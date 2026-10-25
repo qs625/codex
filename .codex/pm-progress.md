@@ -24,6 +24,8 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 Performance tranches 177–182 and 185 are installed effective in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34` from canonical `6c3d789dbf64ce184942363ce05c57874cbc0e51`. The schema-v2 manifest contains 293 verified entries; deep signature verification passed. Launcher committed it active with payload PID 92237 and app-server PID 92246; `externalPrevious` is `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7`, while `pendingSelection` and `lastFailure` are null.
 
+Performance/code-health tranches 186, 188 and 189 are installed effective in Runtime Capsule `sha256:d00bd564221e0e2ac0a4a107d5f339665f8ff32866614ae7324a8f0501095876` from canonical `3a1a3d41aef480fbbfbb91c21617dd85a76d524e`. The schema-v2 manifest contains 293 verified entries; deep signature verification passed. Launcher committed it active with payload PID 99730 and app-server PID 99744; `externalPrevious` is `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`, while `pendingSelection` and `lastFailure` are null.
+
 ## Active Work
 
 - id: code-health-189-curated-http-helper-duplication-audit
@@ -35,7 +37,7 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `3dff915fa`; performance-186 already centralized only the owned-byte success/error finish boundary
   files: `codex-rs/plugin-service/src/remote/curated_startup_sync.rs` GitHub/public text/bytes HTTP helpers and direct tests only
   base_commit: 3dff915fa
-  status: canonical_merged_pending_capsule_delivery
+  status: installed_effective
   objective: Determine whether curated GitHub/public text and bytes helpers duplicate one coherent private HTTP execute/status/error boundary that can be shared while preserving their request construction and output decoding differences; return one GO candidate or NO-GO.
   constraints: Read-only discovery. Exclude archive extraction, fallback orchestration, retry policy, manifest loading, public APIs, transport-client internals and the success-body move fixed by performance-186.
   go_gate: GO requires materially duplicated production code, exact request/header/context/error equivalence, a private helper that deletes duplication without generics/callback complexity exceeding the removed code, and focused existing-path coverage.
@@ -46,9 +48,9 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   implementation_shape: Add private `execute_fetch_response(http_client, request, url, context) -> Result<Response, String>`. Keep `github_request`/`public_request`, timeouts/headers and success decoding in callers. Narrow performance-186's synchronous finish helper to success-only pointer observation and direct Vec move; retain its structural test and move exact error tests to the shared response gate.
   forbidden_extension: No generic decoder, callback, enum, trait/public API, fallback move or unified text/bytes result type.
   predesign_review: PASS. The shared async helper may only execute the owned Request, map the existing transport error, reject non-success with the exact lossy body error and return an untouched owned Response. Request constructors and successful text/bytes decoding remain explicit in callers. Response/Bytes ownership, cancellation point and error timing are unchanged; do not extract a decoder.
-  next_action: Include canonical merge `f83e127fe8060eebe0bac9e70dbed70383724735` in the next batched Runtime Capsule delivery; current installed release remains `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
+  next_action: Complete; installed in Runtime Capsule `sha256:d00bd564221e0e2ac0a4a107d5f339665f8ff32866614ae7324a8f0501095876`.
   validation: Fixed reviewer implementation and final reviews PASS. Focused startup-sync 19/19 and full plugin-service 214/214 tests PASS; crate check and diff check PASS. Constructor facts, successful text/bytes decoding, performance-186 pointer identity, exact non-2xx lossy errors and exact transport prefixes are covered with a narrow direct HttpClientApi stub. Cargo.lock clean.
-  commit: dev `9d3494195adf7bbda52d39e3679362699e3eb69a`; canonical merge `f83e127fe8060eebe0bac9e70dbed70383724735`; pending_capsule_delivery
+  commit: dev `9d3494195adf7bbda52d39e3679362699e3eb69a`; canonical merge `f83e127fe8060eebe0bac9e70dbed70383724735`; installed_effective
 
 - id: code-health-188-transport-execute-stream-duplication-audit
   owner: /self/owner_dev
@@ -59,7 +61,7 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `beb52d84a`; performance-185 fixed request-body serialization without changing execute/stream response contracts
   files: `codex-rs/transport-client/src/transport.rs` execute/stream request dispatch and response metadata/error mapping only
   base_commit: beb52d84a
-  status: canonical_merged_pending_capsule_delivery
+  status: installed_effective
   objective: Determine whether execute and stream duplicate one coherent request-dispatch or response-metadata/error-mapping boundary that can be shared without obscuring their buffered-versus-streaming distinction; return one GO candidate or NO-GO.
   constraints: Read-only discovery. Exclude request JSON preparation already optimized by performance-185, stream body buffering, retry ownership, protocol/schema changes, telemetry/redaction changes and public transport trait redesign.
   go_gate: GO requires materially duplicated production logic with identical ordering/error semantics, a private single-purpose helper that reduces drift and code without new state/abstraction layers, and focused execute/stream parity coverage.
@@ -70,9 +72,9 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   implementation_shape: Extract only a private single-purpose async dispatch helper. Keep status/header capture, final URL, buffered bytes, streaming chunks and non-success body decoding in the original public methods.
   rejected_scope: Do not combine response metadata or HTTP error mapping: execute captures final URL and uses buffered bytes/strict UTF-8 while stream uses response text and exposes a live bytes stream. Sharing those would require callbacks/enums and obscure real ownership differences.
   predesign_review: PASS. Private async dispatch may own Request, create owned trace context before moving it, preserve exact TRACE-to-original-URL-to-build-to-send/map_error order and return the untouched owned response plus original URL. It must not read status, headers or body; the observer does not cross await and the send cancellation point remains unchanged.
-  next_action: Include canonical merge `6ee1ef66fa01688cbb65d32326bc5933b0b6bbee` in the next batched Runtime Capsule delivery; current installed release remains `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
+  next_action: Complete; installed in Runtime Capsule `sha256:d00bd564221e0e2ac0a4a107d5f339665f8ff32866614ae7324a8f0501095876`.
   validation: Fixed reviewer implementation and final reviews PASS. Focused transport tests 3/3; full transport-client 19 unit plus 10 integration tests PASS; crate check and target rustfmt check PASS. Tests cover JSON/raw/none parity, redirect/original-vs-final URL and UTF-8 error differences, plus controlled chunk release proving stream returns without buffering and preserves order. Cargo.lock clean.
-  commit: dev `37868d75d0c380cb6586f3a6846bc0b51d47b49a`; canonical merge `6ee1ef66fa01688cbb65d32326bc5933b0b6bbee`; pending_capsule_delivery
+  commit: dev `37868d75d0c380cb6586f3a6846bc0b51d47b49a`; canonical merge `6ee1ef66fa01688cbb65d32326bc5933b0b6bbee`; installed_effective
 
 - id: performance-187-curated-archive-extraction-hotspot-discovery
   owner: /self/owner_dev
@@ -104,7 +106,7 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `1cb642937`; independent of installed performance-185 request-body optimization
   files: `codex-rs/plugin-service/src/remote/curated_startup_sync.rs` HTTP archive response byte ownership and direct startup-sync tests only
   base_commit: 1cb642937
-  status: canonical_merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one repeated full response-body clone, UTF-8 conversion, serialization or owned projection within a single execute/stream success or error path, with measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude request preparation, retry state machines, stream framing/backpressure redesign, telemetry/redaction changes, protocol/schema changes and cross-attempt caches.
   go_gate: GO requires a reachable production path, byte-identical immutable response payload work repeated within one attempt, exact error/status/stream/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -115,9 +117,9 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   implementation_shape: Mechanically replace only the two successful `Ok(body.to_vec())` returns with `Ok(body)`; keep status checks, error-body decoding, response aggregation and archive extraction unchanged.
   scope_resolution: The duplicate is in the immediate plugin-service consumer rather than transport-client itself. This remains within the original direct-consumer discovery boundary, but implementation scope is explicitly narrowed to the two startup-sync helpers and their existing tests.
   predesign_review: Production change PASS. Existing success/error behavior tests are insufficient to detect a reintroduced second Vec clone; implementation must add a test-only synchronous observer at the first Bytes-to-Vec ownership boundary and prove the returned success Vec retains that allocation. Do not compare against the original Bytes pointer or use regex, timing or a global allocator.
-  next_action: Include canonical merge `58586c0e70e25ea8d015c4e8cb06d317cc5913db` in the next batched Runtime Capsule delivery; current installed release remains `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34` from source `6c3d789db`.
+  next_action: Complete; installed in Runtime Capsule `sha256:d00bd564221e0e2ac0a4a107d5f339665f8ff32866614ae7324a8f0501095876`.
   validation: Fixed reviewer implementation and final reviews PASS. Focused curated-startup-sync tests PASS; `cargo check -p plugin-service` PASS; diff check PASS. Empty and 1 MiB pointer-identity tests prove the successful return reuses the first owned Vec allocation; exact valid/invalid UTF-8 error tests preserve failure semantics. Cargo.lock clean.
-  commit: dev `912db286627530ab71cd37987cb4b0f1ee348c12`; canonical merge `58586c0e70e25ea8d015c4e8cb06d317cc5913db`; pending_capsule_delivery
+  commit: dev `912db286627530ab71cd37987cb4b0f1ee348c12`; canonical merge `58586c0e70e25ea8d015c4e8cb06d317cc5913db`; installed_effective
 
 - id: performance-185-transport-request-body-hotspot-discovery
   owner: /self/owner_dev
