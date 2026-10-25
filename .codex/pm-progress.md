@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-196-cold-thread-read-history-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `ae1be6529`; semantically separate from installed loaded/live projection optimization
+  files: cold/unloaded `thread/read` persisted rollout load, typed projection and direct tests only
+  base_commit: ae1be6529
+  status: discovery_in_progress
+  objective: Identify at most one repeated O(history-payload) deep clone, parse or full projection of the same immutable persisted history within one cold/unloaded `thread/read(includeTurns=true|false)` request; otherwise return NO-GO.
+  constraints: Read-only discovery. Trace one authoritative cold request from persisted rollout/state facts to the wire response. Exclude loaded/live routing, lifecycle/provider redesign, schema, pagination, caching, state-db freshness policy, rollout format and recovery changes.
+  go_gate: GO requires a reachable production cold request, identical payload-sized work repeated without serving separate audit/model/display consumers, exact includeTurns/error/recovery evidence, a simplest sufficient local fix and deterministic structural coverage.
+  invariants: Persisted authority, rollout parse/recovery behavior, typed Turn/item ordering, active-item reconstruction, includeTurns absent-vs-present behavior, usage/errors and wire schema remain exact.
+  forbidden_paths: No cache, borrowed response across await, shared mutable history, rollout/schema/index/recovery change, loaded/cold merge restoration, lifecycle/provider branch or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only trace and returns one evidence-backed GO candidate with before/after ownership and regression matrix, or NO-GO with rejected near-candidates. No implementation or reviewer before PM approval.
+  validation: pending read-only trace
+  commit: none
+
 - id: performance-195-rollout-writer-serialization-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
