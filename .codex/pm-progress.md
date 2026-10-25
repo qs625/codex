@@ -67,16 +67,17 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-277/278 installed effective in Runtime Capsule `sha256:2504cb4c58124914fa8b2da93537bdc578559763a7d4ee5a65de7cd9ac4a031f`
   files: codex-rs/tool-types/src/tool_call.rs converter/tests and codex-rs/thread-service/src/stream_events_utils.rs sole production caller; only if needed existing direct stream tests
   base_commit: 74262d4ac
-  status: implementation_authorized
+  status: canonical_committed_pending_capsule_delivery
   objective: Classify completed ResponseItems for ToolCall by borrowing, eliminating the unconditional full deep clone before tool/non-tool discrimination.
   design_intent: Let the synchronous converter inspect `&ResponseItem` and clone only fields that must become owned by the returned ToolCall and its later `'static` tool future; keep the original item for persistence/display/quarantine.
   problem_model: Every OutputItemDone currently deep-clones the complete ResponseItem and nested payload before classification. Routine message/reasoning and server ToolSearch items immediately return None and discard O(B); actual tool variants also clone fields such as id/status that ToolCall never consumes.
   invariants: Preserve exact tool call id/name/namespace/payload, client/server ToolSearch guard, missing/empty id and malformed arguments errors, non-tool None, original item bytes/order for record/finalize/quarantine, async-input acceptance, tool execution/future/event ordering, plan routing and cancellation.
   forbidden_paths: Do not make ToolCall borrowed, alter protocol/ResponseItem/schema, turn routing/state machine, persistence/history/display/quarantine, tool-service APIs/execution, telemetry ownership, cache/state/concurrency/dependencies/unsafe/capacity, performance-258–278, UI/Windows or Launcher/Capsule.
   implementation_shape: Change the existing converter to take `&ResponseItem`, clone only selected FunctionCall/CustomToolCall fields and client ToolSearch call_id/arguments, and change the sole production caller from `item.clone()` to `&item`; no new helper or duplicated variant knowledge.
-  next_action: Owner implements the exact two-boundary borrowed classification, obtains fixed reviewer actual-diff PASS, runs focused tool-types and stream-event tests/check plus non-release app-server build, and reports a canonical commit.
-  validation: Read-only audit closed the sole production caller and confirmed ToolCall must remain owned for a `'static` future while classification itself is synchronous and borrow-free before the first await. Fixed reviewer returned `279 pre-edit PASS`, confirming routine payload-proportional benefit, error/quarantine/order safety, minimal converter boundary and independence from 258–278. PM inspected converter and caller and accepts the borrowed signature with selected-field clones.
-  commit: none
+  next_action: Batch this low-risk runtime ownership optimization into the next compatible complete Runtime Capsule.
+  validation: Read-only audit closed the sole production caller and confirmed ToolCall must remain owned for a `'static` future while classification itself is synchronous and borrow-free before the first await. The implementation borrows ResponseItem, clones only selected FunctionCall/Custom/client ToolSearch fields, and changes the caller to pass `&item`; rich Message/Reasoning tests prove source reuse, and client ToolSearch tests pin missing/empty/malformed errors. Fixed reviewer pre-edit and actual-diff reviews PASSed with no findings. Owner passed 7 tool-call tests, focused stream-event tests, thread-service check, non-release app-server build, target rustfmt and diff checks. PM verified the exact two-file diff, owned result and pre-await borrow boundary.
+  delivery: Pending low-risk batch delivery after canonical commit `5bfc616fbe6d728f683970ba970ba8b82fa129cc`; current installed Runtime Capsule remains `sha256:2504cb4c58124914fa8b2da93537bdc578559763a7d4ee5a65de7cd9ac4a031f` from source `3d2b0c21bbca32643feb2c9eb56ddaab6540fe2b`.
+  commit: canonical `5bfc616fbe6d728f683970ba970ba8b82fa129cc`
 
 - id: performance-code-health-278-independent-boundary-audit
   owner: /self/owner_main
