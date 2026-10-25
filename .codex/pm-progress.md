@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-210-cold-read-resume-history-handoff-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_design_discovery
+  depends_on: canonical main `ef26f187a`; follows performance-208 consumer-map NO-GO and installed performance-207/209
+  files: `ensure_persisted_native_thread_loaded`, its exact caller in thread/read, external-root and unknown-agent-role cold fallback into `read_thread_view`; minimum local result/error types and tests only
+  base_commit: ef26f187a
+  status: discovery_in_progress
+  objective: Determine whether external-root or unknown-agent-role thread/read paths read and parse the same persisted rollout twice, and whether the first already-owned `StoredThread` can be handed to the cold read locally to remove exactly one O(H+B) load/parse without changing native resume or error semantics; otherwise return NO-GO.
+  constraints: Produce an exact branch/state table for native resume success/failure, external root, unknown role, already-loaded and corrupt/missing history. Exclude schema/cache/index changes, store query redesign, general resume API redesign, thread/list/turns-list and provider architecture.
+  go_gate: GO requires proof of duplicate same-request history work on reachable branches, an existing-owned value with no competing consumer, a narrow typed handoff that is simpler than current reread, quantified before/after I/O/parse work and deterministic branch-parity coverage. Reviewer must approve design before edits.
+  invariants: Native resume side effects and loaded authority; external roots remain cold/readable; unknown-role read-only fallback and restart diagnostics; run config/InitialHistory; typed missing/corrupt/unsupported errors; subscriptions, lifecycle overlays, metadata/turns and wire schema remain exact.
+  forbidden_paths: No persisted state/schema/cache, no broad `ThreadService` or provider API, no cloning full history to preserve both paths, no swallowing/retyping errors, no changing resume timing or source authority, no unsafe/raw marker inference/wall-clock-only evidence.
+  next_action: Owner performs read-only ownership/control-flow trace; GO requires fixed-reviewer approval of the typed handoff and full branch matrix before implementation.
+  validation: Pending.
+  commit: pending
+
 - id: performance-209-cold-thread-history-projection-pass-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
