@@ -30,6 +30,26 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-217-live-turn-runtime-surface-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_boundary_discovery
+  depends_on: canonical main `40329f472`; independent of code-health-216 pending Capsule delivery
+  files: `LiveThreadTurnRuntime` three methods, their request-stage callers, native/external applicability, concrete adapters and direct tests only
+  base_commit: 40329f472
+  status: dispatch_pending
+  objective: Identify at most one turn-runtime capability or input payload field that has no distinct production consumer, is duplicated by an existing pre-submit stage, or can be narrowed without changing turn acceptance or resume semantics; delete or narrow it, or return NO-GO.
+  problem_model: Run-config update, override validation and persisted-resume metadata reapplication share a trait but may deliberately occur at different request stages with distinct failure-before-enqueue and resume-only ordering. Superficial overlap must not collapse those transitions.
+  design_intent: Keep validation before user-input enqueue, keep atomic config persistence/application and resume metadata authority at their current owners. Prefer deletion or payload narrowing only when exact caller/state-stage evidence proves redundancy.
+  go_gate: GO requires an exact method/input-field-to-caller/impl/mock/stage matrix, native/external applicability proof, real net surface reduction, and fixed-reviewer approval before edits.
+  invariants: Run-config atomicity, validation timing/errors, user-input enqueue ordering, persisted resume cwd/agent metadata, native/external behavior, reload semantics and all external APIs remain exact.
+  forbidden_paths: No merging methods into a new enum/DTO, no moving validation after enqueue, no duplicated override application, no persistence/schema change, no external-provider capability claim, no broad turn processor rewrite, cache or compatibility shim. If all three stages are distinct, return NO-GO.
+  next_action: Owner performs read-only caller/stage/payload matrix and requests fixed-reviewer design approval only if the GO gate is met.
+  validation: Pending discovery.
+  commit: pending
+
 - id: code-health-216-live-inspection-snapshot-surface-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
