@@ -10,8 +10,15 @@ use super::MAX_OUTPUT_NOTIFICATION_BYTES;
 use super::OutputNotificationAggregator;
 use super::command_exit_notification_item;
 use super::decode_utf8_incremental;
+use super::exec_end_event_for_unified_exec;
+use codex_utils_absolute_path::AbsolutePathBuf;
+use protocol::exec_output::ExecToolCallOutput;
+use protocol::exec_output::StreamOutput;
 use protocol::models::CommandExecutionNotificationKind;
 use protocol::models::ResponseItem;
+use protocol::protocol::EventMsg;
+use protocol::protocol::ExecCommandNotifyOn;
+use protocol::protocol::ExecCommandStatus;
 
 #[test]
 fn utf8_decoder_preserves_code_points_across_chunks() {
@@ -90,6 +97,48 @@ fn exit_notification_uses_attempt_scoped_display_identity() {
         Some("raw-call-attempt-display:notification:exit".to_string())
     );
     assert_eq!(command_item_id, "raw-call-attempt-display");
+}
+
+#[test]
+fn exec_end_event_moves_streams_and_clones_only_aggregated_output() {
+    let stdout = "s".repeat(1024 * 1024);
+    let stderr = "e".repeat(1024 * 1024);
+    let aggregated = "a".repeat(1024 * 1024);
+    let stdout_ptr = stdout.as_ptr();
+    let stderr_ptr = stderr.as_ptr();
+    let aggregated_ptr = aggregated.as_ptr();
+    let output = ExecToolCallOutput {
+        exit_code: 7,
+        stdout: StreamOutput::new(stdout),
+        stderr: StreamOutput::new(stderr),
+        aggregated_output: StreamOutput::new(aggregated),
+        duration: Duration::from_millis(123),
+        timed_out: false,
+    };
+
+    let EventMsg::ExecCommandEnd(event) = exec_end_event_for_unified_exec(
+        "call-1".to_string(),
+        "turn-1".to_string(),
+        vec!["printf".to_string()],
+        AbsolutePathBuf::try_from("/tmp").expect("absolute cwd"),
+        Some("42".to_string()),
+        output,
+        50,
+        ExecCommandNotifyOn::Exit,
+        ExecCommandStatus::Failed,
+        456,
+    ) else {
+        panic!("expected exec end event");
+    };
+
+    assert_eq!(event.stdout.as_ptr(), stdout_ptr);
+    assert_eq!(event.stderr.as_ptr(), stderr_ptr);
+    assert_eq!(event.formatted_output.as_ptr(), aggregated_ptr);
+    assert_ne!(event.aggregated_output.as_ptr(), aggregated_ptr);
+    assert_eq!(event.aggregated_output, event.formatted_output);
+    assert_eq!(event.exit_code, 7);
+    assert_eq!(event.duration, Duration::from_millis(123));
+    assert_eq!(event.status, ExecCommandStatus::Failed);
 }
 
 #[test]
