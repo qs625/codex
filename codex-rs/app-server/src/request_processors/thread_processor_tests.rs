@@ -2077,6 +2077,30 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
+    fn thread_from_stored_thread_selects_stored_or_fallback_provider() -> Result<()> {
+        let timestamp =
+            DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z")?.with_timezone(&Utc);
+        let fallback_cwd = AbsolutePathBuf::from_absolute_path("/")?;
+        let cases = [
+            ("stored", "fallback", "stored"),
+            ("  ", "", "  "),
+            ("", "fallback", "fallback"),
+            ("", "", ""),
+        ];
+
+        for (stored_provider, fallback_provider, expected_provider) in cases {
+            let mut stored_thread = stored_thread_fixture(timestamp, timestamp);
+            stored_thread.model_provider = stored_provider.to_string();
+
+            let (thread, _) =
+                thread_from_stored_thread(stored_thread, fallback_provider, &fallback_cwd);
+
+            assert_eq!(thread.model_provider, expected_provider);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn persisted_root_agent_metadata_rejects_invalid_agent_path() -> Result<()> {
         let created_at = DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z")?;
         let stored_thread = stored_thread_fixture(

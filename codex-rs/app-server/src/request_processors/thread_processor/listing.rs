@@ -351,9 +351,9 @@ impl ThreadRequestProcessor {
         stored_threads: Vec<StoredThread>,
         use_state_db_only: bool,
     ) -> Vec<Thread> {
-        let fallback_provider = self.config.model_provider_id.clone();
-        let threads = futures::stream::iter(stored_threads.into_iter().map(|mut stored_thread| {
-            let fallback_provider = fallback_provider.clone();
+        let fallback_provider = self.config.model_provider_id.as_str();
+        let stored_threads = stored_threads.into_iter();
+        let threads = futures::stream::iter(stored_threads.map(move |mut stored_thread| {
             async move {
                 let thread_id = stored_thread.thread_id;
                 let stored_lifecycle_status = stored_thread.thread_status.take();
@@ -363,11 +363,8 @@ impl ThreadRequestProcessor {
                     // list row.
                     stored_thread.history = None;
                 }
-                let (mut thread, history) = thread_from_stored_thread(
-                    stored_thread,
-                    fallback_provider.as_str(),
-                    &self.config.cwd,
-                );
+                let (mut thread, history) =
+                    thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
                 // thread/list lifecycle comes from state DB metadata plus a live
                 // runtime overlay. Persisted rollout history is not a lifecycle
                 // authority for list: repairing from it here makes metadata-only
