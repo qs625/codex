@@ -37,14 +37,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `53c4f899a`; follows installed performance-200 but excludes its source-filter boundary
   files: accepted persisted/cold `thread/list` rows from post-store acceptance through wire Thread projection and live status/metadata overlay, plus direct tests only
   base_commit: 53c4f899a
-  status: discovery_in_progress
+  status: discovery_complete_pending_pre_design_review
   objective: Identify at most one repeated O(accepted-page-payload) deep clone, metadata reconstruction or complete projection after a stored row passes post-store filtering and before the final `Thread` response page is returned; otherwise return NO-GO.
   constraints: Trace normal and `useStateDbOnly` accepted-row paths. Exclude the performance-200 source-filter fix, ThreadStore/state-db query and page ownership, history/rollout fallback, Git metadata lookup, pagination/cursor, protocol/schema and loaded/live architecture redesign.
   go_gate: GO requires a reachable production page, the same owned accepted-row payload cloned or reconstructed more than once without distinct consumers, a local consuming/borrowing fix, exact field/overlay preservation and deterministic structural coverage.
   invariants: Page membership/order/cursors, cwd/source/model/provider/title/timestamps/status, agent metadata/tree/lifecycle overlays, normal versus `useStateDbOnly`, errors, diagnostics and wire schema remain exact.
   forbidden_paths: No cache, query/schema/index/cursor change, history load, Git redesign, live/persisted merge restoration, unsafe/shared mutable DTO, broad projector rewrite or wall-clock-only evidence.
-  next_action: Owner performs read-only ownership/call trace and returns one evidence-backed GO candidate or NO-GO; no edits, tests, build or reviewer until PM pre-design approval.
-  validation: pending discovery
+  discovery: GO. Each accepted owned `StoredThread` currently deep-clones persisted `thread_status` into a retained reconciliation owner, while the generic projector independently clones the same status into an initial wire lifecycle that list-specific code unconditionally overwrites before any await or observation. The original row then drops.
+  design: Replace only the retained clone with `stored_thread.thread_status.take()`. The retained owner receives the original value by move; the generic projector sees `None` and creates its cheap NotLoaded placeholder; list-specific cold normalization still clones the retained status into the identical final wire lifecycle. Do not modify the generic projector, cold helper, overlays or reconciliation.
+  before_after: Persisted lifecycle payload deep clones before cold wire establishment 3 -> 1 per accepted row; one temporary complete wire lifecycle projection -> 0. The retained reconciliation status and final cold wire status remain distinct required consumers.
+  evidence: `project_listed_threads` owns `mut StoredThread`; the generic projected lifecycle is unconditionally replaced by `cold_thread_lifecycle_status(stored_lifecycle_status.clone())` before normal-only stats handling, async live overlays, reconciliation or response serialization. All later lifecycle decisions use the retained status and the overwritten cold wire value.
+  risk: Normal history projection may transiently start from NotLoaded rather than the persisted lifecycle, but that value is already unobservable and unconditionally overwritten. Direct coverage must lock conflicting history lifecycle plus normal/`useStateDbOnly` equality so a future read inserted before overwrite cannot silently invalidate the proof.
+  next_action: Fixed reviewer performs pre-design review of ownership proof, observable ordering, clone accounting and minimal direct test seam; no implementation before PASS.
+  validation: Complete normal/`useStateDbOnly` ownership and overlay trace; tracked clean; no tests/build required for discovery.
   commit: none
 
 - id: performance-200-thread-list-persisted-page-hotspot-discovery
