@@ -39,14 +39,14 @@ Code-health tranches 213 and 214 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `8f64fdd4c`; independent of installed code-health-213/214 and completed goal-runtime NO-GO
   files: `LiveThreadInspectionRuntime` copied snapshot methods (`live_thread_info`, `live_thread_snapshot`, config/config-refresh snapshot and feature read), their concrete adapters and production callers; direct tests only
   base_commit: 8f64fdd4c
-  status: dispatch_pending
+  status: discovery_review_in_progress
   objective: Identify at most one inspection capability or payload field that has no distinct production consumer, is always overwritten before observation, or duplicates an existing narrower copied fact at the same authority/observation point; delete or narrow it without changing live inspection semantics, or return NO-GO.
   problem_model: The inspection runtime exposes several overlapping-looking copied snapshots, but callers may intentionally require different locks, freshness, partial-error surfaces or payload owners. The audit must distinguish superficial field overlap from a truly redundant capability.
   design_intent: Keep provider-neutral copied inspection facts narrow and owned by the live runtime. Prefer a local deletion or payload/signature narrowing with no replacement aggregate; do not reintroduce a broad registry or merge observation points.
   go_gate: GO requires an exact method/field-to-production-caller/impl/mock matrix, authority/lock/freshness proof, a real net surface reduction, and fixed-reviewer approval before edits.
   invariants: Loaded-set identity, live info/snapshot/config/config-refresh/feature values, error and unload races, observation timing, MCP refresh behavior, thread read/list behavior and all external APIs remain exact.
   forbidden_paths: No aggregate inspection DTO, cache/shared mutable snapshot, persisted/live merge, moved observation point, reduced freshness, altered partial errors, broad thread/read redesign, schema/protocol change or unsafe. Do not reopen performance-212 agent/runtime/watch overlay aggregation.
-  next_action: Owner performs read-only capability/payload/authority matrix and requests fixed-reviewer design approval only if the GO gate is met.
+  next_action: Owner is completing the read-only capability/payload/authority matrix; fixed reviewer is active. No production edit before a GO design PASS.
   validation: Pending discovery.
   commit: pending
 
