@@ -24,6 +24,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-185-transport-request-body-hotspot-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `f292b92a6`; independent of performance-180 through 183
+  files: transport-client normal HTTP/WS request body serialization, telemetry and send preparation only
+  base_commit: f292b92a6
+  status: discovery_in_progress
+  objective: Identify at most one repeated serialization or full request-body copy of the same immutable payload within one transport attempt, with a narrow transport owner and measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude model-service prompt/request construction, provider compatibility transforms, protocol/schema changes, retries across attempts and telemetry/redaction behavior changes.
+  go_gate: GO requires a reachable production send chain, byte-identical payload work repeated in one attempt, exact telemetry/redaction/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
+  invariants: Wire bytes, headers, telemetry/redaction, retry/idempotency, streaming/WS framing, errors and cancellation remain exact.
+  forbidden_paths: No provider/protocol redesign, cross-attempt cache, hidden telemetry reduction, body format change, streaming semantic change or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only discovery after the progress commit while performance-180 implementation continues; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
+  validation: pending
+  commit: none
+
 - id: performance-184-agent-event-projection-hotspot-discovery
   owner: /self/owner_main
   reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
@@ -33,14 +52,16 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `df3754c87`; independent of performance-180 through 183
   files: `codex-rs/agent-runtime` pending-input/event projection and delivery preparation only
   base_commit: df3754c87
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Identify at most one repeated deep clone, serialization or full event payload projection within a single pending-input delivery, with a narrow agent-runtime owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude lifecycle/state-machine changes, app-server thread read, command output construction, protocol/schema changes and durable event semantics.
   go_gate: GO requires a reachable production delivery chain, identical immutable payload work repeated within one delivery, exact ordering/durability/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
   invariants: Pending-input ordering, typed source metadata, wake behavior, persisted/model-visible content, cancellation and child/command/event semantics remain exact.
   forbidden_paths: No event schema redesign, lifecycle mutation, durable cache, delivery coalescing, dropping/reordering events or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only discovery after the progress commit while performance-180 review/implementation proceeds; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
-  validation: pending
+  audit_decision: NO-GO. Agent-runtime does not own pending-input payloads, projection or delivery; it receives only `has_pending_turn_input` for post-turn scheduling. Real enqueue/drain/poll projection lives in thread-service and durable/model-visible recording lives in hooks, both outside this isolated scope.
+  closest_candidate: Thread-service poll results own both singular `event` and vector `events`, requiring a payload clone under the current protocol. Removing it would change schema/consumer-visible ownership or require cross-owner lifetime redesign, all forbidden here.
+  next_action: Close without implementation/review/tests. Any future `event` plus `events` optimization must be a separate protocol-compatibility task owned by thread-service, not agent-runtime.
+  validation: Read-only crate/dependency/production/history inspection completed; no files changed.
   commit: none
 
 - id: performance-183-plugin-metadata-assembly-hotspot-discovery
