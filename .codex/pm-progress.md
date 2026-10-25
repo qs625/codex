@@ -34,17 +34,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_performance_discovery
-  depends_on: canonical main `2aa3872a4`; independent of installed transport/plugin batches
-  files: `codex-rs/memory-service` stage1/stage2 consolidation request input/history projection and immediate thread-service caller boundary only
-  base_commit: 2aa3872a4
-  status: discovery_in_progress
+  depends_on: canonical main `66e9a0152`; independent of installed transport/plugin batches
+  files: `codex-rs/memory-service/src/write/phase1.rs` only
+  base_commit: 66e9a0152
+  status: go_pending_pre_design_review
   objective: Identify at most one repeated deep clone, serialization or full prompt/history projection of the same immutable consolidation payload within one normal memory stage request; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude startup claim/lifecycle state, scheduling, persisted memory schema, model/provider behavior, app-server projection and cross-stage/cross-turn caches.
   go_gate: GO requires a reachable production stage chain, identical O(payload) work repeated before mutation, exact ownership/retry/error evidence, a simplest sufficient existing-boundary fix and focused structural regression coverage.
   invariants: Stage selection/order, prompt/model-visible bytes, token accounting, retries/cancellation, persisted memory content, claim/release lifecycle and errors remain exact.
   forbidden_paths: No durable cache, shared mutable buffer, schema/prompt wording change, stage fusion, lifecycle/state-machine change, provider-specific branch or wall-clock-only evidence.
-  next_action: Owner reports one GO candidate with exact before/after ownership and tests, or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
-  validation: pending
+  discovery: GO for Stage 1 only. `job::sample` owns `Vec<RolloutItem>` and only borrows it once for serialization; the serializer then deep-clones every retained `ResponseItem` or user-message content before its sole `serde_json::to_string`. The vector is dead after this call, so consuming it and moving retained items/content removes one O(payload) deep copy without changing the logical JSON. Stage 2 is NO-GO because `raw_memories.clone()` preserves selected outputs for the asynchronous completion/persistence handler after spawn and is not duplicate request projection.
+  design: Change the serializer and sanitizer to consume owned values with `into_iter`; move retained non-message/non-user items directly and reconstruct user messages by moving retained content. Keep filtering, ordering, redaction, serialization, prompt construction, truncation and all error mapping exact. Add a pointer-identity test for a retained large String plus retain existing exact parsed/filter/redaction assertions.
+  next_action: Fixed reviewer performs read-only pre-design review against ownership, prompt-byte, retry/error and lifecycle invariants. Implementation remains blocked until PASS.
+  validation: read-only discovery complete; tracked clean; no tests/build required
   commit: none
 
 - id: code-health-189-curated-http-helper-duplication-audit
