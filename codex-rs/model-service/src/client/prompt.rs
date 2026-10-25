@@ -101,7 +101,7 @@ impl Prompt {
 
     pub(crate) fn get_formatted_responses_input(&self) -> PreparedResponsesInput {
         let transaction_kinds = unique_transaction_kinds(&self.input);
-        let mut prepared = self
+        let (mut items, sources): (Vec<_>, Vec<_>) = self
             .input
             .iter()
             .cloned()
@@ -109,7 +109,7 @@ impl Prompt {
                 let source = model_input_source(&item, &transaction_kinds);
                 format_typed_response_item_for_provider(item).map(|item| (item, source))
             })
-            .collect::<Vec<_>>();
+            .unzip();
 
         // when using the *Freeform* apply_patch tool specifically, tool outputs
         // should be structured text, not json. Do NOT reserialize when using
@@ -120,10 +120,9 @@ impl Prompt {
             _ => false,
         });
         if is_freeform_apply_patch_tool_present {
-            reserialize_shell_outputs(prepared.iter_mut().map(|(item, _)| item));
+            reserialize_shell_outputs(items.iter_mut());
         }
 
-        let (items, sources) = prepared.into_iter().unzip();
         PreparedResponsesInput { items, sources }
     }
 }
