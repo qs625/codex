@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-205 merge; stable pre-existing failure observed during performance-205 validation
   files: `thread_read_include_turns_omits_initial_context_for_fresh_loaded_thread`, loaded display snapshot/history projection and initial-context display filtering only
   base_commit: 0c345688a
-  status: reviewer_pass_pending_merge
+  status: canonical_complete_test_only
   objective: Determine whether a fresh loaded `thread/read(includeTurns=true)` exposing initialization-tools display turns is a production contract regression or a stale test expectation, identify the authoritative display/history rule, and propose the smallest correct repair or return NO-GO.
   constraints: Read-only diagnosis first. Reproduce the exact test path and distinguish persisted history, live display snapshot and model-visible context. Do not conflate init-only model context with typed display turns.
   go_gate: GO requires evidence of the intended current contract, a deterministic local production or test-only repair, and coverage that preserves loaded authoritative history, reload visibility and transparency invariants.
@@ -50,7 +50,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   pre_design_review: PASS. Fixed reviewer confirmed both loaded APIs share the live display snapshot authority and the October typed transparency/durability contract supersedes both July empty expectations. A local test-only helper should assert exactly one typed InitializationTools item, canonical title, stable preview phrase and one nonempty JSON-array Tools section without binding count/names.
   implementation: Both fresh-loaded tests now wait for the typed item completion, request full items where summary projection would be lossy, and share a test-only assertion for exactly one typed InitializationTools item with canonical title/preview and a single nonempty JSON-array Tools section. Production remains unchanged.
   review: Fixed reviewer final exact-diff re-review PASS after correcting the typed wait placement; no blocking findings or production changes.
-  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  merge: canonical main merge commit `a15436c8d`; PM exact-diff acceptance PASS.
+  next_action: Complete. Pure test-contract repair requires no Runtime Capsule delivery.
   validation: Final thread/read exact test PASS twice consecutively; final thread/turns/list exact test PASS twice consecutively; target rustfmt check and diff check PASS. Workspace-wide fmt still reports unrelated pre-existing formatting drift outside the target file.
   commit: `78b060426`
 
