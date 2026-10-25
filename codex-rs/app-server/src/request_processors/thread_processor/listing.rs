@@ -131,15 +131,9 @@ impl ThreadListQuery {
     }
 
     fn accepts_post_store_thread(&self, thread: &StoredThread) -> bool {
-        let source = with_thread_spawn_agent_metadata(
-            thread.source.clone(),
-            thread.agent_nickname.clone(),
-            thread.agent_role.clone(),
-            thread.agent_path.clone(),
-        );
         self.source_kind_filter
             .as_ref()
-            .is_none_or(|filter| source_kind_matches(&source, filter))
+            .is_none_or(|filter| source_kind_matches(&thread.source, filter))
             && self.cwd_filters.as_ref().is_none_or(|expected_cwds| {
                 expected_cwds.iter().any(|expected_cwd| {
                     path_utils::paths_match_after_normalization(&thread.cwd, expected_cwd)
@@ -1385,13 +1379,173 @@ fn is_terminal_agent_status(status: &AgentStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use app_server_protocol::ThreadSourceKind;
+    use chrono::DateTime;
+    use chrono::Utc;
     use codex_utils_absolute_path::test_support::PathBufExt;
     use codex_utils_absolute_path::test_support::test_path_buf;
+    use protocol::AgentPath;
+    use protocol::protocol::AskForApproval;
+    use protocol::protocol::SandboxPolicy;
+    use protocol::protocol::SessionSource;
+    use protocol::protocol::SubAgentSource;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
     use thread_service_api::ThreadRuntimeStatus;
     use tokio::sync::Barrier;
+
+    fn stored_thread_for_filter(source: SessionSource, cwd: PathBuf) -> StoredThread {
+        let timestamp = DateTime::<Utc>::from_timestamp(1_700_000_000, 0).expect("timestamp");
+        StoredThread {
+            thread_id: ThreadId::new(),
+            rollout_path: None,
+            forked_from_id: None,
+            preview: "preview".to_string(),
+            name: None,
+            model_provider: "openai".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: timestamp,
+            updated_at: timestamp,
+            archived_at: None,
+            cwd,
+            cli_version: "0.0.0".to_string(),
+            source,
+            thread_source: None,
+            root_thread_mode: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            approval_mode: AskForApproval::OnRequest,
+            sandbox_policy: SandboxPolicy::new_read_only_policy(),
+            token_usage: None,
+            first_user_message: None,
+            thread_status: None,
+            skills: Vec::new(),
+            history: None,
+        }
+    }
+
+    fn thread_list_query_for_filter(
+        source_kind_filter: Option<Vec<ThreadSourceKind>>,
+        cwd_filters: Option<Vec<PathBuf>>,
+    ) -> ThreadListQuery {
+        ThreadListQuery {
+            requested_page_size: 10,
+            cursor: None,
+            sort_key: StoreThreadSortKey::CreatedAt,
+            sort_direction: SortDirection::Desc,
+            model_providers: None,
+            allowed_sources: Vec::new(),
+            source_kind_filter,
+            archived: false,
+            cwd_filters,
+            search_term: None,
+            use_state_db_only: false,
+        }
+    }
+
+    #[test]
+    fn post_store_filter_matches_session_source_variants_without_enrichment() {
+        let parent_thread_id = ThreadId::new();
+        let cases = [
+            (SessionSource::Cli, ThreadSourceKind::Cli),
+            (SessionSource::VSCode, ThreadSourceKind::VsCode),
+            (SessionSource::Exec, ThreadSourceKind::Exec),
+            (SessionSource::Mcp, ThreadSourceKind::AppServer),
+            (SessionSource::Unknown, ThreadSourceKind::Unknown),
+            (
+                SessionSource::SubAgent(SubAgentSource::Review),
+                ThreadSourceKind::SubAgentReview,
+            ),
+            (
+                SessionSource::SubAgent(SubAgentSource::Compact),
+                ThreadSourceKind::SubAgentCompact,
+            ),
+            (
+                SessionSource::SubAgent(SubAgentSource::Other("custom".to_string())),
+                ThreadSourceKind::SubAgentOther,
+            ),
+            (
+                SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                    parent_thread_id,
+                    depth: 1,
+                    agent_path: None,
+                    agent_nickname: None,
+                    agent_role: None,
+                }),
+                ThreadSourceKind::SubAgentThreadSpawn,
+            ),
+        ];
+
+        for (source, expected_kind) in cases {
+            let thread = stored_thread_for_filter(source, test_path_buf("/workspace"));
+            assert!(
+                thread_list_query_for_filter(Some(vec![expected_kind]), None)
+                    .accepts_post_store_thread(&thread)
+            );
+        }
+    }
+
+    #[test]
+    fn post_store_filter_ignores_thread_spawn_metadata_payload() {
+        let nested_path = AgentPath::try_from("/nested/agent").expect("agent path");
+        for nested_metadata in [false, true] {
+            let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: ThreadId::new(),
+                depth: 2,
+                agent_path: nested_metadata.then_some(nested_path.clone()),
+                agent_nickname: nested_metadata.then(|| "nested".to_string()),
+                agent_role: nested_metadata.then(|| "nested-role".to_string()),
+            });
+            let mut thread = stored_thread_for_filter(source, test_path_buf("/workspace"));
+            thread.agent_path = Some("/top-level/conflict".to_string());
+            thread.agent_nickname = Some("top-level".to_string());
+            thread.agent_role = Some("top-level-role".to_string());
+
+            assert!(
+                thread_list_query_for_filter(
+                    Some(vec![ThreadSourceKind::SubAgentThreadSpawn]),
+                    None,
+                )
+                .accepts_post_store_thread(&thread)
+            );
+            assert!(
+                thread_list_query_for_filter(Some(vec![ThreadSourceKind::SubAgent]), None)
+                    .accepts_post_store_thread(&thread)
+            );
+            assert!(
+                !thread_list_query_for_filter(Some(vec![ThreadSourceKind::SubAgentReview]), None,)
+                    .accepts_post_store_thread(&thread)
+            );
+        }
+    }
+
+    #[test]
+    fn post_store_filter_preserves_source_then_cwd_predicates() {
+        let cwd_a = test_path_buf("/workspace/a");
+        let cwd_b = test_path_buf("/workspace/b");
+        let query = thread_list_query_for_filter(
+            Some(vec![ThreadSourceKind::Cli]),
+            Some(vec![cwd_a.clone()]),
+        );
+
+        for (source, cwd, expected) in [
+            (SessionSource::Cli, cwd_a.clone(), true),
+            (SessionSource::Cli, cwd_b.clone(), false),
+            (SessionSource::Exec, cwd_a, false),
+            (SessionSource::Exec, cwd_b, false),
+        ] {
+            let thread = stored_thread_for_filter(source, cwd);
+            assert_eq!(query.accepts_post_store_thread(&thread), expected);
+        }
+
+        let unfiltered = thread_list_query_for_filter(None, None);
+        let thread = stored_thread_for_filter(SessionSource::Unknown, test_path_buf("/anywhere"));
+        assert!(unfiltered.accepts_post_store_thread(&thread));
+    }
 
     #[test]
     fn projected_active_commands_are_identical_with_and_without_turns() {
