@@ -67,16 +67,17 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-277 canonical committed pending compatible Capsule delivery
   files: codex-rs/model-service/src/manager.rs `try_load_cache` and only if needed existing direct tests in manager_tests.rs
   base_commit: 3e919a52a
-  status: implementation_authorized
+  status: canonical_committed_pending_capsule_delivery
   objective: Remove two full ModelInfo catalog deep clones from successful fresh model-cache installation.
   design_intent: Move the decoded owned cache catalog directly into apply_remote_models, retaining only the small model count and the etag ownership required by state and post-apply logging.
   problem_model: `load_fresh` returns an owned, version/TTL-validated ModelsCache; `try_load_cache` clones its full nested model Vec once into a local and clones it again into apply_remote_models, while the decoded original and intermediate have no independent sink. A cache hit can therefore retain three O(N+B) catalog owners.
   invariants: Preserve cache policy/version/TTL gates, etag write before apply, apply before success log/true, exact log fields, remote-only versus fallback merge policy, model content/order, fetch avoidance, errors, cancellation partial-state and lock timing.
   forbidden_paths: Do not modify cache.rs/serialization/TTL/version/format, fetch_and_update_models or its required live/persistence clone, persist ordering, apply_remote_models policy, ModelsManager API, schema/protocol, locks/concurrency/state machine, dependencies/unsafe/capacity hints, performance-258–277, UI/Windows or Launcher/Capsule.
   implementation_shape: Inside private try_load_cache only, destructure or move the owned cache fields, save models_count before moving models, retain the necessary etag owners, then call apply_remote_models(models); no helper/API/abstraction changes.
-  next_action: Owner implements the local ownership move, strengthens a fresh-cache direct test only if useful, obtains fixed reviewer actual-diff PASS, runs focused model-service tests/check plus non-release app-server build, and reports a canonical commit.
-  validation: Read-only audit closed list_models/raw catalog/refresh cache-hit reachability across startup and model selection paths. Fixed reviewer returned `278 pre-edit PASS`, confirming both full clones lack independent sinks, await/lock/cancellation equivalence, fetch-path clone necessity and independence from 258–277. PM inspected try_load_cache and apply_remote_models and accepts the single-function move design.
-  commit: none
+  next_action: Batch with performance-277 in the next complete Runtime Capsule.
+  validation: Read-only audit closed list_models/raw catalog/refresh cache-hit reachability across startup and model selection paths. The implementation records count, moves cache etag/models, retains one necessary small etag clone for live state, and moves the sole catalog owner into apply; full ModelInfo catalog clones fall from two to zero while the independent fetch/apply/persist clone remains. The strengthened fresh-cache test serializes and reloads two ordered rich models, then asserts exact catalog, etag and zero network fetch. Fixed reviewer pre-edit and actual-diff reviews PASSed with no findings. Owner passed 14 refresh tests, 33 manager tests, model-service check, non-release app-server build, target rustfmt and diff checks. PM verified the exact two-file diff, etag guard lifetime and fetch-path non-change.
+  delivery: Pending compatible batch delivery with performance-277 after canonical commit `a87d4c4330268932f3d44f344e40d779b12356c7`; current installed Runtime Capsule remains `sha256:499d23b4dba2c9d40cb1053870408ed6bf7eceda452ab0243ffce1753d9e3661` from source `d5b78c981b7a3ad584510d7832355e774e84cd05`.
+  commit: canonical `a87d4c4330268932f3d44f344e40d779b12356c7`
 
 - id: performance-code-health-277-independent-boundary-audit
   owner: /self/owner_main
