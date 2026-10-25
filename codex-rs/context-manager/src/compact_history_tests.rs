@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::*;
 use pretty_assertions::assert_eq;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
@@ -71,6 +73,80 @@ fn collect_compaction_user_messages_extracts_user_text_only() {
     let collected = collect_compaction_user_messages(&items, Some(SUMMARY_PREFIX));
 
     assert_eq!(vec!["first".to_string()], collected);
+}
+
+#[test]
+fn collect_compaction_user_messages_borrows_single_large_text() {
+    let text = "x".repeat(protocol::user_input::MAX_USER_INPUT_TEXT_CHARS);
+    let items = vec![ResponseItem::Message {
+        id: Some("user".to_string()),
+        role: "user".to_string(),
+        content: vec![ContentItem::InputText { text }],
+        phase: None,
+    }];
+    let source = match &items[0] {
+        ResponseItem::Message { content, .. } => match &content[0] {
+            ContentItem::InputText { text } => text,
+            other => panic!("expected input text, got {other:?}"),
+        },
+        other => panic!("expected user message, got {other:?}"),
+    };
+
+    let collected = collect_compaction_user_messages(&items, Some(SUMMARY_PREFIX));
+
+    assert_eq!(collected.len(), 1);
+    let Cow::Borrowed(message) = &collected[0] else {
+        panic!("single input text should be borrowed");
+    };
+    assert_eq!(message.len(), source.len());
+    assert_eq!(message.as_ptr(), source.as_ptr());
+}
+
+#[test]
+fn collect_compaction_user_messages_owns_exact_multi_fragment_join() {
+    let items = vec![ResponseItem::Message {
+        id: Some("user".to_string()),
+        role: "user".to_string(),
+        content: vec![
+            ContentItem::InputText {
+                text: "$cal".to_string(),
+            },
+            ContentItem::InputText {
+                text: "endar".to_string(),
+            },
+        ],
+        phase: None,
+    }];
+
+    let collected = collect_compaction_user_messages(&items, Some(SUMMARY_PREFIX));
+
+    assert_eq!(collected, vec![Cow::<str>::Owned("$calendar".to_string())]);
+}
+
+#[test]
+fn collect_compaction_user_messages_preserves_linked_mentions_across_fragments() {
+    let items = vec![ResponseItem::Message {
+        id: Some("user".to_string()),
+        role: "user".to_string(),
+        content: vec![
+            ContentItem::InputText {
+                text: "use [$calendar](".to_string(),
+            },
+            ContentItem::InputText {
+                text: "app://calendar)".to_string(),
+            },
+        ],
+        phase: None,
+    }];
+
+    let collected = collect_compaction_user_messages(&items, Some(SUMMARY_PREFIX));
+
+    assert_eq!(
+        collected,
+        vec![Cow::<str>::Owned(
+            "use [$calendar](app://calendar)".to_string()
+        )]
+    );
 }
 
 #[test]

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use codex_utils_output_truncation::TruncationPolicy;
 use codex_utils_output_truncation::approx_token_count;
 use codex_utils_output_truncation::truncate_text;
@@ -31,10 +33,10 @@ pub fn content_items_to_text(content: &[ContentItem]) -> Option<String> {
     }
 }
 
-pub fn collect_compaction_user_messages(
-    items: &[ResponseItem],
+pub fn collect_compaction_user_messages<'a>(
+    items: &'a [ResponseItem],
     summary_prefix: Option<&str>,
-) -> Vec<String> {
+) -> Vec<Cow<'a, str>> {
     items
         .iter()
         .filter_map(user_message_text)
@@ -43,7 +45,7 @@ pub fn collect_compaction_user_messages(
         .collect()
 }
 
-fn user_message_text(item: &ResponseItem) -> Option<String> {
+fn user_message_text(item: &ResponseItem) -> Option<Cow<'_, str>> {
     let ResponseItem::Message { role, content, .. } = item else {
         return None;
     };
@@ -71,10 +73,10 @@ fn user_message_text(item: &ResponseItem) -> Option<String> {
         }
     }
 
-    if pieces.is_empty() {
-        None
-    } else {
-        Some(pieces.join(""))
+    match pieces.as_slice() {
+        [] => None,
+        [text] => Some(Cow::Borrowed(text)),
+        _ => Some(Cow::Owned(pieces.join(""))),
     }
 }
 

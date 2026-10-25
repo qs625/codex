@@ -113,7 +113,7 @@ pub fn collect_explicit_app_ids_from_messages(
 
 pub fn filter_connectors_for_user_messages(
     connectors: &[AppInfo],
-    user_messages: &[String],
+    user_messages: &[&str],
     explicitly_enabled_connectors: &HashSet<String>,
     skill_name_counts_lower: &HashMap<String, usize>,
 ) -> Vec<AppInfo> {
@@ -130,7 +130,8 @@ pub fn filter_connectors_for_user_messages(
         return Vec::new();
     }
 
-    let mentions = collect_tool_mentions_from_messages(user_messages);
+    let mentions =
+        collect_tool_mentions_from_message_refs(user_messages.iter().copied(), TOOL_MENTION_SIGIL);
     let mention_names_lower = mentions
         .plain_names
         .iter()
@@ -307,7 +308,7 @@ mod tests {
             make_connector("one", "Foo Bar"),
             make_connector("two", "Foo-Bar"),
         ];
-        let user_messages = vec!["use $foo-bar".to_string()];
+        let user_messages = vec!["use $foo-bar"];
         let explicitly_enabled_connectors = HashSet::new();
         let skill_name_counts_lower = HashMap::new();
 
@@ -324,7 +325,7 @@ mod tests {
     #[test]
     fn filter_connectors_for_user_messages_skips_when_skill_name_conflicts() {
         let connectors = vec![make_connector("one", "Todoist")];
-        let user_messages = vec!["use $todoist".to_string()];
+        let user_messages = vec!["use $todoist"];
         let explicitly_enabled_connectors = HashSet::new();
         let skill_name_counts_lower = HashMap::from([("todoist".to_string(), 1)]);
 
@@ -342,7 +343,7 @@ mod tests {
     fn filter_connectors_for_user_messages_skips_disabled_connectors() {
         let mut connector = make_connector("calendar", "Calendar");
         connector.is_enabled = false;
-        let user_messages = vec!["use $calendar".to_string()];
+        let user_messages = vec!["use $calendar"];
         let explicitly_enabled_connectors = HashSet::new();
         let selected = filter_connectors_for_user_messages(
             &[connector],
@@ -357,7 +358,7 @@ mod tests {
     #[test]
     fn filter_connectors_for_user_messages_skips_plugin_mentions() {
         let connectors = vec![make_connector("figma", "Figma")];
-        let user_messages = vec!["use [@figma](plugin://figma@openai-curated)".to_string()];
+        let user_messages = vec!["use [@figma](plugin://figma@openai-curated)"];
         let explicitly_enabled_connectors = HashSet::new();
         let selected = filter_connectors_for_user_messages(
             &connectors,
@@ -367,6 +368,19 @@ mod tests {
         );
 
         assert_eq!(selected, Vec::new());
+    }
+
+    #[test]
+    fn filter_connectors_for_user_messages_accepts_borrowed_app_paths() {
+        let connectors = vec![make_connector("calendar", "Calendar")];
+        let selected = filter_connectors_for_user_messages(
+            &connectors,
+            &["use [$calendar](app://calendar)"],
+            &HashSet::new(),
+            &HashMap::new(),
+        );
+
+        assert_eq!(selected, connectors);
     }
 
     #[test]

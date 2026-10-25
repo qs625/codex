@@ -2055,9 +2055,13 @@ pub(crate) async fn built_tools(
             });
 
         let user_messages = collect_user_messages(input);
+        let user_message_refs = user_messages
+            .iter()
+            .map(|message| message.as_ref())
+            .collect::<Vec<_>>();
         filter_connectors_for_user_messages(
             connectors,
-            &user_messages,
+            &user_message_refs,
             &effective_explicitly_enabled_connectors,
             skill_name_counts_lower.as_ref(),
         )

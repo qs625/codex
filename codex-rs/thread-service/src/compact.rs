@@ -1146,7 +1146,7 @@ pub(crate) fn compaction_status_from_result<T>(result: &CodexResult<T>) -> Compa
     }
 }
 
-pub(crate) fn collect_user_messages(items: &[ResponseItem]) -> Vec<String> {
+pub(crate) fn collect_user_messages(items: &[ResponseItem]) -> Vec<std::borrow::Cow<'_, str>> {
     codex_context_manager::collect_compaction_user_messages(items, Some(SUMMARY_PREFIX))
 }
 
