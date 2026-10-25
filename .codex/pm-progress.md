@@ -58,6 +58,24 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-266-high-leverage-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: performance-264/265 installed effective in `sha256:e4102d052eaa02007181a1427bae38d63195ec63d13f8b5c3026c329f774fd68`
+  files: one precisely bounded, previously unaudited runtime/client dataflow boundary and direct tests
+  base_commit: 75ef03571
+  status: discovery_in_progress
+  objective: Find at most one materially higher-leverage structural optimization than performance-265, backed by a repeat/frequency or payload-size argument and a locally provable behavior contract; otherwise return NO-GO.
+  design_intent: Remove an entire redundant representation, repeated pass or deep clone from a recurring or payload-proportional path without expanding state or architecture.
+  invariants: Existing API/wire/UI/order/error timing/concurrency/lifecycle behavior remains exact; each retained representation must have a distinct consumer or lifetime.
+  forbidden_paths: No cache, schema/state machine, dependency, unsafe, capacity hint, broad rewrite, speculative abstraction, invalid-input behavior change, recent 262-265 hotspots or wall-clock-only claim.
+  next_action: Owner_main completes a bounded closure and fixed reviewer pre-edit review, then reports one materially justified GO candidate or NO-GO.
+  validation: Pending.
+  commit: none
+
 - id: performance-265-next-bounded-dataflow-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
