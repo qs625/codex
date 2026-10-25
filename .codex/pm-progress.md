@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-201-thread-list-wire-projection-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `53c4f899a`; follows installed performance-200 but excludes its source-filter boundary
+  files: accepted persisted/cold `thread/list` rows from post-store acceptance through wire Thread projection and live status/metadata overlay, plus direct tests only
+  base_commit: 53c4f899a
+  status: discovery_in_progress
+  objective: Identify at most one repeated O(accepted-page-payload) deep clone, metadata reconstruction or complete projection after a stored row passes post-store filtering and before the final `Thread` response page is returned; otherwise return NO-GO.
+  constraints: Trace normal and `useStateDbOnly` accepted-row paths. Exclude the performance-200 source-filter fix, ThreadStore/state-db query and page ownership, history/rollout fallback, Git metadata lookup, pagination/cursor, protocol/schema and loaded/live architecture redesign.
+  go_gate: GO requires a reachable production page, the same owned accepted-row payload cloned or reconstructed more than once without distinct consumers, a local consuming/borrowing fix, exact field/overlay preservation and deterministic structural coverage.
+  invariants: Page membership/order/cursors, cwd/source/model/provider/title/timestamps/status, agent metadata/tree/lifecycle overlays, normal versus `useStateDbOnly`, errors, diagnostics and wire schema remain exact.
+  forbidden_paths: No cache, query/schema/index/cursor change, history load, Git redesign, live/persisted merge restoration, unsafe/shared mutable DTO, broad projector rewrite or wall-clock-only evidence.
+  next_action: Owner performs read-only ownership/call trace and returns one evidence-backed GO candidate or NO-GO; no edits, tests, build or reviewer until PM pre-design approval.
+  validation: pending discovery
+  commit: none
+
 - id: performance-200-thread-list-persisted-page-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
