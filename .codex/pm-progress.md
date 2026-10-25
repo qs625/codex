@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `87422d136`; independent of pending Prompt handoff delivery
   files: `codex-rs/thread-service/src/session/events_history.rs` durable conversation-item display handoff and focused tests only
   base_commit: 87422d136
-  status: implementation_in_progress
+  status: merged_pending_capsule_delivery
   objective: Identify at most one avoidable O(tool-output) deep clone or serialization of the same completed tool result before its required durable/display/model-context consumers diverge; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one successful native tool result and one error output only as needed. Distinguish required independent ownership for persisted event/history, model-visible context and client display. Exclude tool execution, ambiguous-side-effect reconciliation, external-agent protocol, schema changes and cross-turn caches.
   go_gate: GO requires a reachable production chain, a clone before ownership truly forks or a consumer that can borrow/move without changing ordering/durability, exact failure/retry evidence, a simplest sufficient local fix and structural regression coverage.
@@ -47,9 +47,12 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   rejected: Writer serialization is borrowed and not retained; ContextManager is a distinct truncating model-visible projection; call metadata clones are not payload-sized; consolidating display and model history would mix audit/replay with provider context.
   design: Keep the existing borrowed display helper for other callers. Add the narrowest owned display handoff for this durable path: apply retractions and presentation while borrowing the owned vector, then extend display by value. Preserve append -> flush -> display -> ContextManager -> usage ordering and all failure gates.
   review: Pre-design GO/PASS. Writer retains no payload after append/flush; retraction and presentation only borrow and create their own state. The owned helper must hold the display lock continuously, preserve display-before-presentation lock order, update borrowed projections before moving items, and remain unreachable on durability failure.
-  next_action: Owner implements the events_history.rs-only owned handoff, runs focused/full checks plus a non-release app-server build, obtains exact-diff/final review and commits in the dev checkout.
-  validation: discovery and pre-design review complete; implementation validation pending
-  commit: none
+  implementation: The durable conversation path now moves its owned rollout vector into display after append and flush, while retaining the borrowed helper for other callers. Retraction and presentation are updated under the existing lock order before the value move.
+  review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
+  next_action: Deliver together with performance-192 in the next complete Runtime Capsule.
+  validation: two targeted owned-display tests PASS; `cargo check -p thread-service` PASS; non-release app-server build PASS; target rustfmt and diff check PASS. Full thread-service remains blocked by the unrelated subtree-delete stack overflow.
+  commit: dev `77747271db3717a5d045c1859ccf9fff957910b5`; canonical merge `25ecf3e5c`
+  pending_capsule_delivery: canonical `25ecf3e5c`; installed source remains `736d3080090e7e08bd0f0dc31e6406d0c45432bf`
 
 - id: performance-192-outbound-history-projection-hotspot-discovery
   owner: /self/owner_dev
