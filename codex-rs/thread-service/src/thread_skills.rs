@@ -29,12 +29,19 @@ pub fn merge_thread_skills(
 }
 
 pub fn initial_thread_skills(initial_history: &InitialHistory) -> Vec<ThreadSkill> {
-    initial_history
-        .get_rollout_items()
-        .into_iter()
+    let rollout_items = match initial_history {
+        InitialHistory::New | InitialHistory::Cleared => &[],
+        InitialHistory::Resumed(resumed) => resumed.history.as_slice(),
+        InitialHistory::Forked(items) => items.as_slice(),
+    };
+
+    rollout_items
+        .iter()
         .rev()
         .find_map(|item| match item {
-            RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event)) => Some(event.skills),
+            RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event)) => {
+                Some(event.skills.clone())
+            }
             RolloutItem::SessionMeta(_)
             | RolloutItem::TurnContext(_)
             | RolloutItem::ResponseItem(_)
@@ -48,6 +55,8 @@ pub fn initial_thread_skills(initial_history: &InitialHistory) -> Vec<ThreadSkil
 mod tests {
     use super::*;
     use protocol::ThreadId;
+    use protocol::models::ResponseItem;
+    use protocol::protocol::CompactedItem;
     use protocol::protocol::ResumedHistory;
     use protocol::protocol::ThreadSkillKind;
     use protocol::protocol::ThreadSkillsUpdatedEvent;
@@ -58,6 +67,29 @@ mod tests {
             path: path.to_string(),
             kind,
         }
+    }
+
+    fn skills_update(skills: Vec<ThreadSkill>) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(ThreadSkillsUpdatedEvent {
+            skills,
+        }))
+    }
+
+    fn unrelated_response() -> RolloutItem {
+        RolloutItem::ResponseItem(ResponseItem::Message {
+            id: None,
+            role: "assistant".to_string(),
+            content: Vec::new(),
+            phase: None,
+        })
+    }
+
+    fn unrelated_compaction() -> RolloutItem {
+        RolloutItem::Compacted(CompactedItem {
+            message: "summary".to_string(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        })
     }
 
     #[test]
@@ -116,12 +148,10 @@ mod tests {
         let history = InitialHistory::Resumed(ResumedHistory {
             conversation_id: ThreadId::new(),
             history: vec![
-                RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(ThreadSkillsUpdatedEvent {
-                    skills: vec![older],
-                })),
-                RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(ThreadSkillsUpdatedEvent {
-                    skills: vec![newer.clone()],
-                })),
+                skills_update(vec![older]),
+                unrelated_response(),
+                skills_update(vec![newer.clone()]),
+                unrelated_compaction(),
             ],
             rollout_path: None,
         });
@@ -130,10 +160,52 @@ mod tests {
     }
 
     #[test]
-    fn initial_thread_skills_defaults_to_empty_without_updates() {
+    fn initial_thread_skills_uses_latest_forked_update() {
+        let older = thread_skill("older", "/tmp/older/SKILL.md", ThreadSkillKind::Explicit);
+        let newer = thread_skill("newer", "/tmp/newer/SKILL.md", ThreadSkillKind::All);
+        let history = InitialHistory::Forked(vec![
+            skills_update(vec![older]),
+            unrelated_compaction(),
+            skills_update(vec![newer.clone()]),
+            unrelated_response(),
+        ]);
+
+        assert_eq!(initial_thread_skills(&history), vec![newer]);
+    }
+
+    #[test]
+    fn initial_thread_skills_defaults_to_empty_without_history() {
         assert_eq!(
             initial_thread_skills(&InitialHistory::New),
             Vec::<ThreadSkill>::new()
         );
+        assert_eq!(
+            initial_thread_skills(&InitialHistory::Cleared),
+            Vec::<ThreadSkill>::new()
+        );
+    }
+
+    #[test]
+    fn initial_thread_skills_defaults_to_empty_without_updates() {
+        let history = InitialHistory::Forked(vec![unrelated_response(), unrelated_compaction()]);
+
+        assert_eq!(initial_thread_skills(&history), Vec::<ThreadSkill>::new());
+    }
+
+    #[test]
+    fn initial_thread_skills_latest_empty_update_overrides_older_skills() {
+        let older = thread_skill("older", "/tmp/older/SKILL.md", ThreadSkillKind::Explicit);
+        let history = InitialHistory::Resumed(ResumedHistory {
+            conversation_id: ThreadId::new(),
+            history: vec![
+                skills_update(vec![older]),
+                unrelated_response(),
+                skills_update(Vec::new()),
+                unrelated_compaction(),
+            ],
+            rollout_path: None,
+        });
+
+        assert_eq!(initial_thread_skills(&history), Vec::<ThreadSkill>::new());
     }
 }
