@@ -92,7 +92,7 @@ pub(crate) fn populate_projected_display_turns_from_rollout_items(
 
 fn apply_projected_display_turns(thread: &mut Thread, turns: Vec<Turn>) {
     thread.turns = turns;
-    apply_runtime_activity_items_from_persisted_turns(thread);
+    apply_runtime_activity_items_from_projected_turns(thread);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
 }
 
@@ -329,6 +329,38 @@ fn insert_persisted_items(
 pub(super) fn apply_runtime_activity_items_from_persisted_turns(thread: &mut Thread) {
     let persisted_turns = thread.turns.clone();
     apply_runtime_activity_items_from_turns(thread, &persisted_turns);
+}
+
+fn apply_runtime_activity_items_from_projected_turns(thread: &mut Thread) {
+    let projected_turns = std::mem::take(&mut thread.turns);
+    let mut ordinary_turns = Vec::with_capacity(projected_turns.len());
+    let mut subscription_items = Vec::new();
+    let mut command_items = Vec::new();
+    let mut saw_subscription = false;
+    let mut saw_command = false;
+
+    for turn in projected_turns {
+        match turn.id.as_str() {
+            "active-subscriptions" => {
+                saw_subscription = true;
+                subscription_items.extend(turn.items);
+            }
+            "active-commands" => {
+                saw_command = true;
+                command_items.extend(turn.items);
+            }
+            _ => ordinary_turns.push(turn),
+        }
+    }
+
+    thread.turns = ordinary_turns;
+    if saw_subscription {
+        thread.active_subscription_items = Some(subscription_items);
+    }
+    if saw_command {
+        thread.active_command_items = Some(command_items);
+    }
+    reconcile_command_execution_exit_notifications(thread);
 }
 
 pub(super) fn apply_active_command_items_from_projected_thread(thread: &mut Thread) {
@@ -872,6 +904,22 @@ mod restore_persisted_injected_context_turns_tests {
             aggregated_output: None,
             exit_code: None,
             duration_ms: None,
+        }
+    }
+
+    fn command_execution_exit_notification_item(
+        id: &str,
+        command_item_id: &str,
+        exit_code: i32,
+    ) -> ThreadItem {
+        ThreadItem::CommandExecutionNotification {
+            id: id.to_string(),
+            command_item_id: command_item_id.to_string(),
+            kind: CommandExecutionNotificationKind::Exit,
+            message: format!("Command {command_item_id} exited."),
+            output: Some(format!("exit {exit_code}\n")),
+            exit_code: Some(exit_code),
+            created_at_ms: 3_000,
         }
     }
 
@@ -1905,6 +1953,195 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(thread.active_subscription_items, Some(Vec::new()));
         assert_eq!(thread.active_command_items, Some(Vec::new()));
         assert_eq!(thread.turns.len(), 1);
+    }
+
+    #[test]
+    fn projected_activity_partition_matches_borrowed_semantics() {
+        let projected_turns = vec![
+            turn(
+                "turn-success",
+                vec![command_execution_item(
+                    "exec-success",
+                    CommandExecutionStatus::InProgress,
+                )],
+            ),
+            turn(
+                "active-subscriptions",
+                vec![schedule_subscribe_item(
+                    "active-subscription:sub-one",
+                    "sub-one",
+                    "first",
+                )],
+            ),
+            turn(
+                "active-commands",
+                vec![
+                    command_execution_item("exec-success", CommandExecutionStatus::InProgress),
+                    command_execution_item("exec-running-one", CommandExecutionStatus::InProgress),
+                ],
+            ),
+            turn(
+                "turn-failure",
+                vec![
+                    command_execution_item("exec-failure", CommandExecutionStatus::InProgress),
+                    command_execution_exit_notification_item(
+                        "exec-success:notification:exit",
+                        "exec-success",
+                        0,
+                    ),
+                    command_execution_exit_notification_item(
+                        "exec-failure:notification:exit",
+                        "exec-failure",
+                        7,
+                    ),
+                ],
+            ),
+            turn(
+                "active-subscriptions",
+                vec![schedule_subscribe_item(
+                    "active-subscription:sub-two",
+                    "sub-two",
+                    "second",
+                )],
+            ),
+            turn(
+                "active-commands",
+                vec![command_execution_item(
+                    "exec-running-two",
+                    CommandExecutionStatus::InProgress,
+                )],
+            ),
+            turn(
+                "turn-final",
+                vec![agent_message_item("msg-final", "finished")],
+            ),
+        ];
+        let mut borrowed = thread_with_turns(projected_turns.clone());
+        let borrowed_source = borrowed.turns.clone();
+        apply_runtime_activity_items_from_turns(&mut borrowed, &borrowed_source);
+        let mut owned = thread_with_turns(projected_turns);
+
+        apply_runtime_activity_items_from_projected_turns(&mut owned);
+
+        assert_eq!(owned, borrowed);
+        assert_eq!(
+            owned
+                .turns
+                .iter()
+                .map(|turn| turn.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["turn-success", "turn-failure", "turn-final"]
+        );
+        assert_eq!(
+            owned
+                .active_subscription_items
+                .as_ref()
+                .expect("subscription snapshot")
+                .iter()
+                .map(ThreadItem::id)
+                .collect::<Vec<_>>(),
+            vec!["active-subscription:sub-one", "active-subscription:sub-two"]
+        );
+        assert_eq!(
+            owned
+                .active_command_items
+                .as_ref()
+                .expect("command snapshot")
+                .iter()
+                .map(ThreadItem::id)
+                .collect::<Vec<_>>(),
+            vec!["exec-running-one", "exec-running-two"]
+        );
+        assert!(matches!(
+            &owned.turns[0].items[0],
+            ThreadItem::CommandExecution {
+                status: CommandExecutionStatus::Completed,
+                exit_code: Some(0),
+                ..
+            }
+        ));
+        assert!(matches!(
+            &owned.turns[1].items[0],
+            ThreadItem::CommandExecution {
+                status: CommandExecutionStatus::Failed,
+                exit_code: Some(7),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn projected_activity_partition_preserves_absent_and_present_empty_fields() {
+        let stale_subscription =
+            schedule_subscribe_item("active-subscription:stale", "stale", "stale");
+        let stale_command =
+            command_execution_item("stale-exec", CommandExecutionStatus::InProgress);
+        let mut absent = thread_with_turns(vec![turn(
+            "turn-1",
+            vec![agent_message_item("msg-1", "ordinary")],
+        )]);
+        absent.active_subscription_items = Some(vec![stale_subscription.clone()]);
+        absent.active_command_items = Some(vec![stale_command.clone()]);
+
+        apply_runtime_activity_items_from_projected_turns(&mut absent);
+
+        assert_eq!(
+            absent.active_subscription_items,
+            Some(vec![stale_subscription])
+        );
+        assert_eq!(absent.active_command_items, Some(vec![stale_command]));
+
+        let mut present_empty = thread_with_turns(vec![
+            turn("active-subscriptions", Vec::new()),
+            turn("turn-1", vec![agent_message_item("msg-1", "ordinary")]),
+            turn("active-commands", Vec::new()),
+        ]);
+        present_empty.active_subscription_items = Some(vec![schedule_subscribe_item(
+            "active-subscription:stale",
+            "stale",
+            "stale",
+        )]);
+        present_empty.active_command_items = Some(vec![command_execution_item(
+            "stale-exec",
+            CommandExecutionStatus::InProgress,
+        )]);
+
+        apply_runtime_activity_items_from_projected_turns(&mut present_empty);
+
+        assert_eq!(present_empty.active_subscription_items, Some(Vec::new()));
+        assert_eq!(present_empty.active_command_items, Some(Vec::new()));
+        assert_eq!(
+            present_empty
+                .turns
+                .iter()
+                .map(|turn| turn.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["turn-1"]
+        );
+    }
+
+    #[test]
+    fn projected_activity_partition_moves_large_ordinary_item_payload() {
+        let text = "x".repeat(1024 * 1024);
+        let text_ptr = text.as_ptr();
+        let mut thread = thread_with_turns(vec![turn(
+            "turn-large",
+            vec![ThreadItem::AgentMessage {
+                id: "msg-large".to_string(),
+                text,
+                phase: None,
+                memory_citation: None,
+            }],
+        )]);
+
+        apply_runtime_activity_items_from_projected_turns(&mut thread);
+
+        let ThreadItem::AgentMessage { text, .. } = &thread.turns[0].items[0] else {
+            panic!("expected agent message");
+        };
+        assert_eq!(text.as_ptr(), text_ptr);
+        assert_eq!(text.len(), 1024 * 1024);
+        assert!(text.bytes().all(|byte| byte == b'x'));
     }
 
     #[test]
