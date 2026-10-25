@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ba02d5157`; independent of pending performance-196 delivery
   files: cold/unloaded `thread/turns/list` persisted history acquisition, compaction-aware page projection and direct tests only
   base_commit: ba02d5157
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one repeated O(history-payload) full load, deep clone or complete projection of the same persisted history within one cold `thread/turns/list` request; otherwise return NO-GO.
   constraints: Read-only trace of one cold request, including cursor/page-size and compaction semantics. Exclude `thread/read`, loaded/live routing changes, protocol/schema, state-db freshness, rollout parser/recovery, caching and pagination redesign.
   go_gate: GO requires a reachable production request, identical payload work repeated without serving distinct page/compaction/error consumers, exact cursor and compact-boundary evidence, a simplest sufficient local fix and deterministic structural coverage.
@@ -51,8 +51,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: Cold turns-list now moves its owned rollout Vec into stable Limited filtering and one typed projection after all awaits. Borrowed and owned entrances share one legacy compact-summary insertion helper, while their reconstructions share the exact status-normalize, active-merge and latest-boundary prune tail. Loaded/live remains borrowed.
   review: Fixed reviewer final PASS after production dead-code visibility and rustfmt checks; no blocking findings or contract changes.
   merge: canonical main merge commit `43007e1c5`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `43007e1c5`, batching with performance-196; installed source remains `9122f7cf3bab9162e2239282d2fffc10c11ab333`.
-  next_action: Build one complete Runtime Capsule from canonical main with performance-196 and performance-197, restart once, and verify installed identity/state.
+  delivery: Batched with performance-196 in schema-v2/293-entry Runtime Capsule `sha256:4618513199b859a4097afd3ee24e2e4415ef976c303820f28c0695cad2a67c9d`, built from canonical source `4e655b07afdf0b1b594d735aceb4c01e1e6688f4`. Exact restart request `call_1b003943bad44ac692f2d78c6a2beb1e` completed `committed_active`; control revision `346310` selects the new release as externalCurrent and active running launch, previous `sha256:d2d05887fbb27a7092698b1f1ddbbcd4987441971db58a24f89f415d47318bff`, payload PID/PGID `29208`, app-server PID `29212`, and null pendingSelection/lastFailure. Deep strict codesign PASS. Historical supervision remains degraded independently.
+  next_action: None; installed effective.
   validation: Owned/borrowed projection equality and focused compaction tests PASS; pagination, requested items view, cold store history and rollback cursor tests PASS; `cargo check -p app-server`, debug app-server build, target rustfmt and diff check PASS. Two unrelated pre-existing reconstruction assertions and one unchanged loaded initial-context fixture remain failing.
   commit: `8e6c072157e755be778b099d51d1a868b5041f18`
 
@@ -65,7 +65,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ae1be6529`; semantically separate from installed loaded/live projection optimization
   files: cold/unloaded `thread/read` persisted rollout load, typed projection and direct tests only
   base_commit: ae1be6529
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one repeated O(history-payload) deep clone, parse or full projection of the same immutable persisted history within one cold/unloaded `thread/read(includeTurns=true|false)` request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one authoritative cold request from persisted rollout/state facts to the wire response. Exclude loaded/live routing, lifecycle/provider redesign, schema, pagination, caching, state-db freshness policy, rollout format and recovery changes.
   go_gate: GO requires a reachable production cold request, identical payload-sized work repeated without serving separate audit/model/display consumers, exact includeTurns/error/recovery evidence, a simplest sufficient local fix and deterministic structural coverage.
@@ -79,8 +79,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: Added private `ThreadReadView` carrying optional owned persisted items. Cold view projections borrow the first history then move its items upward; loaded/live returns None. Response code reuses Some(items) under the original metadata condition and retains the old async fallback for None. History absence remains None, not an empty Vec.
   review: Fixed reviewer final PASS after visibility and deterministic test-scope refinements; no blocking findings, API/schema/parser/recovery unchanged.
   merge: canonical main merge commit `227fc2824`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `227fc2824`; current installed Runtime Capsule remains `sha256:d2d05887fbb27a7092698b1f1ddbbcd4987441971db58a24f89f415d47318bff` from source `9122f7cf3bab9162e2239282d2fffc10c11ab333`.
-  next_action: Include in the next complete Runtime Capsule; no immediate restart required for this low-risk read-path optimization.
+  delivery: Batched with performance-197 in schema-v2/293-entry Runtime Capsule `sha256:4618513199b859a4097afd3ee24e2e4415ef976c303820f28c0695cad2a67c9d` from canonical source `4e655b07afdf0b1b594d735aceb4c01e1e6688f4`; restart and installed-state evidence are recorded under performance-197.
+  next_action: None; installed effective.
   validation: Cold history reuse, unknown-role persisted fallback, and loaded/live focused tests PASS; `cargo check -p app-server` PASS; debug app-server build PASS; target rustfmt and diff check PASS.
   commit: `a6699ef8665c3cd3d6473d199a2c90ce00d8fa35`
 
