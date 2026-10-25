@@ -54,6 +54,25 @@ Performance tranches 254 and 255 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-257-memory-stage-handoff-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: installed performance-243 move semantics; canonical main `bb0301747`
+  files: memory-service consolidation stage1 result selection to stage2 request handoff and direct tests only
+  base_commit: bb0301747
+  status: discovery_in_progress
+  objective: Identify at most one remaining same-purpose Vec staging, full payload clone, duplicate partition/filter traversal or directly movable owned representation outside performance-243; otherwise return NO-GO.
+  design_intent: Reuse owned stage outputs inside one consolidation while preserving exact selection, order and failure evidence.
+  problem_model: Performance-243 already moved the selected `Vec<Stage1Output>` instead of cloning it. A new candidate must be outside that change and serve the same sink; success/failure outputs, diagnostics, retry and persistence may legitimately need distinct ownership.
+  invariants: Exact selected items/order, failure aggregation/reporting, diagnostics, stage2 request bytes, cancellation/retry, lifecycle/token state and persisted memory result remain exact.
+  forbidden_paths: No selection/policy/concurrency/scheduling/persistence/schema/API change, lost diagnostics/failure evidence, cross-await temporary borrow, cross-run cache, unsafe/dependency/capacity hint, conflation of success/error representations or wall-clock-only GO.
+  next_action: Owner_main closes stage1 ownership through selection/error consumers and stage2/persistence; GO requires exact structural counts, simplest local design and fixed reviewer pre-edit PASS, otherwise evidence-backed NO-GO.
+  validation: Pending read-only discovery.
+  commit: none
+
 - id: performance-256-turn-session-attempt-preparation-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
