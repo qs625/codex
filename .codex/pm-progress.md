@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-193-tool-output-fanout-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `87422d136`; independent of pending Prompt handoff delivery
+  files: `codex-rs/thread-service/src/session/turn.rs` normal completed-tool result path from collected output through durable record, display/event and next model-context insertion only
+  base_commit: 87422d136
+  status: discovery_in_progress
+  objective: Identify at most one avoidable O(tool-output) deep clone or serialization of the same completed tool result before its required durable/display/model-context consumers diverge; otherwise return NO-GO.
+  constraints: Read-only discovery. Trace one successful native tool result and one error output only as needed. Distinguish required independent ownership for persisted event/history, model-visible context and client display. Exclude tool execution, ambiguous-side-effect reconciliation, external-agent protocol, schema changes and cross-turn caches.
+  go_gate: GO requires a reachable production chain, a clone before ownership truly forks or a consumer that can borrow/move without changing ordering/durability, exact failure/retry evidence, a simplest sufficient local fix and structural regression coverage.
+  invariants: Tool transaction call/output correlation and ordering, durable-before-follow-up barrier, display events, model-visible bytes, quarantine source mapping, retry/cancel, ambiguous side-effect handling and errors remain exact.
+  forbidden_paths: No shared mutable output, Arc/Cow/schema retrofit, deferred durability, fake output, event/display suppression, external provider branch, state-machine change or wall-clock-only evidence.
+  next_action: Owner reports one GO candidate with exact ownership fanout and test seam, or NO-GO showing why each clone serves a distinct consumer. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: performance-192-outbound-history-projection-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
