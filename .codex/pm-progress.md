@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: performance-198 NO-GO evidence; canonical main `e3f381ab2`
   files: `paginate_thread_turns` structural allocation/index selection and direct unit tests only
   base_commit: e3f381ab2
-  status: reviewer_pass_pending_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether the current O(H) `Vec<(usize, Turn)>` allocation and H shallow Turn moves can be replaced by index/range selection plus consuming drain/iteration without changing any cursor or ordering behavior; otherwise return NO-GO.
   constraints: Read-only. This is a structural allocation optimization, not a payload clone claim. Cover empty/default/clamped limits, Asc/Desc, forward/backward cursors, anchor exclusion, last page and invalid anchors.
   go_gate: GO requires an exact algebraic mapping from existing filtering/reversal to source indices and output order, zero extra O(H) allocation, no extra full sort/reverse, and a direct exhaustive table-test seam.
@@ -49,7 +49,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   pre_design_review: PASS. Formulas exactly match current Asc retain and Desc reverse+retain behavior. Preserve empty→parse→clamp→first-anchor validation order; compute cursor bytes from immutable source endpoints before consuming; use saturating/min arithmetic, explicit O(P) capacity and page-only reverse.
   implementation: Pagination now computes source `[start,end)` and cursor endpoint indices before consuming the owned Turn Vec, allocates only an explicitly sized O(P) response Vec, moves selected Turns once, and reverses only Desc pages. Empty/error/anchor/limit ordering remains exact.
   review: Fixed reviewer exact-diff PASS; Asc/Desc formulas, endpoint cursors, duplicate first-match and direct test scope have no blocking findings.
-  next_action: PM exact-diff acceptance and Git merge `8656e2a9605f8c49ff59ec55a5055acc06b7524e` into canonical main, then record low-risk Capsule boundary.
+  merge: canonical main merge commit `d21f83d1d`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `d21f83d1d`; installed Runtime Capsule remains `sha256:4618513199b859a4097afd3ee24e2e4415ef976c303820f28c0695cad2a67c9d` from source `4e655b07afdf0b1b594d735aceb4c01e1e6688f4`.
+  next_action: Include in the next complete Runtime Capsule; no immediate restart required for this low-risk pagination optimization.
   validation: Six direct pagination tests plus forward/backward, items-view and rollback invalid-anchor integrations PASS; `cargo check -p app-server`, debug app-server build, target rustfmt and diff check PASS.
   commit: `8656e2a9605f8c49ff59ec55a5055acc06b7524e`
 
