@@ -2244,6 +2244,121 @@ fn thread_list_includes_store_thread_without_rollout_path() -> Result<()> {
 }
 
 #[test]
+fn thread_read_cold_include_turns_reuses_authoritative_store_history() -> Result<()> {
+    run_current_thread_test_with_stack(async {
+        let codex_home = TempDir::new()?;
+        let thread_id = protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000124")?;
+        let store_id = Uuid::new_v4().to_string();
+        create_config_toml_with_thread_store(codex_home.path(), &store_id)?;
+        let store = InMemoryThreadStore::for_id(store_id.clone());
+        let _in_memory_store = InMemoryThreadStoreId { store_id };
+        seed_external_root_store_thread(&store, thread_id, codex_home.path(), Vec::new()).await?;
+
+        let loader_overrides = LoaderOverrides::without_managed_config_for_tests();
+        let config = ConfigBuilder::default()
+            .codex_home(codex_home.path().to_path_buf())
+            .fallback_cwd(Some(codex_home.path().to_path_buf()))
+            .loader_overrides(loader_overrides.clone())
+            .build()
+            .await?;
+        let client = in_process::start(InProcessStartArgs {
+            arg0_paths: Arg0DispatchPaths::default(),
+            config: Arc::new(config),
+            cli_overrides: Vec::new(),
+            loader_overrides,
+            strict_config: false,
+            cloud_requirements: CloudRequirementsLoader::default(),
+            thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
+            feedback: CodexFeedback::new(),
+            log_db: None,
+            state_db: None,
+            environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
+            config_warnings: Vec::new(),
+            session_source: SessionSource::Cli.into(),
+            enable_codex_api_key_env: false,
+            initialize: InitializeParams {
+                client_info: ClientInfo {
+                    name: "codex-app-server-tests".to_string(),
+                    title: None,
+                    version: "0.1.0".to_string(),
+                },
+                capabilities: Some(InitializeCapabilities {
+                    experimental_api: true,
+                    ..Default::default()
+                }),
+            },
+            channel_capacity: in_process::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
+        })
+        .await?;
+
+        let calls_before_summary = store.calls().await;
+        let summary_result = client
+            .request(ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(1),
+                params: ThreadReadParams {
+                    thread_id: thread_id.to_string(),
+                    include_turns: false,
+                },
+            })
+            .await?
+            .expect("cold metadata-only thread/read should succeed");
+        let summary: ThreadReadResponse = serde_json::from_value(summary_result)?;
+        let calls_after_summary = store.calls().await;
+        let summary_read_delta = calls_after_summary.read_thread - calls_before_summary.read_thread;
+        assert!(summary_read_delta >= 2);
+        assert!(summary.thread.turns.is_empty());
+        assert!(summary.runtime_restart_history.is_empty());
+
+        let calls_before_with_turns = store.calls().await;
+        let with_turns_result = client
+            .request(ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(2),
+                params: ThreadReadParams {
+                    thread_id: thread_id.to_string(),
+                    include_turns: true,
+                },
+            })
+            .await?
+            .expect("cold includeTurns thread/read should succeed");
+        let with_turns: ThreadReadResponse = serde_json::from_value(with_turns_result)?;
+        let calls_after_with_turns = store.calls().await;
+        assert_eq!(
+            calls_after_with_turns.read_thread - calls_before_with_turns.read_thread,
+            summary_read_delta,
+            "cold includeTurns read should not add a response-local history reload"
+        );
+        assert_eq!(
+            turn_user_texts(&with_turns.thread.turns),
+            vec!["history from store"]
+        );
+        assert_eq!(with_turns.runtime_restart_history.len(), 1);
+        assert_eq!(
+            with_turns.runtime_restart_history[0].message.as_deref(),
+            Some("history from store")
+        );
+
+        let loaded = client
+            .request(ClientRequest::ThreadLoadedList {
+                request_id: RequestId::Integer(3),
+                params: ThreadLoadedListParams {
+                    cursor: None,
+                    limit: Some(10),
+                },
+            })
+            .await?
+            .expect("thread/loaded/list should succeed");
+        let loaded: ThreadLoadedListResponse = serde_json::from_value(loaded)?;
+        assert!(
+            loaded.data.iter().all(|id| id != &thread_id.to_string()),
+            "external cold reads should not load the thread"
+        );
+
+        client.shutdown().await?;
+        Ok(())
+    })
+}
+
+#[test]
 fn thread_read_and_list_project_external_root_terminal_facts_without_live_runtime() -> Result<()> {
     run_current_thread_test_with_stack(async {
         let codex_home = TempDir::new()?;
