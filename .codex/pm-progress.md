@@ -65,14 +65,17 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: performance-275 canonical committed pending compatible Capsule delivery
-  files: read-only candidate discovery; exact implementation scope must be proposed before any edit
+  files: codex-rs/mcp-service/src/openai_file.rs production rewrite helper and existing inline direct tests only
   base_commit: a7baf4be8
-  status: read_only_audit_in_progress
-  objective: Identify one new independent, evidence-backed ownership/allocation or code-health boundary with a small sufficient implementation slice.
-  constraints: Read-only only until PM accepts a candidate and fixed reviewer gives pre-edit GO. Exclude performance-258–275 files and semantic hotspots, active UI/Windows work, Runtime Launcher/Capsule, schemas/protocols and broad state-machine changes. Do not revisit rejected command-service or multi-agent clone candidates from 275.
-  go_gate: Prove exact production/direct-test call sites, trigger frequency, before/after ownership or complexity, independent sinks/lifetimes, invariants, forbidden paths and focused regression matrix. Prefer a real payload-proportional copy, redundant representation or obsolete narrow path; return NO-GO for cosmetic or weak-benefit candidates.
-  next_action: Owner performs a strict read-only audit and obtains fixed reviewer pre-edit review; no product edit is authorized.
-  validation: Pending.
+  status: implementation_authorized
+  objective: Remove the full nested MCP arguments map clone and equality scan from successful Apps `openai/fileParams` rewrites while preserving upload and rewrite semantics.
+  design_intent: Keep the owned original map immutable across sequential uploads, collect only successful `(borrowed field name, owned replacement Value)` results, then apply replacements once after every upload succeeds.
+  problem_model: Each eligible approved Apps MCP call deep-clones all B nested argument bytes, retains original and clone across awaits, inserts W required replacements into the clone, then deep-compares both maps before returning one owner. There is only one returned rewrite sink, but duplicate field declarations require every occurrence to read the immutable original and repeat uploads in declaration order.
+  invariants: Preserve exact returned JSON/key order, None/nonobject/no-metadata pass-through, declared-field/index upload order and count, duplicate last-write-wins output, missing/non-string behavior, auth/path/error text, first-error timing, sequential concurrency and failure atomicity. Earlier external uploads may exist on a later error exactly as today, but no partial rewritten arguments may be returned.
+  forbidden_paths: Do not mutate in place during the upload loop; do not change tool-call flow/execution/service/session traits, mcp-types metadata/schema/protocol, approval/events/audit, uploader, persistence/state/concurrency, performance-258–275, UI/Windows or Launcher/Capsule code.
+  implementation_shape: In the private rewrite function, replace the full map clone with a deferred ordered list of borrowed field names and owned replacement Values, then insert after the loop; strengthen inline tests for complete-object preservation, key order, duplicate upload order/last-write-wins, missing/non-string fields and later-failure external-effect ordering.
+  next_action: Owner implements the exact single-file deferred-application design, obtains fixed reviewer actual-diff PASS, runs focused mcp-service tests/check plus non-release app-server build, and reports a canonical commit.
+  validation: Read-only audit closed the approved host-owned Apps MCP call chain and proved caller-level invocation/audit/fallback clones are independent sinks and out of scope. Fixed reviewer returned `276 pre-edit PASS`, confirming duplicate and empty-array semantics, failure atomicity, map key-order behavior, lifetime soundness, benefit sufficiency and single-file scope. PM inspected the current clone/compare loop and accepts the deferred-application design as the smallest sufficient change.
   commit: none
 
 - id: performance-code-health-275-independent-boundary-audit
