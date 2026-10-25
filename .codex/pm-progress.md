@@ -126,7 +126,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `b1a5ec9f8`; performance-180 merged
   files: `codex-rs/tool-service` normal built-in/dynamic tool schema assembly and projection only
   base_commit: b1a5ec9f8
-  status: completed_on_dev
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one repeated deep clone, serialization or full tool-schema projection within a single normal tool assembly, with a narrow tool-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude connector/app-mention resolution, model-service request building, protocol/schema shape changes, MCP refresh and cross-turn caches.
   go_gate: GO requires a reachable production assembly chain, identical immutable schema payload work repeated within one build, exact ordering/collision/ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -138,9 +138,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Validity uses the exact current projector, all-invalid behavior, source wording/order, provider-visible tool order/schema, namespace collision/sort, builtin/dynamic precedence, defer_loading, code mode and runtime search output remain exact.
   blocker_resolution: Discovery ran on owner_main. Owner_dev implemented on canonical base `b1a5ec9f8` and reused fixed reviewer `/self/owner_dev/reviewer`.
   predesign_review: Conditional PASS. The early phase must be pure owned dynamic definition projection only: no append, name reservation, collision/sort/precedence mutation or other assembly side effects. All commit side effects remain at the original function-domain position. Validity must be the current projector success fact, not post-collision/code-mode final non-emptiness. Discovery consumes only the boolean at its original position; runtime `search_infos_from_parts` remains unchanged.
-  next_action: Merge the single performance-181 dev commit to canonical main.
+  next_action: Include canonical merge `00e222b61628b5a6bacc22b6a56bc792f3a9799c` in the next batched Runtime Capsule delivery and verify installed release identity.
   validation: Final exact-diff review PASS. `rustfmt --edition 2024` on the three changed domain files (stable-only imports_granularity warning); focused dynamic projection tests 2/2; focused discovery source test 1/1; full `cargo test -p codex-tool-service` 116/116; `cargo check -p codex-tool-service` PASS; affected `cargo check -p thread-service` PASS; `git diff --check` PASS. Cargo.lock restored clean.
-  commit: single dev commit recorded in branch history
+  commit: dev `4c4001e5369c8295043d249da9998d8e58abdf9f`; canonical merge `00e222b61628b5a6bacc22b6a56bc792f3a9799c`; pending_capsule_delivery
 
 - id: performance-180-model-request-payload-hotspot-discovery
   owner: /self/owner_dev
