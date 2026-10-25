@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ee5d1e275`; independent of pending performance-199 delivery
   files: persisted/cold `thread/list` page ownership, metadata projection and direct tests only
   base_commit: ee5d1e275
-  status: go_pending_pre_design_review
+  status: implementation_in_progress
   objective: Identify at most one repeated O(page-payload) deep clone, metadata reconstruction or complete projection after ThreadStore/state-db returns an owned persisted page and before wire response construction; otherwise return NO-GO.
   constraints: Read-only trace of normal and `useStateDbOnly` persisted listing for one page. Exclude history/rollout fallback, loaded/live overlay redesign, Git metadata lookup already optimized in performance-191, schema, pagination cursor and store query changes.
   go_gate: GO requires a reachable production page, the same owned metadata payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix and deterministic structural coverage.
@@ -47,7 +47,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   rejected: Wire source/top-level agent fields may be distinct consumers; lifecycle/id/query/cursor clones have separate consumers; store preview fallback, history and Git paths are outside scope.
   before_after: Filter-stage source reconstruction accepted rows 1 -> 0 before the unchanged wire reconstruction, rejected rows 1 -> 0; four explicit clone calls per examined row -> 0, with zero query/page/cursor or wire changes.
   design: In `accepts_post_store_thread`, pass `&thread.source` directly to `source_kind_matches` and retain the cwd predicate. Do not alter the projector or matcher contract.
-  next_action: Fixed reviewer performs read-only pre-design review of matcher metadata independence, all SessionSource/SubAgent variants, cwd predicate order and the narrowest direct/integration coverage. No implementation before PASS.
+  pre_design_review: PASS. Enrichment changes only ThreadSpawn payload fields while the matcher is variant-only, so direct borrowing is exact for filter results. Preserve source→cwd predicate order and the real wire enrichment. The only removed side effect is a warning from constructing a discarded enriched source for a rejected invalid-path row; accepted-row/wire diagnostics remain.
+  next_action: Owner applies only the direct-borrow filter change, adds variant/cwd contract coverage, runs focused app-server tests/check/debug build, then obtains fixed-reviewer exact-diff PASS before commit.
   validation: complete production ownership/filter/projection trace; tracked clean; no tests/build required
   commit: none
 
