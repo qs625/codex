@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ae1be6529`; semantically separate from installed loaded/live projection optimization
   files: cold/unloaded `thread/read` persisted rollout load, typed projection and direct tests only
   base_commit: ae1be6529
-  status: reviewer_pass_pending_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one repeated O(history-payload) deep clone, parse or full projection of the same immutable persisted history within one cold/unloaded `thread/read(includeTurns=true|false)` request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one authoritative cold request from persisted rollout/state facts to the wire response. Exclude loaded/live routing, lifecycle/provider redesign, schema, pagination, caching, state-db freshness policy, rollout format and recovery changes.
   go_gate: GO requires a reachable production cold request, identical payload-sized work repeated without serving separate audit/model/display consumers, exact includeTurns/error/recovery evidence, a simplest sufficient local fix and deterministic structural coverage.
@@ -50,7 +50,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   pre_design_review: PASS. Use a private non-wire `ThreadReadView` envelope or equivalent. Cold reads preserve `history=None` as `persisted_items=None` so the existing fallback/error remains; loaded/live always return None. Holding the owned Vec across awaits is safe, but no item borrow may cross await. A single successful persisted snapshot for thread/run-config/restart projections is contract-compatible and more consistent.
   implementation: Added private `ThreadReadView` carrying optional owned persisted items. Cold view projections borrow the first history then move its items upward; loaded/live returns None. Response code reuses Some(items) under the original metadata condition and retains the old async fallback for None. History absence remains None, not an empty Vec.
   review: Fixed reviewer final PASS after visibility and deterministic test-scope refinements; no blocking findings, API/schema/parser/recovery unchanged.
-  next_action: PM exact-diff acceptance and Git merge `a6699ef8665c3cd3d6473d199a2c90ce00d8fa35` into canonical main, then record low-risk Capsule delivery boundary.
+  merge: canonical main merge commit `227fc2824`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `227fc2824`; current installed Runtime Capsule remains `sha256:d2d05887fbb27a7092698b1f1ddbbcd4987441971db58a24f89f415d47318bff` from source `9122f7cf3bab9162e2239282d2fffc10c11ab333`.
+  next_action: Include in the next complete Runtime Capsule; no immediate restart required for this low-risk read-path optimization.
   validation: Cold history reuse, unknown-role persisted fallback, and loaded/live focused tests PASS; `cargo check -p app-server` PASS; debug app-server build PASS; target rustfmt and diff check PASS.
   commit: `a6699ef8665c3cd3d6473d199a2c90ce00d8fa35`
 
