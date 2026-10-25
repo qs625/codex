@@ -4962,7 +4962,7 @@ impl AgentControl {
         };
         let snapshot = state.live_thread_activity_snapshot(thread_id).await;
         normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
-            manager_available: snapshot.manager_available,
+            manager_available: true,
             active_event_subscription_count: snapshot.active_event_subscription_count,
             thread_found: snapshot.thread_found,
             has_active_turn: snapshot.has_active_turn,
