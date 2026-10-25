@@ -49,15 +49,15 @@ Performance tranche 229 is installed effective in Runtime Capsule `sha256:816efe
   depends_on: canonical main `3bc6e1bd8`; independent of the closed renderer bundle-splitting sequence
   files: root-worker renderer App/bootstrap/project/sidebar thread-loading effects, appServerClient request wrappers, and direct request-count tests only
   base_commit: 3bc6e1bd8
-  status: in_progress_read_only_discovery
+  status: no_go_complete
   objective: Identify at most one duplicate startup app-server request or one full-history `thread/read(include_history=true)` issued before user selection that can be removed at an existing boundary; otherwise return NO-GO.
   design_intent: Reduce deterministic startup IPC or history I/O while preserving the metadata-only navigation path and the exact restored-selected-thread behavior.
   problem_model: Projects/sidebar startup should use one metadata-only `thread/list(useStateDbOnly: true)` authority. A separate selected-thread read may be necessary only after restoration or explicit navigation. The audit must close the actual effect/callback/request chain and distinguish list metadata, selected-thread history, live snapshot/listener and retry work before classifying duplication.
   invariants: First startup with and without a restored selected thread, project grouping/sidebar navigation, project switching, selected-thread restoration, loaded/cold authority, listener ordering, lifecycle overlays, error/retry/empty behavior and request parameters remain exact.
   forbidden_paths: No cache, persisted/client state, schema/protocol/wire change, combining requests with different authorities, delaying required listener or selected-thread restoration, removing retries, broad effect rewrite, per-thread rollout fallback, eager history read, or optimization without exact request/I/O counts.
   go_gate: GO requires a reachable production chain, exact before/after request count or history-I/O count for the affected startup state, proof that both calls have the same authority and parameters or that a read is pre-selection eager, the simplest sufficient existing-boundary edit, fixed reviewer pre-edit PASS, and focused coverage for first startup, no selection, restored selection, project switch, loaded/cold and failure/retry/empty states.
-  next_action: Owner maps the complete startup request matrix and obtains fixed reviewer GO/NO-GO before any source edit; dispatched at canonical `88d798104`.
-  validation: pending
+  next_action: Close without source edits, tests, build or Capsule delivery. Preserve the existing metadata-list, selection and recovery authorities.
+  validation: Read-only call-chain closure found one logical normal-startup metadata list using `thread/list(useStateDbOnly: true)`; further list RPCs are cursor pagination. App resolves recovery focus, remembered selection or default fallback and sets `selectedThreadId` before the selected-thread effect issues `thread/read(includeTurns: true)`; empty/safe-entry states issue no read. Extra refresh/read calls belong to typed durable restart recovery, launcher failure evidence, explicit navigation, reconnect hydration or bounded conversation-epoch retry and therefore have distinct temporal/recovery authority. App-server list authority is state-DB metadata plus live overlay without rollout fallback, while read authority is a loaded live display snapshot or cold persisted history. Fixed reviewer independently PASSed NO-GO: no same-parameter, same-purpose, same-authority startup duplicate and no full-history read before selection. Dev tracked worktree remained clean at `88d798104`; no tests, build or commit were needed.
   commit: none
 
 - id: performance-230-renderer-secondary-bundle-audit
