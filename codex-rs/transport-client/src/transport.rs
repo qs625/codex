@@ -2,10 +2,6 @@ use crate::default_client::CodexHttpClient;
 use crate::default_client::CodexRequestBuilder;
 use async_trait::async_trait;
 use bytes::Bytes;
-use transport_client_types::Request;
-use transport_client_types::RequestBody;
-use transport_client_types::Response;
-use transport_client_types::TransportError;
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use http::HeaderMap;
@@ -14,6 +10,10 @@ use http::StatusCode;
 use tracing::Level;
 use tracing::enabled;
 use tracing::trace;
+use transport_client_types::Request;
+use transport_client_types::RequestBody;
+use transport_client_types::Response;
+use transport_client_types::TransportError;
 
 pub type ByteStream = BoxStream<'static, Result<Bytes, TransportError>>;
 
@@ -41,8 +41,14 @@ impl ReqwestTransport {
         }
     }
 
-    fn build(&self, req: Request) -> Result<CodexRequestBuilder, TransportError> {
-        let prepared = req.prepare_body_for_send().map_err(TransportError::Build)?;
+    fn build(
+        &self,
+        req: Request,
+        observe_json: impl FnOnce(&[u8]),
+    ) -> Result<CodexRequestBuilder, TransportError> {
+        let prepared = req
+            .prepare_body_for_send_observing_json(observe_json)
+            .map_err(TransportError::Build)?;
 
         let Request {
             method,
@@ -78,28 +84,39 @@ impl ReqwestTransport {
     }
 }
 
-fn request_body_for_trace(req: &Request) -> String {
+fn trace_non_json_request(req: &Request, trace_enabled: bool) {
+    if !trace_enabled {
+        return;
+    }
     match req.body.as_ref() {
-        Some(RequestBody::Json(body)) => body.to_string(),
-        Some(RequestBody::Raw(body)) => format!("<raw body: {} bytes>", body.len()),
-        None => String::new(),
+        Some(RequestBody::Json(_)) => {}
+        Some(RequestBody::Raw(body)) => {
+            trace!(
+                "{} to {}: <raw body: {} bytes>",
+                req.method,
+                req.url,
+                body.len()
+            );
+        }
+        None => {
+            trace!("{} to {}: ", req.method, req.url);
+        }
     }
 }
 
 #[async_trait]
 impl HttpTransport for ReqwestTransport {
     async fn execute(&self, req: Request) -> Result<Response, TransportError> {
-        if enabled!(Level::TRACE) {
-            trace!(
-                "{} to {}: {}",
-                req.method,
-                req.url,
-                request_body_for_trace(&req)
-            );
-        }
-
+        let trace_enabled = enabled!(Level::TRACE);
+        trace_non_json_request(&req, trace_enabled);
+        let trace_context = trace_enabled.then(|| (req.method.clone(), req.url.clone()));
         let url = req.url.clone();
-        let builder = self.build(req)?;
+        let builder = self.build(req, |json| {
+            if let Some((method, url)) = trace_context {
+                let body = std::str::from_utf8(json).expect("serialized JSON is valid UTF-8");
+                trace!("{} to {}: {}", method, url, body);
+            }
+        })?;
         let resp = builder.send().await.map_err(Self::map_error)?;
         let status = resp.status();
         let headers = resp.headers().clone();
@@ -123,17 +140,16 @@ impl HttpTransport for ReqwestTransport {
     }
 
     async fn stream(&self, req: Request) -> Result<StreamResponse, TransportError> {
-        if enabled!(Level::TRACE) {
-            trace!(
-                "{} to {}: {}",
-                req.method,
-                req.url,
-                request_body_for_trace(&req)
-            );
-        }
-
+        let trace_enabled = enabled!(Level::TRACE);
+        trace_non_json_request(&req, trace_enabled);
+        let trace_context = trace_enabled.then(|| (req.method.clone(), req.url.clone()));
         let url = req.url.clone();
-        let builder = self.build(req)?;
+        let builder = self.build(req, |json| {
+            if let Some((method, url)) = trace_context {
+                let body = std::str::from_utf8(json).expect("serialized JSON is valid UTF-8");
+                trace!("{} to {}: {}", method, url, body);
+            }
+        })?;
         let resp = builder.send().await.map_err(Self::map_error)?;
         let status = resp.status();
         let headers = resp.headers().clone();
