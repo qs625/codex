@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-275-independent-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: performance-273/274 installed effective in Runtime Capsule `sha256:47e0df1400b5e8288531d47685fd3fd1299974f9258254b89456e59f6eeb17ca`
+  files: read-only candidate discovery; exact implementation scope must be proposed before any edit
+  base_commit: de40b9aa1
+  status: read_only_audit_in_progress
+  objective: Identify one independent, evidence-backed ownership/allocation or code-health boundary with a small sufficient implementation slice, excluding performance-258–274 and all active UI/Windows work.
+  constraints: Read-only only until PM accepts a candidate and fixed reviewer gives pre-edit GO. Exclude files and semantic hotspots touched by performance-258–274, conversation UI redesign, Windows exec-policy validation, Runtime Launcher/Capsule delivery, schemas/protocols and broad state-machine changes. Prefer an existing owned value copied solely for a serial consumer, redundant representation, or narrow obsolete compatibility path with provable callers and measurable before/after cost.
+  go_gate: Report exact files/call sites, before/after ownership or complexity, independent sinks/lifetimes, invariants, forbidden paths, focused regression matrix and why the simplest sufficient change cannot be smaller. Return NO-GO if evidence is weak or benefit is merely cosmetic.
+  next_action: Owner performs a strict read-only audit and obtains fixed reviewer pre-edit review; no product edit is authorized.
+  validation: Pending.
+  commit: none
+
 - id: performance-code-health-274-bounded-boundary-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
