@@ -67,12 +67,12 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-279 canonical committed pending compatible Capsule delivery
   files: read-only candidate discovery; exact implementation scope must be proposed before any edit
   base_commit: 1bb760f54
-  status: read_only_audit_in_progress
+  status: no_go_completed
   objective: Identify one new independent high-leverage ownership, allocation, repeated-work or narrow code-health boundary with a smallest sufficient implementation slice.
   constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–279 files and semantic hotspots, active UI/Windows work, Runtime Launcher/Capsule, schemas/protocols and broad state-machine changes. Do not recycle prior rejected candidates.
   go_gate: Prove exact production/direct-test call sites, trigger frequency, before/after cost, independent sinks/lifetimes, invariants, forbidden paths and focused regression matrix. Prefer routine or payload-proportional work; return NO-GO for cosmetic or abstraction-expanding changes.
-  next_action: Owner performs strict read-only audit and obtains fixed reviewer pre-edit review; no implementation is authorized.
-  validation: Pending.
+  next_action: No implementation authorized. Deliver performance-279 independently, then begin a fresh audit outside performance-258–280 files and semantic hotspots.
+  validation: Owner completed the strict read-only audit at canonical `05c701366bb3c3602d3a89af902251bcfff6a54d` with no tracked changes. The only lead with closed production reachability, ownership cost, lifetime/lock/await analysis and a focused regression matrix was `OpenAiModelsManager::try_load_cache`, but that exact full-catalog clone removal was already completed and installed as performance-278 (`a87d4c4330268932f3d44f344e40d779b12356c7`). The current baseline already moves the decoded catalog into `apply_remote_models`, so there is no remaining eligible cost to remove. All other partial leads failed the required production/direct-test call-site, frequency, before/after cost, independent lifetime and invariant gates. Fixed reviewer pre-edit PASSed the NO-GO with no findings. No code edits, formatting, tests or builds were performed.
   commit: none
 
 - id: performance-code-health-279-independent-boundary-audit
