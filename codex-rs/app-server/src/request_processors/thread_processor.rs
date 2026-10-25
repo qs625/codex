@@ -445,9 +445,12 @@ pub(super) fn merge_persisted_resume_metadata_from_history(
     persisted_metadata: &mut ThreadMetadata,
     thread_history: &InitialHistory,
 ) {
-    if let Some(run_config) =
-        latest_thread_run_config(thread_history.get_rollout_items().as_slice())
-    {
+    let rollout_items: &[RolloutItem] = match thread_history {
+        InitialHistory::New | InitialHistory::Cleared => &[],
+        InitialHistory::Resumed(resumed) => resumed.history.as_slice(),
+        InitialHistory::Forked(items) => items.as_slice(),
+    };
+    if let Some(run_config) = latest_thread_run_config(rollout_items) {
         persisted_metadata.run_config = Some(run_config);
     }
     merge_persisted_resume_metadata(request_overrides, typesafe_overrides, persisted_metadata);

@@ -89,6 +89,7 @@ mod thread_processor_behavior_tests {
     use protocol::protocol::SessionSource;
     use protocol::protocol::SubAgentSource;
     use protocol::protocol::ThreadRunConfig;
+    use protocol::protocol::ThreadRunConfigUpdatedEvent;
     use serde_json::json;
     use state::ThreadMetadataBuilder;
     use std::collections::BTreeMap;
@@ -301,6 +302,158 @@ mod thread_processor_behavior_tests {
             typesafe_overrides.sandbox_mode,
             Some(protocol::config_types::SandboxMode::DangerFullAccess)
         );
+    }
+
+    fn run_config_event(run_config: ThreadRunConfig) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+            ThreadRunConfigUpdatedEvent { run_config },
+        ))
+    }
+
+    fn unrelated_response_item() -> RolloutItem {
+        RolloutItem::ResponseItem(ResponseItem::Message {
+            id: None,
+            role: "assistant".to_string(),
+            content: Vec::new(),
+            phase: None,
+        })
+    }
+
+    fn metadata_with_run_config(
+        thread_id: ThreadId,
+        run_config: ThreadRunConfig,
+    ) -> ThreadMetadata {
+        let mut metadata = ThreadMetadataBuilder::new(
+            thread_id,
+            test_path_buf("/tmp/rollout.jsonl"),
+            Utc::now(),
+            SessionSource::Cli,
+        )
+        .build("openai");
+        metadata.run_config = Some(run_config);
+        metadata
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_from_resumed_history_uses_latest_run_config() {
+        let thread_id = ThreadId::new();
+        let stale = ThreadRunConfig {
+            model: "stale".to_string(),
+            model_provider: "stale-provider".to_string(),
+            reasoning_effort: Some(ReasoningEffort::High),
+            service_tier: Some("priority".to_string()),
+        };
+        let older = ThreadRunConfig {
+            model: "older".to_string(),
+            model_provider: "older-provider".to_string(),
+            reasoning_effort: Some(ReasoningEffort::High),
+            service_tier: Some("priority".to_string()),
+        };
+        let latest = ThreadRunConfig {
+            model: "latest".to_string(),
+            model_provider: "latest-provider".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        };
+        let history = InitialHistory::Resumed(protocol::protocol::ResumedHistory {
+            conversation_id: thread_id,
+            history: vec![
+                run_config_event(older),
+                unrelated_response_item(),
+                run_config_event(latest.clone()),
+                compacted("after"),
+            ],
+            rollout_path: Some(test_path_buf("/tmp/rollout.jsonl")),
+        });
+        let mut metadata = metadata_with_run_config(thread_id, stale);
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+
+        merge_persisted_resume_metadata_from_history(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &history,
+        );
+
+        assert_eq!(metadata.run_config, Some(latest));
+        assert_eq!(typesafe_overrides.model, Some("latest".to_string()));
+        assert_eq!(
+            request_overrides,
+            Some(HashMap::from([(
+                "model_reasoning_effort".to_string(),
+                serde_json::Value::Null,
+            )]))
+        );
+        assert_eq!(typesafe_overrides.service_tier, Some(None));
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_from_forked_history_uses_latest_run_config() {
+        let thread_id = ThreadId::new();
+        let stale = ThreadRunConfig {
+            model: "stale".to_string(),
+            model_provider: "stale-provider".to_string(),
+            reasoning_effort: Some(ReasoningEffort::High),
+            service_tier: Some("priority".to_string()),
+        };
+        let latest = ThreadRunConfig {
+            model: "forked-latest".to_string(),
+            model_provider: "forked-provider".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        };
+        let history = InitialHistory::Forked(vec![
+            run_config_event(stale.clone()),
+            compacted("between"),
+            run_config_event(latest.clone()),
+            unrelated_response_item(),
+        ]);
+        let mut metadata = metadata_with_run_config(thread_id, stale);
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+
+        merge_persisted_resume_metadata_from_history(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &history,
+        );
+
+        assert_eq!(metadata.run_config, Some(latest));
+        assert_eq!(typesafe_overrides.model, Some("forked-latest".to_string()));
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_without_history_event_keeps_fallback() {
+        let histories = [
+            InitialHistory::New,
+            InitialHistory::Cleared,
+            InitialHistory::Forked(vec![unrelated_response_item(), compacted("summary")]),
+        ];
+
+        for history in histories {
+            let thread_id = ThreadId::new();
+            let fallback = ThreadRunConfig {
+                model: "fallback".to_string(),
+                model_provider: "fallback-provider".to_string(),
+                reasoning_effort: Some(ReasoningEffort::High),
+                service_tier: Some("priority".to_string()),
+            };
+            let mut metadata = metadata_with_run_config(thread_id, fallback.clone());
+            let mut request_overrides = None;
+            let mut typesafe_overrides = ConfigOverrides::default();
+
+            merge_persisted_resume_metadata_from_history(
+                &mut request_overrides,
+                &mut typesafe_overrides,
+                &mut metadata,
+                &history,
+            );
+
+            assert_eq!(metadata.run_config, Some(fallback));
+            assert_eq!(typesafe_overrides.model, Some("fallback".to_string()));
+        }
     }
 
     #[test]
