@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ae1be6529`; semantically separate from installed loaded/live projection optimization
   files: cold/unloaded `thread/read` persisted rollout load, typed projection and direct tests only
   base_commit: ae1be6529
-  status: implementation_in_progress
+  status: reviewer_pass_pending_merge
   objective: Identify at most one repeated O(history-payload) deep clone, parse or full projection of the same immutable persisted history within one cold/unloaded `thread/read(includeTurns=true|false)` request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one authoritative cold request from persisted rollout/state facts to the wire response. Exclude loaded/live routing, lifecycle/provider redesign, schema, pagination, caching, state-db freshness policy, rollout format and recovery changes.
   go_gate: GO requires a reachable production cold request, identical payload-sized work repeated without serving separate audit/model/display consumers, exact includeTurns/error/recovery evidence, a simplest sufficient local fix and deterministic structural coverage.
@@ -48,9 +48,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   design: Return a private non-wire cold-view envelope carrying the first owned persisted items. Reuse its slice for response projections; loaded/live or unavailable-item paths retain the existing fallback. Do not borrow across await or change ThreadStore/protocol/schema/recovery APIs.
   before_after: Cold response-local full history loads/parses 2 -> 1; external cold includeTurns=true total including independent ensure path typically 3 -> 2. No deep clone added.
   pre_design_review: PASS. Use a private non-wire `ThreadReadView` envelope or equivalent. Cold reads preserve `history=None` as `persisted_items=None` so the existing fallback/error remains; loaded/live always return None. Holding the owned Vec across awaits is safe, but no item borrow may cross await. A single successful persisted snapshot for thread/run-config/restart projections is contract-compatible and more consistent.
-  next_action: Owner implements the private cold-view envelope only, adds request-scoped read-delta and semantic regressions without parser hooks, runs focused app-server tests/check/debug build, then obtains fixed-reviewer exact-diff PASS before commit.
-  validation: production call chain and ownership trace complete; tracked clean; no tests/build required
-  commit: none
+  implementation: Added private `ThreadReadView` carrying optional owned persisted items. Cold view projections borrow the first history then move its items upward; loaded/live returns None. Response code reuses Some(items) under the original metadata condition and retains the old async fallback for None. History absence remains None, not an empty Vec.
+  review: Fixed reviewer final PASS after visibility and deterministic test-scope refinements; no blocking findings, API/schema/parser/recovery unchanged.
+  next_action: PM exact-diff acceptance and Git merge `a6699ef8665c3cd3d6473d199a2c90ce00d8fa35` into canonical main, then record low-risk Capsule delivery boundary.
+  validation: Cold history reuse, unknown-role persisted fallback, and loaded/live focused tests PASS; `cargo check -p app-server` PASS; debug app-server build PASS; target rustfmt and diff check PASS.
+  commit: `a6699ef8665c3cd3d6473d199a2c90ce00d8fa35`
 
 - id: performance-195-rollout-writer-serialization-hotspot-discovery
   owner: /self/owner_dev
