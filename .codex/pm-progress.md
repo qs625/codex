@@ -26,6 +26,25 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
 
 ## Active Work
 
+- id: performance-186-transport-response-body-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `1cb642937`; independent of installed performance-185 request-body optimization
+  files: `codex-rs/transport-client` HTTP response/error body materialization and immediate consumers only
+  base_commit: 1cb642937
+  status: discovery_in_progress
+  objective: Identify at most one repeated full response-body clone, UTF-8 conversion, serialization or owned projection within a single execute/stream success or error path, with measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude request preparation, retry state machines, stream framing/backpressure redesign, telemetry/redaction changes, protocol/schema changes and cross-attempt caches.
+  go_gate: GO requires a reachable production path, byte-identical immutable response payload work repeated within one attempt, exact error/status/stream/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
+  invariants: Response bytes, status/headers, error type/message/body, streaming chunk order/backpressure, retry classification, telemetry/redaction, cancellation and provider-visible behavior remain exact.
+  forbidden_paths: No buffering a streaming success body, changing error truncation/decoding policy, hiding response content, schema/API redesign, persistent cache or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only discovery and reports one GO candidate with exact before/after ownership and tests, or NO-GO. No implementation before fixed-reviewer pre-design approval.
+  validation: pending
+  commit: none
+
 - id: performance-185-transport-request-body-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
