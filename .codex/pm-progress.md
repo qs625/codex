@@ -67,15 +67,16 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-273 canonical committed pending compatible Capsule delivery
   files: codex-rs/app-server/src/request_processors/workflow_processor.rs production and existing inline tests only
   base_commit: c90e3fa3e
-  status: implementation_in_progress
+  status: canonical_committed_pending_capsule_delivery
   objective: Delete one full WorkflowRun deep clone from successful workflow start/resume response and notification handoff.
   design_intent: Extract the terminal watcher run_id before moving the original full run into the immediate notification, retaining exactly one necessary full clone for the independent RPC response.
   problem_model: Every successful workflow start/resume currently creates two full O(N+B) clones plus the original: response clone, notification clone and original retained only for its small run_id after await. WorkflowRun includes nested summary, JSON inputs/output, bindings and status payloads.
   invariants: Immediate notification and response bytes remain exact; notification send remains awaited before terminal watcher spawn; run-id filtering, nonterminal/Lagged handling, updates ownership, cancellation point and direct finish_run_update behavior remain unchanged.
   forbidden_paths: Do not change workflow-api/protocol/schema/WorkflowRun/OutgoingMessage, workflow persistence/cache/state machine, finish_run_update, response/notification independent sink ownership, or add trait/cache/state/dependency/unsafe/capacity changes; do not touch performance-258–273.
-  next_action: Implement the single-file ownership move, obtain fixed reviewer actual-diff PASS, run focused workflow processor tests and app-server build, then report a commit for PM acceptance and compatible Capsule batching with performance-273.
-  validation: Read-only closure found start and resume share finish_started_run. The terminal watcher consumes only run_id and updates; response and immediate notification require independent full runs. After extracts run_id, clones once for response, moves the original to notification, awaits send, then spawns the watcher. Fixed reviewer explicitly marked performance-274 pre-edit PASS/GO and confirmed ordering, filtering and one-file scope. Existing inline tests cover immediate-before-terminal ordering, terminal run-id/nonterminal/Lagged filtering, and the non-target direct update path.
-  commit: pending
+  next_action: Batch this low-risk runtime ownership optimization with performance-273 into the next complete Runtime Capsule.
+  validation: Read-only closure found start and resume share finish_started_run. The implementation extracts run_id, clones the full run once for the response, moves the original into the awaited immediate notification, and only then spawns the terminal watcher. Immediate notification/response payloads, await/cancellation point, terminal filtering and finish_run_update remain unchanged. Fixed reviewer pre-edit and actual-diff reviews PASSed with no findings. Owner passed 3/3 focused started-run tests, 1/1 direct-update regression, app-server check, non-release app-server build, target rustfmt and diff checks. PM verified the exact single-file +3/-2 diff against the design and invariants.
+  delivery: Pending compatible batch delivery with performance-273 after canonical commit `f87eadb20`; current installed Runtime Capsule remains `sha256:1afeabc7b01e875907a082ffb6ad2d4af43f32aaac663f987248ec982c1ed21a` from source `ffe37eba3165d27b936a94a37ce75b9f64df627d`.
+  commit: canonical `f87eadb20`
 
 - id: performance-code-health-273-bounded-boundary-audit
   owner: /self/owner_main
