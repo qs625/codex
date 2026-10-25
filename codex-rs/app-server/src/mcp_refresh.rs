@@ -184,12 +184,19 @@ where
     for (threads, config) in planned_groups {
         match config {
             Ok(config) => {
-                for (index, thread_id) in threads {
+                let ((last_index, last_thread_id), preceding_threads) = threads
+                    .split_last()
+                    .expect("every MCP refresh group should contain at least one thread");
+                for &(index, thread_id) in preceding_threads {
                     results[index] = Some(Ok(McpRefreshQueueItem {
                         thread_id,
                         config: config.clone(),
                     }));
                 }
+                results[*last_index] = Some(Ok(McpRefreshQueueItem {
+                    thread_id: *last_thread_id,
+                    config,
+                }));
             }
             Err(error) => {
                 let error_kind = error.kind();
@@ -360,7 +367,7 @@ mod tests {
                 (external_thread_id, refresh_snapshot),
             ]),
             rejected_thread_id: external_thread_id,
-            submitted_thread_ids: Mutex::new(Vec::new()),
+            submitted_refreshes: Mutex::new(Vec::new()),
             snapshot_reads: AtomicUsize::new(0),
             planning_calls: AtomicUsize::new(0),
         };
@@ -417,7 +424,7 @@ mod tests {
                 ),
             ]),
             rejected_thread_id: ThreadId::new(),
-            submitted_thread_ids: Mutex::new(Vec::new()),
+            submitted_refreshes: Mutex::new(Vec::new()),
             snapshot_reads: AtomicUsize::new(0),
             planning_calls: AtomicUsize::new(0),
         };
@@ -476,7 +483,7 @@ mod tests {
             live_thread_ids: thread_ids.clone(),
             refresh_snapshots,
             rejected_thread_id: ThreadId::new(),
-            submitted_thread_ids: Mutex::new(Vec::new()),
+            submitted_refreshes: Mutex::new(Vec::new()),
             snapshot_reads: AtomicUsize::new(0),
             planning_calls: AtomicUsize::new(0),
         };
@@ -516,7 +523,7 @@ mod tests {
             live_thread_ids: Vec::new(),
             refresh_snapshots: HashMap::new(),
             rejected_thread_id: ThreadId::new(),
-            submitted_thread_ids: Mutex::new(Vec::new()),
+            submitted_refreshes: Mutex::new(Vec::new()),
             snapshot_reads: AtomicUsize::new(0),
             planning_calls: AtomicUsize::new(0),
         };
@@ -589,7 +596,7 @@ mod tests {
                 (second_good_thread_id, good_snapshot),
             ]),
             rejected_thread_id: ThreadId::new(),
-            submitted_thread_ids: Mutex::new(Vec::new()),
+            submitted_refreshes: Mutex::new(Vec::new()),
             snapshot_reads: AtomicUsize::new(0),
             planning_calls: AtomicUsize::new(0),
         };
@@ -604,13 +611,16 @@ mod tests {
             runtime.submitted_thread_ids(),
             vec![first_good_thread_id, second_good_thread_id]
         );
+        let submitted_refreshes = runtime.submitted_refreshes();
+        assert_eq!(submitted_refreshes.len(), 2);
+        assert_eq!(submitted_refreshes[0].1, submitted_refreshes[1].1);
 
         let second_missing_thread_id = ThreadId::new();
         let strict_runtime = FakeRefreshRuntime {
             live_thread_ids: vec![missing_thread_id, second_missing_thread_id],
             refresh_snapshots: HashMap::new(),
             rejected_thread_id: ThreadId::new(),
-            submitted_thread_ids: Mutex::new(Vec::new()),
+            submitted_refreshes: Mutex::new(Vec::new()),
             snapshot_reads: AtomicUsize::new(0),
             planning_calls: AtomicUsize::new(0),
         };
@@ -829,16 +839,25 @@ mod tests {
         live_thread_ids: Vec<ThreadId>,
         refresh_snapshots: HashMap<ThreadId, LiveThreadConfigRefreshSnapshot>,
         rejected_thread_id: ThreadId,
-        submitted_thread_ids: Mutex<Vec<ThreadId>>,
+        submitted_refreshes: Mutex<Vec<(ThreadId, McpServerRefreshConfig)>>,
         snapshot_reads: AtomicUsize,
         planning_calls: AtomicUsize,
     }
 
     impl FakeRefreshRuntime {
         fn submitted_thread_ids(&self) -> Vec<ThreadId> {
-            self.submitted_thread_ids
+            self.submitted_refreshes
                 .lock()
-                .expect("submitted thread ids")
+                .expect("submitted refreshes")
+                .iter()
+                .map(|(thread_id, _)| *thread_id)
+                .collect()
+        }
+
+        fn submitted_refreshes(&self) -> Vec<(ThreadId, McpServerRefreshConfig)> {
+            self.submitted_refreshes
+                .lock()
+                .expect("submitted refreshes")
                 .clone()
         }
     }
@@ -909,16 +928,19 @@ mod tests {
         fn submit_live_thread_op(
             &self,
             thread_id: ThreadId,
-            _op: Op,
+            op: Op,
         ) -> BoxFuture<'_, CodexResult<String>> {
             Box::pin(async move {
                 if thread_id == self.rejected_thread_id {
                     Err(CodexErr::ThreadNotFound(thread_id))
                 } else {
-                    self.submitted_thread_ids
+                    let Op::RefreshMcpServers { config } = op else {
+                        panic!("expected MCP refresh op");
+                    };
+                    self.submitted_refreshes
                         .lock()
-                        .expect("submitted thread ids")
-                        .push(thread_id);
+                        .expect("submitted refreshes")
+                        .push((thread_id, config));
                     Ok("queued".to_string())
                 }
             })
