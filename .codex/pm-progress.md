@@ -65,14 +65,17 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: performance-275/276 installed effective in Runtime Capsule `sha256:499d23b4dba2c9d40cb1053870408ed6bf7eceda452ab0243ffce1753d9e3661`
-  files: read-only candidate discovery; exact implementation scope must be proposed before any edit
+  files: codex-rs/skill-service-api/src/app_mentions.rs production connector filter and existing inline direct tests only
   base_commit: 522c184e7
-  status: read_only_audit_in_progress
-  objective: Identify one new independent high-leverage ownership, allocation, repeated-work or narrow code-health boundary with a smallest sufficient implementation slice.
-  constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–276 files and semantic hotspots, active UI/Windows work, Runtime Launcher/Capsule, schemas/protocols and broad state-machine changes. Do not recycle prior rejected candidates.
-  go_gate: Prove exact production/direct-test call sites, realistic trigger frequency, before/after cost, independent sinks/lifetimes, invariants, forbidden paths, focused regression matrix and why the change cannot be smaller. Return NO-GO if benefit is cosmetic, cold-only without meaningful payload cost, or requires new abstraction/state.
-  next_action: Owner performs strict read-only audit and obtains fixed reviewer pre-edit review; no implementation is authorized.
-  validation: Pending.
+  status: implementation_authorized
+  objective: Clone only the selected enabled AppInfo values in connector filtering, eliminating the full enabled connector catalog deep clone and its empty-path cost.
+  design_intent: Fast-return when user and explicit selections are empty, compute enabled-only slug counts over borrowed AppInfo values, then scan the original catalog in order and clone only connectors that pass the unchanged selection predicate.
+  problem_model: Every built-tools connector filter currently deep-clones all N enabled AppInfo values and B nested metadata bytes into a temporary Vec before checking empty inputs, builds counts over that owned Vec, then moves only K selected values into the result. Startup prewarm/history snapshots commonly pass empty inputs; normal turns still clone B rather than required selected Bk.
+  invariants: Preserve exact selected by-value AppInfo payloads and catalog order, immutable inputs, enabled-only ambiguity counts, disabled exclusion even under explicit ID, duplicate slug ambiguity, explicit/linked/plain mention semantics, plugin exclusion, skill conflicts, normalization and fresh per-build resolution.
+  forbidden_paths: Do not change the public build_connector_slug_counts helper, thread-service/built_tools callers, discovery/refresh, mention parser/resolver, tool exposure, schema/protocol, cache/state/concurrency, performance-258–276, UI/Windows or Launcher/Capsule code.
+  implementation_shape: Move the existing empty-input return before catalog work, locally count enabled connector slugs by borrowing, then filter enabled connectors in original order and clone only after the unchanged insertion predicate succeeds; do not allocate a Vec of references or add an abstraction.
+  next_action: Owner implements the exact single-file borrowed-scan/final-clone design, obtains fixed reviewer actual-diff PASS, runs focused skill-service-api tests/check plus non-release app-server build, and reports a canonical commit.
+  validation: Read-only audit found one non-test built_tools caller used by ordinary turns, sampling rebuild/fallback, rollback/history snapshots, startup prewarm, compact and prompt debug. Fixed reviewer returned `277 pre-edit PASS`, confirming payload significance, enabled-only slug/order semantics, required K output ownership, independence from older text-scan work and single-file scope. PM inspected the current eager `.cloned().collect()` path and accepts the local borrowed-count design.
   commit: none
 
 - id: performance-code-health-276-independent-boundary-audit
