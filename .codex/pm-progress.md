@@ -37,14 +37,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `68f27514e`; independent of pending performance-204 delivery
   files: `thread/read` after authoritative loaded/cold snapshot acquisition through final metadata/lifecycle overlay and `ThreadReadResponse` assembly
   base_commit: 68f27514e
-  status: discovery_in_progress
+  status: discovery_complete_pending_pre_design_review
   objective: Identify at most one repeated O(thread-payload) clone, metadata reconstruction or complete projection after `thread/read` has acquired its authoritative loaded or cold snapshot and before returning the final wire response; otherwise return NO-GO.
   constraints: Read-only trace of loaded/running and cold/unloaded read, including `includeTurns`/history modes and final live metadata overlays. Exclude snapshot acquisition/history parsing already optimized, thread/list, store schema/query, protocol/schema, Git repository reads and runtime architecture redesign.
   go_gate: GO requires a reachable production request, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact loaded/cold authority preservation and deterministic structural coverage.
   invariants: Turns/items ordering and completeness, includeTurns behavior, lifecycle/status/usage, cwd/source/provider/model/title/timestamps, agent metadata/tree, errors/diagnostics and wire schema remain exact.
   forbidden_paths: No cache, store/schema/query change, loaded/persisted merge restoration, unsafe/shared mutable DTO, broad runtime/projector API redesign or wall-clock-only evidence.
-  next_action: Owner performs read-only authoritative-snapshot-to-response ownership trace and returns one GO candidate or NO-GO; no edits/tests/build/reviewer before PM decision.
-  validation: pending discovery
+  discovery: GO. `read_thread_view` returns `(ThreadReadView, bool)` from every authority branch but immediately discards the bool. Loaded `includeTurns=false` nevertheless calls `active_in_progress_turn_snapshot().await.is_some()` to produce that dead value; the helper constructs or clones an owned active `Turn`. The unified final lifecycle overlay later reads the authoritative lifecycle facts it actually consumes.
+  design: Replace the discarded tuple carrier with a direct `ThreadReadView` expression across all branches and delete the loaded metadata-only active-turn snapshot call. Keep the final lifecycle overlay as the sole lifecycle consumer; do not add a bool API or alter shared runtime/state traits.
+  before_after: Loaded + `includeTurns=false` + active turn removes one O(active-turn payload) owned snapshot/clone plus one mutex/await read. Loaded with turns and all cold paths remain unchanged; final overlay retains its required 0/1 active snapshot.
+  evidence: The discarded tuple value has no observer, error surface or downstream reuse. Final Thread is moved into `ThreadReadResponse`; run config and restart history still derive from separately retained persisted items where required.
+  risk: Removing a semantically empty await narrows only the scheduling window; final overlay still executes after Thread projection and reads the latest runtime facts. Do not expand into final overlay optimization.
+  next_action: Fixed reviewer verifies the discarded-value proof, all branch/error mappings, final lifecycle authority/order, direct-view refactor scope and existing active-loaded metadata-only test seam before implementation.
+  validation: Complete loaded/cold/includeTurns ownership and await trace; tracked clean; no tests/build required for discovery.
   commit: none
 
 - id: performance-204-thread-list-live-overlay-ownership-discovery
