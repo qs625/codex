@@ -32,6 +32,24 @@ Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-220-live-activity-snapshot-adjacent-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_boundary_discovery
+  depends_on: canonical main `793e7c924`; follows code-health-219 but excludes its separate external/status failing test
+  files: `LiveThreadActivitySnapshot` remaining four fields, sole producer, two agent/control consumers and direct tests
+  base_commit: 793e7c924
+  status: dispatched_read_only
+  objective: Determine whether one remaining activity snapshot fact or the method boundary can be deleted or narrowed with real net simplification, or return NO-GO.
+  design_intent: Map each field's producer variation and consumer decision role. GO only when removal avoids duplicate lookup/lock/await work and reduces production surface without moving complexity.
+  invariants: Agent lifecycle normalization, thread-found semantics, active-turn/status reads, active event subscription liveness, native/external routing and async observation order remain exact.
+  forbidden_paths: No agent-runtime state-machine change, helper/facade/schema/state addition, async-read reordering, presentation/display/history expansion, or repair of the separate external-without-manager status inconsistency.
+  next_action: Owner performs the exact field/producer/caller/test matrix and seeks fixed-reviewer approval before any edit.
+  validation: Pending discovery; dev checkout was fast-forwarded to canonical `793e7c924` and tracked clean with only its pre-existing untracked artifacts.
+  commit: pending
+
 - id: code-health-219-narrow-live-runtime-candidate-selection
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
