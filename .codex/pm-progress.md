@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: code-health-202-failed-turn-auto-retry-fixture-diagnosis
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_test_contract_diagnosis
+  depends_on: canonical main after performance-201 merge; test failure observed during performance-201 validation
+  files: `thread_list_reports_system_error_idle_flag_after_failed_turn`, its mock response setup and the minimum retry/lifecycle contract helpers only
+  base_commit: pending current canonical sync
+  status: pending_dispatch
+  objective: Determine whether the failed-turn thread-list integration is stale under durable retry semantics, whether it still protects a valid observable contract, and the smallest correct fixture/assertion repair; otherwise return NO-GO.
+  constraints: Read-only diagnosis first. Distinguish production regression from single-response mock exhaustion. Trace the exact retry lifecycle and when persisted/list-visible SystemError or idle flags are observable.
+  go_gate: GO requires a deterministic test-only repair that preserves the current durable auto-retry liveness contract and still validates a meaningful thread-list lifecycle invariant.
+  invariants: Retryable failures continue automatically; no production retry count, backoff, lifecycle, persistence, list semantics or runtime code may change for a fixture repair.
+  forbidden_paths: No production special-case, disabling retry, finite retry cap, sleeps/timing-only stabilization, weakening assertions without a replacement observable contract, or broad mock framework rewrite.
+  next_action: Sync owner checkout to canonical, perform read-only diagnosis, and return GO/NO-GO plus exact deterministic fixture seam; no edits/tests/reviewer before PM decision.
+  validation: pending diagnosis
+  commit: none
+
 - id: performance-201-thread-list-wire-projection-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
@@ -37,7 +56,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `53c4f899a`; follows installed performance-200 but excludes its source-filter boundary
   files: accepted persisted/cold `thread/list` rows from post-store acceptance through wire Thread projection and live status/metadata overlay, plus direct tests only
   base_commit: 53c4f899a
-  status: reviewer_pass_pending_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one repeated O(accepted-page-payload) deep clone, metadata reconstruction or complete projection after a stored row passes post-store filtering and before the final `Thread` response page is returned; otherwise return NO-GO.
   constraints: Trace normal and `useStateDbOnly` accepted-row paths. Exclude the performance-200 source-filter fix, ThreadStore/state-db query and page ownership, history/rollout fallback, Git metadata lookup, pagination/cursor, protocol/schema and loaded/live architecture redesign.
   go_gate: GO requires a reachable production page, the same owned accepted-row payload cloned or reconstructed more than once without distinct consumers, a local consuming/borrowing fix, exact field/overlay preservation and deterministic structural coverage.
@@ -51,7 +70,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   pre_design_review: PASS. Fixed reviewer confirmed the generic projected lifecycle is unconditionally overwritten before every await/observer/overlay, all non-lifecycle fields and history stats remain unchanged, retained reconciliation and final overlay inputs/order remain exact, and `take()` is the simplest sufficient solution. No production helper is justified.
   implementation: Accepted rows now move persisted `thread_status` into the retained reconciliation owner with `take()`. The generic projector receives `None`; its unobservable placeholder is still overwritten immediately by the unchanged list-specific cold lifecycle projection. The existing state-db-only integration now covers payload-bearing metadata SystemError against conflicting normal rollout lifecycle and the matching metadata-only path.
   review: Fixed reviewer exact-diff final PASS with no blocking findings; ownership, overwrite timing, live overlay/reconciliation authority, regression scope and unrelated churn all conform to the approved design.
-  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  merge: canonical main merge commit `2df79b732`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `2df79b732`; installed Runtime Capsule remains `sha256:505315ab184aa572c85d83dd147007cd735cc8d18c46c9704159ecac10c285d1` from source `f6a8ece199156a930f6449699a492aacf98c9297`.
+  next_action: Include in the next complete Runtime Capsule; no immediate restart required for this low-risk ownership optimization.
   validation: New focused regression and live-running overlay integration PASS; `cargo check -p app-server`, debug app-server build and diff check PASS. Existing `thread_list_reports_system_error_idle_flag_after_failed_turn` reproducibly fails because durable auto-retry requests a second mock response that the unchanged single-response fixture does not provide; reviewer confirmed it is unrelated and should be repaired separately.
   commit: `2811f810e954ea7f2b7e86652e5d4b0d95df332c`
 
