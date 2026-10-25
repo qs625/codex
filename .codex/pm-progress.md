@@ -49,16 +49,16 @@ Performance tranche 229 is installed effective in Runtime Capsule `sha256:816efe
   depends_on: canonical main `547a28351`; follows merged performance-232 in the same private WebSocket incremental path
   files: `codex-rs/model-service/src/client/websocket.rs` incremental baseline/prefix comparison and direct tests only
   base_commit: 547a28351
-  status: in_progress_read_only_discovery
+  status: owner_complete_pending_merge
   objective: Determine whether the reusable-WebSocket incremental path can eliminate the temporary owned concatenated baseline built by cloning `previous_request.input` and `last_response.items_added`, while preserving exact suffix/source behavior; otherwise return NO-GO.
   design_intent: Compare the request prefix against the two existing borrowed baseline segments and derive the same suffix offset without allocating or copying the baseline.
   problem_model: After non-input request properties match, the current path appears to clone the full previous input and clone/append all response-added items solely to call `starts_with` and obtain the combined length. The audit must prove these vectors are immutable and live long enough, and that no downstream owner consumes the concatenated baseline.
   invariants: Full-versus-incremental selection, response item ordering/equality, empty-delta policy, exact suffix and aligned `input_sources`, mismatch traces, stale/closed/unauthorized retry, HTTP fallback, `previous_response_id`, and canonical `last_request` remain exact.
   forbidden_paths: No mutation/consumption of stored request or last response, iterator collection into another buffer, source-sidecar change, request/schema/API change, generalized abstraction, cross-attempt cache, altered retry/session state or combining with another optimization.
   go_gate: GO requires complete producer/lifetime/consumer closure, exact before/after item clone/allocation counts for matched and mismatched prefixes, a simplest sufficient borrowed segmented-prefix implementation, fixed reviewer pre-edit PASS and focused coverage across first-segment mismatch, second-segment mismatch, exact/empty delta, non-empty suffix and source alignment.
-  next_action: Owner obtains fixed reviewer GO/NO-GO before editing; dispatched at canonical `1240548a0`.
-  validation: pending
-  commit: none
+  next_action: PM exact-diff acceptance passed; merge owner commit `6b3cd7e98` by Git, rerun canonical focused validation and add it to the pending Capsule boundary.
+  validation: Producer/lifetime closure proved `previous_request.input` remains owned by `last_request`, ordered response items are moved into an owned local `LastResponse`, and both can be synchronously borrowed; the concatenated baseline had no other consumer. The implementation passes the two slices to the existing private helper, sequentially `strip_prefix` matches them, derives the same combined source offset and owns only the returned suffix/source vectors. For non-empty segments, previous-input item clones/traversal fall 1→0, response-item clones/traversal 1→0, the baseline Vec allocation 1→0 and the separate response clone allocation 1→0; final suffix/source allocations remain 1 each. Fixed reviewer pre-edit PASSed GO and implementation/final-test reviews PASSed. Target rustfmt passed; focused model-service suites passed 8 incremental, 16 stale retry/fallback and 5 Responses compatibility/source-sidecar tests. Tests cover both segment mismatches and short inputs, exact empty-delta policy, non-empty suffix/source alignment, source length mismatch and an empty response segment. Cargo.lock noise was restored. PM accepted the exact one-file diff: no collection, abstraction, API/schema, retry/session, HTTP or previous-response-id change.
+  commit: owner `6b3cd7e985b31375901f4c9ec0b4adf6164b9eee`; canonical merge pending
 
 - id: performance-232-model-request-payload-ownership-audit
   owner: /self/owner_dev
