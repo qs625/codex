@@ -31,7 +31,6 @@ import {
   SelfCommandDialog,
   type SelfCommandProject,
 } from "./components/SelfCommandDialog";
-import { SettingsPanel } from "./components/SettingsPanel";
 import { TerminalPanel } from "./components/TerminalPanel";
 import {
   BrowserIcon,
@@ -292,6 +291,10 @@ function lazyRightPanelComponent(exportName: LazyRightPanelExport) {
 const FilePreviewPanel = lazyRightPanelComponent("FilePreviewPanel");
 const GitDiffPreviewPanel = lazyRightPanelComponent("GitDiffPreviewPanel");
 const RightPanel = lazyRightPanelComponent("RightPanel");
+const SettingsPanel = lazy(async () => {
+  const module = await import("./components/SettingsPanel");
+  return { default: module.SettingsPanel };
+});
 
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
 
@@ -5024,10 +5027,12 @@ function App() {
         onArchiveThread={(threadId) => void archiveThread(threadId)}
       />
       {isSettingsOpen ? (
-        <SettingsPanel
-          onClose={() => setIsSettingsOpen(false)}
-          workspacePath={workspace}
-        />
+        <Suspense fallback={null}>
+          <SettingsPanel
+            onClose={() => setIsSettingsOpen(false)}
+            workspacePath={workspace}
+          />
+        </Suspense>
       ) : null}
       <SelfCommandDialog
         error={selfCommandError}
