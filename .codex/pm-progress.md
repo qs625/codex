@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-212-thread-read-live-overlay-roundtrip-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main after performance-211 NO-GO record; follows installed performance-205 and excludes its dead metadata-only active-turn snapshot
+  files: loaded/running `thread/read` after authoritative `ThreadReadView` acquisition through final live lifecycle/status/usage/active-turn overlay; immediate narrow runtime read methods and tests only
+  base_commit: pending canonical documentation commit
+  status: pending_dispatch
+  objective: Identify at most one pair of live facts fetched from the same underlying runtime state through redundant lock/snapshot/await round trips during one thread/read final overlay, and determine whether an existing narrow copied snapshot can serve both; otherwise return NO-GO.
+  constraints: Count exact runtime calls, locks and copied payloads for loaded includeTurns true/false and active/inactive turns. Exclude authoritative history acquisition, persisted/cold projection, thread/list/turns-list, protocol/schema and broad runtime API redesign.
+  go_gate: GO requires reachable duplicate synchronization/snapshot work, proof the facts share one authority and observation point, an existing or strictly narrower local copied read, quantified before/after calls/locks and deterministic parity coverage. Reviewer approval required before edits.
+  invariants: Lifecycle/status/idle flags, token/context usage, active turn/item visibility, observation ordering, loaded single-snapshot authority, cold fallback, errors and wire schema remain exact.
+  forbidden_paths: No broad aggregate runtime DTO, no cache/shared mutable response, no reduced freshness or moved observation point, no restored persisted/live merge, no schema change, unsafe or wall-clock-only evidence. If facts intentionally observe different moments or owners, return NO-GO.
+  next_action: After canonical record/sync, owner performs read-only call/lock/authority trace; GO requires fixed-reviewer design approval.
+  validation: Pending.
+  commit: pending
+
 - id: performance-211-persisted-lifecycle-last-turn-reconstruction-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
@@ -37,15 +56,20 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-210 NO-GO record; evidence from performance-209 pass map; installed performance-207/209
   files: `apply_persisted_thread_lifecycle_status` missing-status fallback and the direct rollout-to-turn/latest-turn helpers it invokes; minimum direct tests only
   base_commit: 6781b5db3
-  status: discovery_in_progress
+  status: completed_no_go
   objective: Determine whether missing stored lifecycle status reconstructs and allocates every persisted turn only to inspect the latest turn, and whether an existing or local latest-turn projection can remove O(T/I payload) reconstruction while preserving exact terminal fallback semantics; otherwise return NO-GO.
   constraints: Trace Shutdown, explicit stored status, completed/failed/interrupted/in-progress last-turn states, compacted histories and completion-message lookup. Exclude usage/stats, final includeTurns population, store/schema/query, protocol and broad display/history projector redesign.
   go_gate: GO requires a reachable fallback that builds full turns with only the last consumed, exact grouping/order equivalence for the latest turn, quantified allocation/traversal savings, a local design and deterministic parity matrix. Reviewer must approve before edits.
   invariants: Persisted lifecycle/status, completion/error message, current-status authority, Shutdown behavior, compact boundaries, loaded/cold authority, history errors, returned turns and wire schema remain exact.
   forbidden_paths: No heuristic reverse raw-item scan, raw markers/tool-name special cases, new cache/schema/index/state, duplicated turn reconstruction rules, broad projector API or altered stored-status precedence. If exact latest-turn grouping requires reimplementing the state machine, return NO-GO.
-  next_action: After canonical record/sync, owner performs read-only consumer and reconstruction trace; GO requires fixed-reviewer approval.
-  validation: Pending.
-  commit: pending
+  discovery: NO-GO tendency. The lifecycle fallback ultimately consumes only the last reconstructed Turn's id/status/error, plus a separate completion-message lookup, but the authoritative builder must still retain and mutate prior turns for late completion/abort, retraction/upsert, rollback truncation and item-index recomputation, compaction/replacement reconciliation and synthetic runtime-activity turns.
+  existing_paths: `active_turn_snapshot` still clones from a builder that owns the complete turn/item vector. A `finish().pop()` convenience would preserve the same O(T+I payload) allocation and provide no performance improvement. There is no existing exact streaming/finalize-last projection.
+  rejected: A raw reverse scan is not equivalent. An exact low-retention projection requires a new general `ThreadHistoryBuilder` retention/projection mode and changes across its mutation/rollback state machine, crossing the explicit broad-builder/API NO-GO boundary and risking duplicated grouping rules.
+  before_after: Current fallback is one O(H) forward reconstruction plus O(T+I payload) allocation and O(1) final-turn consumption, with a separate O(H) completion lookup. The desired O(latest-turn payload) retention cannot be reached locally with current authoritative APIs.
+  review: Fixed reviewer read-only design review PASS, confirming the NO-GO reasoning and the absence of an existing exact low-allocation path.
+  next_action: Complete NO-GO. Revisit only if the authoritative history builder later gains an independently justified projection/retention mode.
+  validation: Read-only consumer/reconstruction trace and reviewer audit only; no tracked edits, tests, format, check or build. Existing untracked artifacts untouched.
+  commit: none
 
 - id: performance-210-cold-read-resume-history-handoff-discovery
   owner: /self/owner_dev
