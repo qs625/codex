@@ -68,7 +68,14 @@ import {
   upsertThreadMetadataPreservingTurns,
 } from "./thread";
 import { CHAT_COMPAT_CWD_BASENAME } from "./chatCompat";
-import type { Thread, ThreadItem, TreeNode, Turn } from "../types";
+import type {
+  ProjectAgentSidebar,
+  Thread,
+  ThreadItem,
+  ThreadLifecycleStatus,
+  TreeNode,
+  Turn,
+} from "../types";
 
 test("thread item equality is exact without serializing large payloads", () => {
   const left = {
@@ -523,6 +530,39 @@ test("buildProjectAgentSidebar groups parentless project chat roots by cwd", () 
   assert.equal(alpha?.descendantCount, 1);
 });
 
+test("buildProjectAgentSidebar orders projects by the newest descendant update", () => {
+  const olderAlphaRoot = makeSidebarThread({
+    id: "alpha-root",
+    cwd: "/work/alpha",
+    updatedAt: 1,
+  });
+  const newestAlphaChild = makeSubagentThread(
+    "alpha-child",
+    olderAlphaRoot.id,
+    "/root/alpha-child",
+    { updatedAt: 100 },
+  );
+  const newerBetaRoot = makeSidebarThread({
+    id: "beta-root",
+    cwd: "/work/beta",
+    updatedAt: 50,
+  });
+
+  const sidebar = buildProjectAgentSidebar([
+    olderAlphaRoot,
+    newerBetaRoot,
+    newestAlphaChild,
+  ]);
+
+  assert.deepEqual(
+    sidebar.projects.map((project) => [project.label, project.updatedAt]),
+    [
+      ["alpha", 100],
+      ["beta", 50],
+    ],
+  );
+});
+
 test("buildProjectAgentSidebar shows self command roots in ordinary project navigation", () => {
   const selfRoot = makeSidebarThread({
     id: "self-root",
@@ -843,6 +883,118 @@ test("buildProjectAgentSidebar keeps Chat conversation subagents visible", () =>
     sidebar.chat.conversations[0]?.children[0]?.threadId,
     "chat-helper",
   );
+});
+
+test("buildProjectAgentSidebar preserves Chat aggregate precedence", () => {
+  const completed = {
+    type: "final" as const,
+    result: { type: "completed" as const },
+  };
+  const precedenceCases: Array<{
+    expected: ProjectAgentSidebar["chat"]["statusClass"];
+    higher: ThreadLifecycleStatus;
+    lower: ThreadLifecycleStatus;
+  }> = [
+    {
+      expected: "blocked",
+      higher: { type: "systemError" },
+      lower: { type: "active", activeFlags: ["running"] },
+    },
+    {
+      expected: "doing",
+      higher: { type: "active", activeFlags: ["running"] },
+      lower: { type: "active", activeFlags: ["waitingOnApproval"] },
+    },
+    {
+      expected: "waiting-approval",
+      higher: { type: "active", activeFlags: ["waitingOnApproval"] },
+      lower: { type: "active", activeFlags: ["waitingOnUserInput"] },
+    },
+    {
+      expected: "waiting-input",
+      higher: { type: "active", activeFlags: ["waitingOnUserInput"] },
+      lower: { type: "waiting", reason: "child" },
+    },
+    {
+      expected: "waiting-subagent",
+      higher: { type: "waiting", reason: "child" },
+      lower: { type: "waiting", reason: "command" },
+    },
+    {
+      expected: "waiting-eventtool",
+      higher: { type: "waiting", reason: "command" },
+      lower: { type: "waiting", reason: "eventSubscription" },
+    },
+    {
+      expected: "waiting-subscription",
+      higher: { type: "waiting", reason: "eventSubscription" },
+      lower: completed,
+    },
+  ];
+
+  for (const { expected, higher, lower } of precedenceCases) {
+    const sidebar = buildProjectAgentSidebar([
+      makeSidebarThread({
+        id: `${expected}-higher`,
+        cwd: "",
+        lifecycleStatus: higher,
+      }),
+      makeSidebarThread({
+        id: `${expected}-lower`,
+        cwd: "",
+        lifecycleStatus: lower,
+      }),
+    ]);
+    assert.equal(sidebar.chat.statusClass, expected);
+  }
+
+  const allDone = buildProjectAgentSidebar([
+    makeSidebarThread({
+      id: "done-root",
+      cwd: "",
+      lifecycleStatus: completed,
+      updatedAt: 1,
+    }),
+    makeSubagentThread("done-child", "done-root", "/root/done-child", {
+      lifecycleStatus: completed,
+      updatedAt: 99,
+    }),
+  ]);
+  assert.equal(allDone.chat.statusClass, "done");
+  assert.equal(allDone.chat.updatedAt, 99);
+
+  const singleton = buildProjectAgentSidebar([
+    makeSidebarThread({
+      id: "singleton",
+      cwd: "",
+      lifecycleStatus: { type: "active", activeFlags: ["running"] },
+      updatedAt: -1,
+    }),
+  ]);
+  assert.equal(singleton.chat.statusClass, "doing");
+  assert.equal(singleton.chat.updatedAt, -1);
+
+  const futureTodoStatus = {
+    type: "waiting",
+    reason: "future-wait-reason",
+  } as unknown as ThreadLifecycleStatus;
+  const doneAndTodo = buildProjectAgentSidebar([
+    makeSidebarThread({
+      id: "done",
+      cwd: "",
+      lifecycleStatus: completed,
+    }),
+    makeSidebarThread({
+      id: "todo",
+      cwd: "",
+      lifecycleStatus: futureTodoStatus,
+    }),
+  ]);
+  assert.equal(doneAndTodo.chat.statusClass, "todo");
+
+  const empty = buildProjectAgentSidebar([]);
+  assert.equal(empty.chat.statusClass, "todo");
+  assert.equal(empty.chat.updatedAt, 0);
 });
 
 test("root thread labels distinguish project roots from no-project chats", () => {
@@ -1350,6 +1502,62 @@ test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the s
   assert.equal(sidebar.projects[0]?.tree.children[0]?.path, "research-owner");
   assert.deepEqual(sidebar.projects[0]?.duplicateRootThreadIds, ["older-root"]);
   assert.equal(sidebar.projects[0]?.descendantCount, 1);
+});
+
+test("buildProjectAgentSidebar aggregates canonical and duplicate root subtrees once", () => {
+  const canonicalRoot = makeSidebarThread({
+    id: "canonical-root",
+    cwd: "/work/project",
+    createdAt: 2,
+    updatedAt: 10,
+    lifecycleStatus: { type: "active", activeFlags: ["running"] },
+  });
+  const duplicateRoot = makeSidebarThread({
+    id: "duplicate-root",
+    cwd: "/work/project",
+    createdAt: 1,
+    updatedAt: 20,
+    lifecycleStatus: {
+      type: "final",
+      result: { type: "completed" },
+    },
+  });
+  const canonicalChild = makeSubagentThread(
+    "canonical-child",
+    canonicalRoot.id,
+    "/root/canonical-child",
+    {
+      updatedAt: 30,
+      lifecycleStatus: { type: "waiting", reason: "child" },
+    },
+  );
+  const duplicateChild = makeSubagentThread(
+    "duplicate-child",
+    duplicateRoot.id,
+    "/root/duplicate-child",
+    {
+      updatedAt: 40,
+      lifecycleStatus: { type: "systemError" },
+    },
+  );
+
+  const project = buildProjectAgentSidebar([
+    canonicalChild,
+    duplicateChild,
+    duplicateRoot,
+    canonicalRoot,
+  ]).projects[0];
+
+  assert.equal(project?.tree.threadId, canonicalRoot.id);
+  assert.deepEqual(
+    project?.tree.children.map((child) => child.threadId),
+    [canonicalChild.id, duplicateRoot.id],
+  );
+  assert.deepEqual(project?.duplicateRootThreadIds, [duplicateRoot.id]);
+  assert.equal(project?.activeCount, 1);
+  assert.equal(project?.waitingCount, 1);
+  assert.equal(project?.failedCount, 1);
+  assert.equal(project?.updatedAt, 40);
 });
 
 test("buildProjectAgentSidebar indexes parent relationships once for many roots", () => {
