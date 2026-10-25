@@ -175,7 +175,7 @@ pub async fn run(context: Arc<MemoryStartupContext>, settings: Arc<MemoryStartup
         Arc::clone(&context),
         claim,
         new_watermark,
-        raw_memories.clone(),
+        raw_memories,
         root,
         agent,
         phase_two_e2e_timer,
