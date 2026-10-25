@@ -60,7 +60,14 @@ pub(super) async fn send_thread_token_usage_update_to_connection(
 pub(super) fn latest_thread_token_usage_from_rollout_items(
     rollout_items: &[RolloutItem],
 ) -> Option<ThreadTokenUsage> {
-    rollout_items.iter().rev().find_map(|item| match item {
+    rollout_items
+        .iter()
+        .rev()
+        .find_map(thread_token_usage_from_rollout_item)
+}
+
+pub(super) fn thread_token_usage_from_rollout_item(item: &RolloutItem) -> Option<ThreadTokenUsage> {
+    match item {
         RolloutItem::EventMsg(EventMsg::TokenCount(token_count_event)) => {
             token_count_event.info.clone().map(Into::into)
         }
@@ -69,7 +76,7 @@ pub(super) fn latest_thread_token_usage_from_rollout_items(
         | RolloutItem::TurnContext(_)
         | RolloutItem::SessionMeta(_)
         | RolloutItem::EventMsg(_) => None,
-    })
+    }
 }
 
 pub(super) fn latest_token_usage_turn_id_from_rollout_items(
