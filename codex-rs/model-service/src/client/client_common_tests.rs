@@ -521,6 +521,64 @@ fn reserialize_shell_outputs_preserves_sequential_consumption_rules() {
 }
 
 #[test]
+fn reserialize_shell_outputs_preserves_borrowed_id_state_boundaries() {
+    let valid = structured_shell_output_json("valid");
+    let mut items = vec![
+        function_call("shell", "shared"),
+        function_call("apply_patch", "shared"),
+        function_output("shared", &valid),
+        function_output("shared", &valid),
+        function_call("shell", "shared"),
+        ResponseItem::CustomToolCallOutput {
+            call_id: "shared".to_string(),
+            name: Some("apply_patch".to_string()),
+            output: FunctionCallOutputPayload::from_text(valid.clone()),
+        },
+        ResponseItem::LocalShellCall {
+            id: Some("fallback-id".to_string()),
+            call_id: Some("preferred-id".to_string()),
+            status: LocalShellStatus::Completed,
+            action: LocalShellAction::Exec(LocalShellExecAction {
+                command: vec!["echo".to_string()],
+                timeout_ms: None,
+                working_directory: None,
+                env: None,
+                user: None,
+            }),
+        },
+        function_output("fallback-id", &valid),
+        function_output("preferred-id", &valid),
+        function_call("unsupported", "unsupported"),
+        function_output("unsupported", &valid),
+        function_call("shell", ""),
+        function_output("", &valid),
+    ];
+
+    reserialize_shell_outputs(items.iter_mut());
+
+    assert!(output_text(&items[2]).starts_with("Exit code: 7"));
+    assert_eq!(output_text(&items[3]), valid);
+    assert!(output_text(&items[5]).starts_with("Exit code: 7"));
+    assert_eq!(output_text(&items[7]), valid);
+    assert!(output_text(&items[8]).starts_with("Exit code: 7"));
+    assert_eq!(output_text(&items[10]), valid);
+    assert!(output_text(&items[12]).starts_with("Exit code: 7"));
+
+    let prompt = Prompt {
+        input: vec![
+            function_call("apply_patch", "repeat"),
+            function_output("repeat", &structured_shell_output_json("repeat")),
+        ],
+        tools: vec![freeform_apply_patch_tool()],
+        ..Prompt::default()
+    };
+    let first = prompt.get_formatted_responses_input();
+    let second = prompt.get_formatted_responses_input();
+    assert_eq!(first.items, second.items);
+    assert_eq!(first.sources, second.sources);
+}
+
+#[test]
 fn formatted_responses_input_preserves_sources_and_freeform_gate() {
     let call = function_call("apply_patch", "call-1");
     let raw_output = structured_shell_output_json("patched");

@@ -245,12 +245,12 @@ fn model_call_identity(item: &ResponseItem) -> Option<(&str, ModelInputItemKind)
 }
 
 pub(super) fn reserialize_shell_outputs<'a>(items: impl IntoIterator<Item = &'a mut ResponseItem>) {
-    let mut shell_call_ids: HashSet<String> = HashSet::new();
+    let mut shell_call_ids: HashSet<&'a str> = HashSet::new();
 
     for item in items {
         match item {
             ResponseItem::LocalShellCall { call_id, id, .. } => {
-                if let Some(identifier) = call_id.clone().or_else(|| id.clone()) {
+                if let Some(identifier) = call_id.as_deref().or(id.as_deref()) {
                     shell_call_ids.insert(identifier);
                 }
             }
@@ -262,13 +262,13 @@ pub(super) fn reserialize_shell_outputs<'a>(items: impl IntoIterator<Item = &'a 
                 input: _,
             } => {
                 if name == "apply_patch" {
-                    shell_call_ids.insert(call_id.clone());
+                    shell_call_ids.insert(call_id.as_str());
                 }
             }
             ResponseItem::FunctionCall { name, call_id, .. }
                 if is_shell_tool_name(name) || name == "apply_patch" =>
             {
-                shell_call_ids.insert(call_id.clone());
+                shell_call_ids.insert(call_id.as_str());
             }
             ResponseItem::FunctionCallOutput {
                 call_id, output, ..
@@ -276,7 +276,7 @@ pub(super) fn reserialize_shell_outputs<'a>(items: impl IntoIterator<Item = &'a 
             | ResponseItem::CustomToolCallOutput {
                 call_id, output, ..
             } => {
-                if shell_call_ids.remove(call_id)
+                if shell_call_ids.remove(call_id.as_str())
                     && let Some(structured) = output
                         .text_content()
                         .and_then(parse_structured_shell_output)
