@@ -54,6 +54,25 @@ Performance tranches 254 and 255 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-258-thread-list-state-db-projection-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `e26f5b8f7`; independent of closed model/memory audits
+  files: app-server `thread/list(useStateDbOnly=true)` state row projection, pagination/filter metadata and direct tests only
+  base_commit: e26f5b8f7
+  status: discovery_in_progress
+  objective: Identify at most one duplicate traversal, deep clone, temporary collection or persisted/live merge residue in the metadata-only state DB list path; otherwise return NO-GO.
+  design_intent: Materialize navigation metadata once without triggering history, rollout or live runtime reads.
+  problem_model: DB rows, pagination/filtering, agent tree/lifecycle fields and project grouping inputs may require distinct representations. A candidate exists only when the same response metadata is copied or collected twice for the same sink and an existing move/iterator boundary suffices.
+  invariants: Exact response/order/cursor/limit, archived/source filters, cwd/project grouping inputs, agent path/tree/lifecycle metadata, cold behavior, state-db-only guarantee and error/cancellation timing remain exact.
+  forbidden_paths: No history/rollout/live reads, DB schema/query/index or wire/API/filter/order/pagination change, cross-request cache, unsafe/dependency/capacity hint, conflation of grouping and response ownership or wall-clock-only GO.
+  next_action: Owner_main closes request through DB rows, projection/filter/order/cursor and response; GO requires exact structural counts, simplest local design and fixed reviewer pre-edit PASS, otherwise evidence-backed NO-GO.
+  validation: Pending read-only discovery.
+  commit: none
+
 - id: performance-257-memory-stage-handoff-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
