@@ -35,16 +35,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `87422d136`; independent of pending Prompt handoff delivery
-  files: `codex-rs/thread-service/src/session/turn.rs` normal completed-tool result path from collected output through durable record, display/event and next model-context insertion only
+  files: `codex-rs/thread-service/src/session/events_history.rs` durable conversation-item display handoff and focused tests only
   base_commit: 87422d136
-  status: discovery_in_progress
+  status: go_pending_pre_design_review
   objective: Identify at most one avoidable O(tool-output) deep clone or serialization of the same completed tool result before its required durable/display/model-context consumers diverge; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one successful native tool result and one error output only as needed. Distinguish required independent ownership for persisted event/history, model-visible context and client display. Exclude tool execution, ambiguous-side-effect reconciliation, external-agent protocol, schema changes and cross-turn caches.
   go_gate: GO requires a reachable production chain, a clone before ownership truly forks or a consumer that can borrow/move without changing ordering/durability, exact failure/retry evidence, a simplest sufficient local fix and structural regression coverage.
   invariants: Tool transaction call/output correlation and ordering, durable-before-follow-up barrier, display events, model-visible bytes, quarantine source mapping, retry/cancel, ambiguous side-effect handling and errors remain exact.
   forbidden_paths: No shared mutable output, Arc/Cow/schema retrofit, deferred durability, fake output, event/display suppression, external provider branch, state-machine change or wall-clock-only evidence.
-  next_action: Owner reports one GO candidate with exact ownership fanout and test seam, or NO-GO showing why each clone serves a distinct consumer. No implementation before fixed-reviewer approval.
-  validation: pending
+  discovery: GO. `record_conversation_items_durable` owns a temporary `Vec<RolloutItem>`, borrows it for append and flush, then `append_display_rollout_items(&items)` deep-clones the full tool output into long-lived display before a separate required ContextManager projection. The writer retains nothing, so after the durability barrier the owned vector can be moved into display and eliminate exactly one O(tool-output) copy.
+  rejected: Writer serialization is borrowed and not retained; ContextManager is a distinct truncating model-visible projection; call metadata clones are not payload-sized; consolidating display and model history would mix audit/replay with provider context.
+  design: Keep the existing borrowed display helper for other callers. Add the narrowest owned display handoff for this durable path: apply retractions and presentation while borrowing the owned vector, then extend display by value. Preserve append -> flush -> display -> ContextManager -> usage ordering and all failure gates.
+  next_action: Fixed reviewer performs read-only pre-design review of the durability barrier, retraction/presentation ordering, helper scope and pointer-identity test. No implementation before PASS.
+  validation: read-only ownership/durability trace complete; tracked clean; no tests/build required
   commit: none
 
 - id: performance-192-outbound-history-projection-hotspot-discovery
