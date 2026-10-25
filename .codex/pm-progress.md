@@ -67,32 +67,33 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-266 canonical merge `bcb11fc26`; failure reproduced on canonical before target rollback logic
   files: codex-rs/thread-service/src/session/tests/runtime_features.rs rollback fixture setup and directly required test helper only
   base_commit: 87641226f
-  status: owner_complete_pending_canonical_merge
+  status: merged_complete_no_capsule
   objective: Restore the exact `thread_rollback_drops_last_turn_from_history` unit test by fixing its stale unique-Arc fixture assumption without weakening assertions or changing production behavior.
   design_intent: Make the fixture establish the ownership/config state the test actually requires using the smallest existing test-helper boundary.
   problem_model: The test panics at `Arc::get_mut(...).expect("session should not have additional references")` before rollback logic because the constructed session now legitimately has additional references.
   invariants: Production session/config/rollback behavior, test assertions, event/history ordering and runtime ownership contracts remain unchanged.
   forbidden_paths: No production semantic change, unsafe, leaked reference, assertion removal/ignore, global serialization or broad fixture rewrite.
-  next_action: Merge the test-only owner commit through Git into canonical main, then independently rerun the exact unit and rollback regression matrix.
-  validation: Root cause is the legitimate `Session::self_weak` and `TurnContext::session` Weak references installed by `make_session_and_context_with_rx`; `Arc::get_mut` requires both unique strong ownership and zero Weak references, so the fixture necessarily failed before rollback. The correction uses the existing owned `make_session_and_context`, installs the event sender and persistence before sharing, then recreates the established Arc/self_weak/context session initialization order. Production code and rollback assertions are unchanged. Fixed reviewer actual-diff review PASSed. Owner passed the exact formerly failing unit, performance-266 direct test, 5/5 retraction tests, app-server rollback integration and diff checks; only test code changed, so no backend build was required.
-  commit: 8208419edd
+  next_action: Complete; pure test-fixture repair requires no Runtime Capsule delivery.
+  validation: Root cause is the legitimate `Session::self_weak` and `TurnContext::session` Weak references installed by `make_session_and_context_with_rx`; `Arc::get_mut` requires both unique strong ownership and zero Weak references, so the fixture necessarily failed before rollback. The correction uses the existing owned `make_session_and_context`, installs the event sender and persistence before sharing, then recreates the established Arc/self_weak/context session initialization order. Production code and rollback assertions are unchanged. Fixed reviewer actual-diff review PASSed. Owner and canonical independently passed the exact formerly failing unit, performance-266 direct test, 5/5 retraction tests, app-server rollback integration and diff checks; only test code changed, so no Capsule or backend build was required.
+  commit: owner `8208419edd`; canonical merge `27080815c`
 
 - id: performance-268-next-payload-boundary-audit
-  owner: /self/owner_main
-  reviewer: /self/owner_main/reviewer
-  checkout: /Users/bytedance/.morpheus/source_workspace
-  branch: main
-  task_type: bounded_read_only_performance_discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_rust_performance_implementation
   depends_on: performance-266 merged pending Capsule; must be independent from rollback display and code-health-267 fixture
-  files: one precisely bounded, previously unaudited runtime/client ownership boundary and direct tests
-  base_commit: 87641226f
-  status: discovery_in_progress
-  objective: Find at most one payload-proportional or recurring structural optimization with a locally provable behavior contract; otherwise return NO-GO.
-  design_intent: Remove a redundant owned representation, deep clone or repeated traversal without expanding state or architecture.
-  invariants: Existing API/wire/UI/order/error timing/concurrency/lifecycle behavior remains exact.
-  forbidden_paths: No recent 258-266 hotspots, rollback fixture, cache, schema/state machine, dependency, unsafe, capacity hint, broad rewrite, speculative abstraction or wall-clock-only claim.
-  next_action: Owner_main completes bounded closure and fixed reviewer pre-edit review, then reports one GO/NO-GO candidate with quantified ownership/frequency evidence.
-  validation: Pending.
+  files: codex-rs/thread-service/src/session/events_history.rs `replace_compacted_history` and src/session/tests/context_and_history.rs direct tests only
+  base_commit: ad7ef50dd
+  status: go_complete_pending_dev_implementation
+  objective: Delete the full payload-proportional compaction checkpoint clone and redundant canonical-tools item clone before the strictly serial persistence and display consumers.
+  design_intent: Reuse one owned checkpoint Vec across serial borrowed persistence and display phases, temporarily pushing the owned canonical-tools fact and popping it only when display already owns that fact.
+  problem_model: Every successful manual/auto compaction builds an N-item/B-byte checkpoint, deep-clones it solely to append at most one tools item for persistence, awaits append/flush, then uses the original checkpoint for display. The two consumers do not overlap and the cloned Vec has no independent lifetime.
+  invariants: Exact Compacted→responses→TurnContext→optional tools order, live/no-live and canonical none/already/new-lineage behavior, append/flush Fatal timing, display/model/window generation, concurrency window, lineage recovery and lifecycle/event ordering remain exact.
+  forbidden_paths: Do not alter LiveThread/ThreadStore APIs, persistence/display sink clones, schema, cache/state, canonical lookup, capacity hints or use retain/O(N) removal; do not revisit recent hotspots.
+  next_action: Owner_dev implements the owned checkpoint push/borrow/pop flow, adds complete live/no-live canonical-state and append/flush error regressions, obtains fixed reviewer actual-diff PASS, then runs focused tests and non-release app-server build.
+  validation: The sole production caller is compaction commit in compact.rs; direct callers are confined to context_and_history tests. For N checkpoint items with total nested payload B, the former path deep-cloned O(N+B) into a persistence-only Vec and cloned the canonical-tools item again. The proposed path pushes the already-owned tools item, borrows one Vec through append/flush, then performs O(1) pop only when display already contained the fact. Independent persistence canonicalization and live display clones remain because they have separate lifetimes. This path runs for recurring successful manual/auto compactions and B may contain large replacement history. Fixed reviewer pre-edit review PASSed with no blocking ownership/order/error finding.
   commit: none
 
 - id: performance-266-high-leverage-boundary-audit
