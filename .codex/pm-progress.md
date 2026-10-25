@@ -35,7 +35,7 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `3dff915fa`; performance-186 already centralized only the owned-byte success/error finish boundary
   files: `codex-rs/plugin-service/src/remote/curated_startup_sync.rs` GitHub/public text/bytes HTTP helpers and direct tests only
   base_commit: 3dff915fa
-  status: predesign_pass_pending_implementation
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether curated GitHub/public text and bytes helpers duplicate one coherent private HTTP execute/status/error boundary that can be shared while preserving their request construction and output decoding differences; return one GO candidate or NO-GO.
   constraints: Read-only discovery. Exclude archive extraction, fallback orchestration, retry policy, manifest loading, public APIs, transport-client internals and the success-body move fixed by performance-186.
   go_gate: GO requires materially duplicated production code, exact request/header/context/error equivalence, a private helper that deletes duplication without generics/callback complexity exceeding the removed code, and focused existing-path coverage.
@@ -46,9 +46,9 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   implementation_shape: Add private `execute_fetch_response(http_client, request, url, context) -> Result<Response, String>`. Keep `github_request`/`public_request`, timeouts/headers and success decoding in callers. Narrow performance-186's synchronous finish helper to success-only pointer observation and direct Vec move; retain its structural test and move exact error tests to the shared response gate.
   forbidden_extension: No generic decoder, callback, enum, trait/public API, fallback move or unified text/bytes result type.
   predesign_review: PASS. The shared async helper may only execute the owned Request, map the existing transport error, reject non-success with the exact lossy body error and return an untouched owned Response. Request constructors and successful text/bytes decoding remain explicit in callers. Response/Bytes ownership, cancellation point and error timing are unchanged; do not extract a decoder.
-  next_action: Implement with compact table-driven constructor/error/text/bytes coverage, retain performance-186's success-only Vec pointer/move guard, reuse startup integrations, obtain final review and commit.
-  validation: Read-only production/caller/test inspection completed on clean checkout; fixed reviewer pre-design PASS; no implementation files changed yet.
-  commit: none
+  next_action: Include canonical merge `f83e127fe8060eebe0bac9e70dbed70383724735` in the next batched Runtime Capsule delivery; current installed release remains `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
+  validation: Fixed reviewer implementation and final reviews PASS. Focused startup-sync 19/19 and full plugin-service 214/214 tests PASS; crate check and diff check PASS. Constructor facts, successful text/bytes decoding, performance-186 pointer identity, exact non-2xx lossy errors and exact transport prefixes are covered with a narrow direct HttpClientApi stub. Cargo.lock clean.
+  commit: dev `9d3494195adf7bbda52d39e3679362699e3eb69a`; canonical merge `f83e127fe8060eebe0bac9e70dbed70383724735`; pending_capsule_delivery
 
 - id: code-health-188-transport-execute-stream-duplication-audit
   owner: /self/owner_dev
