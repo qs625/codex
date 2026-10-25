@@ -44,6 +44,26 @@ Performance tranches 236 and 238 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-241-app-server-outbound-response-payload-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `5670d1aab`; follows performance-240 but targets response delivery rather than notification fan-out
+  files: app-server single outbound typed response/error construction, connection send ownership and direct tests only
+  base_commit: 5670d1aab
+  status: in_progress_read_only_discovery
+  objective: Identify at most one repeated full-payload clone or byte-identical owned projection after a typed response/error is final and before its single target connection owns it; otherwise return NO-GO.
+  design_intent: Remove one O(payload-size) cost at an existing single-recipient ownership boundary without changing request/response correlation or transport behavior.
+  problem_model: Analytics, tracing, pending-response reconciliation and connection writer queues may intentionally need separate ownership. A candidate exists only when the same final response is copied for the same sink after all semantic mutation, not because distinct authorities consume it.
+  invariants: Request id, result/error JSON, response ordering, exactly-one target, missing/disconnected connection behavior, writer backpressure, send failure reporting, wait/ack semantics, transport framing and shutdown remain exact.
+  forbidden_paths: No wire/schema/protocol change, no notification path follow-up, no batching, no retry/reconciliation or pending-map change, no shared mutable buffer across awaits, no cache, no unsafe lifetime trick or wall-clock-only claim.
+  go_gate: GO requires complete final response→outgoing envelope→single writer closure, exact before/after clone/allocation counts, proof every retained copy has no distinct authority, simplest existing-boundary move/borrow/reuse, fixed reviewer pre-edit PASS and focused success/error/missing/disconnected/order/wait coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before editing.
+  validation: pending
+  commit: none
+
 - id: performance-240-app-server-outbound-notification-payload-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
