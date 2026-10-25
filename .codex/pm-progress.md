@@ -45,14 +45,15 @@ Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `2f968e1db`; independent of completed presentation audit
   files: `LiveThreadDisplaySnapshot`, authoritative live producers, app-server consumers/projection and direct fixtures/tests
   base_commit: 2f968e1db
-  status: implementation_dispatched_after_pre_edit_review
+  status: merged_pending_capsule_delivery
   objective: Delete the redundant `LiveThreadDisplaySnapshot::active_subscriptions` Vec and recover its baseline by O(1) borrowing `items[cutover - 1]`.
   design_intent: Remove only a fact with no production use or O(1) exact derivation from the same snapshot, without repeated history, usage or subscription reads.
   invariants: Ordered items, token/context usage, active-subscription replay cutover, presentation and loaded-thread single-snapshot consistency remain exact.
   forbidden_paths: No persisted/wire/subscription schema change, multi-read split, raw-marker reconstruction, helper/state addition, presentation subfield change, or persisted/live merge restoration.
-  next_action: Owner implements the exact four-file change, adds/updates focused cutover coverage, completes fixed-reviewer actual-diff/final review and affected checks/debug app-server build, then commits in dev.
-  validation: Both native and external producers locate the last subscription-bearing SessionMeta in the same ordered items and currently return both its cloned subscriptions Vec and index+1. Thus cutover > 0 identifies the exact baseline at `items[cutover - 1]`; cutover 0 means no baseline. The sole production consumer already holds items and cutover, so it can borrow the baseline O(1) and replay only the unchanged suffix. This removes two potentially large clones and a DTO field without another scan/read/state. Fixed reviewer PASSed the GO gate. Items, usage, cutover, presentation and the outer single-snapshot wrapper retain independent semantics.
-  commit: pending
+  next_action: Batch canonical `ef8fa6484` into the next low-risk complete Runtime Capsule delivery; current installed release remains `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2`.
+  validation: Both native and external producers still locate the last subscription-bearing SessionMeta in the same ordered items and retain the exact index+1 cutover, but no longer clone its subscriptions Vec. The sole production consumer borrows the exact baseline from `items[cutover - 1]` and replays only `items[cutover..]`; malformed baseline metadata yields an empty baseline without replaying the prefix. No production helper/state, extra history scan/read or schema change was added. Focused projection tests cover non-empty baseline, prefix suppression, suffix subscribe/unsubscribe, no baseline, and malformed baseline. `thread-service-api` tests passed 6/6; three focused app-server tests passed; filtered thread-service producer tests, thread-service check, debug app-server build and diff check passed. Cargo.lock ordering noise was precisely restored. Fixed reviewer actual-diff and post-validation reviews passed. PM exact-scope acceptance found only the four approved files.
+  pending_capsule_delivery: canonical `ef8fa6484`; installed release `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2`
+  commit: owner `e8068d4d58`; canonical merge `ef8fa6484`
 
 - id: code-health-225-live-presentation-snapshot-field-audit
   owner: /self/owner_dev
