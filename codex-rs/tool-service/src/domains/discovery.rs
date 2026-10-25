@@ -57,16 +57,24 @@ use tracing::warn;
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
 
-pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
+pub(crate) fn specs(
+    request: &TypedToolSpecRequest<'_>,
+    has_valid_dynamic_specs: bool,
+) -> Vec<ToolSpec> {
     let mut specs = Vec::new();
     let search_infos = search_infos(request);
     if !search_infos.is_empty() {
-        let source_infos = search_infos
-            .iter()
-            .filter_map(|info| info.source_info.clone())
-            .collect::<Vec<_>>();
+        let source_infos = search_source_infos(&search_infos, has_valid_dynamic_specs);
         specs.push(create_tool_search_tool(
             &source_infos,
+            TOOL_SEARCH_DEFAULT_LIMIT,
+        ));
+    } else if has_valid_dynamic_specs {
+        specs.push(create_tool_search_tool(
+            &[ToolSearchSourceInfo {
+                name: "Dynamic tools".to_string(),
+                description: Some("Tools provided by the current Codex thread.".to_string()),
+            }],
             TOOL_SEARCH_DEFAULT_LIMIT,
         ));
     }
@@ -80,6 +88,23 @@ pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     }
 
     specs
+}
+
+fn search_source_infos(
+    search_infos: &[ToolSearchInfo],
+    has_valid_dynamic_specs: bool,
+) -> Vec<ToolSearchSourceInfo> {
+    let mut source_infos = search_infos
+        .iter()
+        .filter_map(|info| info.source_info.clone())
+        .collect::<Vec<_>>();
+    if has_valid_dynamic_specs {
+        source_infos.push(ToolSearchSourceInfo {
+            name: "Dynamic tools".to_string(),
+            description: Some("Tools provided by the current Codex thread.".to_string()),
+        });
+    }
+    source_infos
 }
 
 pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &ToolName) -> bool {
@@ -395,22 +420,6 @@ async fn refresh_missing_requested_connectors(
 fn search_infos(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSearchInfo> {
     let mut infos = Vec::new();
 
-    for tool in request.params.dynamic_tools {
-        let Some(spec) = dynamic_tool_to_spec(tool) else {
-            continue;
-        };
-        if let Some(info) = ToolSearchInfo::from_spec(
-            build_dynamic_search_text(tool),
-            spec,
-            Some(ToolSearchSourceInfo {
-                name: "Dynamic tools".to_string(),
-                description: Some("Tools provided by the current Codex thread.".to_string()),
-            }),
-        ) {
-            infos.push(info);
-        }
-    }
-
     for tool in request.params.mcp_tools.into_iter().flatten() {
         if let Some(info) = tool_info_to_search_info(tool, /*deferred*/ false) {
             infos.push(info);
@@ -577,4 +586,21 @@ where
             call.tool_name
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dynamic_source_depends_only_on_projector_validity() {
+        assert!(search_source_infos(&[], false).is_empty());
+        assert_eq!(
+            search_source_infos(&[], true),
+            vec![ToolSearchSourceInfo {
+                name: "Dynamic tools".to_string(),
+                description: Some("Tools provided by the current Codex thread.".to_string()),
+            }]
+        );
+    }
 }

@@ -122,11 +122,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_performance_discovery
-  depends_on: canonical main `4c9a37542`; independent of performance-179 and performance-180
+  task_type: bounded_performance_implementation
+  depends_on: canonical main `b1a5ec9f8`; performance-180 merged
   files: `codex-rs/tool-service` normal built-in/dynamic tool schema assembly and projection only
-  base_commit: 4c9a37542
-  status: predesign_pass_pending_implementation
+  base_commit: b1a5ec9f8
+  status: completed_on_dev
   objective: Identify at most one repeated deep clone, serialization or full tool-schema projection within a single normal tool assembly, with a narrow tool-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude connector/app-mention resolution, model-service request building, protocol/schema shape changes, MCP refresh and cross-turn caches.
   go_gate: GO requires a reachable production assembly chain, identical immutable schema payload work repeated within one build, exact ordering/collision/ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -136,11 +136,11 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   before_after_ownership: Before, valid dynamic schemas/name/description are parsed and deeply projected twice; the discovery copy is discarded. After, function domain builds owned specs once and reports whether any conversion succeeded; discovery consumes only that fact while function specs are moved into their original domain position. Dynamic schema projection falls from two to one.
   implementation_shape: Add an internal function-domain build result containing existing specs plus `has_valid_dynamic_specs`; let assembly temporarily hold it, append discovery in the original domain position using the validity fact, then move function specs at the original function position. Keep runtime `search_infos_from_parts` unchanged.
   invariants: Validity uses the exact current projector, all-invalid behavior, source wording/order, provider-visible tool order/schema, namespace collision/sort, builtin/dynamic precedence, defer_loading, code mode and runtime search output remain exact.
-  blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-180 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
+  blocker_resolution: Discovery ran on owner_main. Owner_dev implemented on canonical base `b1a5ec9f8` and reused fixed reviewer `/self/owner_dev/reviewer`.
   predesign_review: Conditional PASS. The early phase must be pure owned dynamic definition projection only: no append, name reservation, collision/sort/precedence mutation or other assembly side effects. All commit side effects remain at the original function-domain position. Validity must be the current projector success fact, not post-collision/code-mode final non-emptiness. Discovery consumes only the boolean at its original position; runtime `search_infos_from_parts` remains unchanged.
-  next_action: Sync owner_dev to canonical `ffa612bd1`, implement the reviewed pure projection/result split with focused mixed/all-invalid/empty/collision/code-mode/defer/source/provider/runtime-search coverage plus a per-build projector-count guard, then obtain final review and commit.
-  validation: Read-only production/caller/assembly inspection completed; fixed reviewer pre-design conditional PASS; no implementation files changed yet.
-  commit: none
+  next_action: Merge the single performance-181 dev commit to canonical main.
+  validation: Final exact-diff review PASS. `rustfmt --edition 2024` on the three changed domain files (stable-only imports_granularity warning); focused dynamic projection tests 2/2; focused discovery source test 1/1; full `cargo test -p codex-tool-service` 116/116; `cargo check -p codex-tool-service` PASS; affected `cargo check -p thread-service` PASS; `git diff --check` PASS. Cargo.lock restored clean.
+  commit: single dev commit recorded in branch history
 
 - id: performance-180-model-request-payload-hotspot-discovery
   owner: /self/owner_dev

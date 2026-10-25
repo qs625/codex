@@ -67,7 +67,33 @@ const DEFAULT_TIMEOUT_MS: u64 = 1_000;
 
 static BARRIERS: OnceLock<tokio::sync::Mutex<HashMap<String, BarrierState>>> = OnceLock::new();
 
-pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
+pub(crate) struct DynamicSpecsProjection {
+    specs: Vec<ToolSpec>,
+    pub(crate) has_valid_specs: bool,
+}
+
+pub(crate) fn project_dynamic_specs(dynamic_tools: &[DynamicToolSpec]) -> DynamicSpecsProjection {
+    project_dynamic_specs_with(dynamic_tools, dynamic_tool_to_spec)
+}
+
+fn project_dynamic_specs_with(
+    dynamic_tools: &[DynamicToolSpec],
+    mut project: impl FnMut(&DynamicToolSpec) -> Option<ToolSpec>,
+) -> DynamicSpecsProjection {
+    let specs = dynamic_tools
+        .iter()
+        .filter_map(&mut project)
+        .collect::<Vec<_>>();
+    DynamicSpecsProjection {
+        has_valid_specs: !specs.is_empty(),
+        specs,
+    }
+}
+
+pub(crate) fn specs(
+    request: &TypedToolSpecRequest<'_>,
+    dynamic_projection: DynamicSpecsProjection,
+) -> Vec<ToolSpec> {
     let mut specs = vec![
         create_update_plan_tool(),
         create_request_permissions_tool(request_permissions_tool_description()),
@@ -85,13 +111,7 @@ pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     ];
 
     specs.extend(hosted_model_tool_specs(request.config));
-    specs.extend(
-        request
-            .params
-            .dynamic_tools
-            .iter()
-            .filter_map(dynamic_tool_to_spec),
-    );
+    specs.extend(dynamic_projection.specs);
     specs
 }
 
@@ -612,4 +632,64 @@ enum ViewImageDetail {
 
 fn default_timeout_ms() -> u64 {
     DEFAULT_TIMEOUT_MS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn dynamic_tool(name: &str, input_schema: JsonValue, defer_loading: bool) -> DynamicToolSpec {
+        DynamicToolSpec {
+            name: name.to_string(),
+            description: format!("{name} description"),
+            input_schema,
+            defer_loading,
+            namespace: None,
+        }
+    }
+
+    #[test]
+    fn dynamic_projection_visits_each_definition_once_and_keeps_only_valid_specs() {
+        let tools = vec![
+            dynamic_tool(
+                "valid",
+                serde_json::json!({"type": "object", "properties": {}}),
+                true,
+            ),
+            dynamic_tool("invalid", serde_json::json!("not a schema"), false),
+        ];
+        let calls = Cell::new(0);
+
+        let projection = project_dynamic_specs_with(&tools, |tool| {
+            calls.set(calls.get() + 1);
+            dynamic_tool_to_spec(tool)
+        });
+
+        assert_eq!(calls.get(), tools.len());
+        assert!(projection.has_valid_specs);
+        assert_eq!(projection.specs.len(), 1);
+        let ToolSpec::Function(tool) = &projection.specs[0] else {
+            panic!("expected projected function tool");
+        };
+        assert_eq!(tool.name, "valid");
+        assert_eq!(tool.description, "valid description");
+        assert_eq!(tool.defer_loading, Some(true));
+    }
+
+    #[test]
+    fn dynamic_projection_reports_empty_and_all_invalid_without_specs() {
+        let empty = project_dynamic_specs(&[]);
+        assert!(!empty.has_valid_specs);
+        assert!(empty.specs.is_empty());
+
+        let invalid = [dynamic_tool(
+            "invalid",
+            serde_json::json!("not a schema"),
+            false,
+        )];
+        let all_invalid = project_dynamic_specs(&invalid);
+        assert!(!all_invalid.has_valid_specs);
+        assert!(all_invalid.specs.is_empty());
+    }
 }

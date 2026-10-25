@@ -117,15 +117,17 @@ pub(crate) fn model_visible_specs(
 
 pub(crate) fn model_visible_nested_specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     let mut specs = Vec::new();
+    let dynamic_projection = function::project_dynamic_specs(request.params.dynamic_tools);
+    let has_valid_dynamic_specs = dynamic_projection.has_valid_specs;
     specs.extend(agent::specs(request));
     specs.extend(artifact::specs(request));
     specs.extend(apply_patch::specs(request));
     specs.extend(command_interaction::specs(request));
-    specs.extend(discovery::specs(request));
+    specs.extend(discovery::specs(request, has_valid_dynamic_specs));
     specs.extend(exec_command::specs(request));
     specs.extend(runtime_state::specs(request));
     specs.extend(extension::specs(request));
-    specs.extend(function::specs(request));
+    specs.extend(function::specs(request, dynamic_projection));
     specs.extend(goal::specs(request));
     specs.extend(host_lifecycle::specs(request));
     specs.extend(image_generation::specs(request));
