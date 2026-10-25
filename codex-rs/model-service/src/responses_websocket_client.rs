@@ -11,10 +11,10 @@ use http::HeaderValue;
 use http::StatusCode;
 use model_service_api::ApiError;
 use model_service_api::ApiRuntimeFuture;
+use model_service_api::FinalizedResponsesWsRequest;
 use model_service_api::Provider;
 use model_service_api::ProviderAttemptContext;
 use model_service_api::ResponseEvent;
-use model_service_api::ResponseProcessedWsRequest;
 use model_service_api::ResponseStream;
 use model_service_api::ResponsesWebsocketClose;
 use model_service_api::ResponsesWebsocketConnectRequest;
@@ -57,7 +57,6 @@ use tungstenite::extensions::compression::deflate::DeflateConfig;
 use tungstenite::protocol::WebSocketConfig;
 use url::Url;
 
-use crate::responses_requests::make_responses_ws_input_items_compatible;
 use crate::responses_requests::validate_responses_input_items;
 use crate::responses_sse::ResponsesStreamEvent;
 use crate::responses_sse::process_responses_event;
@@ -249,8 +248,7 @@ impl ResponsesWebsocketConnection {
         reason = "the guard serializes exclusive use of the websocket while sending a request frame"
     )]
     pub async fn send_response_processed(&self, response_id: String) -> Result<(), ApiError> {
-        let request =
-            ResponsesWsRequest::ResponseProcessed(ResponseProcessedWsRequest { response_id });
+        let request = FinalizedResponsesWsRequest::response_processed(response_id);
         let request_body = serde_json::to_value(&request).map_err(|err| {
             ApiError::Stream(format!("failed to encode websocket request: {err}"))
         })?;
@@ -288,7 +286,21 @@ impl ResponsesWebsocketConnection {
     )]
     pub async fn stream_request(
         &self,
-        mut request: ResponsesWsRequest,
+        request: ResponsesWsRequest,
+        connection_reused: bool,
+        context: ProviderAttemptContext,
+    ) -> Result<ResponseStream, ApiError> {
+        self.stream_finalized_request(
+            FinalizedResponsesWsRequest::finalize(request),
+            connection_reused,
+            context,
+        )
+        .await
+    }
+
+    async fn stream_finalized_request(
+        &self,
+        request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
     ) -> Result<ResponseStream, ApiError> {
@@ -299,24 +311,17 @@ impl ResponsesWebsocketConnection {
         let models_etag = self.models_etag.clone();
         let server_model = self.server_model.clone();
         let telemetry = self.telemetry.clone();
-        make_responses_ws_input_items_compatible(&mut request);
-        let input_sources = match &request {
-            ResponsesWsRequest::ResponseCreate(payload) => {
-                if let Err(error) =
-                    validate_responses_input_items(&payload.input, &payload.input_sources)
-                {
-                    record_websocket_presend_failure(
-                        telemetry.as_ref(),
-                        context,
-                        connection_reused,
-                        &error,
-                    );
-                    return Err(error);
-                }
-                payload.input_sources.clone()
-            }
-            ResponsesWsRequest::ResponseProcessed(_) => Vec::new(),
-        };
+        if let Err(error) = validate_responses_input_items(request.input(), request.input_sources())
+        {
+            record_websocket_presend_failure(
+                telemetry.as_ref(),
+                context,
+                connection_reused,
+                &error,
+            );
+            return Err(error);
+        }
+        let input_sources = request.input_sources().to_vec();
         let request_body = match serde_json::to_value(&request) {
             Ok(body) => body,
             Err(err) => {
@@ -422,13 +427,18 @@ impl ResponsesWebsocketConnectionRuntime for ResponsesWebsocketConnection {
 
     fn stream_request(
         &self,
-        request: ResponsesWsRequest,
+        request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
     ) -> ApiRuntimeFuture<'_, Result<ResponseStream, ApiError>> {
         Box::pin(async move {
-            ResponsesWebsocketConnection::stream_request(self, request, connection_reused, context)
-                .await
+            ResponsesWebsocketConnection::stream_finalized_request(
+                self,
+                request,
+                connection_reused,
+                context,
+            )
+            .await
         })
     }
 }

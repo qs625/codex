@@ -6,9 +6,6 @@ use crate::RealtimeWebsocketClient;
 use crate::ResponsesClient;
 use crate::ResponsesWebsocketClient;
 use crate::image_generation_client::ImageGenerationClient;
-use transport_client::ReqwestTransport;
-use transport_client::TransportError;
-use transport_client::build_reqwest_client;
 use model_service_api::ApiError;
 use model_service_api::ApiRuntimeFactory;
 use model_service_api::ApiRuntimeFuture;
@@ -20,12 +17,12 @@ use model_service_api::ChatCompletionsRuntimeRequest;
 use model_service_api::CompactClientRuntime;
 use model_service_api::CompactInputRuntimeRequest;
 use model_service_api::CompactionOutput;
-use model_service_api::MemoriesClientRuntime;
-use model_service_api::MemorySummarizeOutput;
-use model_service_api::MemorySummarizeRuntimeRequest;
 use model_service_api::ImageGenerationClientRuntime;
 use model_service_api::ImageGenerationRequest;
 use model_service_api::ImageGenerationResult;
+use model_service_api::MemoriesClientRuntime;
+use model_service_api::MemorySummarizeOutput;
+use model_service_api::MemorySummarizeRuntimeRequest;
 use model_service_api::Provider;
 use model_service_api::RealtimeCallClientRuntime;
 use model_service_api::RealtimeCallResponse;
@@ -36,6 +33,9 @@ use model_service_api::ResponsesClientRuntime;
 use model_service_api::ResponsesStreamRuntimeRequest;
 use model_service_api::ResponsesWebsocketConnectorRuntime;
 use model_service_api::SharedAuthProvider;
+use transport_client::ReqwestTransport;
+use transport_client::TransportError;
+use transport_client::build_reqwest_client;
 
 /// Default API runtime factory backed by the concrete model-service transport clients.
 pub struct DefaultApiRuntimeFactory;
@@ -232,7 +232,7 @@ impl ResponsesClientRuntime for DefaultResponsesClientRuntime {
             let transport = ReqwestTransport::new(build_reqwest_client());
             ResponsesClient::new(transport, self.provider.clone(), self.auth.clone())
                 .with_telemetry(request.request_telemetry, request.sse_telemetry)
-                .stream_request(request.request, request.options)
+                .stream_finalized_request(request.request, request.options)
                 .await
         })
     }

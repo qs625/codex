@@ -6,7 +6,7 @@ pub(super) struct WebsocketSession {
     pub(super) connection: Option<ApiWebSocketConnection>,
     pub(super) connection_transport_state: Option<Arc<ResponsesTransportState>>,
     pub(super) transport_identity: Option<ProviderTransportIdentity>,
-    pub(super) last_request: Option<ResponsesApiRequest>,
+    pub(super) last_request: Option<FinalizedResponsesApiRequest>,
     pub(super) last_response_rx: Option<oneshot::Receiver<LastResponse>>,
     connection_reused: StdMutex<bool>,
 }
@@ -67,19 +67,19 @@ pub(super) struct WebsocketConnectParams<'a> {
 impl ModelClientSession {
     fn get_incremental_items(
         &self,
-        request: &ResponsesApiRequest,
+        request: &FinalizedResponsesApiRequest,
         last_response: Option<&LastResponse>,
         allow_empty_delta: bool,
-    ) -> Option<(
-        Vec<ResponseItem>,
-        Vec<Option<protocol::error::ModelInputItemReference>>,
-    )> {
+    ) -> Option<usize> {
         let previous_request = self.websocket_session.last_request.as_ref()?;
-        if !responses_requests_match_for_incremental(previous_request, request) {
+        if !responses_requests_match_for_incremental(
+            previous_request.as_request(),
+            request.as_request(),
+        ) {
             trace!(
                 "incremental request failed, properties didn't match {:?} != {:?}",
-                ResponsesRequestWithoutInput(previous_request),
-                ResponsesRequestWithoutInput(request),
+                ResponsesRequestWithoutInput(previous_request.as_request()),
+                ResponsesRequestWithoutInput(request.as_request()),
             );
             return None;
         }
@@ -87,16 +87,16 @@ impl ModelClientSession {
         let response_items = last_response
             .map(|response| response.items_added.as_slice())
             .unwrap_or_default();
-        let incremental = incremental_input_and_sources(
-            request,
-            &previous_request.input,
+        let incremental_start = incremental_input_start(
+            request.as_request(),
+            previous_request.input(),
             response_items,
             allow_empty_delta,
         );
-        if incremental.is_none() {
+        if incremental_start.is_none() {
             trace!("incremental request failed, items didn't match");
         }
-        incremental
+        incremental_start
     }
 
     fn get_last_response(&mut self) -> Option<LastResponse> {
@@ -111,31 +111,30 @@ impl ModelClientSession {
 
     pub(super) fn prepare_websocket_request(
         &mut self,
-        payload: ResponseCreateWsRequest,
-        request: &ResponsesApiRequest,
-    ) -> ResponsesWsRequest {
+        request: FinalizedResponsesWsRequest,
+        full_request: &FinalizedResponsesApiRequest,
+    ) -> FinalizedResponsesWsRequest {
         let Some(last_response) = self.get_last_response() else {
-            return ResponsesWsRequest::ResponseCreate(payload);
+            return request;
         };
-        let Some((incremental_items, incremental_sources)) = self.get_incremental_items(
-            request,
+        let Some(incremental_start) = self.get_incremental_items(
+            full_request,
             Some(&last_response),
             /*allow_empty_delta*/ true,
         ) else {
-            return ResponsesWsRequest::ResponseCreate(payload);
+            return request;
         };
 
         if last_response.response_id.is_empty() {
             trace!("incremental request failed, no previous response id");
-            return ResponsesWsRequest::ResponseCreate(payload);
+            return request;
         }
 
-        ResponsesWsRequest::ResponseCreate(ResponseCreateWsRequest {
-            previous_response_id: Some(last_response.response_id),
-            input: incremental_items,
-            input_sources: incremental_sources,
-            ..payload
-        })
+        let Some(suffix) = full_request.input_suffix(incremental_start) else {
+            trace!("incremental request failed, suffix was out of bounds");
+            return request;
+        };
+        request.set_previous_response(last_response.response_id, suffix)
     }
 
     #[instrument(
@@ -309,15 +308,12 @@ impl fmt::Debug for ResponsesRequestWithoutInput<'_> {
     }
 }
 
-fn incremental_input_and_sources(
+fn incremental_input_start(
     request: &ResponsesApiRequest,
     previous_input: &[ResponseItem],
     response_items: &[ResponseItem],
     allow_empty_delta: bool,
-) -> Option<(
-    Vec<ResponseItem>,
-    Vec<Option<protocol::error::ModelInputItemReference>>,
-)> {
+) -> Option<usize> {
     if request.input_sources.len() != request.input.len() {
         return None;
     }
@@ -329,10 +325,7 @@ fn incremental_input_and_sources(
         return None;
     }
     let baseline_len = request.input.len() - incremental.len();
-    Some((
-        incremental.to_vec(),
-        request.input_sources[baseline_len..].to_vec(),
-    ))
+    Some(baseline_len)
 }
 
 #[cfg(test)]
@@ -512,12 +505,11 @@ mod tests {
             chat_completions_max_tokens: None,
         };
 
-        let (items, sources) =
-            incremental_input_and_sources(&request, &previous_input, &response_items, true)
-                .expect("valid suffix");
+        let start = incremental_input_start(&request, &previous_input, &response_items, true)
+            .expect("valid suffix");
 
-        assert_eq!(items, vec![call]);
-        assert_eq!(sources, vec![Some(target)]);
+        assert_eq!(&request.input[start..], &[call]);
+        assert_eq!(&request.input_sources[start..], &[Some(target)]);
     }
 
     #[test]
@@ -544,7 +536,7 @@ mod tests {
             request.input_sources = vec![None; input.len()];
             request.input = input;
             assert!(
-                incremental_input_and_sources(&request, &previous_input, &response_items, true,)
+                incremental_input_start(&request, &previous_input, &response_items, true,)
                     .is_none()
             );
         }
@@ -559,12 +551,11 @@ mod tests {
         request.input_sources = vec![None, None];
 
         assert_eq!(
-            incremental_input_and_sources(&request, &previous_input, &response_items, true),
-            Some((Vec::new(), Vec::new()))
+            incremental_input_start(&request, &previous_input, &response_items, true),
+            Some(2)
         );
         assert!(
-            incremental_input_and_sources(&request, &previous_input, &response_items, false)
-                .is_none()
+            incremental_input_start(&request, &previous_input, &response_items, false).is_none()
         );
     }
 
@@ -575,7 +566,7 @@ mod tests {
         request.input = vec![previous_input[0].clone(), input_text("suffix")];
         request.input_sources = vec![None];
 
-        assert!(incremental_input_and_sources(&request, &previous_input, &[], true).is_none());
+        assert!(incremental_input_start(&request, &previous_input, &[], true).is_none());
     }
 
     #[test]
@@ -587,8 +578,8 @@ mod tests {
         request.input_sources = vec![None, None];
 
         assert_eq!(
-            incremental_input_and_sources(&request, &previous_input, &[], true),
-            Some((vec![suffix], vec![None]))
+            incremental_input_start(&request, &previous_input, &[], true),
+            Some(1)
         );
     }
 }

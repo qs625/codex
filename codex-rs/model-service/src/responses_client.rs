@@ -6,6 +6,7 @@ use http::HeaderValue;
 use http::Method;
 use model_service_api::ApiError;
 use model_service_api::Compression;
+use model_service_api::FinalizedResponsesApiRequest;
 use model_service_api::Provider;
 use model_service_api::ResponseStream;
 use model_service_api::ResponsesApiRequest;
@@ -24,7 +25,6 @@ use crate::request_headers::build_session_headers;
 use crate::request_headers::insert_header;
 use crate::request_headers::subagent_header;
 use crate::responses_requests::attach_item_ids;
-use crate::responses_requests::make_responses_input_items_compatible;
 use crate::responses_requests::validate_responses_input_items;
 use crate::responses_sse::spawn_response_stream;
 
@@ -55,15 +55,24 @@ impl<T: HttpTransport> ResponsesClient<T> {
         }
     }
 
+    pub async fn stream_request(
+        &self,
+        request: ResponsesApiRequest,
+        options: ResponsesOptions,
+    ) -> Result<ResponseStream, ApiError> {
+        self.stream_finalized_request(FinalizedResponsesApiRequest::finalize(request), options)
+            .await
+    }
+
     #[instrument(
         name = "responses.stream_request",
         level = "info",
         skip_all,
         fields(transport = "responses_http", http.method = "POST", api.path = "responses")
     )]
-    pub async fn stream_request(
+    pub(crate) async fn stream_finalized_request(
         &self,
-        mut request: ResponsesApiRequest,
+        request: FinalizedResponsesApiRequest,
         options: ResponsesOptions,
     ) -> Result<ResponseStream, ApiError> {
         let ResponsesOptions {
@@ -75,9 +84,9 @@ impl<T: HttpTransport> ResponsesClient<T> {
             turn_state,
         } = options;
 
-        make_responses_input_items_compatible(&mut request.input, &mut request.input_sources);
-        validate_responses_input_items(&request.input, &request.input_sources)?;
-        let input_sources = request.input_sources.clone();
+        let raw_request = request.as_request();
+        validate_responses_input_items(request.input(), request.input_sources())?;
+        let input_sources = request.input_sources().to_vec();
         let serialize_started = std::time::Instant::now();
         let body_result = serde_json::to_value(&request);
         if let Some(telemetry) = &self.request_telemetry {
@@ -86,8 +95,8 @@ impl<T: HttpTransport> ResponsesClient<T> {
         let mut body = body_result.map_err(|error| {
             ApiError::Stream(format!("failed to encode responses request: {error}"))
         })?;
-        if request.store && self.session.provider().is_azure_responses_endpoint() {
-            attach_item_ids(&mut body, &request.input);
+        if raw_request.store && self.session.provider().is_azure_responses_endpoint() {
+            attach_item_ids(&mut body, request.input());
         }
 
         let mut headers = extra_headers;

@@ -1,7 +1,10 @@
 use base64::Engine;
-use transport_client_types::RequestTelemetry;
+use futures::Stream;
+use http::HeaderMap;
+use http::StatusCode;
 use protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;
 use protocol::config_types::Verbosity as VerbosityConfig;
+use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use protocol::protocol::RealtimeAudioFrame;
@@ -10,18 +13,15 @@ use protocol::protocol::RealtimeOutputModality;
 use protocol::protocol::RealtimeVoice;
 use protocol::protocol::SessionSource;
 use protocol::protocol::W3cTraceContext;
-use futures::Stream;
-use http::HeaderMap;
-pub use session_telemetry_api::ResponseEvent;
-pub use session_telemetry_api::SseEventTelemetry;
-pub use session_telemetry_api::WebsocketEventTelemetry;
-use http::StatusCode;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Result as JsonResult;
 use serde_json::Value;
 use serde_json::json;
 use serde_json::to_value;
+pub use session_telemetry_api::ResponseEvent;
+pub use session_telemetry_api::SseEventTelemetry;
+pub use session_telemetry_api::WebsocketEventTelemetry;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -30,6 +30,7 @@ use std::sync::OnceLock;
 use std::task::Context;
 use std::task::Poll;
 use std::time::Duration;
+use transport_client_types::RequestTelemetry;
 
 mod api_bridge;
 mod arc_monitor;
@@ -558,7 +559,7 @@ pub trait ResponsesWebsocketConnectionRuntime: Send + Sync {
 
     fn stream_request(
         &self,
-        request: ResponsesWsRequest,
+        request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
     ) -> ApiRuntimeFuture<'_, Result<ResponseStream, ApiError>>;
@@ -691,7 +692,7 @@ pub struct RealtimeCallRuntimeRequest {
 
 /// Request for streaming a Responses API request through a configured runtime client.
 pub struct ResponsesStreamRuntimeRequest {
-    pub request: ResponsesApiRequest,
+    pub request: FinalizedResponsesApiRequest,
     pub options: ResponsesOptions,
     pub request_telemetry: Option<Arc<dyn RequestTelemetry>>,
     pub sse_telemetry: Option<Arc<dyn SseTelemetry>>,
@@ -847,6 +848,83 @@ pub struct ResponsesApiRequest {
     pub chat_completions_max_tokens: Option<u64>,
 }
 
+#[derive(Debug, Clone)]
+pub struct FinalizedResponsesApiRequest {
+    request: ResponsesApiRequest,
+}
+
+pub struct FinalizedResponsesInputSuffix {
+    input: Vec<ResponseItem>,
+    input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
+}
+
+impl FinalizedResponsesApiRequest {
+    pub fn finalize(mut request: ResponsesApiRequest) -> Self {
+        make_responses_input_items_compatible(&mut request.input, &mut request.input_sources);
+        assert_eq!(request.input.len(), request.input_sources.len());
+        Self { request }
+    }
+
+    pub fn as_request(&self) -> &ResponsesApiRequest {
+        &self.request
+    }
+
+    pub fn input(&self) -> &[ResponseItem] {
+        &self.request.input
+    }
+
+    pub fn input_sources(&self) -> &[Option<protocol::error::ModelInputItemReference>] {
+        &self.request.input_sources
+    }
+
+    pub fn input_suffix(&self, start: usize) -> Option<FinalizedResponsesInputSuffix> {
+        let input = self.request.input.get(start..)?.to_vec();
+        let input_sources = self.request.input_sources.get(start..)?.to_vec();
+        Some(FinalizedResponsesInputSuffix {
+            input,
+            input_sources,
+        })
+    }
+
+    pub fn to_websocket_request(
+        &self,
+        client_metadata: Option<HashMap<String, String>>,
+        generate: Option<bool>,
+    ) -> FinalizedResponsesWsRequest {
+        let request = &self.request;
+        FinalizedResponsesWsRequest::from_finalized(ResponsesWsRequest::ResponseCreate(
+            ResponseCreateWsRequest {
+                model: request.model.clone(),
+                instructions: request.instructions.clone(),
+                previous_response_id: None,
+                input: request.input.clone(),
+                input_sources: request.input_sources.clone(),
+                tools: request.tools.clone(),
+                tool_choice: request.tool_choice.clone(),
+                parallel_tool_calls: request.parallel_tool_calls,
+                reasoning: request.reasoning.clone(),
+                store: request.store,
+                stream: request.stream,
+                include: request.include.clone(),
+                service_tier: request.service_tier.clone(),
+                prompt_cache_key: request.prompt_cache_key.clone(),
+                text: request.text.clone(),
+                generate,
+                client_metadata,
+            },
+        ))
+    }
+}
+
+impl Serialize for FinalizedResponsesApiRequest {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.request.serialize(serializer)
+    }
+}
+
 impl From<&ResponsesApiRequest> for ResponseCreateWsRequest {
     fn from(request: &ResponsesApiRequest) -> Self {
         Self {
@@ -938,6 +1016,144 @@ pub enum ResponsesWsRequest {
     ResponseProcessed(ResponseProcessedWsRequest),
 }
 
+#[derive(Debug)]
+pub struct FinalizedResponsesWsRequest {
+    request: ResponsesWsRequest,
+}
+
+impl FinalizedResponsesWsRequest {
+    pub fn finalize(mut request: ResponsesWsRequest) -> Self {
+        if let ResponsesWsRequest::ResponseCreate(payload) = &mut request {
+            make_responses_input_items_compatible(&mut payload.input, &mut payload.input_sources);
+        }
+        Self::from_finalized(request)
+    }
+
+    fn from_finalized(request: ResponsesWsRequest) -> Self {
+        if let ResponsesWsRequest::ResponseCreate(payload) = &request {
+            assert_eq!(payload.input.len(), payload.input_sources.len());
+        }
+        Self { request }
+    }
+
+    pub fn response_processed(response_id: String) -> Self {
+        Self::from_finalized(ResponsesWsRequest::ResponseProcessed(
+            ResponseProcessedWsRequest { response_id },
+        ))
+    }
+
+    pub fn input_sources(&self) -> &[Option<protocol::error::ModelInputItemReference>] {
+        match &self.request {
+            ResponsesWsRequest::ResponseCreate(payload) => &payload.input_sources,
+            ResponsesWsRequest::ResponseProcessed(_) => &[],
+        }
+    }
+
+    pub fn input(&self) -> &[ResponseItem] {
+        match &self.request {
+            ResponsesWsRequest::ResponseCreate(payload) => &payload.input,
+            ResponsesWsRequest::ResponseProcessed(_) => &[],
+        }
+    }
+
+    pub fn set_previous_response(
+        mut self,
+        response_id: String,
+        suffix: FinalizedResponsesInputSuffix,
+    ) -> Self {
+        if let ResponsesWsRequest::ResponseCreate(payload) = &mut self.request {
+            payload.previous_response_id = Some(response_id);
+            payload.input = suffix.input;
+            payload.input_sources = suffix.input_sources;
+        }
+        self
+    }
+
+    pub fn insert_client_metadata(&mut self, key: String, value: String) {
+        if let ResponsesWsRequest::ResponseCreate(payload) = &mut self.request {
+            payload
+                .client_metadata
+                .get_or_insert_with(HashMap::new)
+                .insert(key, value);
+        }
+    }
+
+    pub fn previous_response_id(&self) -> Option<&str> {
+        match &self.request {
+            ResponsesWsRequest::ResponseCreate(payload) => payload.previous_response_id.as_deref(),
+            ResponsesWsRequest::ResponseProcessed(_) => None,
+        }
+    }
+}
+
+impl Serialize for FinalizedResponsesWsRequest {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.request.serialize(serializer)
+    }
+}
+
+fn make_responses_input_items_compatible(
+    input: &mut Vec<ResponseItem>,
+    sources: &mut Vec<Option<protocol::error::ModelInputItemReference>>,
+) {
+    if sources.len() != input.len() {
+        *sources = vec![None; input.len()];
+    }
+    let prepared = input
+        .drain(..)
+        .zip(sources.drain(..))
+        .filter_map(|(item, source)| {
+            responses_compatible_input_item(item).map(|item| (item, source))
+        })
+        .collect::<Vec<_>>();
+    let (compatible_input, compatible_sources) = prepared.into_iter().unzip();
+    *input = compatible_input;
+    *sources = compatible_sources;
+}
+
+fn responses_compatible_input_item(item: ResponseItem) -> Option<ResponseItem> {
+    match item {
+        ResponseItem::CommandWait { .. }
+        | ResponseItem::CommandWriteStdin { .. }
+        | ResponseItem::CommandExecutionNotification { .. }
+        | ResponseItem::WorkflowRunProgress { .. }
+        | ResponseItem::EventCommandEvent { .. }
+        | ResponseItem::EventDrivenTool { .. }
+        | ResponseItem::InterAgentCommunication { .. }
+        | ResponseItem::ThreadGoalUpdate { .. } => Some(internal_event_message(item)),
+        ResponseItem::ModelContextQuarantine {
+            target,
+            reason,
+            error_code,
+            error_param,
+        } => Some(protocol::models::model_context_quarantine_notice(
+            &target,
+            &reason,
+            error_code.as_deref(),
+            error_param.as_deref(),
+        )),
+        ResponseItem::ContextCompaction { .. } | ResponseItem::Other => None,
+        item => Some(item),
+    }
+}
+
+fn internal_event_message(item: ResponseItem) -> ResponseItem {
+    let item_json = serde_json::to_string(&item).unwrap_or_else(|_| format!("{item:?}"));
+    ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: vec![ContentItem::InputText {
+            text: format!(
+                "Codex recorded this internal event in conversation history:\n{item_json}"
+            ),
+        }],
+        phase: None,
+    }
+}
+
 pub fn create_text_param_for_request(
     verbosity: Option<VerbosityConfig>,
     output_schema: &Option<Value>,
@@ -961,8 +1177,114 @@ pub fn create_text_param_for_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use protocol::config_types::Verbosity;
     use pretty_assertions::assert_eq;
+    use protocol::config_types::Verbosity;
+    use protocol::error::ModelInputItemKind;
+    use protocol::error::ModelInputItemReference;
+
+    fn responses_request(input: Vec<ResponseItem>) -> ResponsesApiRequest {
+        ResponsesApiRequest {
+            model: "gpt-test".to_string(),
+            instructions: String::new(),
+            input,
+            input_sources: Vec::new(),
+            tools: Vec::new(),
+            tool_choice: "auto".to_string(),
+            parallel_tool_calls: false,
+            reasoning: None,
+            store: false,
+            stream: true,
+            include: Vec::new(),
+            service_tier: None,
+            prompt_cache_key: None,
+            text: None,
+            client_metadata: None,
+            chat_completions_max_tokens: None,
+        }
+    }
+
+    fn source(call_id: &str) -> ModelInputItemReference {
+        ModelInputItemReference {
+            kind: ModelInputItemKind::FunctionCall,
+            call_id: call_id.to_string(),
+        }
+    }
+
+    #[test]
+    fn finalized_request_filters_input_and_keeps_sources_aligned() {
+        let call = ResponseItem::FunctionCall {
+            id: None,
+            name: "lookup".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "call-1".to_string(),
+        };
+        let mut request = responses_request(vec![ResponseItem::Other, call.clone()]);
+        request.input_sources = vec![None, Some(source("call-1"))];
+
+        let finalized = FinalizedResponsesApiRequest::finalize(request);
+
+        assert_eq!(finalized.input(), &[call]);
+        assert_eq!(finalized.input_sources(), &[Some(source("call-1"))]);
+    }
+
+    #[test]
+    fn finalized_request_normalizes_mismatched_sources_before_filtering() {
+        let mut request = responses_request(vec![
+            ResponseItem::Other,
+            ResponseItem::ContextCompaction {
+                encrypted_content: None,
+            },
+        ]);
+        request.input_sources = vec![Some(source("stale"))];
+
+        let finalized = FinalizedResponsesApiRequest::finalize(request);
+
+        assert!(finalized.input().is_empty());
+        assert!(finalized.input_sources().is_empty());
+    }
+
+    #[test]
+    fn finalized_request_serializes_like_compatible_raw_request() {
+        let request = responses_request(vec![ResponseItem::Other]);
+        let compatible_raw = responses_request(Vec::new());
+
+        let finalized_json = serde_json::to_value(FinalizedResponsesApiRequest::finalize(request))
+            .expect("serialize finalized request");
+        let raw_json =
+            serde_json::to_value(compatible_raw).expect("serialize compatible raw request");
+
+        assert_eq!(finalized_json, raw_json);
+    }
+
+    #[test]
+    fn finalized_websocket_suffix_keeps_sources_aligned() {
+        let finalized = FinalizedResponsesApiRequest::finalize(responses_request(Vec::new()));
+        let call = ResponseItem::FunctionCall {
+            id: None,
+            name: "lookup".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "call-1".to_string(),
+        };
+
+        let websocket = finalized
+            .to_websocket_request(None, None)
+            .set_previous_response(
+                "response-1".to_string(),
+                FinalizedResponsesApiRequest::finalize({
+                    let mut request = responses_request(vec![call.clone()]);
+                    request.input_sources = vec![Some(source("call-1"))];
+                    request
+                })
+                .input_suffix(0)
+                .expect("valid finalized suffix"),
+            );
+
+        assert_eq!(websocket.previous_response_id(), Some("response-1"));
+        assert_eq!(websocket.input(), &[call]);
+        assert_eq!(websocket.input_sources(), &[Some(source("call-1"))]);
+    }
 
     #[test]
     fn create_text_param_returns_none_without_controls() {
