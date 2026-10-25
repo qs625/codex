@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `c1dec5a35`; independent of pending memory-service Capsule delivery
   files: `codex-rs/app-server` and immediate state-db/thread-service boundaries used by `thread/list` with `useStateDbOnly: true`
   base_commit: c1dec5a35
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one reachable per-thread O(history) read/deserialize/projection or avoidable N+1 metadata operation on the metadata-only `thread/list` navigation path; otherwise return NO-GO.
   constraints: Read-only discovery. Trace the exact request flag through handler and storage/runtime boundaries. Exclude `thread/read`, loaded conversation snapshots, UI changes, schema changes, caching, pagination redesign and lifecycle/state-machine work.
   go_gate: GO requires a normal production caller, measured/structural repeated work proportional to history or thread count, exact ordering/filter/error evidence, a simplest sufficient existing-boundary fix and deterministic regression coverage.
@@ -49,10 +49,10 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   review: Pre-design GO/PASS. Deduplicate only exact normalized/non-canonicalized `AbsolutePathBuf` values, cache both Some and None, retain bounded collection and original row application order, and never plan or overwrite cold-row Git metadata. A shared page-local snapshot for same-cwd live rows is the only intended observable change.
   implementation: `project_listed_threads` now preserves per-thread lifecycle projection but plans Git metadata reads once per distinct exact live cwd, caches Some and None results, and applies them in original row order. Cold rows retain persisted Git metadata.
   review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
-  next_action: Deliver together with performance-190 in the next complete Runtime Capsule.
+  next_action: None; installed effective in Runtime Capsule `sha256:287e92a34a86e7717078ef38a3734d78ac7acea7c900284a5d6d550e2e6eb4c3`.
   validation: targeted dedupe test PASS; `cargo check -p app-server` PASS; non-release app-server binary build PASS; target rustfmt and diff check PASS. Full app-server compiled but retained two stable unrelated baseline failures in turn reconstruction injected-context/compaction tests.
   commit: dev `25554fac50479be85177f019ffe28116bb4d3a2f`; canonical merge `bf5382277`
-  pending_capsule_delivery: canonical `bf5382277`; installed source remains `3a1a3d41aef480fbbfbb91c21617dd85a76d524e`
+  capsule_delivery: Built from canonical `736d3080090e7e08bd0f0dc31e6406d0c45432bf`; Launcher committed active; payload PID 8251 and app-server PID 8257 run from the selected artifact; schema v2 with 293 entries; deep codesign and executable checks PASS. `pendingSelection` and `lastFailure` are null. Control retains a separate degraded supervision diagnostic for historical untracked Computer Use residual processes; it did not block this committed activation.
 
 - id: performance-190-memory-consolidation-input-hotspot-discovery
   owner: /self/owner_dev
@@ -63,7 +63,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `66e9a0152`; independent of installed transport/plugin batches
   files: `codex-rs/memory-service/src/write/phase1.rs` only
   base_commit: 66e9a0152
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one repeated deep clone, serialization or full prompt/history projection of the same immutable consolidation payload within one normal memory stage request; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude startup claim/lifecycle state, scheduling, persisted memory schema, model/provider behavior, app-server projection and cross-stage/cross-turn caches.
   go_gate: GO requires a reachable production stage chain, identical O(payload) work repeated before mutation, exact ownership/retry/error evidence, a simplest sufficient existing-boundary fix and focused structural regression coverage.
@@ -74,10 +74,10 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   review: Pre-design GO/PASS. Reviewer confirmed the owned vector dies after the single production serializer call, value-consuming matches preserve fields/serde behavior, and the structural test should combine an excluded fragment with a 1 MiB retained InputText and assert bytes plus buffer pointer identity.
   implementation: Stage 1 now moves the owned rollout vector through filtering and serialization; retained items and user content are moved instead of deep-cloned. Stage 2 and runtime/app-server paths were unchanged.
   review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
-  next_action: Batch into the next complete Runtime Capsule delivery; current installed release remains `sha256:d00bd564221e0e2ac0a4a107d5f339665f8ff32866614ae7324a8f0501095876`.
+  next_action: None; installed effective in Runtime Capsule `sha256:287e92a34a86e7717078ef38a3734d78ac7acea7c900284a5d6d550e2e6eb4c3`.
   validation: pointer ownership test PASS; serializer tests 2 PASS; memory-service full 65 PASS; `cargo check -p memory-service` PASS; target rustfmt and diff check PASS
   commit: dev `feda94356608c9270832e9211dd93bb70afead11`; canonical merge `3330cc966`
-  pending_capsule_delivery: canonical `3330cc966`; installed source remains `3a1a3d41aef480fbbfbb91c21617dd85a76d524e`
+  capsule_delivery: Built from canonical `736d3080090e7e08bd0f0dc31e6406d0c45432bf`; Launcher committed active; payload PID 8251 and app-server PID 8257 run from the selected artifact; schema v2 with 293 entries; deep codesign and executable checks PASS. `pendingSelection` and `lastFailure` are null.
 
 - id: code-health-189-curated-http-helper-duplication-audit
   owner: /self/owner_dev
