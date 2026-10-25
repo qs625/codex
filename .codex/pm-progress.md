@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: code-health-214-feedback-runtime-surface-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_boundary_discovery
+  depends_on: canonical main `6a4808c84`; independent of code-health-213 pending Capsule delivery
+  files: `LiveThreadFeedbackRuntime` / `AppServerLiveThreadFeedbackRuntime`, their copied metadata methods, concrete adapters and production callers; minimum direct tests only
+  base_commit: 6a4808c84
+  status: dispatch_pending
+  objective: Identify at most one feedback-only runtime capability or payload field that has no distinct production consumer, duplicates an existing retained copied fact, or can be narrowed at the existing observation point; delete or narrow it without changing feedback upload behavior, or return NO-GO.
+  constraints: Build an exact trait-method-to-production-caller/implementation/mock matrix and distinguish test-only helpers. Exclude feedback policy/content, upload transport, persistence/schema, rollout mutation, general thread inspection, lifecycle state machines and public protocol changes.
+  go_gate: GO requires a real surface or payload reduction, complete caller/impl/mock evidence, a local deletion or signature narrowing with no replacement abstraction, and focused compile/behavior coverage. Fixed reviewer approval required before edits.
+  invariants: Feedback subtree selection, guardian rollout lookup, session source, live rollout path fallback/error semantics, upload ordering, redaction/content and all external APIs remain exact.
+  forbidden_paths: No new facade, aggregate DTO, cache, compatibility shim, schema/state change, behavior rewrite or migration of unrelated inspection capabilities. If every method/field has a distinct production consumer, return NO-GO.
+  next_action: Owner performs read-only matrix and seeks fixed-reviewer design approval before any edit.
+  validation: Pending discovery.
+  commit: pending
+
 - id: code-health-213-memory-consolidation-handle-surface-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
