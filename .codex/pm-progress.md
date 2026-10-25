@@ -63,14 +63,14 @@ Performance tranches 254 and 255 are installed effective in Runtime Capsule `sha
   depends_on: installed performance-248 through performance-255; canonical main `f3078bf7b`
   files: model-service turn-session Responses attempt-local trace/image/error-source/request handoff and direct tests only
   base_commit: f3078bf7b
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Identify at most one duplicate O(n) traversal, full input/source clone or same-purpose temporary collection between a finalized attempt and HTTP/WebSocket transport; otherwise return NO-GO.
   design_intent: Remove one repeated operation on finalized attempt facts while preserving each consumer's required representation and lifetime.
   problem_model: Trace, image inspection, provider error-source mapping, transport and retained WebSocket state may legitimately need different views or ownership. A candidate exists only when the same finalized input/source is copied or traversed twice for the same sink and an existing move/borrow/reuse boundary suffices.
   invariants: Exact outbound items/sources/order, image validation, trace/redaction, provider error-source mapping, HTTP/WS parity, previous-response/last-request, retry/fallback/idempotency/cancellation/stream/error timing remain exact.
   forbidden_paths: No prompt/history/quarantine/compatibility/suffix/retry/protocol/schema/API change, unsafe cross-await borrow, cross-attempt cache, unsafe/dependency/capacity hint, conflation of distinct representations or wall-clock-only GO.
-  next_action: Owner_main completes the finalized-request-to-all-consumers ownership closure; GO requires exact structural counts, simplest local design and fixed reviewer pre-edit PASS, otherwise close evidence-backed NO-GO.
-  validation: Pending read-only discovery.
+  next_action: Close without edits, tests, build or commit. Revisit only as an explicitly cross-crate runtime/error-ownership API design.
+  validation: Complete ownership closure found the apparent source duplication spans distinct owners and error windows. HTTP attempt-local n-source copy survives the abstract runtime await to attach sources to immediate errors, while the concrete transport's n-source copy survives inside the returned SSE stream for later provider errors. WebSocket similarly needs a k-source attempt copy for immediate send/handshake errors and a separate k-source copy in the spawned reader for late wrapped/event errors; retained `last_request` owns the full n-source request for future prefix comparison and cannot substitute for suffix index mapping. The injected runtime traits do not guarantee source attachment or return the consumed request, and first attachment is authoritative. Image inspection creates a typed projection retained in `AttemptInvocationContext`; trace and wire serialization target independent sinks with different failure semantics. Eliminating any copy or combining traversals requires a cross-crate API contract, Arc/shared representation, serializer integration or unsafe/invalid lifetime, all forbidden here. No same-sink local move/borrow/reuse candidate exists. GO failed before review, so fixed reviewer was not invoked. No edits or commands were run.
   commit: none
 
 - id: performance-255-freeform-state-key-ownership-audit
