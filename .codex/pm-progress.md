@@ -58,6 +58,25 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-269-high-leverage-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_rust_performance_discovery
+  depends_on: performance-266/268 installed effective in `sha256:c139255ee3a37260ceb443d06c6da769bdf440cce4c2d4378aa46fb93ed49b80`
+  files: read-only discovery across Rust runtime/thread-service/app-server; final candidate, if any, must identify a minimal exact file set
+  base_commit: 72bbe8df3c51b0b925850efa279ddac06bee11fc
+  status: discovery_in_progress
+  objective: Identify at most one new high-leverage payload-proportional or recurring-frequency cost outside performance-258–268 hotspots.
+  design_intent: Delete demonstrably redundant work by reusing existing ownership/lifetime/typed boundaries, without adding schema, cache, persisted state, state machine or broad API.
+  problem_model: The prior bounded clone/allocation tranches are installed; the next tranche requires fresh caller, frequency or payload-size evidence rather than speculative micro-optimization.
+  invariants: Preserve live runtime, persisted history and model-visible context semantics; event/persistence/flush ordering; lock order and concurrency visibility; error/cancel/recovery behavior; provider-neutral boundaries.
+  forbidden_paths: No edits before fixed-reviewer GO, no revisit of performance-258–268 areas, capacity-only tweaks, unsafe, global cache, broad refactor, cost shifting to an independent sink or lifetime, or candidates without payload/frequency evidence.
+  next_action: Owner performs read-only call/lifetime/ownership closure and fixed reviewer pre-edit review, then reports one GO candidate or NO-GO.
+  validation: Pending.
+  commit: none; discovery only
+
 - id: code-health-267-rollback-unit-fixture-arc-ownership
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -83,7 +102,7 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_rust_performance_implementation
-  depends_on: performance-266 merged pending Capsule; must be independent from rollback display and code-health-267 fixture
+  depends_on: performance-266 installed effective in the same Capsule; independent from rollback display and code-health-267 fixture
   files: codex-rs/thread-service/src/session/events_history.rs `replace_compacted_history` and src/session/tests/context_and_history.rs direct tests only
   base_commit: ad7ef50dd
   status: installed_effective
