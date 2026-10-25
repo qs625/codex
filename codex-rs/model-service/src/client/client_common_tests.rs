@@ -58,6 +58,15 @@ fn output_text(item: &ResponseItem) -> &str {
     text
 }
 
+fn reserialized_shell_output(raw: &str) -> String {
+    let mut items = vec![
+        function_call("shell", "call"),
+        function_output("call", raw),
+    ];
+    reserialize_shell_outputs(items.iter_mut());
+    output_text(&items[1]).to_string()
+}
+
 fn freeform_apply_patch_tool() -> ToolSpec {
     ToolSpec::Freeform(FreeformTool {
         name: "apply_patch".to_string(),
@@ -311,6 +320,88 @@ fn reserialize_shell_outputs_mutates_in_place_without_cloning_untouched_payload(
         output_text(&items[2]),
         "Exit code: 7\nWall time: 1.25 seconds\nTotal output lines: 2\nOutput:\none\ntwo"
     );
+}
+
+#[test]
+fn structured_shell_output_exact_bytes_cover_header_boundaries() {
+    let cases = [
+        (
+            "",
+            "Exit code: 7\nWall time: 1.25 seconds\nOutput:\n",
+        ),
+        (
+            "one\n\"two\"\\three",
+            "Exit code: 7\nWall time: 1.25 seconds\nOutput:\none\n\"two\"\\three",
+        ),
+        (
+            "trailing\n",
+            "Exit code: 7\nWall time: 1.25 seconds\nOutput:\ntrailing\n",
+        ),
+        (
+            "Total output lines: 0\n",
+            "Exit code: 7\nWall time: 1.25 seconds\nTotal output lines: 0\nOutput:\n",
+        ),
+        (
+            "Total output lines: 1\n\n",
+            "Exit code: 7\nWall time: 1.25 seconds\nTotal output lines: 1\nOutput:\n",
+        ),
+        (
+            "Total output lines: 1\nbody",
+            "Exit code: 7\nWall time: 1.25 seconds\nTotal output lines: 1\nOutput:\nbody",
+        ),
+        (
+            "Total output lines: 2\n\nbody\n",
+            "Exit code: 7\nWall time: 1.25 seconds\nTotal output lines: 2\nOutput:\nbody\n",
+        ),
+        (
+            "Total output lines: bad\nbody",
+            "Exit code: 7\nWall time: 1.25 seconds\nOutput:\nTotal output lines: bad\nbody",
+        ),
+        (
+            "Total output lines: 4294967296\nbody",
+            "Exit code: 7\nWall time: 1.25 seconds\nOutput:\nTotal output lines: 4294967296\nbody",
+        ),
+        (
+            "Total output lines: 1",
+            "Exit code: 7\nWall time: 1.25 seconds\nOutput:\nTotal output lines: 1",
+        ),
+    ];
+
+    for (output, expected) in cases {
+        let raw = structured_shell_output_json(output);
+        assert_eq!(
+            reserialized_shell_output(&raw),
+            expected,
+            "output={output:?}"
+        );
+    }
+}
+
+#[test]
+fn structured_shell_output_exact_bytes_preserve_numeric_display_and_schema_failures() {
+    let numeric_boundary = serde_json::json!({
+        "output": "",
+        "metadata": {
+            "exit_code": i32::MIN,
+            "duration_seconds": 0.0,
+        }
+    })
+    .to_string();
+    assert_eq!(
+        reserialized_shell_output(&numeric_boundary),
+        "Exit code: -2147483648\nWall time: 0 seconds\nOutput:\n"
+    );
+
+    for raw in [
+        "{}",
+        r#"{"metadata":{"exit_code":0,"duration_seconds":0}}"#,
+        r#"{"output":""}"#,
+        r#"{"output":7,"metadata":{"exit_code":0,"duration_seconds":0}}"#,
+        r#"{"output":"","metadata":{"exit_code":"0","duration_seconds":0}}"#,
+        r#"{"output":"","metadata":{"exit_code":0,"duration_seconds":"0"}}"#,
+    ] {
+        assert_eq!(reserialized_shell_output(raw), raw, "raw={raw}");
+    }
 }
 
 #[test]
