@@ -59,21 +59,22 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 ## Active Work
 
 - id: performance-265-next-bounded-dataflow-discovery
-  owner: /self/owner_main
-  reviewer: /self/owner_main/reviewer
-  checkout: /Users/bytedance/.morpheus/source_workspace
-  branch: main
-  task_type: bounded_read_only_performance_discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_rust_code_health_implementation
   depends_on: performance-264 canonical merge `8c69a4129`; independent candidate required
-  files: one precisely bounded frontend/electron or Rust function and direct tests; excludes recent sidebar-tree, thread-list pagination, listing projection and persisted activity extraction hotspots
-  base_commit: 166ca1210
-  status: discovery_in_progress
-  objective: Select at most one structural optimization that removes a same-sink temporary representation, redundant traversal/aggregation or avoidable deep clone with a locally provable contract; otherwise return NO-GO.
-  design_intent: Improve one ownership/dataflow boundary without expanding API, state or architecture.
-  invariants: Existing API/wire/UI/order/error timing/concurrency/lifecycle behavior remains exact; each retained representation must have a distinct consumer or lifetime.
-  forbidden_paths: No cache, schema/state machine, dependency, unsafe, capacity hint, broad rewrite, speculative abstraction, invalid-input behavior change or wall-clock-only claim.
-  next_action: Owner_main completes bounded closure and fixed reviewer pre-edit review, then reports one GO/NO-GO candidate with exact before/after, file scope and regression matrix.
-  validation: Pending.
+  files: codex-rs/thread-service/src/turn_plugin_injection.rs and its module direct tests only
+  base_commit: 62d4d77cd
+  status: go_complete_pending_dev_implementation
+  objective: Remove the short-lived BTreeSet-to-Vec representation for explicit plugin MCP-server and enabled-app labels before their single final instruction-string sink.
+  design_intent: Keep each BTreeSet as the required dedupe/lexical-order authority and let the private renderer consume it directly by value.
+  problem_model: For every explicitly mentioned plugin, each label domain scans to owned Strings, collects a BTreeSet, immediately moves the same headers into a Vec, then a private renderer only checks emptiness and iterates them once to format the final instruction text. The Vec has no independent consumer or lifetime.
+  invariants: Exact BTreeSet lexical order/dedupe, MCP-versus-app domain isolation, plugin input order, exclusions/disabled filtering, empty behavior, model-visible text/value, error timing and lifecycle behavior remain exact.
+  forbidden_paths: Do not merge domain scans, alter formatted-string/join construction, modify the production caller or plugin-service's independent same-named implementation, add cache/dependency/schema/unsafe/capacity hints, or claim high-leverage throughput benefit.
+  next_action: Owner_dev removes only the two BTreeSet-to-Vec conversions, makes the private renderer consume the sets by value, adds exact-value/order/dedupe/domain-isolation tests, obtains fixed reviewer actual-diff PASS, then runs focused tests and non-release app-server build.
+  validation: Full call-site closure found one production build-helper caller and one private renderer call site; the sets have no later consumer. For P mentioned plugins and u_p/a_p unique matching labels, the former path allocates up to two extra non-empty Vecs per plugin, writes/moves u_p+a_p String headers into them and traverses those Vecs for formatting. Direct set consumption removes those temporary Vec allocations/representation writes/traversals while retaining the necessary tree traversal/destruction, String creation, formatted-string Vec and final joined output. Empty sets generally allocate no Vec, so no unconditional allocation claim is made. Fixed reviewer pre-edit review PASSed and classified the gain as a small but certain allocation/code-health cleanup.
   commit: none
 
 - id: performance-264-next-bounded-hot-path-discovery
