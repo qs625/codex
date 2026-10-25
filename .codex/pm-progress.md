@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-199-thread-turns-pagination-structure-allocation-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: performance-198 NO-GO evidence; canonical main `e3f381ab2`
+  files: `paginate_thread_turns` structural allocation/index selection and direct unit tests only
+  base_commit: e3f381ab2
+  status: discovery_in_progress
+  objective: Determine whether the current O(H) `Vec<(usize, Turn)>` allocation and H shallow Turn moves can be replaced by index/range selection plus consuming drain/iteration without changing any cursor or ordering behavior; otherwise return NO-GO.
+  constraints: Read-only. This is a structural allocation optimization, not a payload clone claim. Cover empty/default/clamped limits, Asc/Desc, forward/backward cursors, anchor exclusion, last page and invalid anchors.
+  go_gate: GO requires an exact algebraic mapping from existing filtering/reversal to source indices and output order, zero extra O(H) allocation, no extra full sort/reverse, and a direct exhaustive table-test seam.
+  invariants: Cursor bytes/format, anchor exclusion, next/backwards endpoints, more-available rules, page order, limit clamp, invalid-anchor errors and wire schema remain exact.
+  forbidden_paths: No cursor/schema change, unsafe, cache/index, payload clone, history projection change, extra O(H) allocation or behavior approximation.
+  next_action: Owner completes a bounded pagination-state trace and returns GO with exact index formulas and table matrix, or NO-GO with counterexample/complexity evidence. No implementation/reviewer before PM approval.
+  validation: pending read-only trace
+  commit: none
+
 - id: performance-198-thread-turns-page-ownership-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
@@ -37,14 +56,16 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `826ab7a40`; follows installed owned cold projection but changes a later pagination boundary
   files: `thread/turns/list` final typed-turn pagination, cursor generation and direct tests only
   base_commit: 826ab7a40
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Identify at most one deep clone or payload-sized allocation of final page Turns/items after the request already owns the complete projected Turn Vec and before wire response construction; otherwise return NO-GO.
   constraints: Read-only trace of Asc/Desc and forward/backward pagination after compaction/rollback/items-view projection. Exclude history load/projection, cursor format, protocol/schema, caching, indexing and page-prefetch redesign.
   go_gate: GO requires proof the selected page payload is cloned solely for the response while the source Vec has no later consumer, with exact cursor-anchor and ordering preservation plus a consuming local implementation.
   invariants: Cursor parsing/format/stability, invalid-anchor errors, Asc/Desc semantics, forward/backward cursors, page size, items-view projection, compaction/rollback result, errors and wire schema remain exact.
   forbidden_paths: No cursor/schema/index/cache change, no history projection change, no unsafe/shared mutable page, no extra full sort/reverse, no wall-clock-only evidence.
-  next_action: Owner performs bounded read-only ownership trace and returns one GO candidate with before/after counts and regression matrix, or NO-GO with rejected near-candidates. No implementation/reviewer before PM approval.
-  validation: pending read-only trace
+  discovery: NO-GO. `paginate_thread_turns` already accepts `Vec<Turn>` by value, consumes it with `into_iter`, and moves selected Turns into the response. Selected-page payload deep clones and duplicated payload bytes are both zero.
+  rejected: Replacing the O(H) keyed tuple Vec with direct range/drain selection is a different structural-allocation optimization with nontrivial Desc/cursor endpoint proof, now tracked separately as performance-199.
+  next_action: Closed without implementation/review/tests. Do not claim payload-clone savings in this pagination boundary.
+  validation: ownership and Asc/Desc/cursor call trace complete; tracked clean; no tests/build required
   commit: none
 
 - id: performance-197-cold-thread-turns-pagination-hotspot-discovery
