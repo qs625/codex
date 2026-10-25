@@ -43,14 +43,15 @@ Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `a2718b26b`; independent of merged code-health-221
   files: `LiveThreadConversationRuntime`, `LiveThreadClientRecoveryRuntime`, their implementations/delegates, production callers and direct mocks/tests
   base_commit: a2718b26b
-  status: implementation_dispatched_after_pre_edit_review
+  status: merged_pending_capsule_delivery
   objective: Delete `LiveThreadConversationRuntime` and preserve its exact live async-input behavior as a `ThreadService` inherent method; retain `LiveThreadClientRecoveryRuntime`.
   design_intent: Remove a single-method forwarding surface only if consumers already own the concrete service and no trait-object/mock/provider-neutral contract depends on it.
   invariants: Conversation append remains live async input capable of pending work; client recovery remains a typed durable persisted/published fact with duplicate false semantics; lookup/error/order/history behavior remains exact.
   forbidden_paths: No ResponseItem/Event/schema or recovery-state-machine change, history injection substitution, fabricated recovery, concrete handle exposure, helper/facade/state addition, or merging of the two authorities.
-  next_action: Owner performs the exact three-file implementation, fixed-reviewer actual-diff/final review, focused file-subscription/API validation and debug app-server build, then commits in dev.
-  validation: Conversation has one State implementation, one pure ThreadService delegate and one production caller whose receiver is already concrete ThreadService; no trait-object/generic/mock/second implementation exists. The upper `FileSubscriptionThreadHost` injection boundary remains unchanged. The inherent method must preserve `get_thread().await? -> append_message().await`, including submission id, restart permit, pending-input/pending-work and model-visible history behavior. Fixed reviewer PASSed the GO gate. ClientRecovery remains a real `Arc<dyn ...>` injection boundary owning lock, durable segment dedupe/conflict, append+flush, display projection and raw event delivery ordering.
-  commit: pending
+  next_action: Deliver together with code-health-221 in the next complete Runtime Capsule build and restart.
+  validation: Conversation had one State implementation, one pure ThreadService delegate and one production caller whose receiver was already concrete ThreadService; the upper `FileSubscriptionThreadHost` injection boundary remains unchanged. The accepted inherent method preserves `get_thread().await? -> append_message().await`, including submission id, restart permit, pending-input/pending-work and model-visible history behavior. ClientRecovery remains a real `Arc<dyn ...>` durable authority. Fixed reviewer PASSed pre-edit, actual-diff and post-validation review. Target rustfmt, thread-service-api 6/6, append-message, codex-file-subscription and native/missing-thread focused tests, `cargo check -p thread-service`, debug app-server build and diff check passed; Cargo.lock churn was restored. PM accepted the exact three-file +9/-38 diff and merged through Git.
+  commit: owner `7570cbe4eaea60c76e015afa5e2b1e223f68794c`; canonical merge `62cb21bc37`
+  pending_capsule_delivery: canonical `62cb21bc37`, batched with code-health-221; currently installed release remains `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0` from source `f81c54c108294a876e247fb6308168e95feda3cd`
 
 - id: code-health-221-small-live-runtime-boundary-audit
   owner: /self/owner_dev
