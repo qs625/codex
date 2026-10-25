@@ -28,21 +28,25 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
 
 - id: code-health-188-transport-execute-stream-duplication-audit
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_code_health_discovery
   depends_on: canonical main `beb52d84a`; performance-185 fixed request-body serialization without changing execute/stream response contracts
   files: `codex-rs/transport-client/src/transport.rs` execute/stream request dispatch and response metadata/error mapping only
   base_commit: beb52d84a
-  status: discovery_in_progress
+  status: go_pending_predesign_review
   objective: Determine whether execute and stream duplicate one coherent request-dispatch or response-metadata/error-mapping boundary that can be shared without obscuring their buffered-versus-streaming distinction; return one GO candidate or NO-GO.
   constraints: Read-only discovery. Exclude request JSON preparation already optimized by performance-185, stream body buffering, retry ownership, protocol/schema changes, telemetry/redaction changes and public transport trait redesign.
   go_gate: GO requires materially duplicated production logic with identical ordering/error semantics, a private single-purpose helper that reduces drift and code without new state/abstraction layers, and focused execute/stream parity coverage.
   invariants: Trace timing/content, builder/send timing, URL/status/header/body handling, error mapping, streaming chunk order/backpressure, cancellation and public API remain exact.
   forbidden_paths: No generic transport framework, trait expansion, response buffering, retry movement, async callback abstraction, macro or speculative reusable layer.
-  next_action: Owner performs bounded read-only discovery and reports one simplest-sufficient GO refactor with deleted duplication or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
-  validation: pending
+  audit_decision: GO. `ReqwestTransport::execute` and `stream` duplicate the same pre-response dispatch chain: TRACE gating/non-JSON logging, optional method/URL trace context, original URL capture, request build with identical JSON observer and send/error mapping. Real buffered-versus-streaming semantics begin only after send returns.
+  before_after_ownership: Before, each public method independently owns an identical 11-line Request-to-reqwest::Response dispatch block. After, both move Request into one private async `dispatch` helper that returns the untouched response plus original URL; each caller still exclusively owns and processes the response body using its existing distinct path.
+  implementation_shape: Extract only a private single-purpose async dispatch helper. Keep status/header capture, final URL, buffered bytes, streaming chunks and non-success body decoding in the original public methods.
+  rejected_scope: Do not combine response metadata or HTTP error mapping: execute captures final URL and uses buffered bytes/strict UTF-8 while stream uses response text and exposes a live bytes stream. Sharing those would require callbacks/enums and obscure real ownership differences.
+  next_action: Obtain fixed-reviewer pre-design approval, then implement only the dispatch helper with execute/stream parity and explicit body/error-difference coverage.
+  validation: Read-only production/caller/test inspection completed on clean checkout; no files changed and no commands beyond inspection were run.
   commit: none
 
 - id: performance-187-curated-archive-extraction-hotspot-discovery
