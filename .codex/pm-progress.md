@@ -28,21 +28,25 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
 
 - id: performance-186-transport-response-body-hotspot-discovery
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `1cb642937`; independent of installed performance-185 request-body optimization
-  files: `codex-rs/transport-client` HTTP response/error body materialization and immediate consumers only
+  files: `codex-rs/plugin-service/src/remote/curated_startup_sync.rs` HTTP archive response byte ownership and direct startup-sync tests only
   base_commit: 1cb642937
-  status: discovery_in_progress
+  status: go_pending_predesign_review
   objective: Identify at most one repeated full response-body clone, UTF-8 conversion, serialization or owned projection within a single execute/stream success or error path, with measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude request preparation, retry state machines, stream framing/backpressure redesign, telemetry/redaction changes, protocol/schema changes and cross-attempt caches.
   go_gate: GO requires a reachable production path, byte-identical immutable response payload work repeated within one attempt, exact error/status/stream/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
   invariants: Response bytes, status/headers, error type/message/body, streaming chunk order/backpressure, retry classification, telemetry/redaction, cancellation and provider-visible behavior remain exact.
   forbidden_paths: No buffering a streaming success body, changing error truncation/decoding policy, hiding response content, schema/API redesign, persistent cache or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only discovery and reports one GO candidate with exact before/after ownership and tests, or NO-GO. No implementation before fixed-reviewer pre-design approval.
-  validation: pending
+  audit_decision: GO. `fetch_github_bytes` and isomorphic `fetch_public_bytes` each convert one aggregated immutable `Response.body: Bytes` to an owned `Vec<u8>`, then clone the complete Vec again on the success return path with `Ok(body.to_vec())`.
+  before_after_ownership: Before, every successful curated archive response performs the necessary Bytes-to-Vec ownership conversion plus a second byte-identical full Vec clone. After, the existing Vec moves directly to the caller with `Ok(body)`, reducing full body copies from two to one without changing the response or archive boundary.
+  implementation_shape: Mechanically replace only the two successful `Ok(body.to_vec())` returns with `Ok(body)`; keep status checks, error-body decoding, response aggregation and archive extraction unchanged.
+  scope_resolution: The duplicate is in the immediate plugin-service consumer rather than transport-client itself. This remains within the original direct-consumer discovery boundary, but implementation scope is explicitly narrowed to the two startup-sync helpers and their existing tests.
+  next_action: Obtain fixed-reviewer pre-design approval for the two-line move-only change and focused ownership/equivalence coverage before implementation.
+  validation: Read-only production/caller/test inspection completed on clean checkout; no files changed and no commands beyond inspection were run.
   commit: none
 
 - id: performance-185-transport-request-body-hotspot-discovery
