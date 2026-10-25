@@ -58,6 +58,25 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-271-bounded-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_rust_performance_code_health_discovery
+  depends_on: performance-270 canonical committed pending compatible Capsule delivery
+  files: read-only Rust runtime/thread-service/app-server discovery; final candidate, if any, must identify a minimal exact file set
+  base_commit: 527c9dfcc
+  status: discovery_in_progress
+  objective: Identify at most one new evidence-backed performance deletion or redundant runtime owner outside performance-258–270.
+  design_intent: Remove real recurring/payload work or one redundant ownership path through existing narrow typed boundaries.
+  problem_model: Performance-270 is accepted and pending a compatible Capsule batch; a fresh independent candidate may share that delivery only if its behavior and validation remain separately attributable.
+  invariants: Preserve live/persisted/model-visible separation, event/persistence/flush ordering, locks, cancellation/error/recovery and provider boundaries.
+  forbidden_paths: No edits before reviewer GO, no revisit of performance-258–270, speculative abstraction/state/cache/schema, broad refactor, capacity tweak or independent-sink clone deletion.
+  next_action: Owner performs bounded read-only closure and fixed reviewer pre-edit review, then reports one GO candidate or NO-GO.
+  validation: Pending.
+  commit: none; discovery only
+
 - id: performance-code-health-270-bounded-boundary-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
