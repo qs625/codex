@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-277-independent-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: performance-275/276 installed effective in Runtime Capsule `sha256:499d23b4dba2c9d40cb1053870408ed6bf7eceda452ab0243ffce1753d9e3661`
+  files: read-only candidate discovery; exact implementation scope must be proposed before any edit
+  base_commit: 522c184e7
+  status: read_only_audit_in_progress
+  objective: Identify one new independent high-leverage ownership, allocation, repeated-work or narrow code-health boundary with a smallest sufficient implementation slice.
+  constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–276 files and semantic hotspots, active UI/Windows work, Runtime Launcher/Capsule, schemas/protocols and broad state-machine changes. Do not recycle prior rejected candidates.
+  go_gate: Prove exact production/direct-test call sites, realistic trigger frequency, before/after cost, independent sinks/lifetimes, invariants, forbidden paths, focused regression matrix and why the change cannot be smaller. Return NO-GO if benefit is cosmetic, cold-only without meaningful payload cost, or requires new abstraction/state.
+  next_action: Owner performs strict read-only audit and obtains fixed reviewer pre-edit review; no implementation is authorized.
+  validation: Pending.
+  commit: none
+
 - id: performance-code-health-276-independent-boundary-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
