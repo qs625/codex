@@ -8,6 +8,8 @@ use std::sync::Weak;
 
 #[cfg(test)]
 use protocol::AgentPath;
+#[cfg(test)]
+use protocol::models::CommandExecutionNotificationKind;
 use protocol::models::ResponseItem;
 use protocol::models::WorkflowRunProgressEvent;
 use protocol::models::WorkflowRunProgressKind;
@@ -618,9 +620,7 @@ fn workflow_agent_wait_result(
         ThreadPollEvent::InterAgentCommunication { communication } => {
             workflow_agent_completion_fields(communication)
         }
-        ThreadPollEvent::CommandExecutionNotification { .. } => {
-            (None, "unknown", None, String::new())
-        }
+        ThreadPollEvent::CommandExecutionNotification { .. } => (None, "unknown", None, ""),
     };
     serde_json::to_value(serde_json::json!({
         "agentId": agent_id,
@@ -640,12 +640,9 @@ fn workflow_agent_wait_result(
 
 fn workflow_agent_completion_fields(
     communication: &InterAgentCommunication,
-) -> (Option<Value>, &'static str, Option<String>, String) {
-    let content = communication.content.clone();
-    let status = communication
-        .status
-        .as_ref()
-        .and_then(|status| serde_json::to_value(status).ok());
+) -> (Option<&AgentStatus>, &'static str, Option<&str>, &str) {
+    let content = communication.content.as_str();
+    let status = communication.status.as_ref();
     let status_kind = match communication.status.as_ref() {
         Some(AgentStatus::Completed(_)) => "completed",
         Some(AgentStatus::Errored(_)) => "errored",
@@ -657,10 +654,10 @@ fn workflow_agent_completion_fields(
         None => "unknown",
     };
     let text = match communication.status.as_ref() {
-        Some(AgentStatus::Completed(Some(text))) => Some(text.clone()),
-        Some(AgentStatus::Completed(None)) => Some(content.clone()),
-        Some(AgentStatus::Errored(message)) => Some(message.clone()),
-        _ if !content.is_empty() => Some(content.clone()),
+        Some(AgentStatus::Completed(Some(text))) => Some(text.as_str()),
+        Some(AgentStatus::Completed(None)) => Some(content),
+        Some(AgentStatus::Errored(message)) => Some(message.as_str()),
+        _ if !content.is_empty() => Some(content),
         _ => None,
     };
     (status, status_kind, text, content)
@@ -894,14 +891,22 @@ mod tests {
     use super::*;
 
     fn completion_event(author: &str, text: &str) -> ThreadPollEvent {
+        completion_event_with_status(author, text, AgentStatus::Completed(Some(text.to_string())))
+    }
+
+    fn completion_event_with_status(
+        author: &str,
+        content: &str,
+        status: AgentStatus,
+    ) -> ThreadPollEvent {
         let communication = InterAgentCommunication::new(
             AgentPath::try_from(author).expect("agent path"),
             AgentPath::root(),
             Vec::new(),
-            text.to_string(),
+            content.to_string(),
             InterAgentOperation::ChildCompletion,
         )
-        .with_status(AgentStatus::Completed(Some(text.to_string())));
+        .with_status(status);
         ThreadPollEvent::InterAgentCommunication { communication }
     }
 
@@ -1006,8 +1011,76 @@ mod tests {
         assert_eq!(result["text"], "implementation done");
         assert_eq!(result["message"], "implementation done");
         assert_eq!(
+            result["status"],
+            serde_json::json!({"completed": "implementation done"})
+        );
+        assert_eq!(result["content"], "implementation done");
+        assert_eq!(
             result["event"]["communication"]["author"],
             serde_json::json!("/root/owner")
         );
+        assert_eq!(result["events"], serde_json::json!([result["event"]]));
+    }
+
+    #[test]
+    fn workflow_agent_wait_result_preserves_completion_text_selection() {
+        let cases = [
+            (
+                AgentStatus::Completed(Some("completed text".to_string())),
+                "distinct content",
+                "completed",
+                Some("completed text"),
+            ),
+            (AgentStatus::Completed(None), "", "completed", Some("")),
+            (
+                AgentStatus::Errored("error message".to_string()),
+                "distinct content",
+                "errored",
+                Some("error message"),
+            ),
+            (
+                AgentStatus::Running,
+                "fallback content",
+                "running",
+                Some("fallback content"),
+            ),
+            (AgentStatus::Running, "", "running", None),
+        ];
+
+        for (status, content, status_kind, expected_text) in cases {
+            let expected_status = serde_json::to_value(&status).expect("serialize status");
+            let result = workflow_agent_wait_result(
+                Some("owner"),
+                "/root/owner",
+                completion_event_with_status("/root/owner", content, status),
+            )
+            .expect("wait result");
+
+            assert_eq!(result["status"], expected_status);
+            assert_eq!(result["statusKind"], status_kind);
+            assert_eq!(result["text"], serde_json::json!(expected_text));
+            assert_eq!(result["message"], serde_json::json!(expected_text));
+            assert_eq!(result["content"], content);
+        }
+    }
+
+    #[test]
+    fn workflow_agent_wait_result_preserves_command_notification_fallback() {
+        let event = ThreadPollEvent::CommandExecutionNotification {
+            command_item_id: "command-1".to_string(),
+            kind: CommandExecutionNotificationKind::Exit,
+            message: "finished".to_string(),
+            output: Some("output".to_string()),
+            exit_code: Some(0),
+            created_at_ms: 42,
+        };
+        let result = workflow_agent_wait_result(None, "/root/owner", event).expect("wait result");
+
+        assert_eq!(result["status"], Value::Null);
+        assert_eq!(result["statusKind"], "unknown");
+        assert_eq!(result["text"], Value::Null);
+        assert_eq!(result["message"], Value::Null);
+        assert_eq!(result["content"], "");
+        assert_eq!(result["events"], serde_json::json!([result["event"]]));
     }
 }
