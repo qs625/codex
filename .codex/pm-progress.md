@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ba02d5157`; independent of pending performance-196 delivery
   files: cold/unloaded `thread/turns/list` persisted history acquisition, compaction-aware page projection and direct tests only
   base_commit: ba02d5157
-  status: reviewer_pass_pending_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one repeated O(history-payload) full load, deep clone or complete projection of the same persisted history within one cold `thread/turns/list` request; otherwise return NO-GO.
   constraints: Read-only trace of one cold request, including cursor/page-size and compaction semantics. Exclude `thread/read`, loaded/live routing changes, protocol/schema, state-db freshness, rollout parser/recovery, caching and pagination redesign.
   go_gate: GO requires a reachable production request, identical payload work repeated without serving distinct page/compaction/error consumers, exact cursor and compact-boundary evidence, a simplest sufficient local fix and deterministic structural coverage.
@@ -50,7 +50,9 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   pre_design_review: PASS. Keep borrowed and owned Limited filtering entrances separate so Full-only payloads are never needlessly cloned, but share one private legacy-compaction insertion helper. Add an owned display builder and make borrowed/owned turns-list reconstruction share the exact status-normalize, active-merge and latest-boundary prune tail. Move cold items only after lifecycle/status awaits.
   implementation: Cold turns-list now moves its owned rollout Vec into stable Limited filtering and one typed projection after all awaits. Borrowed and owned entrances share one legacy compact-summary insertion helper, while their reconstructions share the exact status-normalize, active-merge and latest-boundary prune tail. Loaded/live remains borrowed.
   review: Fixed reviewer final PASS after production dead-code visibility and rustfmt checks; no blocking findings or contract changes.
-  next_action: PM exact-diff acceptance and Git merge `8e6c072157e755be778b099d51d1a868b5041f18` into canonical main, then batch with pending performance-196 for Capsule delivery.
+  merge: canonical main merge commit `43007e1c5`; PM exact-diff acceptance PASS.
+  pending_capsule_delivery: `43007e1c5`, batching with performance-196; installed source remains `9122f7cf3bab9162e2239282d2fffc10c11ab333`.
+  next_action: Build one complete Runtime Capsule from canonical main with performance-196 and performance-197, restart once, and verify installed identity/state.
   validation: Owned/borrowed projection equality and focused compaction tests PASS; pagination, requested items view, cold store history and rollback cursor tests PASS; `cargo check -p app-server`, debug app-server build, target rustfmt and diff check PASS. Two unrelated pre-existing reconstruction assertions and one unchanged loaded initial-context fixture remain failing.
   commit: `8e6c072157e755be778b099d51d1a868b5041f18`
 
