@@ -801,12 +801,12 @@ impl RolloutRecorder {
             .clone()
     }
 
-    pub async fn record_canonical_items(&self, items: &[RolloutItem]) -> std::io::Result<()> {
+    pub async fn record_canonical_items(&self, items: Vec<RolloutItem>) -> std::io::Result<()> {
         if items.is_empty() {
             return Ok(());
         }
         self.tx
-            .send(RolloutCmd::AddItems(items.to_vec()))
+            .send(RolloutCmd::AddItems(items))
             .await
             .map_err(|e| {
                 self.writer_task.terminal_failure().unwrap_or_else(|| {
