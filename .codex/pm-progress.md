@@ -25,22 +25,27 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 ## Active Work
 
 - id: performance-185-transport-request-body-hotspot-discovery
-  owner: /self/owner_main
-  reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
-  checkout: /Users/bytedance/.morpheus/source_workspace
-  branch: main
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `f292b92a6`; independent of performance-180 through 183
   files: transport-client normal HTTP/WS request body serialization, telemetry and send preparation only
   base_commit: f292b92a6
-  status: discovery_in_progress
+  status: queued_after_performance_183
   objective: Identify at most one repeated serialization or full request-body copy of the same immutable payload within one transport attempt, with a narrow transport owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude model-service prompt/request construction, provider compatibility transforms, protocol/schema changes, retries across attempts and telemetry/redaction behavior changes.
   go_gate: GO requires a reachable production send chain, byte-identical payload work repeated in one attempt, exact telemetry/redaction/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
   invariants: Wire bytes, headers, telemetry/redaction, retry/idempotency, streaming/WS framing, errors and cancellation remain exact.
   forbidden_paths: No provider/protocol redesign, cross-attempt cache, hidden telemetry reduction, body format change, streaming semantic change or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only discovery after the progress commit while performance-180 implementation continues; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
-  validation: pending
+  audit_decision: GO. With TRACE enabled, transport serializes the same immutable JSON Value once to a String for logging and again to a Vec for send/compression within a single HTTP execute/stream attempt.
+  before_after_ownership: Before, TRACE JSON requests perform two complete serializations and hold roughly two full output buffers before send. After, request preparation serializes once, synchronously exposes the uncompressed bytes to TRACE, then moves the same buffer into raw send or Zstd compression. Serialization count falls from two to one and transient full JSON storage from roughly 2J to J.
+  implementation_shape: Add a narrow synchronous JSON-bytes observer at the existing request body preparation boundary; preserve the existing preparation API as a no-op wrapper. Transport build supplies the TRACE observer only when enabled. Raw/None paths and PreparedRequestBody remain unchanged.
+  invariants: Exact trace text and timing before compression/header errors, uncompressed wire bytes, Zstd output/headers, custom Content-Encoding conflict, telemetry/redaction, retries, streaming and cancellation remain exact.
+  blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-183 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
+  next_action: After performance-183 completes, sync owner_dev, obtain fixed-reviewer design review, implement client-types observer plus execute/stream trace/wire tests, run transport/client-types tests/checks, obtain final review and commit.
+  validation: Read-only transport/client-types/serde ownership inspection completed; no files changed during discovery.
   commit: none
 
 - id: performance-184-agent-event-projection-hotspot-discovery
