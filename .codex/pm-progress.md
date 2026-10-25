@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `bc92d489d`; follows installed performance-201/203 and excludes their lifecycle/fallback-provider boundaries
   files: post-projection accepted `thread/list` rows through live lifecycle/status reconciliation and final `Vec<Thread>` assembly
   base_commit: bc92d489d
-  status: pre_design_review_pass_implementation_pending
+  status: reviewer_pass_pending_merge
   objective: Identify at most one repeated O(accepted-page-payload) Thread or metadata clone/reconstruction in the post-projection live-overlay/reconciliation phase before final response assembly; otherwise return NO-GO.
   constraints: Read-only ownership/call trace for cold-only, loaded/running and `useStateDbOnly` paths. Exclude stored-row source/lifecycle/fallback-provider work, generic projector, history/Git lookup, store/page/cursor, protocol/schema and runtime architecture redesign.
   go_gate: GO requires a reachable production page, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact overlay/reconciliation ordering and deterministic structural coverage.
@@ -49,9 +49,11 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   evidence: `Hash`/equality for references delegates to pointee value, so distinct `AbsolutePathBuf` allocations with equal paths still deduplicate by path. Final first-seen order and one Git read per unique cwd remain exact.
   rejected: Final Thread is moved; per-row GitInfo, preview Strings, notification lifecycle and later status clones each have independent owned consumers or belong to already excluded lifecycle semantics.
   pre_design_review: PASS. Fixed reviewer confirmed borrowed keys hash/compare by path value, stay entirely inside the synchronous helper, preserve evidence short-circuit and first-seen order, and require no explicit type annotation or new abstraction. The existing exact-cwd test can use two independently allocated equal paths to lock the contract.
-  next_action: Owner changes only the dedup insertion to borrow cwd, minimally strengthens the existing exact-cwd test, runs focused tests/check/debug build, obtains fixed-reviewer exact-diff PASS and commits.
-  validation: Complete projection/live-overlay/reconciliation ownership and await trace; tracked clean; no tests/build required for discovery.
-  commit: none
+  implementation: The helper now stores borrowed cwd keys in its temporary dedup set and clones only first-seen unique cwd values into the owned output. The existing exact-cwd test uses separately allocated equal paths and retains cold exclusion, first-seen order and per-row Git projection coverage.
+  review: Fixed reviewer exact-diff final PASS with no blocking findings; value-based Hash/Eq, helper-local lifetime, short-circuit/order, fixture coverage and single-file scope match the approved design.
+  next_action: PM exact-diff acceptance and Git merge into canonical main.
+  validation: Direct exact-cwd test, state-db-only live-running overlay and thread-list Git-info integration PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS.
+  commit: `5a2b38de2fa1d4122732df504ef8f584bcee2b70`
 
 - id: performance-203-thread-list-fallback-provider-ownership-discovery
   owner: /self/owner_dev
