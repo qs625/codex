@@ -42,6 +42,26 @@ Performance tranches 232–234 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: performance-236-durable-append-payload-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `ec27dd7a6`; independent of installed listing and model-service optimizations
+  files: thread-store/live rollout single-item append serialization, JSONL/state DB persistence handoff and direct tests only
+  base_commit: ec27dd7a6
+  status: dispatching
+  objective: Identify at most one repeated full-item serialization, deep clone or byte-identical owned payload projection within one durable append after the item's final semantic mutation; otherwise return NO-GO.
+  design_intent: Remove one measurable O(item-size) cost at an existing ownership boundary while preserving every durable copy and its exact ordering.
+  problem_model: JSONL and state DB may intentionally persist different representations or require independent ownership. A candidate exists only if identical final item facts are serialized or copied more than once for the same sink/format within one append, not merely because two durability authorities both record the event.
+  invariants: Append ordering, JSONL bytes/format, state DB projection, fsync/flush/transaction barriers, failure and partial-write semantics, retry/idempotency, reload/replay, cancellation and typed history remain exact.
+  forbidden_paths: No removal/reordering of a durable sink, no schema/wire/format change, no deferred/batched write, no cross-item/append cache, no weakened flush/fsync/transaction, no shared mutable buffer across awaits, no recovery/state-machine change or wall-clock-only claim.
+  go_gate: GO requires a reachable production append chain, proof of the final semantic mutation and identical repeated work, exact before/after serialization/allocation counts, full error/durability/lifetime closure, the simplest sufficient existing-boundary edit, fixed reviewer pre-edit PASS and focused success plus each-sink-failure/replay coverage.
+  next_action: Owner obtains fixed reviewer GO/NO-GO before editing.
+  validation: pending
+  commit: none
+
 - id: performance-235-listing-metadata-overlay-lookup-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
