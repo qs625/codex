@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-209-cold-thread-history-projection-pass-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main after performance-208 NO-GO record; evidence from its cold-history consumer map; independent of pending performance-207 delivery
+  files: `thread_from_stored_thread` and the immediate rollout-item projection helpers for usage/context usage, stats and persisted lifecycle fallback; minimum direct tests only
+  base_commit: pending canonical documentation commit
+  status: pending_dispatch
+  objective: Determine whether the same cold rollout history is traversed or reconstructed more than once for usage/context usage, stats and lifecycle fallback, and whether at most one pass can be safely removed or fused using existing facts; otherwise return NO-GO.
+  constraints: Trace exact iteration counts and shared derived facts for normal, missing-status fallback and includeTurns true/false paths. Exclude history load/parse, resume/restart diagnostics, final turns population, store/schema/query, protocol and broad projector/runtime redesign.
+  go_gate: GO requires a reachable O(H) redundant pass or reconstruction, proof that existing outputs can be produced without changing authority/order, a local design with quantified before/after traversals and deterministic parity coverage. Reviewer must approve before edits.
+  invariants: Token/context usage, stats, persisted lifecycle/status/last-turn fallback, turn output, loaded/cold authority, corrupt-history errors, response fields and wire schema remain exact.
+  forbidden_paths: No new cache/schema/index/state, no history-free metadata shortcut, no duplicated projection logic, no broad aggregate DTO/API unless current local consumers prove it strictly simpler, no unsafe, raw-marker inference or wall-clock-only evidence.
+  next_action: After canonical record/sync, owner performs read-only traversal and derived-fact trace; GO requires fixed-reviewer design approval.
+  validation: Pending.
+  commit: pending
+
 - id: performance-208-cold-thread-read-metadata-authority-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
@@ -37,15 +56,20 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `4c11d7920`; independent of pending performance-207 delivery
   files: cold/unloaded `thread/read(includeTurns=false)` authority acquisition through metadata-only `ThreadReadResponse`; minimum direct store/runtime helper and tests only
   base_commit: 4c11d7920
-  status: discovery_in_progress
+  status: completed_no_go
   objective: Determine whether cold metadata-only thread/read performs an avoidable O(history payload) rollout load, parse, clone or turn reconstruction with no response/config/restart consumer; identify at most one local removal or return NO-GO.
   constraints: Trace the exact cold/unloaded includeTurns=false path and every consumer of persisted items, run config, restart metadata, diagnostics and lifecycle overlay. Compare loaded metadata-only and cold includeTurns=true only to preserve authority semantics. Exclude loaded snapshot internals, thread/list, thread/turns/list, store schema/query redesign, protocol/schema and runtime architecture redesign.
   go_gate: GO requires a reachable production request, proof that the skipped payload has no consumer or can be replaced by an existing metadata fact, quantified O(history) before/after work, exact fallback/error semantics and deterministic structural/integration coverage. Reviewer must approve design before edits.
   invariants: Cold metadata fields, run config/restart history, lifecycle/status/usage overlay, source/provider/model/cwd/title/timestamps, agent metadata, errors/diagnostics and wire schema remain exact; includeTurns=true and loaded authority are unchanged.
   forbidden_paths: No new cache/schema/index/persisted state, no loaded-to-persisted merge, no dropping run config or restart facts, no extra query per thread, no broad store/runtime API, no raw-marker inference, no unsafe or wall-clock-only evidence.
-  next_action: Owner performs read-only consumer trace and returns GO/NO-GO; GO requires fixed-reviewer design approval before implementation.
-  validation: Pending.
-  commit: pending
+  discovery: NO-GO. `ensure_persisted_native_thread_loaded` first reads full history for native resume/config and external-root facts. The remaining cold read calls `thread_store.read_thread(include_history=true)` and its metadata-only projection still consumes rollout history for token/context usage replay, stats and terminal lifecycle fallback; unknown-role fallback also needs history run config and runtime restart diagnostics. `includeTurns=false` skips only final turn population.
+  consumer_map: Store metadata supplies identity, source/provider/model/cwd/title/timestamps, persisted status and agent/git/skill metadata. Rollout history remains authoritative for context usage, token usage replay, stats, missing-status terminal lifecycle/last turn, resume InitialHistory/config and unknown-role restart diagnostics. The final live overlay does not replace those facts.
+  rejected: `include_history=false` loses required facts and changes corrupt-history typed errors. Stored `token_usage` alone does not cover context usage/stats/lifecycle/restart facts. Reusing ensure's parsed history would require a new cross-control-flow resume/read handoff and error contract across native, external and unknown-role branches, exceeding the local tranche and its API/schema constraints.
+  before_after: No safe local after state. Retain the current O(H+B) cold history load/parse; external or unknown-role paths may still read twice. Any future removal requires an authoritative persisted summary/schema or a separately designed resume-read history handoff.
+  review: Not required because discovery returned NO-GO before design or edits.
+  next_action: Complete NO-GO. Use the observed repeated history consumers only as evidence for a separately bounded traversal audit; do not reopen history-free metadata reads without a new authority design.
+  validation: Read-only call/consumer trace; no tracked edits, tests, format, check or build. Existing untracked artifacts untouched.
+  commit: none
 
 - id: performance-207-thread-turns-list-response-ownership-discovery
   owner: /self/owner_dev
