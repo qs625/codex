@@ -2391,11 +2391,11 @@ impl Session {
     pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
         let mut state = self.state.lock().await;
         let mut display_items = self.display_rollout_items.lock().await;
-        *display_items = items.clone();
+        *display_items = items;
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::replace_live_fields_from_rollout_items(
             &mut presentation,
-            &items,
+            display_items.as_slice(),
         );
         presentation.updated_at = Utc::now().timestamp();
         state.set_thread_skills(presentation.skills.clone());
@@ -2890,6 +2890,9 @@ mod retraction_tests {
     use protocol::protocol::ImageGenerationBeginEvent;
     use protocol::protocol::PatchApplyUpdatedEvent;
     use protocol::protocol::ReasoningContentDeltaEvent;
+    use protocol::protocol::ThreadSkill;
+    use protocol::protocol::ThreadSkillKind;
+    use protocol::protocol::ThreadSkillsUpdatedEvent;
     use protocol::protocol::UserMessageEvent;
     use protocol::protocol::WebSearchBeginEvent;
 
@@ -3067,6 +3070,87 @@ mod retraction_tests {
         assert_eq!(borrowed_presentation.preview, owned_presentation.preview);
         assert_eq!(borrowed_presentation.name, owned_presentation.name);
         assert_eq!(borrowed_presentation.skills, owned_presentation.skills);
+    }
+
+    #[tokio::test]
+    async fn display_replacement_moves_items_and_rebuilds_live_fields() {
+        let (session, _) = crate::session::tests::make_session_and_context().await;
+        session
+            .append_display_rollout_items(&[RolloutItem::EventMsg(EventMsg::UserMessage(
+                UserMessageEvent {
+                    message: "stale preview".to_string(),
+                    images: None,
+                    local_images: Vec::new(),
+                    skills: Vec::new(),
+                    text_elements: Vec::new(),
+                },
+            ))])
+            .await;
+        {
+            let mut presentation = session.display_presentation.lock().await;
+            presentation.name = Some("preserved name".to_string());
+            presentation.updated_at = 0;
+        }
+
+        let output = "x".repeat(1024 * 1024);
+        let output_ptr = output.as_ptr();
+        let skills = vec![ThreadSkill {
+            name: "replacement-skill".to_string(),
+            path: "/tmp/replacement-skill/SKILL.md".to_string(),
+            kind: ThreadSkillKind::Explicit,
+        }];
+        let replacement = vec![
+            RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+                message: "replacement preview".to_string(),
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            })),
+            RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput {
+                call_id: "large-output".to_string(),
+                output: FunctionCallOutputPayload::from_text(output),
+            }),
+            RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(ThreadSkillsUpdatedEvent {
+                skills: skills.clone(),
+            })),
+        ];
+
+        session.replace_display_rollout_items(replacement).await;
+
+        let display_items = session.display_rollout_items.lock().await;
+        assert_eq!(display_items.len(), 3);
+        assert!(matches!(
+            &display_items[0],
+            RolloutItem::EventMsg(EventMsg::UserMessage(event))
+                if event.message == "replacement preview"
+        ));
+        let RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { output, .. }) =
+            &display_items[1]
+        else {
+            panic!("expected function call output");
+        };
+        let FunctionCallOutputBody::Text(output) = &output.body else {
+            panic!("expected text output");
+        };
+        assert_eq!(output.as_ptr(), output_ptr);
+        assert_eq!(output.len(), 1024 * 1024);
+        assert!(matches!(
+            &display_items[2],
+            RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event))
+                if event.skills == skills
+        ));
+        drop(display_items);
+
+        let presentation = session.display_presentation.lock().await;
+        assert_eq!(presentation.preview, "replacement preview");
+        assert_eq!(presentation.skills, skills);
+        assert_eq!(presentation.name.as_deref(), Some("preserved name"));
+        assert!(presentation.updated_at > 0);
+        drop(presentation);
+
+        let state = session.state.lock().await;
+        assert_eq!(state.thread_skills(), skills);
     }
 }
 
