@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: code-health-213-memory-consolidation-handle-surface-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_boundary_discovery
+  depends_on: canonical main after performance-212 NO-GO record; independent of installed thread read/history tranches
+  files: `AppServerMemoryConsolidationThreadHandle` and its concrete adapter/callers for submit input, status, wait, token usage and shutdown; minimum direct tests only
+  base_commit: pending canonical documentation commit
+  status: pending_dispatch
+  objective: Identify at most one capability exposed by the memory-consolidation-specific live handle that has no production consumer, is duplicated by another retained capability, or can be replaced by an existing narrower copied fact; delete or narrow it without changing memory startup/shutdown behavior, or return NO-GO.
+  constraints: Build an exact trait-method-to-production-caller matrix and distinguish test-only helpers. Exclude memory policy, prompts, persistence/schema, general ThreadProvider/runtime APIs, lifecycle state machines and feature behavior.
+  go_gate: GO requires a real surface reduction, complete caller/impl/mock evidence, a local deletion or signature narrowing with no replacement abstraction, and focused compile/behavior coverage. Reviewer approval required before edits.
+  invariants: Memory consolidation start/submit/status/wait/token accounting/shutdown ordering, cancellation, errors, loaded-thread ownership and all external APIs remain exact.
+  forbidden_paths: No new facade, aggregate handle, compatibility shim, state/cache/schema change, behavior rewrite or method renaming without net surface deletion. If every method has a distinct production consumer, return NO-GO.
+  next_action: After canonical record/sync, owner performs read-only capability/caller audit; GO requires fixed-reviewer design approval.
+  validation: Pending.
+  commit: pending
+
 - id: performance-212-thread-read-live-overlay-roundtrip-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
@@ -37,15 +56,20 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-211 NO-GO record; follows installed performance-205 and excludes its dead metadata-only active-turn snapshot
   files: loaded/running `thread/read` after authoritative `ThreadReadView` acquisition through final live lifecycle/status/usage/active-turn overlay; immediate narrow runtime read methods and tests only
   base_commit: 884437cc5
-  status: discovery_in_progress
+  status: completed_no_go
   objective: Identify at most one pair of live facts fetched from the same underlying runtime state through redundant lock/snapshot/await round trips during one thread/read final overlay, and determine whether an existing narrow copied snapshot can serve both; otherwise return NO-GO.
   constraints: Count exact runtime calls, locks and copied payloads for loaded includeTurns true/false and active/inactive turns. Exclude authoritative history acquisition, persisted/cold projection, thread/list/turns-list, protocol/schema and broad runtime API redesign.
   go_gate: GO requires reachable duplicate synchronization/snapshot work, proof the facts share one authority and observation point, an existing or strictly narrower local copied read, quantified before/after calls/locks and deterministic parity coverage. Reviewer approval required before edits.
   invariants: Lifecycle/status/idle flags, token/context usage, active turn/item visibility, observation ordering, loaded single-snapshot authority, cold fallback, errors and wire schema remain exact.
   forbidden_paths: No broad aggregate runtime DTO, no cache/shared mutable response, no reduced freshness or moved observation point, no restored persisted/live merge, no schema change, unsafe or wall-clock-only evidence. If facts intentionally observe different moments or owners, return NO-GO.
-  next_action: After canonical record/sync, owner performs read-only call/lock/authority trace; GO requires fixed-reviewer design approval.
-  validation: Pending.
-  commit: pending
+  discovery: NO-GO tendency. Loaded identity/config, authoritative display+usage, post-projection loaded freshness, agent status, runtime/post-turn status, app-server watch status and active-turn snapshot are separate calls, but most use distinct owners, locks and observation points. Token/context usage is already co-snapshotted with authoritative display history.
+  closest_candidate: Agent status and runtime status use the same narrow lifecycle trait but read distinct agent-watch and session post-turn state. Their independent awaits permit `agent=Some/runtime=None` across unload or second-read failure; keeping one Arc or adding a pair snapshot would change freshness/partial-error combinations and create a new aggregate contract.
+  rejected: Reusing the initial loaded snapshot moves the unload observation earlier. Active turn belongs to app-server ThreadState and is intentionally read after lifecycle/watch status. Watch status belongs to the ordered listener manager. None can be merged without crossing owner or observation boundaries.
+  before_after: No safe local after state. The only possible saved registry lookup requires a new aggregate DTO and changed race semantics, failing the GO gate.
+  review: Fixed reviewer read-only design review PASS, confirming the NO-GO and that pair aggregation would alter partial errors, unload races and freshness.
+  next_action: Complete NO-GO. Preserve the current observation ordering and independent error surfaces.
+  validation: Read-only call/lock/authority trace and reviewer audit only; no tracked edits, tests, format, check or build. Existing untracked artifacts untouched.
+  commit: none
 
 - id: performance-211-persisted-lifecycle-last-turn-reconstruction-discovery
   owner: /self/owner_dev
