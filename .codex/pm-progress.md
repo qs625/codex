@@ -53,14 +53,14 @@ Performance tranches 236 and 238 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `5003d03dd`; independent of installed durable-write and model-service optimizations
   files: command-service/process stdout-stderr chunk read, typed command output event construction, pending/display handoff and direct tests only
   base_commit: 5003d03dd
-  status: dispatching
+  status: in_progress_read_only_discovery
   objective: Identify at most one repeated full-chunk byte clone, UTF-8/lossy conversion or byte-identical owned string projection within one command output delivery after the chunk's final framing/truncation; otherwise return NO-GO.
   design_intent: Remove one O(chunk-size) cost at an existing ownership boundary without changing the bytes or text visible to any consumer.
   problem_model: Raw capture, bounded buffering, terminal/display text and model-visible pending input may intentionally require different representations. A candidate exists only when the same finalized chunk is copied or decoded more than once for the same encoding/consumer contract in one delivery.
   invariants: stdout/stderr identity, chunk order and boundaries, UTF-8 replacement behavior, ANSI/raw bytes policy, truncation/tail limits, command exit ordering, pending-input wake, persisted/display/model-visible content, cancellation and retry remain exact.
   forbidden_paths: No buffering/coalescing timing change, no stream merge, no truncation limit change, no lossy/raw policy change, no event/schema/wire change, no lifecycle or poll_event work, no cross-chunk cache, no shared mutable buffer across awaits or wall-clock-only claim.
   go_gate: GO requires complete reader→event→consumer closure, proof of final framing point and identical repeated work, exact before/after clone/conversion/allocation counts, simplest sufficient existing-boundary move/borrow/reuse, fixed reviewer pre-edit PASS and focused stdout/stderr, split multibyte, invalid UTF-8, truncation, interleaving and exit-order coverage.
-  next_action: Owner obtains fixed reviewer GO/NO-GO before editing.
+  next_action: Owner obtains fixed reviewer GO/NO-GO before editing; dispatched at canonical `e3e1c10d4`.
   validation: pending
   commit: none
 
