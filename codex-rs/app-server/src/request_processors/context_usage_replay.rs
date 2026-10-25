@@ -197,7 +197,16 @@ pub(super) fn latest_context_usage_turn_id_from_rollout_items(
 pub(super) fn latest_thread_context_usage_from_rollout_items(
     rollout_items: &[RolloutItem],
 ) -> Option<ThreadContextUsage> {
-    rollout_items.iter().rev().find_map(|item| match item {
+    rollout_items
+        .iter()
+        .rev()
+        .find_map(thread_context_usage_from_rollout_item)?
+}
+
+pub(super) fn thread_context_usage_from_rollout_item(
+    item: &RolloutItem,
+) -> Option<Option<ThreadContextUsage>> {
+    match item {
         RolloutItem::Compacted(_) => Some(None),
         RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(event)) => {
             Some(Some(event.usage.clone()))
@@ -206,7 +215,7 @@ pub(super) fn latest_thread_context_usage_from_rollout_items(
         | RolloutItem::TurnContext(_)
         | RolloutItem::SessionMeta(_)
         | RolloutItem::EventMsg(_) => None,
-    })?
+    }
 }
 
 pub(super) fn latest_nonzero_thread_context_usage_from_rollout_items(

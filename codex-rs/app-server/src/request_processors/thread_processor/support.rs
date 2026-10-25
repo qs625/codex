@@ -822,13 +822,133 @@ pub(super) fn apply_thread_usage_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],
 ) {
-    thread.token_usage =
-        super::token_usage_replay::latest_thread_token_usage_from_rollout_items(rollout_items);
-    thread.context_usage =
-        super::context_usage_replay::latest_nonzero_thread_context_usage_from_rollout_items(
-            rollout_items,
-        )
-        .map(Into::into);
+    let (token_usage, context_usage) = latest_thread_usage_from_rollout_items(rollout_items);
+    thread.token_usage = token_usage;
+    thread.context_usage = context_usage.map(Into::into);
+}
+
+fn latest_thread_usage_from_rollout_items(
+    rollout_items: &[RolloutItem],
+) -> (
+    Option<app_server_protocol::ThreadTokenUsage>,
+    Option<protocol::protocol::ThreadContextUsage>,
+) {
+    let mut token_usage = None;
+    let mut token_usage_resolved = false;
+    let mut context_usage = None;
+    let mut context_usage_resolved = false;
+
+    for item in rollout_items.iter().rev() {
+        if !token_usage_resolved
+            && let Some(usage) =
+                super::token_usage_replay::thread_token_usage_from_rollout_item(item)
+        {
+            token_usage = Some(usage);
+            token_usage_resolved = true;
+        }
+        if !context_usage_resolved
+            && let Some(usage) =
+                super::context_usage_replay::thread_context_usage_from_rollout_item(item)
+        {
+            context_usage = usage.filter(|usage| usage.total_bytes > 0);
+            context_usage_resolved = true;
+        }
+        if token_usage_resolved && context_usage_resolved {
+            break;
+        }
+    }
+
+    (token_usage, context_usage)
+}
+
+#[cfg(test)]
+mod persisted_usage_projection_tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+    use protocol::protocol::CompactedItem;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::ThreadContextUsage;
+    use protocol::protocol::ThreadContextUsageCategoryBreakdown;
+    use protocol::protocol::ThreadContextUsageLoadedSkills;
+    use protocol::protocol::ThreadContextUsageToolBreakdown;
+    use protocol::protocol::ThreadContextUsageUpdatedEvent;
+    use protocol::protocol::TokenCountEvent;
+    use protocol::protocol::TokenUsageInfo;
+
+    #[test]
+    fn combined_usage_scan_matches_independent_latest_fact_semantics() {
+        for context_boundary in [context_usage_item(0), compacted_item()] {
+            let items = vec![
+                token_usage_item(Some(100)),
+                context_usage_item(50),
+                token_usage_item(Some(200)),
+                context_boundary,
+                token_usage_item(None),
+            ];
+
+            let (token_usage, context_usage) = latest_thread_usage_from_rollout_items(&items);
+
+            assert_eq!(
+                token_usage,
+                super::super::token_usage_replay::latest_thread_token_usage_from_rollout_items(
+                    &items
+                )
+            );
+            assert_eq!(
+                context_usage,
+                super::super::context_usage_replay::latest_nonzero_thread_context_usage_from_rollout_items(
+                    &items
+                )
+            );
+            assert_eq!(
+                token_usage.as_ref().map(|usage| usage.total.total_tokens),
+                Some(200)
+            );
+            assert_eq!(context_usage, None);
+        }
+    }
+
+    fn token_usage_item(total_tokens: Option<i64>) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+            info: total_tokens.map(TokenUsageInfo::full_context_window),
+            rate_limits: None,
+        }))
+    }
+
+    fn context_usage_item(total_bytes: i64) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
+            ThreadContextUsageUpdatedEvent {
+                usage: ThreadContextUsage {
+                    total_bytes,
+                    budget_used_percent: None,
+                    categories: ThreadContextUsageCategoryBreakdown {
+                        compact: 0,
+                        skills_metadata: 0,
+                        concrete_skills: 0,
+                        tools_metadata: 0,
+                        tool_calls: 0,
+                        user_messages: 0,
+                        llm_messages: 0,
+                        reasoning: 0,
+                    },
+                    loaded_skills: ThreadContextUsageLoadedSkills {
+                        loaded_count: 0,
+                        total_count: None,
+                        skills: Vec::new(),
+                    },
+                    tool_breakdown: ThreadContextUsageToolBreakdown::default(),
+                },
+            },
+        ))
+    }
+
+    fn compacted_item() -> RolloutItem {
+        RolloutItem::Compacted(CompactedItem {
+            message: "summary".to_string(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        })
+    }
 }
 
 pub(crate) fn stored_thread_session_source_with_agent_metadata(
