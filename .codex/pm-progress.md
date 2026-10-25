@@ -47,15 +47,15 @@ Code-health tranche 226 is installed effective in Runtime Capsule `sha256:e39cc8
   depends_on: canonical main `f22e8ea1f`; follows performance-229 and must use its post-Settings entry as baseline
   files: root-worker renderer entry/import graph, at most one remaining secondary-only subtree and direct tests
   base_commit: f22e8ea1f
-  status: discovery_dispatched
+  status: no_go_complete
   objective: Identify at most one additional secondary-only eager subtree whose existing-boundary lazy loading reduces the post-229 initial entry by at least roughly 10 KiB gzip; otherwise return NO-GO and stop this bundle-splitting sequence.
   design_intent: Capture only another material startup win, not fragment the renderer into speculative micro-chunks.
   invariants: Startup shell, global providers/listeners/shortcuts, conversation/sidebar, routing, all open/close/reopen flows, overlay/error/accessibility semantics, preload/IPC security and existing dynamic chunks remain exact.
   forbidden_paths: No Settings rework, manualChunks, dependency/version/config change, global provider/listener deferral, new loading UI/state, prefetch/cache, feature removal, duplicate paths, candidate below the materiality threshold, or more than one new boundary.
   go_gate: GO requires current post-229 production manifest/import evidence, secondary-only reachability, at least ~10 KiB gzip entry reduction with unchanged existing chunks/CSS, an existing safe lazy/error boundary, fixed reviewer pre-edit PASS and focused interaction coverage.
-  next_action: Owner performs one read-only post-229 bundle/import audit and obtains fixed reviewer GO/NO-GO before edits.
-  validation: pending
-  commit: pending
+  next_action: Close without implementation/tests and stop this bundle-splitting sequence. Deliver performance-229, then select a different optimization domain.
+  validation: Post-229 Vite 7.3.3 baseline is entry 676,593 raw / 203,627 gzip with Settings, RightPanel and xterm already dynamic. Source-neutral single-boundary comparisons found BrowserPanel would reduce entry by only 24,051 raw / 6,549 gzip while adding a 24,170 / 7,650 chunk and slightly growing RightPanel; TerminalPanel would reduce only 18,623 / 5,527 gzip while adding an 18,596 / 6,419 chunk. Both miss the materiality threshold. SelfCommandDialog shares eager global shortcut/submit helpers; shell/conversation/providers/listeners are startup-owned. Combining Browser and Terminal would violate the one-boundary gate and manufacture micro-chunks. Fixed reviewer agreed with NO-GO and the stop decision. No source edits, tests or commits; tracked worktree remained clean.
+  commit: none
 
 - id: performance-229-renderer-entry-bundle-audit
   owner: /self/owner_dev
