@@ -48,6 +48,26 @@ Performance/code-health tranches 243 and 248 are installed effective in Runtime 
 
 ## Active Work
 
+- id: performance-250-websocket-incremental-request-clone-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `032def9d4`; follows installed finalized request boundary and independent pending collection optimization
+  files: Responses WebSocket finalized full-request to previous-response incremental request construction, input/source ownership, last-request retention and direct tests only
+  base_commit: 032def9d4
+  status: in_progress_read_only_discovery
+  objective: Identify whether a strict-prefix WebSocket attempt clones the full finalized input/source payload and then discards it when replacing with a suffix, and whether one existing typed construction boundary can deterministically avoid that redundant prefix/full clone; otherwise return NO-GO.
+  design_intent: Construct the actual WebSocket payload shape once from finalized facts while retaining the separate full finalized request needed for next-turn prefix comparison.
+  problem_model: `last_request` legitimately owns full finalized history, while the outbound `response.create` may need either the full input or only the incremental suffix. A candidate exists only if the outbound object first clones full input/sources and then overwrites them with separately cloned suffix values in the same attempt.
+  invariants: Exact full-versus-suffix selection, `previous_response_id`, prefix equality, input/source alignment, request fields/JSON bytes, client metadata/timestamps, `last_request`, stale reused-send retry/reset/fallback, direct raw caller behavior, validation/error source, cancellation and streaming timing remain exact.
+  forbidden_paths: No previous-response policy change, no cross-attempt cache/state, no mutation of retained full request, no protocol/schema/API broadening beyond one narrow typed constructor if required, no borrowing across async transport, no unsafe, no retry/fallback change and no wall-clock-only claim.
+  go_gate: GO requires complete finalized full request→prefix decision→full/suffix WS payload→runtime/last-request closure, exact before/after ResponseItem/source clone and Vec allocation counts for full, suffix and non-prefix cases, proof retained and outbound ownership remain distinct, simplest typed constructor/move strategy, fixed reviewer pre-edit PASS and focused full/prefix-suffix/reset/stale retry/fallback/source-alignment/serialization coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-249-finalized-input-collection-allocation-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
