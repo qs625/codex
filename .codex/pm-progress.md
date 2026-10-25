@@ -65,14 +65,17 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: performance-273/274 installed effective in Runtime Capsule `sha256:47e0df1400b5e8288531d47685fd3fd1299974f9258254b89456e59f6eeb17ca`
-  files: read-only candidate discovery; exact implementation scope must be proposed before any edit
+  files: codex-rs/workflow/src/service.rs production helper and existing direct tests only
   base_commit: de40b9aa1
-  status: read_only_audit_in_progress
-  objective: Identify one independent, evidence-backed ownership/allocation or code-health boundary with a small sufficient implementation slice, excluding performance-258–274 and all active UI/Windows work.
-  constraints: Read-only only until PM accepts a candidate and fixed reviewer gives pre-edit GO. Exclude files and semantic hotspots touched by performance-258–274, conversation UI redesign, Windows exec-policy validation, Runtime Launcher/Capsule delivery, schemas/protocols and broad state-machine changes. Prefer an existing owned value copied solely for a serial consumer, redundant representation, or narrow obsolete compatibility path with provable callers and measurable before/after cost.
-  go_gate: Report exact files/call sites, before/after ownership or complexity, independent sinks/lifetimes, invariants, forbidden paths, focused regression matrix and why the simplest sufficient change cannot be smaller. Return NO-GO if evidence is weak or benefit is merely cosmetic.
-  next_action: Owner performs a strict read-only audit and obtains fixed reviewer pre-edit review; no product edit is authorized.
-  validation: Pending.
+  status: implementation_authorized
+  objective: Remove transient completion-content, selected-text and serialized-status ownership from successful `wf.Agent.wait()` result projection while preserving exact wire output.
+  design_intent: Borrow completion status/content/text synchronously from the owned ThreadPollEvent until the final JSON projection becomes the sole allocation owner; no borrow crosses an await.
+  problem_model: `workflow_agent_wait_result` owns the completion event, but `workflow_agent_completion_fields` clones communication content, serializes status into a transient owned Value and clones the selected completed/error/fallback text immediately before `json!` allocates the final owned wire Value. This adds O(Bc + Bt + Bs) transient allocation/copy per successful target wait.
+  invariants: Preserve exact agentId/target/status/statusKind/text/message/content/event/events/sourceHint/timedOut keys and values; retain intentional text/message and event/events duplication; preserve Completed(Some), Completed(None), Errored, nonempty-content fallback and empty-to-None selection.
+  forbidden_paths: Do not change runner_bridge, schemas/protocol/TypeScript API, event ordering, persistence, cache/state/trait/dependency/unsafe/capacity behavior, other wait paths, performance-258–274, UI/Windows or Launcher/Capsule code.
+  implementation_shape: Change only the private completion-fields helper to return borrowed status/text/content plus static statusKind, and strengthen the existing stable-fields test to assert status, content, event and events equality.
+  next_action: Owner implements the single-file ownership narrowing, obtains fixed reviewer actual-diff PASS, runs focused workflow tests/check plus non-release app-server build, and reports a canonical commit.
+  validation: Read-only audit closed the successful target completion path and rejected command-service/multi-agent alternatives because their clones serve independent sinks. Fixed reviewer returned `275 pre-edit PASS`, confirming reachability, borrowed serde equivalence, no await-crossing borrow, exact compatibility duplication and single-file simplest sufficient scope. PM inspected the helper and caller and accepts the GO design.
   commit: none
 
 - id: performance-code-health-274-bounded-boundary-audit
