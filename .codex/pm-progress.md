@@ -35,14 +35,16 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `e0402b34e`; follows performance-186 in the same curated startup-sync ownership chain
   files: `codex-rs/plugin-service/src/remote` curated archive bytes-to-extraction boundary and direct tests only
   base_commit: e0402b34e
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Identify at most one repeated full archive-buffer clone, decompression input projection, path-list materialization or byte-identical parse within one curated startup sync extraction; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude HTTP fetch ownership fixed by performance-186, marketplace/plugin manifest loading, network retry/fallback policy, filesystem transaction semantics, protocol/schema changes and cross-request caches.
   go_gate: GO requires a reachable production extraction path, repeated O(archive-size or entry-count) work on identical immutable data, exact filesystem/error/lifetime evidence, a simplest sufficient existing-boundary fix and focused structural regression coverage.
   invariants: Archive bytes and supported formats, entry order/path sanitization, extraction content/mode, temp/rename/cleanup atomicity, fallback ordering, errors, cancellation and installed plugin results remain exact.
   forbidden_paths: No unsafe path handling, streaming/network redesign, persistent archive cache, relaxed validation, changed temp-directory semantics, new public API or wall-clock-only evidence.
-  next_action: Owner reports one GO candidate with exact before/after ownership and tests, or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
-  validation: pending
+  audit_decision: NO-GO. Both GitHub and backup paths pass one owned archive Vec by reference into `Cursor<&[u8]>`; ZipArchive parses central-directory metadata once, visits each entry once and streams each entry once to disk. There is no second archive buffer, entry list, decompression input projection or byte-identical parse.
+  closest_candidates: `enclosed_name()` plus top-level stripping performs two semantically different per-path traversals; merging them risks weakening path safety. Re-reading `.git/HEAD` after extraction is the first semantic parse and intentionally observes the landed tree. Repeated `create_dir_all` calls preserve idempotent filesystem/error timing and deduplicating them would add state.
+  next_action: Close without implementation/review/tests and pause this extraction sub-area.
+  validation: Read-only production/caller/test inspection completed on clean checkout; no files changed and no commands beyond inspection were run.
   commit: none
 
 - id: performance-186-transport-response-body-hotspot-discovery
