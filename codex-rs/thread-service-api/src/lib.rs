@@ -222,7 +222,6 @@ pub struct LiveThreadPresentationSnapshot {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiveThreadActivitySnapshot {
     pub active_event_subscription_count: usize,
-    pub thread_found: bool,
     pub has_active_turn: bool,
     pub status: Option<AgentStatus>,
 }

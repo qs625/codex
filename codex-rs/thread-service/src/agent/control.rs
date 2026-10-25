@@ -4964,7 +4964,7 @@ impl AgentControl {
         normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
             manager_available: true,
             active_event_subscription_count: snapshot.active_event_subscription_count,
-            thread_found: snapshot.thread_found,
+            thread_found: snapshot.status.is_some(),
             has_active_turn: snapshot.has_active_turn,
             live_agent_status: snapshot.status,
             persisted_final_agent_status: self.persisted_final_agent_status(thread_id).await,
@@ -4981,7 +4981,8 @@ impl AgentControl {
         state
             .live_thread_activity_snapshot(thread_id)
             .await
-            .thread_found
+            .status
+            .is_some()
     }
 
     async fn registered_agent_directory_source(

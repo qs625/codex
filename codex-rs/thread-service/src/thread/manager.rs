@@ -3152,7 +3152,6 @@ impl thread_service_api::LiveThreadActivitySource for ThreadServiceState {
             let Ok(thread) = self.get_thread(thread_id).await else {
                 return thread_service_api::LiveThreadActivitySnapshot {
                     active_event_subscription_count,
-                    thread_found: false,
                     has_active_turn: false,
                     status: None,
                 };
@@ -3163,7 +3162,6 @@ impl thread_service_api::LiveThreadActivitySource for ThreadServiceState {
             };
             thread_service_api::LiveThreadActivitySnapshot {
                 active_event_subscription_count,
-                thread_found: true,
                 has_active_turn,
                 status: Some(thread.agent_status().await),
             }
