@@ -35,7 +35,7 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `1cb642937`; independent of installed performance-185 request-body optimization
   files: `codex-rs/plugin-service/src/remote/curated_startup_sync.rs` HTTP archive response byte ownership and direct startup-sync tests only
   base_commit: 1cb642937
-  status: predesign_pass_pending_implementation
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify at most one repeated full response-body clone, UTF-8 conversion, serialization or owned projection within a single execute/stream success or error path, with measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude request preparation, retry state machines, stream framing/backpressure redesign, telemetry/redaction changes, protocol/schema changes and cross-attempt caches.
   go_gate: GO requires a reachable production path, byte-identical immutable response payload work repeated within one attempt, exact error/status/stream/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -46,9 +46,9 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   implementation_shape: Mechanically replace only the two successful `Ok(body.to_vec())` returns with `Ok(body)`; keep status checks, error-body decoding, response aggregation and archive extraction unchanged.
   scope_resolution: The duplicate is in the immediate plugin-service consumer rather than transport-client itself. This remains within the original direct-consumer discovery boundary, but implementation scope is explicitly narrowed to the two startup-sync helpers and their existing tests.
   predesign_review: Production change PASS. Existing success/error behavior tests are insufficient to detect a reintroduced second Vec clone; implementation must add a test-only synchronous observer at the first Bytes-to-Vec ownership boundary and prove the returned success Vec retains that allocation. Do not compare against the original Bytes pointer or use regex, timing or a global allocator.
-  next_action: Implement the two move-only returns plus narrow per-helper ownership observers/tests; cover GitHub/public success and fallback, UTF-8/invalid-lossy errors, empty/large archives and extraction failure; then run plugin-service validation, final review and commit.
-  validation: Read-only production/caller/test inspection completed on clean checkout; fixed reviewer pre-design conditional PASS; no implementation files changed yet.
-  commit: none
+  next_action: Include canonical merge `58586c0e70e25ea8d015c4e8cb06d317cc5913db` in the next batched Runtime Capsule delivery; current installed release remains `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34` from source `6c3d789db`.
+  validation: Fixed reviewer implementation and final reviews PASS. Focused curated-startup-sync tests PASS; `cargo check -p plugin-service` PASS; diff check PASS. Empty and 1 MiB pointer-identity tests prove the successful return reuses the first owned Vec allocation; exact valid/invalid UTF-8 error tests preserve failure semantics. Cargo.lock clean.
+  commit: dev `912db286627530ab71cd37987cb4b0f1ee348c12`; canonical merge `58586c0e70e25ea8d015c4e8cb06d317cc5913db`; pending_capsule_delivery
 
 - id: performance-185-transport-request-body-hotspot-discovery
   owner: /self/owner_dev
