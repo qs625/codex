@@ -186,6 +186,67 @@ fn duplicate_call_ids_are_not_mapped_to_a_quarantine_target() {
 }
 
 #[test]
+fn transaction_source_edge_cases_preserve_alignment_and_prompt_reuse() {
+    let prompt = Prompt {
+        input: vec![
+            function_call("first", "duplicate"),
+            function_output("duplicate", "between"),
+            function_call("second", "duplicate"),
+            function_call("third", "duplicate"),
+            function_call("empty", ""),
+            function_output("", "empty"),
+            function_output("missing", "output only"),
+            function_call("function", "kind-mismatch"),
+            ResponseItem::CustomToolCallOutput {
+                call_id: "kind-mismatch".to_string(),
+                name: None,
+                output: FunctionCallOutputPayload::from_text("wrong kind".to_string()),
+            },
+            ResponseItem::ToolSearchCall {
+                id: None,
+                call_id: None,
+                status: None,
+                execution: "search".to_string(),
+                arguments: serde_json::json!({}),
+            },
+            ResponseItem::ToolSearchOutput {
+                call_id: None,
+                status: "completed".to_string(),
+                execution: "search".to_string(),
+                tools: Vec::new(),
+            },
+        ],
+        ..Prompt::default()
+    };
+
+    let first = prompt.get_formatted_responses_input();
+    let second = prompt.get_formatted_responses_input();
+    let function_source = Some(ModelInputItemReference {
+        kind: ModelInputItemKind::FunctionCall,
+        call_id: "kind-mismatch".to_string(),
+    });
+
+    assert_eq!(
+        first.sources,
+        vec![
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            function_source,
+            None,
+            None,
+            None,
+        ]
+    );
+    assert_eq!(first.items, second.items);
+    assert_eq!(first.sources, second.sources);
+}
+
+#[test]
 fn quarantine_notice_is_bounded_and_does_not_include_raw_arguments() {
     let toxic = "x".repeat(2_000);
     let prompt = Prompt {
