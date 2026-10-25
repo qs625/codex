@@ -64,7 +64,7 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_rust_performance_implementation
-  depends_on: performance-273 canonical committed pending compatible Capsule delivery
+  depends_on: performance-273 installed effective in the same Runtime Capsule
   files: codex-rs/app-server/src/request_processors/workflow_processor.rs production and existing inline tests only
   base_commit: c90e3fa3e
   status: installed_effective
