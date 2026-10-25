@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `807875de7`; independent of installed memory/listing tranches
   files: `codex-rs/thread-service/src/session/turn.rs` normal-turn Prompt to model-service request ownership handoff and direct tests only
   base_commit: 807875de7
-  status: implementation_in_progress
+  status: merged_pending_capsule_delivery
   objective: Identify at most one repeated full-history `Vec<ResponseItem>` deep clone, serialization or equivalent O(history) projection within one normal outbound model request before mutation; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one normal request and, only as needed, the WebSocket incremental suffix branch. Exclude compaction implementation, persisted rollout/display history, provider behavior, transport body serialization already addressed by tranche 185, and cross-turn caches.
   go_gate: GO requires a reachable production chain, the same immutable logical history projected more than once, exact ownership/source-sidecar/error/retry evidence, a simplest sufficient existing-boundary fix and structural regression coverage.
@@ -47,9 +47,12 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   rejected: `ContextManager::clone_history` is the required stable snapshot across awaits; model-service formatting clones generate actual outbound items/source sidecars and preserve retry/fallback ownership; WebSocket request cloning preserves the incremental baseline; the defensive compatibility pass lacks a typed prepared-state boundary and is not a local safe deletion.
   design: Change the try-request input from `&Prompt` to owned Prompt and move input/tools/instructions/schema into the existing request DTO. Do not modify ContextManager, provider formatting, compatibility transforms, source sidecars, WebSocket suffix logic, retry/cancel or transport APIs. Add a large-string pointer-identity test at the narrow Prompt-to-request ownership seam while retaining existing sidecar/quarantine/suffix tests.
   review: Pre-design GO/PASS. Each outer retry owns a fresh Prompt, and request-start/error/telemetry/retry/fallback code does not need the old value. Move every mapped field exactly; retain all ContextManager and model-service ownership.
-  next_action: Owner implements the turn.rs-only handoff, runs focused/full thread-service checks plus a non-release app-server build, obtains exact-diff/final review and commits in the dev checkout.
-  validation: discovery and pre-design review complete; implementation validation pending
-  commit: none
+  implementation: `TrySamplingRequest` now owns Prompt and moves every mapped field into `ResponsesModelRequest`; the normal outbound attempt no longer deep-clones the full input vector at this DTO handoff.
+  review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
+  next_action: Batch into the next complete Runtime Capsule delivery; current installed release is `sha256:287e92a34a86e7717078ef38a3734d78ac7acea7c900284a5d6d550e2e6eb4c3`.
+  validation: targeted 1 MiB pointer-identity/mapping test PASS; `cargo check -p thread-service` PASS; non-release app-server build PASS; target rustfmt and diff check PASS. Full thread-service compiled but aborted in an unrelated agent subtree-delete test with stack overflow/SIGABRT.
+  commit: dev `088d0715facfb9f9135ddc2a8e6bef361080df10`; canonical merge `8d30a41e9`
+  pending_capsule_delivery: canonical `8d30a41e9`; installed source remains `736d3080090e7e08bd0f0dc31e6406d0c45432bf`
 
 - id: performance-191-thread-list-metadata-hotspot-discovery
   owner: /self/owner_dev
