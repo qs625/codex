@@ -58,6 +58,25 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-273-bounded-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_rust_performance_code_health_discovery
+  depends_on: performance-272 installed effective in `sha256:1afeabc7b01e875907a082ffb6ad2d4af43f32aaac663f987248ec982c1ed21a`
+  files: read-only Rust runtime/thread-service/app-server/rollout discovery; final candidate, if any, must identify a minimal exact file set
+  base_commit: 85a3ed670
+  status: discovery_in_progress
+  objective: Identify at most one new independent evidence-backed performance deletion or redundant ownership/API boundary outside performance-258–272.
+  design_intent: Remove real payload/frequency work or one redundant owner through existing narrow typed boundaries.
+  problem_model: Fork-snapshot and initial-history extraction hotspots through performance-272 are installed; the next candidate must be independent rather than another adjacent micro-optimization.
+  invariants: Preserve live/persisted/model-visible separation, event/persistence/flush ordering, locks, cancellation/error/recovery and provider boundaries.
+  forbidden_paths: No edits before reviewer GO, no revisit of performance-258–272, speculative abstraction/state/cache/schema, broad refactor, capacity tweak or independent-sink clone deletion.
+  next_action: Owner performs bounded read-only closure and fixed reviewer pre-edit review, then reports one GO candidate or NO-GO.
+  validation: Pending.
+  commit: none; discovery only
+
 - id: performance-code-health-272-bounded-boundary-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
