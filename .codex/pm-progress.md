@@ -38,21 +38,21 @@ Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha
 
 - id: code-health-224-live-identity-snapshot-audit
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_dto_boundary_discovery
   depends_on: canonical main `5eff1b82b`; independent of completed config snapshot audit
   files: `LiveThreadInfo`, `LiveThreadSnapshot`, native/external producers, all production readers and direct fixtures/mocks
   base_commit: 5eff1b82b
-  status: dispatched_read_only
+  status: completed_read_only_no_go
   objective: Select at most one dead/redundant live identity field or wrapper deletion with net simplification, or return NO-GO.
   design_intent: Preserve the lightweight identity/config snapshot boundary and remove only a fact or wrapper whose absence does not add config/history/live-handle reads or caller churn.
   invariants: Session identity, rollout-path availability, config snapshot authority, native/external routing and listing/status/cache behavior remain exact.
   forbidden_paths: No history/config handle/store/event-stream exposure, helper/facade/schema/state addition, churn-only flattening, ThreadConfigSnapshot content change, or wire/persistence change.
-  next_action: Owner builds the exact field/wrapper/producer/reader/mock matrix and seeks fixed-reviewer approval before edits.
-  validation: Pending discovery; dev is synchronized to canonical `5eff1b82b` and tracked clean except existing untracked artifacts.
-  commit: pending
+  next_action: None. Preserve both DTOs and their fields; remove this item from Active Work on the next progress refresh.
+  validation: Session id is authoritative from the native configured session and only external threads derive it from thread id; rollout path drives resume stale-path checks and projection. Config snapshot has many independent resume/response/listing/turn/memory/recovery consumers. The identity-only `live_thread_info` path deliberately avoids a full config snapshot read, while the combined snapshot provides one owner lookup and consistent identity+config facts. Flattening or splitting changes many trait-object consumers/mocks without reducing packing or clones and can add lookups or weaken observation consistency. Fixed reviewer PASSed the NO-GO. No edits/tests/build/format were performed; tracked dev remained clean at `5eff1b82b` except existing untracked artifacts and diff check was clean.
+  commit: none
 
 - id: code-health-223-thread-config-snapshot-field-audit
   owner: /self/owner_dev
