@@ -34,6 +34,24 @@ Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-221-small-live-runtime-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_boundary_discovery
+  depends_on: canonical main `4465ca2d6`; independent of completed activity snapshot work
+  files: `LiveThreadTerminalRuntime`, `LiveThreadPresentationRuntime`, `LiveThreadStateRuntimeSource`, their implementations, production callers and direct mocks/tests
+  base_commit: 4465ca2d6
+  status: dispatched_read_only
+  objective: Select at most one real production deletion or narrowing candidate among three single-method live-runtime boundaries, or return NO-GO for all.
+  design_intent: Distinguish redundant forwarding from necessary narrow authority. GO must reduce API, clone or lookup complexity without exposing concrete thread/session/state ownership.
+  invariants: Terminal update ordering/errors, live-name reads without persisted-history loading, and optional/disabled state-db capability semantics remain exact.
+  forbidden_paths: No concrete `ThreadServiceState`/Session dependency at callers, helper/facade/extension trait/schema/state addition, authority merging, full display snapshot substitution for name lookup, or disabled-state-db panic.
+  next_action: Owner performs exact trait/caller/implementation/mock/complexity matrices and seeks fixed-reviewer approval before any edit.
+  validation: Pending discovery; dev was synchronized to canonical `4465ca2d6` and tracked clean except its existing untracked artifacts.
+  commit: pending
+
 - id: code-health-220-live-activity-snapshot-adjacent-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
