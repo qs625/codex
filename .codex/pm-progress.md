@@ -47,15 +47,15 @@ Code-health tranche 226 is installed effective in Runtime Capsule `sha256:e39cc8
   depends_on: canonical main `8afee14c1`; includes installed code-health-226 projection boundary
   files: `project_thread_from_runtime_snapshots`, its rollout-item projection/stat/subscription helpers, authoritative callers and direct tests only
   base_commit: 8afee14c1
-  status: discovery_dispatched
+  status: no_go_complete
   objective: Identify at most one avoidable full `RolloutItem` history pass or payload-sized clone within one loaded-thread projection; otherwise return NO-GO.
   design_intent: Reduce measurable O(history) projection work only when an existing owner can absorb it without coupling independent display semantics or adding state.
   invariants: Thread stats, display turns, active commands, subscription baseline/suffix replay, ordering, filtering, token/context usage, presentation, loaded/cold routing and single-snapshot consistency remain exact.
   forbidden_paths: No persisted/live merge restoration, cache/index/state/schema addition, second runtime read, raw marker parsing, broad projection rewrite, cross-request memoization, changed helper ownership without net pass reduction, or wall-clock-only claim.
   go_gate: GO requires a reachable production path, an exact before/after pass/clone count, complete helper/caller closure, the simplest sufficient existing-boundary edit, and focused structural plus semantic coverage. Fixed reviewer pre-edit PASS is required.
-  next_action: Owner performs read-only discovery and obtains fixed reviewer GO/NO-GO before any edit.
-  validation: pending
-  commit: pending
+  next_action: Close without implementation, tests or build. Revisit only if the projection contract is intentionally widened to return typed stats alongside turns.
+  validation: Read-only call-graph and complexity closure found one stats 1×n full pass, one display-filter 1×n pass plus O(m) retained-item clones, subsequent projected-turn/item scans, and a distinct 1×s subscription suffix pass. Folding compaction counting into display filtering would require widening private return contracts or side effects across start/ops/support callers while retaining manifest max and legacy Compact insertion ordering; this adds branch/metadata coupling for one cheap pass. Removing retained payload clones requires a broad borrowed/streamed cross-crate projection redesign. Subscription and active-command work are not duplicate full-history passes. Fixed reviewer agreed with NO-GO and found no blocker. Tracked worktree and Cargo.lock remained clean; no Rust/Cargo commands ran.
+  commit: none
 
 - id: code-health-227-live-usage-snapshot-audit
   owner: /self/owner_dev
