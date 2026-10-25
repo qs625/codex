@@ -56,6 +56,25 @@ Performance tranches 258 and 259 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-261-sidebar-project-tree-aggregation-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_frontend_performance_discovery
+  depends_on: performance-258/259 installed effective; dev checkout synced to `c3010bf64`; independent of performance-260 backend thread/read audit
+  files: apps/root-worker-prototype/src/lib/thread.ts project/sidebar inventory, tree aggregation and direct tests only
+  base_commit: c3010bf64
+  status: discovery_in_progress
+  objective: Identify at most one duplicate full-tree traversal, same-purpose temporary array or avoidable full Thread copy in project sidebar construction; otherwise return NO-GO.
+  design_intent: Build the exact existing sidebar tree and aggregate fields once per required sink without adding cached or parallel state.
+  problem_model: Tree construction, status counts, updated-at reduction, flattened thread lists and duplicate-root metadata may be independent consumers. A candidate exists only where the same subtree facts are materialized or traversed twice for the same final node and a local accumulator/move/iterator boundary suffices.
+  invariants: Exact project/chat grouping, canonical root selection, duplicate roots, child order, labels, descendant/status counts, updatedAt, lifecycle classes, missing parents, cwd/projectPath identity and output object shape remain exact.
+  forbidden_paths: No UI/product behavior, React state, API/schema, grouping/sort policy, recursion semantics or wire change; no cache, dependency, unsafe, capacity hint, mutation of input Threads or wall-clock-only GO.
+  next_action: Owner_dev performs a bounded read-only ownership/traversal closure, invokes the fixed reviewer only for a concrete GO candidate, and returns one evidence-backed GO or NO-GO without edits.
+  validation: Pending.
+  commit: none
+
 - id: performance-260-thread-read-live-projection-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
