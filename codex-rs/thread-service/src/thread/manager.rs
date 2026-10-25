@@ -3676,10 +3676,6 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
             Ok(thread.guardian_trunk_rollout_path().await)
         })
     }
-
-    fn session_source(&self) -> SessionSource {
-        self.session_source.clone()
-    }
 }
 
 impl thread_service_api::LiveThreadSkillWatchRuntime for ThreadServiceState {
@@ -4020,10 +4016,6 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadService {
             self.state.as_ref(),
             thread_id,
         )
-    }
-
-    fn session_source(&self) -> SessionSource {
-        thread_service_api::LiveThreadFeedbackRuntime::session_source(self.state.as_ref())
     }
 }
 
