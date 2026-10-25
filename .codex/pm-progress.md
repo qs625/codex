@@ -34,6 +34,8 @@ Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha
 
 Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2` from canonical `f6e40042d1481238e4d195c157c6e8add46a9799`. The schema-v2 manifest and all 293 entries were recomputed and match; the cooperative supervision contract and deep strict codesign passed. Restart `call_7780aae8cdc4467a80ba4bf1e8f735ba` completed `committed_active`; control revision `349495` selects the release as external current and active running launch, with previous `sha256:e14627768703e0e6cb5664b7ee5231408728d80e26e3162d5dc47acff3b943a0`, payload PID/PGID `80148`, app-server PID `80188`, and null `pendingSelection`/`lastFailure`.
 
+Code-health tranche 226 is installed effective in Runtime Capsule `sha256:e39cc8da5be96fa863683d152e5a0ee30059f83528739e50ab1d41d95258851f` from canonical `7bace2dbce04fc585af33e49004387cf0107f5a0`. The schema-v2 manifest and all 293 entries match, darwin arm64 entrypoint/app-server/helper identities and cooperative supervision contract were verified, and Runtime plus helper passed deep strict codesign. Restart `call_7e6a407551664700953815b8e20f7654` completed `committed_active`; control revision `349936` selects the release as external current and active running launch, with previous `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2`, payload PID/PGID `86783`, app-server PID `86795`, and null `pendingSelection`/`lastFailure`.
+
 ## Active Work
 
 - id: code-health-227-live-usage-snapshot-audit
@@ -64,14 +66,14 @@ Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha
   depends_on: canonical main `2f968e1db`; independent of completed presentation audit
   files: `LiveThreadDisplaySnapshot`, authoritative live producers, app-server consumers/projection and direct fixtures/tests
   base_commit: 2f968e1db
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Delete the redundant `LiveThreadDisplaySnapshot::active_subscriptions` Vec and recover its baseline by O(1) borrowing `items[cutover - 1]`.
   design_intent: Remove only a fact with no production use or O(1) exact derivation from the same snapshot, without repeated history, usage or subscription reads.
   invariants: Ordered items, token/context usage, active-subscription replay cutover, presentation and loaded-thread single-snapshot consistency remain exact.
   forbidden_paths: No persisted/wire/subscription schema change, multi-read split, raw-marker reconstruction, helper/state addition, presentation subfield change, or persisted/live merge restoration.
-  next_action: Batch canonical `ef8fa6484` into the next low-risk complete Runtime Capsule delivery; current installed release remains `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2`.
+  next_action: Complete. Preserve the same-snapshot baseline/cutover invariant in future display changes.
   validation: Both native and external producers still locate the last subscription-bearing SessionMeta in the same ordered items and retain the exact index+1 cutover, but no longer clone its subscriptions Vec. The sole production consumer borrows the exact baseline from `items[cutover - 1]` and replays only `items[cutover..]`; malformed baseline metadata yields an empty baseline without replaying the prefix. No production helper/state, extra history scan/read or schema change was added. Focused projection tests cover non-empty baseline, prefix suppression, suffix subscribe/unsubscribe, no baseline, and malformed baseline. `thread-service-api` tests passed 6/6; three focused app-server tests passed; filtered thread-service producer tests, thread-service check, debug app-server build and diff check passed. Cargo.lock ordering noise was precisely restored. Fixed reviewer actual-diff and post-validation reviews passed. PM exact-scope acceptance found only the four approved files.
-  pending_capsule_delivery: canonical `ef8fa6484`; installed release `sha256:b07cf8882115062f2f3a0c00bb21dea32e0d6fde2ccd555decfc13f4d57151b2`
+  delivery: Complete Runtime Capsule `sha256:e39cc8da5be96fa863683d152e5a0ee30059f83528739e50ab1d41d95258851f` from canonical source `7bace2dbce04fc585af33e49004387cf0107f5a0` passed schema-v2/293-entry verification, darwin arm64 entrypoint/app-server/helper checks, cooperative supervision contract and deep strict codesign. Restart `call_7e6a407551664700953815b8e20f7654` completed `committed_active`; control revision `349936` reports matching external current/active/payload release, running payload PID/PGID `86783`, app-server PID `86795`, previous release `b07cf888…151b2`, and null pending/failure.
   commit: owner `e8068d4d58`; canonical merge `ef8fa6484`
 
 - id: code-health-225-live-presentation-snapshot-field-audit
