@@ -1873,7 +1873,7 @@ async fn run_sampling_request_inner(
             client_session,
             turn_metadata_header,
             turn_diff_tracker: Arc::clone(&turn_diff_tracker),
-            prompt: &prompt,
+            prompt,
             cancellation_token: cancellation_token.child_token(),
             assistant_message_display_id: assistant_message_display_id.clone(),
             assistant_message_projection_already_committed: checkpoint_canonical_assistant_message
@@ -2406,7 +2406,7 @@ struct TrySamplingRequest<'a> {
     client_session: &'a mut dyn model_service_api::ModelTurnClientApi,
     turn_metadata_header: Option<&'a str>,
     turn_diff_tracker: SharedTurnDiffTracker,
-    prompt: &'a Prompt,
+    prompt: Prompt,
     cancellation_token: CancellationToken,
     assistant_message_display_id: Option<String>,
     assistant_message_projection_already_committed: bool,
@@ -2807,23 +2807,17 @@ async fn try_run_sampling_request(
         turn_context.model_info.slug.as_str(),
         turn_context.provider.info().name.as_str(),
     );
+    let model_request = responses_model_request_from_prompt(
+        prompt,
+        turn_context.model_info.slug.clone(),
+        turn_context.reasoning_effort,
+        turn_context.reasoning_summary,
+        model_service_tier(turn_context.config.service_tier.as_deref()),
+        turn_metadata_header.map(ToOwned::to_owned),
+    );
     let started_response = client_session
         .stream_responses_started(TurnModelRequest {
-            request: model_service_api::ResponsesModelRequest {
-                input: prompt.input.clone(),
-                tools: prompt.tools.clone(),
-                parallel_tool_calls: prompt.parallel_tool_calls,
-                base_instructions: prompt.base_instructions.clone(),
-                personality: prompt.personality,
-                output_schema: prompt.output_schema.clone(),
-                output_schema_strict: prompt.output_schema_strict,
-                model: Some(turn_context.model_info.slug.clone()),
-                reasoning_effort: turn_context.reasoning_effort,
-                reasoning_summary: turn_context.reasoning_summary,
-                service_tier: model_service_tier(turn_context.config.service_tier.as_deref()),
-                verbosity: None,
-                turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
-            },
+            request: model_request,
             model_info: turn_context.model_info.clone(),
             session_telemetry: turn_context.session_telemetry.clone(),
             turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
@@ -3553,6 +3547,40 @@ async fn try_run_sampling_request(
         outcome.finish_turn = true;
     }
     Ok(outcome)
+}
+
+fn responses_model_request_from_prompt(
+    prompt: Prompt,
+    model: String,
+    reasoning_effort: Option<protocol::openai_models::ReasoningEffort>,
+    reasoning_summary: protocol::config_types::ReasoningSummary,
+    service_tier: Option<protocol::config_types::ServiceTier>,
+    turn_metadata_header: Option<String>,
+) -> model_service_api::ResponsesModelRequest {
+    let Prompt {
+        input,
+        tools,
+        parallel_tool_calls,
+        base_instructions,
+        personality,
+        output_schema,
+        output_schema_strict,
+    } = prompt;
+    model_service_api::ResponsesModelRequest {
+        input,
+        tools,
+        parallel_tool_calls,
+        base_instructions,
+        personality,
+        output_schema,
+        output_schema_strict,
+        model: Some(model),
+        reasoning_effort,
+        reasoning_summary,
+        service_tier,
+        verbosity: None,
+        turn_metadata_header,
+    }
 }
 
 fn response_event_has_business_output(event: &ResponseEvent) -> bool {

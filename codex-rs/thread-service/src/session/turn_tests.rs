@@ -14,6 +14,103 @@ use crate::stream_events_utils::InFlightToolResult;
 struct RewriteAgentMessageContributor;
 
 #[test]
+fn prompt_handoff_moves_model_input_without_cloning() {
+    let retained_text = "x".repeat(1024 * 1024);
+    let retained_ptr = retained_text.as_ptr();
+    let input = vec![
+        ResponseItem::Message {
+            id: Some("message-1".to_string()),
+            role: "user".to_string(),
+            content: vec![ContentItem::InputText {
+                text: retained_text,
+            }],
+            phase: None,
+        },
+        ResponseItem::FunctionCall {
+            id: Some("call-item-1".to_string()),
+            name: "lookup".to_string(),
+            namespace: Some("tools".to_string()),
+            arguments: "{\"query\":\"value\"}".to_string(),
+            call_id: "call-1".to_string(),
+        },
+    ];
+    let tools = vec![tool_service_api::ToolSpec::ImageGeneration {
+        output_format: "png".to_string(),
+    }];
+    let base_instructions = protocol::models::BaseInstructions {
+        text: "base instructions".to_string(),
+    };
+    let output_schema = serde_json::json!({
+        "type": "object",
+        "properties": {
+            "answer": {"type": "string"}
+        }
+    });
+    let request = responses_model_request_from_prompt(
+        Prompt {
+            input,
+            tools: tools.clone(),
+            parallel_tool_calls: true,
+            base_instructions: base_instructions.clone(),
+            personality: Some(protocol::config_types::Personality::Pragmatic),
+            output_schema: Some(output_schema.clone()),
+            output_schema_strict: false,
+        },
+        "test-model".to_string(),
+        Some(protocol::openai_models::ReasoningEffort::High),
+        protocol::config_types::ReasoningSummary::Detailed,
+        Some(protocol::config_types::ServiceTier::Fast),
+        Some("turn-metadata".to_string()),
+    );
+
+    assert_eq!(request.input.len(), 2);
+    let ResponseItem::Message { content, .. } = &request.input[0] else {
+        panic!("expected first input item to remain a message");
+    };
+    let ContentItem::InputText { text } = &content[0] else {
+        panic!("expected retained input text");
+    };
+    assert_eq!(text.len(), 1024 * 1024);
+    assert!(text.bytes().all(|byte| byte == b'x'));
+    assert_eq!(text.as_ptr(), retained_ptr);
+    assert!(matches!(
+        &request.input[1],
+        ResponseItem::FunctionCall {
+            call_id,
+            arguments,
+            ..
+        } if call_id == "call-1" && arguments == "{\"query\":\"value\"}"
+    ));
+    assert_eq!(request.tools, tools);
+    assert!(request.parallel_tool_calls);
+    assert_eq!(request.base_instructions, base_instructions);
+    assert_eq!(
+        request.personality,
+        Some(protocol::config_types::Personality::Pragmatic)
+    );
+    assert_eq!(request.output_schema, Some(output_schema));
+    assert!(!request.output_schema_strict);
+    assert_eq!(request.model.as_deref(), Some("test-model"));
+    assert_eq!(
+        request.reasoning_effort,
+        Some(protocol::openai_models::ReasoningEffort::High)
+    );
+    assert_eq!(
+        request.reasoning_summary,
+        protocol::config_types::ReasoningSummary::Detailed
+    );
+    assert_eq!(
+        request.service_tier,
+        Some(protocol::config_types::ServiceTier::Fast)
+    );
+    assert_eq!(request.verbosity, None);
+    assert_eq!(
+        request.turn_metadata_header.as_deref(),
+        Some("turn-metadata")
+    );
+}
+
+#[test]
 fn skill_name_counts_lower_borrows_precomputed_without_building() {
     let precomputed = HashMap::from([("skill".to_string(), 2)]);
     let build_count = Cell::new(0);
