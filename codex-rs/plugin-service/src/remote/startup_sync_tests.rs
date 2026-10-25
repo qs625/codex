@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::build_test_model_service;
 use pretty_assertions::assert_eq;
+use std::cell::Cell;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
@@ -199,6 +200,47 @@ fn assert_curated_gmail_repo(repo_path: &Path) {
             .join("plugins/gmail/.codex-plugin/plugin.json")
             .is_file()
     );
+}
+
+#[test]
+fn finish_bytes_response_moves_success_body_without_reallocating() {
+    for body in [Vec::new(), vec![0x5a; 1024 * 1024]] {
+        let observed_ptr = Cell::new(std::ptr::null());
+        let returned = finish_bytes_response(
+            http::StatusCode::OK,
+            body,
+            "https://example.com/archive.zip",
+            "download archive",
+            |ptr| observed_ptr.set(ptr),
+        )
+        .expect("successful response should return its body");
+
+        assert_eq!(returned.as_ptr(), observed_ptr.get());
+    }
+}
+
+#[test]
+fn finish_bytes_response_preserves_error_body_decoding() {
+    for (body, expected_body) in [
+        (b"upstream unavailable".to_vec(), "upstream unavailable"),
+        (vec![b'i', b'n', b'v', b'a', b'l', b'i', b'd', 0xff], "invalid�"),
+    ] {
+        let err = finish_bytes_response(
+            http::StatusCode::BAD_GATEWAY,
+            body,
+            "https://example.com/archive.zip",
+            "download archive",
+            |_| panic!("error responses must not reach the success observer"),
+        )
+        .expect_err("non-success response should fail");
+
+        assert_eq!(
+            err,
+            format!(
+                "download archive from https://example.com/archive.zip failed with status 502 Bad Gateway: {expected_body}"
+            )
+        );
+    }
 }
 
 #[test]

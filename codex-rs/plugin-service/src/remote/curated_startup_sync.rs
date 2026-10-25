@@ -804,13 +804,7 @@ async fn fetch_github_bytes(
         .map_err(|err| format!("failed to {context} from {url}: {err}"))?;
     let status = response.status;
     let body = response.body.to_vec();
-    if !status.is_success() {
-        let body_text = String::from_utf8_lossy(&body);
-        return Err(format!(
-            "{context} from {url} failed with status {status}: {body_text}"
-        ));
-    }
-    Ok(body.to_vec())
+    finish_bytes_response(status, body, url, context, |_| {})
 }
 
 async fn fetch_public_text(
@@ -843,13 +837,24 @@ async fn fetch_public_bytes(
         .map_err(|err| format!("failed to {context} from {url}: {err}"))?;
     let status = response.status;
     let body = response.body.to_vec();
+    finish_bytes_response(status, body, url, context, |_| {})
+}
+
+fn finish_bytes_response(
+    status: http::StatusCode,
+    body: Vec<u8>,
+    url: &str,
+    context: &str,
+    observe_success_body: impl FnOnce(*const u8),
+) -> Result<Vec<u8>, String> {
     if !status.is_success() {
         let body_text = String::from_utf8_lossy(&body);
         return Err(format!(
             "{context} from {url} failed with status {status}: {body_text}"
         ));
     }
-    Ok(body.to_vec())
+    observe_success_body(body.as_ptr());
+    Ok(body)
 }
 
 fn github_request(url: &str) -> Request {
