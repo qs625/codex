@@ -114,17 +114,117 @@ fn one_megabyte_text_projection_is_moved_without_deep_clone() {
         text: "x".repeat(protocol::user_input::MAX_USER_INPUT_TEXT_CHARS),
         text_elements: Vec::new(),
     }];
-    let count = Cell::new(0);
-    let initial = counted_user_input_projection(input.clone(), &count);
+    let initial =
+        crate::session::turn::reusable_initial_user_input_projection(&input, Some(i64::MAX))
+            .expect("positive context window should cache deterministic input");
     let initial_text_ptr = input_text_ptr(&initial);
+    let cached_tokens = crate::session::turn::estimate_response_item_tokens(&initial);
+    let legacy_tokens = crate::session::turn::estimate_user_input_tokens(&input);
+    assert_eq!(cached_tokens, legacy_tokens);
+    assert_eq!(input_text_ptr(&initial), initial_text_ptr);
 
     let selected =
         crate::session::turn::select_user_input_response_item(&input, vec![initial], |input| {
-            counted_user_input_projection(input, &count)
+            let item: ResponseInputItem =
+                codex_model_input::response_input_item_from_user_input(input);
+            item.into()
         });
 
-    assert_eq!(count.get(), 1);
     assert_eq!(input_text_ptr(&selected), initial_text_ptr);
+}
+
+#[test]
+fn reusable_projection_requires_positive_context_window() {
+    let input = vec![UserInput::Text {
+        text: "hello".to_string(),
+        text_elements: Vec::new(),
+    }];
+
+    assert!(crate::session::turn::reusable_initial_user_input_projection(&input, None).is_none());
+    assert!(
+        crate::session::turn::reusable_initial_user_input_projection(&input, Some(0)).is_none()
+    );
+    assert!(
+        crate::session::turn::reusable_initial_user_input_projection(&input, Some(-1)).is_none()
+    );
+    assert!(
+        crate::session::turn::reusable_initial_user_input_projection(&input, Some(1)).is_some()
+    );
+}
+
+#[test]
+fn cached_deterministic_projection_preserves_json_and_token_estimate() {
+    let deterministic_inputs = [
+        vec![UserInput::Text {
+            text: "text".to_string(),
+            text_elements: Vec::new(),
+        }],
+        vec![UserInput::Image {
+            image_url: "data:image/png;base64,AA==".to_string(),
+            attachment_id: Some("image".to_string()),
+        }],
+        vec![UserInput::Skill {
+            name: "skill".to_string(),
+            path: "/tmp/SKILL.md".into(),
+        }],
+        vec![UserInput::Mention {
+            name: "mention".to_string(),
+            path: "app://connector".to_string(),
+        }],
+        vec![UserInput::BrowserAnnotation {
+            annotation_session_id: "annotation-session".to_string(),
+            browser_tab_id: "tab".to_string(),
+            page_url: "https://example.com".to_string(),
+            page_title: "Example".to_string(),
+            destination_thread_id: "thread".to_string(),
+            comment: "comment".to_string(),
+            selections: Vec::new(),
+        }],
+        vec![
+            UserInput::Text {
+                text: "mixed".to_string(),
+                text_elements: Vec::new(),
+            },
+            UserInput::Image {
+                image_url: "data:image/png;base64,AA==".to_string(),
+                attachment_id: Some("mixed-image".to_string()),
+            },
+            UserInput::Skill {
+                name: "skill".to_string(),
+                path: "/tmp/SKILL.md".into(),
+            },
+            UserInput::Mention {
+                name: "mention".to_string(),
+                path: "app://connector".to_string(),
+            },
+            UserInput::BrowserAnnotation {
+                annotation_session_id: "annotation-session".to_string(),
+                browser_tab_id: "tab".to_string(),
+                page_url: "https://example.com".to_string(),
+                page_title: "Example".to_string(),
+                destination_thread_id: "thread".to_string(),
+                comment: "comment".to_string(),
+                selections: Vec::new(),
+            },
+        ],
+    ];
+
+    for input in deterministic_inputs {
+        let cached =
+            crate::session::turn::reusable_initial_user_input_projection(&input, Some(i64::MAX))
+                .expect("deterministic input should be cached");
+        let legacy: ResponseItem =
+            codex_model_input::response_input_item_from_user_input(input.clone()).into();
+
+        assert_eq!(
+            serde_json::to_string(&cached).expect("serialize cached projection"),
+            serde_json::to_string(&legacy).expect("serialize legacy projection")
+        );
+        assert_eq!(
+            crate::session::turn::estimate_response_item_tokens(&cached),
+            crate::session::turn::estimate_user_input_tokens(&input)
+        );
+    }
 }
 
 #[test]
@@ -146,6 +246,11 @@ fn local_image_projection_is_repeated_at_the_later_selection_point() {
             local_image.clone(),
         ],
     ] {
+        assert!(
+            crate::session::turn::reusable_initial_user_input_projection(&input, Some(i64::MAX))
+                .is_none(),
+            "local images must never use the reusable projection"
+        );
         let count = Cell::new(0);
         let initial = counted_user_input_projection(input.clone(), &count);
         image::RgbImage::from_pixel(1, 1, image::Rgb([255, 0, 0]))

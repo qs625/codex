@@ -157,6 +157,20 @@ pub(super) fn can_reuse_initial_user_input_projection(input: &[UserInput]) -> bo
         })
 }
 
+pub(super) fn reusable_initial_user_input_projection(
+    input: &[UserInput],
+    model_context_window: Option<i64>,
+) -> Option<ResponseItem> {
+    model_context_window
+        .filter(|context_window| *context_window > 0)
+        .filter(|_| can_reuse_initial_user_input_projection(input))
+        .map(|_| {
+            let item: ResponseInputItem =
+                codex_model_input::response_input_item_from_user_input(input.to_vec());
+            ResponseItem::from(item)
+        })
+}
+
 pub(super) fn select_user_input_response_item<F>(
     input: &[UserInput],
     initial_tool_input: Vec<ResponseItem>,
@@ -280,8 +294,19 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 model_info.auto_compact_token_limit(),
                 model_info.resolved_context_window(),
             );
+    let model_context_window = turn_context.model_context_window();
+    let mut reusable_initial_user_input_projection =
+        reusable_initial_user_input_projection(&input, model_context_window);
     let mut current_turn_input_exceeds_context_window =
-        user_input_exceeds_context_window(&input, turn_context.as_ref());
+        model_context_window.is_some_and(|context_window| {
+            reusable_initial_user_input_projection
+                .as_ref()
+                .map_or_else(
+                    || estimate_user_input_tokens(&input),
+                    estimate_response_item_tokens,
+                )
+                .is_some_and(|tokens| tokens > context_window)
+        });
     let turn_provider_id = Some(turn_context.config.model_provider_id.as_str());
     let prewarmed_client_session = prewarmed_client_session.and_then(|mut client| {
         if client.provider() != turn_provider_id {
@@ -483,9 +508,13 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         Arc::clone(&sess) as Arc<dyn thread_service_api::ThreadContextCapability>;
     let initial_tool_input = (!input.is_empty())
         .then(|| {
-            let item: ResponseInputItem =
-                codex_model_input::response_input_item_from_user_input(input.clone());
-            ResponseItem::from(item)
+            reusable_initial_user_input_projection
+                .take()
+                .unwrap_or_else(|| {
+                    let item: ResponseInputItem =
+                        codex_model_input::response_input_item_from_user_input(input.clone());
+                    ResponseItem::from(item)
+                })
         })
         .into_iter()
         .collect::<Vec<_>>();
@@ -1412,14 +1441,18 @@ pub(crate) fn user_input_exceeds_context_window(
     estimate_user_input_tokens(input).is_some_and(|tokens| tokens > context_window)
 }
 
-fn estimate_user_input_tokens(input: &[UserInput]) -> Option<i64> {
+pub(super) fn estimate_user_input_tokens(input: &[UserInput]) -> Option<i64> {
     if input.is_empty() {
         return Some(0);
     }
     let input_item: ResponseInputItem =
         codex_model_input::response_input_item_from_user_input(input.to_vec());
     let response_item: ResponseItem = input_item.into();
-    let serialized = serde_json::to_string(&response_item).ok()?;
+    estimate_response_item_tokens(&response_item)
+}
+
+pub(super) fn estimate_response_item_tokens(response_item: &ResponseItem) -> Option<i64> {
+    let serialized = serde_json::to_string(response_item).ok()?;
     Some(i64::try_from(approx_token_count(&serialized)).unwrap_or(i64::MAX))
 }
 

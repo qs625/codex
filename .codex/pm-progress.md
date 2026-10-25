@@ -26,22 +26,22 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 - id: performance-177-thread-turn-projection-hotspot-discovery
   owner: /self/owner_dev
-  reviewer: pending only if implementation is approved; fixed `/self/owner_dev/reviewer`
+  reviewer: fixed `/self/owner_dev/reviewer`
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_performance_discovery
-  depends_on: canonical main `61f541dd3`; independent of blocked performance-176
-  files: `codex-rs/thread-service/src/session` normal-turn production path excluding app-mention collection/resolution, compact/recovery state machines and already optimized active-turn usage identity
-  base_commit: 61f541dd3
-  status: discovery_in_progress
-  objective: Identify at most one repeated deep clone, serialization, full-history projection or equivalent O(payload) CPU/allocation hotspot executed more than once during a normal turn, with a narrow existing owner and a simplest sufficient behavior-preserving fix; otherwise return NO-GO.
-  constraints: Read-only discovery. No product edits, no protocol/schema/provider/state-machine changes, no caching across turns, no background tasks, and no overlap with performance-176 app-mention files or semantics.
-  go_gate: GO requires a reachable production call chain, proof that the same immutable payload work repeats, exact consumer ownership and lifetime evidence, measurable structural before/after, and focused tests that cover normal, tool-follow-up, cancellation/error and large-payload paths.
-  invariants: Model-visible input/order/content, persisted history, live event ordering, retry/cancel/compact/recovery semantics, tool side effects and provider request construction remain exact.
-  forbidden_paths: No broad session refactor, durable cache, history authority change, response-item/display conflation, speculative public abstraction or moving cost without removing it.
-  next_action: Owner performs bounded read-only discovery and reports one GO candidate with full design evidence or NO-GO. No implementation until PM acceptance and fixed-reviewer design review.
-  validation: pending read-only production/caller/test/history inspection
-  commit: none
+  task_type: bounded_performance_optimization
+  depends_on: canonical `1f1ed7960`; independent of blocked performance-176
+  files: `codex-rs/thread-service/src/session/turn.rs`, focused `session/tests/turn_flow.rs`
+  base_commit: 1f1ed7960
+  status: dev_committed_pending_canonical_merge
+  objective: Remove one repeated O(payload) user-input clone/projection from the positive-context-window normal-turn path without changing model input, tools, history or recovery behavior.
+  before_after_ownership: Before, deterministic non-empty input was cloned/projected once for context-window JSON/token estimation and discarded, then cloned/projected again for initial tool assembly before that second item moved into history. After, one turn-local owned `ResponseItem` is borrowed for the identical estimate, borrowed by `built_tools`, then moved into history; structural clone/projection count is 2 -> 1, while required JSON serialization remains 1 -> 1.
+  implementation: Added a positive-window and existing deterministic-eligibility-gated local projection, a borrowed estimator preserving exact `serde_json::to_string` plus `approx_token_count` conversion, and a `take()` fallback at initial tool construction. None/zero/negative windows, `LocalImage`, mixed `LocalImage` and unknown variants retain the old projection timing and fallback.
+  invariants: Model-visible bytes/order, attachment identity, token classification, tool/hooks/history/provider behavior, pending input, compact/recovery, retry/cancel and app-mention semantics remain unchanged. No public API, schema, session cache or durable/shared state was added.
+  independent_review: Fixed reviewer completed pre-implementation design review and final exact-diff review; both Pass with no findings. Reviewer confirmed gating, JSON/token equivalence, owned lifetime/moves, LocalImage late-read behavior and focused coverage.
+  validation: Targeted rustfmt and `git diff --check` passed. Full focused `thread-service` `session::tests::turn_flow` test group passed. `cargo check --manifest-path codex-rs/Cargo.toml -p thread-service` passed. Non-release `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server` passed. Cargo.lock remained unchanged.
+  next_action: Merge the single dev commit to canonical main; no release/Capsule/restart is required in this task.
+  commit: single performance-177 dev commit recorded in final owner handoff
 
 - id: performance-176-app-mention-lexical-scan-reuse
   owner: /self/owner_main
