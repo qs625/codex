@@ -59,21 +59,22 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 ## Active Work
 
 - id: performance-266-high-leverage-boundary-audit
-  owner: /self/owner_main
-  reviewer: /self/owner_main/reviewer
-  checkout: /Users/bytedance/.morpheus/source_workspace
-  branch: main
-  task_type: bounded_read_only_performance_discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_rust_performance_implementation
   depends_on: performance-264/265 installed effective in `sha256:e4102d052eaa02007181a1427bae38d63195ec63d13f8b5c3026c329f774fd68`
-  files: one precisely bounded, previously unaudited runtime/client dataflow boundary and direct tests
-  base_commit: 75ef03571
-  status: discovery_in_progress
-  objective: Find at most one materially higher-leverage structural optimization than performance-265, backed by a repeat/frequency or payload-size argument and a locally provable behavior contract; otherwise return NO-GO.
-  design_intent: Remove an entire redundant representation, repeated pass or deep clone from a recurring or payload-proportional path without expanding state or architecture.
-  invariants: Existing API/wire/UI/order/error timing/concurrency/lifecycle behavior remains exact; each retained representation must have a distinct consumer or lifetime.
-  forbidden_paths: No cache, schema/state machine, dependency, unsafe, capacity hint, broad rewrite, speculative abstraction, invalid-input behavior change, recent 262-265 hotspots or wall-clock-only claim.
-  next_action: Owner_main completes a bounded closure and fixed reviewer pre-edit review, then reports one materially justified GO candidate or NO-GO.
-  validation: Pending.
+  files: codex-rs/thread-service/src/session/events_history.rs `replace_display_rollout_items` and direct tests only
+  base_commit: 7fcafb380
+  status: go_complete_pending_dev_implementation
+  objective: Delete the full-history payload deep clone when rollback replaces live display rollout items.
+  design_intent: Move the already-owned replacement Vec into the authoritative live display at the exact existing assignment point, then borrow the stored slice to rebuild presentation under the same guards.
+  problem_model: The rollback path consumes stored history, appends its marker and owns the final replay Vec, but `replace_display_rollout_items` deep-clones every RolloutItem and nested payload into live display solely so the original Vec can be borrowed for presentation and then dropped.
+  invariants: Exact replace-before-projection/update/state order, lock acquisition/order/guard lifetime, concurrency visibility, rollback/retraction/compaction semantics, item order/payload, updated_at, skills and event/persistence/flush ordering remain exact.
+  forbidden_paths: Do not move projection outside locks, move assignment to the end, clone or redesign presentation deltas, change callers/helpers/schema/API, remove `live_display_snapshot`'s required cross-await snapshot clone, or add cache/dependency/unsafe/state.
+  next_action: Owner_dev replaces `items.clone()` with an owned move at the same point, projects from the stored guard slice, adds direct pointer-identity and exact replacement regressions, obtains fixed reviewer actual-diff PASS, then runs focused thread-service tests and non-release app-server build.
+  validation: Full call-site closure found `thread_rollback` is the sole production caller. For N RolloutItems with total owned payload B, the former path performed an extra O(N+B) deep clone/allocation and briefly retained both copies before the required O(N) presentation scan; the proposed path performs zero payload clone and keeps the same scan. `RolloutItem` contains nested ResponseItem, compact replacement history, TurnContext, EventMsg and String/Vec payloads, so this is materially payload-proportional even though rollback is not a per-turn hot path. Existing owned append code establishes the same borrow-then-own pattern. Fixed reviewer pre-edit review PASSed and confirmed assigning the moved Vec in the original location, then borrowing the guard slice, best preserves lock and panic-visible semantics.
   commit: none
 
 - id: performance-265-next-bounded-dataflow-discovery
