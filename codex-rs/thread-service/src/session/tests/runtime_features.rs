@@ -308,11 +308,14 @@ async fn record_initial_history_forked_hydrates_previous_turn_settings() {
 
 #[tokio::test]
 async fn thread_rollback_drops_last_turn_from_history() {
-    let (mut sess, tc, rx) = make_session_and_context_with_rx().await;
-    let rollout_path = attach_thread_persistence(
-        Arc::get_mut(&mut sess).expect("session should not have additional references"),
-    )
-    .await;
+    let (mut sess, mut tc) = make_session_and_context().await;
+    let (tx, rx) = async_channel::unbounded();
+    sess.tx_event = tx;
+    let rollout_path = attach_thread_persistence(&mut sess).await;
+    let sess = Arc::new(sess);
+    let _ = sess.self_weak.set(Arc::downgrade(&sess));
+    tc.session = Arc::downgrade(&sess);
+    let tc = Arc::new(tc);
 
     let initial_context = sess.build_initial_context(tc.as_ref()).await;
     let turn_1 = vec![
