@@ -38,6 +38,25 @@ Code-health tranche 226 is installed effective in Runtime Capsule `sha256:e39cc8
 
 ## Active Work
 
+- id: performance-228-loaded-thread-projection-pass-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `8afee14c1`; includes installed code-health-226 projection boundary
+  files: `project_thread_from_runtime_snapshots`, its rollout-item projection/stat/subscription helpers, authoritative callers and direct tests only
+  base_commit: 8afee14c1
+  status: discovery_dispatched
+  objective: Identify at most one avoidable full `RolloutItem` history pass or payload-sized clone within one loaded-thread projection; otherwise return NO-GO.
+  design_intent: Reduce measurable O(history) projection work only when an existing owner can absorb it without coupling independent display semantics or adding state.
+  invariants: Thread stats, display turns, active commands, subscription baseline/suffix replay, ordering, filtering, token/context usage, presentation, loaded/cold routing and single-snapshot consistency remain exact.
+  forbidden_paths: No persisted/live merge restoration, cache/index/state/schema addition, second runtime read, raw marker parsing, broad projection rewrite, cross-request memoization, changed helper ownership without net pass reduction, or wall-clock-only claim.
+  go_gate: GO requires a reachable production path, an exact before/after pass/clone count, complete helper/caller closure, the simplest sufficient existing-boundary edit, and focused structural plus semantic coverage. Fixed reviewer pre-edit PASS is required.
+  next_action: Owner performs read-only discovery and obtains fixed reviewer GO/NO-GO before any edit.
+  validation: pending
+  commit: pending
+
 - id: code-health-227-live-usage-snapshot-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
