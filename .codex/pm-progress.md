@@ -67,15 +67,16 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-270/271 installed effective in `sha256:b85a3702f9d2dcf44206989177f608280632bc8ae13a1d3613b22cc98d408b78`
   files: codex-rs/rollout-api/src/fork_snapshot.rs and codex-rs/rollout-api/src/fork_snapshot_tests.rs only
   base_commit: c79aff8eb
-  status: implementation_in_progress
+  status: canonical_committed_pending_capsule_delivery
   objective: Remove fork-snapshot state/truncation deep clones, duplicate user-position scan and prefix clone by borrowing for state derivation and truncating the already-owned history Vec in place.
   design_intent: Exploit the unified fork boundary where InitialHistory is first read and then consumed: borrow variant slices for snapshot state, move Resumed/Forked Vec ownership into truncation, compute positions once, truncate and move the resulting Vec.
   problem_model: Interrupted forks clone the full N-item/B-byte history once for state derivation. Truncate forks clone it for state, clone it again for owned truncation, may rescan positions, and clone the retained P-prefix. These copies have no independent sink or await lifetime.
   invariants: Preserve 0-based strictly-before nth semantics, completed out-of-range/full behavior, mid-turn out-of-range and usize::MAX unfinished-suffix removal, rollback-adjusted positions, active-turn-start precedence, New/Cleared normalization, Resumed/Forked output variants, Interrupted marker/TurnAborted order and Cleared semantics.
   forbidden_paths: Do not change InitialHistory::get_rollout_items, public truncation APIs/callers, fork policy, event/display/model/persistence sinks, schema/state/trait/dependency/unsafe/capacity, or performance-258–271.
-  next_action: Implement within the two-file bound, obtain fixed reviewer actual-diff PASS, run focused rollout-api and relevant thread-service manager fork tests/build checks, then report a commit for PM acceptance.
-  validation: Read-only closure established the unified borrow-then-consume boundary and three production fork paths. Interrupted can delete one O(N+B) clone; Truncate can delete two full clones, one P-prefix clone and a duplicate user-position scan, retaining only one position scan, suffix drop and final owned fork Vec. Fixed reviewer explicitly PASSed the performance-272 evidence and locked mid-turn usize::MAX, rollback cut, active-start priority, variant normalization and Interrupted Cleared invariants. Tests must include retained nested String pointer identity by destructuring output without calling cloning helpers.
-  commit: pending
+  next_action: Build and verify one complete Runtime Capsule from canonical main, request full restart and verify installed identities before marking installed effective.
+  validation: Read-only closure established the unified borrow-then-consume boundary and three production fork paths. The implementation borrows variant slices for snapshot state, moves owned Resumed/Forked Vecs into truncation, computes rollback-adjusted positions once, truncates in place and moves the final Vec. Interrupted deletes one O(N+B) clone; Truncate deletes two full clones, one P-prefix clone and a duplicate scan. Fixed reviewer pre-edit and actual-diff reviews PASSed with no finding, explicitly checking the cut truth table, rollback indices, active-start priority, pointer-test validity and Interrupted Cleared semantics. Owner passed rollout-api fork_snapshot tests, 16/16 truncation tests, 5/5 thread-service fork_snapshot tests, rollout-api check, non-release app-server build, target rustfmt and diff checks. PM verified the exact two-file diff and control-flow equivalence.
+  delivery: Pending immediate complete Runtime Capsule delivery because fork/rollback index semantics are runtime-sensitive; current installed release remains `sha256:b85a3702f9d2dcf44206989177f608280632bc8ae13a1d3613b22cc98d408b78`.
+  commit: canonical `d13c4ed76`
 
 - id: performance-code-health-271-bounded-boundary-audit
   owner: /self/owner_main
