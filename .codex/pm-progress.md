@@ -126,7 +126,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `4c9a37542`; independent of performance-179 and performance-180
   files: `codex-rs/tool-service` normal built-in/dynamic tool schema assembly and projection only
   base_commit: 4c9a37542
-  status: queued_after_performance_180
+  status: predesign_pass_pending_implementation
   objective: Identify at most one repeated deep clone, serialization or full tool-schema projection within a single normal tool assembly, with a narrow tool-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude connector/app-mention resolution, model-service request building, protocol/schema shape changes, MCP refresh and cross-turn caches.
   go_gate: GO requires a reachable production assembly chain, identical immutable schema payload work repeated within one build, exact ordering/collision/ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -137,8 +137,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Add an internal function-domain build result containing existing specs plus `has_valid_dynamic_specs`; let assembly temporarily hold it, append discovery in the original domain position using the validity fact, then move function specs at the original function position. Keep runtime `search_infos_from_parts` unchanged.
   invariants: Validity uses the exact current projector, all-invalid behavior, source wording/order, provider-visible tool order/schema, namespace collision/sort, builtin/dynamic precedence, defer_loading, code mode and runtime search output remain exact.
   blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-180 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
-  next_action: After performance-180 completes, sync owner_dev, obtain fixed-reviewer design review, implement focused dynamic/discovery/code-mode/search coverage, run tool-service tests/check and affected thread-service build, obtain final review and commit.
-  validation: Read-only production/caller/assembly inspection completed; no files changed during discovery.
+  predesign_review: Conditional PASS. The early phase must be pure owned dynamic definition projection only: no append, name reservation, collision/sort/precedence mutation or other assembly side effects. All commit side effects remain at the original function-domain position. Validity must be the current projector success fact, not post-collision/code-mode final non-emptiness. Discovery consumes only the boolean at its original position; runtime `search_infos_from_parts` remains unchanged.
+  next_action: Sync owner_dev to canonical `ffa612bd1`, implement the reviewed pure projection/result split with focused mixed/all-invalid/empty/collision/code-mode/defer/source/provider/runtime-search coverage plus a per-build projector-count guard, then obtain final review and commit.
+  validation: Read-only production/caller/assembly inspection completed; fixed reviewer pre-design conditional PASS; no implementation files changed yet.
   commit: none
 
 - id: performance-180-model-request-payload-hotspot-discovery
