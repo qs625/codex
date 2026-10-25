@@ -26,6 +26,25 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
 
 ## Active Work
 
+- id: performance-187-curated-archive-extraction-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `e0402b34e`; follows performance-186 in the same curated startup-sync ownership chain
+  files: `codex-rs/plugin-service/src/remote` curated archive bytes-to-extraction boundary and direct tests only
+  base_commit: e0402b34e
+  status: discovery_in_progress
+  objective: Identify at most one repeated full archive-buffer clone, decompression input projection, path-list materialization or byte-identical parse within one curated startup sync extraction; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude HTTP fetch ownership fixed by performance-186, marketplace/plugin manifest loading, network retry/fallback policy, filesystem transaction semantics, protocol/schema changes and cross-request caches.
+  go_gate: GO requires a reachable production extraction path, repeated O(archive-size or entry-count) work on identical immutable data, exact filesystem/error/lifetime evidence, a simplest sufficient existing-boundary fix and focused structural regression coverage.
+  invariants: Archive bytes and supported formats, entry order/path sanitization, extraction content/mode, temp/rename/cleanup atomicity, fallback ordering, errors, cancellation and installed plugin results remain exact.
+  forbidden_paths: No unsafe path handling, streaming/network redesign, persistent archive cache, relaxed validation, changed temp-directory semantics, new public API or wall-clock-only evidence.
+  next_action: Owner reports one GO candidate with exact before/after ownership and tests, or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: performance-186-transport-response-body-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
