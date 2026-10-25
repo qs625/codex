@@ -292,7 +292,7 @@ mod job {
         stage_one_context: &StageOneRequestContext,
     ) -> anyhow::Result<(StageOneOutput, Option<TokenUsage>)> {
         let (rollout_items, _, _) = RolloutRecorder::load_rollout_items(rollout_path).await?;
-        let rollout_contents = serialize_filtered_rollout_response_items(&rollout_items)?;
+        let rollout_contents = serialize_filtered_rollout_response_items(rollout_items)?;
 
         let prompt = StageOnePromptRequest {
             input: vec![ResponseItem::Message {
@@ -403,10 +403,10 @@ mod job {
 
     /// Serializes filtered stage-1 memory items for prompt inclusion.
     pub(super) fn serialize_filtered_rollout_response_items(
-        items: &[RolloutItem],
+        items: Vec<RolloutItem>,
     ) -> protocol::error::Result<String> {
         let filtered = items
-            .iter()
+            .into_iter()
             .filter_map(|item| {
                 if let RolloutItem::ResponseItem(item) = item {
                     sanitize_response_item_for_memories(item)
@@ -421,40 +421,46 @@ mod job {
         Ok(redact_secrets(serialized))
     }
 
-    fn sanitize_response_item_for_memories(item: &ResponseItem) -> Option<ResponseItem> {
-        let ResponseItem::Message {
-            id,
-            role,
-            content,
-            phase,
-        } = item
-        else {
-            return should_persist_response_item_for_memories(item).then(|| item.clone());
-        };
+    fn sanitize_response_item_for_memories(item: ResponseItem) -> Option<ResponseItem> {
+        match item {
+            ResponseItem::Message {
+                id,
+                role,
+                content,
+                phase,
+            } => {
+                if role == "developer" {
+                    return None;
+                }
 
-        if role == "developer" {
-            return None;
+                if role != "user" {
+                    return Some(ResponseItem::Message {
+                        id,
+                        role,
+                        content,
+                        phase,
+                    });
+                }
+
+                let content = content
+                    .into_iter()
+                    .filter(|content_item| {
+                        !is_memory_excluded_contextual_user_fragment(content_item)
+                    })
+                    .collect::<Vec<_>>();
+                if content.is_empty() {
+                    return None;
+                }
+
+                Some(ResponseItem::Message {
+                    id,
+                    role,
+                    content,
+                    phase,
+                })
+            }
+            item => should_persist_response_item_for_memories(&item).then_some(item),
         }
-
-        if role != "user" {
-            return Some(item.clone());
-        }
-
-        let content = content
-            .iter()
-            .filter(|content_item| !is_memory_excluded_contextual_user_fragment(content_item))
-            .cloned()
-            .collect::<Vec<_>>();
-        if content.is_empty() {
-            return None;
-        }
-
-        Some(ResponseItem::Message {
-            id: id.clone(),
-            role: role.clone(),
-            content,
-            phase: phase.clone(),
-        })
     }
 
     fn is_memory_excluded_contextual_user_fragment(content_item: &ContentItem) -> bool {
@@ -540,6 +546,37 @@ mod job {
                     "{text}",
                 );
             }
+        }
+
+        #[test]
+        fn sanitizes_user_message_by_moving_retained_content() {
+            let retained_text = "x".repeat(1024 * 1024);
+            let retained_ptr = retained_text.as_ptr();
+            let item = ResponseItem::Message {
+                id: Some("message-id".to_string()),
+                role: "user".to_string(),
+                content: vec![
+                    ContentItem::InputText {
+                        text: "# Instructions for /tmp\n\n<INSTRUCTIONS>\nbody\n</INSTRUCTIONS>"
+                            .to_string(),
+                    },
+                    ContentItem::InputText {
+                        text: retained_text,
+                    },
+                ],
+                phase: None,
+            };
+
+            let sanitized = sanitize_response_item_for_memories(item).expect("retained message");
+            let ResponseItem::Message { content, .. } = sanitized else {
+                panic!("expected message");
+            };
+            assert_eq!(content.len(), 1);
+            let ContentItem::InputText { text } = &content[0] else {
+                panic!("expected retained input text");
+            };
+            assert_eq!(text, &"x".repeat(1024 * 1024));
+            assert_eq!(text.as_ptr(), retained_ptr);
         }
 
         #[test]
@@ -722,7 +759,7 @@ mod tests {
             phase: None,
         };
 
-        let serialized = job::serialize_filtered_rollout_response_items(&[
+        let serialized = job::serialize_filtered_rollout_response_items(vec![
             RolloutItem::ResponseItem(mixed_contextual_message),
             RolloutItem::ResponseItem(skill_message),
             RolloutItem::ResponseItem(subagent_message.clone()),
@@ -750,7 +787,7 @@ mod tests {
     #[test]
     fn serializes_memory_rollout_redacts_secrets_before_prompt_upload() {
         let serialized =
-            job::serialize_filtered_rollout_response_items(&[RolloutItem::ResponseItem(
+            job::serialize_filtered_rollout_response_items(vec![RolloutItem::ResponseItem(
                 ResponseItem::FunctionCallOutput {
                     call_id: "call_123".to_string(),
                     output: protocol::models::FunctionCallOutputPayload {
