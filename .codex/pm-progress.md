@@ -34,23 +34,23 @@ Code-health tranches 216 and 217 are installed effective in Runtime Capsule `sha
 
 - id: code-health-218-live-command-submit-surface-discovery
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_boundary_discovery
   depends_on: canonical main `90feb288b`; independent of installed code-health-216/217
   files: `LiveThreadCommandRuntime` traced/untraced submit methods, concrete adapters, all production callers and direct mocks/tests only
   base_commit: 90feb288b
-  status: dispatch_pending
+  status: completed_read_only_no_go
   objective: Determine whether `submit_live_thread_op` is a redundant compatibility surface fully represented by `submit_live_thread_op_with_trace(..., None)`, or whether it has a distinct consumer/dispatch/error contract; remove at most one method or return NO-GO.
   problem_model: The trait exposes traced and untraced submit operations with the same command/result shape. A wrapper may be removable, but migrating many callers can increase churn without reducing underlying behavior, and trace-aware callers may intentionally express different instrumentation contracts.
   design_intent: Keep one authoritative command submission path and preserve trace propagation exactly. A GO must produce net API/implementation simplification, not merely replace a short wrapper with repeated `None` arguments or add a helper elsewhere.
   go_gate: GO requires an exact caller/impl/mock matrix, proof both methods share the same dispatch/return/error semantics when trace is absent, favorable before/after line/surface complexity, and fixed-reviewer approval before edits.
   invariants: Op ordering, generated submission id, W3C trace propagation/absence, cancellation, loaded-thread errors, external/native routing, refresh/append/turn behavior and all external APIs remain exact.
   forbidden_paths: No new extension trait/helper/facade, no tracing policy change, no implicit current-trace capture, no Op/schema change, no broad command routing rewrite, no altering caller-specific instrumentation. If deletion only spreads `None` boilerplate with no net simplification, return NO-GO.
-  next_action: Owner performs read-only caller/dispatch/complexity matrix and requests fixed-reviewer design approval only if the GO gate is met.
-  validation: Pending discovery.
-  commit: pending
+  next_action: None. Preserve the two submit methods; remove this item from Active Work on the next progress refresh.
+  validation: Owner mapped 14 production no-trace callers (11 app-server background/callback/MCP refresh and 3 agent-control) versus 9 request-scoped trace-aware callers. The no-trace State path uniquely records the test `ops_log` before `thread.submit`, while the traced path bypasses that capture and forwards the caller's `Option<W3cTraceContext>`; both eventually share session submission and current-span fallback when trace is absent. `FakeRefreshRuntime` is also intentionally non-equivalent: its no-trace method records successful refresh submissions, while its traced method returns `ThreadNotFound` even for `None`, and refresh tests depend on that behavior. Removing the no-trace method would scatter `None` across 14 callers and require a new source/branch distinction to retain caller-specific capture semantics, because `trace.is_none()` cannot distinguish a request-scoped missing trace from the existing background entrypoint. Fixed reviewer independently PASSed the NO-GO with no open findings. No code, tests, build, format or lint were run; `git diff --check` was clean and the tracked tree remained clean at `6a987597d`, with only the pre-existing untracked `apps/root-worker-prototype/artifacts/`.
+  commit: none
 
 - id: code-health-217-live-turn-runtime-surface-discovery
   owner: /self/owner_dev
