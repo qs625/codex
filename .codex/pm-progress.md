@@ -58,6 +58,25 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-263-electron-thread-list-page-normalization-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_electron_performance_discovery
+  depends_on: performance-262 canonical merge `8d77e8e87`; independent of sidebar tree semantics
+  files: apps/root-worker-prototype/electron/threadList.cjs pagination normalization, cursor handling and direct tests only
+  base_commit: 8d77e8e87
+  status: discovery_in_progress
+  objective: Determine whether per-page normalized arrays or repeated page traversal can be removed while preserving exact pagination, normalizer and error timing; otherwise return NO-GO.
+  design_intent: Append each normalized metadata row once into the final list without an intermediate representation serving the same sink.
+  problem_model: Each `thread/list` page is authoritative response data and the aggregate list is required, while cursor detection is independent. The visible `response.data.map(normalizeThread)` array is a candidate only if removing it preserves normalizer call order, index/array callback arguments, synchronous throw timing and partial-result invisibility.
+  invariants: Exact request params/page order, normalizer call signature/order/count/this behavior, result order/identity, repeated-cursor detection and request/normalizer error timing remain exact.
+  forbidden_paths: No API/request/page size/cursor semantics or normalization behavior change, parallel requests, streaming API, capacity hint, mutation of response arrays, cache/dependency or wall-clock-only GO.
+  next_action: Owner_main performs a bounded read-only JS semantic closure, invokes the fixed reviewer only for a concrete GO candidate, and returns one evidence-backed GO or NO-GO without edits.
+  validation: Pending.
+  commit: none
+
 - id: performance-262-sidebar-subtree-discovery-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
@@ -67,15 +86,16 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-260/261 installed effective; canonical main `9b8c8750b`
   files: apps/root-worker-prototype/src/lib/thread.ts `buildSidebarRootTree`, `collectIndexedSubtreeIds`, `buildSidebarTreeNode`, descendant-count construction and direct tests only
   base_commit: 9b8c8750b
-  status: owner_complete_pending_canonical_merge
+  status: merged_pending_capsule_delivery
   objective: Identify at most one redundant full-subtree discovery/build traversal, same-purpose visited representation or repeated descendant aggregation in sidebar root-tree construction; otherwise return NO-GO.
   design_intent: Construct each visible sidebar root tree with the minimum necessary reachability/cycle evidence while preserving the exact indexed-tree contract.
   problem_model: The current prepass may collect reachable subtree IDs before a second recursive build, but it may also encode duplicate-ID, orphan and cycle exclusion semantics that cannot be safely fused. A candidate exists only if one representation/traversal has no independent semantic or lifetime and a local recursion boundary suffices.
   invariants: Exact root/child inclusion and order, duplicate IDs, missing parents, orphan/cycle hiding, canonical/duplicate project roots, labels, lifecycle fields, descendantCount, navigation membership, input immutability and output tree shape remain exact.
   forbidden_paths: No grouping/root selection/sort/status/summary/navigation/API/UI change, cache, mutation of shared indices, iterative rewrite, unsafe/dependency/capacity hint, changed invalid-metadata behavior or wall-clock-only GO.
-  next_action: Merge owner commit `b313d733e` by Git into canonical main and independently rerun all direct thread tests plus production frontend build before recording pending Capsule delivery.
-  validation: Complete closure proved the DFS prepass is semantically required: `threadById` duplicate-ID overwrite plus retained child refs can make a reachable ID resolve to a parentless record, so the prepass candidate set may intentionally reselect the actual root. Passing its visited set into recursive build would also change duplicate child/shared-ID tree shape and invalid cycle behavior. The implementation retains pending-pop DFS, visited Set and second recursive build. On each first visit, it evaluates parentless IDs in the same reachable Set insertion order and replaces the scalar best only when `compareSidebarRootIds(candidate, best) < 0`, preserving stable ties and NaN. After DFS it unconditionally compares the supplied root, matching current dedup/append-last behavior including nonparentless and empty-string roots. For s reachable unique IDs, e child refs and r root candidates, DFS O(s+e)/Set(s) and recursive build remain; the post-DFS O(s) spread/filter, candidate Set/array and O(r log r) stable sort become O(r) comparisons plus one scalar. Canonical/duplicate calls, root/child order, duplicate IDs/refs, missing/orphan hiding, labels/lifecycle, descendantCount, navigation and input immutability remain exact. Reachable invalid cycles are not fixed. Fixed reviewer actual-diff and corrected NaN test reviews PASSed. Owner passed all 339 direct thread tests, production frontend build and diff checks; new tests cover DFS-first strict arg-min/NaN no-replace and empty supplied IDs, while existing conflicting duplicate-ID/tree/navigation tests remain green. Existing untracked artifacts remain untouched.
-  commit: owner `b313d733e36c4be09176601d48a3508b434b951a`
+  next_action: Batch this low-risk merge into a later Runtime Capsule after another compatible tranche; current installed source remains `844e3d6ae9a73bfde08975889ba3757dfdc280f6`.
+  validation: Complete closure proved the DFS prepass is semantically required: `threadById` duplicate-ID overwrite plus retained child refs can make a reachable ID resolve to a parentless record, so the prepass candidate set may intentionally reselect the actual root. Passing its visited set into recursive build would also change duplicate child/shared-ID tree shape and invalid cycle behavior. The implementation retains pending-pop DFS, visited Set and second recursive build. On each first visit, it evaluates parentless IDs in the same reachable Set insertion order and replaces the scalar best only when `compareSidebarRootIds(candidate, best) < 0`, preserving stable ties and NaN. After DFS it unconditionally compares the supplied root, matching current dedup/append-last behavior including nonparentless and empty-string roots. For s reachable unique IDs, e child refs and r root candidates, DFS O(s+e)/Set(s) and recursive build remain; the post-DFS O(s) spread/filter, candidate Set/array and O(r log r) stable sort become O(r) comparisons plus one scalar. Canonical/duplicate calls, root/child order, duplicate IDs/refs, missing/orphan hiding, labels/lifecycle, descendantCount, navigation and input immutability remain exact. Reachable invalid cycles are not fixed. Fixed reviewer actual-diff and corrected NaN test reviews PASSed. Owner and canonical independently passed all 339 direct thread tests, production frontend build and diff checks; new tests cover DFS-first strict arg-min/NaN no-replace and empty supplied IDs, while existing conflicting duplicate-ID/tree/navigation tests remain green. Existing untracked artifacts remain untouched.
+  delivery: Pending low-risk batch delivery after canonical merge `8d77e8e87`; current installed Runtime Capsule remains `sha256:e1e92e00252cf978a46ab4ffcc5058b974a5d3641d4a66e6c290649a55bcbca4` from source `844e3d6ae9a73bfde08975889ba3757dfdc280f6`.
+  commit: owner `b313d733e36c4be09176601d48a3508b434b951a`; canonical merge `8d77e8e87`
   commit: none
 
 - id: performance-261-sidebar-project-tree-aggregation-audit
