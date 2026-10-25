@@ -247,8 +247,7 @@ function buildSidebarProjectNodeFromTree({
   projectTree: TreeNode;
   duplicateRootThreadIds: string[];
 }): SidebarProjectNode {
-  const projectThreadList = collectTreeThreads(projectTree);
-  const counts = countSidebarStatuses(projectThreadList);
+  const summary = summarizeSidebarTree(projectTree);
 
   return {
     id: projectNodeId(cwd, projectPath),
@@ -256,12 +255,12 @@ function buildSidebarProjectNodeFromTree({
     subtitle: getAgentRoleLabel(rootThread),
     cwd,
     statusClass: selfTreeThreadLifecycleStatusClass(rootThread),
-    updatedAt: Math.max(...projectThreadList.map((thread) => thread.updatedAt)),
+    updatedAt: summary.maxUpdatedAt ?? rootThread.updatedAt,
     tree: projectTree,
     descendantCount: projectTree.descendantCount,
-    activeCount: counts.activeCount,
-    waitingCount: counts.waitingCount,
-    failedCount: counts.failedCount,
+    activeCount: summary.activeCount,
+    waitingCount: summary.waitingCount,
+    failedCount: summary.failedCount,
     duplicateRootThreadIds,
   };
 }
@@ -275,15 +274,15 @@ function buildSidebarChatSection(
     .map((thread) =>
       buildSidebarRootTree(treeIndex, thread, withChatConversationLabel),
     );
-  const chatThreadsForStatus = chatConversations.flatMap(collectTreeThreads);
+  const summary = emptySidebarTreeSummary();
+  for (const conversation of chatConversations) {
+    summarizeSidebarTree(conversation, summary);
+  }
 
   return {
     id: "chat",
-    statusClass: aggregateSidebarStatus(chatThreadsForStatus),
-    updatedAt:
-      chatThreadsForStatus.length > 0
-        ? Math.max(...chatThreadsForStatus.map((thread) => thread.updatedAt))
-        : 0,
+    statusClass: aggregateSidebarStatusFromSummary(summary),
+    updatedAt: summary.maxUpdatedAt ?? 0,
     conversations: chatConversations,
   };
 }
@@ -3898,62 +3897,91 @@ function descendantCountFromChildren(children: readonly TreeNode[]) {
   );
 }
 
-function collectTreeThreads(node: TreeNode): Thread[] {
-  return [
-    ...(node.thread ? [node.thread] : []),
-    ...node.children.flatMap(collectTreeThreads),
-  ];
+type SidebarTreeSummary = {
+  threadCount: number;
+  activeCount: number;
+  waitingCount: number;
+  failedCount: number;
+  maxUpdatedAt: number | null;
+  dominantStatusClass: TreeThreadLifecycleStatusClass;
+  allDone: boolean;
+};
+
+function emptySidebarTreeSummary(): SidebarTreeSummary {
+  return {
+    threadCount: 0,
+    activeCount: 0,
+    waitingCount: 0,
+    failedCount: 0,
+    maxUpdatedAt: null,
+    dominantStatusClass: "todo",
+    allDone: true,
+  };
 }
 
-function aggregateSidebarStatus(
-  threads: Thread[],
-): TreeThreadLifecycleStatusClass {
-  const statusClasses = threads.map(selfTreeThreadLifecycleStatusClass);
-  if (statusClasses.includes("blocked")) {
-    return "blocked";
-  }
-  if (statusClasses.includes("doing")) {
-    return "doing";
-  }
-  if (statusClasses.includes("waiting-approval")) {
-    return "waiting-approval";
-  }
-  if (statusClasses.includes("waiting-input")) {
-    return "waiting-input";
-  }
-  if (statusClasses.includes("waiting-subagent")) {
-    return "waiting-subagent";
-  }
-  if (statusClasses.includes("waiting-eventtool")) {
-    return "waiting-eventtool";
-  }
-  if (statusClasses.includes("waiting-subscription")) {
-    return "waiting-subscription";
-  }
-  if (
-    threads.length > 0 &&
-    statusClasses.every((status) => status === "done")
-  ) {
-    return "done";
-  }
-  return "todo";
-}
-
-function countSidebarStatuses(threads: Thread[]) {
-  let activeCount = 0;
-  let waitingCount = 0;
-  let failedCount = 0;
-  for (const thread of threads) {
-    const statusClass = selfTreeThreadLifecycleStatusClass(thread);
+function summarizeSidebarTree(
+  node: TreeNode,
+  summary = emptySidebarTreeSummary(),
+): SidebarTreeSummary {
+  if (node.thread) {
+    const statusClass = selfTreeThreadLifecycleStatusClass(node.thread);
+    summary.threadCount += 1;
+    summary.maxUpdatedAt =
+      summary.maxUpdatedAt === null
+        ? node.thread.updatedAt
+        : Math.max(summary.maxUpdatedAt, node.thread.updatedAt);
+    summary.allDone &&= statusClass === "done";
     if (statusClass === "doing") {
-      activeCount += 1;
+      summary.activeCount += 1;
     } else if (statusClass === "blocked") {
-      failedCount += 1;
+      summary.failedCount += 1;
     } else if (statusClass.startsWith("waiting-")) {
-      waitingCount += 1;
+      summary.waitingCount += 1;
+    }
+    if (
+      sidebarAggregateStatusPriority(statusClass) >
+      sidebarAggregateStatusPriority(summary.dominantStatusClass)
+    ) {
+      summary.dominantStatusClass = statusClass;
     }
   }
-  return { activeCount, waitingCount, failedCount };
+  for (const child of node.children) {
+    summarizeSidebarTree(child, summary);
+  }
+  return summary;
+}
+
+function aggregateSidebarStatusFromSummary(
+  summary: SidebarTreeSummary,
+): TreeThreadLifecycleStatusClass {
+  if (summary.dominantStatusClass !== "todo") {
+    return summary.dominantStatusClass;
+  }
+  return summary.threadCount > 0 && summary.allDone ? "done" : "todo";
+}
+
+function sidebarAggregateStatusPriority(
+  statusClass: TreeThreadLifecycleStatusClass,
+) {
+  switch (statusClass) {
+    case "blocked":
+      return 7;
+    case "doing":
+      return 6;
+    case "waiting-approval":
+      return 5;
+    case "waiting-input":
+      return 4;
+    case "waiting-subagent":
+      return 3;
+    case "waiting-eventtool":
+      return 2;
+    case "waiting-subscription":
+      return 1;
+    case "done":
+    case "todo":
+      return 0;
+  }
 }
 
 export function formatClockTime(unixSeconds: number) {
