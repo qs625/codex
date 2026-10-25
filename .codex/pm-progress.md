@@ -37,14 +37,18 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-201 merge; test failure observed during performance-201 validation
   files: `thread_list_reports_system_error_idle_flag_after_failed_turn`, its mock response setup and the minimum retry/lifecycle contract helpers only
   base_commit: 85ffb8b3f
-  status: diagnosis_in_progress
+  status: diagnosis_complete_pending_pre_design_review
   objective: Determine whether the failed-turn thread-list integration is stale under durable retry semantics, whether it still protects a valid observable contract, and the smallest correct fixture/assertion repair; otherwise return NO-GO.
   constraints: Read-only diagnosis first. Distinguish production regression from single-response mock exhaustion. Trace the exact retry lifecycle and when persisted/list-visible SystemError or idle flags are observable.
   go_gate: GO requires a deterministic test-only repair that preserves the current durable auto-retry liveness contract and still validates a meaningful thread-list lifecycle invariant.
   invariants: Retryable failures continue automatically; no production retry count, backoff, lifecycle, persistence, list semantics or runtime code may change for a fixture repair.
   forbidden_paths: No production special-case, disabling retry, finite retry cap, sleeps/timing-only stabilization, weakening assertions without a replacement observable contract, or broad mock framework rewrite.
-  next_action: Sync owner checkout to canonical, perform read-only diagnosis, and return GO/NO-GO plus exact deterministic fixture seam; no edits/tests/reviewer before PM decision.
-  validation: pending diagnosis
+  diagnosis: GO. The test's retryable `server_error` no longer terminalizes the turn: runtime reconstructs from durable history and retries automatically, so waiting for an Error/SystemError is stale. The finite sequence mock exhausts on the first retry and panics. This is fixture/expectation drift, not a production regression.
+  design: Test only. Replace the finite sequence with the existing gated streaming SSE helper: seed success, retryable failed response, then a successful recovery response held by a oneshot gate. Wait causally for request count >= 3, assert list is Active/Running while recovery is gated, release it, await TurnComplete, then assert Final/Completed with the recovered message.
+  preserved_contract: Retryable failure never becomes terminal; the runtime retries without user resend; thread/list exposes the live in-flight state and then the recovered terminal result. Genuine persisted SystemError projection remains covered by direct lifecycle and performance-201 metadata tests.
+  rejected: Finite repeated failures eventually exhaust or imply a retry cap; sleeps race recovery; changing to non-retryable bypasses the liveness contract; changing production retry semantics is forbidden; broad repeat-last mock behavior cannot terminate deterministically.
+  next_action: Fixed reviewer checks the retry classification/timeline, causal gate seam, meaningful replacement assertions and test-only scope before implementation.
+  validation: Complete response/mock, sampling retry, app-server lifecycle and list overlay trace; tracked clean; no tests/build required for diagnosis.
   commit: none
 
 - id: performance-201-thread-list-wire-projection-hotspot-discovery
