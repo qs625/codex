@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-207-thread-turns-list-response-ownership-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `47d2b0cb7`; follows installed performance-205 and test-only code-health-206
+  files: `thread/turns/list` after authoritative loaded/cold turn acquisition through view filtering, pagination and final response assembly; minimum direct helpers/tests only
+  base_commit: 47d2b0cb7
+  status: discovery_in_progress
+  objective: Identify at most one reachable O(returned-turn/item payload) clone, reconstruction or redundant traversal in `thread/turns/list` response assembly that has no distinct consumer; otherwise return NO-GO.
+  constraints: Trace loaded/running and cold/unloaded authority, `TurnItemsView::Full` and summary/default projection, cursor/limit boundaries and initialization-tools display items. Exclude authority acquisition/history parsing already optimized, `thread/read`, `thread/list`, store queries/schema, protocol/schema and runtime architecture redesign.
+  go_gate: GO requires exact ownership/call-site evidence, a local consume/borrow/single-pass repair, quantified before/after work, unchanged pagination/view semantics and deterministic structural regression coverage. Reviewer must approve the design before production edits.
+  invariants: Turn order, cursor and nextCursor behavior, limit handling, full/summary item projection, typed InitializationTools visibility, loaded/cold parity, errors and wire schema remain exact.
+  forbidden_paths: No cache, unsafe/shared mutable DTO, store/query/schema change, loaded-to-persisted fallback, broad projector/runtime API redesign, concurrency reduction, raw marker/tool-name filtering or wall-clock-only evidence.
+  next_action: Owner performs read-only trace and returns GO/NO-GO with evidence; on GO obtain fixed-reviewer design approval before editing.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-206-fresh-loaded-init-tools-display-contract-diagnosis
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
