@@ -2,7 +2,7 @@ use futures::future::BoxFuture;
 use protocol::error::Result as CodexResult;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::Op;
-use protocol::protocol::TokenUsageInfo;
+use protocol::protocol::TokenUsage;
 use thread_service_api::LiveThreadContextUsageMode;
 use thread_service_api::LiveThreadHandle;
 
@@ -18,7 +18,7 @@ pub(crate) trait AppServerMemoryConsolidationThreadHandle: Send + Sync {
 
     fn wait_until_terminated(&self) -> BoxFuture<'_, ()>;
 
-    fn token_usage_info(&self) -> BoxFuture<'_, Option<TokenUsageInfo>>;
+    fn total_token_usage(&self) -> BoxFuture<'_, Option<TokenUsage>>;
 
     fn shutdown_and_wait(&self) -> BoxFuture<'_, CodexResult<()>>;
 }
@@ -39,11 +39,12 @@ where
         Box::pin(LiveThreadHandle::wait_until_terminated(self))
     }
 
-    fn token_usage_info(&self) -> BoxFuture<'_, Option<TokenUsageInfo>> {
+    fn total_token_usage(&self) -> BoxFuture<'_, Option<TokenUsage>> {
         Box::pin(async move {
             LiveThreadHandle::usage_snapshot(self, LiveThreadContextUsageMode::Exclude)
                 .await
                 .token_usage
+                .map(|info| info.total_token_usage)
         })
     }
 
