@@ -38,21 +38,21 @@ Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha
 
 - id: code-health-223-thread-config-snapshot-field-audit
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_dto_field_discovery
   depends_on: canonical main `a006fb17b`; independent of completed runtime-boundary work
   files: `ThreadConfigSnapshot`, all producers, production field readers and direct fixtures/tests
   base_commit: a006fb17b
-  status: dispatched_read_only
+  status: completed_read_only_no_go
   objective: Select at most one dead or strictly redundant copied `ThreadConfigSnapshot` field for deletion, or return NO-GO.
   design_intent: Delete only a field with no production consumer or one strictly derivable from another fact in the same snapshot with real net simplification.
   invariants: Model/provider/service-tier, approvals, permission profiles, cwd/workspace roots, ephemeral, reasoning/personality, session/thread source, root-agent metadata and root execution provider identity remain exact.
   forbidden_paths: No real Config/SessionConfiguration/TurnContext, persistence or wire change; no helper/facade/schema/state addition, test-only shuffle, or native/external/root-classification change.
-  next_action: Owner builds the exact field/producer/production-reader/test matrix and seeks fixed-reviewer approval before edits.
-  validation: Pending discovery; dev was synchronized to canonical `a006fb17b` and tracked clean except its existing untracked artifacts.
-  commit: pending
+  next_action: None. Preserve all 16 fields; remove this item from Active Work on the next progress refresh.
+  validation: Both production producers (native SessionConfiguration and external live snapshot) populate all 16 fields. Every field has an independent production reader across resume validation, response projection, provider/memory routing, sandbox/permission handling, MCP/project roots, listing/history gates, live metadata projection or root classification. Active permission is not derivable from permission profile, workspace roots are not derivable from cwd, explicit root path/role cannot be reconstructed from their fallback source, and thread source differs from session source. Removing any field would break a consumer or force a new Config/persisted/concrete-runtime dependency. Fixed reviewer PASSed the NO-GO. No edits/tests/build/format were performed; tracked dev remained clean at `a006fb17b` except existing untracked artifacts and diff check was clean.
+  commit: none
 
 - id: code-health-222-conversation-recovery-runtime-audit
   owner: /self/owner_dev
