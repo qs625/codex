@@ -36,8 +36,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   task_type: bounded_read_only_test_contract_diagnosis
   depends_on: canonical main after performance-201 merge; test failure observed during performance-201 validation
   files: `thread_list_reports_system_error_idle_flag_after_failed_turn`, its mock response setup and the minimum retry/lifecycle contract helpers only
-  base_commit: pending current canonical sync
-  status: pending_dispatch
+  base_commit: 85ffb8b3f
+  status: diagnosis_in_progress
   objective: Determine whether the failed-turn thread-list integration is stale under durable retry semantics, whether it still protects a valid observable contract, and the smallest correct fixture/assertion repair; otherwise return NO-GO.
   constraints: Read-only diagnosis first. Distinguish production regression from single-response mock exhaustion. Trace the exact retry lifecycle and when persisted/list-visible SystemError or idle flags are observable.
   go_gate: GO requires a deterministic test-only repair that preserves the current durable auto-retry liveness contract and still validates a meaningful thread-list lifecycle invariant.
