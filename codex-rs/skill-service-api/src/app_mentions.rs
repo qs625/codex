@@ -117,16 +117,16 @@ pub fn filter_connectors_for_user_messages(
     explicitly_enabled_connectors: &HashSet<String>,
     skill_name_counts_lower: &HashMap<String, usize>,
 ) -> Vec<AppInfo> {
-    let connectors = connectors
-        .iter()
-        .filter(|connector| connector.is_enabled)
-        .cloned()
-        .collect::<Vec<_>>();
-    if connectors.is_empty() {
+    if user_messages.is_empty() && explicitly_enabled_connectors.is_empty() {
         return Vec::new();
     }
 
-    if user_messages.is_empty() && explicitly_enabled_connectors.is_empty() {
+    let mut connector_slug_counts = HashMap::new();
+    for connector in connectors.iter().filter(|connector| connector.is_enabled) {
+        let slug = connector_mention_slug(connector);
+        *connector_slug_counts.entry(slug).or_insert(0) += 1;
+    }
+    if connector_slug_counts.is_empty() {
         return Vec::new();
     }
 
@@ -138,7 +138,6 @@ pub fn filter_connectors_for_user_messages(
         .map(|name| name.to_ascii_lowercase())
         .collect::<HashSet<String>>();
 
-    let connector_slug_counts = build_connector_slug_counts(&connectors);
     let mut allowed_connector_ids = explicitly_enabled_connectors.clone();
     for path in mentions
         .paths
@@ -151,7 +150,8 @@ pub fn filter_connectors_for_user_messages(
     }
 
     connectors
-        .into_iter()
+        .iter()
+        .filter(|connector| connector.is_enabled)
         .filter(|connector| {
             connector_inserted_in_messages(
                 connector,
@@ -161,6 +161,7 @@ pub fn filter_connectors_for_user_messages(
                 skill_name_counts_lower,
             )
         })
+        .cloned()
         .collect()
 }
 
@@ -353,6 +354,88 @@ mod tests {
         );
 
         assert_eq!(selected, Vec::new());
+    }
+
+    #[test]
+    fn filter_connectors_for_user_messages_ignores_disabled_slug_conflicts() {
+        let enabled = make_connector("enabled", "Calendar");
+        let mut disabled = make_connector("disabled", "Calendar");
+        disabled.is_enabled = false;
+
+        let selected = filter_connectors_for_user_messages(
+            &[enabled.clone(), disabled],
+            &["use $calendar"],
+            &HashSet::new(),
+            &HashMap::new(),
+        );
+
+        assert_eq!(selected, vec![enabled]);
+    }
+
+    #[test]
+    fn filter_connectors_for_user_messages_rejects_explicit_disabled_connector() {
+        let mut connector = make_connector("calendar", "Calendar");
+        connector.is_enabled = false;
+
+        let selected = filter_connectors_for_user_messages(
+            &[connector],
+            &[],
+            &HashSet::from(["calendar".to_string()]),
+            &HashMap::new(),
+        );
+
+        assert_eq!(selected, Vec::new());
+    }
+
+    #[test]
+    fn filter_connectors_for_user_messages_preserves_selected_payloads_and_order() {
+        let mut explicit = make_connector("explicit", "Explicit App");
+        explicit.description = Some("e".repeat(4096));
+        explicit.labels = Some(HashMap::from([(
+            "category".to_string(),
+            "productivity".repeat(256),
+        )]));
+        explicit.plugin_display_names = vec!["Explicit Plugin".repeat(128)];
+
+        let mut unselected = make_connector("unselected", "Unselected App");
+        unselected.description = Some("u".repeat(4096));
+
+        let mut mentioned = make_connector("mentioned", "Mentioned App");
+        mentioned.logo_url = Some(format!("https://example.com/{}.png", "m".repeat(2048)));
+        mentioned.install_url = Some(format!("https://example.com/{}", "install".repeat(256)));
+
+        let connectors = vec![explicit.clone(), unselected, mentioned.clone()];
+        let selected = filter_connectors_for_user_messages(
+            &connectors,
+            &["use $mentioned-app"],
+            &HashSet::from(["explicit".to_string()]),
+            &HashMap::new(),
+        );
+
+        assert_eq!(selected, vec![explicit, mentioned]);
+    }
+
+    #[test]
+    fn filter_connectors_for_user_messages_handles_empty_inputs_and_all_disabled_catalogs() {
+        let mut rich = make_connector("rich", "Rich App");
+        rich.description = Some("payload".repeat(1024));
+
+        assert_eq!(
+            filter_connectors_for_user_messages(&[rich], &[], &HashSet::new(), &HashMap::new()),
+            Vec::new()
+        );
+
+        let mut disabled = make_connector("calendar", "Calendar");
+        disabled.is_enabled = false;
+        assert_eq!(
+            filter_connectors_for_user_messages(
+                &[disabled],
+                &["use $calendar"],
+                &HashSet::new(),
+                &HashMap::new(),
+            ),
+            Vec::new()
+        );
     }
 
     #[test]
