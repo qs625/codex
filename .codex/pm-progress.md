@@ -51,16 +51,16 @@ Performance tranches 232–234 are installed effective in Runtime Capsule `sha25
   depends_on: canonical main `37d70fd79`; follows performance-237 NO-GO but remains strictly after the JSONL success barrier
   files: LiveThread post-append metadata relevance classification, `ThreadMetadataSync` observation loop and direct tests only
   base_commit: 37d70fd79
-  status: in_progress_read_only_discovery
+  status: owner_complete_pending_merge
   objective: Identify whether the post-JSONL-success metadata relevance `.any()` scan and subsequent stateful observation scan can be fused into one existing observer-owned traversal without changing irrelevant-item touch/coalescing semantics; otherwise return NO-GO.
   design_intent: Remove only a duplicate successful-append traversal, keeping all metadata mutation and clock reads after the durability barrier.
   problem_model: Metadata-affecting appends currently scan until the first relevant item, then the observer scans the complete item slice; all-irrelevant appends scan once and take a distinct touch/coalescing path. A candidate must preserve both branches and every state transition while letting one observer report whether it handled relevant facts.
   invariants: JSONL-before-metadata barrier, relevant classifiers, item order/precedence, seen/defer/root-mode/pending/generation transitions, `Utc::now` and `Instant::now` timing, irrelevant touch coalescing, SQLite retry, failure/no-observation, replay and cancellation remain exact.
   forbidden_paths: No pre-append derive, no retained-payload change from performance-237, no new state/API outside the private observer boundary, no extra full traversal, no changed clock count/timing, no merged relevant/irrelevant semantics, no schema/recovery refactor or wall-clock-only claim.
   go_gate: GO requires exact classifier/observer closure, before/after worst/common-case traversal counts, proof the observer can return the existing relevance fact during its one pass, fixed reviewer pre-edit PASS and focused all-irrelevant, first/middle/last relevant, mixed precedence, clocks/coalescing, failure and retry coverage.
-  next_action: Owner obtains fixed reviewer GO/NO-GO before editing; dispatched at canonical `c49736b41`.
-  validation: pending
-  commit: none
+  next_action: PM exact-diff acceptance passed; merge owner commit `5ae46af12`, rerun canonical focused metadata-sync tests and add to the pending Capsule batch.
+  validation: Classifier/observer closure showed the independent `.any()` stops at the first metadata-relevant item and the observer then revisits the complete slice. The private helper now classifies until first relevance, reads `Utc::now` at the same point before any item mutation, processes that item and the complete suffix in original order, and returns both patch and relevance. All-irrelevant appends still perform one complete classifier pass and call the unchanged `thread_updated_at_touch`; resume history still returns a default patch for a nonempty all-irrelevant slice and ignores the relevance bit. For n items with first relevant index k, cross-loop visits fall n+k→n; first/middle/last relevant become n+1/n+k/2n→n, while all-irrelevant remains n. Classifier calls, clone/allocation and retained Vec counts are unchanged. Fixed reviewer pre-edit and actual-diff reviews PASSed, including mismatched SessionMeta, ID guard, clock placement and pending/generation semantics. Metadata-sync tests passed 15, focused metadata failure/precedence test passed 1, and full thread-store compiled with 108 passing plus the independently proven pre-existing metadata assertion failure. Diff check passed and Cargo.lock noise was restored.
+  commit: owner `5ae46af12`; canonical merge pending
 
 - id: performance-237-post-append-metadata-retention-audit
   owner: /self/owner_dev
