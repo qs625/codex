@@ -49,14 +49,14 @@ Performance tranche 229 is installed effective in Runtime Capsule `sha256:816efe
   depends_on: canonical main `672e39553`; independent of pending performance-232/233 and closed performance-228/231
   files: app-server `thread/list(useStateDbOnly: true)` state-DB page fetch, metadata projection, cursor ordering/live overlay and direct tests only
   base_commit: 672e39553
-  status: dispatching
+  status: in_progress_read_only_discovery
   objective: Identify at most one repeated full-page collection clone, sort, scan or owned projection within one metadata-only thread-list page after state-DB fetch and before response ownership; otherwise return NO-GO.
   design_intent: Remove one measurable O(page) operation at an existing owner while retaining the state-DB-only navigation authority and exact pagination semantics.
   problem_model: Database query/order, metadata DTO projection, live lifecycle overlay and response ownership are distinct necessary stages. A candidate exists only when the same page-sized facts are copied or traversed twice for the same purpose, not when separate passes compute independent response fields.
   invariants: `useStateDbOnly: true`, no per-thread rollout fallback, filters, stable order/tie-breakers, cursor boundaries, limits, project/cwd grouping metadata, agent tree/lifecycle overlay, loaded/cold behavior, empty/error pages and wire response remain exact.
   forbidden_paths: No loaded-thread display/history projection work, persisted/live merge restoration, query/schema/index/protocol change, cache/state addition, pagination widening, unordered collection, response-field removal, broad listing rewrite or wall-clock-only claim.
   go_gate: GO requires one-page production call-chain closure, exact before/after page-sized clone/sort/pass counts, proof of ordering/cursor and live-overlay equivalence, the simplest sufficient existing-boundary edit, fixed reviewer pre-edit PASS and focused coverage for empty/single/full pages, cursor ties, filters and loaded/cold overlay.
-  next_action: Owner obtains fixed reviewer GO/NO-GO before editing.
+  next_action: Owner obtains fixed reviewer GO/NO-GO before editing; dispatched at canonical `a858a1e8f`.
   validation: pending
   commit: none
 
