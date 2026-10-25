@@ -48,24 +48,20 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_performance_discovery
-  depends_on: canonical main `1f1ed7960`; independent of performance-176 and performance-177
-  files: `codex-rs/context-manager/src` production paths outside compact/quarantine, plus direct read-only callers needed to prove ownership
-  base_commit: 1f1ed7960
-  status: design_review_pending
-  objective: Identify at most one repeated deep clone, serialization or full-history projection in normal non-compact context preparation with a narrow context-manager owner and measurable structural benefit; otherwise return NO-GO.
-  constraints: Read-only discovery. Exclude compact/quarantine/recovery semantics, thread-service `session/turn.rs`, app mentions, protocol/schema/state changes and cross-turn caches.
-  go_gate: GO requires a reachable normal production path, identical immutable payload work repeated more than once, exact consumer field/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
-  invariants: Model-visible content/order, visibility filtering, token accounting, history persistence, retry/compact/quarantine behavior and provider request identity remain exact.
-  forbidden_paths: No broad ContextManager redesign, durable cache/index, history authority move, ResponseItem/ThreadItem conflation, speculative public abstraction or shifting clone work to another layer.
+  task_type: bounded_performance_optimization
+  depends_on: dev baseline `75eb3be03`; independent of performance-176 and performance-177
+  files: `codex-rs/context-manager/src/history.rs`, focused `history_tests.rs`
+  base_commit: 75eb3be03
+  status: dev_committed_pending_canonical_merge
+  objective: Remove the second full retained-history payload clone from normal `ContextManager::for_prompt` while preserving projection and normalization semantics exactly.
   audit_decision: GO. Normal prompt preparation first deep-clones the complete ContextManager snapshot to release live state ownership, then `for_prompt(self)` borrows that already-owned snapshot and deep-clones every retained item again before discarding the original. The first snapshot clone is necessary; the second payload clone is not.
   before_after_ownership: Before, each normal request and retry performs two deep history payload clones. After, `for_prompt` collects the same quarantine targets, filters its owned `self.items` in place and moves retained items through the existing normalization path, reducing deep clones from two to one while preserving the required detached snapshot.
-  implementation_shape: Change only `ContextManager::for_prompt`; derive quarantine targets with the existing predicate, consume or retain owned items with the exact current projection predicate/order, then run the unchanged normalization sequence. Add a large InputText allocation-identity regression proving move rather than clone.
+  implementation: `for_prompt` now clones the same owned quarantine targets and applies the identical exclusion predicate with `Vec::retain`, then executes the unchanged normalization sequence. `projected_model_context_items` remains intact for token/accounting callers. No API, cache, index, schema or authority boundary changed.
   invariants: Exact quarantine call/output exclusion and marker retention, item order, projection-before-normalization ordering, missing-output/orphan/image normalization, token accounting and provider-visible request identity remain unchanged.
-  blocker_resolution: Discovery ran on owner_main, but implementation is reassigned to owner_dev because `/self/owner_main/reviewer` is lifecycle-blocked while `/self/owner_dev/reviewer` is reusable. File scope is independent of performance-177.
-  next_action: Fixed owner_dev reviewer performs pre-implementation design review; on Pass, owner implements, runs focused context-manager tests and affected crate checks, obtains final review and commits in dev checkout.
-  validation: Read-only production/caller/history inspection completed on fixed base and rechecked after concurrent main advance; no product files changed during discovery.
-  commit: none
+  independent_review: Fixed `/self/owner_dev/reviewer` pre-implementation design review and final exact-diff review both Pass with no findings. Reviewer confirmed predicate equivalence, retain order/allocation ownership, projection-before-normalization and focused test validity.
+  validation: Targeted rustfmt and `git diff --check` passed. Full `cargo test --manifest-path codex-rs/Cargo.toml -p codex-context-manager` passed, covering existing image, normalization, quarantine, rollback and token/accounting suites plus new 1 MiB pointer-identity target/no-target tests. `cargo check --manifest-path codex-rs/Cargo.toml -p codex-context-manager` passed. Cargo.lock remained unchanged; no thread-service or app-server validation was needed because scope did not expand.
+  next_action: Merge the single dev commit to canonical main; no release/Capsule/restart is required in this task.
+  commit: single performance-178 dev commit recorded in final owner handoff
 
 - id: performance-177-thread-turn-projection-hotspot-discovery
   owner: /self/owner_dev

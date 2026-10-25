@@ -109,6 +109,16 @@ fn user_input_text_msg(text: &str) -> ResponseItem {
     }
 }
 
+fn input_text_ptr(item: &ResponseItem) -> *const u8 {
+    let ResponseItem::Message { content, .. } = item else {
+        panic!("expected message");
+    };
+    let Some(ContentItem::InputText { text }) = content.first() else {
+        panic!("expected input text");
+    };
+    text.as_ptr()
+}
+
 fn developer_msg(text: &str) -> ResponseItem {
     ResponseItem::Message {
         id: None,
@@ -334,6 +344,70 @@ fn for_prompt_preserves_inter_agent_response_items() {
 
     assert_eq!(history.raw_items(), std::slice::from_ref(&item));
     assert_eq!(history.for_prompt(&default_input_modalities()), vec![item]);
+}
+
+#[test]
+fn for_prompt_moves_large_input_text_without_cloning() {
+    let text = "x".repeat(protocol::user_input::MAX_USER_INPUT_TEXT_CHARS);
+    let expected = user_input_text_msg(&text);
+    let mut history = ContextManager::new();
+    history.record_items(
+        [&expected],
+        TruncationPolicy::Tokens(protocol::user_input::MAX_USER_INPUT_TEXT_CHARS),
+    );
+    let original_ptr = input_text_ptr(
+        history
+            .raw_items()
+            .first()
+            .expect("history should contain large input"),
+    );
+
+    let prompt = history.for_prompt(&default_input_modalities());
+
+    assert_eq!(prompt, vec![expected]);
+    assert_eq!(input_text_ptr(&prompt[0]), original_ptr);
+}
+
+#[test]
+fn for_prompt_moves_retained_text_around_quarantined_transaction() {
+    let text = "x".repeat(protocol::user_input::MAX_USER_INPUT_TEXT_CHARS);
+    let retained = user_input_text_msg(&text);
+    let target = ModelInputItemReference {
+        kind: ModelInputItemKind::FunctionCall,
+        call_id: "call-quarantined-large-text".to_string(),
+    };
+    let marker = ResponseItem::ModelContextQuarantine {
+        target: target.clone().into(),
+        reason: "provider rejected transaction".to_string(),
+        error_code: Some("invalid_value".to_string()),
+        error_param: None,
+    };
+    let items = vec![
+        retained.clone(),
+        ResponseItem::FunctionCall {
+            id: None,
+            name: "broken_tool".to_string(),
+            namespace: None,
+            arguments: "{\"bad\":true}".to_string(),
+            call_id: target.call_id.clone(),
+        },
+        ResponseItem::FunctionCallOutput {
+            call_id: target.call_id,
+            output: FunctionCallOutputPayload::from_text("untrusted".to_string()),
+        },
+        marker.clone(),
+    ];
+    let mut history = ContextManager::new();
+    history.record_items(
+        items.iter(),
+        TruncationPolicy::Tokens(protocol::user_input::MAX_USER_INPUT_TEXT_CHARS),
+    );
+    let original_ptr = input_text_ptr(&history.raw_items()[0]);
+
+    let prompt = history.for_prompt(&default_input_modalities());
+
+    assert_eq!(prompt, vec![retained, marker]);
+    assert_eq!(input_text_ptr(&prompt[0]), original_ptr);
 }
 
 #[test]
