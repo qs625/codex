@@ -63,19 +63,19 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
-  task_type: bounded_rust_performance_code_health_discovery
+  task_type: bounded_rust_performance_implementation
   depends_on: performance-270 canonical committed pending compatible Capsule delivery
-  files: read-only Rust runtime/thread-service/app-server discovery; final candidate, if any, must identify a minimal exact file set
+  files: codex-rs/app-server/src/request_processors/thread_processor.rs wrapper and codex-rs/app-server/src/request_processors/thread_processor_tests.rs direct tests only
   base_commit: 527c9dfcc
-  status: discovery_in_progress
-  objective: Identify at most one new evidence-backed performance deletion or redundant runtime owner outside performance-258–270.
-  design_intent: Remove real recurring/payload work or one redundant ownership path through existing narrow typed boundaries.
-  problem_model: Performance-270 is accepted and pending a compatible Capsule batch; a fresh independent candidate may share that delivery only if its behavior and validation remain separately attributable.
-  invariants: Preserve live/persisted/model-visible separation, event/persistence/flush ordering, locks, cancellation/error/recovery and provider boundaries.
-  forbidden_paths: No edits before reviewer GO, no revisit of performance-258–270, speculative abstraction/state/cache/schema, broad refactor, capacity tweak or independent-sink clone deletion.
-  next_action: Owner performs bounded read-only closure and fixed reviewer pre-edit review, then reports one GO candidate or NO-GO.
-  validation: Pending.
-  commit: none; discovery only
+  status: implementation_in_progress
+  objective: Delete the full InitialHistory rollout deep clone used only to merge the latest persisted ThreadRunConfig into resume metadata.
+  design_intent: Borrow the InitialHistory variant slice inside the existing wrapper and reuse `latest_thread_run_config`, cloning only the final run config required by independent ThreadMetadata ownership.
+  problem_model: Three cold native resume/materialization paths call a borrowed wrapper which currently deep-clones N rollout items and B nested payload bytes before an O(N) reverse scan, then clones only the final R-sized run config and drops the complete history copy.
+  invariants: Rollout latest config remains authoritative over stale SQLite metadata; no-event metadata fallback, atomic optional-field overwrite, explicit override precedence, InitialHistory ownership, cold-load/config ordering and all runtime boundaries remain exact.
+  forbidden_paths: Do not change InitialHistory::get_rollout_items or other callsites, consume history, elevate SQLite authority, reuse a separate start.rs scan across boundaries, reorder fallback, add cache/schema/state/trait/API/dependency/unsafe/capacity tweaks, or touch performance-258–270.
+  next_action: Implement within the two-file bound, obtain fixed reviewer actual-diff PASS, run focused app-server unit tests and non-release app-server build, then report a commit for PM acceptance and compatible Capsule batching with performance-270.
+  validation: Read-only closure identified three production cold-native paths and proved the wrapper's temporary owned Vec has no second sink or await lifetime. The after path borrows Resumed/Forked slices and performs O(N) reverse scan plus O(R) necessary config clone instead of O(N+B) deep clone plus scan. Fixed reviewer explicitly PASSed the performance-271 pre-edit evidence, variant design, rollout-over-SQLite authority and two-file scope. Required tests cover Resumed/Forked latest-wins with unrelated items, New/Cleared/nonempty-no-update fallback and latest optional None overriding stale Some.
+  commit: pending
 
 - id: performance-code-health-270-bounded-boundary-audit
   owner: /self/owner_main
