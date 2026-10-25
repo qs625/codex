@@ -471,7 +471,7 @@ impl ThreadRequestProcessor {
                     projection.lifecycle_overlay.has_live_metadata_evidence,
                 )
             }));
-        let agent_directory_entries = if live_metadata_thread_ids.is_empty() {
+        let mut agent_directory_entries = if live_metadata_thread_ids.is_empty() {
             HashMap::new()
         } else {
             self.thread_directory_metadata_by_thread_id(live_metadata_thread_ids)
@@ -481,6 +481,8 @@ impl ThreadRequestProcessor {
         // Preserve the store row order and keep all writes and notifications
         // serialized. Only the read-only live facts above are collected
         // concurrently.
+        #[cfg(debug_assertions)]
+        let mut projected_thread_ids = HashSet::with_capacity(projections.len());
         for projection in projections {
             let ListedThreadProjection {
                 thread_id,
@@ -493,6 +495,11 @@ impl ThreadRequestProcessor {
                         has_live_metadata_evidence,
                     },
             } = projection;
+            #[cfg(debug_assertions)]
+            debug_assert!(
+                projected_thread_ids.insert(thread_id),
+                "thread/list store rows must have unique thread ids"
+            );
             let live_git_info = live_git_info_for_thread(
                 &thread.cwd,
                 has_live_metadata_evidence,
@@ -509,10 +516,17 @@ impl ThreadRequestProcessor {
                 &thread.lifecycle_status,
             )
             .await;
+            let directory_preview = if has_live_metadata_evidence {
+                agent_directory_entries
+                    .remove(&thread_id)
+                    .and_then(|entry| entry.last_task_message)
+            } else {
+                None
+            };
             Self::apply_live_thread_metadata_overlay(
                 &mut thread,
                 has_live_metadata_evidence,
-                agent_directory_entries.get(&thread_id),
+                directory_preview,
                 live_git_info,
             );
             projected_threads.push(thread);
@@ -678,18 +692,14 @@ impl ThreadRequestProcessor {
     fn apply_live_thread_metadata_overlay(
         thread: &mut Thread,
         has_live_metadata_evidence: bool,
-        agent_directory_entry: Option<&thread_service_api::ThreadDirectoryMetadata>,
+        directory_preview: Option<String>,
         live_git_info: Option<ApiGitInfo>,
     ) {
         if !has_live_metadata_evidence {
             return;
         }
-        if let Some(preview) = agent_directory_entry
-            .and_then(|entry| entry.last_task_message.as_deref())
-            .map(str::trim)
-            .filter(|preview| !preview.is_empty())
-        {
-            thread.preview = preview.to_string();
+        if let Some(preview) = directory_preview.and_then(trim_owned_nonempty) {
+            thread.preview = preview;
         }
         if let Some(git_info) = live_git_info {
             thread.git_info = Some(git_info);
@@ -1227,6 +1237,17 @@ where
         .buffered(limit)
         .collect()
         .await
+}
+
+fn trim_owned_nonempty(mut value: String) -> Option<String> {
+    let start = value.len() - value.trim_start().len();
+    let end = value.trim_end().len();
+    if start >= end {
+        return None;
+    }
+    value.truncate(end);
+    value.drain(..start);
+    Some(value)
 }
 
 fn select_live_metadata_thread_ids(
@@ -1907,6 +1928,37 @@ mod tests {
             max_active.load(Ordering::SeqCst),
             THREAD_LIST_READ_CONCURRENCY
         );
+    }
+
+    #[test]
+    fn owned_directory_preview_trim_preserves_unicode_content() {
+        for (input, expected) in [
+            ("", None),
+            (" \t\n", None),
+            ("\u{2003}\u{3000}", None),
+            ("already trimmed", Some("already trimmed")),
+            (" \ttrimmed\r\n", Some("trimmed")),
+            ("\u{2003}你好 café\u{3000}", Some("你好 café")),
+        ] {
+            assert_eq!(
+                trim_owned_nonempty(input.to_string()).as_deref(),
+                expected,
+                "input: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn owned_directory_preview_trim_reuses_allocation() {
+        let preview = String::from(" \u{2003}你好 café\u{3000} ");
+        let allocation = preview.as_ptr();
+        let capacity = preview.capacity();
+
+        let trimmed = trim_owned_nonempty(preview).expect("preview should remain non-empty");
+
+        assert_eq!(trimmed, "你好 café");
+        assert_eq!(trimmed.as_ptr(), allocation);
+        assert_eq!(trimmed.capacity(), capacity);
     }
 
     #[tokio::test]
