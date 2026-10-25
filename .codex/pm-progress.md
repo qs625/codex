@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `66e9a0152`; independent of installed transport/plugin batches
   files: `codex-rs/memory-service/src/write/phase1.rs` only
   base_commit: 66e9a0152
-  status: implementation_in_progress
+  status: merged_pending_capsule_delivery
   objective: Identify at most one repeated deep clone, serialization or full prompt/history projection of the same immutable consolidation payload within one normal memory stage request; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude startup claim/lifecycle state, scheduling, persisted memory schema, model/provider behavior, app-server projection and cross-stage/cross-turn caches.
   go_gate: GO requires a reachable production stage chain, identical O(payload) work repeated before mutation, exact ownership/retry/error evidence, a simplest sufficient existing-boundary fix and focused structural regression coverage.
@@ -46,9 +46,12 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   discovery: GO for Stage 1 only. `job::sample` owns `Vec<RolloutItem>` and only borrows it once for serialization; the serializer then deep-clones every retained `ResponseItem` or user-message content before its sole `serde_json::to_string`. The vector is dead after this call, so consuming it and moving retained items/content removes one O(payload) deep copy without changing the logical JSON. Stage 2 is NO-GO because `raw_memories.clone()` preserves selected outputs for the asynchronous completion/persistence handler after spawn and is not duplicate request projection.
   design: Change the serializer and sanitizer to consume owned values with `into_iter`; move retained non-message/non-user items directly and reconstruct user messages by moving retained content. Keep filtering, ordering, redaction, serialization, prompt construction, truncation and all error mapping exact. Add a pointer-identity test for a retained large String plus retain existing exact parsed/filter/redaction assertions.
   review: Pre-design GO/PASS. Reviewer confirmed the owned vector dies after the single production serializer call, value-consuming matches preserve fields/serde behavior, and the structural test should combine an excluded fragment with a 1 MiB retained InputText and assert bytes plus buffer pointer identity.
-  next_action: Owner implements the single-file value-consuming filter, runs focused/full memory-service validation, obtains exact-diff/final review and commits in the dev checkout.
-  validation: read-only discovery and pre-design review complete; implementation validation pending
-  commit: none
+  implementation: Stage 1 now moves the owned rollout vector through filtering and serialization; retained items and user content are moved instead of deep-cloned. Stage 2 and runtime/app-server paths were unchanged.
+  review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
+  next_action: Batch into the next complete Runtime Capsule delivery; current installed release remains `sha256:d00bd564221e0e2ac0a4a107d5f339665f8ff32866614ae7324a8f0501095876`.
+  validation: pointer ownership test PASS; serializer tests 2 PASS; memory-service full 65 PASS; `cargo check -p memory-service` PASS; target rustfmt and diff check PASS
+  commit: dev `feda94356608c9270832e9211dd93bb70afead11`; canonical merge `3330cc966`
+  pending_capsule_delivery: canonical `3330cc966`; installed source remains `3a1a3d41aef480fbbfbb91c21617dd85a76d524e`
 
 - id: code-health-189-curated-http-helper-duplication-audit
   owner: /self/owner_dev
