@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ae1be6529`; semantically separate from installed loaded/live projection optimization
   files: cold/unloaded `thread/read` persisted rollout load, typed projection and direct tests only
   base_commit: ae1be6529
-  status: go_pending_pre_design_review
+  status: implementation_in_progress
   objective: Identify at most one repeated O(history-payload) deep clone, parse or full projection of the same immutable persisted history within one cold/unloaded `thread/read(includeTurns=true|false)` request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one authoritative cold request from persisted rollout/state facts to the wire response. Exclude loaded/live routing, lifecycle/provider redesign, schema, pagination, caching, state-db freshness policy, rollout format and recovery changes.
   go_gate: GO requires a reachable production cold request, identical payload-sized work repeated without serving separate audit/model/display consumers, exact includeTurns/error/recovery evidence, a simplest sufficient local fix and deterministic structural coverage.
@@ -47,7 +47,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   rejected: The upstream ensure/resume load serves independent materialization/config semantics; usage/lifecycle/stats scans produce distinct final facts; recorder-internal Value clones participate in summary/legacy/Compacted recovery.
   design: Return a private non-wire cold-view envelope carrying the first owned persisted items. Reuse its slice for response projections; loaded/live or unavailable-item paths retain the existing fallback. Do not borrow across await or change ThreadStore/protocol/schema/recovery APIs.
   before_after: Cold response-local full history loads/parses 2 -> 1; external cold includeTurns=true total including independent ensure path typically 3 -> 2. No deep clone added.
-  next_action: Fixed reviewer performs read-only pre-design review of ownership across awaits, live/cold fallback isolation, includeTurns/unknown-role behavior, first-load error/recovery semantics and the narrowest deterministic read-count tests. No implementation before PASS.
+  pre_design_review: PASS. Use a private non-wire `ThreadReadView` envelope or equivalent. Cold reads preserve `history=None` as `persisted_items=None` so the existing fallback/error remains; loaded/live always return None. Holding the owned Vec across awaits is safe, but no item borrow may cross await. A single successful persisted snapshot for thread/run-config/restart projections is contract-compatible and more consistent.
+  next_action: Owner implements the private cold-view envelope only, adds request-scoped read-delta and semantic regressions without parser hooks, runs focused app-server tests/check/debug build, then obtains fixed-reviewer exact-diff PASS before commit.
   validation: production call chain and ownership trace complete; tracked clean; no tests/build required
   commit: none
 
