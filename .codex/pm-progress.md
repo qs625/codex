@@ -24,6 +24,27 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-176-app-mention-lexical-scan-reuse
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_performance_discovery_and_implementation
+  depends_on: performance-174 proved byte-identical text can be rescanned across repeated built-tools calls while connector resolution must remain fresh; performance-175 removed common-case text copying
+  files: `skill-service-api::app_mentions` lexical scan/resolve boundary and thread-service normal-turn/built-tools callers only
+  base_commit: 05d5a14a2e
+  status: assigned
+  objective: Determine whether one turn-local lexical mention scan can be reused across repeated built-tools calls while every call still resolves against freshly refreshed connector selection and availability; implement only if the split has a narrow existing owner and measurable eliminated work.
+  design_intent: Separate immutable text parsing from refresh-sensitive connector resolution only if this makes the already-proven repeated scan removable without caching dynamic connector results or adding durable state.
+  problem_model: Setup and sampling-loop built-tools calls may receive identical retained user text but intentionally refresh MCP tools and connector availability before mention resolution. The current combined scan+resolve API forces lexical rescanning to preserve that freshness.
+  invariants: Exact message boundaries, plain/linked mention grammar, first-seen ordering, conflicts, selected-plugin behavior, available-connector filtering, fresh connector inventory on every build, compact/recovery behavior and provider-visible tool exposure remain unchanged.
+  forbidden_paths: No caching resolved connector ids/tools, hashing or copying full text as cache keys, cross-turn/durable cache, connector inventory reuse, parser grammar change, public protocol/schema/state additions or speculative general framework.
+  implementation_shape: Prefer one private typed lexical result owned for the current turn and passed into the existing fresh resolver. If lifetimes, mutation boundaries or multiple text projections prevent a simple sufficient split, return NO-GO rather than adding a cache/state machine.
+  minimum_regression: zero/one/multiple messages; plain and linked mentions including cross-fragment joined text; duplicates/conflicts; connector enable/disable or selection change between repeated resolves; tool-only follow-up with unchanged text; large repeated input proving lexical work occurs once while resolution occurs per build.
+  next_action: Owner performs evidence-first discovery, implements only on GO, reuses fixed reviewer, runs focused tests plus affected crate checks and non-release app-server build, then commits canonical main.
+  validation: pending
+  commit: pending
+
 - id: performance-175-built-tools-user-message-borrow-audit
   owner: /self/owner_main
   reviewer: pending only if an optimization is approved
