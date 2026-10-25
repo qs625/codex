@@ -21,7 +21,6 @@ use app_test_support::McpProcess;
 use app_test_support::create_fake_rollout;
 use app_test_support::create_fake_rollout_with_source;
 use app_test_support::create_final_assistant_message_sse_response;
-use app_test_support::create_mock_responses_server_sequence;
 use app_test_support::create_mock_responses_server_sequence_unchecked;
 use app_test_support::rollout_path;
 use app_test_support::test_absolute_path;
@@ -30,6 +29,8 @@ use chrono::DateTime;
 use chrono::Utc;
 use codex_git_info::GitSha;
 use core_test_support::responses;
+use core_test_support::streaming_sse::StreamingSseChunk;
+use core_test_support::streaming_sse::start_streaming_sse_server;
 use pretty_assertions::assert_eq;
 use protocol::AgentPath;
 use protocol::ThreadId;
@@ -47,6 +48,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 use tempfile::TempDir;
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -378,12 +380,24 @@ async fn thread_list_state_db_only_overlays_live_running_status() -> Result<()> 
 }
 
 #[tokio::test]
-async fn thread_list_reports_system_error_idle_flag_after_failed_turn() -> Result<()> {
-    let responses = vec![
-        create_final_assistant_message_sse_response("seeded")?,
-        responses::sse_failed("resp-2", "server_error", "simulated failure"),
-    ];
-    let server = create_mock_responses_server_sequence(responses).await;
+async fn thread_list_stays_active_during_retryable_failure_and_completes_after_recovery()
+-> Result<()> {
+    let (release_recovery_tx, release_recovery_rx) = oneshot::channel();
+    let (server, _completions) = start_streaming_sse_server(vec![
+        vec![StreamingSseChunk {
+            gate: None,
+            body: create_final_assistant_message_sse_response("seeded")?,
+        }],
+        vec![StreamingSseChunk {
+            gate: None,
+            body: responses::sse_failed("resp-2", "server_error", "simulated failure"),
+        }],
+        vec![StreamingSseChunk {
+            gate: Some(release_recovery_rx),
+            body: create_final_assistant_message_sse_response("recovered")?,
+        }],
+    ])
+    .await;
 
     let codex_home = TempDir::new()?;
     create_runtime_config(codex_home.path(), &server.uri())?;
@@ -424,27 +438,27 @@ async fn thread_list_reports_system_error_idle_flag_after_failed_turn() -> Resul
     )
     .await??;
 
-    let failed_turn_id = mcp
+    let recovering_turn_id = mcp
         .send_turn_start_request(TurnStartParams {
             thread_id: thread.id.clone(),
             input: vec![UserInput::Text {
-                text: "fail turn".to_string(),
+                text: "recover after retryable failure".to_string(),
                 text_elements: Vec::new(),
             }],
             ..Default::default()
         })
         .await?;
-    let failed_turn_resp: JSONRPCResponse = timeout(
+    let recovering_turn_resp: JSONRPCResponse = timeout(
         DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_response_message(RequestId::Integer(failed_turn_id)),
+        mcp.read_stream_until_response_message(RequestId::Integer(recovering_turn_id)),
     )
     .await??;
-    let _: TurnStartResponse = to_response::<TurnStartResponse>(failed_turn_resp)?;
+    let _: TurnStartResponse = to_response::<TurnStartResponse>(recovering_turn_resp)?;
     timeout(
         DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_notification_message("error"),
+        server.wait_for_request_count(/*count*/ 3),
     )
-    .await??;
+    .await?;
 
     let ThreadListResponse { data, .. } = list_threads(
         &mut mcp,
@@ -465,8 +479,43 @@ async fn thread_list_reports_system_error_idle_flag_after_failed_turn() -> Resul
         .expect("expected started thread to be listed");
     assert_eq!(
         listed.lifecycle_status,
-        ThreadLifecycleStatus::system_error(None),
+        ThreadLifecycleStatus::Active {
+            active_flags: vec![ThreadLifecycleActiveFlag::Running],
+        },
     );
+
+    release_recovery_tx
+        .send(())
+        .map_err(|_| anyhow::anyhow!("recovery response gate was dropped"))?;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+
+    let ThreadListResponse { data, .. } = list_threads(
+        &mut mcp,
+        /*cursor*/ None,
+        Some(10),
+        Some(vec!["mock_provider".to_string()]),
+        Some(vec![
+            ThreadSourceKind::AppServer,
+            ThreadSourceKind::Cli,
+            ThreadSourceKind::VsCode,
+        ]),
+        /*archived*/ None,
+    )
+    .await?;
+    let listed = data
+        .iter()
+        .find(|candidate| candidate.id == thread.id)
+        .expect("expected recovered thread to be listed");
+    assert_eq!(
+        listed.lifecycle_status,
+        ThreadLifecycleStatus::completed(Some("recovered".to_string())),
+    );
+
+    server.shutdown().await;
 
     Ok(())
 }
@@ -499,6 +548,7 @@ model_provider = "mock_provider"
 name = "Mock provider for test"
 base_url = "{server_uri}/v1"
 wire_api = "responses"
+supports_websockets = false
 request_max_retries = 0
 stream_max_retries = 0
 "#
