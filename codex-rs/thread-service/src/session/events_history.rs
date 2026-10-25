@@ -1687,6 +1687,9 @@ impl Session {
     ) -> CodexResult<()> {
         let compact_window_start = items.len();
         let canonical_tools = self.canonical_tools_display_fact().await;
+        let canonical_tools_already_in_live_display = canonical_tools
+            .as_ref()
+            .is_some_and(|canonical_tools| canonical_tools.already_in_live_display);
         let mut checkpoint_items = vec![RolloutItem::Compacted(compacted_item)];
         checkpoint_items.extend(
             post_compact_response_items
@@ -1697,12 +1700,11 @@ impl Session {
             checkpoint_items.push(RolloutItem::TurnContext(turn_context_item));
         }
         if let Some(live_thread) = self.live_thread() {
-            let mut persisted_checkpoint_items = checkpoint_items.clone();
-            if let Some(canonical_tools) = canonical_tools.as_ref() {
-                persisted_checkpoint_items.push(canonical_tools.item.clone());
+            if let Some(canonical_tools) = canonical_tools {
+                checkpoint_items.push(canonical_tools.item);
             }
             live_thread
-                .append_items(&persisted_checkpoint_items)
+                .append_items(&checkpoint_items)
                 .await
                 .map_err(|err| {
                     CodexErr::Fatal(format!("failed to persist compact checkpoint: {err}"))
@@ -1710,9 +1712,25 @@ impl Session {
             live_thread.flush().await.map_err(|err| {
                 CodexErr::Fatal(format!("failed to flush compact checkpoint: {err}"))
             })?;
-        }
-        if let Some(canonical_tools) = canonical_tools
-            && !canonical_tools.already_in_live_display
+            if canonical_tools_already_in_live_display {
+                let canonical_tools = checkpoint_items.pop();
+                debug_assert!(matches!(
+                    canonical_tools,
+                    Some(RolloutItem::EventMsg(EventMsg::ItemCompleted(event)))
+                        if matches!(
+                            event.item,
+                            TurnItem::InjectedContext(InjectedContextItem {
+                                kind: Some(
+                                    InjectedContextKind::InitializationTools
+                                        | InjectedContextKind::CompactionTools
+                                ),
+                                ..
+                            })
+                        )
+                ));
+            }
+        } else if let Some(canonical_tools) = canonical_tools
+            && !canonical_tools_already_in_live_display
         {
             checkpoint_items.push(canonical_tools.item);
         }

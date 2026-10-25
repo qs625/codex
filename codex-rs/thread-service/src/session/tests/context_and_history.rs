@@ -35,6 +35,103 @@ fn response_input_text(items: &[ResponseItem]) -> String {
         .join("\n")
 }
 
+#[derive(Clone, Copy)]
+enum CompactCheckpointFailure {
+    Append,
+    Flush,
+}
+
+struct FailingCompactCheckpointLiveThread {
+    inner: SharedLiveThread,
+    failure: CompactCheckpointFailure,
+}
+
+impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
+    fn append_items<'a>(
+        &'a self,
+        items: &'a [RolloutItem],
+    ) -> ThreadStoreFuture<'a, ThreadStoreResult<()>> {
+        Box::pin(async move {
+            if matches!(self.failure, CompactCheckpointFailure::Append)
+                && items
+                    .iter()
+                    .any(|item| matches!(item, RolloutItem::Compacted(_)))
+            {
+                return Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected compact checkpoint append failure".to_string(),
+                });
+            }
+            self.inner.append_items(items).await
+        })
+    }
+
+    fn persist(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.persist()
+    }
+
+    fn flush(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        if matches!(self.failure, CompactCheckpointFailure::Flush) {
+            return Box::pin(async {
+                Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected compact checkpoint flush failure".to_string(),
+                })
+            });
+        }
+        self.inner.flush()
+    }
+
+    fn shutdown(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.shutdown()
+    }
+
+    fn discard(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.discard()
+    }
+
+    fn load_history(
+        &self,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::StoredThreadHistory>> {
+        self.inner.load_history(include_archived)
+    }
+
+    fn read_thread(
+        &self,
+        include_archived: bool,
+        include_history: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::StoredThread>> {
+        self.inner.read_thread(include_archived, include_history)
+    }
+
+    fn update_memory_mode(
+        &self,
+        mode: ThreadMemoryMode,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        self.inner.update_memory_mode(mode, include_archived)
+    }
+
+    fn update_metadata(
+        &self,
+        patch: thread_store_api::ThreadMetadataPatch,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::StoredThread>> {
+        self.inner.update_metadata(patch, include_archived)
+    }
+
+    fn set_title_if_absent(
+        &self,
+        title: String,
+        include_archived: bool,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::ThreadTitleUpdate>> {
+        self.inner.set_title_if_absent(title, include_archived)
+    }
+
+    fn local_rollout_path(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<PathBuf>>> {
+        self.inner.local_rollout_path()
+    }
+}
+
 #[tokio::test]
 async fn turn_context_item_omits_legacy_equivalent_file_system_sandbox_policy() {
     let (_session, turn_context) = make_session_and_context().await;
@@ -924,6 +1021,212 @@ async fn current_segment_items(session: &Session) -> Vec<RolloutItem> {
         panic!("expected resumed rollout history");
     };
     resumed.history
+}
+
+async fn current_segment_raw_items(session: &Session) -> Vec<RolloutItem> {
+    let rollout_path = session
+        .current_rollout_path()
+        .await
+        .expect("load rollout path")
+        .expect("thread should have rollout path");
+    RolloutRecorder::load_rollout_items(&rollout_path)
+        .await
+        .expect("load raw current compact segment")
+        .0
+}
+
+#[tokio::test]
+async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let large_summary = "x".repeat(1024 * 1024);
+    let replacement_history = vec![
+        ResponseItem::Message {
+            id: None,
+            role: "assistant".to_string(),
+            content: vec![ContentItem::OutputText {
+                text: large_summary.clone(),
+            }],
+            phase: None,
+        },
+        user_message("replacement user"),
+    ];
+    let post_compact_response_items = vec![
+        assistant_message("post compact assistant"),
+        user_message("post compact user"),
+    ];
+    let compacted_item = CompactedItem {
+        message: large_summary,
+        replacement_history: Some(replacement_history.clone()),
+        visible_replacement_history_len: Some(1),
+    };
+    let turn_context_item = turn_context.to_turn_context_item();
+    let expected_display_checkpoint = vec![
+        RolloutItem::Compacted(compacted_item.clone()),
+        RolloutItem::ResponseItem(post_compact_response_items[0].clone()),
+        RolloutItem::ResponseItem(post_compact_response_items[1].clone()),
+        RolloutItem::TurnContext(turn_context_item.clone()),
+    ];
+    let expected_persisted_checkpoint = vec![
+        RolloutItem::Compacted(compacted_item.clone()),
+        RolloutItem::ResponseItem(replacement_history[0].clone()),
+        RolloutItem::ResponseItem(post_compact_response_items[0].clone()),
+        RolloutItem::ResponseItem(post_compact_response_items[1].clone()),
+        RolloutItem::TurnContext(turn_context_item.clone()),
+    ];
+
+    session
+        .replace_compacted_history(
+            replacement_history.clone(),
+            post_compact_response_items,
+            Some(turn_context_item),
+            compacted_item,
+            None,
+        )
+        .await
+        .expect("install large compact checkpoint");
+
+    let persisted_items = current_segment_raw_items(session.as_ref()).await;
+    let checkpoint_start = persisted_items
+        .len()
+        .checked_sub(expected_persisted_checkpoint.len())
+        .expect("persisted segment should contain the compact checkpoint");
+    assert_eq!(
+        serde_json::to_value(&persisted_items[checkpoint_start..])
+            .expect("serialize persisted compact checkpoint"),
+        serde_json::to_value(&expected_persisted_checkpoint)
+            .expect("serialize expected persisted compact checkpoint")
+    );
+    assert_eq!(
+        serde_json::to_value(session.live_display_snapshot().await.items)
+            .expect("serialize live compact checkpoint"),
+        serde_json::to_value(&expected_display_checkpoint)
+            .expect("serialize expected live checkpoint")
+    );
+    assert_eq!(
+        session.clone_history().await.raw_items(),
+        replacement_history
+    );
+}
+
+#[tokio::test]
+async fn compact_without_persistence_keeps_existing_canonical_tools_once() {
+    let (session, turn_context) = make_session_and_context().await;
+    let mut tools =
+        crate::session::events_history::compaction_tools_display_item(&[]).expect("tools item");
+    let TurnItem::InjectedContext(item) = &mut tools else {
+        unreachable!("tools helper returned a different item");
+    };
+    item.id = "in-memory-tools-id".to_string();
+    session.emit_turn_item_completed(&turn_context, tools).await;
+
+    install_test_compact(&session, &turn_context, "in-memory compact").await;
+
+    let live_snapshot = session.live_display_snapshot().await;
+    let live_tools = typed_tools_items(&live_snapshot.items);
+    assert_eq!(live_tools.len(), 1);
+    assert_eq!(live_tools[0].id, "in-memory-tools-id");
+    assert!(matches!(
+        live_snapshot.items.last(),
+        Some(RolloutItem::TurnContext(_))
+    ));
+}
+
+async fn assert_compact_checkpoint_failure_does_not_advance_state(
+    failure: CompactCheckpointFailure,
+    expected_message: &str,
+) {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let baseline_history = vec![user_message("baseline history")];
+    let baseline_reference_context = turn_context.to_turn_context_item();
+    session
+        .replace_history_for_test(
+            baseline_history.clone(),
+            Some(baseline_reference_context.clone()),
+        )
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.user_instructions = Some("baseline instructions".to_string());
+    }
+    let mut tools =
+        crate::session::events_history::compaction_tools_display_item(&[]).expect("tools item");
+    let TurnItem::InjectedContext(item) = &mut tools else {
+        unreachable!("tools helper returned a different item");
+    };
+    item.id = "failure-tools-id".to_string();
+    session.emit_turn_item_completed(&turn_context, tools).await;
+    let baseline_display = session.live_display_snapshot().await.items;
+    let inner = session
+        .services
+        .live_thread
+        .clone()
+        .expect("attached live thread");
+    session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
+        inner,
+        failure,
+    }));
+
+    let result = session
+        .replace_compacted_history(
+            vec![assistant_message("replacement history")],
+            vec![user_message("post compact")],
+            Some(turn_context.to_turn_context_item()),
+            CompactedItem {
+                message: "replacement compact".to_string(),
+                replacement_history: Some(vec![assistant_message("replacement history")]),
+                visible_replacement_history_len: None,
+            },
+            Some("replacement instructions".to_string()),
+        )
+        .await;
+
+    let Err(CodexErr::Fatal(message)) = result else {
+        panic!("expected fatal compact checkpoint failure");
+    };
+    assert_eq!(message, expected_message);
+    assert_eq!(session.clone_history().await.raw_items(), baseline_history);
+    assert_eq!(
+        serde_json::to_value(session.reference_context_item().await)
+            .expect("serialize reference context after failure"),
+        serde_json::to_value(Some(baseline_reference_context))
+            .expect("serialize baseline reference context")
+    );
+    assert_eq!(
+        session
+            .state
+            .lock()
+            .await
+            .session_configuration
+            .user_instructions
+            .as_deref(),
+        Some("baseline instructions")
+    );
+    assert_eq!(
+        serde_json::to_value(session.live_display_snapshot().await.items)
+            .expect("serialize display after failure"),
+        serde_json::to_value(baseline_display).expect("serialize baseline display")
+    );
+}
+
+#[tokio::test]
+async fn compact_checkpoint_append_failure_does_not_advance_state() {
+    assert_compact_checkpoint_failure_does_not_advance_state(
+        CompactCheckpointFailure::Append,
+        "failed to persist compact checkpoint: thread-store internal error: injected compact checkpoint append failure",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn compact_checkpoint_flush_failure_does_not_advance_state() {
+    assert_compact_checkpoint_failure_does_not_advance_state(
+        CompactCheckpointFailure::Flush,
+        "failed to flush compact checkpoint: thread-store internal error: injected compact checkpoint flush failure",
+    )
+    .await;
 }
 
 #[tokio::test]
