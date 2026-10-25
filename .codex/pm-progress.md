@@ -24,6 +24,25 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
+- id: performance-180-model-request-payload-hotspot-discovery
+  owner: /self/owner_main
+  reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `bf6138444`; independent of performance-179
+  files: `codex-rs/model-service/src` normal sampling request preparation/transport retry path excluding model catalog/cache/provider discovery
+  base_commit: bf6138444
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization or request-body projection of the same immutable model input within one normal sampling attempt or transport retry, with a narrow model-service owner and measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude thread-service history creation, app-server thread read, model catalog/cache, protocol/schema/provider capability changes and cross-request caches.
+  go_gate: GO requires a reachable production request chain, identical payload work repeated without mutation, exact retry/idempotency/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
+  invariants: Provider-visible request bytes/order, tool/schema content, retry/backoff/idempotency, streaming behavior, telemetry/redaction and provider-specific compatibility remain exact.
+  forbidden_paths: No protocol/provider redesign, durable cache, request reuse across mutated histories, hidden telemetry changes, moving serialization to another layer or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only discovery in parallel with performance-179 review/implementation and reports one GO candidate or NO-GO. No implementation while its fixed reviewer path is unavailable.
+  validation: pending read-only production/caller/test/history inspection
+  commit: none
+
 - id: performance-179-live-thread-read-projection-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
