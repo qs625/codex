@@ -36,6 +36,25 @@ Code-health tranches 221 and 222 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-227-live-usage-snapshot-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_dto_and_mode_discovery
+  depends_on: canonical main `d39bc2f86`; independent of pending Capsule delivery for code-health-226
+  files: `LiveThreadUsageSnapshot`, `LiveThreadContextUsageMode`, authoritative native/external producers, app-server usage replay consumers and direct fixtures/tests
+  base_commit: d39bc2f86
+  status: discovery_dispatched
+  objective: Identify at most one field, mode branch, clone or wrapper in the live usage copied-read boundary that is redundant or strictly derivable from the same atomic snapshot; otherwise return NO-GO.
+  design_intent: Preserve a single authoritative usage read while removing only duplicated representation or work with a measurable boundary simplification.
+  invariants: Token usage, context usage, Include/Exclude/IncludeIfTokenUsagePresent semantics, loaded/cold replay routing, warning/default behavior and single-snapshot consistency remain exact.
+  forbidden_paths: No split token/context reads, persisted/live merge restoration, protocol/wire change, history scan, cache/state/helper addition, lifecycle change, semantic inference across different snapshots, or broad replay refactor.
+  go_gate: GO requires a reachable production path, complete producer/consumer closure, same-snapshot derivation or objectively duplicated work, a simpler existing-boundary implementation, and focused coverage for all three context modes plus missing/present token/context combinations. Fixed reviewer pre-edit PASS is required.
+  next_action: Owner performs read-only discovery and asks the fixed reviewer for GO/NO-GO before any edit.
+  validation: pending
+  commit: pending
+
 - id: code-health-226-live-display-snapshot-field-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
