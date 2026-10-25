@@ -78,19 +78,18 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `07f17e047`; independent of performance-179 through 182
   files: `codex-rs/plugin-service` normal plugin inventory/metadata projection only
   base_commit: 07f17e047
-  status: queued_after_performance_182
+  status: no_go_complete
   objective: Identify at most one repeated deep clone, serialization or full plugin metadata projection within one normal inventory/load request, with a narrow plugin-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude tool schema assembly, connector resolution, filesystem watch/reload semantics, protocol/schema changes and cross-request caches.
   go_gate: GO requires a reachable production inventory/load chain, identical immutable plugin metadata work repeated in one request, exact ordering/error/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
   invariants: Plugin discovery order, enabled state, metadata/content identity, validation/errors, refresh behavior and consumer-visible results remain exact.
   forbidden_paths: No persistent cache/index, watcher redesign, protocol changes, broad plugin-service refactor, lazy behavior change or wall-clock-only evidence.
-  audit_decision: GO. Local `read_plugin_for_config` resolves one marketplace entry by loading and fully normalizing its plugin manifest, then materializes the identical local path and loads/normalizes the same manifest again for authoritative detail output. Most first-pass metadata is discarded or overwritten.
-  before_after_ownership: Before, one local plugin read performs two file reads, JSON deserializations and normalized metadata/path projections. After, the read-specific marketplace resolution skips local manifest loading while preserving entry/category/state facts; the existing detail-stage authoritative read remains, reducing all manifest work from two to one without caching a stale snapshot.
-  implementation_shape: Add a private/read-specific marketplace resolution mode that does not load local manifests but still carries marketplace category. Keep the existing rich resolver for listing/install and keep Git behavior unchanged. Use the no-load mode only from `read_plugin_for_config`.
+  audit_decision: NO-GO after pre-design review. The two local manifest reads jointly define existing error timing and freshness semantics; they are not safely interchangeable duplicate work.
+  no_go_reason: Removing the resolution read delays missing/invalid manifest failure to detail and changes resolution-to-detail boundary mutation behavior. Retaining the resolution read cannot achieve 2-to-1, while reusing its snapshot sacrifices detail-time freshness. No narrow implementation preserves all three properties.
   invariants: First-match discovery order, plugin identity/source/policy/products/category, enabled/installed state, final rich metadata/assets/prompts, missing/invalid manifest error, product restriction, skills/hooks/apps/MCP order, Git InstallRequired/cached behavior and per-request freshness remain exact.
   blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-182 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
-  next_action: After performance-182 completes, sync owner_dev, obtain fixed-reviewer design review, implement local/Git/list/install/error/state coverage, run plugin-service tests/check and affected app-server build, obtain final review and commit.
-  validation: Read-only production/caller/filesystem inspection completed; no files changed during discovery.
+  next_action: Close without implementation. Any future optimization requires an explicit behavior contract change for manifest error phase or freshness.
+  validation: Read-only production/caller/filesystem inspection completed; fixed reviewer rejected the original design due to incompatible error-timing/freshness requirements; owner made no code changes and ran no validation.
   commit: none
 
 - id: performance-182-command-output-projection-hotspot-discovery
