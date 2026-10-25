@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-191-thread-list-metadata-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `c1dec5a35`; independent of pending memory-service Capsule delivery
+  files: `codex-rs/app-server` and immediate state-db/thread-service boundaries used by `thread/list` with `useStateDbOnly: true`
+  base_commit: c1dec5a35
+  status: discovery_in_progress
+  objective: Identify at most one reachable per-thread O(history) read/deserialize/projection or avoidable N+1 metadata operation on the metadata-only `thread/list` navigation path; otherwise return NO-GO.
+  constraints: Read-only discovery. Trace the exact request flag through handler and storage/runtime boundaries. Exclude `thread/read`, loaded conversation snapshots, UI changes, schema changes, caching, pagination redesign and lifecycle/state-machine work.
+  go_gate: GO requires a normal production caller, measured/structural repeated work proportional to history or thread count, exact ordering/filter/error evidence, a simplest sufficient existing-boundary fix and deterministic regression coverage.
+  invariants: Thread selection/filtering, ordering, pagination cursor, cwd/project grouping, agent tree/lifecycle metadata, loaded status, errors and wire response remain exact.
+  forbidden_paths: No durable cache, response/schema change, full list rewrite, provider-specific branch, lifecycle mutation, speculative prefetch or wall-clock-only evidence.
+  next_action: Owner reports one GO candidate with exact call chain and before/after work count, or NO-GO with closest rejected candidates. No implementation before fixed-reviewer approval.
+  validation: pending
+  commit: none
+
 - id: performance-190-memory-consolidation-input-hotspot-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer only if implementation is approved
