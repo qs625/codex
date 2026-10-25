@@ -353,12 +353,7 @@ fn insert_persisted_items(
     }
 }
 
-pub(super) fn apply_runtime_activity_items_from_persisted_turns(thread: &mut Thread) {
-    let persisted_turns = thread.turns.clone();
-    apply_runtime_activity_items_from_turns(thread, &persisted_turns);
-}
-
-fn apply_runtime_activity_items_from_projected_turns(thread: &mut Thread) {
+pub(super) fn apply_runtime_activity_items_from_projected_turns(thread: &mut Thread) {
     let projected_turns = std::mem::take(&mut thread.turns);
     let mut ordinary_turns = Vec::with_capacity(projected_turns.len());
     let mut subscription_items = Vec::new();
@@ -1688,6 +1683,69 @@ mod restore_persisted_injected_context_turns_tests {
         );
         assert_eq!(thread.active_subscription_items, Some(vec![subscription]));
         assert_eq!(thread.active_command_items, Some(vec![command]));
+    }
+
+    #[test]
+    fn persisted_read_extracts_activity_before_compaction_pruning() {
+        let command_id = "exec-before-compact";
+        let rollout_items = vec![
+            agent_message_rollout_item("msg-before", "turn-before", "before"),
+            command_execution_rollout_item(command_id, "active-commands"),
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "turn-compact".to_string(),
+                started_at: Some(2),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            RolloutItem::Compacted(CompactedItem {
+                message: "compact summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "turn-after".to_string(),
+                started_at: Some(3),
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            agent_message_rollout_item("msg-after", "turn-after", "after"),
+        ];
+        let mut thread = thread_with_turns(Vec::new());
+
+        populate_thread_turns_for_persisted_read(&mut thread, &rollout_items);
+
+        assert_eq!(
+            thread
+                .turns
+                .iter()
+                .map(|turn| turn.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["turn-compact", "turn-after"]
+        );
+        assert!(
+            thread
+                .turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .any(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
+        );
+        assert!(
+            thread
+                .turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .any(|item| item.id() == "msg-after")
+        );
+        assert_eq!(
+            thread
+                .active_command_items
+                .as_ref()
+                .expect("active command snapshot")
+                .iter()
+                .map(ThreadItem::id)
+                .collect::<Vec<_>>(),
+            vec![command_id, command_id]
+        );
     }
 
     #[test]
