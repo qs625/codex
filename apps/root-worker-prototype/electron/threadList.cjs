@@ -9,7 +9,15 @@ async function listThreads(appServerClient, normalizeThread) {
       "thread/list",
       buildThreadListParams(cursor),
     );
-    threads.push(...response.data.map(normalizeThread));
+    const page = response.data;
+    const pageLength = page.length;
+    for (let index = 0; index < pageLength; index += 1) {
+      if (index in page) {
+        threads.push(normalizeThread(page[index], index, page));
+      } else {
+        threads.push(undefined);
+      }
+    }
     cursor = response.nextCursor ?? null;
     if (cursor && seenCursors.has(cursor)) {
       throw new Error(`thread/list returned a repeated cursor: ${cursor}`);
