@@ -102,7 +102,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `38bca7ffb`; independent of performance-179 through 181
   files: `codex-rs/command-service` normal command output/event assembly and bounded projection only
   base_commit: 38bca7ffb
-  status: queued_after_performance_181
+  status: predesign_pass_pending_implementation
   objective: Identify at most one repeated deep clone, serialization or full command-output projection within a single normal command lifecycle update, with a narrow command-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude app-server thread read, model/tool schema construction, PTY process semantics, protocol/schema changes and output truncation policy redesign.
   go_gate: GO requires a reachable production output chain, identical immutable output work repeated within one update, exact ordering/truncation/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -113,8 +113,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: Change only `unified_exec/async_watcher.rs`: save exit code before move, pass output by value without clone, destructure and move fields in the private event helper. Preserve the separately bounded model notification projection.
   invariants: Sequenced chunks, output-drained ordering, head/tail truncation, UTF-8 handling, stdout/stderr/aggregated/formatted bytes, exit/duration/status/metadata, observed-event plus notification pairing and notify_on semantics remain exact.
   blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-181 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
-  next_action: After performance-181 completes, sync owner_dev, obtain fixed-reviewer design review, implement helper/watcher focused coverage, run command-service tests/check, obtain final review and commit.
-  validation: Read-only production/lifecycle/ownership inspection completed; no files changed during discovery.
+  predesign_review: Conditional PASS. Only after all chunk/drain/truncation/UTF-8 and independent bounded-notification reads are complete may the caller save Copy exit_code and move output into the owned helper. The helper destructures and moves stdout/stderr; aggregated keeps exactly one required clone for the schema's aggregated/formatted duplicate. No borrow may cross await and event/notification order remains exact.
+  next_action: Implement on owner_dev with stdout/stderr/mixed/empty/large truncation/invalid UTF-8/success-nonzero/notify_on/cancellation/full-field pairing coverage and a pointer or clone-count structural guard, then run command-service tests/check, obtain final review and commit.
+  validation: Read-only production/lifecycle/ownership inspection completed; fixed reviewer pre-design conditional PASS; no implementation files changed yet.
   commit: none
 
 - id: performance-181-tool-schema-assembly-hotspot-discovery
