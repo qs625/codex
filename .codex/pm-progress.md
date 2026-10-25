@@ -30,14 +30,14 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 - id: performance-195-rollout-writer-serialization-hotspot-discovery
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer only if implementation is approved
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_performance_discovery
+  task_type: bounded_performance_implementation
   depends_on: canonical main `e002c7447`; independent of pending loaded-read delivery
   files: `codex-rs/rollout/src/recorder.rs` ordinary pending-item write path and direct recorder tests only
   base_commit: e002c7447
-  status: go_pending_pre_design_review
+  status: implementation_in_progress
   objective: Identify at most one repeated O(batch-payload) JSON serialization, byte copy or full RolloutItem clone of the same append batch before durable flush; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one normal non-empty append batch and flush. Exclude durability policy, fsync/flush frequency, file format/schema, state-db indexing, compaction, recovery and cross-append buffering redesign.
   go_gate: GO requires a reachable production append, identical payload work repeated without serving separate durable/index consumers, exact partial-write/error/retry evidence, a simplest sufficient local fix and structural coverage.
@@ -46,7 +46,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   discovery: GO. `RolloutWriterState::write_pending_items_once` deep-clones every pending item before its sole JSON serialization. Ordinary non-Compacted items only borrow that clone and have no second consumer, while the original pending allocation is already retained for retry. Directly borrowing the ordinary pending item removes one O(payload) clone per item.
   rejected: The live canonical batch is retained until append success for metadata observation; recorder queue ownership must outlive the borrowed API; JSON String buffering/newline/write_all is the single required async sink path; compact-item cloning supports segment mutation and recovery; flush/index work is distinct.
   design: Add only an ordinary-item fast path that split-borrows writer mutably and the indexed pending item immutably across the existing serialization await, advancing on success. Preserve the existing cloned Compacted path byte-for-byte. Error leaves current item and suffix pending; successful prefix draining/order remain exact.
-  next_action: Fixed reviewer performs read-only pre-design review of borrow safety across await, partial-write accounting, compact branching and the narrowest non-invasive structural test seam. No implementation before PASS.
+  pre_design_review: PASS. `writer` and `pending_items` are disjoint fields; ordinary serialization owns its JSON String before async write, so a split borrow across await is safe. Increment only after success and preserve existing prefix drain. Keep the Compacted clone/state machine unchanged. Do not add allocator/pointer hooks.
+  next_action: Owner implements only the ordinary-item split-borrow fast path, reuses existing retry/compact seams for structural regression coverage, runs focused rollout tests/check plus a non-release app-server build, then obtains fixed-reviewer exact-diff PASS before commit.
   validation: read-only writer/retry/index trace complete; tracked clean; no tests/build required
   commit: none
 
