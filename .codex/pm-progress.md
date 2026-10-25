@@ -65,14 +65,17 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: performance-277/278 installed effective in Runtime Capsule `sha256:2504cb4c58124914fa8b2da93537bdc578559763a7d4ee5a65de7cd9ac4a031f`
-  files: read-only candidate discovery; exact implementation scope must be proposed before any edit
+  files: codex-rs/tool-types/src/tool_call.rs converter/tests and codex-rs/thread-service/src/stream_events_utils.rs sole production caller; only if needed existing direct stream tests
   base_commit: 74262d4ac
-  status: read_only_audit_in_progress
-  objective: Identify one new independent high-leverage ownership, allocation, repeated-work or narrow code-health boundary with a smallest sufficient implementation slice.
-  constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–278 files and semantic hotspots, active UI/Windows work, Runtime Launcher/Capsule, schemas/protocols and broad state-machine changes. Do not recycle prior rejected candidates.
-  go_gate: Prove exact production/direct-test call sites, trigger frequency, before/after cost, independent sinks/lifetimes, invariants, forbidden paths and focused regression matrix. Prefer routine or payload-proportional work; return NO-GO for cosmetic or abstraction-expanding changes.
-  next_action: Owner performs strict read-only audit and obtains fixed reviewer pre-edit review; no implementation is authorized.
-  validation: Pending.
+  status: implementation_authorized
+  objective: Classify completed ResponseItems for ToolCall by borrowing, eliminating the unconditional full deep clone before tool/non-tool discrimination.
+  design_intent: Let the synchronous converter inspect `&ResponseItem` and clone only fields that must become owned by the returned ToolCall and its later `'static` tool future; keep the original item for persistence/display/quarantine.
+  problem_model: Every OutputItemDone currently deep-clones the complete ResponseItem and nested payload before classification. Routine message/reasoning and server ToolSearch items immediately return None and discard O(B); actual tool variants also clone fields such as id/status that ToolCall never consumes.
+  invariants: Preserve exact tool call id/name/namespace/payload, client/server ToolSearch guard, missing/empty id and malformed arguments errors, non-tool None, original item bytes/order for record/finalize/quarantine, async-input acceptance, tool execution/future/event ordering, plan routing and cancellation.
+  forbidden_paths: Do not make ToolCall borrowed, alter protocol/ResponseItem/schema, turn routing/state machine, persistence/history/display/quarantine, tool-service APIs/execution, telemetry ownership, cache/state/concurrency/dependencies/unsafe/capacity, performance-258–278, UI/Windows or Launcher/Capsule.
+  implementation_shape: Change the existing converter to take `&ResponseItem`, clone only selected FunctionCall/CustomToolCall fields and client ToolSearch call_id/arguments, and change the sole production caller from `item.clone()` to `&item`; no new helper or duplicated variant knowledge.
+  next_action: Owner implements the exact two-boundary borrowed classification, obtains fixed reviewer actual-diff PASS, runs focused tool-types and stream-event tests/check plus non-release app-server build, and reports a canonical commit.
+  validation: Read-only audit closed the sole production caller and confirmed ToolCall must remain owned for a `'static` future while classification itself is synchronous and borrow-free before the first await. Fixed reviewer returned `279 pre-edit PASS`, confirming routine payload-proportional benefit, error/quarantine/order safety, minimal converter boundary and independence from 258–278. PM inspected converter and caller and accepts the borrowed signature with selected-field clones.
   commit: none
 
 - id: performance-code-health-278-independent-boundary-audit
