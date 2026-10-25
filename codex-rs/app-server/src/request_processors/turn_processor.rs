@@ -85,40 +85,6 @@ fn resolve_runtime_workspace_roots(
 }
 
 impl TurnRequestProcessor {
-    fn plain_text_message(input: &[V2UserInput]) -> String {
-        input
-            .iter()
-            .filter_map(|item| match item {
-                V2UserInput::Text { text, .. } => Some(text.clone()),
-                V2UserInput::BrowserAnnotation { .. } => match item.clone().into_core() {
-                    protocol::user_input::UserInput::BrowserAnnotation {
-                        annotation_session_id,
-                        browser_tab_id,
-                        page_url,
-                        page_title,
-                        destination_thread_id,
-                        comment,
-                        selections,
-                    } => Some(
-                        protocol::user_input::BrowserAnnotationInput {
-                            annotation_session_id,
-                            browser_tab_id,
-                            page_url,
-                            page_title,
-                            destination_thread_id,
-                            comment,
-                            selections,
-                        }
-                        .prompt_text(),
-                    ),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
@@ -477,6 +443,7 @@ impl TurnRequestProcessor {
         let mut actual_chars = 0usize;
         let mut has_non_empty_text = false;
         let mut text_part_count = 0usize;
+        let mut message = String::new();
         for item in input {
             match item {
                 V2UserInput::Text {
@@ -496,6 +463,10 @@ impl TurnRequestProcessor {
                     if actual_chars > MAX_USER_INPUT_TEXT_CHARS {
                         return Err(Self::input_too_large_error(actual_chars));
                     }
+                    if text_part_count > 1 {
+                        message.push('\n');
+                    }
+                    message.push_str(text);
                     if !text.is_empty() {
                         has_non_empty_text = true;
                     }
@@ -521,7 +492,9 @@ impl TurnRequestProcessor {
                     ));
                 }
                 V2UserInput::BrowserAnnotation { .. } => {
-                    let text = Self::plain_text_message(std::slice::from_ref(item));
+                    let text = item
+                        .browser_annotation_prompt_text()
+                        .expect("matched BrowserAnnotation");
                     if text_part_count > 0 {
                         actual_chars += 1;
                     }
@@ -530,6 +503,10 @@ impl TurnRequestProcessor {
                     if actual_chars > MAX_USER_INPUT_TEXT_CHARS {
                         return Err(Self::input_too_large_error(actual_chars));
                     }
+                    if text_part_count > 1 {
+                        message.push('\n');
+                    }
+                    message.push_str(&text);
                     has_non_empty_text = true;
                 }
             }
@@ -540,7 +517,7 @@ impl TurnRequestProcessor {
                 "external root turn/start input text must not be empty",
             ));
         }
-        Ok(Self::plain_text_message(input))
+        Ok(message)
     }
 
     fn build_in_progress_turn(turn_id: String) -> Turn {
@@ -561,16 +538,23 @@ impl TurnRequestProcessor {
         request_id: &ConnectionRequestId,
         thread_id: ThreadId,
         params: TurnStartParams,
+        // Some means both the external params and provider message were validated before load.
+        prevalidated_message: Option<String>,
     ) -> Result<TurnStartResponse, JSONRPCErrorError> {
-        if let Err(error) = Self::validate_external_root_turn_start_params(&params) {
-            self.track_error_response(request_id, &error, /*error_type*/ None);
-            return Err(error);
-        }
-        let message = match Self::external_root_turn_start_message(&params.input) {
-            Ok(message) => message,
-            Err(error) => {
-                self.track_error_response(request_id, &error, /*error_type*/ None);
-                return Err(error);
+        let message = match prevalidated_message {
+            Some(message) => message,
+            None => {
+                if let Err(error) = Self::validate_external_root_turn_start_params(&params) {
+                    self.track_error_response(request_id, &error, /*error_type*/ None);
+                    return Err(error);
+                }
+                match Self::external_root_turn_start_message(&params.input) {
+                    Ok(message) => message,
+                    Err(error) => {
+                        self.track_error_response(request_id, &error, /*error_type*/ None);
+                        return Err(error);
+                    }
+                }
             }
         };
         let turn_id =
@@ -665,23 +649,41 @@ impl TurnRequestProcessor {
             })? {
             ExternalThreadInputRoute::LiveExternal { .. } => {
                 return self
-                    .external_root_turn_start_inner(&request_id, thread_id, params)
+                    .external_root_turn_start_inner(
+                        &request_id,
+                        thread_id,
+                        params,
+                        /*prevalidated_message*/ None,
+                    )
                     .await;
             }
             ExternalThreadInputRoute::PersistedExternal { provider_id, .. } => {
-                if let Err(error) = Self::validate_external_root_turn_start_params(&params)
-                    .and_then(|_| Self::external_root_turn_start_message(&params.input).map(|_| ()))
-                {
-                    self.track_error_response(&request_id, &error, /*error_type*/ None);
-                    return Err(error);
-                }
+                let prevalidated_message =
+                    match Self::validate_external_root_turn_start_params(&params)
+                        .and_then(|_| Self::external_root_turn_start_message(&params.input))
+                    {
+                        Ok(message) => message,
+                        Err(error) => {
+                            self.track_error_response(
+                                &request_id,
+                                &error,
+                                /*error_type*/ None,
+                            );
+                            return Err(error);
+                        }
+                    };
                 self.ensure_persisted_external_thread_loaded(thread_id, provider_id.as_str())
                     .await
                     .inspect_err(|error| {
                         self.track_error_response(&request_id, error, /*error_type*/ None);
                     })?;
                 return self
-                    .external_root_turn_start_inner(&request_id, thread_id, params)
+                    .external_root_turn_start_inner(
+                        &request_id,
+                        thread_id,
+                        params,
+                        Some(prevalidated_message),
+                    )
                     .await;
             }
             ExternalThreadInputRoute::NativeRequired => {}
@@ -1983,6 +1985,26 @@ mod tests {
     use app_server_protocol::BrowserAnnotationSelection;
     use app_server_protocol::UserInput;
 
+    fn text(value: &str) -> UserInput {
+        UserInput::Text {
+            text: value.to_string(),
+            text_elements: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn external_message_preserves_empty_text_part_separators() {
+        assert_eq!(
+            TurnRequestProcessor::external_root_turn_start_message(&[
+                text("first"),
+                text(""),
+                text("third"),
+            ])
+            .expect("external message"),
+            "first\n\nthird"
+        );
+    }
+
     #[test]
     fn external_browser_annotation_uses_canonical_provider_text() {
         let annotation = UserInput::BrowserAnnotation {
@@ -2004,9 +2026,13 @@ mod tests {
             .expect("browser annotation prompt text");
 
         assert_eq!(
-            TurnRequestProcessor::external_root_turn_start_message(&[annotation])
-                .expect("external message"),
-            expected
+            TurnRequestProcessor::external_root_turn_start_message(&[
+                text("before"),
+                annotation,
+                text("after"),
+            ])
+            .expect("external message"),
+            format!("before\n{expected}\nafter")
         );
     }
 }

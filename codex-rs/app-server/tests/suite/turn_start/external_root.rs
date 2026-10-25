@@ -1476,6 +1476,43 @@ async fn persisted_external_root_rejects_thread_processor_core_ops_without_resto
 }
 
 #[tokio::test]
+async fn persisted_external_root_rejects_invalid_turn_input_without_restore() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let fake_bin = TempDir::new()?;
+    let mut mcp = start_external_root_mcp(&codex_home, &fake_bin).await?;
+    let thread_id = start_hidden_external_root_thread(&mut mcp, codex_home.path()).await?;
+    drop(mcp);
+
+    let mut restarted = start_external_root_mcp(&codex_home, &fake_bin).await?;
+    expect_no_loaded_threads(&mut restarted).await?;
+
+    let turn_req = restarted
+        .send_turn_start_request(TurnStartParams {
+            thread_id,
+            input: vec![V2UserInput::Text {
+                text: String::new(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let err: JSONRPCError = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_error_message(RequestId::Integer(turn_req)),
+    )
+    .await??;
+
+    assert_eq!(err.error.code, INVALID_REQUEST_ERROR_CODE);
+    assert_eq!(
+        err.error.message,
+        "external root turn/start input text must not be empty"
+    );
+    expect_no_loaded_threads(&mut restarted).await?;
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn persisted_external_root_turn_start_reactivates_same_thread_with_history() -> Result<()> {
     let codex_home = TempDir::new()?;
     let fake_bin = TempDir::new()?;
