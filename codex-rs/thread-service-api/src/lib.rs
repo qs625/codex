@@ -334,15 +334,6 @@ pub trait LiveThreadCommandRuntime: Send + Sync {
     ) -> ThreadServiceFuture<'a, CodexResult<()>>;
 }
 
-/// Terminal viewport state surface for live threads.
-pub trait LiveThreadTerminalRuntime: Send + Sync {
-    fn update_live_thread_preferred_terminal_size<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        size: PreferredTerminalSize,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
-}
-
 /// Conversation append surface for live threads without exposing concrete handles.
 ///
 /// Implementations enqueue a prebuilt conversation item through the live thread
@@ -759,7 +750,6 @@ mod tests {
     #[test]
     fn narrow_live_thread_runtime_contracts_remain_object_safe() {
         let _: Option<&dyn LiveThreadCommandRuntime> = None;
-        let _: Option<&dyn LiveThreadTerminalRuntime> = None;
         let _: Option<&dyn LiveThreadConversationRuntime> = None;
         let _: Option<&dyn LiveThreadClientRecoveryRuntime> = None;
         let _: Option<&dyn LiveThreadHistoryRuntime> = None;
