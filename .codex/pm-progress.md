@@ -22,6 +22,8 @@ Compact-time Tools checkpoint preservation and restored conversation projection 
 
 Memory stage1 startup claim projection ownership is installed effective in Runtime Capsule `sha256:0b6a972f4e2281ce97ce7bb3fcb03028c2893bbd8107888b75086b86a7411b24` from canonical `5c86c0bb3a954fa4f6eeba644ea95a66be0a8667`. The capsule uses schema v2 with 293 verified entries; Launcher committed it active with payload PID 58415 and app-server PID 58421, while `pendingSelection` and `lastFailure` remain null.
 
+Performance tranches 177–182 and 185 are installed effective in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34` from canonical `6c3d789dbf64ce184942363ce05c57874cbc0e51`. The schema-v2 manifest contains 293 verified entries; deep signature verification passed. Launcher committed it active with payload PID 92237 and app-server PID 92246; `externalPrevious` is `sha256:073ca9a6eb13c0b276425e8524fb4e20759f0a95593b07f8b322c64e85a37da7`, while `pendingSelection` and `lastFailure` are null.
+
 ## Active Work
 
 - id: performance-185-transport-request-body-hotspot-discovery
@@ -33,7 +35,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `d42112b1c`; independent of performance-180 through 183
   files: transport-client normal HTTP/WS request body serialization, telemetry and send preparation only
   base_commit: d42112b1c
-  status: canonical_merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one repeated serialization or full request-body copy of the same immutable payload within one transport attempt, with a narrow transport owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude model-service prompt/request construction, provider compatibility transforms, protocol/schema changes, retries across attempts and telemetry/redaction behavior changes.
   go_gate: GO requires a reachable production send chain, byte-identical payload work repeated in one attempt, exact telemetry/redaction/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -45,9 +47,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Exact trace text and timing before compression/header errors, uncompressed wire bytes, Zstd output/headers, custom Content-Encoding conflict, telemetry/redaction, retries, streaming and cancellation remain exact.
   blocker_resolution: Discovery ran on owner_main. Owner_dev implemented on canonical base `d42112b1c` and reused fixed reviewer `/self/owner_dev/reviewer`.
   predesign_review: PASS. Serialize JSON once with `to_vec`, synchronously borrow those uncompressed bytes for the existing TRACE target before compression and Content-Encoding conflict checks, then move the same Vec into raw send or Zstd. The observer must not be async, retain/clone bytes, build a String or reserialize; each retry attempt still prepares independently.
-  next_action: Include canonical merge `c2d2d314bfbcf0c06235715f21eeb7273b490029` in the next batched Runtime Capsule delivery and verify installed release identity.
+  next_action: Complete; installed in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
   validation: Implementation review PASS. `rustfmt --edition 2024` on both changed files (stable-only imports_granularity warning); `cargo test -p transport-client-types --features body-compression` 7/7; `cargo test -p transport-client` 16/16; checks for both crates PASS; `git diff --check` PASS. Cargo.lock restored clean.
-  commit: dev `d7fd6585e19a1b307673a7bc27e95711b3fd541a`; canonical merge `c2d2d314bfbcf0c06235715f21eeb7273b490029`; pending_capsule_delivery
+  commit: dev `d7fd6585e19a1b307673a7bc27e95711b3fd541a`; canonical merge `c2d2d314bfbcf0c06235715f21eeb7273b490029`; installed_effective
 
 - id: performance-184-agent-event-projection-hotspot-discovery
   owner: /self/owner_main
@@ -102,7 +104,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `0bcd921cf`; performance-181 merged
   files: `codex-rs/command-service` normal command output/event assembly and bounded projection only
   base_commit: 0bcd921cf
-  status: canonical_merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one repeated deep clone, serialization or full command-output projection within a single normal command lifecycle update, with a narrow command-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude app-server thread read, model/tool schema construction, PTY process semantics, protocol/schema changes and output truncation policy redesign.
   go_gate: GO requires a reachable production output chain, identical immutable output work repeated within one update, exact ordering/truncation/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -114,9 +116,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Sequenced chunks, output-drained ordering, head/tail truncation, UTF-8 handling, stdout/stderr/aggregated/formatted bytes, exit/duration/status/metadata, observed-event plus notification pairing and notify_on semantics remain exact.
   blocker_resolution: Discovery ran on owner_main. Owner_dev implemented on canonical base `0bcd921cf` and reused fixed reviewer `/self/owner_dev/reviewer`.
   predesign_review: Conditional PASS. Only after all chunk/drain/truncation/UTF-8 and independent bounded-notification reads are complete may the caller save Copy exit_code and move output into the owned helper. The helper destructures and moves stdout/stderr; aggregated keeps exactly one required clone for the schema's aggregated/formatted duplicate. No borrow may cross await and event/notification order remains exact.
-  next_action: Include canonical merge `4a243f734717870f5786af9c5eeca3eab495478a` in the next batched Runtime Capsule delivery and verify installed release identity.
+  next_action: Complete; installed in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
   validation: Implementation review PASS. `rustfmt --edition 2024` on watcher and direct tests (stable-only imports_granularity warning); 1 MiB ownership pointer guard PASS; full `cargo test -p command-service` 33/33; `cargo check -p command-service` PASS; `git diff --check` PASS. Cargo.lock restored clean.
-  commit: dev `784c149b3bffba8d90b050ddc1f685fc9c1725c5`; canonical merge `4a243f734717870f5786af9c5eeca3eab495478a`; pending_capsule_delivery
+  commit: dev `784c149b3bffba8d90b050ddc1f685fc9c1725c5`; canonical merge `4a243f734717870f5786af9c5eeca3eab495478a`; installed_effective
 
 - id: performance-181-tool-schema-assembly-hotspot-discovery
   owner: /self/owner_dev
@@ -127,7 +129,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `b1a5ec9f8`; performance-180 merged
   files: `codex-rs/tool-service` normal built-in/dynamic tool schema assembly and projection only
   base_commit: b1a5ec9f8
-  status: canonical_merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one repeated deep clone, serialization or full tool-schema projection within a single normal tool assembly, with a narrow tool-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude connector/app-mention resolution, model-service request building, protocol/schema shape changes, MCP refresh and cross-turn caches.
   go_gate: GO requires a reachable production assembly chain, identical immutable schema payload work repeated within one build, exact ordering/collision/ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -139,9 +141,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Validity uses the exact current projector, all-invalid behavior, source wording/order, provider-visible tool order/schema, namespace collision/sort, builtin/dynamic precedence, defer_loading, code mode and runtime search output remain exact.
   blocker_resolution: Discovery ran on owner_main. Owner_dev implemented on canonical base `b1a5ec9f8` and reused fixed reviewer `/self/owner_dev/reviewer`.
   predesign_review: Conditional PASS. The early phase must be pure owned dynamic definition projection only: no append, name reservation, collision/sort/precedence mutation or other assembly side effects. All commit side effects remain at the original function-domain position. Validity must be the current projector success fact, not post-collision/code-mode final non-emptiness. Discovery consumes only the boolean at its original position; runtime `search_infos_from_parts` remains unchanged.
-  next_action: Include canonical merge `00e222b61628b5a6bacc22b6a56bc792f3a9799c` in the next batched Runtime Capsule delivery and verify installed release identity.
+  next_action: Complete; installed in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
   validation: Final exact-diff review PASS. `rustfmt --edition 2024` on the three changed domain files (stable-only imports_granularity warning); focused dynamic projection tests 2/2; focused discovery source test 1/1; full `cargo test -p codex-tool-service` 116/116; `cargo check -p codex-tool-service` PASS; affected `cargo check -p thread-service` PASS; `git diff --check` PASS. Cargo.lock restored clean.
-  commit: dev `4c4001e5369c8295043d249da9998d8e58abdf9f`; canonical merge `00e222b61628b5a6bacc22b6a56bc792f3a9799c`; pending_capsule_delivery
+  commit: dev `4c4001e5369c8295043d249da9998d8e58abdf9f`; canonical merge `00e222b61628b5a6bacc22b6a56bc792f3a9799c`; installed_effective
 
 - id: performance-180-model-request-payload-hotspot-discovery
   owner: /self/owner_dev
@@ -152,7 +154,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `f292b92a6`; independent of performance-179
   files: `codex-rs/model-service/src` normal sampling request preparation/transport retry path excluding model catalog/cache/provider discovery
   base_commit: f292b92a6
-  status: canonical_merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one repeated deep clone, serialization or request-body projection of the same immutable model input within one normal sampling attempt or transport retry, with a narrow model-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude thread-service history creation, app-server thread read, model catalog/cache, protocol/schema/provider capability changes and cross-request caches.
   go_gate: GO requires a reachable production request chain, identical payload work repeated without mutation, exact retry/idempotency/lifetime ownership evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
@@ -163,9 +165,9 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   implementation_shape: In private model-service prompt code, let the shell-output reserializer accept a one-pass mutable ResponseItem iterator or the tuple-item projection, then pass `prepared.iter_mut().map(|(item, _)| item)`. Preserve source sidecar alignment and the existing call-before-output/first-output-only state machine.
   invariants: Item/source order and cardinality, freeform gating, call type recognition, malformed output passthrough, duplicate-output behavior, structured text bytes, HTTP/WS payload identity, telemetry and retry/idempotency remain exact.
   blocker_resolution: Discovery ran on owner_main. Owner_dev fast-forwarded to `f292b92a6`, reused fixed reviewer `/self/owner_dev/reviewer`, and retained request rebuilding on every attempt.
-  next_action: Include canonical merge `c1990a8cf0f2be350aaaf8e0d5907f0101b76039` in the next batched Runtime Capsule delivery and verify installed release identity.
+  next_action: Complete; installed in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
   validation: Initial and final exact-diff static reviews PASS. `rustfmt --edition 2024` on both changed Rust files (stable-only imports_granularity warning); focused reserializer tests 6/6; formatted gate/source tests 2/2; `cargo test -p model-service --test clients` 9/9; `cargo test -p model-service --test responses_websocket_stale_retry` 16/16; `cargo check -p model-service` PASS; `git diff --check` PASS. Cargo.lock restored clean.
-  commit: dev `5f30d959339d3c6d5fa4f09b2a335e6e3f90d17e`; canonical merge `c1990a8cf0f2be350aaaf8e0d5907f0101b76039`; pending_capsule_delivery
+  commit: dev `5f30d959339d3c6d5fa4f09b2a335e6e3f90d17e`; canonical merge `c1990a8cf0f2be350aaaf8e0d5907f0101b76039`; installed_effective
 
 - id: performance-179-live-thread-read-projection-discovery
   owner: /self/owner_dev
@@ -176,7 +178,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical main `4c9a37542`; independent of performance-178
   files: app-server loaded/running `thread/read` projected-thread boundary and focused tests only
   base_commit: 4c9a37542
-  status: dev_committed_pending_canonical_merge
+  status: installed_effective
   objective: Remove the second full rollout-to-display-turn projection from one loaded thread/read while preserving active-command and response semantics.
   audit_decision: GO. A loaded thread/read obtains one necessary owned `LiveThreadDisplaySnapshot`, then app-server replays the same immutable rollout items twice: once to populate all display turns and again to rebuild all turns solely to retain in-progress command items.
   before_after_ownership: Before, each loaded read deep-clones Limited rollout payloads and constructs complete display turns twice. After, the first projection remains authoritative; active commands are derived by a borrowed scan of its surviving turns plus the already extracted synthetic active-command items, cloning only the small response set. Full replay and rollout payload clone counts fall from two to one.
@@ -184,8 +186,8 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Single-snapshot consistency, turn/item order/content, compaction pruning, includeTurns response behavior, active command ordering/dedupe, cross-turn exit completion, lifecycle/status overlays, loaded-vs-cold authority and protocol identity remain exact.
   independent_review: Fixed `/self/owner_dev/reviewer` pre-implementation Pass. Final review found one P2: a manual turns-clear test did not cover production includeTurns ordering. It was replaced with same-snapshot true/false calls through `project_thread_from_runtime_snapshots`; re-review and final Pass reported no remaining findings.
   validation: Targeted rustfmt and `git diff --check` passed. Focused activity-projection module tests passed 32/32, and the production includeTurns parity test passed. An initial compile failed only because the new test omitted the existing `PathBufExt` trait import; adding that test-only import resolved it. `cargo check --manifest-path codex-rs/Cargo.toml -p app-server` and non-release `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server` passed. Cargo.lock remained unchanged.
-  next_action: Merge the single dev commit to canonical main; no release/Capsule/restart is required in this task.
-  commit: single performance-179 dev commit recorded in final owner handoff
+  next_action: Complete; canonical merge `df3754c87b` is installed in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
+  commit: dev `e382632890d61fa4ea3a49287dc835568fa1c874`; canonical merge `df3754c87b`; installed_effective
 
 - id: performance-178-context-projection-hotspot-discovery
   owner: /self/owner_dev
@@ -196,7 +198,7 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: dev baseline `75eb3be03`; independent of performance-176 and performance-177
   files: `codex-rs/context-manager/src/history.rs`, focused `history_tests.rs`
   base_commit: 75eb3be03
-  status: dev_committed_pending_canonical_merge
+  status: installed_effective
   objective: Remove the second full retained-history payload clone from normal `ContextManager::for_prompt` while preserving projection and normalization semantics exactly.
   audit_decision: GO. Normal prompt preparation first deep-clones the complete ContextManager snapshot to release live state ownership, then `for_prompt(self)` borrows that already-owned snapshot and deep-clones every retained item again before discarding the original. The first snapshot clone is necessary; the second payload clone is not.
   before_after_ownership: Before, each normal request and retry performs two deep history payload clones. After, `for_prompt` collects the same quarantine targets, filters its owned `self.items` in place and moves retained items through the existing normalization path, reducing deep clones from two to one while preserving the required detached snapshot.
@@ -204,8 +206,8 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   invariants: Exact quarantine call/output exclusion and marker retention, item order, projection-before-normalization ordering, missing-output/orphan/image normalization, token accounting and provider-visible request identity remain unchanged.
   independent_review: Fixed `/self/owner_dev/reviewer` pre-implementation design review and final exact-diff review both Pass with no findings. Reviewer confirmed predicate equivalence, retain order/allocation ownership, projection-before-normalization and focused test validity.
   validation: Targeted rustfmt and `git diff --check` passed. Full `cargo test --manifest-path codex-rs/Cargo.toml -p codex-context-manager` passed, covering existing image, normalization, quarantine, rollback and token/accounting suites plus new 1 MiB pointer-identity target/no-target tests. `cargo check --manifest-path codex-rs/Cargo.toml -p codex-context-manager` passed. Cargo.lock remained unchanged; no thread-service or app-server validation was needed because scope did not expand.
-  next_action: Merge the single dev commit to canonical main; no release/Capsule/restart is required in this task.
-  commit: single performance-178 dev commit recorded in final owner handoff
+  next_action: Complete; canonical merge `8f851491db` is installed in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
+  commit: dev `fbdabc71be4d85ae1635f30c4aab76ce3b674f6b`; canonical merge `8f851491db`; installed_effective
 
 - id: performance-177-thread-turn-projection-hotspot-discovery
   owner: /self/owner_dev
@@ -216,15 +218,15 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   depends_on: canonical `1f1ed7960`; independent of blocked performance-176
   files: `codex-rs/thread-service/src/session/turn.rs`, focused `session/tests/turn_flow.rs`
   base_commit: 1f1ed7960
-  status: dev_committed_pending_canonical_merge
+  status: installed_effective
   objective: Remove one repeated O(payload) user-input clone/projection from the positive-context-window normal-turn path without changing model input, tools, history or recovery behavior.
   before_after_ownership: Before, deterministic non-empty input was cloned/projected once for context-window JSON/token estimation and discarded, then cloned/projected again for initial tool assembly before that second item moved into history. After, one turn-local owned `ResponseItem` is borrowed for the identical estimate, borrowed by `built_tools`, then moved into history; structural clone/projection count is 2 -> 1, while required JSON serialization remains 1 -> 1.
   implementation: Added a positive-window and existing deterministic-eligibility-gated local projection, a borrowed estimator preserving exact `serde_json::to_string` plus `approx_token_count` conversion, and a `take()` fallback at initial tool construction. None/zero/negative windows, `LocalImage`, mixed `LocalImage` and unknown variants retain the old projection timing and fallback.
   invariants: Model-visible bytes/order, attachment identity, token classification, tool/hooks/history/provider behavior, pending input, compact/recovery, retry/cancel and app-mention semantics remain unchanged. No public API, schema, session cache or durable/shared state was added.
   independent_review: Fixed reviewer completed pre-implementation design review and final exact-diff review; both Pass with no findings. Reviewer confirmed gating, JSON/token equivalence, owned lifetime/moves, LocalImage late-read behavior and focused coverage.
   validation: Targeted rustfmt and `git diff --check` passed. Full focused `thread-service` `session::tests::turn_flow` test group passed. `cargo check --manifest-path codex-rs/Cargo.toml -p thread-service` passed. Non-release `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server` passed. Cargo.lock remained unchanged.
-  next_action: Merge the single dev commit to canonical main; no release/Capsule/restart is required in this task.
-  commit: single performance-177 dev commit recorded in final owner handoff
+  next_action: Complete; canonical merge `51bc420aa8` is installed in Runtime Capsule `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
+  commit: dev `307cc9237d96d98aaed80065566d022295f1bb64`; canonical merge `51bc420aa8`; installed_effective
 
 - id: performance-176-app-mention-lexical-scan-reuse
   owner: /self/owner_main
