@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ba02d5157`; independent of pending performance-196 delivery
   files: cold/unloaded `thread/turns/list` persisted history acquisition, compaction-aware page projection and direct tests only
   base_commit: ba02d5157
-  status: go_pending_pre_design_review
+  status: implementation_in_progress
   objective: Identify at most one repeated O(history-payload) full load, deep clone or complete projection of the same persisted history within one cold `thread/turns/list` request; otherwise return NO-GO.
   constraints: Read-only trace of one cold request, including cursor/page-size and compaction semantics. Exclude `thread/read`, loaded/live routing changes, protocol/schema, state-db freshness, rollout parser/recovery, caching and pagination redesign.
   go_gate: GO requires a reachable production request, identical payload work repeated without serving distinct page/compaction/error consumers, exact cursor and compact-boundary evidence, a simplest sufficient local fix and deterministic structural coverage.
@@ -47,7 +47,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   rejected: Full parse/projection before pagination is currently required by rollback, compaction and cursor-anchor semantics; later pruning scans derive distinct facts; items-view projection and pagination serve different wire contracts.
   design: Add a shared owned Limited-normalization helper that stable-retains the existing predicate and performs identical legacy compact-summary synthesis. Preserve the borrowed builder for loaded/live and other callers by cloning then delegating. Add a cold-only owned turns-list reconstruction path and move items only after all awaits.
   before_after: Cold authoritative parse remains one; retained-item full-history deep clones 1 -> 0; extra full Vec allocation 1 -> 0; typed Turn projection remains one.
-  next_action: Fixed reviewer performs read-only pre-design review of shared borrowed/owned equivalence, legacy/typed compaction insertion, rollback/cursor semantics, await boundary and the narrowest structural regression matrix. No implementation before PASS.
+  pre_design_review: PASS. Keep borrowed and owned Limited filtering entrances separate so Full-only payloads are never needlessly cloned, but share one private legacy-compaction insertion helper. Add an owned display builder and make borrowed/owned turns-list reconstruction share the exact status-normalize, active-merge and latest-boundary prune tail. Move cold items only after lifecycle/status awaits.
+  next_action: Owner implements the shared normalization/tail boundaries and cold-only owned call, adds deterministic borrowed/owned equivalence coverage, runs focused app-server tests/check/debug build, then obtains fixed-reviewer exact-diff PASS before commit.
   validation: production call/ownership/compaction/cursor trace complete; tracked clean; no tests/build required
   commit: none
 
