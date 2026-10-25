@@ -79,7 +79,7 @@ pub(super) async fn append_items(
 ) -> ThreadStoreResult<()> {
     let recorder = store.live_recorder(params.thread_id).await?;
     recorder
-        .record_canonical_items(params.items.as_slice())
+        .record_canonical_items(params.items)
         .await
         .map_err(thread_store_io_error)?;
     // LiveThread applies metadata immediately after append_items returns. Wait for the local

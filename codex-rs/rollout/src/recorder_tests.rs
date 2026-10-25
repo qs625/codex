@@ -676,7 +676,7 @@ async fn recorder_materializes_on_flush_with_pending_items() -> std::io::Result<
     );
 
     recorder
-        .record_canonical_items(&[RolloutItem::EventMsg(EventMsg::AgentMessage(
+        .record_canonical_items(vec![RolloutItem::EventMsg(EventMsg::AgentMessage(
             AgentMessageEvent {
                 message: "buffered-event".to_string(),
                 phase: None,
@@ -691,7 +691,7 @@ async fn recorder_materializes_on_flush_with_pending_items() -> std::io::Result<
     );
 
     recorder
-        .record_canonical_items(&[RolloutItem::EventMsg(EventMsg::UserMessage(
+        .record_canonical_items(vec![RolloutItem::EventMsg(EventMsg::UserMessage(
             UserMessageEvent {
                 message: "first-user-message".to_string(),
                 images: None,
@@ -764,7 +764,7 @@ async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()>
     );
 
     recorder
-        .record_canonical_items(&[RolloutItem::EventMsg(EventMsg::UserMessage(
+        .record_canonical_items(vec![RolloutItem::EventMsg(EventMsg::UserMessage(
             UserMessageEvent {
                 message: "before compact".to_string(),
                 images: None,
@@ -777,7 +777,7 @@ async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()>
     recorder.flush().await?;
 
     recorder
-        .record_canonical_items(&[
+        .record_canonical_items(vec![
             RolloutItem::Compacted(CompactedItem {
                 message: "compacted checkpoint".to_string(),
                 replacement_history: None,
@@ -1146,7 +1146,7 @@ async fn recorder_copies_latest_session_meta_to_compact_segment() -> std::io::Re
     append_rollout_item_to_path(&initial_path, &RolloutItem::SessionMeta(latest_meta)).await?;
 
     recorder
-        .record_canonical_items(&[RolloutItem::Compacted(CompactedItem {
+        .record_canonical_items(vec![RolloutItem::Compacted(CompactedItem {
             message: "compacted checkpoint".to_string(),
             replacement_history: None,
             visible_replacement_history_len: None,
@@ -1186,7 +1186,7 @@ async fn persist_reports_filesystem_error_and_retries_buffered_items() -> std::i
     let rollout_path = recorder.rollout_path();
 
     recorder
-        .record_canonical_items(&[RolloutItem::EventMsg(EventMsg::AgentMessage(
+        .record_canonical_items(vec![RolloutItem::EventMsg(EventMsg::AgentMessage(
             AgentMessageEvent {
                 message: "buffered-before-persist".to_string(),
                 phase: None,
