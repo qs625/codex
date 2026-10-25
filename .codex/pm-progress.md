@@ -35,7 +35,7 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   depends_on: canonical main `beb52d84a`; performance-185 fixed request-body serialization without changing execute/stream response contracts
   files: `codex-rs/transport-client/src/transport.rs` execute/stream request dispatch and response metadata/error mapping only
   base_commit: beb52d84a
-  status: predesign_pass_pending_implementation
+  status: canonical_merged_pending_capsule_delivery
   objective: Determine whether execute and stream duplicate one coherent request-dispatch or response-metadata/error-mapping boundary that can be shared without obscuring their buffered-versus-streaming distinction; return one GO candidate or NO-GO.
   constraints: Read-only discovery. Exclude request JSON preparation already optimized by performance-185, stream body buffering, retry ownership, protocol/schema changes, telemetry/redaction changes and public transport trait redesign.
   go_gate: GO requires materially duplicated production logic with identical ordering/error semantics, a private single-purpose helper that reduces drift and code without new state/abstraction layers, and focused execute/stream parity coverage.
@@ -46,9 +46,9 @@ Performance tranches 177–182 and 185 are installed effective in Runtime Capsul
   implementation_shape: Extract only a private single-purpose async dispatch helper. Keep status/header capture, final URL, buffered bytes, streaming chunks and non-success body decoding in the original public methods.
   rejected_scope: Do not combine response metadata or HTTP error mapping: execute captures final URL and uses buffered bytes/strict UTF-8 while stream uses response text and exposes a live bytes stream. Sharing those would require callbacks/enums and obscure real ownership differences.
   predesign_review: PASS. Private async dispatch may own Request, create owned trace context before moving it, preserve exact TRACE-to-original-URL-to-build-to-send/map_error order and return the untouched owned response plus original URL. It must not read status, headers or body; the observer does not cross await and the send cancellation point remains unchanged.
-  next_action: Implement only the approved dispatch helper and focused body-variant/status/header/redirect/UTF-8/build-network-timeout/stream-chunk parity coverage; obtain final review, validate and commit.
-  validation: Read-only production/caller/test inspection completed on clean checkout; fixed reviewer pre-design PASS; no implementation files changed yet.
-  commit: none
+  next_action: Include canonical merge `6ee1ef66fa01688cbb65d32326bc5933b0b6bbee` in the next batched Runtime Capsule delivery; current installed release remains `sha256:d428da919701932dce466d64dadc82351d40a44d731b20db12000ecd6f268c34`.
+  validation: Fixed reviewer implementation and final reviews PASS. Focused transport tests 3/3; full transport-client 19 unit plus 10 integration tests PASS; crate check and target rustfmt check PASS. Tests cover JSON/raw/none parity, redirect/original-vs-final URL and UTF-8 error differences, plus controlled chunk release proving stream returns without buffering and preserves order. Cargo.lock clean.
+  commit: dev `37868d75d0c380cb6586f3a6846bc0b51d47b49a`; canonical merge `6ee1ef66fa01688cbb65d32326bc5933b0b6bbee`; pending_capsule_delivery
 
 - id: performance-187-curated-archive-extraction-hotspot-discovery
   owner: /self/owner_dev
