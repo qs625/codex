@@ -356,7 +356,7 @@ impl ThreadRequestProcessor {
             let fallback_provider = fallback_provider.clone();
             async move {
                 let thread_id = stored_thread.thread_id;
-                let stored_lifecycle_status = stored_thread.thread_status.clone();
+                let stored_lifecycle_status = stored_thread.thread_status.take();
                 if use_state_db_only {
                     // Enforce the metadata-only contract even for a store
                     // implementation that unexpectedly attaches history to a

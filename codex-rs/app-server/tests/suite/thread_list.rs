@@ -44,6 +44,7 @@ use std::cmp::Reverse;
 use std::fs;
 use std::fs::FileTimes;
 use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::Path;
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -176,6 +177,17 @@ fn set_rollout_cwd(path: &Path, cwd: &Path) -> Result<()> {
     rollout_line.item = RolloutItem::SessionMeta(session_meta_line);
     *first_line = serde_json::to_string(&rollout_line)?;
     fs::write(path, lines.join("\n") + "\n")?;
+    Ok(())
+}
+
+fn append_rollout_item(path: &Path, item: RolloutItem) -> Result<()> {
+    let line = RolloutLine {
+        timestamp: "2025-01-02T10:00:01Z".to_string(),
+        item,
+    };
+    let mut file = OpenOptions::new().append(true).open(path)?;
+    serde_json::to_writer(&mut file, &line)?;
+    writeln!(file)?;
     Ok(())
 }
 
@@ -1032,8 +1044,79 @@ sqlite = true
         .expect("thread should be repaired into sqlite");
     metadata.cwd = stale_cwd.clone();
     metadata.agent_path = Some("/my_codex".to_string());
+    let metadata_status = ThreadLifecycleStatus::system_error(Some(
+        "persisted metadata system error payload".repeat(8),
+    ));
+    metadata.thread_status = Some(metadata_status.clone());
     state_db.upsert_thread(&metadata).await?;
     let rollout_path = rollout_path(codex_home.path(), "2025-01-02T10-00-00", thread_id.as_str());
+    append_rollout_item(
+        &rollout_path,
+        RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnComplete(
+            protocol::protocol::TurnCompleteEvent {
+                turn_id: "conflicting-history-turn".to_string(),
+                last_agent_message: Some("history says completed".to_string()),
+                completed_at: Some(1),
+                duration_ms: None,
+                time_to_first_token_ms: None,
+            },
+        )),
+    )?;
+
+    let request_id = mcp
+        .send_thread_list_request(app_server_protocol::ThreadListParams {
+            cursor: None,
+            limit: Some(10),
+            sort_key: None,
+            sort_direction: None,
+            model_providers: Some(vec!["mock_provider".to_string()]),
+            source_kinds: None,
+            archived: None,
+            cwd: None,
+            use_state_db_only: false,
+            search_term: None,
+        })
+        .await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let normal_response = to_response::<ThreadListResponse>(resp)?;
+    assert_eq!(normal_response.data.len(), 1);
+    assert_eq!(
+        normal_response.data[0].lifecycle_status, metadata_status,
+        "normal listing must prefer persisted metadata over conflicting rollout lifecycle"
+    );
+
+    let request_id = mcp
+        .send_thread_list_request(app_server_protocol::ThreadListParams {
+            cursor: None,
+            limit: Some(10),
+            sort_key: None,
+            sort_direction: None,
+            model_providers: Some(vec!["mock_provider".to_string()]),
+            source_kinds: None,
+            archived: None,
+            cwd: Some(ThreadListCwdFilter::One(
+                stale_cwd.to_string_lossy().into_owned(),
+            )),
+            use_state_db_only: true,
+            search_term: None,
+        })
+        .await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let metadata_only_response = to_response::<ThreadListResponse>(resp)?;
+    assert_eq!(metadata_only_response.data.len(), 1);
+    assert_eq!(
+        metadata_only_response.data[0].lifecycle_status, metadata_status,
+        "state-db-only listing must ignore attached rollout lifecycle"
+    );
+
     std::fs::remove_file(&rollout_path)?;
 
     let request_id = mcp
