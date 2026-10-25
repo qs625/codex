@@ -37,14 +37,18 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ba02d5157`; independent of pending performance-196 delivery
   files: cold/unloaded `thread/turns/list` persisted history acquisition, compaction-aware page projection and direct tests only
   base_commit: ba02d5157
-  status: discovery_in_progress
+  status: go_pending_pre_design_review
   objective: Identify at most one repeated O(history-payload) full load, deep clone or complete projection of the same persisted history within one cold `thread/turns/list` request; otherwise return NO-GO.
   constraints: Read-only trace of one cold request, including cursor/page-size and compaction semantics. Exclude `thread/read`, loaded/live routing changes, protocol/schema, state-db freshness, rollout parser/recovery, caching and pagination redesign.
   go_gate: GO requires a reachable production request, identical payload work repeated without serving distinct page/compaction/error consumers, exact cursor and compact-boundary evidence, a simplest sufficient local fix and deterministic structural coverage.
   invariants: Persisted authority, rollout recovery/errors, chronological ordering, cursor stability, page size, compaction pruning/checkpoint semantics, absent/empty behavior and wire schema remain exact.
   forbidden_paths: No cache, borrowed response across await, parser/schema/index/recovery change, cursor format change, page prefetch, loaded/cold merge restoration or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only trace and returns one GO candidate with before/after ownership and regression matrix, or NO-GO with rejected near-candidates. No implementation/reviewer before PM approval.
-  validation: pending read-only trace
+  discovery: GO. Cold `thread/turns/list` owns the authoritative `Vec<RolloutItem>` after its single persisted load, but Limited display projection immediately clones every retained item into a second full Vec before one typed Turn projection. The original cold Vec has no later consumer.
+  rejected: Full parse/projection before pagination is currently required by rollback, compaction and cursor-anchor semantics; later pruning scans derive distinct facts; items-view projection and pagination serve different wire contracts.
+  design: Add a shared owned Limited-normalization helper that stable-retains the existing predicate and performs identical legacy compact-summary synthesis. Preserve the borrowed builder for loaded/live and other callers by cloning then delegating. Add a cold-only owned turns-list reconstruction path and move items only after all awaits.
+  before_after: Cold authoritative parse remains one; retained-item full-history deep clones 1 -> 0; extra full Vec allocation 1 -> 0; typed Turn projection remains one.
+  next_action: Fixed reviewer performs read-only pre-design review of shared borrowed/owned equivalence, legacy/typed compaction insertion, rollback/cursor semantics, await boundary and the narrowest structural regression matrix. No implementation before PASS.
+  validation: production call/ownership/compaction/cursor trace complete; tracked clean; no tests/build required
   commit: none
 
 - id: performance-196-cold-thread-read-history-hotspot-discovery
