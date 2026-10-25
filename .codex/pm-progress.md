@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `87422d136`; independent of pending Prompt handoff delivery
   files: `codex-rs/thread-service/src/session/events_history.rs` durable conversation-item display handoff and focused tests only
   base_commit: 87422d136
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one avoidable O(tool-output) deep clone or serialization of the same completed tool result before its required durable/display/model-context consumers diverge; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one successful native tool result and one error output only as needed. Distinguish required independent ownership for persisted event/history, model-visible context and client display. Exclude tool execution, ambiguous-side-effect reconciliation, external-agent protocol, schema changes and cross-turn caches.
   go_gate: GO requires a reachable production chain, a clone before ownership truly forks or a consumer that can borrow/move without changing ordering/durability, exact failure/retry evidence, a simplest sufficient local fix and structural regression coverage.
@@ -49,10 +49,10 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   review: Pre-design GO/PASS. Writer retains no payload after append/flush; retraction and presentation only borrow and create their own state. The owned helper must hold the display lock continuously, preserve display-before-presentation lock order, update borrowed projections before moving items, and remain unreachable on durability failure.
   implementation: The durable conversation path now moves its owned rollout vector into display after append and flush, while retaining the borrowed helper for other callers. Retraction and presentation are updated under the existing lock order before the value move.
   review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
-  next_action: Deliver together with performance-192 in the next complete Runtime Capsule.
+  next_action: None; installed effective in Runtime Capsule `sha256:a50a725aa62307e737121894dfbc063ce0b5a03fd9573f009c406e2ece7be544`.
   validation: two targeted owned-display tests PASS; `cargo check -p thread-service` PASS; non-release app-server build PASS; target rustfmt and diff check PASS. Full thread-service remains blocked by the unrelated subtree-delete stack overflow.
   commit: dev `77747271db3717a5d045c1859ccf9fff957910b5`; canonical merge `25ecf3e5c`
-  pending_capsule_delivery: canonical `25ecf3e5c`; installed source remains `736d3080090e7e08bd0f0dc31e6406d0c45432bf`
+  capsule_delivery: Built from canonical `c8c229eed83cedec7e19805fc12aeedd5e9a4f27`; Launcher committed active; payload PID 13277 and app-server PID 13282 run from the selected artifact; schema v2 with 293 entries; deep codesign and executable checks PASS. `pendingSelection` and `lastFailure` are null. Control retains a separate degraded supervision diagnostic for historical untracked Computer Use residual processes; it did not block this committed activation.
 
 - id: performance-192-outbound-history-projection-hotspot-discovery
   owner: /self/owner_dev
@@ -63,7 +63,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `807875de7`; independent of installed memory/listing tranches
   files: `codex-rs/thread-service/src/session/turn.rs` normal-turn Prompt to model-service request ownership handoff and direct tests only
   base_commit: 807875de7
-  status: merged_pending_capsule_delivery
+  status: installed_effective
   objective: Identify at most one repeated full-history `Vec<ResponseItem>` deep clone, serialization or equivalent O(history) projection within one normal outbound model request before mutation; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one normal request and, only as needed, the WebSocket incremental suffix branch. Exclude compaction implementation, persisted rollout/display history, provider behavior, transport body serialization already addressed by tranche 185, and cross-turn caches.
   go_gate: GO requires a reachable production chain, the same immutable logical history projected more than once, exact ownership/source-sidecar/error/retry evidence, a simplest sufficient existing-boundary fix and structural regression coverage.
@@ -75,10 +75,10 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   review: Pre-design GO/PASS. Each outer retry owns a fresh Prompt, and request-start/error/telemetry/retry/fallback code does not need the old value. Move every mapped field exactly; retain all ContextManager and model-service ownership.
   implementation: `TrySamplingRequest` now owns Prompt and moves every mapped field into `ResponsesModelRequest`; the normal outbound attempt no longer deep-clones the full input vector at this DTO handoff.
   review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
-  next_action: Batch into the next complete Runtime Capsule delivery; current installed release is `sha256:287e92a34a86e7717078ef38a3734d78ac7acea7c900284a5d6d550e2e6eb4c3`.
+  next_action: None; installed effective in Runtime Capsule `sha256:a50a725aa62307e737121894dfbc063ce0b5a03fd9573f009c406e2ece7be544`.
   validation: targeted 1 MiB pointer-identity/mapping test PASS; `cargo check -p thread-service` PASS; non-release app-server build PASS; target rustfmt and diff check PASS. Full thread-service compiled but aborted in an unrelated agent subtree-delete test with stack overflow/SIGABRT.
   commit: dev `088d0715facfb9f9135ddc2a8e6bef361080df10`; canonical merge `8d30a41e9`
-  pending_capsule_delivery: canonical `8d30a41e9`; installed source remains `736d3080090e7e08bd0f0dc31e6406d0c45432bf`
+  capsule_delivery: Built from canonical `c8c229eed83cedec7e19805fc12aeedd5e9a4f27`; Launcher committed active; payload PID 13277 and app-server PID 13282 run from the selected artifact; schema v2 with 293 entries; deep codesign and executable checks PASS. `pendingSelection` and `lastFailure` are null.
 
 - id: performance-191-thread-list-metadata-hotspot-discovery
   owner: /self/owner_dev
