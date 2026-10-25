@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-201 merge; test failure observed during performance-201 validation
   files: `thread_list_reports_system_error_idle_flag_after_failed_turn`, its mock response setup and the minimum retry/lifecycle contract helpers only
   base_commit: 85ffb8b3f
-  status: diagnosis_complete_pending_pre_design_review
+  status: pre_design_review_pass_implementation_pending
   objective: Determine whether the failed-turn thread-list integration is stale under durable retry semantics, whether it still protects a valid observable contract, and the smallest correct fixture/assertion repair; otherwise return NO-GO.
   constraints: Read-only diagnosis first. Distinguish production regression from single-response mock exhaustion. Trace the exact retry lifecycle and when persisted/list-visible SystemError or idle flags are observable.
   go_gate: GO requires a deterministic test-only repair that preserves the current durable auto-retry liveness contract and still validates a meaningful thread-list lifecycle invariant.
@@ -47,7 +47,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   design: Test only. Replace the finite sequence with the existing gated streaming SSE helper: seed success, retryable failed response, then a successful recovery response held by a oneshot gate. Wait causally for request count >= 3, assert list is Active/Running while recovery is gated, release it, await TurnComplete, then assert Final/Completed with the recovered message.
   preserved_contract: Retryable failure never becomes terminal; the runtime retries without user resend; thread/list exposes the live in-flight state and then the recovered terminal result. Genuine persisted SystemError projection remains covered by direct lifecycle and performance-201 metadata tests.
   rejected: Finite repeated failures eventually exhaust or imply a retry cap; sleeps race recovery; changing to non-retryable bypasses the liveness contract; changing production retry semantics is forbidden; broad repeat-last mock behavior cannot terminate deterministically.
-  next_action: Fixed reviewer checks the retry classification/timeline, causal gate seam, meaningful replacement assertions and test-only scope before implementation.
+  pre_design_review: PASS. Fixed reviewer confirmed retryable classification cannot emit the old terminal error, the streaming helper counts only Responses POSTs, the third response is causally in-flight while its body gate is closed, and Active/Running then Final/Completed is the correct replacement contract. Explicitly set `supports_websockets=false` in the fixture to lock the three-call assumption.
+  next_action: Owner implements only the single-test gated streaming SSE rewrite, runs the exact test plus relevant lifecycle/list regression tests and target formatting/diff checks, obtains fixed-reviewer exact-diff PASS, and commits.
   validation: Complete response/mock, sampling retry, app-server lifecycle and list overlay trace; tracked clean; no tests/build required for diagnosis.
   commit: none
 
