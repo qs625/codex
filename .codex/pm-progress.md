@@ -38,6 +38,25 @@ Code-health tranche 226 is installed effective in Runtime Capsule `sha256:e39cc8
 
 ## Active Work
 
+- id: performance-229-renderer-entry-bundle-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_frontend_performance_discovery
+  depends_on: canonical main `0cac3cfcc`; independent of installed code-health-226 and closed snapshot audits
+  files: root-worker renderer entry/import graph, Vite production bundle evidence, at most one secondary-surface lazy boundary and direct tests
+  base_commit: 0cac3cfcc
+  status: discovery_dispatched
+  objective: Identify at most one large module or subtree that is eagerly included in the initial renderer entry but only required after opening a secondary surface; otherwise return NO-GO.
+  design_intent: Reduce initial renderer parse/download work through an existing product boundary, without changing visible behavior or inventing loading state.
+  invariants: Initial conversation/sidebar availability, routing, RightPanel/Terminal/Browser behavior, keyboard shortcuts, errors, accessibility, preload/IPC security and production chunk loading remain exact.
+  forbidden_paths: No arbitrary manualChunks reshuffle, dependency/version change, preload/main/IPC change, new loading UI/state machine, feature removal, duplicate component path, speculative micro-chunking, source-map-only estimate or wall-clock-only claim.
+  go_gate: GO requires production bundle/import-graph evidence, a reachable secondary-only module, exact before/after initial-entry byte/module ownership, an existing Suspense/loading/error boundary or proof none is needed, and focused interaction plus production-build coverage. Fixed reviewer pre-edit PASS is required.
+  next_action: Owner builds/inspects the production bundle and import graph read-only, then obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: pending
+
 - id: performance-228-loaded-thread-projection-pass-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
