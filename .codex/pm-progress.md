@@ -28,6 +28,25 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
 
 ## Active Work
 
+- id: performance-211-persisted-lifecycle-last-turn-reconstruction-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main after performance-210 NO-GO record; evidence from performance-209 pass map; installed performance-207/209
+  files: `apply_persisted_thread_lifecycle_status` missing-status fallback and the direct rollout-to-turn/latest-turn helpers it invokes; minimum direct tests only
+  base_commit: pending canonical documentation commit
+  status: pending_dispatch
+  objective: Determine whether missing stored lifecycle status reconstructs and allocates every persisted turn only to inspect the latest turn, and whether an existing or local latest-turn projection can remove O(T/I payload) reconstruction while preserving exact terminal fallback semantics; otherwise return NO-GO.
+  constraints: Trace Shutdown, explicit stored status, completed/failed/interrupted/in-progress last-turn states, compacted histories and completion-message lookup. Exclude usage/stats, final includeTurns population, store/schema/query, protocol and broad display/history projector redesign.
+  go_gate: GO requires a reachable fallback that builds full turns with only the last consumed, exact grouping/order equivalence for the latest turn, quantified allocation/traversal savings, a local design and deterministic parity matrix. Reviewer must approve before edits.
+  invariants: Persisted lifecycle/status, completion/error message, current-status authority, Shutdown behavior, compact boundaries, loaded/cold authority, history errors, returned turns and wire schema remain exact.
+  forbidden_paths: No heuristic reverse raw-item scan, raw markers/tool-name special cases, new cache/schema/index/state, duplicated turn reconstruction rules, broad projector API or altered stored-status precedence. If exact latest-turn grouping requires reimplementing the state machine, return NO-GO.
+  next_action: After canonical record/sync, owner performs read-only consumer and reconstruction trace; GO requires fixed-reviewer approval.
+  validation: Pending.
+  commit: pending
+
 - id: performance-210-cold-read-resume-history-handoff-discovery
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer if and only if discovery reaches GO
@@ -37,7 +56,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ef26f187a`; follows performance-208 consumer-map NO-GO and installed performance-207/209
   files: `ensure_persisted_native_thread_loaded`, its exact caller in thread/read, external-root and unknown-agent-role cold fallback into `read_thread_view`; minimum local result/error types and tests only
   base_commit: ef26f187a
-  status: design_review_in_progress
+  status: completed_no_go
   objective: Determine whether external-root or unknown-agent-role thread/read paths read and parse the same persisted rollout twice, and whether the first already-owned `StoredThread` can be handed to the cold read locally to remove exactly one O(H+B) load/parse without changing native resume or error semantics; otherwise return NO-GO.
   constraints: Produce an exact branch/state table for native resume success/failure, external root, unknown role, already-loaded and corrupt/missing history. Exclude schema/cache/index changes, store query redesign, general resume API redesign, thread/list/turns-list and provider architecture.
   go_gate: GO requires proof of duplicate same-request history work on reachable branches, an existing-owned value with no competing consumer, a narrow typed handoff that is simpler than current reread, quantified before/after I/O/parse work and deterministic branch-parity coverage. Reviewer must approve design before edits.
@@ -47,9 +66,12 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   branch_design: Add only an app-server-private ensure outcome for the thread/read caller: external-cold carries the owned `StoredThread`; unknown-role carries `{stored_thread, original_error}` beside each other. Keep the existing wrapper/result for startup and all other callers, mapping external to the same Ok and unknown-role to the exact original Err. Thread/read may consume the handoff only in its existing external/unknown read-only branches.
   before_after: Reachable external/unknown thread/read branches change from two full O(H+B) store loads/parses to one, with no full-history clone. Already-loaded, native success, ordinary failures and missing/corrupt history remain one read and unchanged.
   rejected: Never attach `StoredThread` to `JSONRPCErrorError`, change error classification, turn arbitrary resume errors into read-only success, propagate a new type across crates/traits, duplicate ensure logic, or clone history to preserve two consumers. Any such requirement converts the candidate to NO-GO.
-  next_action: Fixed reviewer must approve the private outcome, wrapper compatibility, branch matrix and simpler-than-reread complexity before implementation.
-  validation: Pending.
-  commit: pending
+  design_review: FAIL. Before unknown-agent-role resolution, `stored_thread_to_initial_history(&stored_thread)` already clones the full `history.items`. A private handoff could remove the second store read/parse but would still leave a full transient history clone that is immediately discarded on the unknown-role error, violating the tranche's explicit no-full-history-clone condition.
+  rejected_after_review: External-root alone can hand off the owned `StoredThread` before any history clone, but does not satisfy this tranche's required external+unknown coverage. Removing the unknown clone requires earlier role/config preflight with changed error ordering, moving history then rebuilding native-success display/lifecycle consumers, or broad borrowed `InitialHistory`/config signature propagation; each crosses the declared NO-GO boundary.
+  review: Fixed reviewer returned FAIL with the blocking ordering/clone evidence; private outcome and startup wrapper compatibility were otherwise acceptable.
+  next_action: Complete NO-GO. Do not implement an external-only subset or relax the zero-clone/branch-coverage contract.
+  validation: Read-only design and reviewer audit only; no tracked edits, tests, format, check or build. Existing untracked artifacts untouched.
+  commit: none
 
 - id: performance-209-cold-thread-history-projection-pass-discovery
   owner: /self/owner_dev
