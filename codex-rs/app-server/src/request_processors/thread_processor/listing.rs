@@ -538,7 +538,7 @@ impl ThreadRequestProcessor {
             .live_thread_snapshot(thread_id)
             .await
             .ok();
-        let (mut view, _) = if include_turns {
+        let mut view = if include_turns {
             if let Some(live_snapshot) = live_snapshot.as_ref() {
                 if live_snapshot.config_snapshot.ephemeral {
                     return Err(ThreadReadViewError::InvalidRequest(
@@ -563,22 +563,19 @@ impl ThreadRequestProcessor {
                     }
                     Err(err) => return Err(err),
                 };
-                (
-                    ThreadReadView {
-                        thread: runtime_thread.unwrap_or_else(|| {
-                            build_thread_from_live_snapshot(thread_id, live_snapshot)
-                        }),
-                        persisted_items: None,
-                    },
-                    false,
-                )
+                ThreadReadView {
+                    thread: runtime_thread.unwrap_or_else(|| {
+                        build_thread_from_live_snapshot(thread_id, live_snapshot)
+                    }),
+                    persisted_items: None,
+                }
             } else if let Some(view) = self
                 .load_persisted_thread_for_read(thread_id, include_turns)
                 .await?
             {
                 // Unloaded thread with turns: load metadata and history together
                 // from the ThreadStore.
-                (view, false)
+                view
             } else {
                 return Err(ThreadReadViewError::InvalidRequest(format!(
                     "thread not loaded: {thread_id}"
@@ -589,23 +586,16 @@ impl ThreadRequestProcessor {
                 .project_runtime_thread_for_read(thread_id, live_snapshot, include_turns)
                 .await?
                 .unwrap_or_else(|| build_thread_from_live_snapshot(thread_id, live_snapshot));
-            let has_live_in_progress_turn = self
-                .active_in_progress_turn_snapshot(thread_id)
-                .await
-                .is_some();
-            (
-                ThreadReadView {
-                    thread,
-                    persisted_items: None,
-                },
-                has_live_in_progress_turn,
-            )
+            ThreadReadView {
+                thread,
+                persisted_items: None,
+            }
         } else if let Some(view) = self
             .load_persisted_thread_for_read(thread_id, include_turns)
             .await?
         {
             // Unloaded metadata-only read: recover from persisted durable state.
-            (view, false)
+            view
         } else {
             return Err(ThreadReadViewError::InvalidRequest(format!(
                 "thread not loaded: {thread_id}"
