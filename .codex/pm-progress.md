@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-205 merge; stable pre-existing failure observed during performance-205 validation
   files: `thread_read_include_turns_omits_initial_context_for_fresh_loaded_thread`, loaded display snapshot/history projection and initial-context display filtering only
   base_commit: 0c345688a
-  status: diagnosis_complete_pending_pre_design_review
+  status: pre_design_review_pass_implementation_pending
   objective: Determine whether a fresh loaded `thread/read(includeTurns=true)` exposing initialization-tools display turns is a production contract regression or a stale test expectation, identify the authoritative display/history rule, and propose the smallest correct repair or return NO-GO.
   constraints: Read-only diagnosis first. Reproduce the exact test path and distinguish persisted history, live display snapshot and model-visible context. Do not conflate init-only model context with typed display turns.
   go_gate: GO requires evidence of the intended current contract, a deterministic local production or test-only repair, and coverage that preserves loaded authoritative history, reload visibility and transparency invariants.
@@ -47,7 +47,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   contract_evidence: Runtime tests require exact tool-spec payload parity, durable typed rollout visibility and no duplicate model-history message; app-server compaction/restart tests require loaded-to-cold id/payload equality. The July empty-turn expectation predates the October typed transparency/durability contract.
   design: Test only. Update both same-source stale expectations in `thread/read` and `thread/turns/list` fresh-loaded tests to require exactly one typed InitializationTools item, canonical title, nonempty preview and one Tools section containing a nonempty valid JSON array. Do not bind tool count or names. Keep includeTurns=false empty-turn coverage and reuse existing restart/compaction equality tests.
   rejected: Production filtering would hide real provider-visible input and break loaded/cold parity; raw title/tool-name markers and persisted-history rewriting violate typed display architecture.
-  next_action: Fixed reviewer verifies the authoritative contract/history evidence, sibling scope, exact robust assertions and absence of production changes before implementation.
+  pre_design_review: PASS. Fixed reviewer confirmed both loaded APIs share the live display snapshot authority and the October typed transparency/durability contract supersedes both July empty expectations. A local test-only helper should assert exactly one typed InitializationTools item, canonical title, stable preview phrase and one nonempty JSON-array Tools section without binding count/names.
+  next_action: Owner updates only the two tests and their local helper, runs both exact tests plus target formatting/diff checks, obtains fixed-reviewer exact-diff PASS and commits. Production must remain unchanged.
   validation: Exact named thread/read test reproduced failing with one typed InitializationTools item containing 43 captured tool specs; complete live/model/display/persisted projection trace; tracked clean after restoring Cargo.lock noise.
   commit: none
 
