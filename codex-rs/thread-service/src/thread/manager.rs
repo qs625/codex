@@ -436,6 +436,16 @@ impl Drop for ResumedThreadMaterializationReservation<'_> {
 }
 
 impl ThreadService {
+    pub async fn update_live_thread_preferred_terminal_size(
+        &self,
+        thread_id: ThreadId,
+        size: thread_service_api::PreferredTerminalSize,
+    ) -> CodexResult<()> {
+        let thread = self.state.get_thread(thread_id).await?;
+        thread.codex.session.set_preferred_terminal_size(size);
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: &Config,
@@ -3296,20 +3306,6 @@ impl thread_service_api::LiveThreadCommandRuntime for ThreadServiceState {
     }
 }
 
-impl thread_service_api::LiveThreadTerminalRuntime for ThreadServiceState {
-    fn update_live_thread_preferred_terminal_size<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        size: thread_service_api::PreferredTerminalSize,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
-        Box::pin(async move {
-            let thread = self.get_thread(thread_id).await?;
-            thread.codex.session.set_preferred_terminal_size(size);
-            Ok(())
-        })
-    }
-}
-
 impl thread_service_api::LiveThreadConversationRuntime for ThreadServiceState {
     fn append_live_thread_conversation_item<'a>(
         &'a self,
@@ -3861,15 +3857,6 @@ delegate_thread_service_state_runtime! {
         fn set_live_thread_app_server_client_info(
             thread_id: ThreadId,
             info: thread_service_api::AppServerClientInfo,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
-    }
-}
-
-delegate_thread_service_state_runtime! {
-    thread_service_api::LiveThreadTerminalRuntime {
-        fn update_live_thread_preferred_terminal_size(
-            thread_id: ThreadId,
-            size: thread_service_api::PreferredTerminalSize,
         ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
     }
 }
