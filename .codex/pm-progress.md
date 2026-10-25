@@ -63,14 +63,14 @@ Performance tranches 254 and 255 are installed effective in Runtime Capsule `sha
   depends_on: installed performance-243 move semantics; canonical main `bb0301747`
   files: memory-service consolidation stage1 result selection to stage2 request handoff and direct tests only
   base_commit: bb0301747
-  status: discovery_in_progress
+  status: no_go_complete
   objective: Identify at most one remaining same-purpose Vec staging, full payload clone, duplicate partition/filter traversal or directly movable owned representation outside performance-243; otherwise return NO-GO.
   design_intent: Reuse owned stage outputs inside one consolidation while preserving exact selection, order and failure evidence.
   problem_model: Performance-243 already moved the selected `Vec<Stage1Output>` instead of cloning it. A new candidate must be outside that change and serve the same sink; success/failure outputs, diagnostics, retry and persistence may legitimately need distinct ownership.
   invariants: Exact selected items/order, failure aggregation/reporting, diagnostics, stage2 request bytes, cancellation/retry, lifecycle/token state and persisted memory result remain exact.
   forbidden_paths: No selection/policy/concurrency/scheduling/persistence/schema/API change, lost diagnostics/failure evidence, cross-await temporary borrow, cross-run cache, unsafe/dependency/capacity hint, conflation of success/error representations or wall-clock-only GO.
-  next_action: Owner_main closes stage1 ownership through selection/error consumers and stage2/persistence; GO requires exact structural counts, simplest local design and fixed reviewer pre-edit PASS, otherwise evidence-backed NO-GO.
-  validation: Pending read-only discovery.
+  next_action: Close without edits, tests, build or commit. Revisit only as an explicitly cross-state/workspace API design.
+  validation: Complete closure found performance-243 already leaves exactly one owned `Vec<Stage1Output>` and zero full Vec or payload clones. State DB performs eligibility/ranking/limit/order in SQL and materializes only s selected successes once; failed/ineligible rows never enter an in-memory partition. Memory-service borrows the one slice for a scalar watermark, workspace synchronization and no-change persistence, then moves the whole Vec into the spawned handler, which must own it across awaits and uses the exact same selection snapshot for successful persistence. Remaining O(s) traversals serve distinct sinks: watermark reduction, keep-set and per-thread files, ordered aggregate file, and chunked DB success snapshot. Fusing them would change API/I/O/error ordering or add staging, while dropping/reloading the Vec would break exact selection evidence. GO failed before review, so fixed reviewer was not invoked. No edits or commands were run.
   commit: none
 
 - id: performance-256-turn-session-attempt-preparation-audit
