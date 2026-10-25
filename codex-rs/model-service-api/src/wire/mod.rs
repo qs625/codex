@@ -858,6 +858,16 @@ pub struct FinalizedResponsesInputSuffix {
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
 }
 
+pub struct FinalizedResponsesWsRequestSuffixError {
+    client_metadata: Option<HashMap<String, String>>,
+}
+
+impl FinalizedResponsesWsRequestSuffixError {
+    pub fn into_client_metadata(self) -> Option<HashMap<String, String>> {
+        self.client_metadata
+    }
+}
+
 impl FinalizedResponsesApiRequest {
     pub fn finalize(mut request: ResponsesApiRequest) -> Self {
         make_responses_input_items_compatible(&mut request.input, &mut request.input_sources);
@@ -912,6 +922,45 @@ impl FinalizedResponsesApiRequest {
                 generate,
                 client_metadata,
             },
+        ))
+    }
+
+    pub fn to_websocket_request_with_previous_response(
+        &self,
+        client_metadata: Option<HashMap<String, String>>,
+        generate: Option<bool>,
+        previous_response_id: String,
+        input_start: usize,
+    ) -> Result<FinalizedResponsesWsRequest, FinalizedResponsesWsRequestSuffixError> {
+        let request = &self.request;
+        let Some(input) = request.input.get(input_start..) else {
+            return Err(FinalizedResponsesWsRequestSuffixError { client_metadata });
+        };
+        let Some(input_sources) = request.input_sources.get(input_start..) else {
+            return Err(FinalizedResponsesWsRequestSuffixError { client_metadata });
+        };
+        let input = input.to_vec();
+        let input_sources = input_sources.to_vec();
+        Ok(FinalizedResponsesWsRequest::from_finalized(
+            ResponsesWsRequest::ResponseCreate(ResponseCreateWsRequest {
+                model: request.model.clone(),
+                instructions: request.instructions.clone(),
+                previous_response_id: Some(previous_response_id),
+                input,
+                input_sources,
+                tools: request.tools.clone(),
+                tool_choice: request.tool_choice.clone(),
+                parallel_tool_calls: request.parallel_tool_calls,
+                reasoning: request.reasoning.clone(),
+                store: request.store,
+                stream: request.stream,
+                include: request.include.clone(),
+                service_tier: request.service_tier.clone(),
+                prompt_cache_key: request.prompt_cache_key.clone(),
+                text: request.text.clone(),
+                generate,
+                client_metadata,
+            }),
         ))
     }
 }
@@ -1283,6 +1332,82 @@ mod tests {
         assert_eq!(websocket.previous_response_id(), Some("response-1"));
         assert_eq!(websocket.input(), &[call]);
         assert_eq!(websocket.input_sources(), &[Some(source("call-1"))]);
+    }
+
+    #[test]
+    fn finalized_websocket_previous_response_constructs_actual_suffix_directly() {
+        let first = ResponseItem::FunctionCall {
+            id: None,
+            name: "first".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "call-1".to_string(),
+        };
+        let second = ResponseItem::FunctionCall {
+            id: None,
+            name: "second".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "call-2".to_string(),
+        };
+        let mut request = responses_request(vec![first, second.clone()]);
+        request.input_sources = vec![Some(source("call-1")), Some(source("call-2"))];
+        let finalized = FinalizedResponsesApiRequest::finalize(request);
+        let metadata = HashMap::from([("request".to_string(), "metadata".to_string())]);
+
+        let websocket = match finalized.to_websocket_request_with_previous_response(
+            Some(metadata.clone()),
+            Some(false),
+            "response-1".to_string(),
+            1,
+        ) {
+            Ok(request) => request,
+            Err(_) => panic!("valid suffix"),
+        };
+        let serialized = serde_json::to_value(&websocket).expect("serialize websocket request");
+
+        assert_eq!(websocket.previous_response_id(), Some("response-1"));
+        assert_eq!(websocket.input(), &[second]);
+        assert_eq!(websocket.input_sources(), &[Some(source("call-2"))]);
+        assert_eq!(serialized["generate"], false);
+        assert_eq!(serialized["client_metadata"], serde_json::json!(metadata));
+    }
+
+    #[test]
+    fn finalized_websocket_suffix_error_recovers_metadata_for_equivalent_full_request() {
+        let call = ResponseItem::FunctionCall {
+            id: None,
+            name: "lookup".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "call-1".to_string(),
+        };
+        let mut request = responses_request(vec![call]);
+        request.input_sources = vec![Some(source("call-1"))];
+        let finalized = FinalizedResponsesApiRequest::finalize(request);
+        let metadata = HashMap::from([("request".to_string(), "metadata".to_string())]);
+        let expected_full = finalized.to_websocket_request(Some(metadata.clone()), Some(false));
+
+        let recovered_metadata = match finalized.to_websocket_request_with_previous_response(
+            Some(metadata),
+            Some(false),
+            "response-1".to_string(),
+            finalized.input().len() + 1,
+        ) {
+            Ok(_) => panic!("out-of-bounds suffix"),
+            Err(error) => error.into_client_metadata(),
+        };
+        let recovered_full = finalized.to_websocket_request(recovered_metadata, Some(false));
+
+        assert_eq!(recovered_full.input(), expected_full.input());
+        assert_eq!(
+            recovered_full.input_sources(),
+            expected_full.input_sources()
+        );
+        assert_eq!(
+            serde_json::to_value(recovered_full).expect("serialize recovered full request"),
+            serde_json::to_value(expected_full).expect("serialize expected full request")
+        );
     }
 
     #[test]
