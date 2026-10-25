@@ -120,24 +120,20 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
   reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
-  task_type: bounded_read_only_performance_discovery
-  depends_on: canonical main `75eb3be03`; independent of performance-178
-  files: app-server loaded/running `thread/read` live snapshot projection and its provider-neutral live-history runtime implementation only
-  base_commit: 75eb3be03
-  status: design_review_pending
-  objective: Identify at most one repeated deep clone, serialization or full-turn/item projection within a single loaded-thread read, with a narrow existing live-history owner and measurable structural benefit; otherwise return NO-GO.
-  constraints: Read-only discovery. Exclude cold persisted reads, protocol/schema changes, context-manager, session turn execution, navigation listing, UI and caches.
-  go_gate: GO requires a reachable loaded-thread read chain, identical immutable live snapshot payload work repeated within one request, exact snapshot-consistency and lifecycle ownership evidence, a simplest sufficient provider-neutral boundary fix and focused regression coverage.
-  invariants: Single-snapshot consistency, turn/item order and content, active state, loaded-vs-cold authority, lifecycle/status semantics, persisted history and client response identity remain exact.
-  forbidden_paths: No broad live registry/facade restoration, protocol additions, cold/live merge, durable cache/index, lock held across external awaits, ResponseItem/ThreadItem conflation or UI changes.
+  task_type: bounded_performance_optimization
+  depends_on: canonical main `4c9a37542`; independent of performance-178
+  files: app-server loaded/running `thread/read` projected-thread boundary and focused tests only
+  base_commit: 4c9a37542
+  status: dev_committed_pending_canonical_merge
+  objective: Remove the second full rollout-to-display-turn projection from one loaded thread/read while preserving active-command and response semantics.
   audit_decision: GO. A loaded thread/read obtains one necessary owned `LiveThreadDisplaySnapshot`, then app-server replays the same immutable rollout items twice: once to populate all display turns and again to rebuild all turns solely to retain in-progress command items.
   before_after_ownership: Before, each loaded read deep-clones Limited rollout payloads and constructs complete display turns twice. After, the first projection remains authoritative; active commands are derived by a borrowed scan of its surviving turns plus the already extracted synthetic active-command items, cloning only the small response set. Full replay and rollout payload clone counts fall from two to one.
-  implementation_shape: Keep provider-neutral runtime and snapshot ownership unchanged. Within app-server projection helpers, replace the second rollout replay with a narrow projected-thread active-command extractor that preserves first-seen item-id order/dedupe, synthetic pre-compaction commands, exit reconciliation and `Some([])` stale clearing.
+  implementation: Replaced the rollout-based helper with `apply_active_command_items_from_projected_thread(&mut Thread)`, which scans surviving turns then the reducer-extracted active-command sidecar, filters in-progress commands, dedupes first-seen ids, assigns `Some(vec)` and invokes unchanged exit reconciliation. The loaded caller clears the preexisting live sidecar immediately before the authoritative reducer so only extracted synthetic activity participates. The helper cannot accept rollout items, structurally preventing a second replay.
   invariants: Single-snapshot consistency, turn/item order/content, compaction pruning, includeTurns response behavior, active command ordering/dedupe, cross-turn exit completion, lifecycle/status overlays, loaded-vs-cold authority and protocol identity remain exact.
-  blocker_resolution: Discovery ran on owner_main; implementation moves to owner_dev because its fixed reviewer is reusable. The performance-178 merge completed before assignment, so app-server files and validation remain independently attributable.
-  next_action: Fixed owner_dev reviewer performs pre-implementation design review; on Pass, owner implements focused projection/count/active-command coverage, runs app-server tests/check/build, obtains final review and commits in dev checkout.
-  validation: Read-only production/caller/history inspection completed on canonical base; no files changed during discovery.
-  commit: none
+  independent_review: Fixed `/self/owner_dev/reviewer` pre-implementation Pass. Final review found one P2: a manual turns-clear test did not cover production includeTurns ordering. It was replaced with same-snapshot true/false calls through `project_thread_from_runtime_snapshots`; re-review and final Pass reported no remaining findings.
+  validation: Targeted rustfmt and `git diff --check` passed. Focused activity-projection module tests passed 32/32, and the production includeTurns parity test passed. An initial compile failed only because the new test omitted the existing `PathBufExt` trait import; adding that test-only import resolved it. `cargo check --manifest-path codex-rs/Cargo.toml -p app-server` and non-release `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server` passed. Cargo.lock remained unchanged.
+  next_action: Merge the single dev commit to canonical main; no release/Capsule/restart is required in this task.
+  commit: single performance-179 dev commit recorded in final owner handoff
 
 - id: performance-178-context-projection-hotspot-discovery
   owner: /self/owner_dev
