@@ -877,7 +877,7 @@ impl ThreadRequestProcessor {
             .is_live_thread_loaded(thread_uuid)
             .await
         {
-            let mut turns = build_display_turns_from_rollout_items(&items);
+            let mut turns = build_display_turns_from_owned_rollout_items(items);
             prune_turns_to_latest_compaction_boundary(&mut turns);
             turns
         } else {
