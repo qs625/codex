@@ -24,23 +24,47 @@ Memory stage1 startup claim projection ownership is installed effective in Runti
 
 ## Active Work
 
-- id: performance-182-command-output-projection-hotspot-discovery
+- id: performance-183-plugin-metadata-assembly-hotspot-discovery
   owner: /self/owner_main
   reviewer: pending only if implementation is approved; fixed reviewer lifecycle currently unavailable
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
   task_type: bounded_read_only_performance_discovery
+  depends_on: canonical main `07f17e047`; independent of performance-179 through 182
+  files: `codex-rs/plugin-service` normal plugin inventory/metadata projection only
+  base_commit: 07f17e047
+  status: discovery_in_progress
+  objective: Identify at most one repeated deep clone, serialization or full plugin metadata projection within one normal inventory/load request, with a narrow plugin-service owner and measurable structural benefit; otherwise return NO-GO.
+  constraints: Read-only discovery. Exclude tool schema assembly, connector resolution, filesystem watch/reload semantics, protocol/schema changes and cross-request caches.
+  go_gate: GO requires a reachable production inventory/load chain, identical immutable plugin metadata work repeated in one request, exact ordering/error/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
+  invariants: Plugin discovery order, enabled state, metadata/content identity, validation/errors, refresh behavior and consumer-visible results remain exact.
+  forbidden_paths: No persistent cache/index, watcher redesign, protocol changes, broad plugin-service refactor, lazy behavior change or wall-clock-only evidence.
+  next_action: Owner performs bounded read-only discovery after the progress commit while performance-179 implementation continues; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
+  validation: pending
+  commit: none
+
+- id: performance-182-command-output-projection-hotspot-discovery
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
   depends_on: canonical main `38bca7ffb`; independent of performance-179 through 181
   files: `codex-rs/command-service` normal command output/event assembly and bounded projection only
   base_commit: 38bca7ffb
-  status: discovery_in_progress
+  status: queued_after_performance_181
   objective: Identify at most one repeated deep clone, serialization or full command-output projection within a single normal command lifecycle update, with a narrow command-service owner and measurable structural benefit; otherwise return NO-GO.
   constraints: Read-only discovery. Exclude app-server thread read, model/tool schema construction, PTY process semantics, protocol/schema changes and output truncation policy redesign.
   go_gate: GO requires a reachable production output chain, identical immutable output work repeated within one update, exact ordering/truncation/lifetime evidence, a simplest sufficient existing-boundary fix and focused regression coverage.
   invariants: stdout/stderr ordering, chunk boundaries, truncation, exit status, live event/history visibility, cancellation and terminal semantics remain exact.
   forbidden_paths: No PTY/process state redesign, protocol changes, durable cache, output-dropping policy change, background buffering or wall-clock-only evidence.
-  next_action: Owner performs bounded read-only discovery after the progress commit while performance-179 implementation continues; report one GO candidate or NO-GO. No implementation while fixed reviewer is unavailable.
-  validation: pending
+  audit_decision: GO. Background unified-exec exit assembly constructs one owned `ExecToolCallOutput`, clones the full struct into the event helper, then the helper clones all three strings again even though the caller only needs the Copy exit code afterward.
+  before_after_ownership: Before, event assembly copies stdout/stderr/aggregated twice and then moves one aggregated copy. After, the caller saves exit_code and moves the output into the helper; the helper moves stdout/stderr and clones aggregated only once for the schema-required aggregated/formatted duplicate. Common success retained-output copy falls from roughly 4R to R.
+  implementation_shape: Change only `unified_exec/async_watcher.rs`: save exit code before move, pass output by value without clone, destructure and move fields in the private event helper. Preserve the separately bounded model notification projection.
+  invariants: Sequenced chunks, output-drained ordering, head/tail truncation, UTF-8 handling, stdout/stderr/aggregated/formatted bytes, exit/duration/status/metadata, observed-event plus notification pairing and notify_on semantics remain exact.
+  blocker_resolution: Discovery ran on owner_main. Implementation is queued behind performance-181 on owner_dev because independent review is mandatory and owner_main's fixed reviewer path is unavailable.
+  next_action: After performance-181 completes, sync owner_dev, obtain fixed-reviewer design review, implement helper/watcher focused coverage, run command-service tests/check, obtain final review and commit.
+  validation: Read-only production/lifecycle/ownership inspection completed; no files changed during discovery.
   commit: none
 
 - id: performance-181-tool-schema-assembly-hotspot-discovery
