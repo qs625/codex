@@ -64,7 +64,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `68f27514e`; independent of pending performance-204 delivery
   files: `thread/read` after authoritative loaded/cold snapshot acquisition through final metadata/lifecycle overlay and `ThreadReadResponse` assembly
   base_commit: 68f27514e
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one repeated O(thread-payload) clone, metadata reconstruction or complete projection after `thread/read` has acquired its authoritative loaded or cold snapshot and before returning the final wire response; otherwise return NO-GO.
   constraints: Read-only trace of loaded/running and cold/unloaded read, including `includeTurns`/history modes and final live metadata overlays. Exclude snapshot acquisition/history parsing already optimized, thread/list, store schema/query, protocol/schema, Git repository reads and runtime architecture redesign.
   go_gate: GO requires a reachable production request, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact loaded/cold authority preservation and deterministic structural coverage.
@@ -79,8 +79,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: `read_thread_view` now returns direct `ThreadReadView` values from every loaded/cold and includeTurns branch. The discarded tuple scaffold and loaded metadata-only active-Turn snapshot await are removed; the unified final lifecycle overlay is unchanged.
   review: Fixed reviewer exact-diff final PASS with no blocking findings; all typed errors, before-first-user fallback, cold store/subscription/reconcile paths and final lifecycle authority remain exact.
   merge: canonical main merge commit `cc6e4e682`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `cc6e4e682`; installed Runtime Capsule remains `sha256:495185c9dbe8eb44efd2a6fb74c39014e161195c64e841b3228a66682415636d` from source `50cdb2943ab82decc4037a208734d935822f8b36`.
-  next_action: Batch with performance-204 in the next complete Runtime Capsule.
+  capsule_delivery: Installed effective via restart call `call_6ca8a0c1e7be4ce9bba830d3a473accd`. Complete Runtime Capsule `sha256:0a0efd2fb4518c7a92e5f0d3d0404ee9c7a8086f88e03a44b76e65362ed854f4` was built from canonical source `201da4f2de7d55a51ff7248d39846e57cd30137f`; schema-v2 manifest, darwin/arm64 target, 293 entries, declared entrypoint/app-server, cooperative supervision contract and deep strict codesign all passed before activation. Control revision `347444` records current `0a0efd2f...854f4`, previous `495185c9...5636d`, phase `running`, payload PID/PGID `52627`, no pending selection and no last failure; app-server PID `52633` runs from the same artifact root.
+  next_action: Complete. Installed-effective evidence recorded.
   validation: Loaded metadata-only active lifecycle, loaded includeTurns authority, cold includeTurns authority and summary-without-turns tests PASS; target rustfmt check, `cargo check -p app-server`, debug app-server build, static dead-call/final-overlay check and diff check PASS. An unrelated fresh-loaded initialization-tools display assertion remains reproducibly failing and is queued for separate diagnosis.
   commit: `5e97e8fed1335bc51b6610ddbacdfed15401593b`
 
@@ -93,7 +93,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `bc92d489d`; follows installed performance-201/203 and excludes their lifecycle/fallback-provider boundaries
   files: post-projection accepted `thread/list` rows through live lifecycle/status reconciliation and final `Vec<Thread>` assembly
   base_commit: bc92d489d
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one repeated O(accepted-page-payload) Thread or metadata clone/reconstruction in the post-projection live-overlay/reconciliation phase before final response assembly; otherwise return NO-GO.
   constraints: Read-only ownership/call trace for cold-only, loaded/running and `useStateDbOnly` paths. Exclude stored-row source/lifecycle/fallback-provider work, generic projector, history/Git lookup, store/page/cursor, protocol/schema and runtime architecture redesign.
   go_gate: GO requires a reachable production page, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact overlay/reconciliation ordering and deterministic structural coverage.
@@ -108,8 +108,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: The helper now stores borrowed cwd keys in its temporary dedup set and clones only first-seen unique cwd values into the owned output. The existing exact-cwd test uses separately allocated equal paths and retains cold exclusion, first-seen order and per-row Git projection coverage.
   review: Fixed reviewer exact-diff final PASS with no blocking findings; value-based Hash/Eq, helper-local lifetime, short-circuit/order, fixture coverage and single-file scope match the approved design.
   merge: canonical main merge commit `b9feee17e`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `b9feee17e`; installed Runtime Capsule remains `sha256:495185c9dbe8eb44efd2a6fb74c39014e161195c64e841b3228a66682415636d` from source `50cdb2943ab82decc4037a208734d935822f8b36`.
-  next_action: Include in the next complete Runtime Capsule; no immediate restart required for this one-line low-risk ownership optimization.
+  capsule_delivery: Installed effective via restart call `call_6ca8a0c1e7be4ce9bba830d3a473accd`. Complete Runtime Capsule `sha256:0a0efd2fb4518c7a92e5f0d3d0404ee9c7a8086f88e03a44b76e65362ed854f4` was built from canonical source `201da4f2de7d55a51ff7248d39846e57cd30137f`; schema-v2 manifest, darwin/arm64 target, 293 entries, declared entrypoint/app-server, cooperative supervision contract and deep strict codesign all passed before activation. Control revision `347444` records current `0a0efd2f...854f4`, previous `495185c9...5636d`, phase `running`, payload PID/PGID `52627`, no pending selection and no last failure; app-server PID `52633` runs from the same artifact root.
+  next_action: Complete. Installed-effective evidence recorded.
   validation: Direct exact-cwd test, state-db-only live-running overlay and thread-list Git-info integration PASS; target rustfmt, `cargo check -p app-server`, debug app-server build and diff check PASS.
   commit: `5a2b38de2fa1d4122732df504ef8f584bcee2b70`
 
