@@ -37,14 +37,18 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main after performance-205 merge; stable pre-existing failure observed during performance-205 validation
   files: `thread_read_include_turns_omits_initial_context_for_fresh_loaded_thread`, loaded display snapshot/history projection and initial-context display filtering only
   base_commit: 0c345688a
-  status: diagnosis_in_progress
+  status: diagnosis_complete_pending_pre_design_review
   objective: Determine whether a fresh loaded `thread/read(includeTurns=true)` exposing initialization-tools display turns is a production contract regression or a stale test expectation, identify the authoritative display/history rule, and propose the smallest correct repair or return NO-GO.
   constraints: Read-only diagnosis first. Reproduce the exact test path and distinguish persisted history, live display snapshot and model-visible context. Do not conflate init-only model context with typed display turns.
   go_gate: GO requires evidence of the intended current contract, a deterministic local production or test-only repair, and coverage that preserves loaded authoritative history, reload visibility and transparency invariants.
   invariants: Loaded `thread/read` remains provider-neutral, complete and single-snapshot consistent; actual provider-visible inputs and typed display items remain auditable; no raw-marker filtering or persisted-history rewrite.
   forbidden_paths: No hiding real provider-visible content, raw string/tool-name special cases, loaded-to-persisted fallback, broad history projector rewrite, schema change, timing sleeps or weakening assertions without a replacement contract.
-  next_action: Sync owner checkout to canonical, perform read-only reproduction/call trace and return GO/NO-GO with authoritative contract evidence; no edits/reviewer before PM decision.
-  validation: pending diagnosis
+  diagnosis: GO, test expectation stale. Fresh runtime emits and persists a typed `InjectedContextKind::InitializationTools` item whose JSON sections exactly audit the real provider-visible tool configuration. Loaded snapshots and cold restore intentionally preserve that typed fact once, while model message history intentionally does not duplicate the Tools JSON.
+  contract_evidence: Runtime tests require exact tool-spec payload parity, durable typed rollout visibility and no duplicate model-history message; app-server compaction/restart tests require loaded-to-cold id/payload equality. The July empty-turn expectation predates the October typed transparency/durability contract.
+  design: Test only. Update both same-source stale expectations in `thread/read` and `thread/turns/list` fresh-loaded tests to require exactly one typed InitializationTools item, canonical title, nonempty preview and one Tools section containing a nonempty valid JSON array. Do not bind tool count or names. Keep includeTurns=false empty-turn coverage and reuse existing restart/compaction equality tests.
+  rejected: Production filtering would hide real provider-visible input and break loaded/cold parity; raw title/tool-name markers and persisted-history rewriting violate typed display architecture.
+  next_action: Fixed reviewer verifies the authoritative contract/history evidence, sibling scope, exact robust assertions and absence of production changes before implementation.
+  validation: Exact named thread/read test reproduced failing with one typed InitializationTools item containing 43 captured tool specs; complete live/model/display/persisted projection trace; tracked clean after restoring Cargo.lock noise.
   commit: none
 
 - id: performance-205-thread-read-final-overlay-ownership-discovery
