@@ -51,14 +51,14 @@ Performance tranches 232–234 are installed effective in Runtime Capsule `sha25
   depends_on: canonical main `27e63a117`; follows merged performance-236 in the same append ownership chain
   files: LiveThread canonical append caller, existing metadata observation/patch derivation and direct durability tests only
   base_commit: 27e63a117
-  status: dispatching
+  status: in_progress_read_only_discovery
   objective: Determine whether the full canonical item Vec retained across JSONL append solely for post-success metadata observation can be replaced by an already-existing lightweight pure metadata projection, eliminating one deep clone without changing the success barrier; otherwise return NO-GO.
   design_intent: Preserve “JSONL append/flush succeeds before metadata state changes” while retaining only the minimum immutable facts needed after that barrier.
   problem_model: Performance-236 removed the recorder's same-sink clone. A separate LiveThread clone remains because store ownership consumes one Vec while metadata observation occurs only after success. A candidate exists only if the exact post-success effect can be derived synchronously and purely before the await using an existing patch/value type, then applied unchanged after success.
   invariants: Canonical filtering/order, JSONL-before-metadata barrier, state DB patch contents and precedence, timestamp semantics, item-derived title/preview/skills/status facts, failure/no-observation behavior, retry/idempotency, replay and cancellation remain exact.
   forbidden_paths: No new durable/intermediate state or API, no metadata apply before JSONL success, no changed timestamp/clock observation, no dropped item-derived fact, no second item traversal hidden elsewhere, no schema/format/recovery change, no cross-append cache or broad metadata refactor.
   go_gate: GO requires complete derivation/apply call-chain closure, proof the projection is pure and time-independent or exact preservation of clock semantics, exact before/after item clone and traversal counts, an existing lightweight value owner, fixed reviewer pre-edit PASS and focused multi-item precedence plus JSONL failure/no-observation/retry/replay coverage.
-  next_action: Owner obtains fixed reviewer GO/NO-GO before editing.
+  next_action: Owner obtains fixed reviewer GO/NO-GO before editing; dispatched at canonical `49e43ace3`.
   validation: pending
   commit: none
 
