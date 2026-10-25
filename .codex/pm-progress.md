@@ -51,15 +51,15 @@ Performance tranches 232–234 are installed effective in Runtime Capsule `sha25
   depends_on: canonical main `7a4ef5b23`; follows installed performance-234 but targets only the non-state-only compatibility overlay branch
   files: thread-store `apply_listing_metadata_overlays`, existing state DB metadata read APIs/implementations and direct listing tests only
   base_commit: 7a4ef5b23
-  status: in_progress_read_only_discovery
+  status: no_go_complete
   objective: Determine whether the non-state-only listing path's per-thread state DB metadata lookups can be replaced by an already-existing batch read boundary, reducing one page from O(n) DB calls to O(1) without changing compatibility semantics; otherwise return NO-GO.
   design_intent: Reuse an existing narrow batch API only if it returns the exact needed metadata and preserves best-effort per-row overlay behavior; do not invent a new database abstraction for this tranche.
   problem_model: Rollout-backed listing gathers a page of thread IDs, then reads state DB metadata for compatibility overlays. Per-ID reads may be necessary to preserve partial failures or may be redundant if a batch owner already exists. The audit must close transaction/snapshot, ordering, missing-row, duplicate-ID and error semantics.
   invariants: Rollout listing order/filter/cursor, state DB optionality, missing rows, per-row read failure tolerance, metadata fields and precedence, legacy name merge, final ordered application, state-only fast path and no-rollout guarantee remain exact.
   forbidden_paths: No new query/API/schema/index/cache, no state-only path change, no all-history/rollout read change, no stricter all-or-nothing error behavior, no lost partial overlays, no ordering reliance on HashMap iteration, no broad listing refactor or wall-clock-only claim.
   go_gate: GO requires a reachable production path, an existing batch API with exact field/error/snapshot semantics, exact before/after DB call and page-pass counts, the simplest sufficient caller change, fixed reviewer pre-edit PASS and focused empty/single/multi-page, missing/duplicate/failure/precedence/order coverage.
-  next_action: Owner obtains fixed reviewer GO/NO-GO before editing; dispatched at canonical `3ddaf0b5f`.
-  validation: pending
+  next_action: Close without source edits, tests, build or commit. Revisit only if an exact arbitrary-ID batch metadata API is intentionally added for another requirement.
+  validation: Read-only API and implementation closure found no existing arbitrary-ID-set to full `ThreadMetadata` batch boundary. The current caller deduplicates IDs and performs independent `get_thread` queries; missing rows and individual SQL/row-decode failures are skipped per ID while other overlays survive, and each lookup has its own snapshot time. Existing `list_threads` cannot express the exact set and imposes filters, ordering, cursor/limit, n+1 lookahead and all-row decode success under one query snapshot; `list_thread_ids` lacks the required metadata. Concurrent per-ID reads would retain O(u) DB calls and change timing. Fixed reviewer independently PASSed NO-GO because the forbidden new-query/API constraint makes an O(1) equivalent solution impossible. No source edits, tests, build or commit; dev tracked worktree remained clean at `3ddaf0b5f`.
   commit: none
 
 - id: performance-234-state-db-thread-list-page-audit
