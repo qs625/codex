@@ -65,14 +65,17 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   branch: main
   task_type: bounded_read_only_performance_discovery
   depends_on: performance-277 canonical committed pending compatible Capsule delivery
-  files: read-only candidate discovery; exact implementation scope must be proposed before any edit
+  files: codex-rs/model-service/src/manager.rs `try_load_cache` and only if needed existing direct tests in manager_tests.rs
   base_commit: 3e919a52a
-  status: read_only_audit_in_progress
-  objective: Identify one new independent high-leverage ownership, allocation, repeated-work or narrow code-health boundary with a smallest sufficient implementation slice.
-  constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–277 files and semantic hotspots, active UI/Windows work, Runtime Launcher/Capsule, schemas/protocols and broad state-machine changes. Do not recycle prior rejected candidates.
-  go_gate: Prove exact production/direct-test call sites, trigger frequency, before/after cost, independent sinks/lifetimes, invariants, forbidden paths and focused regression matrix. Prefer routine or payload-proportional work; return NO-GO for cosmetic or abstraction-expanding changes.
-  next_action: Owner performs strict read-only audit and obtains fixed reviewer pre-edit review; no implementation is authorized.
-  validation: Pending.
+  status: implementation_authorized
+  objective: Remove two full ModelInfo catalog deep clones from successful fresh model-cache installation.
+  design_intent: Move the decoded owned cache catalog directly into apply_remote_models, retaining only the small model count and the etag ownership required by state and post-apply logging.
+  problem_model: `load_fresh` returns an owned, version/TTL-validated ModelsCache; `try_load_cache` clones its full nested model Vec once into a local and clones it again into apply_remote_models, while the decoded original and intermediate have no independent sink. A cache hit can therefore retain three O(N+B) catalog owners.
+  invariants: Preserve cache policy/version/TTL gates, etag write before apply, apply before success log/true, exact log fields, remote-only versus fallback merge policy, model content/order, fetch avoidance, errors, cancellation partial-state and lock timing.
+  forbidden_paths: Do not modify cache.rs/serialization/TTL/version/format, fetch_and_update_models or its required live/persistence clone, persist ordering, apply_remote_models policy, ModelsManager API, schema/protocol, locks/concurrency/state machine, dependencies/unsafe/capacity hints, performance-258–277, UI/Windows or Launcher/Capsule.
+  implementation_shape: Inside private try_load_cache only, destructure or move the owned cache fields, save models_count before moving models, retain the necessary etag owners, then call apply_remote_models(models); no helper/API/abstraction changes.
+  next_action: Owner implements the local ownership move, strengthens a fresh-cache direct test only if useful, obtains fixed reviewer actual-diff PASS, runs focused model-service tests/check plus non-release app-server build, and reports a canonical commit.
+  validation: Read-only audit closed list_models/raw catalog/refresh cache-hit reachability across startup and model selection paths. Fixed reviewer returned `278 pre-edit PASS`, confirming both full clones lack independent sinks, await/lock/cancellation equivalence, fetch-path clone necessity and independence from 258–277. PM inspected try_load_cache and apply_remote_models and accepts the single-function move design.
   commit: none
 
 - id: performance-code-health-277-independent-boundary-audit
