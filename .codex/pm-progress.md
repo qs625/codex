@@ -56,6 +56,25 @@ Performance tranches 258 and 259 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-260-thread-read-live-projection-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: performance-258/259 installed effective; canonical main `7f90ce903`
+  files: app-server loaded/running `thread/read` live-history response projection and direct helpers/tests only
+  base_commit: 7f90ce903
+  status: discovery_in_progress
+  objective: Identify at most one same-purpose full conversation clone, duplicate traversal or temporary collection between the provider-neutral live snapshot and final `thread/read` response; otherwise return NO-GO.
+  design_intent: Preserve the live runtime as the single authoritative loaded-thread snapshot while deleting only redundant response-side materialization after that snapshot exists.
+  problem_model: The live snapshot, persisted fallback, display/history conversion, usage and active-state fields may require distinct representations. A candidate exists only if the loaded/running path copies or walks the same owned response facts twice for the same sink and an existing move/borrow/iterator boundary suffices.
+  invariants: Exact loaded-versus-cold authority selection, single-snapshot ordering, turns/items/active state, include-history behavior, usage/context fields, errors, cancellation, provider neutrality and wire bytes remain exact.
+  forbidden_paths: No fallback authority change, persisted/live merge restoration, runtime trait/API/schema/wire change, cache, unsafe/dependency/capacity hint, cross-await borrow, conflation of display/model context, or wall-clock-only GO.
+  next_action: Owner_main performs a bounded read-only ownership closure, invokes the fixed reviewer only for a concrete GO candidate, and returns one evidence-backed GO or NO-GO without edits.
+  validation: Pending.
+  commit: none
+
 - id: performance-259-thread-list-metadata-batch-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
