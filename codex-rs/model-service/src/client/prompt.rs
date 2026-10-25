@@ -153,7 +153,9 @@ fn format_typed_response_item_for_provider(item: ResponseItem) -> Option<Respons
     }
 }
 
-fn unique_transaction_kinds(items: &[ResponseItem]) -> HashMap<String, Option<ModelInputItemKind>> {
+fn unique_transaction_kinds<'a>(
+    items: &'a [ResponseItem],
+) -> HashMap<&'a str, Option<ModelInputItemKind>> {
     let mut kinds = HashMap::new();
     for item in items {
         let Some((call_id, kind)) = model_call_identity(item) else {
@@ -162,7 +164,7 @@ fn unique_transaction_kinds(items: &[ResponseItem]) -> HashMap<String, Option<Mo
         if call_id.is_empty() {
             continue;
         }
-        match kinds.entry(call_id.to_string()) {
+        match kinds.entry(call_id) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(Some(kind));
             }
@@ -176,7 +178,7 @@ fn unique_transaction_kinds(items: &[ResponseItem]) -> HashMap<String, Option<Mo
 
 fn model_input_source(
     item: &ResponseItem,
-    transaction_kinds: &HashMap<String, Option<ModelInputItemKind>>,
+    transaction_kinds: &HashMap<&str, Option<ModelInputItemKind>>,
 ) -> Option<ModelInputItemReference> {
     let (call_id, expected_kinds): (&str, &[ModelInputItemKind]) = match item {
         ResponseItem::FunctionCall { call_id, .. } => {
@@ -209,8 +211,11 @@ fn model_input_source(
         } => (call_id, &[ModelInputItemKind::ToolSearchCall]),
         _ => return None,
     };
+    if call_id.is_empty() {
+        return None;
+    }
     let kind = transaction_kinds.get(call_id).copied().flatten()?;
-    if call_id.is_empty() || !expected_kinds.contains(&kind) {
+    if !expected_kinds.contains(&kind) {
         return None;
     }
     Some(ModelInputItemReference {
