@@ -170,11 +170,10 @@ impl ThreadMetadataSync {
     ) -> Option<PendingThreadMetadataPatch> {
         self.defer_create_update_until_history_exists = false;
         self.defer_resume_update_until_append = false;
-        let affects_metadata = items
-            .iter()
-            .any(state::rollout_item_affects_thread_metadata);
+        let (observed_update, affects_metadata) =
+            self.observe_items_with_update(items, ThreadMetadataPatch::default(), true)?;
         let update = if affects_metadata {
-            self.observe_items(items)?
+            observed_update
         } else {
             thread_updated_at_touch()
         };
@@ -193,29 +192,31 @@ impl ThreadMetadataSync {
         self.take_pending_update()
     }
 
-    fn observe_items(&mut self, items: &[RolloutItem]) -> Option<ThreadMetadataPatch> {
-        self.observe_items_with_update(
-            items,
-            ThreadMetadataPatch {
-                updated_at: Some(Utc::now()),
-                ..Default::default()
-            },
-        )
-    }
-
     fn observe_resume_history(&mut self, items: &[RolloutItem]) -> Option<ThreadMetadataPatch> {
-        self.observe_items_with_update(items, ThreadMetadataPatch::default())
+        self.observe_items_with_update(items, ThreadMetadataPatch::default(), false)
+            .map(|(update, _affects_metadata)| update)
     }
 
     fn observe_items_with_update(
         &mut self,
         items: &[RolloutItem],
         mut update: ThreadMetadataPatch,
-    ) -> Option<ThreadMetadataPatch> {
+        stamp_updated_at_on_relevance: bool,
+    ) -> Option<(ThreadMetadataPatch, bool)> {
         if items.is_empty() {
             return None;
         }
+        let mut affects_metadata = false;
         for item in items {
+            if !affects_metadata {
+                if !state::rollout_item_affects_thread_metadata(item) {
+                    continue;
+                }
+                affects_metadata = true;
+                if stamp_updated_at_on_relevance {
+                    update.updated_at = Some(Utc::now());
+                }
+            }
             match item {
                 RolloutItem::SessionMeta(meta_line) if meta_line.meta.id == self.thread_id => {
                     update.created_at = parse_session_timestamp(meta_line.meta.timestamp.as_str());
@@ -329,7 +330,7 @@ impl ThreadMetadataSync {
                 | RolloutItem::Compacted(_) => {}
             }
         }
-        Some(update)
+        Some((update, affects_metadata))
     }
 
     fn merge_pending_update(&mut self, update: Option<ThreadMetadataPatch>) {
@@ -665,6 +666,57 @@ mod tests {
             sync.take_pending_update().is_some(),
             "coalesced touches still flush at the next barrier"
         );
+    }
+
+    #[test]
+    fn relevant_item_after_irrelevant_prefix_preserves_observation_order() {
+        let thread_id = ThreadId::new();
+        let mut sync = ThreadMetadataSync::for_resume(&resume_params(thread_id, Vec::new()));
+        let irrelevant = || {
+            RolloutItem::Compacted(CompactedItem {
+                message: "compacted".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            })
+        };
+
+        let update = sync
+            .observe_appended_items(&[
+                irrelevant(),
+                RolloutItem::EventMsg(EventMsg::UserMessage(user_message("middle user text"))),
+                irrelevant(),
+            ])
+            .expect("relevant middle item should produce metadata");
+
+        assert_eq!(update.patch.preview.as_deref(), Some("middle user text"));
+        assert_eq!(
+            update.patch.first_user_message.as_deref(),
+            Some("middle user text")
+        );
+        assert_eq!(update.patch.title.as_deref(), Some("middle user text"));
+        assert!(update.patch.updated_at.is_some());
+    }
+
+    #[test]
+    fn mismatched_session_meta_remains_relevant_for_touch_coalescing() {
+        let thread_id = ThreadId::new();
+        let mut sync = ThreadMetadataSync::for_resume(&resume_params(thread_id, Vec::new()));
+        let first = sync
+            .observe_appended_items(&[RolloutItem::Compacted(CompactedItem {
+                message: "compacted".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            })])
+            .expect("first touch should apply immediately");
+        sync.mark_pending_update_applied(&first);
+
+        let update = sync
+            .observe_appended_items(&[RolloutItem::SessionMeta(session_meta(ThreadId::new()))])
+            .expect("classifier-relevant session metadata must bypass touch coalescing");
+
+        assert!(update.patch.updated_at.is_some());
+        assert_eq!(update.patch.created_at, None);
+        assert_eq!(update.patch.source, None);
     }
 
     #[test]
