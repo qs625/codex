@@ -44,6 +44,26 @@ Performance tranches 236 and 238 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-240-app-server-outbound-notification-payload-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `fb002a401`; independent of performance-239 and current installed release
+  files: app-server single outbound typed notification construction, JSON/value serialization, connection send/broadcast ownership and direct tests only
+  base_commit: fb002a401
+  status: in_progress_read_only_discovery
+  objective: Identify at most one repeated full-payload clone, identical JSON/value serialization or byte-identical owned projection for one outbound notification after its typed contents are final; otherwise return NO-GO.
+  design_intent: Remove one O(payload-size) cost at an existing ownership boundary while preserving the typed notification as the sole semantic authority.
+  problem_model: Persisted history, per-client transport framing and subscriber fan-out may intentionally need independent ownership. A candidate exists only when the same finalized notification payload is copied or serialized more than once for the same sink/format during one delivery, not merely because multiple clients or durability/display authorities consume it.
+  invariants: Notification method/type and JSON bytes, per-client ordering, subscription/filter semantics, fan-out isolation, slow/disconnected client behavior, backpressure, retry/drop policy, persisted/display/model-visible facts, error reporting and shutdown remain exact.
+  forbidden_paths: No wire/schema/protocol change, no batching/coalescing, no shared mutable buffer across awaits, no changed broadcast/backpressure/retry semantics, no cross-notification cache, no history/display authority change, no lifecycle/poll_event work, no unsafe lifetime trick or wall-clock-only claim.
+  go_gate: GO requires complete typed-event→serialization→transport-consumer closure, proof of the final mutation point and identical repeated work for one sink/format, exact before/after clone/serialization/allocation counts, the simplest sufficient existing-boundary move/borrow/reuse, fixed reviewer pre-edit PASS and focused single/multi-client, filtered, slow/disconnected, ordering and failure coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: performance-239-command-output-chunk-ownership-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
