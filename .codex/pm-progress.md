@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `bc92d489d`; follows installed performance-201/203 and excludes their lifecycle/fallback-provider boundaries
   files: post-projection accepted `thread/list` rows through live lifecycle/status reconciliation and final `Vec<Thread>` assembly
   base_commit: bc92d489d
-  status: discovery_complete_pending_pre_design_review
+  status: pre_design_review_pass_implementation_pending
   objective: Identify at most one repeated O(accepted-page-payload) Thread or metadata clone/reconstruction in the post-projection live-overlay/reconciliation phase before final response assembly; otherwise return NO-GO.
   constraints: Read-only ownership/call trace for cold-only, loaded/running and `useStateDbOnly` paths. Exclude stored-row source/lifecycle/fallback-provider work, generic projector, history/Git lookup, store/page/cursor, protocol/schema and runtime architecture redesign.
   go_gate: GO requires a reachable production page, the same owned payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix, exact overlay/reconciliation ordering and deterministic structural coverage.
@@ -48,7 +48,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   before_after: Let L be rows with live metadata evidence and U their distinct cwd count. Cwd payload clones `L + U -> U`; cold-only rows remain zero. Do not claim whole-Thread clone savings.
   evidence: `Hash`/equality for references delegates to pointee value, so distinct `AbsolutePathBuf` allocations with equal paths still deduplicate by path. Final first-seen order and one Git read per unique cwd remain exact.
   rejected: Final Thread is moved; per-row GitInfo, preview Strings, notification lifecycle and later status clones each have independent owned consumers or belong to already excluded lifecycle semantics.
-  next_action: Fixed reviewer verifies borrowed-key HashSet semantics/lifetime, clone accounting, first-seen order, three-path behavior and minimal existing-test enhancement before implementation.
+  pre_design_review: PASS. Fixed reviewer confirmed borrowed keys hash/compare by path value, stay entirely inside the synchronous helper, preserve evidence short-circuit and first-seen order, and require no explicit type annotation or new abstraction. The existing exact-cwd test can use two independently allocated equal paths to lock the contract.
+  next_action: Owner changes only the dedup insertion to borrow cwd, minimally strengthens the existing exact-cwd test, runs focused tests/check/debug build, obtains fixed-reviewer exact-diff PASS and commits.
   validation: Complete projection/live-overlay/reconciliation ownership and await trace; tracked clean; no tests/build required for discovery.
   commit: none
 
