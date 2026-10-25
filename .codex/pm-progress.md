@@ -36,20 +36,20 @@ Code-health tranches 219 and 220 are installed effective in Runtime Capsule `sha
 
 - id: code-health-222-conversation-recovery-runtime-audit
   owner: /self/owner_dev
-  reviewer: /self/owner_dev/reviewer if and only if a candidate reaches GO
+  reviewer: /self/owner_dev/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace-dev
   branch: perf/code-health-137-thread-subtree-delete-batching-audit
   task_type: bounded_read_only_boundary_discovery
   depends_on: canonical main `a2718b26b`; independent of merged code-health-221
   files: `LiveThreadConversationRuntime`, `LiveThreadClientRecoveryRuntime`, their implementations/delegates, production callers and direct mocks/tests
   base_commit: a2718b26b
-  status: dispatched_read_only
-  objective: Select at most one real production boundary deletion/narrowing candidate between the conversation-append and durable-client-recovery runtimes, or return NO-GO.
+  status: implementation_dispatched_after_pre_edit_review
+  objective: Delete `LiveThreadConversationRuntime` and preserve its exact live async-input behavior as a `ThreadService` inherent method; retain `LiveThreadClientRecoveryRuntime`.
   design_intent: Remove a single-method forwarding surface only if consumers already own the concrete service and no trait-object/mock/provider-neutral contract depends on it.
   invariants: Conversation append remains live async input capable of pending work; client recovery remains a typed durable persisted/published fact with duplicate false semantics; lookup/error/order/history behavior remains exact.
   forbidden_paths: No ResponseItem/Event/schema or recovery-state-machine change, history injection substitution, fabricated recovery, concrete handle exposure, helper/facade/state addition, or merging of the two authorities.
-  next_action: Owner performs exact caller/implementation/mock/behavior/complexity matrices and seeks fixed-reviewer approval before edits.
-  validation: Pending discovery; dev checkout was synchronized to canonical `a2718b26b` and tracked clean except existing untracked artifacts.
+  next_action: Owner performs the exact three-file implementation, fixed-reviewer actual-diff/final review, focused file-subscription/API validation and debug app-server build, then commits in dev.
+  validation: Conversation has one State implementation, one pure ThreadService delegate and one production caller whose receiver is already concrete ThreadService; no trait-object/generic/mock/second implementation exists. The upper `FileSubscriptionThreadHost` injection boundary remains unchanged. The inherent method must preserve `get_thread().await? -> append_message().await`, including submission id, restart permit, pending-input/pending-work and model-visible history behavior. Fixed reviewer PASSed the GO gate. ClientRecovery remains a real `Arc<dyn ...>` injection boundary owning lock, durable segment dedupe/conflict, append+flush, display projection and raw event delivery ordering.
   commit: pending
 
 - id: code-health-221-small-live-runtime-boundary-audit
