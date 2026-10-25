@@ -8,6 +8,7 @@ use app_server_protocol::ThreadStatusChangedNotification;
 use codex_git_info::collect_git_info;
 use codex_git_info::get_git_repo_root;
 use futures::StreamExt;
+use std::collections::HashSet;
 use std::future::Future;
 
 const THREAD_LIST_READ_CONCURRENCY: usize = 8;
@@ -61,7 +62,6 @@ struct ListedThreadProjection {
     thread: Thread,
     stored_lifecycle_status: Option<ThreadLifecycleStatus>,
     lifecycle_overlay: LiveThreadLifecycleOverlay,
-    live_git_info: Option<ApiGitInfo>,
 }
 
 impl ThreadListQuery {
@@ -395,21 +395,31 @@ impl ThreadRequestProcessor {
                 let lifecycle_overlay = self
                     .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
                     .await;
-                let live_git_info = if lifecycle_overlay.has_live_metadata_evidence {
-                    live_thread_git_info(&thread.cwd).await
-                } else {
-                    None
-                };
                 ListedThreadProjection {
                     thread_id,
                     thread,
                     stored_lifecycle_status,
                     lifecycle_overlay,
-                    live_git_info,
                 }
             },
         )
         .await;
+        let live_git_info_by_cwd = collect_bounded_ordered(
+            select_live_metadata_cwds(projections.iter().map(|projection| {
+                (
+                    &projection.thread.cwd,
+                    projection.lifecycle_overlay.has_live_metadata_evidence,
+                )
+            })),
+            THREAD_LIST_READ_CONCURRENCY,
+            |cwd| async move {
+                let git_info = live_thread_git_info(&cwd).await;
+                (cwd, git_info)
+            },
+        )
+        .await
+        .into_iter()
+        .collect::<HashMap<_, _>>();
         let live_metadata_thread_ids =
             select_live_metadata_thread_ids(projections.iter().map(|projection| {
                 (
@@ -438,8 +448,12 @@ impl ThreadRequestProcessor {
                         has_live_in_progress_turn,
                         has_live_metadata_evidence,
                     },
-                live_git_info,
             } = projection;
+            let live_git_info = live_git_info_for_thread(
+                &thread.cwd,
+                has_live_metadata_evidence,
+                &live_git_info_by_cwd,
+            );
             set_thread_status_and_interrupt_stale_turns(
                 &mut thread,
                 status,
@@ -1163,6 +1177,27 @@ fn select_live_metadata_thread_ids(
         .collect()
 }
 
+fn select_live_metadata_cwds<'a>(
+    rows: impl IntoIterator<Item = (&'a AbsolutePathBuf, bool)>,
+) -> Vec<AbsolutePathBuf> {
+    let mut seen = HashSet::new();
+    rows.into_iter()
+        .filter_map(|(cwd, has_live_metadata_evidence)| {
+            (has_live_metadata_evidence && seen.insert(cwd.clone())).then(|| cwd.clone())
+        })
+        .collect()
+}
+
+fn live_git_info_for_thread(
+    cwd: &AbsolutePathBuf,
+    has_live_metadata_evidence: bool,
+    live_git_info_by_cwd: &HashMap<AbsolutePathBuf, Option<ApiGitInfo>>,
+) -> Option<ApiGitInfo> {
+    has_live_metadata_evidence
+        .then(|| live_git_info_by_cwd.get(cwd).cloned().flatten())
+        .flatten()
+}
+
 fn live_thread_lifecycle_overlay_from_facts(
     stored_status: ThreadLifecycleStatus,
     watch_status: ThreadLifecycleStatus,
@@ -1477,6 +1512,43 @@ mod tests {
                 (second_live, true),
             ]),
             vec![first_live, second_live]
+        );
+    }
+
+    #[test]
+    fn live_metadata_git_info_is_planned_once_per_exact_cwd() {
+        let cwd_a = test_path_buf("/workspace/a").abs();
+        let cwd_b = test_path_buf("/workspace/b").abs();
+        let rows = [
+            (&cwd_a, true),
+            (&cwd_a, true),
+            (&cwd_a, false),
+            (&cwd_b, true),
+        ];
+
+        assert_eq!(
+            select_live_metadata_cwds(rows),
+            vec![cwd_a.clone(), cwd_b.clone()]
+        );
+
+        let git_a = ApiGitInfo {
+            sha: Some("abc123".to_string()),
+            branch: Some("main".to_string()),
+            origin_url: Some("https://example.com/a.git".to_string()),
+        };
+        let live_git_info_by_cwd =
+            HashMap::from([(cwd_a.clone(), Some(git_a.clone())), (cwd_b.clone(), None)]);
+        assert!(live_git_info_by_cwd.contains_key(&cwd_b));
+
+        let projected = rows
+            .into_iter()
+            .map(|(cwd, has_live_metadata_evidence)| {
+                live_git_info_for_thread(cwd, has_live_metadata_evidence, &live_git_info_by_cwd)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            projected,
+            vec![Some(git_a.clone()), Some(git_a), None, None]
         );
     }
 
