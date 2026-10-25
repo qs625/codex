@@ -63,19 +63,19 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   reviewer: /self/owner_main/reviewer
   checkout: /Users/bytedance/.morpheus/source_workspace
   branch: main
-  task_type: bounded_rust_performance_discovery
+  task_type: bounded_rust_performance_implementation
   depends_on: performance-266/268 installed effective in `sha256:c139255ee3a37260ceb443d06c6da769bdf440cce4c2d4378aa46fb93ed49b80`
-  files: read-only discovery across Rust runtime/thread-service/app-server; final candidate, if any, must identify a minimal exact file set
+  files: codex-rs/app-server/src/request_processors/turn_processor.rs and only necessary integration coverage in codex-rs/app-server/tests/suite/turn_start/external_root.rs
   base_commit: 72bbe8df3c51b0b925850efa279ddac06bee11fc
-  status: discovery_in_progress
-  objective: Identify at most one new high-leverage payload-proportional or recurring-frequency cost outside performance-258–268 hotspots.
-  design_intent: Delete demonstrably redundant work by reusing existing ownership/lifetime/typed boundaries, without adding schema, cache, persisted state, state machine or broad API.
-  problem_model: The prior bounded clone/allocation tranches are installed; the next tranche requires fresh caller, frequency or payload-size evidence rather than speculative micro-optimization.
-  invariants: Preserve live runtime, persisted history and model-visible context semantics; event/persistence/flush ordering; lock order and concurrency visibility; error/cancel/recovery behavior; provider-neutral boundaries.
-  forbidden_paths: No edits before fixed-reviewer GO, no revisit of performance-258–268 areas, capacity-only tweaks, unsafe, global cache, broad refactor, cost shifting to an independent sink or lifetime, or candidates without payload/frequency evidence.
-  next_action: Owner performs read-only call/lifetime/ownership closure and fixed reviewer pre-edit review, then reports one GO candidate or NO-GO.
-  validation: Pending.
-  commit: none; discovery only
+  status: implementation_in_progress
+  objective: Merge external root turn/start validation with provider-message construction and reuse the PersistedExternal pre-load message, deleting repeated scans, payload copies and deterministic revalidation.
+  design_intent: Build the final provider message once while preserving the existing per-item validation loop, then move the prevalidated owned message across the cold-thread load boundary using the smallest private Option parameter.
+  problem_model: LiveExternal scans all N inputs twice, clones B bytes into a parts Vec, then joins/copies B bytes again; BrowserAnnotation canonicalizes twice. PersistedExternal executes that successful path twice around thread load, producing and dropping a complete first message. This recurring path runs for every external root turn/start.
+  invariants: Preserve top-level and per-item first-error order, Unicode char/separator accounting, empty/whitespace/newline behavior, annotation canonical text, load-before-submit boundary, one-time error tracking, structured user_inputs order/content, provider message bytes, lifecycle/concurrency/history/display semantics and provider-neutral routing.
+  forbidden_paths: Do not replace structured user_inputs with the message, load invalid persisted input, add schema/cache/state/wrapper/broad API/dependency/unsafe/capacity tweaks, revisit performance-258–268, or remove independent sink ownership.
+  next_action: Implement within the two-file bound, obtain fixed reviewer actual-diff PASS, run focused direct/integration tests and a non-release app-server build, then report commit and evidence for PM acceptance.
+  validation: Read-only discovery established the LiveExternal and PersistedExternal call chains. Cost is N V2UserInput items and B Text plus canonical annotation bytes: live drops a second scan, Text clones, parts Vec, join rewrite and duplicate annotation canonicalization; persisted drops a second full validated message pipeline, reducing four scans to one. Final provider message and structured user_inputs remain separate required sinks. Fixed reviewer pre-edit review PASSed with no blocking finding and confirmed the private Option parameter plus single-pass builder as the minimum sufficient design. Required regression matrix covers empty/multiple/whitespace/Unicode-boundary Text, text-elements and unsupported variants, annotation exact/mixed/limit behavior, live repeated turns, cold persisted load gating, single submit/history input and load/submit failure/error tracking.
+  commit: pending
 
 - id: code-health-267-rollback-unit-fixture-arc-ownership
   owner: /self/owner_dev
