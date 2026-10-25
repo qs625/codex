@@ -58,6 +58,25 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-270-bounded-boundary-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_rust_performance_code_health_discovery
+  depends_on: performance-269 installed effective in `sha256:ef75baa0c32cab6bd10dd9716b5e5189f93a64f3861fb7eeb5dd99aa5831a092`
+  files: read-only Rust runtime/thread-service/app-server discovery; final candidate, if any, must identify a minimal exact file set
+  base_commit: 84cc30748ccb0900f9d4f46b5973c74ed0e42927
+  status: discovery_in_progress
+  objective: Identify at most one new evidence-backed performance deletion, duplicate-path deletion or runtime boundary narrowing outside performance-258–269.
+  design_intent: Reuse existing ownership and typed runtime boundaries to remove real work or one redundant owner, without speculative abstraction or state.
+  problem_model: The prior recurring and payload-proportional hotspots are installed; the next tranche requires fresh frequency, payload, ownership-complexity or reachability evidence.
+  invariants: Preserve live/persisted/model-visible semantics, provider/tool/event/persistence/flush ordering, locks, cancellation/error/recovery behavior, and provider-neutral/native-only boundaries.
+  forbidden_paths: No edits before fixed-reviewer GO, no revisit of performance-258–269, capacity-only tweaks, unsafe, global cache, broad refactor, mechanical rename, or candidates without proof of deleted cost or owner.
+  next_action: Owner completes read-only closure and fixed reviewer pre-edit review, then reports one GO candidate or NO-GO.
+  validation: Pending.
+  commit: none; discovery only
+
 - id: performance-269-high-leverage-boundary-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
