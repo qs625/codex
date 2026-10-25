@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `ee5d1e275`; independent of pending performance-199 delivery
   files: persisted/cold `thread/list` page ownership, metadata projection and direct tests only
   base_commit: ee5d1e275
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one repeated O(page-payload) deep clone, metadata reconstruction or complete projection after ThreadStore/state-db returns an owned persisted page and before wire response construction; otherwise return NO-GO.
   constraints: Read-only trace of normal and `useStateDbOnly` persisted listing for one page. Exclude history/rollout fallback, loaded/live overlay redesign, Git metadata lookup already optimized in performance-191, schema, pagination cursor and store query changes.
   go_gate: GO requires a reachable production page, the same owned metadata payload copied or rebuilt more than once without distinct consumers, a local consuming/borrowing fix and deterministic structural coverage.
@@ -51,8 +51,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: `accepts_post_store_thread` now borrows `thread.source` directly for variant-only matching, removing the discarded enriched source and its source/nickname/role/path clones while retaining source→cwd short-circuit order and the accepted-row wire enrichment.
   review: Fixed reviewer exact-diff final PASS with no blocking findings. The variant-only matcher contract, ThreadSpawn payload independence, predicate order and retained wire enrichment are covered.
   merge: canonical main merge commit `8b9ecc2ec`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `8b9ecc2ec`; installed Runtime Capsule remains `sha256:4618513199b859a4097afd3ee24e2e4415ef976c303820f28c0695cad2a67c9d` from source `4e655b07afdf0b1b594d735aceb4c01e1e6688f4`.
-  next_action: Batch with performance-199 in the next complete Runtime Capsule.
+  delivery: Batched with performance-199 in schema-v2/293-entry Runtime Capsule `sha256:505315ab184aa572c85d83dd147007cd735cc8d18c46c9704159ecac10c285d1`, built from canonical source `f6a8ece199156a930f6449699a492aacf98c9297`. Restart request `call_d11ac5d4efef470caa7201bca6853664` completed `committed_active`; control revision `346600` selects it as externalCurrent and active running launch, previous `sha256:4618513199b859a4097afd3ee24e2e4415ef976c303820f28c0695cad2a67c9d`, payload PID/PGID `34950`, app-server PID `34954`, and null pendingSelection/lastFailure. Deep strict codesign PASS. Historical supervision remains degraded independently.
+  next_action: None; installed effective.
   validation: Three direct post-store filter tests and eight related thread-list integrations PASS; `cargo check -p app-server`, debug app-server build, target rustfmt and diff check PASS. Dev tracked clean apart from the existing untracked artifacts directory.
   commit: `685adec6498079d732a91f09a2cdc85c908cc5b6`
 
@@ -65,7 +65,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: performance-198 NO-GO evidence; canonical main `e3f381ab2`
   files: `paginate_thread_turns` structural allocation/index selection and direct unit tests only
   base_commit: e3f381ab2
-  status: canonical_merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Determine whether the current O(H) `Vec<(usize, Turn)>` allocation and H shallow Turn moves can be replaced by index/range selection plus consuming drain/iteration without changing any cursor or ordering behavior; otherwise return NO-GO.
   constraints: Read-only. This is a structural allocation optimization, not a payload clone claim. Cover empty/default/clamped limits, Asc/Desc, forward/backward cursors, anchor exclusion, last page and invalid anchors.
   go_gate: GO requires an exact algebraic mapping from existing filtering/reversal to source indices and output order, zero extra O(H) allocation, no extra full sort/reverse, and a direct exhaustive table-test seam.
@@ -78,8 +78,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: Pagination now computes source `[start,end)` and cursor endpoint indices before consuming the owned Turn Vec, allocates only an explicitly sized O(P) response Vec, moves selected Turns once, and reverses only Desc pages. Empty/error/anchor/limit ordering remains exact.
   review: Fixed reviewer exact-diff PASS; Asc/Desc formulas, endpoint cursors, duplicate first-match and direct test scope have no blocking findings.
   merge: canonical main merge commit `d21f83d1d`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `d21f83d1d`; installed Runtime Capsule remains `sha256:4618513199b859a4097afd3ee24e2e4415ef976c303820f28c0695cad2a67c9d` from source `4e655b07afdf0b1b594d735aceb4c01e1e6688f4`.
-  next_action: Include in the next complete Runtime Capsule; no immediate restart required for this low-risk pagination optimization.
+  delivery: Batched with performance-200 in schema-v2/293-entry Runtime Capsule `sha256:505315ab184aa572c85d83dd147007cd735cc8d18c46c9704159ecac10c285d1`, built from canonical source `f6a8ece199156a930f6449699a492aacf98c9297`. Restart request `call_d11ac5d4efef470caa7201bca6853664` completed `committed_active`; control revision `346600` selects it as externalCurrent and active running launch, previous `sha256:4618513199b859a4097afd3ee24e2e4415ef976c303820f28c0695cad2a67c9d`, payload PID/PGID `34950`, app-server PID `34954`, and null pendingSelection/lastFailure. Deep strict codesign PASS. Historical supervision remains degraded independently.
+  next_action: None; installed effective.
   validation: Six direct pagination tests plus forward/backward, items-view and rollback invalid-anchor integrations PASS; `cargo check -p app-server`, debug app-server build, target rustfmt and diff check PASS.
   commit: `8656e2a9605f8c49ff59ec55a5055acc06b7524e`
 
