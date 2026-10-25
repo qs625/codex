@@ -38,6 +38,25 @@ Code-health tranche 226 is installed effective in Runtime Capsule `sha256:e39cc8
 
 ## Active Work
 
+- id: performance-230-renderer-secondary-bundle-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_frontend_performance_discovery
+  depends_on: canonical main `f22e8ea1f`; follows performance-229 and must use its post-Settings entry as baseline
+  files: root-worker renderer entry/import graph, at most one remaining secondary-only subtree and direct tests
+  base_commit: f22e8ea1f
+  status: discovery_dispatched
+  objective: Identify at most one additional secondary-only eager subtree whose existing-boundary lazy loading reduces the post-229 initial entry by at least roughly 10 KiB gzip; otherwise return NO-GO and stop this bundle-splitting sequence.
+  design_intent: Capture only another material startup win, not fragment the renderer into speculative micro-chunks.
+  invariants: Startup shell, global providers/listeners/shortcuts, conversation/sidebar, routing, all open/close/reopen flows, overlay/error/accessibility semantics, preload/IPC security and existing dynamic chunks remain exact.
+  forbidden_paths: No Settings rework, manualChunks, dependency/version/config change, global provider/listener deferral, new loading UI/state, prefetch/cache, feature removal, duplicate paths, candidate below the materiality threshold, or more than one new boundary.
+  go_gate: GO requires current post-229 production manifest/import evidence, secondary-only reachability, at least ~10 KiB gzip entry reduction with unchanged existing chunks/CSS, an existing safe lazy/error boundary, fixed reviewer pre-edit PASS and focused interaction coverage.
+  next_action: Owner performs one read-only post-229 bundle/import audit and obtains fixed reviewer GO/NO-GO before edits.
+  validation: pending
+  commit: pending
+
 - id: performance-229-renderer-entry-bundle-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
