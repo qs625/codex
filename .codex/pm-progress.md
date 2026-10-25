@@ -37,16 +37,19 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `9e09f0f74`; independent of code-health-213/214 pending Capsule delivery
   files: `LiveThreadGoalRuntime`, its five side-effect methods, concrete adapters, production callers and direct mocks/tests only
   base_commit: 9e09f0f74
-  status: dispatch_pending
+  status: completed_no_go
   objective: Identify at most one goal-runtime capability that has no distinct production consumer, duplicates another retained transition, or can be replaced by an existing narrower runtime fact/effect without changing goal semantics; delete or narrow it, or return NO-GO.
   problem_model: The trait currently groups external mutation preparation, set/clear effects, resume effects and idle continuation. These may be five distinct state transitions, but any obsolete forwarding surface should be removed rather than retained by inertia.
   design_intent: Preserve app-server ownership of persisted goal mutation and ordered notification; keep live runtime responsible only for exact prepare/apply/continue side effects. Prefer a local deletion or signature narrowing at the existing owner/observation point.
   go_gate: GO requires a complete method-to-caller/impl/mock and transition matrix, proof of a real net surface reduction with no substituted abstraction, and fixed-reviewer approval before edits.
   invariants: Persisted mutation ordering, prepare barrier, set/clear effects, resume/reload restoration, idle-only continuation, active-goal liveness, cancellation/error behavior and all external APIs remain exact.
   forbidden_paths: No merging set/clear into a new enum/DTO, no persisted schema/state change, no altered ordering or error surface, no skipping prepare barriers, no special-case tool/UI/provider logic, no broad goal state-machine rewrite. If each method represents a distinct transition, return NO-GO.
-  next_action: Owner performs a read-only transition/caller matrix and requests fixed-reviewer design approval only if the GO gate is met.
-  validation: Pending discovery.
-  commit: pending
+  discovery: NO-GO. Preparation is the pre-persist accounting barrier; set and clear apply distinct post-persist effects; resume restores runtime accounting without starting work; idle continuation is deliberately delayed until response/snapshot/replay ordering is complete. Each method has a distinct production caller, concrete effect and regression coverage.
+  rejected: Removing preparation loses old-goal usage accounting. Combining set/clear requires the forbidden replacement enum and still retains distinct branches. Folding resume restoration into continuation starts work too early or loses paused/budget/complete cleanup. Reusing normal set continuation cannot preserve running/cold resume ordering.
+  review: Fixed reviewer read-only boundary/design audit PASS, confirming the five transitions are distinct and NO-GO is the correct result.
+  next_action: Complete NO-GO. Preserve the current five-method transition boundary unless the underlying goal state machine itself changes under a separately designed tranche.
+  validation: Read-only caller/implementation/test/transition matrix and reviewer audit only; no tracked edits, tests, build, format, lint or benchmark. Dev tracked clean; existing untracked artifacts untouched.
+  commit: none
 
 - id: code-health-214-feedback-runtime-surface-discovery
   owner: /self/owner_dev
