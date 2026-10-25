@@ -48,6 +48,26 @@ Performance/code-health tranches 243 and 248 are installed effective in Runtime 
 
 ## Active Work
 
+- id: performance-249-finalized-input-collection-allocation-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_backend_performance_discovery
+  depends_on: canonical main `f702d0924`; follows installed code-health-248 finalized request boundary
+  files: `model-service-api` finalized Responses compatibility transform collection/allocation path and direct tests only
+  base_commit: f702d0924
+  status: in_progress_read_only_discovery
+  objective: Determine whether the finalized input compatibility transform can eliminate its intermediate tuple Vec and second collection traversal while preserving exact item/source alignment and allocation behavior; otherwise return NO-GO.
+  design_intent: Tighten the newly authoritative single-finalization path so one compatibility pass also uses the minimum simple owned collections, without changing its typed boundary or compatibility policy.
+  problem_model: The current drain/zip/filter-map path collects `(ResponseItem, Source)` pairs into an intermediate Vec and then unzips into two final Vecs. A valid candidate must remove only this transient same-purpose representation with deterministic allocation/traversal savings.
+  invariants: Exact compatible items, order and transform/drop policy; input/source alignment and mismatch fallback; empty/small/large behavior; ownership/drop timing; finalized HTTP/WS types and suffix semantics; serialization, retry, validation and error timing remain exact.
+  forbidden_paths: No compatibility policy change, no finalized type/API expansion, no raw/prepared boundary change, no unsafe, no small-vector/new dependency, no cross-attempt reuse/cache, no protocol/schema change and no wall-clock-only claim.
+  go_gate: GO requires exact current and proposed allocation/traversal counts for empty and nonempty inputs, proof that direct preallocated dual-Vec collection preserves order/alignment/mismatch semantics and drop behavior, the simplest local implementation, fixed reviewer pre-edit PASS and focused transform/drop/mismatch/empty/small/large plus HTTP/WS parity coverage.
+  next_action: Owner performs bounded read-only closure and obtains fixed reviewer GO/NO-GO before any source edit.
+  validation: pending
+  commit: none
+
 - id: code-health-248-finalized-responses-request-boundary-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
