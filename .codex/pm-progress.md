@@ -37,14 +37,17 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: performance-198 NO-GO evidence; canonical main `e3f381ab2`
   files: `paginate_thread_turns` structural allocation/index selection and direct unit tests only
   base_commit: e3f381ab2
-  status: discovery_in_progress
+  status: go_pending_pre_design_review
   objective: Determine whether the current O(H) `Vec<(usize, Turn)>` allocation and H shallow Turn moves can be replaced by index/range selection plus consuming drain/iteration without changing any cursor or ordering behavior; otherwise return NO-GO.
   constraints: Read-only. This is a structural allocation optimization, not a payload clone claim. Cover empty/default/clamped limits, Asc/Desc, forward/backward cursors, anchor exclusion, last page and invalid anchors.
   go_gate: GO requires an exact algebraic mapping from existing filtering/reversal to source indices and output order, zero extra O(H) allocation, no extra full sort/reverse, and a direct exhaustive table-test seam.
   invariants: Cursor bytes/format, anchor exclusion, next/backwards endpoints, more-available rules, page order, limit clamp, invalid-anchor errors and wire schema remain exact.
   forbidden_paths: No cursor/schema change, unsafe, cache/index, payload clone, history projection change, extra O(H) allocation or behavior approximation.
-  next_action: Owner completes a bounded pagination-state trace and returns GO with exact index formulas and table matrix, or NO-GO with counterexample/complexity evidence. No implementation/reviewer before PM approval.
-  validation: pending read-only trace
+  discovery: GO. The keyed pagination Vec is not required: source index ranges and cursor endpoint indices can be computed from `n`, first matching anchor `a`, includeAnchor, direction and clamped limit before consuming the original Vec. Then only selected Turns are moved into one explicitly-sized page Vec; Desc reverses only the page.
+  formulas: Asc start is 0/a/a+1 and selected `[s,min(s+L,n))`; next anchor is last selected when more remain, backwards is first selected. Desc exclusive end is n/a+1/a and selected `[e-min(e,L),e)` in reverse order; next anchor is the last output/source start when older items remain, backwards is first output/source e-1.
+  before_after: Auxiliary allocations O(H) keyed Vec + O(P) page -> O(P) page only; shallow moves H+P -> P; Desc reverse H -> P. Payload clones/bytes remain 0 -> 0 and time remains O(H) due anchor scan/drop.
+  next_action: Fixed reviewer performs read-only pre-design review of exact formula equivalence, cursor serialization timing, duplicate-id first-match behavior, empty-before-parse error priority, limit clamps and exhaustive table tests. No implementation before PASS.
+  validation: complete state/ownership/algebra trace with n=5 sanity matrix; tracked clean; no tests/build required
   commit: none
 
 - id: performance-198-thread-turns-page-ownership-hotspot-discovery
