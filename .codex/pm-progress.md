@@ -37,7 +37,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `e002c7447`; independent of pending loaded-read delivery
   files: `codex-rs/rollout/src/recorder.rs` ordinary pending-item write path and direct recorder tests only
   base_commit: e002c7447
-  status: merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one repeated O(batch-payload) JSON serialization, byte copy or full RolloutItem clone of the same append batch before durable flush; otherwise return NO-GO.
   constraints: Read-only discovery. Trace one normal non-empty append batch and flush. Exclude durability policy, fsync/flush frequency, file format/schema, state-db indexing, compaction, recovery and cross-append buffering redesign.
   go_gate: GO requires a reachable production append, identical payload work repeated without serving separate durable/index consumers, exact partial-write/error/retry evidence, a simplest sufficient local fix and structural coverage.
@@ -50,8 +50,8 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   implementation: Ordinary items now split-borrow the pending Vec and writer for the sole serialization await, advancing only after success. Compacted items retain the original clone/segment/summary/recovery path. Added two direct tests for ordered 2x1 MiB ordinary payload serialization and first-write failure/reopen retry without duplication.
   review: Fixed reviewer exact-diff PASS; no blocking findings, public API/schema/flush/index behavior unchanged, no test hook or unrelated churn.
   merge: canonical main merge commit `a7a7a1031`; PM exact-diff acceptance PASS.
-  pending_capsule_delivery: `a7a7a1031`, batching with performance-194; currently installed capsule source remains `c8c229eed83cedec7e19805fc12aeedd5e9a4f27`.
-  next_action: Build one complete Runtime Capsule from canonical main, request full runtime restart, and verify manifest/signature/release/payload/app-server/control state.
+  delivery: Batched with performance-194 in schema-v2/293-entry Runtime Capsule `sha256:d2d05887fbb27a7092698b1f1ddbbcd4987441971db58a24f89f415d47318bff`, built from canonical source `9122f7cf3bab9162e2239282d2fffc10c11ab333`. Exact restart request `call_2653cb5541cd408ea7b81a296ba6df47` completed `committed_active`; control revision `345968` selects the new release as externalCurrent and active running launch, with previous `sha256:a50a725aa62307e737121894dfbc063ce0b5a03fd9573f009c406e2ece7be544`, payload PID/PGID `22377`, app-server PID `22383`, and null pendingSelection/lastFailure. Deep strict codesign PASS. Historical supervision remains degraded independently.
+  next_action: None; installed effective.
   validation: New ordinary tests PASS; three compact/recovery focused regressions PASS; `cargo check -p rollout` PASS; debug app-server build PASS; target rustfmt and diff check PASS. Full rollout suite 89/90 with unrelated pre-existing stale state-DB assertion failure reproduced alone.
   commit: `53570c93b72ede2bedfc25a0961a60439d248c06`
 
@@ -64,7 +64,7 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   depends_on: canonical main `34caaed6e`; follows installed display-ownership tranche but changes no shared contract
   files: `codex-rs/app-server/src/request_processors/thread_processor/thread_read_activity_projection.rs` loaded `thread/read` typed-turn activity extraction and direct tests only
   base_commit: 34caaed6e
-  status: merged_pending_capsule_delivery
+  status: canonical_merged_installed_effective
   objective: Identify at most one repeated full-display/history clone or O(items) projection of the same immutable live snapshot within one loaded-thread read request; otherwise return NO-GO.
   constraints: Read-only discovery. Trace authoritative live snapshot acquisition and one projection to each wire response. Exclude cold/persisted restore, lifecycle routing changes, schema, pagination, UI, caching and thread-provider redesign.
   go_gate: GO requires a reachable production request, identical payload-sized work repeated after one stable live snapshot, exact include-turns/active-item/usage/error evidence, a simplest sufficient existing-boundary fix and deterministic structural coverage.
@@ -76,10 +76,10 @@ Performance/code-health tranches 186, 188 and 189 are installed effective in Run
   review: Pre-design GO/PASS. Use stable owned partition with separate presence flags, then preserve exit reconciliation order. The existing similarly named helper also has a cold persisted-read caller; that caller must remain on the borrowed path, and only the loaded/projected entry may use the new owned extraction.
   implementation: The loaded typed-display path now takes ownership of projected turns, stably partitions ordinary and synthetic activity turns, moves payloads into their final fields, and then runs the existing exit reconciliation. The cold persisted-read caller remains on the borrowed helper.
   review: Pre-design, exact-diff and final reviews all GO/PASS with no blocking findings.
-  next_action: Batch into the next complete Runtime Capsule delivery; current installed release is `sha256:a50a725aa62307e737121894dfbc063ce0b5a03fd9573f009c406e2ece7be544`.
+  next_action: None; installed effective in Runtime Capsule `sha256:d2d05887fbb27a7092698b1f1ddbbcd4987441971db58a24f89f415d47318bff`.
   validation: owned partition tests 3 PASS; includeTurns regression PASS; `cargo check -p app-server` PASS; non-release app-server build PASS; target rustfmt and diff check PASS. Full app-server reported 539 PASS, 6 unrelated baseline failures and 1 ignored.
   commit: dev `7a21e2050038eb5713ce9cf2ac6dbf387f9cd36d`; canonical merge `0de2d7014`
-  pending_capsule_delivery: canonical `0de2d7014`; installed source remains `c8c229eed83cedec7e19805fc12aeedd5e9a4f27`
+  delivery: Batched with performance-195 in schema-v2/293-entry Runtime Capsule `sha256:d2d05887fbb27a7092698b1f1ddbbcd4987441971db58a24f89f415d47318bff` from canonical source `9122f7cf3bab9162e2239282d2fffc10c11ab333`; restart and installed-state evidence are recorded under performance-195.
 
 - id: performance-193-tool-output-fanout-hotspot-discovery
   owner: /self/owner_dev
