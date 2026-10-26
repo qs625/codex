@@ -92,38 +92,6 @@ async function readGitCommitFiles(cwd, hash) {
   };
 }
 
-async function readGitStatusSnapshot(cwd) {
-  if (typeof cwd !== "string" || !cwd.trim()) {
-    return unavailableStatusSnapshot("No workspace is selected.");
-  }
-
-  const rootResult = await runGit(cwd, ["rev-parse", "--show-toplevel"]);
-  if (!rootResult.ok) {
-    return unavailableStatusSnapshot("This workspace is not a Git repository.");
-  }
-
-  const { root, treeRoot } = await gitRootInfoForCwd(
-    cwd,
-    rootResult.stdout.trim(),
-  );
-  const statusResult = await runGit(root, ["status", "--porcelain=v1", "-z"]);
-  if (!statusResult.ok) {
-    return unavailableStatusSnapshot(
-      "Failed to read Git status.",
-      root,
-      treeRoot,
-    );
-  }
-
-  return {
-    available: true,
-    root,
-    treeRoot,
-    changes: parseGitStatus(statusResult.stdout),
-    error: null,
-  };
-}
-
 async function readGitFileDiff(cwd, options = {}) {
   if (typeof cwd !== "string" || !cwd.trim()) {
     return unavailableFileDiff("No workspace is selected.");
@@ -382,16 +350,6 @@ function unavailableCommitFiles(reason) {
   };
 }
 
-function unavailableStatusSnapshot(reason, root = null, treeRoot = null) {
-  return {
-    available: false,
-    root,
-    treeRoot,
-    changes: [],
-    error: reason,
-  };
-}
-
 async function gitRootInfoForCwd(cwd, root) {
   const prefixResult = await runGit(cwd, ["rev-parse", "--show-prefix"]);
   return {
@@ -540,6 +498,5 @@ module.exports = {
   readGitFileDiff,
   readGitCommitFileDiff,
   readGitCommitFiles,
-  readGitStatusSnapshot,
   readGitSnapshot,
 };

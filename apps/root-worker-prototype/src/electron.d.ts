@@ -463,20 +463,6 @@ declare global {
         error: string | null;
         binary: boolean;
       }>;
-      readGitStatusSnapshot: (cwd: string) => Promise<{
-        available: boolean;
-        root: string | null;
-        treeRoot: string | null;
-        changes: Array<{
-          path: string;
-          originalPath: string | null;
-          stagedStatus: string | null;
-          unstagedStatus: string | null;
-          staged: boolean;
-          unstaged: boolean;
-        }>;
-        error: string | null;
-      }>;
       readLocalFile: (target: string) => Promise<{
         path: string;
         displayPath: string;

@@ -103,7 +103,6 @@ const {
   readGitCommitFiles,
   readGitFileDiff,
   readGitSnapshot,
-  readGitStatusSnapshot,
 } = require("./gitPanel.cjs");
 const { LspManager } = require("./lsp/manager.cjs");
 const {
@@ -1526,7 +1525,6 @@ registerIpcHandler("codex:readGitSnapshot", readGitSnapshot);
 registerIpcHandler("codex:readGitCommitFiles", readGitCommitFiles);
 registerIpcHandler("codex:readGitCommitFileDiff", readGitCommitFileDiff);
 registerIpcHandler("codex:readGitFileDiff", readGitFileDiff);
-registerIpcHandler("codex:readGitStatusSnapshot", readGitStatusSnapshot);
 registerIpcHandler("codex:lspDefinition", (payload) =>
   lspManager.definition({
     filePath: payload.path,
