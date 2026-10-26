@@ -3215,7 +3215,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
- "tracing",
  "transport-client",
  "wiremock",
 ]
@@ -8957,8 +8956,8 @@ dependencies = [
  "serde_json",
  "session-telemetry-api",
  "tempfile",
- "tool-types",
  "toml 0.9.11+spec-1.1.0",
+ "tool-types",
  "transport-client-types",
 ]
 
