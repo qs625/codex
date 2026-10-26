@@ -457,6 +457,7 @@ impl ModelClientSession {
     async fn stream_responses_api(
         &mut self,
         prompt: &Prompt,
+        prepared_tools_json: Option<&[serde_json::Value]>,
         model_info: &ModelInfo,
         session_telemetry: &SharedSessionTelemetry,
         effort: Option<ReasoningEffortConfig>,
@@ -500,6 +501,7 @@ impl ModelClientSession {
             let request = self.client.build_responses_request(
                 &client_setup.api_provider,
                 prompt,
+                prepared_tools_json,
                 model_info,
                 effort,
                 summary,
@@ -603,6 +605,7 @@ impl ModelClientSession {
     async fn stream_responses_websocket(
         &mut self,
         prompt: &Prompt,
+        prepared_tools_json: Option<&[serde_json::Value]>,
         model_info: &ModelInfo,
         session_telemetry: &SharedSessionTelemetry,
         effort: Option<ReasoningEffortConfig>,
@@ -640,6 +643,7 @@ impl ModelClientSession {
             let request = self.client.build_responses_request(
                 &client_setup.api_provider,
                 prompt,
+                prepared_tools_json,
                 model_info,
                 effort,
                 summary,
@@ -893,6 +897,7 @@ impl ModelClientSession {
         match self
             .stream_responses_websocket(
                 prompt,
+                None,
                 model_info,
                 session_telemetry,
                 effort,
@@ -935,6 +940,7 @@ impl ModelClientSession {
     pub async fn stream(
         &mut self,
         prompt: &Prompt,
+        prepared_tools_json: Option<&[serde_json::Value]>,
         model_info: &ModelInfo,
         session_telemetry: &SharedSessionTelemetry,
         effort: Option<ReasoningEffortConfig>,
@@ -962,6 +968,7 @@ impl ModelClientSession {
                     match self
                         .stream_responses_websocket(
                             prompt,
+                            prepared_tools_json,
                             model_info,
                             session_telemetry,
                             effort,
@@ -987,6 +994,7 @@ impl ModelClientSession {
                     return self
                         .stream_responses_api(
                             prompt,
+                            prepared_tools_json,
                             model_info,
                             session_telemetry,
                             effort,
@@ -1001,6 +1009,7 @@ impl ModelClientSession {
 
                 self.stream_responses_api(
                     prompt,
+                    prepared_tools_json,
                     model_info,
                     session_telemetry,
                     effort,
@@ -1019,6 +1028,7 @@ impl ModelClientSession {
                 let stream = self
                     .stream_chat_completions_api(
                         prompt,
+                        prepared_tools_json,
                         model_info,
                         session_telemetry,
                         effort,
@@ -1041,6 +1051,7 @@ impl ModelClientSession {
                 let stream = self
                     .stream_chat_completions_api(
                         prompt,
+                        prepared_tools_json,
                         model_info,
                         session_telemetry,
                         effort,

@@ -68,6 +68,9 @@ pub struct InjectedContextItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub kind: Option<InjectedContextKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub injection_reason: Option<String>,
     pub title: String,
     pub preview: String,
     pub sections: Vec<InjectedContextSection>,
@@ -77,6 +80,8 @@ pub struct InjectedContextItem {
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub enum InjectedContextKind {
+    Initialization,
+    CompactionBoundary,
     InitializationTools,
     CompactionTools,
 }
@@ -85,8 +90,33 @@ pub enum InjectedContextKind {
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct InjectedContextSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub id: Option<String>,
+    #[serde(default = "default_injected_context_section_kind")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub placement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub order: Option<u32>,
     pub label: String,
     pub text: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::protocol::deserialize_known_init_context_structured"
+    )]
+    #[ts(optional)]
+    pub structured: Option<crate::protocol::InitContextStructured>,
+}
+
+fn default_injected_context_section_kind() -> String {
+    "other".to_string()
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema)]
@@ -553,18 +583,50 @@ mod tests {
         let tools = InjectedContextItem {
             id: "tools-1".into(),
             kind: Some(InjectedContextKind::InitializationTools),
+            injection_reason: Some("initialization".into()),
             title: "Initialization Tools".into(),
             preview: "1 tool specification captured at initialization".into(),
             sections: vec![InjectedContextSection {
+                id: Some("tools-1:0".into()),
+                kind: "tools".into(),
+                channel: Some("developer".into()),
+                placement: Some("initialContext".into()),
+                order: Some(0),
                 label: "Tools".into(),
                 text: "[]".into(),
+                structured: Some(crate::protocol::InitContextStructured::Tools {
+                    tools: Vec::new(),
+                }),
             }],
         };
+        let serialized = serde_json::to_value(&tools)
+            .expect("initialization tools context should serialize");
+        assert_eq!(serialized.get("kind"), Some(&json!("initializationTools")));
         assert_eq!(
-            serde_json::to_value(tools)
-                .expect("initialization tools context should serialize")
-                .get("kind"),
-            Some(&json!("initializationTools"))
+            serialized.get("injectionReason"),
+            Some(&json!("initialization"))
+        );
+        assert_eq!(
+            serialized.pointer("/sections/0/structured/type"),
+            Some(&json!("tools"))
+        );
+        let completed = crate::protocol::EventMsg::ItemCompleted(
+            crate::protocol::ItemCompletedEvent {
+                thread_id: crate::ThreadId::new(),
+                turn_id: "turn-1".into(),
+                item: TurnItem::InjectedContext(tools),
+                completed_at_ms: 1,
+            },
+        );
+        let completed_json =
+            serde_json::to_value(completed).expect("serialize live ItemCompleted");
+        assert_eq!(
+            completed_json.pointer("/item/injectionReason"),
+            Some(&json!("initialization"))
+        );
+        assert_eq!(
+            completed_json.pointer("/item/sections/0/structured/type"),
+            Some(&json!("tools"))
         );
     }
 }

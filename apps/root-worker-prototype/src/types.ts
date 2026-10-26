@@ -1,3 +1,7 @@
+import type { InitContextStructured } from "../../../codex-rs/app-server-protocol/schema/typescript/InitContextStructured";
+
+export type { InitContextStructured };
+
 export type ThreadOrigin =
   | "cli"
   | "vscode"
@@ -77,12 +81,23 @@ export type ThreadItem = ThreadItemTimestamps &
     | {
         type: "injectedContext";
         id: string;
-        kind?: "initializationTools" | "compactionTools";
+        kind?:
+          | "initialization"
+          | "compactionBoundary"
+          | "initializationTools"
+          | "compactionTools";
+        injectionReason?: string;
         title: string;
         preview: string;
         sections: Array<{
+          id?: string;
+          kind?: string;
+          channel?: string;
+          placement?: string;
+          order?: number;
           label: string;
           text: string;
+          structured?: InitContextStructured;
         }>;
       }
     | {
@@ -1072,12 +1087,14 @@ export type ConversationEntry = {
     | "context";
   compactSummary?: string | null;
   injectedContext?: {
+    kind?: Extract<ThreadItem, { type: "injectedContext" }>["kind"];
+    injectionReason?: string;
     title: string;
     preview: string;
-    sections: Array<{
-      label: string;
-      text: string;
-    }>;
+    sections: Extract<
+      ThreadItem,
+      { type: "injectedContext" }
+    >["sections"];
   };
 };
 

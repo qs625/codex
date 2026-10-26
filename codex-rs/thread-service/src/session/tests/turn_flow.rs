@@ -5617,28 +5617,13 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
         )),
         "materialized rollout should include the initial context messages"
     );
-    let tools_json = resumed
-        .history
-        .iter()
-        .find_map(|item| match item {
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
-                TurnItem::InjectedContext(context) if context.title == "Initialization Tools" => {
-                    context
-                        .sections
-                        .first()
-                        .map(|section| section.text.as_str())
-                }
-                _ => None,
-            },
-            _ => None,
-        })
-        .expect("new threads should persist a typed initialization Tools display item");
-    let persisted_json: serde_json::Value =
-        serde_json::from_str(tools_json).expect("Tools display payload should be valid JSON");
-    assert_eq!(
-        persisted_json,
-        serde_json::to_value(&expected_specs).expect("serialize expected tool specs"),
-        "display payload must preserve every provider-visible ToolSpec field exactly"
+    assert!(
+        resumed.history.iter().all(|item| !matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(&event.item, TurnItem::InjectedContext(_))
+        )),
+        "initial history prepares stable display identity but defers the exact tool fact until pre-dispatch"
     );
     session
         .record_context_updates_and_set_reference_context_item(&turn_context)
@@ -5664,8 +5649,8 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
                     )
             ))
             .count(),
-        1,
-        "ordinary updates must not emit or rewrite the init-time Tools snapshot"
+        0,
+        "ordinary updates must not emit the deferred init-time Tools snapshot"
     );
     let persisted_turn_context = resumed.history.iter().find_map(|item| match item {
         RolloutItem::TurnContext(ctx) => Some(ctx.clone()),
@@ -5675,6 +5660,166 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
         serde_json::to_value(persisted_turn_context).expect("serialize persisted turn context"),
         serde_json::to_value(current_context).expect("serialize current turn context")
     );
+}
+
+#[tokio::test]
+async fn recovered_matching_initialization_fact_installs_tools_updated_reference_state() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let stale_reference = session
+        .reference_context_item()
+        .await
+        .expect("prepared reference context");
+    let prepared_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "example",
+        "description": "example",
+        "strict": false,
+        "parameters": {"type": "object"}
+    })];
+    session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &prepared_tools,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect("persist initial fact");
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(stale_reference));
+    }
+
+    session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &prepared_tools,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect("recover matching fact");
+
+    let recovered = session
+        .reference_context_item()
+        .await
+        .and_then(|item| item.init_context_snapshot)
+        .expect("recovered tools-updated snapshot");
+    let prepared = recovered
+        .prepared_display_item
+        .expect("recovered prepared display");
+    let tools = prepared
+        .sections
+        .iter()
+        .find(|section| section.kind == "tools")
+        .expect("tools section");
+    assert!(matches!(
+        tools.structured,
+        Some(protocol::protocol::InitContextStructured::Tools { .. })
+    ));
+    assert_eq!(
+        recovered
+            .assembly
+            .expect("recovered envelope")
+            .sections,
+        prepared.sections
+    );
+}
+
+#[tokio::test]
+async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let cancellation_token = tokio_util::sync::CancellationToken::new();
+
+    for name in ["first", "later-sampling", "retry"] {
+        let prepared_tools = vec![serde_json::json!({
+            "type": "function",
+            "name": name,
+            "description": name,
+            "strict": false,
+            "parameters": {"type": "object"}
+        })];
+        session
+            .persist_initial_tools_before_dispatch(
+                &turn_context,
+                &prepared_tools,
+                &cancellation_token,
+            )
+            .await
+            .expect("persist or reuse the canonical initialization fact");
+    }
+
+    let display_items = session.display_rollout_items.lock().await;
+    let completed_contexts = display_items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+                TurnItem::InjectedContext(context)
+                    if context.kind
+                        == Some(protocol::items::InjectedContextKind::Initialization) =>
+                {
+                    Some(context)
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    drop(display_items);
+    assert_eq!(
+        completed_contexts.len(),
+        1,
+        "repeated sampling and retry must not duplicate ItemCompleted"
+    );
+    let completed_tools = completed_contexts[0]
+        .sections
+        .iter()
+        .filter(|section| section.kind == "tools")
+        .collect::<Vec<_>>();
+    let [completed_tool] = completed_tools.as_slice() else {
+        panic!("ItemCompleted must contain exactly one Tools section");
+    };
+    assert!(
+        completed_tool.text.contains("\"name\": \"first\""),
+        "the first initialization capture remains canonical"
+    );
+
+    let snapshot = session
+        .reference_context_item()
+        .await
+        .and_then(|item| item.init_context_snapshot)
+        .expect("tools-updated reference snapshot");
+    let prepared = snapshot
+        .prepared_display_item
+        .expect("canonical prepared display");
+    let prepared_tools = prepared
+        .sections
+        .iter()
+        .filter(|section| section.kind == "tools")
+        .collect::<Vec<_>>();
+    let [prepared_tool] = prepared_tools.as_slice() else {
+        panic!("prepared display must contain exactly one Tools section");
+    };
+    let assembly = snapshot.assembly.expect("canonical injected context envelope");
+    let envelope_tools = assembly
+        .sections
+        .iter()
+        .filter(|section| section.kind == "tools")
+        .collect::<Vec<_>>();
+    let [envelope_tool] = envelope_tools.as_slice() else {
+        panic!("injected context envelope must contain exactly one Tools section");
+    };
+    assert_eq!(*prepared_tool, *completed_tool);
+    assert_eq!(*envelope_tool, *completed_tool);
 }
 
 #[tokio::test]

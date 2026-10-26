@@ -93,6 +93,7 @@ pub struct RunningCommandSnapshot {
     pub tty: bool,
     pub notify_on: CommandNotificationFilter,
     pub latest_output_tail: Option<String>,
+    pub latest_output_tail_truncated: bool,
     pub latest_output_bytes: Vec<u8>,
     pub replay_truncated: bool,
     pub replay_through_sequence: u64,

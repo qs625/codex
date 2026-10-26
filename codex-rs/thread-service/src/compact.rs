@@ -3,7 +3,6 @@ use std::time::Instant;
 
 use crate::client_common::PromptBuildParams;
 use crate::client_common::build_prompt;
-use crate::event_mapping::injected_context_item_from_response_items;
 #[cfg(test)]
 use crate::session::PreviousTurnSettings;
 use crate::session::session::Session;
@@ -41,6 +40,8 @@ use protocol::protocol::CodexErrorInfo;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::EventMsg;
+use protocol::protocol::ItemCompletedEvent;
+use protocol::protocol::RolloutItem;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::WarningEvent;
 use protocol::user_input::UserInput;
@@ -567,7 +568,7 @@ async fn run_compact_task_inner_impl(
     let fresh_initial_context = sess
         .build_fresh_compact_initial_context(turn_context.as_ref())
         .await?;
-    let reference_context_item = Some(fresh_initial_context.reference_context_item);
+    let mut reference_context_item = Some(fresh_initial_context.reference_context_item);
     let initial_context_items = match initial_context_injection {
         InitialContextInjection::BeforeLastUserMessage => {
             fresh_initial_context.response_items.clone()
@@ -594,26 +595,69 @@ async fn run_compact_task_inner_impl(
         replacement_history: Vec::new(),
         ..compaction_item
     };
-    sess.replace_compacted_history(
+    let mut boundary_item = fresh_initial_context.display_item;
+    if let Some(effective_tool_specs) = effective_tool_specs {
+        let prepared_tools =
+            tool_service_api::create_tools_json_for_responses_api(effective_tool_specs).map_err(
+                |err| CodexErr::Fatal(format!("failed to prepare compact tool audit: {err}")),
+            )?;
+        boundary_item.injection_reason = Some("compaction".to_string());
+        let order = boundary_item.sections.len() as u32;
+        boundary_item.sections.push(protocol::items::InjectedContextSection {
+            id: Some(format!("{}:{order}", boundary_item.id)),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(order),
+            label: "Tools".to_string(),
+            text: serde_json::to_string_pretty(&prepared_tools).map_err(|err| {
+                CodexErr::Fatal(format!("failed to serialize compact tool audit: {err}"))
+            })?,
+            structured: Some(protocol::protocol::InitContextStructured::Tools {
+                tools: crate::session::tool_facts(&prepared_tools),
+            }),
+        });
+        boundary_item.preview = format!(
+            "{} context sections and {} tool specifications captured at compaction",
+            boundary_item.sections.len().saturating_sub(1),
+            prepared_tools.len()
+        );
+        if let Some(snapshot) = reference_context_item
+            .as_mut()
+            .and_then(|item| item.init_context_snapshot.as_mut())
+        {
+            snapshot.prepared_display_item = Some(boundary_item.clone());
+            if let Some(assembly) = snapshot.assembly.as_mut() {
+                assembly.injection_reason = boundary_item.injection_reason.clone();
+                assembly.sections = boundary_item.sections.clone();
+            }
+        }
+    }
+    let boundary_event = EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id: sess.conversation_id,
+        turn_id: turn_context.sub_id.clone(),
+        item: TurnItem::InjectedContext(boundary_item.clone()),
+        completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
+    });
+    sess.replace_compacted_history_with_boundary(
         post_compact_history,
         post_compact_response_items,
         reference_context_item,
         compacted_item,
+        RolloutItem::EventMsg(boundary_event.clone()),
         fresh_initial_context.user_instructions,
     )
     .await?;
     *compaction_committed = true;
-    if let Some(effective_tool_specs) = effective_tool_specs {
-        sess.emit_compaction_tools_if_missing(&turn_context, effective_tool_specs)
-            .await;
-    }
     sess.recompute_token_usage(&turn_context).await;
 
     sess.emit_turn_item_completed(&turn_context, TurnItem::ContextCompaction(compaction_item))
         .await;
-    if let Some(item) = injected_context_item_from_response_items(&initial_context_items) {
-        sess.emit_turn_item_completed(&turn_context, item).await;
-    }
+    sess.deliver_event_raw(protocol::protocol::Event {
+        id: turn_context.sub_id.clone(),
+        msg: boundary_event,
+    })
+    .await;
     let warning = EventMsg::Warning(WarningEvent {
         message: "Heads up: Long threads and multiple compactions can cause the model to be less accurate. Start a new thread when possible to keep threads small and targeted.".to_string(),
     });
@@ -805,6 +849,7 @@ async fn run_isolated_compact_sampling_inner(
             request: model_service_api::ResponsesModelRequest {
                 input: prompt.input,
                 tools: prompt.tools,
+                prepared_tools_json: None,
                 parallel_tool_calls: prompt.parallel_tool_calls,
                 base_instructions: prompt.base_instructions,
                 personality: prompt.personality,

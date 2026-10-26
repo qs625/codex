@@ -19,6 +19,16 @@ impl AvailablePluginsInstructions {
             plugins: plugins.to_vec(),
         })
     }
+
+    pub fn structured_facts(&self) -> Vec<protocol::protocol::InitContextPluginFact> {
+        self.plugins
+            .iter()
+            .map(|plugin| protocol::protocol::InitContextPluginFact {
+                display_name: plugin.display_name.clone(),
+                description: plugin.description.clone(),
+            })
+            .collect()
+    }
 }
 
 impl ContextualUserFragment for AvailablePluginsInstructions {

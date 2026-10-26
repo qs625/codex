@@ -11,6 +11,9 @@ fn serialize_multiagent_context_without_direct_subagents() {
   <current_thread_canonical_path>/root</current_thread_canonical_path>
 </multiagent_context>"#
     );
+    let fact = context.structured_fact();
+    assert_eq!(fact.current_thread_path, "/root");
+    assert!(fact.direct_subagent_paths.is_empty());
 }
 
 #[test]
@@ -36,5 +39,11 @@ fn serialize_multiagent_context_with_direct_subagents() {
     <canonical_path>/root/worker/tester</canonical_path>
   </direct_subagents>
 </multiagent_context>"#
+    );
+    let fact = context.structured_fact();
+    assert_eq!(fact.current_thread_path, "/root/worker");
+    assert_eq!(
+        fact.direct_subagent_paths,
+        vec!["/root/worker/researcher", "/root/worker/tester"]
     );
 }

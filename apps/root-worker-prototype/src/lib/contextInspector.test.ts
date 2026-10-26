@@ -4,57 +4,37 @@ import assert from "node:assert/strict";
 import {
   buildContextSectionPresentation,
   contextCapturedBytes,
-  contextScanLines,
-  contextSectionKind,
   findInjectedContextItem,
   findVisibleInjectedContextItem,
 } from "./contextInspector";
 import type { ThreadItem } from "../types";
 
-test("classifies the supported context section labels conservatively", () => {
-  assert.deepEqual(
-    [
-      "Skills",
-      "Plugins",
-      "Apps",
-      "Agent definitions",
-      "Workflows",
-      "Permission instructions",
-      "Agent Role",
-      "Project instructions",
-    ].map(contextSectionKind),
-    [
-      "skills",
-      "plugins",
-      "apps",
-      "agents",
-      "workflows",
-      "permissions",
-      "agentRole",
-      "generic",
-    ],
+test("uses only known structured discriminants for semantic presentation", () => {
+  const skills = buildContextSectionPresentation({
+    type: "skills",
+    skills: [],
+    rootAliases: [],
+    totalCount: 0,
+    omittedCount: 0,
+    truncatedDescriptionChars: 0,
+    truncatedDescriptionCount: 0,
+  });
+  assert.equal(skills.kind, "skills");
+  assert.equal(skills.summaryLabel, "Skill context UI summary");
+  assert.equal(skills.structured?.type, "skills");
+
+  assert.deepEqual(buildContextSectionPresentation(undefined), {
+    kind: "exact",
+    eyebrow: "Context",
+    summaryLabel: "Exact text",
+    structured: null,
+  });
+  assert.equal(
+    buildContextSectionPresentation(
+      { type: "futureVariant" } as never,
+    ).structured,
+    null,
   );
-});
-
-test("builds bounded UI scan lines without changing exact section text", () => {
-  const exactText = [
-    "# Skills",
-    "- First skill",
-    "- First skill",
-    `- ${"x".repeat(160)}`,
-    "- Fourth",
-    "- Fifth",
-    "- Sixth",
-    "- Seventh",
-  ].join("\n");
-  const presentation = buildContextSectionPresentation("Skills", exactText);
-
-  assert.equal(presentation.summaryLabel, "Skill context UI summary");
-  assert.equal(presentation.scanLines.length, 6);
-  assert.equal(presentation.scanLines[2]?.length, 120);
-  assert.equal(exactText.includes("# Skills"), true);
-  assert.deepEqual(contextScanLines(""), []);
-  assert.equal(buildContextSectionPresentation("Unknown", "").isEmpty, true);
 });
 
 test("counts UTF-8 bytes and finds only the requested typed context item", () => {
@@ -102,9 +82,27 @@ test("resolves selection only from the active visible conversation projection", 
             timestamp: "09:41",
             attachments: [],
             injectedContext: {
+              kind: "compactionBoundary",
+              injectionReason: "context compacted",
               title: "Init Context",
               preview: "Restored",
-              sections: [{ label: "Skills", text: "exact" }],
+              sections: [
+                {
+                  id: "skills",
+                  kind: "skills",
+                  label: "Skills",
+                  text: "exact",
+                  structured: {
+                    type: "skills",
+                    skills: [],
+                    rootAliases: [],
+                    totalCount: 0,
+                    omittedCount: 0,
+                    truncatedDescriptionChars: 0,
+                    truncatedDescriptionCount: 0,
+                  },
+                },
+              ],
             },
           },
         ],
@@ -114,6 +112,9 @@ test("resolves selection only from the active visible conversation projection", 
   );
 
   assert.equal(visible?.id, "context-visible");
+  assert.equal(visible?.kind, "compactionBoundary");
+  assert.equal(visible?.injectionReason, "context compacted");
   assert.equal(visible?.sections[0]?.text, "exact");
+  assert.equal(visible?.sections[0]?.structured?.type, "skills");
   assert.equal(findVisibleInjectedContextItem([], selection), null);
 });

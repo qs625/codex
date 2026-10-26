@@ -1865,6 +1865,16 @@ async fn run_sampling_request_inner(
             output_schema: turn_context.final_output_json_schema.clone(),
             output_schema_strict: !is_guardian_reviewer_source(&turn_context.session_source),
         });
+        let prepared_tools_json =
+            tool_service_api::create_tools_json_for_responses_api(&prompt.tools).map_err(|err| {
+                CodexErr::Fatal(format!("failed to prepare provider tool definitions: {err}"))
+            })?;
+        sess.persist_initial_tools_before_dispatch(
+            &turn_context,
+            &prepared_tools_json,
+            &cancellation_token,
+        )
+            .await?;
         let err = match try_run_sampling_request(TrySamplingRequest {
             tool_inputs: Arc::clone(&tool_inputs),
             sess: Arc::clone(&sess),
@@ -1874,6 +1884,7 @@ async fn run_sampling_request_inner(
             turn_metadata_header,
             turn_diff_tracker: Arc::clone(&turn_diff_tracker),
             prompt,
+            prepared_tools_json,
             cancellation_token: cancellation_token.child_token(),
             assistant_message_display_id: assistant_message_display_id.clone(),
             assistant_message_projection_already_committed: checkpoint_canonical_assistant_message
@@ -2407,6 +2418,7 @@ struct TrySamplingRequest<'a> {
     turn_metadata_header: Option<&'a str>,
     turn_diff_tracker: SharedTurnDiffTracker,
     prompt: Prompt,
+    prepared_tools_json: Vec<serde_json::Value>,
     cancellation_token: CancellationToken,
     assistant_message_display_id: Option<String>,
     assistant_message_projection_already_committed: bool,
@@ -2787,6 +2799,7 @@ async fn try_run_sampling_request(
         turn_metadata_header,
         turn_diff_tracker,
         prompt,
+        prepared_tools_json,
         cancellation_token,
         assistant_message_display_id,
         assistant_message_projection_already_committed,
@@ -2809,6 +2822,7 @@ async fn try_run_sampling_request(
     );
     let model_request = responses_model_request_from_prompt(
         prompt,
+        Some(prepared_tools_json),
         turn_context.model_info.slug.clone(),
         turn_context.reasoning_effort,
         turn_context.reasoning_summary,
@@ -3551,6 +3565,7 @@ async fn try_run_sampling_request(
 
 fn responses_model_request_from_prompt(
     prompt: Prompt,
+    prepared_tools_json: Option<Vec<serde_json::Value>>,
     model: String,
     reasoning_effort: Option<protocol::openai_models::ReasoningEffort>,
     reasoning_summary: protocol::config_types::ReasoningSummary,
@@ -3569,6 +3584,7 @@ fn responses_model_request_from_prompt(
     model_service_api::ResponsesModelRequest {
         input,
         tools,
+        prepared_tools_json,
         parallel_tool_calls,
         base_instructions,
         personality,

@@ -8,6 +8,31 @@
     "AgentPath": {
       "type": "string"
     },
+    "BrowserAnnotationSelection": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selectorHint": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "selectorHint",
+        "summary"
+      ],
+      "type": "object"
+    },
     "ByteRange": {
       "properties": {
         "end": {
@@ -562,8 +587,638 @@
       ],
       "type": "object"
     },
+    "InitContextAgentFact": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "description",
+        "name"
+      ],
+      "type": "object"
+    },
+    "InitContextEnvironmentEntryFact": {
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shell": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cwd",
+        "shell"
+      ],
+      "type": "object"
+    },
+    "InitContextNetworkFact": {
+      "properties": {
+        "allowedDomains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deniedDomains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "allowedDomains",
+        "deniedDomains"
+      ],
+      "type": "object"
+    },
+    "InitContextPluginFact": {
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "displayName"
+      ],
+      "type": "object"
+    },
+    "InitContextRunningCommandFact": {
+      "properties": {
+        "callId": {
+          "type": "string"
+        },
+        "commandId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "latestOutputTail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notifyOn": {
+          "type": "string"
+        },
+        "outputTruncated": {
+          "type": "boolean"
+        },
+        "tty": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "callId",
+        "commandId",
+        "label",
+        "notifyOn",
+        "outputTruncated",
+        "tty"
+      ],
+      "type": "object"
+    },
+    "InitContextSkillFact": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "pluginId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "description",
+        "name",
+        "path",
+        "scope"
+      ],
+      "type": "object"
+    },
+    "InitContextStructured": {
+      "oneOf": [
+        {
+          "properties": {
+            "tools": {
+              "items": {
+                "$ref": "#/definitions/InitContextToolFact"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "tools"
+              ],
+              "title": "ToolsInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "tools",
+            "type"
+          ],
+          "title": "ToolsInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "approvalPolicy": {
+              "type": "string"
+            },
+            "approvalsReviewer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "execPermissionApprovals": {
+              "type": "boolean"
+            },
+            "networkAccess": {
+              "type": "boolean"
+            },
+            "requestPermissionsTool": {
+              "type": "boolean"
+            },
+            "sandboxPolicy": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "permissions"
+              ],
+              "title": "PermissionsInitContextStructuredType",
+              "type": "string"
+            },
+            "writableRoots": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "approvalPolicy",
+            "execPermissionApprovals",
+            "networkAccess",
+            "requestPermissionsTool",
+            "sandboxPolicy",
+            "type",
+            "writableRoots"
+          ],
+          "title": "PermissionsInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "type": {
+              "enum": [
+                "apps"
+              ],
+              "title": "AppsInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "available",
+            "type"
+          ],
+          "title": "AppsInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "omittedCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "rootAliases": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "skills": {
+              "items": {
+                "$ref": "#/definitions/InitContextSkillFact"
+              },
+              "type": "array"
+            },
+            "totalCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "truncatedDescriptionChars": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "truncatedDescriptionCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "skills"
+              ],
+              "title": "SkillsInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "omittedCount",
+            "rootAliases",
+            "skills",
+            "totalCount",
+            "truncatedDescriptionChars",
+            "truncatedDescriptionCount",
+            "type"
+          ],
+          "title": "SkillsInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "omittedCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "workflows"
+              ],
+              "title": "WorkflowsInitContextStructuredType",
+              "type": "string"
+            },
+            "workflows": {
+              "items": {
+                "$ref": "#/definitions/InitContextWorkflowFact"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "omittedCount",
+            "type",
+            "workflows"
+          ],
+          "title": "WorkflowsInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "agents": {
+              "items": {
+                "$ref": "#/definitions/InitContextAgentFact"
+              },
+              "type": "array"
+            },
+            "omittedCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "agents"
+              ],
+              "title": "AgentsInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "agents",
+            "omittedCount",
+            "type"
+          ],
+          "title": "AgentsInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "plugins": {
+              "items": {
+                "$ref": "#/definitions/InitContextPluginFact"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "plugins"
+              ],
+              "title": "PluginsInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "plugins",
+            "type"
+          ],
+          "title": "PluginsInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "agentRole"
+              ],
+              "title": "AgentRoleInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "type"
+          ],
+          "title": "AgentRoleInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "currentDate": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "environments": {
+              "items": {
+                "$ref": "#/definitions/InitContextEnvironmentEntryFact"
+              },
+              "type": "array"
+            },
+            "network": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/InitContextNetworkFact"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timezone": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "environment"
+              ],
+              "title": "EnvironmentInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "environments",
+            "type"
+          ],
+          "title": "EnvironmentInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "currentThreadPath": {
+              "type": "string"
+            },
+            "directSubagentPaths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "multiAgentContext"
+              ],
+              "title": "MultiAgentContextInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "currentThreadPath",
+            "directSubagentPaths",
+            "type"
+          ],
+          "title": "MultiAgentContextInitContextStructured",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "activeSubscriptionCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "pendingPollEventItemCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "pendingPollEventSourceCount": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "runningCommands": {
+              "items": {
+                "$ref": "#/definitions/InitContextRunningCommandFact"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "runtimeActivity"
+              ],
+              "title": "RuntimeActivityInitContextStructuredType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "activeSubscriptionCount",
+            "pendingPollEventItemCount",
+            "pendingPollEventSourceCount",
+            "runningCommands",
+            "type"
+          ],
+          "title": "RuntimeActivityInitContextStructured",
+          "type": "object"
+        }
+      ]
+    },
+    "InitContextToolFact": {
+      "properties": {
+        "auditJson": true,
+        "inputSchema": {
+          "$ref": "#/definitions/InitContextToolInputSchema"
+        }
+      },
+      "required": [
+        "auditJson",
+        "inputSchema"
+      ],
+      "type": "object"
+    },
+    "InitContextToolInputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "captured_bytes": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "schema": true,
+            "status": {
+              "enum": [
+                "complete"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "captured_bytes",
+            "schema",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "captured_bytes": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "max_bytes": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "status": {
+              "enum": [
+                "omittedDueToSize"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "captured_bytes",
+            "max_bytes",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "enum": [
+                "unavailable"
+              ],
+              "title": "UnavailableInitContextToolInputSchemaStatus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "UnavailableInitContextToolInputSchema",
+          "type": "object"
+        }
+      ]
+    },
+    "InitContextWorkflowFact": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "whenToUse": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "description",
+        "id",
+        "name",
+        "source",
+        "whenToUse"
+      ],
+      "type": "object"
+    },
     "InjectedContextKind": {
       "enum": [
+        "initialization",
+        "compactionBoundary",
         "initializationTools",
         "compactionTools"
       ],
@@ -571,8 +1226,48 @@
     },
     "InjectedContextSection": {
       "properties": {
+        "channel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "default": "other",
+          "type": "string"
+        },
         "label": {
           "type": "string"
+        },
+        "order": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "placement": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "structured": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InitContextStructured"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "text": {
           "type": "string"
@@ -1518,6 +2213,12 @@
           "properties": {
             "id": {
               "type": "string"
+            },
+            "injectionReason": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "kind": {
               "anyOf": [
@@ -3515,6 +4216,53 @@
             "type"
           ],
           "title": "MentionUserInput",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "annotation_session_id": {
+              "type": "string"
+            },
+            "browser_tab_id": {
+              "type": "string"
+            },
+            "comment": {
+              "type": "string"
+            },
+            "destination_thread_id": {
+              "type": "string"
+            },
+            "page_title": {
+              "type": "string"
+            },
+            "page_url": {
+              "type": "string"
+            },
+            "selections": {
+              "items": {
+                "$ref": "#/definitions/BrowserAnnotationSelection"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "browserAnnotation"
+              ],
+              "title": "BrowserAnnotationUserInputType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "annotation_session_id",
+            "browser_tab_id",
+            "comment",
+            "destination_thread_id",
+            "page_title",
+            "page_url",
+            "selections",
+            "type"
+          ],
+          "title": "BrowserAnnotationUserInput",
           "type": "object"
         }
       ]

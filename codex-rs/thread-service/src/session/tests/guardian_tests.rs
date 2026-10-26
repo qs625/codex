@@ -453,6 +453,23 @@ async fn process_compacted_history_preserves_separate_guardian_developer_message
     turn_context.session_source = guardian_source;
     turn_context.developer_instructions = Some(guardian_policy.clone());
 
+    let assembled = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("guardian initial context");
+    let guardian_section = assembled
+        .display_item
+        .sections
+        .last()
+        .expect("guardian section should be final");
+    assert_eq!(guardian_section.text, guardian_policy);
+    assert_eq!(guardian_section.kind, "agentRole");
+    assert!(matches!(
+        guardian_section.structured.as_ref(),
+        Some(protocol::protocol::InitContextStructured::AgentRole(role))
+            if role.name == GUARDIAN_REVIEWER_NAME && role.source.is_some()
+    ));
+
     let refreshed = crate::compact::process_compacted_history(
         &session,
         &turn_context,

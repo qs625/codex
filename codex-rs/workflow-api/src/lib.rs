@@ -1024,7 +1024,14 @@ fn truncate_instructions(instructions: String) -> String {
     format!("{}{TRUNCATED_NOTICE}", &instructions[..end])
 }
 
-pub fn render_available_workflows_body(registry: &WorkflowRegistry) -> Option<String> {
+#[derive(Debug, Clone, PartialEq)]
+pub struct AvailableWorkflowsRender {
+    pub body: String,
+    pub workflows: Vec<WorkflowSummary>,
+    pub omitted_count: usize,
+}
+
+pub fn render_available_workflows(registry: &WorkflowRegistry) -> Option<AvailableWorkflowsRender> {
     if registry.workflows.is_empty() {
         return None;
     }
@@ -1032,6 +1039,7 @@ pub fn render_available_workflows_body(registry: &WorkflowRegistry) -> Option<St
     let mut body = String::from(
         "\nWorkflows are scripted, resumable multi-agent procedures. Use `workflow_list` or `workflow_describe` when the user asks for a structured workflow and the task matches one of the entries below. Use `workflow_start`, `workflow_status`, `workflow_resume`, and `workflow_abort` to manage a workflow run.\n\n",
     );
+    let mut workflows = Vec::new();
     let mut used_chars = body.chars().count();
     for (index, workflow) in registry.workflows.iter().enumerate() {
         let mut entry = format!(
@@ -1075,12 +1083,28 @@ pub fn render_available_workflows_body(registry: &WorkflowRegistry) -> Option<St
             break;
         }
         body.push_str(&entry);
+        let mut rendered = workflow.clone();
+        rendered.name = truncate_for_context(&workflow.name);
+        rendered.description = truncate_for_context(&workflow.description);
+        if !workflow.when_to_use.is_empty() {
+            rendered.when_to_use =
+                vec![truncate_for_context(&workflow.when_to_use.join("; "))];
+        }
+        workflows.push(rendered);
         used_chars += entry_chars;
     }
     if used_chars < MAX_AVAILABLE_WORKFLOWS_CONTEXT_CHARS {
         body.push('\n');
     }
-    Some(body)
+    Some(AvailableWorkflowsRender {
+        body,
+        omitted_count: registry.workflows.len().saturating_sub(workflows.len()),
+        workflows,
+    })
+}
+
+pub fn render_available_workflows_body(registry: &WorkflowRegistry) -> Option<String> {
+    render_available_workflows(registry).map(|rendered| rendered.body)
 }
 
 fn truncate_for_context(value: &str) -> String {

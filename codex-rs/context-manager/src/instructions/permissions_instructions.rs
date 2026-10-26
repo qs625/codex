@@ -52,10 +52,44 @@ struct PermissionsPromptConfig<'a> {
     request_permissions_tool_enabled: bool,
 }
 
+struct EffectiveApprovalView<'a> {
+    approval_policy: AskForApproval,
+    approvals_reviewer: ApprovalsReviewer,
+    exec_policy: &'a Policy,
+    configured_exec_permission_approvals: bool,
+    configured_request_permissions_tool: bool,
+    rendered_approvals_reviewer: Option<String>,
+    effective_exec_permission_approvals: bool,
+    effective_request_permissions_tool: bool,
+}
+
+impl<'a> EffectiveApprovalView<'a> {
+    fn new(config: PermissionsPromptConfig<'a>) -> Self {
+        let (rendered_approvals_reviewer, effective_exec, effective_request) =
+            effective_approval_observation(
+                config.approval_policy,
+                config.approvals_reviewer,
+                config.exec_permission_approvals_enabled,
+                config.request_permissions_tool_enabled,
+            );
+        Self {
+            approval_policy: config.approval_policy,
+            approvals_reviewer: config.approvals_reviewer,
+            exec_policy: config.exec_policy,
+            configured_exec_permission_approvals: config.exec_permission_approvals_enabled,
+            configured_request_permissions_tool: config.request_permissions_tool_enabled,
+            rendered_approvals_reviewer,
+            effective_exec_permission_approvals: effective_exec,
+            effective_request_permissions_tool: effective_request,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 /// Developer instructions that describe the active sandbox and approval policy.
 pub struct PermissionsInstructions {
     text: String,
+    structured: protocol::protocol::InitContextPermissionsFact,
 }
 
 impl PermissionsInstructions {
@@ -112,25 +146,41 @@ impl PermissionsInstructions {
         config: PermissionsPromptConfig<'_>,
         writable_roots: Option<Vec<WritableRoot>>,
     ) -> Self {
+        let mut writable_roots = writable_roots.unwrap_or_default();
+        writable_roots.sort_by(|left, right| left.root.as_path().cmp(right.root.as_path()));
+        let approval_view = EffectiveApprovalView::new(config);
         let mut text = String::new();
         append_section(&mut text, &sandbox_text(sandbox_mode, network_access));
         append_section(
             &mut text,
-            &approval_text(
-                config.approval_policy,
-                config.approvals_reviewer,
-                config.exec_policy,
-                config.exec_permission_approvals_enabled,
-                config.request_permissions_tool_enabled,
-            ),
+            &approval_text_from_view(&approval_view),
         );
-        if let Some(writable_roots) = writable_roots_text(writable_roots) {
-            append_section(&mut text, &writable_roots);
+        if let Some(writable_roots_text) = writable_roots_text(&writable_roots) {
+            append_section(&mut text, &writable_roots_text);
         }
         if !text.ends_with('\n') {
             text.push('\n');
         }
-        Self { text }
+        let sandbox_policy = sandbox_mode.to_string();
+        let network_access = matches!(network_access, NetworkAccess::Enabled);
+        let writable_roots = writable_roots
+            .iter()
+            .map(|root| root.root.to_string_lossy().into_owned())
+            .collect();
+        let structured = protocol::protocol::InitContextPermissionsFact {
+            approval_policy: approval_view.approval_policy.to_string(),
+            sandbox_policy,
+            network_access,
+            writable_roots,
+            approvals_reviewer: approval_view.rendered_approvals_reviewer,
+            exec_permission_approvals: approval_view.effective_exec_permission_approvals,
+            request_permissions_tool: approval_view.effective_request_permissions_tool,
+        };
+        Self { text, structured }
+    }
+
+    pub fn structured_fact(&self) -> protocol::protocol::InitContextPermissionsFact {
+        self.structured.clone()
     }
 }
 
@@ -190,6 +240,21 @@ fn approval_text(
     exec_permission_approvals_enabled: bool,
     request_permissions_tool_enabled: bool,
 ) -> String {
+    approval_text_from_view(&EffectiveApprovalView::new(PermissionsPromptConfig {
+        approval_policy,
+        approvals_reviewer,
+        exec_policy,
+        exec_permission_approvals_enabled,
+        request_permissions_tool_enabled,
+    }))
+}
+
+fn approval_text_from_view(view: &EffectiveApprovalView<'_>) -> String {
+    let approval_policy = view.approval_policy;
+    let approvals_reviewer = view.approvals_reviewer;
+    let exec_policy = view.exec_policy;
+    let exec_permission_approvals_enabled = view.configured_exec_permission_approvals;
+    let request_permissions_tool_enabled = view.configured_request_permissions_tool;
     let with_request_permissions_tool = |text: &str| {
         if request_permissions_tool_enabled {
             format!("{text}\n\n{}", request_permissions_tool_prompt_section())
@@ -250,12 +315,10 @@ fn sandbox_text(mode: SandboxMode, network_access: NetworkAccess) -> String {
         .unwrap_or_else(|err| panic!("sandbox template must render: {err}"))
 }
 
-fn writable_roots_text(writable_roots: Option<Vec<WritableRoot>>) -> Option<String> {
-    let mut roots = writable_roots?;
+fn writable_roots_text(roots: &[WritableRoot]) -> Option<String> {
     if roots.is_empty() {
         return None;
     }
-    roots.sort_by(|left, right| left.root.as_path().cmp(right.root.as_path()));
 
     let roots_list: Vec<String> = roots
         .iter()
@@ -266,6 +329,33 @@ fn writable_roots_text(writable_roots: Option<Vec<WritableRoot>>) -> Option<Stri
     } else {
         format!(" The writable roots are {}.", roots_list.join(", "))
     })
+}
+
+fn effective_approval_observation(
+    approval_policy: AskForApproval,
+    approvals_reviewer: ApprovalsReviewer,
+    exec_permission_approvals_enabled: bool,
+    request_permissions_tool_enabled: bool,
+) -> (Option<String>, bool, bool) {
+    let approvals_reviewer = (approval_policy != AskForApproval::Never
+        && approvals_reviewer == ApprovalsReviewer::AutoReview)
+        .then(|| approvals_reviewer.to_string());
+    match approval_policy {
+        AskForApproval::Never => (None, false, false),
+        AskForApproval::UnlessTrusted | AskForApproval::OnFailure => {
+            (approvals_reviewer, false, request_permissions_tool_enabled)
+        }
+        AskForApproval::OnRequest => (
+            approvals_reviewer,
+            exec_permission_approvals_enabled,
+            request_permissions_tool_enabled,
+        ),
+        AskForApproval::Granular(granular) => (
+            approvals_reviewer,
+            exec_permission_approvals_enabled && granular.allows_sandbox_approval(),
+            request_permissions_tool_enabled && granular.allows_request_permissions(),
+        ),
+    }
 }
 
 fn approved_command_prefixes_text(exec_policy: &Policy) -> Option<String> {

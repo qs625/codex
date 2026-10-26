@@ -268,6 +268,8 @@ impl ProcessEntry {
     async fn as_running_snapshot(&self) -> RunningCommandSnapshot {
         let (latest_output_bytes, replay_truncated, replay_through_sequence) =
             self.process.terminal_replay_snapshot().await;
+        let (latest_output_tail, latest_output_tail_truncated) =
+            latest_output_tail_from_bytes(&latest_output_bytes);
         RunningCommandSnapshot {
             process_id: self.process_id,
             call_id: self.call_id.clone(),
@@ -275,7 +277,8 @@ impl ProcessEntry {
             cwd: self.cwd.clone(),
             tty: self.tty,
             notify_on: self.notify_on,
-            latest_output_tail: latest_output_tail_from_bytes(&latest_output_bytes),
+            latest_output_tail,
+            latest_output_tail_truncated,
             latest_output_bytes,
             replay_truncated,
             replay_through_sequence,
@@ -292,15 +295,19 @@ impl ProcessEntry {
 
 const RUNNING_COMMAND_CONTEXT_OUTPUT_TAIL_CHARS: usize = 4096;
 
-fn latest_output_tail_from_bytes(output: &[u8]) -> Option<String> {
+fn latest_output_tail_from_bytes(output: &[u8]) -> (Option<String>, bool) {
     if output.is_empty() {
-        return None;
+        return (None, false);
     }
     let output = String::from_utf8_lossy(output);
-    Some(take_last_chars(
-        output.as_ref(),
-        RUNNING_COMMAND_CONTEXT_OUTPUT_TAIL_CHARS,
-    ))
+    let truncated = output.chars().count() > RUNNING_COMMAND_CONTEXT_OUTPUT_TAIL_CHARS;
+    (
+        Some(take_last_chars(
+            output.as_ref(),
+            RUNNING_COMMAND_CONTEXT_OUTPUT_TAIL_CHARS,
+        )),
+        truncated,
+    )
 }
 
 fn take_last_chars(value: &str, max_chars: usize) -> String {

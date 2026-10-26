@@ -2607,6 +2607,114 @@ fn prompt_extension_test_registry()
     Arc::new(builder.build())
 }
 
+struct CountingPromptContributor {
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl codex_extension_api::ContextContributor for CountingPromptContributor {
+    fn contribute<'a>(
+        &'a self,
+        _session_store: &'a codex_extension_api::ExtensionData,
+        _thread_store: &'a codex_extension_api::ExtensionData,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Vec<codex_extension_api::PromptFragment>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            self.calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![
+                codex_extension_api::PromptFragment::developer_policy(
+                    "counted developer fragment",
+                ),
+                codex_extension_api::PromptFragment::new(
+                    codex_extension_api::PromptSlot::ContextualUser,
+                    "counted contextual fragment",
+                ),
+            ]
+        })
+    }
+}
+
+#[tokio::test]
+async fn startup_assembly_runs_async_context_contributors_once() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut builder = codex_extension_api::ExtensionRegistryBuilder::new();
+    builder.prompt_contributor(Arc::new(CountingPromptContributor {
+        calls: Arc::clone(&calls),
+    }));
+    session.services.extensions = Arc::new(builder.build());
+
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "response items, display projection, and snapshot must share one producer pass"
+    );
+    let reference = session
+        .reference_context_item()
+        .await
+        .expect("reference context");
+    let snapshot = reference.init_context_snapshot.expect("init snapshot");
+    let display = snapshot
+        .prepared_display_item
+        .as_ref()
+        .expect("prepared display");
+    let assembly = snapshot.assembly.as_ref().expect("assembly sidecar");
+    assert_eq!(assembly.id, display.id);
+    assert_eq!(
+        assembly
+            .sections
+            .iter()
+            .map(|section| (&section.label, &section.text))
+            .collect::<Vec<_>>(),
+        display
+            .sections
+            .iter()
+            .map(|section| (&section.label, &section.text))
+            .collect::<Vec<_>>()
+    );
+    let history = session.clone_history().await;
+    let response_sections = history
+        .raw_items()
+        .iter()
+        .filter_map(|item| match item {
+            ResponseItem::Message { role, content, .. }
+                if role == "developer" || role == "user" =>
+            {
+                Some(content.iter().filter_map(move |part| match part {
+                    ContentItem::InputText { text } if !text.trim().is_empty() => {
+                        Some((role.clone(), text.clone()))
+                    }
+                    _ => None,
+                }))
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        assembly
+            .sections
+            .iter()
+            .map(|section| {
+                (
+                    section
+                        .channel
+                        .clone()
+                        .expect("assembled message section channel"),
+                    section.text.clone(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        response_sections,
+        "sidecar order and bytes must mechanically follow response-item grouping"
+    );
+}
+
 #[tokio::test]
 async fn build_initial_context_includes_prompt_fragments_from_extensions() {
     let (mut session, turn_context) = make_session_and_context().await;

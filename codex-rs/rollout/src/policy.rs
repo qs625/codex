@@ -599,12 +599,19 @@ mod tests {
             completed_at_ms: 1_000,
             item: TurnItem::InjectedContext(InjectedContextItem {
                 id: "ctx-1".to_string(),
+                injection_reason: None,
                 kind: None,
                 title: "Init Context".to_string(),
                 preview: "Developer".to_string(),
                 sections: vec![InjectedContextSection {
+                    id: None,
+                    kind: "other".to_string(),
+                    channel: None,
+                    placement: None,
+                    order: None,
                     label: "Developer".to_string(),
                     text: "Agent type file body: always inspect the active task.".to_string(),
+                    structured: None,
                 }],
             }),
         });

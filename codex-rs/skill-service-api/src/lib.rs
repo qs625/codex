@@ -44,5 +44,6 @@ pub use render::SKILLS_INTRO_WITH_ALIASES;
 pub use render::SkillMetadataBudget;
 pub use render::SkillRenderReport;
 pub use render::build_available_skills;
+pub use render::AvailableSkillFact;
 pub use render::default_skill_metadata_budget;
 pub use render::render_available_skills_body;

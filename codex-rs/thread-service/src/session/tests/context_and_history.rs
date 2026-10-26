@@ -429,12 +429,7 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
         .build_fresh_compact_initial_context(turn_context.as_ref())
         .await
         .expect("fresh compact initial context");
-    let TurnItem::InjectedContext(injected_context) =
-        codex_turn_items::injected_context_item_from_response_items(&snapshot.response_items)
-            .expect("expected injected context item")
-    else {
-        panic!("expected injected context display item");
-    };
+    let injected_context = snapshot.display_item.clone();
 
     assert!(
         injected_context
@@ -444,6 +439,37 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
                 && section.text.contains("# Agent Role: loaded-root-role")
                 && section.text.contains(agent_file_instructions)),
         "expected compact initial context to use loaded root agent role metadata, got {injected_context:?}"
+    );
+    let persisted_snapshot = snapshot
+        .reference_context_item
+        .init_context_snapshot
+        .as_ref()
+        .expect("assembled snapshot");
+    assert_eq!(
+        persisted_snapshot
+            .prepared_display_item
+            .as_ref()
+            .map(|item| item.id.as_str()),
+        Some(injected_context.id.as_str()),
+        "one assembly must own the stable display identity"
+    );
+    let assembly = persisted_snapshot
+        .assembly
+        .as_ref()
+        .expect("typed assembly sidecar");
+    assert_eq!(assembly.id, injected_context.id);
+    assert_eq!(
+        assembly
+            .sections
+            .iter()
+            .map(|section| (&section.label, &section.text))
+            .collect::<Vec<_>>(),
+        injected_context
+            .sections
+            .iter()
+            .map(|section| (&section.label, &section.text))
+            .collect::<Vec<_>>(),
+        "typed sidecar must preserve display section order and exact bytes"
     );
     assert!(
         snapshot

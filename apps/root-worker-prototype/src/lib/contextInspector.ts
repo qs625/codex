@@ -1,25 +1,15 @@
 import type {
   ConversationCell,
+  InitContextStructured,
   InjectedContextSelection,
   ThreadItem,
 } from "../types";
 
-export type ContextSectionKind =
-  | "skills"
-  | "plugins"
-  | "apps"
-  | "agents"
-  | "workflows"
-  | "permissions"
-  | "agentRole"
-  | "generic";
-
 export type ContextSectionPresentation = {
-  kind: ContextSectionKind;
+  kind: InitContextStructured["type"] | "exact";
   eyebrow: string;
   summaryLabel: string;
-  scanLines: string[];
-  isEmpty: boolean;
+  structured: InitContextStructured | null;
 };
 
 export type InjectedContextItem = Extract<
@@ -27,80 +17,45 @@ export type InjectedContextItem = Extract<
   { type: "injectedContext" }
 >;
 
-const MAX_SCAN_LINES = 6;
-const MAX_SCAN_LINE_CHARS = 120;
-
-export function contextSectionKind(label: string): ContextSectionKind {
-  const normalized = label.trim().toLowerCase().replaceAll(/[\s_-]+/g, " ");
-  if (normalized === "skills" || normalized === "skill") {
-    return "skills";
-  }
-  if (normalized === "plugins" || normalized === "plugin") {
-    return "plugins";
-  }
-  if (normalized === "apps" || normalized === "app") {
-    return "apps";
-  }
-  if (
-    normalized === "agents" ||
-    normalized === "agent types" ||
-    normalized === "agent definitions"
-  ) {
-    return "agents";
-  }
-  if (normalized === "workflows" || normalized === "workflow") {
-    return "workflows";
-  }
-  if (
-    normalized === "permissions" ||
-    normalized === "permission instructions"
-  ) {
-    return "permissions";
-  }
-  if (normalized === "agent role" || normalized === "role") {
-    return "agentRole";
-  }
-  return "generic";
-}
-
 export function buildContextSectionPresentation(
-  label: string,
-  text: string,
+  structured: InitContextStructured | undefined,
 ): ContextSectionPresentation {
-  const kind = contextSectionKind(label);
-  const copy = presentationCopy(kind);
+  const known = knownStructuredContext(structured);
+  if (!known) {
+    return {
+      kind: "exact",
+      eyebrow: "Context",
+      summaryLabel: "Exact text",
+      structured: null,
+    };
+  }
   return {
-    kind,
-    ...copy,
-    scanLines: contextScanLines(text),
-    isEmpty: text.length === 0,
+    kind: known.type,
+    eyebrow: presentationCopy(known.type).eyebrow,
+    summaryLabel: presentationCopy(known.type).summaryLabel,
+    structured: known,
   };
 }
 
-export function contextScanLines(text: string): string[] {
-  const lines: string[] = [];
-  const seen = new Set<string>();
-  for (const rawLine of text.split(/\r?\n/)) {
-    const normalized = rawLine
-      .trim()
-      .replace(/^#{1,6}\s+/, "")
-      .replace(/^[-*+]\s+/, "")
-      .replace(/^\d+[.)]\s+/, "")
-      .trim();
-    if (!normalized || seen.has(normalized)) {
-      continue;
-    }
-    seen.add(normalized);
-    lines.push(
-      normalized.length > MAX_SCAN_LINE_CHARS
-        ? `${normalized.slice(0, MAX_SCAN_LINE_CHARS - 1)}…`
-        : normalized,
-    );
-    if (lines.length === MAX_SCAN_LINES) {
-      break;
-    }
+function knownStructuredContext(
+  structured: InitContextStructured | undefined,
+): InitContextStructured | null {
+  switch (structured?.type) {
+    case "tools":
+    case "permissions":
+    case "apps":
+    case "skills":
+    case "workflows":
+    case "agents":
+    case "plugins":
+    case "agentRole":
+    case "environment":
+    case "multiAgentContext":
+    case "runtimeActivity":
+      return structured;
+    default:
+      return null;
   }
-  return lines;
 }
 
 export function contextCapturedBytes(item: InjectedContextItem): number {
@@ -142,6 +97,8 @@ export function findVisibleInjectedContextItem(
         return {
           type: "injectedContext",
           id: entry.id,
+          kind: entry.injectedContext.kind,
+          injectionReason: entry.injectedContext.injectionReason,
           title: entry.injectedContext.title,
           preview: entry.injectedContext.preview,
           sections: entry.injectedContext.sections,
@@ -153,9 +110,11 @@ export function findVisibleInjectedContextItem(
 }
 
 function presentationCopy(
-  kind: ContextSectionKind,
+  kind: InitContextStructured["type"],
 ): Pick<ContextSectionPresentation, "eyebrow" | "summaryLabel"> {
   switch (kind) {
+    case "tools":
+      return { eyebrow: "Tools", summaryLabel: "Tool schemas" };
     case "skills":
       return { eyebrow: "Skills", summaryLabel: "Skill context UI summary" };
     case "plugins":
@@ -179,8 +138,12 @@ function presentationCopy(
         eyebrow: "Agent Role",
         summaryLabel: "Agent role UI summary",
       };
-    case "generic":
-      return { eyebrow: "Context", summaryLabel: "Context UI summary" };
+    case "environment":
+      return { eyebrow: "Environment", summaryLabel: "Runtime environment" };
+    case "multiAgentContext":
+      return { eyebrow: "Multi-agent", summaryLabel: "Agent topology" };
+    case "runtimeActivity":
+      return { eyebrow: "Runtime", summaryLabel: "Active runtime work" };
   }
 }
 

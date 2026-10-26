@@ -42,11 +42,334 @@ pub struct InitContextSnapshot {
     pub developer_sections: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contextual_user_sections: Vec<String>,
+    /// Canonical display projection prepared from the same assembled
+    /// ResponseItems. Older rollouts omit this and retain heuristic fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared_display_item: Option<crate::items::InjectedContextItem>,
+    /// Additive typed description of the exact assembly that produced the
+    /// model-visible response items and the prepared display projection.
+    /// Legacy snapshots omit this; callers must not infer it by parsing text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assembly: Option<InjectedContextEnvelope>,
 }
 
 impl InitContextSnapshot {
     pub fn is_empty(&self) -> bool {
-        self.developer_sections.is_empty() && self.contextual_user_sections.is_empty()
+        self.developer_sections.is_empty()
+            && self.contextual_user_sections.is_empty()
+            && self.prepared_display_item.is_none()
+            && self.assembly.is_none()
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InjectedContextEnvelope {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub injection_reason: Option<String>,
+    pub sections: Vec<crate::items::InjectedContextSection>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum InitContextStructured {
+    Tools { tools: Vec<InitContextToolFact> },
+    Permissions(InitContextPermissionsFact),
+    Apps(InitContextAppsFact),
+    Skills(InitContextSkillsFact),
+    Workflows(InitContextWorkflowsFact),
+    Agents(InitContextAgentsFact),
+    Plugins { plugins: Vec<InitContextPluginFact> },
+    AgentRole(InitContextAgentRoleFact),
+    Environment(InitContextEnvironmentFact),
+    MultiAgentContext(InitContextMultiAgentFact),
+    RuntimeActivity(InitContextRuntimeActivityFact),
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextPermissionsFact {
+    pub approval_policy: String,
+    pub sandbox_policy: String,
+    pub network_access: bool,
+    pub writable_roots: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approvals_reviewer: Option<String>,
+    pub exec_permission_approvals: bool,
+    pub request_permissions_tool: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextAppsFact {
+    pub available: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextSkillsFact {
+    pub skills: Vec<InitContextSkillFact>,
+    pub root_aliases: Vec<String>,
+    pub total_count: usize,
+    pub omitted_count: usize,
+    pub truncated_description_chars: usize,
+    pub truncated_description_count: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextSkillFact {
+    pub name: String,
+    pub description: String,
+    pub path: String,
+    pub scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextWorkflowFact {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub source: String,
+    pub when_to_use: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextWorkflowsFact {
+    pub workflows: Vec<InitContextWorkflowFact>,
+    pub omitted_count: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextAgentsFact {
+    pub agents: Vec<InitContextAgentFact>,
+    pub omitted_count: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextAgentFact {
+    pub name: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextPluginFact {
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextAgentRoleFact {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextEnvironmentFact {
+    pub environments: Vec<InitContextEnvironmentEntryFact>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<InitContextNetworkFact>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextEnvironmentEntryFact {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub cwd: String,
+    pub shell: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextNetworkFact {
+    pub allowed_domains: Vec<String>,
+    pub denied_domains: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextMultiAgentFact {
+    pub current_thread_path: String,
+    pub direct_subagent_paths: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextRuntimeActivityFact {
+    pub running_commands: Vec<InitContextRunningCommandFact>,
+    pub active_subscription_count: usize,
+    pub pending_poll_event_source_count: usize,
+    pub pending_poll_event_item_count: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextRunningCommandFact {
+    pub command_id: i32,
+    pub call_id: String,
+    pub label: String,
+    pub tty: bool,
+    pub notify_on: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_output_tail: Option<String>,
+    pub output_truncated: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextToolFact {
+    pub audit_json: Value,
+    pub input_schema: InitContextToolInputSchema,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum InitContextToolInputSchema {
+    Complete { schema: Value, captured_bytes: usize },
+    OmittedDueToSize { captured_bytes: usize, max_bytes: usize },
+    Unavailable,
+}
+
+pub(crate) fn deserialize_known_init_context_structured<'de, D>(
+    deserializer: D,
+) -> Result<Option<InitContextStructured>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let Some(tag) = value.get("type").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    const KNOWN: &[&str] = &[
+        "tools", "permissions", "apps", "skills", "workflows", "agents", "plugins",
+        "agentRole", "environment", "multiAgentContext", "runtimeActivity",
+    ];
+    if !KNOWN.contains(&tag) {
+        return Ok(None);
+    }
+    serde_json::from_value(value)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+#[cfg(test)]
+mod init_context_assembly_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn legacy_snapshot_without_assembly_remains_readable() {
+        let snapshot: InitContextSnapshot = serde_json::from_value(json!({
+            "developer_sections": ["legacy"]
+        }))
+        .expect("legacy snapshot");
+        assert_eq!(snapshot.developer_sections, vec!["legacy"]);
+        assert!(snapshot.assembly.is_none());
+    }
+
+    #[test]
+    fn unknown_structured_tag_is_ignored_without_dropping_section() {
+        let section: crate::items::InjectedContextSection = serde_json::from_value(json!({
+            "id": "assembly:0",
+            "kind": "future",
+            "channel": "developer",
+            "placement": "initialContext",
+            "order": 0,
+            "label": "Future",
+            "text": "exact bytes",
+            "structured": {"type": "futureShape", "payload": {"keptElsewhere": true}}
+        }))
+        .expect("forward compatible section");
+        assert_eq!(section.text, "exact bytes");
+        assert!(section.structured.is_none());
+    }
+
+    #[test]
+    fn malformed_known_structured_tag_is_rejected() {
+        let error = serde_json::from_value::<crate::items::InjectedContextSection>(json!({
+            "kind": "tools",
+            "channel": "developer",
+            "placement": "initialContext",
+            "order": 0,
+            "label": "Tools",
+            "text": "[]",
+            "structured": {"type": "tools", "tools": "not-an-array"}
+        }))
+        .expect_err("known malformed payload must fail");
+        assert!(error.to_string().contains("sequence"));
+    }
+
+    #[test]
+    fn known_tools_structured_payload_round_trips() {
+        let section = crate::items::InjectedContextSection {
+            id: Some("assembly:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "[]".to_string(),
+            structured: Some(InitContextStructured::Tools {
+                tools: vec![InitContextToolFact {
+                    audit_json: json!({"type": "future_tool", "name": "opaque"}),
+                    input_schema: InitContextToolInputSchema::Unavailable,
+                }],
+            }),
+        };
+        let encoded = serde_json::to_value(&section).expect("serialize known payload");
+        let decoded: crate::items::InjectedContextSection =
+            serde_json::from_value(encoded).expect("deserialize known payload");
+        assert_eq!(decoded, section);
+    }
+
+    #[test]
+    fn known_agent_role_payload_round_trips_without_instruction_text() {
+        let section = crate::items::InjectedContextSection {
+            id: None,
+            kind: "agentRole".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(0),
+            label: "Agent Role".to_string(),
+            text: "# Agent Role: reviewer\n\nDo the review.".to_string(),
+            structured: Some(InitContextStructured::AgentRole(
+                InitContextAgentRoleFact {
+                    name: "reviewer".to_string(),
+                    source: Some("/roles/reviewer.agent.md".to_string()),
+                },
+            )),
+        };
+        let encoded = serde_json::to_value(&section).expect("serialize agent role");
+        assert_eq!(
+            encoded["structured"]["name"],
+            serde_json::Value::String("reviewer".to_string())
+        );
+        assert!(encoded["structured"].get("instructions").is_none());
+        let decoded: crate::items::InjectedContextSection =
+            serde_json::from_value(encoded).expect("deserialize agent role");
+        assert_eq!(decoded, section);
     }
 }
 

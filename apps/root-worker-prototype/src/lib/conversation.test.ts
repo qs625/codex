@@ -2438,6 +2438,68 @@ test("preserves exact text in a single injected context entry", () => {
   );
 });
 
+test("preserves rich injected context metadata through conversation mapping", () => {
+  const [entry] = buildConversationEntries(
+    makeThread([
+      {
+        type: "injectedContext",
+        id: "ctx-rich",
+        kind: "compactionBoundary",
+        injectionReason: "context compacted",
+        title: "Compaction Context",
+        preview: "Skills",
+        sections: [
+          {
+            id: "skills",
+            kind: "skills",
+            channel: "system",
+            placement: "beforeUser",
+            order: 3,
+            label: "Skills",
+            text: "exact skills",
+            structured: {
+              type: "skills",
+              skills: [],
+              rootAliases: [],
+              totalCount: 0,
+              omittedCount: 0,
+              truncatedDescriptionChars: 0,
+              truncatedDescriptionCount: 0,
+            },
+          },
+        ],
+      },
+    ]),
+  );
+
+  assert.deepEqual(entry?.injectedContext, {
+    kind: "compactionBoundary",
+    injectionReason: "context compacted",
+    title: "Compaction Context",
+    preview: "Skills",
+    sections: [
+      {
+        id: "skills",
+        kind: "skills",
+        channel: "system",
+        placement: "beforeUser",
+        order: 3,
+        label: "Skills",
+        text: "exact skills",
+        structured: {
+          type: "skills",
+          skills: [],
+          rootAliases: [],
+          totalCount: 0,
+          omittedCount: 0,
+          truncatedDescriptionChars: 0,
+          truncatedDescriptionCount: 0,
+        },
+      },
+    ],
+  });
+});
+
 test("a newer compact segment makes an older selected context unresolvable", () => {
   const state = buildConversationState(
     makeThreadWithTurns([

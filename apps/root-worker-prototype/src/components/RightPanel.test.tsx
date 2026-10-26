@@ -70,15 +70,48 @@ const {
   updateFilePreviewDraft,
 } = await import("./RightPanel");
 
-test("context inspector separates UI summaries from exact model-visible text", () => {
+test("context inspector renders structured facts and exact model-visible text", () => {
   const item = {
     type: "injectedContext" as const,
     id: "context-1",
     title: "Init Context",
     preview: "Restored after compaction",
     sections: [
-      { label: "Skills", text: "# Skills\n- exact skill text" },
-      { label: "Permissions", text: "allow read" },
+      {
+        label: "Skills",
+        text: "# Skills\n- exact skill text",
+        structured: {
+          type: "skills" as const,
+          skills: [
+            {
+              name: "imagegen",
+              description: "Create images",
+              path: "/skills/imagegen",
+              scope: "system",
+              pluginId: "visuals",
+            },
+          ],
+          rootAliases: ["r3"],
+          totalCount: 2,
+          omittedCount: 1,
+          truncatedDescriptionChars: 12,
+          truncatedDescriptionCount: 1,
+        },
+      },
+      {
+        label: "Permissions",
+        text: "allow read",
+        structured: {
+          type: "permissions" as const,
+          approvalPolicy: "never",
+          sandboxPolicy: "workspace-write",
+          networkAccess: true,
+          writableRoots: ["/workspace", "/tmp"],
+          approvalsReviewer: "guardian",
+          execPermissionApprovals: true,
+          requestPermissionsTool: false,
+        },
+      },
     ],
   };
   const overview = renderToStaticMarkup(
@@ -95,14 +128,210 @@ test("context inspector separates UI summaries from exact model-visible text", (
       onSelectSection={() => {}}
     />,
   );
+  const permissionsDetail = renderToStaticMarkup(
+    <ContextInspector
+      item={item}
+      selectedSectionIndex={1}
+      onSelectSection={() => {}}
+    />,
+  );
 
   assert.match(overview, /Context Inspector/);
   assert.match(overview, /Skill context UI summary/);
   assert.match(overview, /Permission context UI summary/);
+  assert.match(detail, /imagegen/);
+  assert.match(detail, /Create images/);
+  assert.match(detail, /\/skills\/imagegen/);
+  assert.match(detail, /r3/);
+  assert.match(detail, /Omitted/);
+  assert.match(permissionsDetail, /never/);
+  assert.match(permissionsDetail, /workspace-write/);
+  assert.match(permissionsDetail, /\/workspace/);
+  assert.match(permissionsDetail, /\/tmp/);
+  assert.match(permissionsDetail, /guardian/);
   assert.match(detail, /Exact model-visible text/);
   assert.match(detail, /# Skills/);
   assert.match(detail, /exact skill text/);
   assert.doesNotMatch(detail, /provenance|complete source/i);
+});
+
+test("context inspector renders every structured variant without deriving Markdown cards", () => {
+  const variants = [
+    {
+      type: "apps" as const,
+      available: true,
+      expected: ["Available", "Yes"],
+    },
+    {
+      type: "workflows" as const,
+      workflows: [
+        {
+          id: "feature-dev",
+          name: "Feature Development",
+          description: "Ship a feature",
+          source: "project",
+          whenToUse: ["new feature", "complex bug"],
+        },
+      ],
+      omittedCount: 2,
+      expected: ["Feature Development", "new feature", "complex bug"],
+    },
+    {
+      type: "agents" as const,
+      agents: [
+        { name: "reviewer", description: "Reviews code", source: "project" },
+      ],
+      omittedCount: 0,
+      expected: ["reviewer", "Reviews code"],
+    },
+    {
+      type: "plugins" as const,
+      plugins: [{ displayName: "GitHub", description: "Repository access" }],
+      expected: ["GitHub", "Repository access"],
+    },
+    {
+      type: "agentRole" as const,
+      name: "feature-owner",
+      source: "/agents/feature-owner.md",
+      expected: ["feature-owner", "/agents/feature-owner.md"],
+    },
+    {
+      type: "environment" as const,
+      environments: [{ id: "local", cwd: "/repo", shell: "zsh" }],
+      currentDate: "2026-10-26",
+      timezone: "Asia/Shanghai",
+      network: {
+        allowedDomains: ["example.com", "openai.com"],
+        deniedDomains: ["blocked.example"],
+      },
+      expected: ["local", "/repo", "example.com", "openai.com", "blocked.example"],
+    },
+    {
+      type: "multiAgentContext" as const,
+      currentThreadPath: "/self/owner",
+      directSubagentPaths: ["/self/owner/reviewer", "/self/owner/explorer"],
+      expected: ["/self/owner", "/self/owner/reviewer", "/self/owner/explorer"],
+    },
+    {
+      type: "runtimeActivity" as const,
+      runningCommands: [
+        {
+          commandId: 7,
+          callId: "call-7",
+          label: "schema generator",
+          tty: false,
+          notifyOn: "exit",
+          latestOutputTail: "generated",
+          outputTruncated: true,
+        },
+      ],
+      activeSubscriptionCount: 3,
+      pendingPollEventSourceCount: 2,
+      pendingPollEventItemCount: 4,
+      expected: ["Command 7", "call-7", "generated", "output truncated"],
+    },
+  ];
+
+  for (const [index, variant] of variants.entries()) {
+    const { expected, ...structured } = variant;
+    const markup = renderToStaticMarkup(
+      <ContextInspector
+        item={{
+          type: "injectedContext",
+          id: `context-${index}`,
+          title: "Init Context",
+          preview: "Structured",
+          sections: [
+            {
+              label: structured.type,
+              text: "# Markdown must stay audit-only\n- hidden-derived-card",
+              structured,
+            },
+          ],
+        }}
+        selectedSectionIndex={0}
+      />,
+    );
+    for (const fact of expected) {
+      assert.match(markup, new RegExp(fact.replaceAll("/", "\\/")));
+    }
+    assert.doesNotMatch(
+      markup.slice(0, markup.indexOf("Exact model-visible text")),
+      /hidden-derived-card/,
+    );
+  }
+});
+
+test("context inspector reports complete, omitted, and unavailable tool schemas", () => {
+  const markup = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "tools",
+        title: "Init Context",
+        preview: "Tools",
+        sections: [
+          {
+            label: "Tools",
+            text: "exact tools",
+            structured: {
+              type: "tools",
+              tools: [
+                {
+                  auditJson: { name: "complete-tool" },
+                  inputSchema: {
+                    status: "complete",
+                    schema: { type: "object" },
+                    captured_bytes: 42,
+                  },
+                },
+                {
+                  auditJson: { name: "large-tool" },
+                  inputSchema: {
+                    status: "omittedDueToSize",
+                    captured_bytes: 900,
+                    max_bytes: 800,
+                  },
+                },
+                {
+                  auditJson: { name: "unknown-tool" },
+                  inputSchema: { status: "unavailable" },
+                },
+              ],
+            },
+          },
+        ],
+      }}
+      selectedSectionIndex={0}
+    />,
+  );
+
+  assert.match(markup, /Schema complete · 42 bytes/);
+  assert.match(markup, /Schema omitted · 900\/800 bytes/);
+  assert.match(markup, /Schema unavailable/);
+  assert.match(markup, /complete-tool/);
+  assert.match(markup, /large-tool/);
+  assert.match(markup, /unknown-tool/);
+});
+
+test("context inspector falls back to byte-unchanged audit text without structured facts", () => {
+  const exact = "# Unknown\n  preserve spacing\n<xml />";
+  const markup = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "legacy",
+        title: "Legacy",
+        preview: "",
+        sections: [{ label: "Skills", text: exact }],
+      }}
+      selectedSectionIndex={0}
+    />,
+  );
+
+  assert.match(markup, /No structured facts were captured/);
+  assert.doesNotMatch(markup, /Skill context UI summary/);
+  assert.match(markup, /# Unknown\n  preserve spacing\n&lt;xml \/&gt;/);
 });
 
 test("context inspector renders an explicit empty typed-item fallback", () => {

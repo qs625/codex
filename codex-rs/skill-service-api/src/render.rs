@@ -136,8 +136,41 @@ pub enum SkillRenderSideEffects<'a> {
 pub struct AvailableSkills {
     pub skill_root_lines: Vec<String>,
     pub skill_lines: Vec<String>,
+    pub structured_skills: Vec<AvailableSkillFact>,
     pub report: SkillRenderReport,
     pub warning_message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvailableSkillFact {
+    pub name: String,
+    pub description: String,
+    pub path: String,
+    pub scope: SkillScope,
+    pub plugin_id: Option<String>,
+}
+
+impl AvailableSkills {
+    pub fn structured_fact(&self) -> protocol::protocol::InitContextSkillsFact {
+        protocol::protocol::InitContextSkillsFact {
+            skills: self
+                .structured_skills
+                .iter()
+                .map(|skill| protocol::protocol::InitContextSkillFact {
+                    name: skill.name.clone(),
+                    description: skill.description.clone(),
+                    path: skill.path.clone(),
+                    scope: format!("{:?}", skill.scope).to_lowercase(),
+                    plugin_id: skill.plugin_id.clone(),
+                })
+                .collect(),
+            root_aliases: self.skill_root_lines.clone(),
+            total_count: self.report.total_count,
+            omitted_count: self.report.omitted_count,
+            truncated_description_chars: self.report.truncated_description_chars,
+            truncated_description_count: self.report.truncated_description_count,
+        }
+    }
 }
 
 pub fn default_skill_metadata_budget(context_window: Option<i64>) -> SkillMetadataBudget {
@@ -209,7 +242,8 @@ fn build_available_skills_from_lines(
         return None;
     }
 
-    let (skill_lines, report) = render_skill_lines_from_lines(skill_lines, total_count, budget);
+    let (skill_lines, structured_skills, report) =
+        render_skill_lines_from_lines(skill_lines, total_count, budget);
     let warning_message = if report.omitted_count > 0 {
         let skill_word = if report.omitted_count == 1 {
             "skill"
@@ -244,6 +278,7 @@ fn build_available_skills_from_lines(
     let available = AvailableSkills {
         skill_root_lines: path_aliases.skill_root_lines,
         skill_lines,
+        structured_skills,
         report,
         warning_message,
     };
@@ -325,18 +360,20 @@ fn render_skill_lines_from_lines(
     skill_lines: Vec<SkillLine<'_>>,
     total_count: usize,
     budget: SkillMetadataBudget,
-) -> (Vec<String>, SkillRenderReport) {
+) -> (Vec<String>, Vec<AvailableSkillFact>, SkillRenderReport) {
     let full_cost = skill_lines.iter().fold(0usize, |used, line| {
         used.saturating_add(line.full_cost(budget))
     });
     if full_cost <= budget.limit() {
-        let included = skill_lines
+        let included = skill_lines.iter().map(SkillLine::render_full).collect::<Vec<_>>();
+        let facts = skill_lines
             .iter()
-            .map(SkillLine::render_full)
-            .collect::<Vec<_>>();
+            .map(|line| line.fact(line.description))
+            .collect();
 
         return (
             included,
+            facts,
             skill_render_report(
                 total_count,
                 /*included_count*/ skill_lines.len(),
@@ -358,13 +395,12 @@ fn render_skill_lines_from_lines(
         );
         let (truncated_description_chars, truncated_description_count) =
             sum_description_truncation(&rendered);
-        let included = rendered
-            .into_iter()
-            .map(|rendered| rendered.line)
-            .collect::<Vec<_>>();
+        let included = rendered.iter().map(|rendered| rendered.line.clone()).collect();
+        let facts = rendered.iter().map(|rendered| rendered.fact.clone()).collect();
 
         return (
             included,
+            facts,
             skill_render_report(
                 total_count,
                 /*included_count*/ skill_lines.len(),
@@ -382,8 +418,9 @@ fn render_minimum_skill_lines_until_budget(
     budget: SkillMetadataBudget,
     skill_lines: Vec<SkillLine<'_>>,
     total_count: usize,
-) -> (Vec<String>, SkillRenderReport) {
+) -> (Vec<String>, Vec<AvailableSkillFact>, SkillRenderReport) {
     let mut included = Vec::new();
+    let mut facts = Vec::new();
     let mut used = 0usize;
     let mut omitted_count = 0usize;
     let mut truncated_description_chars = 0usize;
@@ -394,6 +431,7 @@ fn render_minimum_skill_lines_until_budget(
         if used.saturating_add(line_cost) <= budget.limit() {
             used = used.saturating_add(line_cost);
             included.push(line.render_minimum());
+            facts.push(line.fact(""));
         } else {
             omitted_count = omitted_count.saturating_add(1);
         }
@@ -413,7 +451,7 @@ fn render_minimum_skill_lines_until_budget(
         truncated_description_count,
     );
 
-    (included, report)
+    (included, facts, report)
 }
 
 fn skill_render_report(
@@ -448,10 +486,13 @@ struct SkillLine<'a> {
     name: &'a str,
     description: &'a str,
     path: String,
+    scope: SkillScope,
+    plugin_id: Option<String>,
 }
 
 struct RenderedSkillLine {
     line: String,
+    fact: AvailableSkillFact,
     truncated_chars: usize,
 }
 
@@ -489,6 +530,18 @@ impl<'a> SkillLine<'a> {
             name: skill.name.as_str(),
             description: skill.description.as_str(),
             path,
+            scope: skill.scope,
+            plugin_id: skill.plugin_id.clone(),
+        }
+    }
+
+    fn fact(&self, description: &str) -> AvailableSkillFact {
+        AvailableSkillFact {
+            name: self.name.to_string(),
+            description: description.to_string(),
+            path: self.path.clone(),
+            scope: self.scope,
+            plugin_id: self.plugin_id.clone(),
         }
     }
 
@@ -629,6 +682,11 @@ fn render_lines_with_description_budget(
                 .saturating_sub(description_chars);
             RenderedSkillLine {
                 line: line.line.render_with_description_chars(description_chars),
+                fact: line.line.fact(
+                    &line.line.description[..line.line.rendered_description_prefix_len(
+                        description_chars,
+                    )],
+                ),
                 truncated_chars,
             }
         })
@@ -1502,6 +1560,28 @@ mod tests {
             ),
             "r0/github/hash456/extra-skills/yeet/SKILL.md"
         );
+    }
+
+    #[test]
+    fn structured_skills_share_selected_path_description_scope_and_plugin_id() {
+        let mut skill = make_skill_with_description("plugin:skill", SkillScope::Repo, "abcdef");
+        skill.plugin_id = Some("plugin-id".to_string());
+        let rendered = build_available_skills_from_lines(
+            vec![SkillLine::with_path(&skill, "r0/skill/SKILL.md".to_string())],
+            1,
+            SkillMetadataBudget::Characters(usize::MAX),
+            SkillPathAliases {
+                skill_root_lines: vec!["- `r0` = `/plugins/plugin`".to_string()],
+            },
+        )
+        .expect("rendered skills");
+        let fact = rendered.structured_fact();
+        assert_eq!(fact.root_aliases, vec!["- `r0` = `/plugins/plugin`"]);
+        assert_eq!(fact.skills[0].path, "r0/skill/SKILL.md");
+        assert_eq!(fact.skills[0].description, "abcdef");
+        assert_eq!(fact.skills[0].scope, "repo");
+        assert_eq!(fact.skills[0].plugin_id.as_deref(), Some("plugin-id"));
+        assert_eq!(fact.omitted_count, 0);
     }
 
     fn skill_with_path(name: &str, path: &AbsolutePathBuf) -> SkillMetadata {
