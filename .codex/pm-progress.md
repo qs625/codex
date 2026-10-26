@@ -69,13 +69,13 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-301 closed NO-GO; dev must synchronize to canonical authorization commit
   files: codex-rs/stdio-to-uds complete crate, plus read-only exact callers/package entrypoints and directly relevant tests
   base_commit: 953a84268
-  status: discovery_authorized
+  status: no_go_completed
   objective: Identify one behavior-preserving simplification, duplicate data movement removal, unnecessary ownership layer, dead surface or redundant dependency in the stdio-to-UDS bridge, with particular attention to production per-chunk/per-connection work; otherwise close the crate as structural NO-GO.
   constraints: Strictly read-only discovery. Inventory lib/bin public and private surface, process/stream lifecycle, task spawning, buffer/copy boundaries, shutdown/error ordering, platform cfg, tests and every dependency edge. Exclude protocol/framing changes, buffering or backpressure policy changes, reconnect/retry behavior, error text/timing changes, new abstraction/cache/state, caller migration, runtime/UI/Launcher/Capsule and all 258–301 implementation hotspots. No formatting, tests, builds or commits during discovery.
   go_gate: GO requires a reachable production path, complete caller/ownership/configuration proof, measurable structural or work-count reduction at an existing boundary, exact behavior invariants, before/after counts, smallest implementation and focused regression matrix. Reject speculative micro-optimization, unproven copy savings, replacement facade, semantic consolidation and visibility-only churn. Fixed reviewer pre-edit PASS is required before implementation authorization.
-  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
-  validation: pending
-  commit: pending
+  next_action: None. Preserve the current relay structure and semantics; remove this item from Active Work on the next progress refresh.
+  validation: Closed structural NO-GO after complete read-only lib/bin/caller/test/platform and dependency inventory. The crate has one public run function, one private bin main, three live production entrypoints, three live normal dependencies and three live test dependencies. Each connection performs one UDS connect, one tokio split allocation, two inline copy futures and two 8 KiB transfer buffers, with no crate-spawned tasks, per-chunk allocation or payload clone. The split Arc/Mutex is the closest performance cost, but removing it locally has no equivalent boundary: stdin and stdout are distinct endpoints, copy_bidirectional requires duplex endpoints and changes EOF shutdown behavior, and native owned halves require a new cross-platform codex-uds API. Current semantics deliberately preserve stdin EOF socket half-close, socket EOF stdout flush, NotConnected suppression, first-error sibling cancellation, exact error layering and Unix/Windows behavior. All local simplifications either change those semantics, migrate callers, add a new abstraction or offer only test-only churn. No reviewer was required because no GO proposal exists. No files were edited, tests/builds run or commits created; tracked worktree remained clean.
+  commit: no implementation
 
 - id: code-health-301-otel-init-boundary-audit
   owner: /self/owner_dev
