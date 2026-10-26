@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-301-otel-init-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-299 complete; dev synchronized to canonical 8d03fb3c0
+  files: codex-rs/otel-init complete crate, plus read-only exact caller/feature/dependency reachability
+  base_commit: 8d03fb3c0661e47880947e3e016fe229a15e3930
+  status: discovery_authorized
+  objective: Determine whether otel-init contains a zero-consumer public item, forwarding wrapper, duplicate ownership layer, test-only production surface or redundant dependency edge that can be deleted or narrowed without changing telemetry initialization, subscriber/filter/exporter behavior, diagnostics or public runtime behavior; otherwise close the crate as structural NO-GO.
+  constraints: Strictly read-only discovery. Inventory every public item/re-export, private helper, impl, feature/cfg and normal/dev dependency; close all production/direct-test/build/example/bench/generated/include/macro callers and downstream ownership. Exclude otel core behavior redesign, telemetry field/redaction changes, exporter/protocol/schema changes, caller migration, new abstraction/cache/state, runtime/UI/Launcher/Capsule and all 258–300 implementation hotspots. No formatting, tests, builds or commits during discovery.
+  go_gate: GO only for a deletion or visibility/dependency narrowing with complete caller and configuration proof, clear before/after counts, exact invariants, forbidden paths, smallest implementation and focused regression matrix. Reject semantic consolidation, replacement facade, speculative cleanup and visibility-only churn with no ownership benefit. Fixed reviewer pre-edit PASS is required before implementation authorization.
+  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
+  validation: pending
+  commit: pending
+
 - id: code-health-300-skill-remote-url-ownership-fix
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
