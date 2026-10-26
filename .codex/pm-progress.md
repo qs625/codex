@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-286-backend-serialization-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_performance_discovery
+  depends_on: code-health-285 installed effective
+  files: read-only backend serialization/copy/traversal inventory outside recent hotspots; exact scope must be proposed before edits
+  base_commit: e2ae7d9c0
+  status: read_only_audit_in_progress
+  objective: Identify one routine backend path that serializes, clones, merges or traverses the same payload/fact more than once across adjacent service boundaries, with a measurable ownership or work reduction and no behavior change.
+  constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–285 files/hotspots, UI/Windows, Electron LSP, Launcher/Capsule, schema/protocol, recovery state machines and prior rejected/completed candidates.
+  go_gate: Close exact production/direct-test callers, trigger frequency, payload/cardinality, before/after owner/copy/serialization/traversal counts, independent sinks/lifetimes, await/lock/failure ordering, invariants, forbidden paths and focused regression matrix. Reject micro-work without material payload/frequency evidence.
+  next_action: Owner performs a bounded deeper inventory, may use two non-overlapping read-only scan children, then obtains fixed reviewer pre-edit review; no implementation is authorized.
+  validation: Pending.
+  commit: none
+
 - id: performance-code-health-285-electron-structural-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
