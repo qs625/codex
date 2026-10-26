@@ -69,12 +69,18 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-294 NO-GO closed; dev synchronized to canonical 1c2b2142f
   files: codex-rs/openai-files-api and codex-rs/openai-files only, plus read-only external caller/Cargo-edge reachability
   base_commit: 1c2b2142f
-  status: audit_authorized
+  status: implementation_authorized
   objective: Identify a zero-consumer public item/DTO/helper, duplicate forwarding or re-export, default-production test surface, redundant dependency edge or unnecessary ownership layer across the OpenAI files API/implementation boundary that can be deleted or narrowed without changing file upload/download/request behavior; otherwise return a closed NO-GO.
   constraints: Strictly read-only and exact two-crate candidate scope. Exclude protocol/schema and wire-shape changes, network/retry/auth/provider behavior, file content/path semantics, app-server/thread lifecycle/history/recovery, model/config/MCP/memory/skill hotspots, Windows-specific work, UI/Electron/Launcher/Capsule and every 258–294 implementation file/hotspot. No formatting, tests, builds or commits during discovery.
   go_gate: Inventory every public type/function/trait/impl/re-export, feature/cfg and normal/dev dependency edge; close all production/direct-test callers and serialization/network roles; distinguish API DTO ownership from implementation helpers; provide before/after counts, downstream/wire risk, invariants, forbidden paths, smallest implementation and focused regression matrix. Reject schema changes, caller migration, type relocation, replacement facade and visibility-only churn.
-  next_action: Owner performs the exact two-crate read-only audit, obtains fixed reviewer pre-edit review and reports GO or NO-GO. No edits are authorized.
-  validation: Pending.
+  design_intent: Remove one unused normal dependency edge from the OpenAI files implementation crate without changing its API, implementation, request pipeline or feature surface.
+  problem_model: codex-openai-files declares workspace tracing as a normal dependency, but exhaustive crate-local search finds no source, test, cfg, target or feature use; Cargo metadata confirms it is a nonoptional normal edge with no forwarding role.
+  invariants: Create/upload/finalize requests, URLs, headers, authentication, JSON keys, status decoding, limits/timeouts/retries, file metadata/path/name handling, errors, canonical URI construction, DTO serialization and all public API items remain unchanged.
+  forbidden_paths: No public item or re-export change, no reqwest feature pruning, DTO/trait/type relocation, caller migration, helper consolidation, schema/wire/network/auth/retry/content/path change, Cargo.lock edit or additional dependency cleanup.
+  implementation_shape: Delete exactly the tracing workspace dependency line from codex-rs/openai-files/Cargo.toml.
+  regression_matrix: Exact tracing residual search; checks for codex-openai-files-api and codex-openai-files; focused canonical-URI test; diff/status check proving a one-line manifest deletion and unchanged Cargo.lock; fixed-reviewer actual-diff review.
+  next_action: Owner implements the one-line deletion in dev, validates, obtains fixed-reviewer actual-diff PASS and commits for PM merge.
+  validation: Complete surface and dependency inventory found all public items, serialization roles, implementation helpers and every other normal/dev dependency live. tracing is the sole unused edge. Before/after combined normal dependencies 11->10, implementation dependencies 9->8 and total outgoing dependencies 14->13, while public items, DTO fields, trait methods, callers, features, cfg and incoming consumer edges remain unchanged. Fixed reviewer pre-edit PASSed with no open issue. PM independently confirmed the only tracing occurrence is the manifest line and Cargo metadata classifies it as a normal nonoptional dependency.
   commit: pending
 
 - id: code-health-294-user-client-identity-surface-audit
