@@ -3131,6 +3131,53 @@ impl Session {
             .as_mut()
             .and_then(|item| item.init_context_snapshot.as_mut())
         {
+            // Rollouts written before structured initialization boundaries have the exact
+            // legacy init-context text snapshot, but no prepared display identity. Establish a
+            // durable identity for the first post-upgrade tool audit without pretending that we
+            // can reconstruct structured facts that the legacy rollout never recorded.
+            if snapshot.prepared_display_item.is_none() {
+                let context_id = uuid::Uuid::new_v4().to_string();
+                let sections = snapshot
+                    .developer_sections
+                    .iter()
+                    .map(|text| ("developer", text))
+                    .chain(
+                        snapshot
+                            .contextual_user_sections
+                            .iter()
+                            .map(|text| ("user", text)),
+                    )
+                    .enumerate()
+                    .map(|(order, (channel, text))| InjectedContextSection {
+                        id: Some(format!("{context_id}:{order}")),
+                        kind: "other".to_string(),
+                        channel: Some(channel.to_string()),
+                        placement: Some("initialContext".to_string()),
+                        order: Some(order as u32),
+                        label: codex_turn_items::injected_context_section_label(channel, text)
+                            .to_string(),
+                        text: text.clone(),
+                        structured: None,
+                    })
+                    .collect::<Vec<_>>();
+                let context = InjectedContextItem {
+                    id: context_id.clone(),
+                    kind: Some(InjectedContextKind::Initialization),
+                    injection_reason: Some("initialization".to_string()),
+                    title: "Initialization Context".to_string(),
+                    preview: format!(
+                        "{} legacy context sections captured at initialization",
+                        sections.len()
+                    ),
+                    sections: sections.clone(),
+                };
+                snapshot.prepared_display_item = Some(context);
+                snapshot.assembly = Some(InjectedContextEnvelope {
+                    id: context_id,
+                    injection_reason: Some("initialization".to_string()),
+                    sections,
+                });
+            }
             let Some(mut context) = snapshot.prepared_display_item.clone() else {
                 return Err(CodexErr::DurableCheckpointFailed(
                     "initialization audit is missing its stable prepared display identity"

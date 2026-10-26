@@ -5730,13 +5730,192 @@ async fn recovered_matching_initialization_fact_installs_tools_updated_reference
 }
 
 #[tokio::test]
-async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() {
+async fn legacy_init_snapshot_establishes_stable_tool_audit_identity() {
     let (mut session, turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
     let session = Arc::new(session);
     session
         .record_initial_context_and_set_reference_context_item(&turn_context)
         .await;
+    {
+        let mut state = session.state.lock().await;
+        let mut legacy_reference = state
+            .reference_context_item()
+            .expect("prepared reference context");
+        let snapshot = legacy_reference
+            .init_context_snapshot
+            .as_mut()
+            .expect("init context snapshot");
+        snapshot.developer_sections = vec![
+            "# Skills\n- exact legacy skill text".to_string(),
+            "# Agent Role\nexact legacy role text".to_string(),
+        ];
+        snapshot.contextual_user_sections =
+            vec!["# Instructions for /legacy\nexact legacy user text".to_string()];
+        snapshot.prepared_display_item = None;
+        snapshot.assembly = None;
+        state.set_reference_context_item(Some(legacy_reference));
+    }
+    let prepared_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "legacy_example",
+        "description": "legacy example",
+        "strict": false,
+        "parameters": {"type": "object"}
+    })];
+    let cancellation_token = tokio_util::sync::CancellationToken::new();
+
+    session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &prepared_tools,
+            &cancellation_token,
+        )
+        .await
+        .expect("legacy snapshot should establish a stable tool audit identity");
+    let first = session
+        .reference_context_item()
+        .await
+        .and_then(|item| item.init_context_snapshot)
+        .and_then(|snapshot| snapshot.prepared_display_item)
+        .expect("prepared display identity");
+    assert_eq!(
+        first.kind,
+        Some(protocol::items::InjectedContextKind::Initialization)
+    );
+    assert_eq!(first.title, "Initialization Context");
+    assert_eq!(
+        first.preview,
+        "3 context sections and 1 tool specifications captured at initialization"
+    );
+    assert_eq!(first.sections.len(), 4);
+    assert_eq!(first.sections[0].channel.as_deref(), Some("developer"));
+    assert_eq!(
+        first.sections[0].text,
+        "# Skills\n- exact legacy skill text"
+    );
+    assert!(first.sections[0].structured.is_none());
+    assert_eq!(first.sections[1].channel.as_deref(), Some("developer"));
+    assert_eq!(
+        first.sections[1].text,
+        "# Agent Role\nexact legacy role text"
+    );
+    assert!(first.sections[1].structured.is_none());
+    assert_eq!(first.sections[2].channel.as_deref(), Some("user"));
+    assert_eq!(
+        first.sections[2].text,
+        "# Instructions for /legacy\nexact legacy user text"
+    );
+    assert!(first.sections[2].structured.is_none());
+    assert_eq!(first.sections[3].channel.as_deref(), Some("developer"));
+    assert_eq!(
+        first.sections[3].text,
+        serde_json::to_string_pretty(&prepared_tools).expect("serialize prepared tools")
+    );
+    for (order, section) in first.sections.iter().enumerate() {
+        assert_eq!(section.order, Some(order as u32));
+        assert_eq!(
+            section.id.as_deref(),
+            Some(format!("{}:{order}", first.id).as_str())
+        );
+        assert_eq!(section.placement.as_deref(), Some("initialContext"));
+    }
+    assert_eq!(first.sections[0].kind, "other");
+    assert_eq!(first.sections[1].kind, "other");
+    assert_eq!(first.sections[2].kind, "other");
+    assert_eq!(first.sections[3].kind, "tools");
+    assert!(matches!(
+        first.sections[3].structured,
+        Some(protocol::protocol::InitContextStructured::Tools { .. })
+    ));
+    let first_display_items = session.live_display_snapshot().await.items;
+    let first_matching_facts = first_display_items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item,
+                protocol::protocol::RolloutItem::EventMsg(
+                    protocol::protocol::EventMsg::ItemCompleted(event)
+                ) if event.item.id() == first.id
+            )
+        })
+        .count();
+    assert_eq!(first_matching_facts, 1);
+
+    session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &prepared_tools,
+            &cancellation_token,
+        )
+        .await
+        .expect("the persisted legacy migration fact should be reusable");
+    let second = session
+        .reference_context_item()
+        .await
+        .and_then(|item| item.init_context_snapshot)
+        .and_then(|snapshot| snapshot.prepared_display_item)
+        .expect("reused prepared display identity");
+    assert_eq!(second, first);
+    let second_display_items = session.live_display_snapshot().await.items;
+    let second_matching_facts = second_display_items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item,
+                protocol::protocol::RolloutItem::EventMsg(
+                    protocol::protocol::EventMsg::ItemCompleted(event)
+                ) if event.item.id() == second.id
+            )
+        })
+        .count();
+    assert_eq!(second_matching_facts, 1);
+    assert_eq!(second_display_items.len(), first_display_items.len());
+}
+
+#[tokio::test]
+async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() {
+    let (mut session, mut turn_context) = make_session_and_context().await;
+    let mut skills = SkillLoadOutcome::default();
+    skills.skills.push(SkillMetadata {
+        name: "fresh-skill".to_string(),
+        description: "fresh typed skill".to_string(),
+        short_description: None,
+        interface: None,
+        dependencies: None,
+        policy: None,
+        path_to_skills_md: test_path_buf("/tmp/fresh-skill/SKILL.md").abs(),
+        scope: protocol::protocol::SkillScope::Repo,
+        plugin_id: None,
+    });
+    turn_context.turn_skills = TurnSkillsContext::new(Arc::new(skills));
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let initial_snapshot = session
+        .reference_context_item()
+        .await
+        .and_then(|item| item.init_context_snapshot)
+        .expect("fresh initial context snapshot");
+    let initial_display = initial_snapshot
+        .prepared_display_item
+        .expect("fresh prepared display");
+    let initial_skills = initial_display
+        .sections
+        .iter()
+        .filter(|section| section.kind == "skills")
+        .cloned()
+        .collect::<Vec<_>>();
+    let [expected_skill] = initial_skills.as_slice() else {
+        panic!("fresh display must contain exactly one Skills section");
+    };
+    assert!(expected_skill.text.contains("fresh-skill"));
+    assert!(matches!(
+        expected_skill.structured,
+        Some(protocol::protocol::InitContextStructured::Skills(_))
+    ));
     let cancellation_token = tokio_util::sync::CancellationToken::new();
 
     for name in ["first", "later-sampling", "retry"] {
@@ -5801,6 +5980,25 @@ async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() 
     let prepared = snapshot
         .prepared_display_item
         .expect("canonical prepared display");
+    assert_eq!(prepared.id, completed_contexts[0].id);
+    let prepared_skills = prepared
+        .sections
+        .iter()
+        .filter(|section| section.kind == "skills")
+        .collect::<Vec<_>>();
+    let [prepared_skill] = prepared_skills.as_slice() else {
+        panic!("prepared display must contain exactly one Skills section");
+    };
+    assert_eq!(*prepared_skill, expected_skill);
+    let completed_skills = completed_contexts[0]
+        .sections
+        .iter()
+        .filter(|section| section.kind == "skills")
+        .collect::<Vec<_>>();
+    let [completed_skill] = completed_skills.as_slice() else {
+        panic!("completed display must contain exactly one Skills section");
+    };
+    assert_eq!(*completed_skill, expected_skill);
     let prepared_tools = prepared
         .sections
         .iter()
@@ -5810,6 +6008,15 @@ async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() 
         panic!("prepared display must contain exactly one Tools section");
     };
     let assembly = snapshot.assembly.expect("canonical injected context envelope");
+    let envelope_skills = assembly
+        .sections
+        .iter()
+        .filter(|section| section.kind == "skills")
+        .collect::<Vec<_>>();
+    let [envelope_skill] = envelope_skills.as_slice() else {
+        panic!("injected context envelope must contain exactly one Skills section");
+    };
+    assert_eq!(*envelope_skill, expected_skill);
     let envelope_tools = assembly
         .sections
         .iter()
