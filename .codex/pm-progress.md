@@ -69,13 +69,13 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-299 complete; dev synchronized to canonical 8d03fb3c0
   files: codex-rs/otel-init complete crate, plus read-only exact caller/feature/dependency reachability
   base_commit: 8d03fb3c0661e47880947e3e016fe229a15e3930
-  status: discovery_authorized
+  status: no_go_completed
   objective: Determine whether otel-init contains a zero-consumer public item, forwarding wrapper, duplicate ownership layer, test-only production surface or redundant dependency edge that can be deleted or narrowed without changing telemetry initialization, subscriber/filter/exporter behavior, diagnostics or public runtime behavior; otherwise close the crate as structural NO-GO.
   constraints: Strictly read-only discovery. Inventory every public item/re-export, private helper, impl, feature/cfg and normal/dev dependency; close all production/direct-test/build/example/bench/generated/include/macro callers and downstream ownership. Exclude otel core behavior redesign, telemetry field/redaction changes, exporter/protocol/schema changes, caller migration, new abstraction/cache/state, runtime/UI/Launcher/Capsule and all 258–300 implementation hotspots. No formatting, tests, builds or commits during discovery.
   go_gate: GO only for a deletion or visibility/dependency narrowing with complete caller and configuration proof, clear before/after counts, exact invariants, forbidden paths, smallest implementation and focused regression matrix. Reject semantic consolidation, replacement facade, speculative cleanup and visibility-only churn with no ownership benefit. Fixed reviewer pre-edit PASS is required before implementation authorization.
-  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
-  validation: pending
-  commit: pending
+  next_action: None. Preserve the current public compatibility surface and OTEL routing split; remove this item from Active Work on the next progress refresh.
+  validation: Closed structural NO-GO after a complete read-only inventory. otel-init is one 129-line lib target with zero features, cfg/build/bin/example/bench/generated/include/macro entries, internal tests or dev dependencies. Its public surface is one four-field OtelProviderConfig plus four functions; build_provider, record_process_start and install_sqlite_telemetry all have production callers, and all four config fields are populated and consumed. The only zero-direct-caller item, codex_export_filter, is re-exported through app-server-client's documented legacy migration facade and cannot be proven free of facade/external consumers. It is also not semantically duplicate with the current provider log filter: the legacy predicate accepts the full codex_otel prefix while the provider log route excludes trace_safe targets, a split fixed by routing tests. All six normal dependencies map to live implementation ownership, and all six incoming manifest edges are live. Deleting, narrowing or substituting the near-candidate would change public compatibility or telemetry routing. No reviewer was required because no GO proposal exists. No files were edited and the tracked worktree remained clean.
+  commit: no implementation
 
 - id: code-health-300-skill-remote-url-ownership-fix
   owner: /self/owner_dev
