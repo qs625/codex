@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-290-rust-utility-production-surface-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: 288 NO-GO closed; 289 canonical complete pending Capsule; dev fast-forwarded to canonical 057c1d051
+  files: read-only production-surface inventory in a bounded set of codex-rs utility/service crates not modified by 258–289; exact crates and implementation files must be reported and approved before edits
+  base_commit: 057c1d051
+  status: audit_authorized
+  objective: Find one fresh default-production feature, public re-export, forwarding helper, adapter or dependency edge in a bounded Rust utility/service boundary that has no production consumer and can be deleted or made private with net surface reduction and no replacement abstraction; otherwise return a closed NO-GO.
+  constraints: Read-only only. First select at most two mutually exclusive small crate clusters and report them. Exclude thread-service, mcp-service, command-service deterministic IDs, model-service cache, config startup, Responses WebSocket, MCP refresh, memory search, skill loading, app-server lifecycle/history/recovery, protocol/schema, Windows permissions/shell/command work, UI/Electron/Launcher/Capsule, and every 258–289 implementation file, hotspot or rejected/completed candidate. No formatting, tests, builds or commits during discovery.
+  go_gate: Close Cargo feature/dependency graph, exact definitions/re-exports and every production/direct-test caller or implementor; classify default-production versus test-only reachability; prove before/after API/dependency/ownership counts and net deletion; state downstream and cfg implications, invariants, forbidden paths, smallest implementation outline and focused compile/test matrix. Reject relocation, facade replacement, broad feature reshaping and cosmetic visibility changes without eliminated production surface.
+  next_action: Owner performs bounded read-only inventory, obtains fixed reviewer pre-edit review of GO or NO-GO, and formally reports evidence. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: performance-code-health-289-electron-ipc-lifecycle-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
