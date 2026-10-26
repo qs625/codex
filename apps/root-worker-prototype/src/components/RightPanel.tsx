@@ -61,6 +61,11 @@ import {
   type ThreadAnalysis,
 } from "../lib/threadAnalysis";
 import {
+  buildContextSectionPresentation,
+  contextCapturedBytes,
+  type InjectedContextItem,
+} from "../lib/contextInspector";
+import {
   buildWorkflowPanelViewModel,
   formatWorkflowTimestamp,
   type WorkflowRunView,
@@ -270,6 +275,9 @@ export function RightPanel({
   previewRootId,
   skills,
   thread,
+  selectedInjectedContextItem = null,
+  selectedInjectedContextSectionIndex = null,
+  onSelectInjectedContextSection,
   modelContextWindowOverride,
   todoItems,
 }: {
@@ -338,6 +346,9 @@ export function RightPanel({
   previewRootId: string | null;
   skills: ThreadSkill[];
   thread: Thread | null;
+  selectedInjectedContextItem?: InjectedContextItem | null;
+  selectedInjectedContextSectionIndex?: number | null;
+  onSelectInjectedContextSection?: (sectionIndex: number | null) => void;
   modelContextWindowOverride?: number | null;
   todoItems: TodoCardItem[];
 }) {
@@ -667,6 +678,13 @@ export function RightPanel({
                 onResumeGoal={onResumeGoal}
                 planUpdate={planUpdate}
                 runtimeRestartProgress={runtimeRestartProgress}
+                selectedInjectedContextItem={selectedInjectedContextItem}
+                selectedInjectedContextSectionIndex={
+                  selectedInjectedContextSectionIndex
+                }
+                onSelectInjectedContextSection={
+                  onSelectInjectedContextSection
+                }
               />
             ) : effectiveActiveView === "git" ? (
               <GitPanel
@@ -1201,6 +1219,9 @@ function ThreadAnalysisPanel({
   onResumeGoal,
   planUpdate,
   runtimeRestartProgress,
+  selectedInjectedContextItem,
+  selectedInjectedContextSectionIndex,
+  onSelectInjectedContextSection,
 }: {
   analysis: ThreadAnalysis;
   goal: ThreadGoal | null;
@@ -1212,7 +1233,20 @@ function ThreadAnalysisPanel({
   onResumeGoal: () => void;
   planUpdate: ThreadPlanUpdate | null;
   runtimeRestartProgress: RuntimeRestartProgress | null;
+  selectedInjectedContextItem: InjectedContextItem | null;
+  selectedInjectedContextSectionIndex: number | null;
+  onSelectInjectedContextSection?: (sectionIndex: number | null) => void;
 }) {
+  if (selectedInjectedContextItem) {
+    return (
+      <ContextInspector
+        item={selectedInjectedContextItem}
+        selectedSectionIndex={selectedInjectedContextSectionIndex}
+        onSelectSection={onSelectInjectedContextSection}
+      />
+    );
+  }
+
   const { contextUsage, monitors, runtime } = analysis;
   const displayedMonitorSections = monitors.sections;
   const displayedMonitorCount = displayedMonitorSections.reduce(
@@ -1414,6 +1448,180 @@ function ThreadAnalysisPanel({
         </section>
       </div>
     </div>
+  );
+}
+
+export function ContextInspector({
+  item,
+  selectedSectionIndex,
+  onSelectSection,
+}: {
+  item: InjectedContextItem;
+  selectedSectionIndex: number | null;
+  onSelectSection?: (sectionIndex: number | null) => void;
+}) {
+  const selectedSection =
+    selectedSectionIndex == null
+      ? null
+      : (item.sections[selectedSectionIndex] ?? null);
+  const selectedPresentation = selectedSection
+    ? buildContextSectionPresentation(
+        selectedSection.label,
+        selectedSection.text,
+      )
+    : null;
+
+  return (
+    <div className="skills-panel context-inspector-panel">
+      <header className="panel-content-header context-inspector-header">
+        <div className="panel-content-copy">
+          <span>Thread Analysis</span>
+          <h2>Context Inspector</h2>
+        </div>
+        {selectedSection ? (
+          <button
+            type="button"
+            className="context-inspector-back"
+            onClick={() => onSelectSection?.(null)}
+          >
+            Overview
+          </button>
+        ) : null}
+      </header>
+
+      <div className="skills-scroll context-inspector-scroll">
+        <section className="context-inspector-identity">
+          <span className="context-section-eyebrow">Captured context</span>
+          <strong>{item.title || "Context restored"}</strong>
+          {item.preview ? <p>{item.preview}</p> : null}
+          <div className="context-inspector-metrics">
+            <span>
+              {item.sections.length} section
+              {item.sections.length === 1 ? "" : "s"}
+            </span>
+            <span>{formatByteSize(contextCapturedBytes(item))} captured</span>
+          </div>
+        </section>
+
+        {selectedSection && selectedPresentation ? (
+          <ContextInspectorSection
+            index={selectedSectionIndex ?? 0}
+            label={selectedSection.label}
+            text={selectedSection.text}
+            presentation={selectedPresentation}
+          />
+        ) : (
+          <ContextInspectorOverview
+            item={item}
+            onSelectSection={onSelectSection}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ContextInspectorOverview({
+  item,
+  onSelectSection,
+}: {
+  item: InjectedContextItem;
+  onSelectSection?: (sectionIndex: number) => void;
+}) {
+  if (item.sections.length === 0) {
+    return (
+      <section className="context-inspector-empty">
+        <strong>No context sections captured</strong>
+        <span>The typed item contains no section text.</span>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      className="context-inspector-section-list"
+      aria-label="Captured context sections"
+    >
+      <div className="context-section-header">
+        <div>
+          <span className="context-section-eyebrow">Overview</span>
+          <strong>Sections</strong>
+        </div>
+      </div>
+      {item.sections.map((section, index) => {
+        const presentation = buildContextSectionPresentation(
+          section.label,
+          section.text,
+        );
+        return (
+          <button
+            key={`${section.label}:${index}`}
+            type="button"
+            className="context-inspector-section-row"
+            onClick={() => onSelectSection?.(index)}
+          >
+            <span className={`context-section-kind ${presentation.kind}`} />
+            <span className="context-inspector-section-copy">
+              <strong>{section.label.trim() || `Section ${index + 1}`}</strong>
+              <span>{presentation.summaryLabel}</span>
+            </span>
+            <span className="context-inspector-section-size">
+              {formatByteSize(new TextEncoder().encode(section.text).byteLength)}
+            </span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+function ContextInspectorSection({
+  index,
+  label,
+  text,
+  presentation,
+}: {
+  index: number;
+  label: string;
+  text: string;
+  presentation: ReturnType<typeof buildContextSectionPresentation>;
+}) {
+  return (
+    <>
+      <section className="context-inspector-semantic">
+        <span className="context-section-eyebrow">{presentation.eyebrow}</span>
+        <h3>{label.trim() || `Section ${index + 1}`}</h3>
+        <span className="context-inspector-summary-label">
+          {presentation.summaryLabel}
+        </span>
+        {presentation.scanLines.length > 0 ? (
+          <ul>
+            {presentation.scanLines.map((line, lineIndex) => (
+              <li key={`${line}:${lineIndex}`}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="context-inspector-empty-copy">
+            {presentation.isEmpty
+              ? "This section is empty."
+              : "No concise scan lines could be derived for presentation."}
+          </p>
+        )}
+      </section>
+
+      <section className="context-inspector-exact">
+        <div className="context-section-header">
+          <div>
+            <span className="context-section-eyebrow">Audit view</span>
+            <strong>Exact model-visible text</strong>
+          </div>
+          <span className="context-inline-metric">
+            {formatByteSize(new TextEncoder().encode(text).byteLength)}
+          </span>
+        </div>
+        <pre>{text}</pre>
+      </section>
+    </>
   );
 }
 

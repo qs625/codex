@@ -5,6 +5,7 @@ import {
   buildConversationEntries,
   buildConversationState,
 } from "./conversation";
+import { findVisibleInjectedContextItem } from "./contextInspector";
 import { buildConversationCells } from "./conversationCompact";
 import { filterConversationCellsForDisplay } from "./conversationPresentation";
 import { buildConversationSearchResults } from "./conversationSearch";
@@ -433,6 +434,7 @@ test("initialization Tools context preserves the complete deferred schema payloa
       {
         type: "injectedContext",
         id: "initialization-tools",
+        kind: "initializationTools",
         title: "Initialization Tools",
         preview: "1 tool specifications captured at initialization",
         sections: [{ label: "Tools", text: toolsJson }],
@@ -1540,7 +1542,7 @@ test("renders live active command current state as compact command anchors", () 
     ]),
     [
       ["compact-1", "compact", undefined, "turn-1", false, undefined],
-      ["ctx-1", "tool", "Init Context", "turn-1", false, "completed"],
+      ["ctx-1", "context", undefined, "turn-1", false, undefined],
       ["exec-existing", "tool", "pnpm lint", "turn-1", false, "running"],
       [
         "exec-1",
@@ -1566,7 +1568,7 @@ test("renders live active command current state as compact command anchors", () 
       },
       {
         id: "ctx-1",
-        kind: "tool",
+        kind: "context",
         entries: ["ctx-1"],
       },
       {
@@ -2312,7 +2314,7 @@ test("renders event command exit signals in event summaries", () => {
   );
 });
 
-test("renders injected init context sections as separate context entries", () => {
+test("renders one selectable context entry for an injected context item", () => {
   const state = buildConversationState(
     makeThread([
       {
@@ -2335,31 +2337,22 @@ test("renders injected init context sections as separate context entries", () =>
       kind: entry.kind,
       role: entry.role,
       text: entry.text,
-      toolName: entry.toolName,
-      toolStatus: entry.toolStatus,
-      toolCategory: entry.toolCategory,
-      toolDetails: entry.toolDetails,
+      injectedContext: entry.injectedContext,
     })),
     [
       {
-        id: "ctx-1:section:0",
-        kind: "tool",
+        id: "ctx-1",
+        kind: "context",
         role: "system",
-        text: "/tmp/project",
-        toolName: "Init Context · Workspace",
-        toolStatus: "completed",
-        toolCategory: "context",
-        toolDetails: "Workspace\n/tmp/project",
-      },
-      {
-        id: "ctx-1:section:1",
-        kind: "tool",
-        role: "system",
-        text: "全程使用中文",
-        toolName: "Init Context · Instructions",
-        toolStatus: "completed",
-        toolCategory: "context",
-        toolDetails: "Instructions\n全程使用中文",
+        text: "Workspace • Instructions",
+        injectedContext: {
+          title: "Init Context",
+          preview: "Workspace • Instructions",
+          sections: [
+            { label: "Workspace", text: "/tmp/project" },
+            { label: "Instructions", text: "全程使用中文" },
+          ],
+        },
       },
     ],
   );
@@ -2369,14 +2362,11 @@ test("renders injected init context sections as separate context entries", () =>
       cell.kind,
       cell.entries.map((entry) => entry.id),
     ]),
-    [
-      ["ctx-1:section:0", "tool", ["ctx-1:section:0"]],
-      ["ctx-1:section:1", "tool", ["ctx-1:section:1"]],
-    ],
+    [["ctx-1", "context", ["ctx-1"]]],
   );
 });
 
-test("renders injected init context without sections as a fallback context entry", () => {
+test("renders injected init context without sections as one fallback context entry", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -2394,22 +2384,24 @@ test("renders injected init context without sections as a fallback context entry
       id: entry.id,
       kind: entry.kind,
       text: entry.text,
-      toolName: entry.toolName,
-      toolDetails: entry.toolDetails,
+      injectedContext: entry.injectedContext,
     })),
     [
       {
         id: "ctx-empty",
-        kind: "tool",
+        kind: "context",
         text: "Initial context was injected.",
-        toolName: "Init Context",
-        toolDetails: "Initial context was injected.",
+        injectedContext: {
+          title: "Init Context",
+          preview: "Initial context was injected.",
+          sections: [],
+        },
       },
     ],
   );
 });
 
-test("renders a single injected init context section as one context entry", () => {
+test("preserves exact text in a single injected context entry", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -2425,18 +2417,74 @@ test("renders a single injected init context section as one context entry", () =
   assert.deepEqual(
     entries.map((entry) => [
       entry.id,
-      entry.toolName,
+      entry.kind,
       entry.text,
-      entry.toolDetails,
+      entry.injectedContext,
     ]),
     [
       [
-        "ctx-single:section:0",
-        "Init Context · Environment",
-        "<cwd>/workspace</cwd>",
-        "Environment\n<cwd>/workspace</cwd>",
+        "ctx-single",
+        "context",
+        "Environment",
+        {
+          title: "Init Context",
+          preview: "Environment",
+          sections: [
+            { label: "Environment", text: "<cwd>/workspace</cwd>" },
+          ],
+        },
       ],
     ],
+  );
+});
+
+test("a newer compact segment makes an older selected context unresolvable", () => {
+  const state = buildConversationState(
+    makeThreadWithTurns([
+      makeTurn([
+        {
+          type: "injectedContext",
+          id: "context-old",
+          title: "Init Context",
+          preview: "Old",
+          sections: [{ label: "Skills", text: "old skill" }],
+        },
+      ]),
+      makeTurn([
+        { type: "contextCompaction", id: "compact-new" },
+        {
+          type: "agentMessage",
+          id: "compact-new:summary",
+          text: "summary",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          type: "injectedContext",
+          id: "context-new",
+          title: "Init Context",
+          preview: "New",
+          sections: [{ label: "Skills", text: "new skill" }],
+        },
+      ]),
+    ]),
+  );
+
+  assert.equal(
+    findVisibleInjectedContextItem(state.cells, {
+      threadId: "thread-1",
+      itemId: "context-old",
+      sectionIndex: null,
+    }),
+    null,
+  );
+  assert.equal(
+    findVisibleInjectedContextItem(state.cells, {
+      threadId: "thread-1",
+      itemId: "context-new",
+      sectionIndex: null,
+    })?.sections[0]?.text,
+    "new skill",
   );
 });
 
@@ -3637,7 +3685,7 @@ test("keeps the compact marker separate from its typed summary message", () => {
     [
       ["compact-1", "compact"],
       ["compact-1:summary", "message"],
-      ["ctx-1", "tool"],
+      ["ctx-1", "context"],
       ["after-compact", "message"],
     ],
   );
@@ -3744,7 +3792,7 @@ test("renders backend thread/read compact projection with summary and init conte
     [
       ["item-1", "compact"],
       ["item-1:summary", "message"],
-      ["ctx-1:section:0", "tool"],
+      ["ctx-1", "context"],
     ],
   );
   assert.equal(state.cells[0]?.entries[0]?.kind, "compact");
@@ -3915,7 +3963,7 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
     state.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["ctx-1", "tool"],
+      ["ctx-1", "context"],
       ["item-16", "message"],
     ],
   );
@@ -4048,7 +4096,7 @@ test("primary conversation starts at the latest compact pair", () => {
     [
       ["compact-3", "compact"],
       ["compact-3:summary", "message"],
-      ["ctx-3:section:0", "tool"],
+      ["ctx-3", "context"],
       ["ordinary:summary", "message"],
     ],
   );
@@ -4588,10 +4636,7 @@ test("selected thread normalization preserves null-timestamp auto compact initia
     [
       "real-compact",
       "real-compact:summary",
-      ...Array.from(
-        { length: 9 },
-        (_, index) => `post-compact-context:section:${index}`,
-      ),
+      "post-compact-context",
       "real-tools:section:0",
     ],
   );
@@ -4710,7 +4755,7 @@ test("provisional compact marker is the primary search and virtualization bounda
     [
       "compact-new",
       "compact-new:summary",
-      "ctx-new:section:0",
+      "ctx-new",
       "proven-post-boundary",
     ],
   );
@@ -4719,7 +4764,7 @@ test("provisional compact marker is the primary search and virtualization bounda
     [
       "compact-new",
       "compact-new:summary",
-      "ctx-new:section:0",
+      "ctx-new",
       "proven-post-boundary",
     ],
   );
@@ -4829,7 +4874,7 @@ test("live second compact atomically replaces the first primary pair and matches
     [
       ["compact-2", "compact"],
       ["compact-2:summary", "message"],
-      ["ctx-2:section:0", "tool"],
+      ["ctx-2", "context"],
       ["after-second-tool", "tool"],
     ],
   );
@@ -4925,7 +4970,7 @@ test("compact marker keeps same-turn and later-turn entries after the boundary",
     [
       "compact-1",
       "compact-1:summary",
-      "ctx-1:section:0",
+      "ctx-1",
       "same-turn-agent-after",
       "same-turn-tool-after",
       "later-user",
@@ -5005,7 +5050,7 @@ test("live compact projection matches a fresh reload build", () => {
   assert.deepEqual(project(liveState), project(reloadState));
   assert.deepEqual(
     liveState.cells.map((cell) => cell.id),
-    ["compact-1", "compact-1:summary", "ctx-1:section:0"],
+    ["compact-1", "compact-1:summary", "ctx-1"],
   );
   assert.equal(liveState.cells[0]?.entries[0]?.compactSummary, null);
   assert.equal(liveState.cells[1]?.entries[0]?.text, "summary");

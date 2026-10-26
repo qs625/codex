@@ -12,6 +12,7 @@ import {
 import {
   ArtifactRow,
   CompactRow,
+  ContextRow,
   EventRow,
   MessageRow,
   ToolRow,
@@ -39,6 +40,8 @@ type ConversationVirtualListProps = {
   onOpenArtifactUrl: OpenUserLink;
   searchCurrentCellId: string | null;
   searchMatchCellIds: Set<string>;
+  selectedInjectedContextItemId?: string | null;
+  onSelectInjectedContext?: (itemId: string) => void;
 };
 
 type ViewportState = {
@@ -209,6 +212,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   onOpenArtifactUrl,
   searchCurrentCellId,
   searchMatchCellIds,
+  selectedInjectedContextItemId = null,
+  onSelectInjectedContext,
 }: ConversationVirtualListProps) {
   const measuredHeightsRef = useRef<Map<string, number>>(new Map());
   const measuredCellIdsRef = useRef<Set<string>>(new Set());
@@ -791,6 +796,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
                 onOpenArtifactUrl,
                 handleToolOpenChange,
                 handleToolEntrySelection,
+                selectedInjectedContextItemId,
+                onSelectInjectedContext,
               )}
             </MeasuredConversationCell>
           );
@@ -825,6 +832,8 @@ function renderConversationCell(
   onOpenArtifactUrl: OpenUserLink,
   onToolOpenChange: (cellId: string, isOpen: boolean) => void,
   onToolEntrySelection: (cellId: string, entryId: string | null) => void,
+  selectedInjectedContextItemId: string | null,
+  onSelectInjectedContext?: (itemId: string) => void,
 ) {
   if (cell.kind === "event") {
     return <EventRow entry={cell.entries[0]} />;
@@ -832,6 +841,17 @@ function renderConversationCell(
 
   if (cell.kind === "compact") {
     return <CompactRow entry={cell.entries[0]} />;
+  }
+
+  if (cell.kind === "context") {
+    const entry = cell.entries[0];
+    return (
+      <ContextRow
+        entry={entry}
+        isSelected={entry.id === selectedInjectedContextItemId}
+        onSelect={() => onSelectInjectedContext?.(entry.id)}
+      />
+    );
   }
 
   if (cell.kind === "tool") {

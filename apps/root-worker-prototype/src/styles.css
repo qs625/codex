@@ -4475,6 +4475,18 @@ body.macos-window-chrome
   letter-spacing: 0.01em;
 }
 
+.compact-marker .compact-copy span {
+  display: block;
+  max-width: 720px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: #78716c;
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .compact-meta {
   display: flex;
   align-items: center;
@@ -8624,4 +8636,275 @@ body.macos-window-chrome
   color: #ffffff;
   font-weight: 700;
   cursor: pointer;
+}
+
+.context-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+.context-row + .message-row,
+.context-row + .event-row,
+.context-row + .tool-row,
+.context-row + .artifact-row,
+.context-row + .compact-row,
+.context-row + .context-row,
+.message-row + .context-row,
+.event-row + .context-row,
+.tool-row + .context-row,
+.artifact-row + .context-row,
+.compact-row + .context-row {
+  margin-top: 18px;
+}
+
+.context-icon {
+  color: #1d4ed8;
+  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
+}
+
+.context-card {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  border-radius: 13px;
+  background: rgba(239, 246, 255, 0.6);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-card:hover,
+.context-row.selected .context-card {
+  border-color: rgba(37, 99, 235, 0.42);
+  background: rgba(239, 246, 255, 0.96);
+}
+
+.context-card-copy {
+  min-width: 0;
+}
+
+.context-card-copy > strong,
+.context-card-copy > span {
+  display: block;
+}
+
+.context-card-copy > strong {
+  color: #17202a;
+  font-size: 13px;
+}
+
+.context-card-copy > span {
+  margin-top: 2px;
+  overflow: hidden;
+  color: #667085;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-card-labels,
+.context-inspector-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.context-card-labels span,
+.context-inspector-metrics span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #475467;
+  font-size: 10px;
+}
+
+.context-card-meta {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  color: #667085;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.context-inspector-panel .skills-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.context-inspector-header .panel-content-copy > span {
+  display: block;
+  color: #78716c;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.context-inspector-back {
+  padding: 5px 9px;
+  border: 1px solid rgba(16, 24, 40, 0.08);
+  border-radius: 9px;
+  background: #fff;
+  color: #475467;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.context-inspector-identity,
+.context-inspector-section-list,
+.context-inspector-semantic,
+.context-inspector-exact,
+.context-inspector-empty {
+  padding: 12px;
+  border: 1px solid rgba(16, 24, 40, 0.07);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.68);
+}
+
+.context-inspector-identity > strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+}
+
+.context-inspector-identity p {
+  margin: 5px 0 0;
+  color: #667085;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.context-inspector-section-list {
+  padding-bottom: 6px;
+}
+
+.context-inspector-section-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 7px;
+  border: 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.06);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-inspector-section-row:hover {
+  background: rgba(37, 99, 235, 0.04);
+}
+
+.context-section-kind {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #94a3b8;
+}
+
+.context-section-kind.skills,
+.context-section-kind.workflows {
+  background: #2563eb;
+}
+
+.context-section-kind.plugins,
+.context-section-kind.apps {
+  background: #7c3aed;
+}
+
+.context-section-kind.agents,
+.context-section-kind.agentRole {
+  background: #0f766e;
+}
+
+.context-section-kind.permissions {
+  background: #a15c05;
+}
+
+.context-inspector-section-copy {
+  min-width: 0;
+}
+
+.context-inspector-section-copy strong,
+.context-inspector-section-copy span {
+  display: block;
+}
+
+.context-inspector-section-copy strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-inspector-section-copy span,
+.context-inspector-section-size,
+.context-inspector-summary-label,
+.context-inspector-empty-copy,
+.context-inspector-empty span {
+  color: #667085;
+  font-size: 10px;
+}
+
+.context-inspector-semantic h3 {
+  margin: 3px 0 0;
+  font-size: 15px;
+}
+
+.context-inspector-summary-label {
+  display: block;
+  margin-top: 4px;
+}
+
+.context-inspector-semantic ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+}
+
+.context-inspector-semantic li {
+  margin-top: 4px;
+  color: #344054;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.context-inspector-empty-copy {
+  margin: 10px 0 0;
+}
+
+.context-inspector-exact pre {
+  max-height: 52vh;
+  margin: 10px 0 0;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 9px;
+  background: #111827;
+  color: #e5e7eb;
+  font: 10px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.context-inspector-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }

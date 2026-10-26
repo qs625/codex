@@ -1335,10 +1335,12 @@ export function ConversationPanel({
   onRunSlashCommand,
   onUpdateRunConfig,
   onSendMessage,
+  onSelectInjectedContext,
   onStopTurn,
   onToggleVoiceCapture,
   selectedThread,
   selectedThreadId,
+  selectedInjectedContextItemId,
   voiceCaptureMessage,
   voiceCaptureStatus,
 }: {
@@ -1382,10 +1384,12 @@ export function ConversationPanel({
   onRunSlashCommand: (commandId: ComposerSlashCommandId) => void;
   onUpdateRunConfig: (selection: RunConfigSelection) => void;
   onSendMessage: () => void;
+  onSelectInjectedContext: (itemId: string) => void;
   onStopTurn: () => void;
   onToggleVoiceCapture: () => void;
   selectedThread: Thread | null;
   selectedThreadId: string | null;
+  selectedInjectedContextItemId: string | null;
   voiceCaptureMessage: string | null;
   voiceCaptureStatus: VoiceCaptureStatus;
 }) {
@@ -1746,6 +1750,8 @@ export function ConversationPanel({
                 onOpenArtifactUrl={openUserLink}
                 searchCurrentCellId={activeSearchResult?.cellId ?? null}
                 searchMatchCellIds={conversationSearchMatchingCellIds}
+                selectedInjectedContextItemId={selectedInjectedContextItemId}
+                onSelectInjectedContext={onSelectInjectedContext}
               />
             </MarkdownImageBasePathProvider>
           ) : (

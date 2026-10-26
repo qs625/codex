@@ -36,6 +36,7 @@ const {
   browserBoundsFromElement,
   BrowserPanel,
   browserTabLabel,
+  ContextInspector,
   buildGitGraphVisualModel,
   buildGitGraphMainlineAnchors,
   buildCwdTreeExpandedDirectoryLookup,
@@ -68,6 +69,59 @@ const {
   syncFilePreviewEditState,
   updateFilePreviewDraft,
 } = await import("./RightPanel");
+
+test("context inspector separates UI summaries from exact model-visible text", () => {
+  const item = {
+    type: "injectedContext" as const,
+    id: "context-1",
+    title: "Init Context",
+    preview: "Restored after compaction",
+    sections: [
+      { label: "Skills", text: "# Skills\n- exact skill text" },
+      { label: "Permissions", text: "allow read" },
+    ],
+  };
+  const overview = renderToStaticMarkup(
+    <ContextInspector
+      item={item}
+      selectedSectionIndex={null}
+      onSelectSection={() => {}}
+    />,
+  );
+  const detail = renderToStaticMarkup(
+    <ContextInspector
+      item={item}
+      selectedSectionIndex={0}
+      onSelectSection={() => {}}
+    />,
+  );
+
+  assert.match(overview, /Context Inspector/);
+  assert.match(overview, /Skill context UI summary/);
+  assert.match(overview, /Permission context UI summary/);
+  assert.match(detail, /Exact model-visible text/);
+  assert.match(detail, /# Skills/);
+  assert.match(detail, /exact skill text/);
+  assert.doesNotMatch(detail, /provenance|complete source/i);
+});
+
+test("context inspector renders an explicit empty typed-item fallback", () => {
+  const markup = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "empty-context",
+        title: "Init Context",
+        preview: "",
+        sections: [],
+      }}
+      selectedSectionIndex={null}
+    />,
+  );
+
+  assert.match(markup, /No context sections captured/);
+  assert.match(markup, /typed item contains no section text/);
+});
 const {
   WORKSPACE_OBJECT_DRAG_TYPE,
   hasWorkspaceObjectDragData,
