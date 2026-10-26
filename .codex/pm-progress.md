@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-284-structural-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: performance-279 installed effective; performance-280–283 closed NO-GO
+  files: read-only structural inventory outside recent hotspots; exact implementation scope must be proposed before any edit
+  base_commit: 9db3664e6
+  status: read_only_audit_in_progress
+  objective: Find one removable compatibility layer, duplicate fact source, production-visible test-only API, redundant adapter or unnecessarily broad service boundary whose deletion materially reduces ownership or maintenance surface without changing behavior.
+  constraints: Allow a deeper bounded inventory before conclusion. Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–283 files/hotspots, active UI/Windows work, Launcher/Capsule, schemas/protocols, recovery state machines and prior rejected/completed candidates.
+  go_gate: Provide exact definition and all callers/implementors, production versus test usage, before/after API or ownership surface, why the old path is redundant, invariants, forbidden paths, smallest deletion/migration shape and focused compile/test matrix. Do not propose a replacement abstraction unless deletion cannot preserve current callers.
+  next_action: Owner performs a deeper bounded structural inventory, may use up to two read-only scan children, and obtains fixed reviewer pre-edit review; no implementation is authorized.
+  validation: Pending.
+  commit: none
+
 - id: performance-code-health-283-electron-main-boundary-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
