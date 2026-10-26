@@ -8,6 +8,7 @@ import {
   ApprovalRequestsPanel,
   ArtifactRow,
   CompactRow,
+  ContextRow,
   InitializationToolsJson,
   MessageRow,
   ThinkingIndicator,
@@ -35,6 +36,38 @@ import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
 import type { ConversationCell, ConversationEntry, Thread } from "../types";
 import { MarkdownImageBasePathProvider } from "../lib/markdown";
+
+test("context row is selectable and does not borrow tool execution status", () => {
+  const markup = renderToStaticMarkup(
+    <ContextRow
+      entry={{
+        id: "context-1",
+        kind: "context",
+        author: "system",
+        role: "system",
+        text: "Restored context",
+        timestamp: "09:41",
+        attachments: [],
+        injectedContext: {
+          title: "Init Context",
+          preview: "Restored after compaction",
+          sections: [
+            { label: "Skills", text: "skill-a" },
+            { label: "Apps", text: "应用" },
+          ],
+        },
+      }}
+      isSelected
+    />,
+  );
+
+  assert.match(markup, /data-conversation-row="context"/);
+  assert.match(markup, /aria-pressed="true"/);
+  assert.match(markup, /Init Context/);
+  assert.match(markup, /2 sections/);
+  assert.match(markup, /13 B captured/);
+  assert.doesNotMatch(markup, /completed/);
+});
 
 function initializationToolsEntry(
   initializationToolsJson: string,
@@ -1588,7 +1621,7 @@ test("tool selection cleanup removes deleted entries and cells across selections
   assert.deepEqual(next, new Map([["tool-cell-2", "tool-entry-2"]]));
 });
 
-test("virtual list renders backend compact summary inline", () => {
+test("virtual list keeps compact summary and restored context as separate rows", () => {
   const thread = normalizeThreadSnapshot({
     id: "thread-1",
     sessionId: "session-1",
@@ -1689,7 +1722,8 @@ test("virtual list renders backend compact summary inline", () => {
     [...markup.matchAll(/compact summary body from thread\/read/g)].length,
     1,
   );
-  assert.match(markup, /Init Context · User Preferences/);
+  assert.match(markup, /data-conversation-row="context"/);
+  assert.match(markup, /User Preferences/);
   assert.doesNotMatch(markup, /\bArchived\s+conversation\b/);
   assert.doesNotMatch(markup, /Previous Content/i);
   assert.doesNotMatch(markup, /previous content/i);

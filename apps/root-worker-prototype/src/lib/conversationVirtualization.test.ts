@@ -155,6 +155,31 @@ test("compact row height stays stable for legacy embedded summaries", () => {
   assert.equal(longHeight, shortHeight);
 });
 
+test("context row has a stable bounded initial estimate", () => {
+  const contextCell: ConversationCell = {
+    id: "context-1",
+    kind: "context",
+    entries: [
+      {
+        id: "context-1",
+        kind: "context",
+        author: "Root",
+        role: "system",
+        text: "Restored",
+        timestamp: "09:41",
+        attachments: [],
+        injectedContext: {
+          title: "Init Context",
+          preview: "Restored",
+          sections: [{ label: "Skills", text: "exact" }],
+        },
+      },
+    ],
+  };
+
+  assert.equal(estimateConversationCellHeight(contextCell), 132);
+});
+
 test("context section entries are estimated as separate rows", () => {
   const firstCell: ConversationCell = {
     id: "ctx-section-0",

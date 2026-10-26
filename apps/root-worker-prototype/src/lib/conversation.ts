@@ -2472,6 +2472,31 @@ function buildInjectedContextEntries(
     timestamp: string;
   },
 ): ConversationEntry[] {
+  if (
+    item.kind !== "initializationTools" &&
+    item.kind !== "compactionTools"
+  ) {
+    return [
+      {
+        id: item.id,
+        kind: "context",
+        author,
+        role: "system",
+        text: item.preview || "Context restored",
+        timestamp,
+        attachments: [],
+        injectedContext: {
+          title: item.title || "Context restored",
+          preview: item.preview,
+          sections: item.sections.map((section) => ({
+            label: section.label,
+            text: stringOrFallback(section.text, ""),
+          })),
+        },
+      },
+    ];
+  }
+
   if (item.sections.length === 0) {
     return [
       {

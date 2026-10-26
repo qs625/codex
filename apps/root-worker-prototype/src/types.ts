@@ -997,7 +997,7 @@ export type TodoCardItem = {
 export type ConversationEntry = {
   id: string;
   turnId?: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact";
+  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context";
   author: string;
   role: "user" | "agent" | "system";
   text: string;
@@ -1071,12 +1071,26 @@ export type ConversationEntry = {
     | "external"
     | "context";
   compactSummary?: string | null;
+  injectedContext?: {
+    title: string;
+    preview: string;
+    sections: Array<{
+      label: string;
+      text: string;
+    }>;
+  };
 };
 
 export type ConversationCell = {
   id: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact";
+  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context";
   entries: ConversationEntry[];
+};
+
+export type InjectedContextSelection = {
+  threadId: string;
+  itemId: string;
+  sectionIndex: number | null;
 };
 
 export type TreeMenuState = {

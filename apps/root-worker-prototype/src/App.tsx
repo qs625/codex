@@ -51,6 +51,7 @@ import {
   type GoalComposerCommand,
 } from "./lib/composerDraft";
 import { buildConversationState } from "./lib/conversation";
+import { findVisibleInjectedContextItem } from "./lib/contextInspector";
 import { filterConversationCellsForDisplay } from "./lib/conversationPresentation";
 import { clientLifecycleFailureReason } from "./lib/clientLifecycleStatus";
 import { isConversationNearBottom } from "./lib/conversationScroll";
@@ -238,6 +239,7 @@ import type {
   FileLocation,
   FilePreview,
   FileTreeEntry,
+  InjectedContextSelection,
   NewThreadDraft,
   NotificationEnvelope,
   RightPanelView,
@@ -507,6 +509,8 @@ function App() {
   const [rightPanelView, setRightPanelView] = useState<RightPanelView>(
     readStoredRightPanelView,
   );
+  const [injectedContextSelection, setInjectedContextSelection] =
+    useState<InjectedContextSelection | null>(null);
   const [activeWorkspaceTabId, setActiveWorkspaceTabId] = useState<
     string | null
   >(null);
@@ -1341,6 +1345,48 @@ function App() {
     conversationStateRef.current = nextConversationState;
     return filterConversationCellsForDisplay(nextConversationState.cells);
   }, [selectedThread]);
+  const selectedInjectedContextItem = useMemo(() => {
+    if (
+      !selectedThread ||
+      !injectedContextSelection ||
+      injectedContextSelection.threadId !== selectedThread.id
+    ) {
+      return null;
+    }
+    return findVisibleInjectedContextItem(
+      conversationCells,
+      injectedContextSelection,
+    );
+  }, [conversationCells, injectedContextSelection, selectedThread]);
+
+  useEffect(() => {
+    if (!injectedContextSelection) {
+      return;
+    }
+    if (
+      !selectedThread ||
+      injectedContextSelection.threadId !== selectedThread.id ||
+      !selectedInjectedContextItem
+    ) {
+      setInjectedContextSelection(null);
+      return;
+    }
+    if (
+      injectedContextSelection.sectionIndex != null &&
+      !selectedInjectedContextItem.sections[
+        injectedContextSelection.sectionIndex
+      ]
+    ) {
+      setInjectedContextSelection({
+        ...injectedContextSelection,
+        sectionIndex: null,
+      });
+    }
+  }, [
+    injectedContextSelection,
+    selectedInjectedContextItem,
+    selectedThread,
+  ]);
 
   useLayoutEffect(() => {
     const container = conversationScrollRef.current;
@@ -4147,6 +4193,25 @@ function App() {
     setRightPanelView(view);
   }
 
+  function selectInjectedContext(itemId: string) {
+    if (!selectedThread) {
+      return;
+    }
+    setInjectedContextSelection({
+      threadId: selectedThread.id,
+      itemId,
+      sectionIndex: null,
+    });
+    handleSetRightPanelView("skills");
+    setIsRightPanelCollapsed(false);
+  }
+
+  function selectInjectedContextSection(sectionIndex: number | null) {
+    setInjectedContextSelection((current) =>
+      current ? { ...current, sectionIndex } : current,
+    );
+  }
+
   function activateWorkspaceFallbackTab(tab: WorkspaceObjectTab | null) {
     setActiveWorkspaceTabId(tab?.id ?? null);
     if (tab?.kind === "conversation" && tab.threadId) {
@@ -4785,10 +4850,14 @@ function App() {
                   void updateSelectedThreadRunConfig(selection)
                 }
                 onSendMessage={() => void sendMessage()}
+                onSelectInjectedContext={selectInjectedContext}
                 onStopTurn={() => void interruptCurrentTurn()}
                 onToggleVoiceCapture={toggleVoiceCapture}
                 selectedThread={selectedThread}
                 selectedThreadId={selectedThreadId}
+                selectedInjectedContextItemId={
+                  selectedInjectedContextItem?.id ?? null
+                }
                 voiceCaptureMessage={voiceCaptureMessage}
                 voiceCaptureStatus={voiceCaptureStatus}
               />
@@ -5011,6 +5080,11 @@ function App() {
             runtimeRestartProgress={runtimeRestartProgress}
             skills={selectedThread?.skills ?? []}
             thread={selectedThread}
+            selectedInjectedContextItem={selectedInjectedContextItem}
+            selectedInjectedContextSectionIndex={
+              injectedContextSelection?.sectionIndex ?? null
+            }
+            onSelectInjectedContextSection={selectInjectedContextSection}
             modelContextWindowOverride={selectedModelContextWindow}
             todoItems={todoItems}
           />

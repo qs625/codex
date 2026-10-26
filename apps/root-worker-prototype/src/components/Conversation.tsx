@@ -11,6 +11,7 @@ import type {
   ApprovalRequest,
   ConversationEntry,
 } from "../types";
+import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { ZoomableImage } from "./ZoomableImage";
 import {
   BranchIcon,
@@ -50,6 +51,12 @@ type ArtifactRowProps = {
 
 type CompactRowProps = {
   entry: ConversationEntry;
+};
+
+type ContextRowProps = {
+  entry: ConversationEntry;
+  isSelected: boolean;
+  onSelect?: () => void;
 };
 
 type ApprovalRequestsPanelProps = {
@@ -2168,6 +2175,59 @@ export const CompactRow = memo(function CompactRow({ entry }: CompactRowProps) {
   );
 }, areCompactRowPropsEqual);
 
+export const ContextRow = memo(function ContextRow({
+  entry,
+  isSelected,
+  onSelect,
+}: ContextRowProps) {
+  const context = entry.injectedContext;
+  const sections = context?.sections ?? [];
+  const labels = sections
+    .map((section, index) => section.label.trim() || `Section ${index + 1}`)
+    .slice(0, 4);
+  const remainingLabelCount = Math.max(0, sections.length - labels.length);
+  const byteCount = contextSectionsCapturedBytes(sections);
+
+  return (
+    <article
+      className={`context-row${isSelected ? " selected" : ""}`}
+      data-conversation-row="context"
+      data-conversation-entry-ids={entry.id}
+    >
+      <div className="event-icon context-icon">
+        <ShareIcon />
+      </div>
+      <button
+        type="button"
+        className="context-card"
+        aria-pressed={isSelected}
+        onClick={onSelect}
+      >
+        <div className="context-card-copy">
+          <strong>{context?.title || "Context restored"}</strong>
+          <span>{context?.preview || "Model context was restored."}</span>
+          <div className="context-card-labels" aria-label="Context sections">
+            {labels.map((label, index) => (
+              <span key={`${label}:${index}`}>{label}</span>
+            ))}
+            {remainingLabelCount > 0 ? (
+              <span>+{remainingLabelCount} more</span>
+            ) : null}
+            {sections.length === 0 ? <span>No sections</span> : null}
+          </div>
+        </div>
+        <div className="context-card-meta">
+          <span>
+            {sections.length} section{sections.length === 1 ? "" : "s"}
+          </span>
+          <span>{formatCapturedBytes(byteCount)} captured</span>
+          <time>{entry.timestamp}</time>
+        </div>
+      </button>
+    </article>
+  );
+}, areContextRowPropsEqual);
+
 function areMessageRowPropsEqual(
   previous: Readonly<MessageRowProps>,
   next: Readonly<MessageRowProps>,
@@ -2203,6 +2263,25 @@ function areCompactRowPropsEqual(
   next: Readonly<CompactRowProps>,
 ) {
   return previous.entry === next.entry;
+}
+
+function areContextRowPropsEqual(
+  previous: Readonly<ContextRowProps>,
+  next: Readonly<ContextRowProps>,
+) {
+  return (
+    previous.entry === next.entry &&
+    previous.isSelected === next.isSelected &&
+    previous.onSelect === next.onSelect
+  );
+}
+
+function formatCapturedBytes(bytes: number) {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  const kibibytes = bytes / 1024;
+  return `${kibibytes < 10 ? kibibytes.toFixed(1) : Math.round(kibibytes)} KB`;
 }
 
 function areArtifactRowPropsEqual(

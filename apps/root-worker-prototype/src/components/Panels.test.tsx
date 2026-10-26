@@ -274,12 +274,14 @@ function renderConversationPanel(
       onRespondApproval={() => {}}
       onResumeGoal={() => {}}
       onRunSlashCommand={() => {}}
+      onSelectInjectedContext={() => {}}
       onSendMessage={() => {}}
       onStopTurn={() => {}}
       onToggleVoiceCapture={() => {}}
       onUpdateRunConfig={() => {}}
       selectedThread={selectedThread}
       selectedThreadId={selectedThread?.id ?? null}
+      selectedInjectedContextItemId={null}
       voiceCaptureMessage={null}
       voiceCaptureStatus="idle"
       {...options}

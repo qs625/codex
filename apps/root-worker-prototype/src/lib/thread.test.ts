@@ -3883,23 +3883,21 @@ test("injected init context item notifications create visible conversation entri
       id: entry.id,
       kind: entry.kind,
       text: entry.text,
-      toolName: entry.toolName,
-      toolCategory: entry.toolCategory,
+      injectedContext: entry.injectedContext,
     })),
     [
       {
-        id: "ctx-1:section:0",
-        kind: "tool",
-        text: "/tmp/project",
-        toolName: "Init Context · Workspace",
-        toolCategory: "context",
-      },
-      {
-        id: "ctx-1:section:1",
-        kind: "tool",
-        text: "全程使用中文",
-        toolName: "Init Context · Instructions",
-        toolCategory: "context",
+        id: "ctx-1",
+        kind: "context",
+        text: "Workspace • Instructions",
+        injectedContext: {
+          title: "Init Context",
+          preview: "Workspace • Instructions",
+          sections: [
+            { label: "Workspace", text: "/tmp/project" },
+            { label: "Instructions", text: "全程使用中文" },
+          ],
+        },
       },
     ],
   );
@@ -3941,11 +3939,16 @@ test("injected init context notification merges with existing init snapshot", ()
   assert.equal(updated.turns[0]?.status, "completed");
   assert.deepEqual(
     entries
-      .filter((entry) => entry.toolName?.startsWith("Init Context"))
-      .map((entry) => [entry.toolName, entry.text]),
+      .filter((entry) => entry.kind === "context")
+      .map((entry) => [entry.id, entry.injectedContext?.sections]),
     [
-      ["Init Context · Workspace", "/tmp/project"],
-      ["Init Context · Instructions", "全程使用中文"],
+      [
+        "ctx-notification",
+        [
+          { label: "Workspace", text: "/tmp/project" },
+          { label: "Instructions", text: "全程使用中文" },
+        ],
+      ],
     ],
   );
 });
@@ -4028,9 +4031,9 @@ test("upsertThread merges start response and started notification init context s
 
   const initContextEntries = buildConversationEntries(
     threads[0] ?? null,
-  ).filter((entry) => entry.toolName?.startsWith("Init Context"));
+  ).filter((entry) => entry.kind === "context");
 
-  assert.equal(initContextEntries.length, 2);
+  assert.equal(initContextEntries.length, 1);
   assert.deepEqual(threads[0]?.turns, [startedNotificationTurn]);
 });
 
@@ -4068,11 +4071,16 @@ test("mergeThreadSnapshot drops stale duplicate init context already in thread s
   assert.deepEqual(merged.turns, [canonicalTurn]);
   assert.deepEqual(
     buildConversationEntries(merged)
-      .filter((entry) => entry.toolName?.startsWith("Init Context"))
-      .map((entry) => [entry.toolName, entry.text]),
+      .filter((entry) => entry.kind === "context")
+      .map((entry) => [entry.id, entry.injectedContext?.sections]),
     [
-      ["Init Context · Workspace", "/tmp/project"],
-      ["Init Context · Instructions", "全程使用中文"],
+      [
+        "ctx-canonical",
+        [
+          { label: "Workspace", text: "/tmp/project" },
+          { label: "Instructions", text: "全程使用中文" },
+        ],
+      ],
     ],
   );
 });
@@ -4117,10 +4125,10 @@ test("mergeThreadSnapshot keeps one completed init context after first user turn
     },
   );
   const initContextEntries = buildConversationEntries(merged).filter((entry) =>
-    entry.toolName?.startsWith("Init Context"),
+    entry.kind === "context",
   );
 
-  assert.equal(initContextEntries.length, 2);
+  assert.equal(initContextEntries.length, 1);
   assert.deepEqual(
     merged.turns.flatMap((turn) =>
       turn.items
@@ -4676,7 +4684,7 @@ test("upsertThread accepts source-proven compact snapshots", () => {
   );
   assert.deepEqual(
     buildConversationState(thread).cells.map((cell) => cell.id),
-    ["compact-1", "ctx-1:section:0", "ctx-1:section:1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
 });
 
@@ -4939,7 +4947,7 @@ test("upsertThread normalizes source-proven compact snapshots at the marker", ()
   );
   assert.deepEqual(
     buildConversationState(thread).cells.map((cell) => cell.id),
-    ["compact-1", "ctx-1:section:0", "ctx-1:section:1", "after-compact"],
+    ["compact-1", "ctx-1", "after-compact"],
   );
 });
 
@@ -5031,8 +5039,7 @@ test("mergeThreadSnapshot accepts source-proven same-turn compact history", () =
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["ctx-1:section:0", "tool"],
-      ["ctx-1:section:1", "tool"],
+      ["ctx-1", "context"],
       ["assistant-after-compact", "message"],
       ["cmd-after-compact", "tool"],
       ["user-followup", "message"],
@@ -5500,7 +5507,7 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5521,7 +5528,7 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5530,7 +5537,7 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5545,7 +5552,7 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5571,7 +5578,7 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5587,7 +5594,7 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5596,7 +5603,7 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5625,7 +5632,7 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5651,10 +5658,9 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "post-compact-context:section:0",
-      "post-compact-context:section:1",
+      "post-compact-context",
       "post-compact-agent",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5665,10 +5671,9 @@ test("typed provisional compact summary streams before the first marker commits"
     [
       "compact-1",
       "compact-1:summary",
-      "post-compact-context:section:0",
-      "post-compact-context:section:1",
+      "post-compact-context",
       "post-compact-agent",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5728,7 +5733,7 @@ test("typed compact start repairs a snapshot marker without duplicating its plac
     [
       "compact-1",
       "compact-1:summary",
-      "compact-context:section:0",
+      "compact-context",
       "compact-tool",
     ],
   );
@@ -5803,8 +5808,7 @@ test("later provisional compact immediately replaces committed primary and retra
     [
       "compact-a",
       "compact-a:summary",
-      "context-a:section:0",
-      "context-a:section:1",
+      "context-a",
       "agent-a",
     ],
   );
@@ -5813,8 +5817,7 @@ test("later provisional compact immediately replaces committed primary and retra
     [
       "compact-a",
       "compact-a:summary",
-      "context-a:section:0",
-      "context-a:section:1",
+      "context-a",
       "agent-a",
     ],
   );
@@ -5868,8 +5871,7 @@ test("latest provisional compact hides an older provisional summary until rollba
     [
       "compact-b",
       "compact-b:summary",
-      "context-b:section:0",
-      "context-b:section:1",
+      "context-b",
     ],
   );
   assert.deepEqual(
@@ -5879,8 +5881,7 @@ test("latest provisional compact hides an older provisional summary until rollba
     [
       "compact-b",
       "compact-b:summary",
-      "context-b:section:0",
-      "context-b:section:1",
+      "context-b",
     ],
   );
 
@@ -6075,8 +6076,7 @@ test("newer completed-only compact notification creates the live display pair", 
     [
       "compact-current",
       "compact-current:summary",
-      "fresh-context:section:0",
-      "fresh-context:section:1",
+      "fresh-context",
       "compact-tools:section:0",
     ],
   );
@@ -6482,8 +6482,7 @@ test("timestamp-free server snapshot commits a matching local provisional compac
     [
       "compact-1",
       "compact-1:summary",
-      "ctx-1:section:0",
-      "ctx-1:section:1",
+      "ctx-1",
       "after-compact",
     ],
   );
@@ -6947,8 +6946,7 @@ test("compact-triggering turn keeps same-turn output after compact even when thr
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["ctx-1:section:0", "tool"],
-      ["ctx-1:section:1", "tool"],
+      ["ctx-1", "context"],
       ["assistant-after-compact", "message"],
       ["cmd-after-compact", "tool"],
     ],
@@ -7059,8 +7057,7 @@ test("updateThreadItem preserves live init context notifications after compact",
     ),
     [
       "compact-1",
-      "init-after-compact:section:0",
-      "init-after-compact:section:1",
+      "init-after-compact",
     ],
   );
 });
@@ -7536,8 +7533,7 @@ test("source-proven compact snapshots prune items before a late marker", () => {
     [
       ["compact-1", "compact"],
       ["compact-1:summary", "message"],
-      ["ctx-1:section:0", "tool"],
-      ["ctx-1:section:1", "tool"],
+      ["ctx-1", "context"],
     ],
   );
   assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
@@ -7592,8 +7588,7 @@ test("source-proven compact snapshots drop same-turn output before a late marker
     [
       ["compact-1", "compact"],
       ["compact-1:summary", "message"],
-      ["ctx-1:section:0", "tool"],
-      ["ctx-1:section:1", "tool"],
+      ["ctx-1", "context"],
     ],
   );
   assert.equal(conversation.cells[1]?.entries[0]?.text, "compact summary");
@@ -7716,8 +7711,7 @@ test("active compact head keeps strictly later follow-up user item visible", () 
     [
       "compact-1",
       "compact-1:summary",
-      "ctx-1:section:0",
-      "ctx-1:section:1",
+      "ctx-1",
       "user-after-compact",
     ],
   );
@@ -7817,7 +7811,7 @@ test("recovered compact running turn keeps live assistant after post-compact use
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["ctx-1", "tool"],
+      ["ctx-1", "context"],
       ["user-after-compact", "message"],
       ["assistant-live", "message"],
     ],
@@ -7863,7 +7857,7 @@ test("recovered compact running turn keeps live tool output after post-compact u
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["ctx-1", "tool"],
+      ["ctx-1", "context"],
       ["user-after-compact", "message"],
       ["tool-live", "tool"],
     ],
@@ -7938,7 +7932,7 @@ test("recovered compact running turn keeps later live visible items after post-c
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["ctx-1", "tool"],
+      ["ctx-1", "context"],
       ["user-after-compact", "message"],
       ["agent-after-compact", "message"],
       ["cmd-live:notification:exit", "tool"],
@@ -8045,7 +8039,7 @@ test("recovered compact thread keeps snapshotted second live user turn and later
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["ctx-1", "tool"],
+      ["ctx-1", "context"],
       ["user-recovery", "message"],
       ["user-second", "message"],
       ["assistant-second", "message"],
@@ -8107,7 +8101,7 @@ test("recovered compact thread accepts second live user turn snapshot", () => {
     conversation.cells.map((cell) => [cell.id, cell.kind]),
     [
       ["compact-1", "compact"],
-      ["ctx-1", "tool"],
+      ["ctx-1", "context"],
       ["user-recovery", "message"],
       ["user-second", "message"],
     ],
@@ -8225,8 +8219,7 @@ test("active compact thread rejects untimed missing command but keeps later chil
     [
       "compact-1",
       "compact-1:summary",
-      "ctx-1:section:0",
-      "ctx-1:section:1",
+      "ctx-1",
       "user-after-compact",
       "child-after-compact",
     ],
@@ -8584,8 +8577,7 @@ test("late compact turn snapshot preserves existing live follow-up cells", () =>
     [
       ["compact-1", "compact"],
       ["compact-1:summary", "message"],
-      ["ctx-1:section:0", "tool"],
-      ["ctx-1:section:1", "tool"],
+      ["ctx-1", "context"],
       ["user-live", "message"],
     ],
   );
@@ -9041,8 +9033,7 @@ test("conversation and right-panel analysis project only the active compact segm
     conversation.cells.map((cell) => cell.id),
     [
       "compact-1",
-      "ctx-1:section:0",
-      "ctx-1:section:1",
+      "ctx-1",
       "same-turn-post-compact-file",
       "active-user",
       "active-file",
@@ -9183,7 +9174,7 @@ test("mergeThreadSnapshot preserves init context when a started snapshot omits t
 
   assert.deepEqual(
     buildConversationEntries(merged).map((entry) => entry.id),
-    ["ctx-1:section:0"],
+    ["ctx-1"],
   );
 });
 
