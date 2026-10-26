@@ -67,13 +67,13 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-279 installed effective; performance-280/281 closed NO-GO
   files: read-only candidate discovery; exact implementation scope must be proposed before any edit
   base_commit: 1dee90b3a
-  status: read_only_audit_in_progress
+  status: no_go_completed
   objective: Identify one fresh independent high-leverage ownership, allocation, repeated-work or narrow code-health boundary with a smallest sufficient implementation slice.
   constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–281 files and semantic hotspots, active UI/Windows work, Runtime Launcher/Capsule, schemas/protocols, broad state-machine changes and all prior rejected/completed candidates.
   go_gate: Prove exact production/direct-test call sites, routine trigger frequency, before/after cost, independent sinks/lifetimes, await/lock/failure/side-effect boundaries, invariants, forbidden paths and focused regression matrix. Prefer payload-proportional ownership/allocation or repeated I/O; return NO-GO if materiality is unproven.
-  next_action: Owner performs one strict fresh read-only audit and obtains fixed reviewer pre-edit review; no implementation is authorized.
-  validation: Pending.
-  commit: none
+  next_action: No implementation authorized. Begin the next audit in a fresh boundary category rather than continuing small Rust clone searches.
+  validation: Owner completed the strict read-only audit at dev HEAD `e71bda6ebe2406913ab4e2c80fa118311729a83a` with no tracked changes. The only fresh lead was the `SearchMatcher::new(queries.clone(), ...)` deep clone in `memory-service/src/mcp/local.rs`. The clone is real and removable after the async recursive search while preserving response echo ownership, but the two production callers are explicit memory-search tools rather than routine startup/per-turn paths; existing tests use only one or two short queries, and no invocation frequency, query-size distribution, allocation profile or latency share establishes materiality. Recursive filesystem I/O, normalization/scanning and per-result matched-query ownership remain dominant and unchanged. Fixed reviewer pre-edit confirmed the NO-GO with no findings. No code edits, formatting, tests or builds were performed.
+  commit: audit closure recorded by the canonical progress commit for this tranche
 
 - id: performance-code-health-281-independent-boundary-audit
   owner: /self/owner_main
