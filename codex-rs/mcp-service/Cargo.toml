@@ -12,9 +12,6 @@ doctest = false
 [lints]
 workspace = true
 
-[features]
-test-support = []
-
 [dependencies]
 anyhow = { workspace = true }
 async-channel = { workspace = true }

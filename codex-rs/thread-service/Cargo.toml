@@ -163,7 +163,6 @@ permissions-service = { workspace = true }
 codex-exec-server = { workspace = true }
 codex-arg0 = { workspace = true }
 codex-login = { workspace = true, features = ["model-provider-auth"] }
-mcp-service = { workspace = true, features = ["test-support"] }
 codex-network-proxy = { workspace = true }
 codex-openai-files = { workspace = true }
 codex-otel = { workspace = true }

@@ -116,7 +116,7 @@ fn read_user_apps_config(config: &Config) -> Option<AppsConfigToml> {
         .and_then(|value| AppsConfigToml::deserialize(value).ok())
 }
 
-pub fn apply_requirements_apps_constraints(
+fn apply_requirements_apps_constraints(
     apps_config: &mut AppsConfigToml,
     requirements_apps_config: Option<&AppsRequirementsToml>,
 ) {
@@ -132,7 +132,7 @@ pub fn apply_requirements_apps_constraints(
     }
 }
 
-pub fn managed_app_tool_approval(
+fn managed_app_tool_approval(
     requirements_apps_config: Option<&AppsRequirementsToml>,
     connector_id: Option<&str>,
     tool_name: &str,
@@ -148,7 +148,7 @@ pub fn managed_app_tool_approval(
         .approval_mode
 }
 
-pub fn app_is_enabled(apps_config: &AppsConfigToml, connector_id: Option<&str>) -> bool {
+fn app_is_enabled(apps_config: &AppsConfigToml, connector_id: Option<&str>) -> bool {
     let default_enabled = apps_config
         .default
         .as_ref()
@@ -161,7 +161,7 @@ pub fn app_is_enabled(apps_config: &AppsConfigToml, connector_id: Option<&str>) 
         .unwrap_or(default_enabled)
 }
 
-pub fn app_tool_policy_from_apps_config(
+fn app_tool_policy_from_apps_config(
     apps_config: Option<&AppsConfigToml>,
     connector_id: Option<&str>,
     tool_name: &str,

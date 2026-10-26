@@ -48,16 +48,8 @@ mod tool_exposure;
 mod tools;
 
 pub use app_tools::AppToolPolicy;
-#[cfg(any(test, feature = "test-support"))]
-pub use app_tools::app_is_enabled;
 pub use app_tools::app_tool_policy;
-#[cfg(any(test, feature = "test-support"))]
-pub use app_tools::app_tool_policy_from_apps_config;
-#[cfg(any(test, feature = "test-support"))]
-pub use app_tools::apply_requirements_apps_constraints;
 pub use app_tools::codex_app_tool_is_enabled;
-#[cfg(any(test, feature = "test-support"))]
-pub use app_tools::managed_app_tool_approval;
 pub use app_tools::with_app_enabled_state;
 pub use connection_manager::DefaultMcpConnectionRuntimeFactory;
 pub use connection_manager::McpConnectionManager;
