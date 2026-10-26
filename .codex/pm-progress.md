@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-287-production-surface-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-284 merged complete; performance-285 installed; performance-286 NO-GO
+  files: read-only production-surface inventory outside recent hotspots; exact scope required before edits
+  base_commit: 901e5d741
+  status: read_only_audit_in_progress
+  objective: Find one production-compiled test hook, compatibility facade, public forwarding method, feature leak or adapter layer that can be deleted or cfg/visibility-gated with a net API/ownership reduction and no replacement abstraction.
+  constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude the six ThreadService convenience methods already rejected, deterministic command IDs completed in 284, performance-258–286 files/hotspots, UI/Windows, Launcher/Capsule, schema/protocol and recovery state machines.
+  go_gate: Exact definition/all callers/implementors and Cargo feature graph, production versus test use, before/after surface and net deletion, why direct owner access is valid, invariants, forbidden paths and focused compile/test matrix. Reject moves that merely relocate the same API or require a new builder/facade.
+  next_action: Owner performs two non-overlapping read-only surface inventories and obtains fixed reviewer pre-edit review; no implementation is authorized.
+  validation: Pending.
+  commit: none
+
 - id: performance-code-health-286-backend-serialization-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
