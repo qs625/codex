@@ -69,13 +69,13 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-293 merged complete without Capsule; dev synchronized to canonical d49072f5b
   files: codex-rs/user-info and codex-rs/client-identity only, plus read-only external caller/Cargo-edge reachability
   base_commit: d49072f5b
-  status: audit_authorized
+  status: no_go_completed
   objective: Identify a zero-consumer public item, duplicate forwarding/re-export, default-production test surface, redundant dependency edge or unnecessary ownership layer in the user/client identity utility boundary that can be deleted or narrowed without changing reported identity or request behavior; otherwise return a closed NO-GO.
   constraints: Strictly read-only and exact two-crate candidate scope. Exclude agent-identity crates and 293 symbols, terminal/git/process/async utilities, protocol/schema, provider/auth/policy behavior, network request semantics, thread/app-server lifecycle/history/recovery, Windows-specific changes, UI/Electron/Launcher/Capsule and every 258–293 implementation file/hotspot. No formatting, tests, builds or commits during discovery.
   go_gate: Inventory every public item, re-export, trait/impl, cfg/feature and dependency edge; close every production/direct-test caller and usage mode; distinguish identity data ownership from formatting/transport consumers; provide before/after counts, downstream risk, invariants, forbidden paths, smallest implementation and focused regression matrix. Reject behavior changes, semantic consolidation, type moves, replacement facade and visibility-only churn.
-  next_action: Owner performs the exact two-crate read-only audit, obtains fixed reviewer pre-edit review and returns GO or NO-GO. No edits are authorized.
-  validation: Pending.
-  commit: pending
+  next_action: No implementation authorized. Do not revisit these two crates until a real consumer or cross-crate test contract is removed; do not substitute privateization, inlining or test-support forwarding.
+  validation: Complete two-crate inventory found 19 logical public items and 12 direct Cargo edges, all retained by production callers, cross-crate test contracts or public data/return-type ownership. user-info's four logical APIs serve realtime or thread-service paths, while its fallback helper owns parameterized behavior and direct tests. client-identity's constants, ResidencyRequirement re-export, Originator state, error type and functions are consumed by production paths, glob re-export consumers or cross-crate contract tests; every normal and dev dependency is live. The closest apparent candidates require visibility-only churn, consumer edits or a replacement test-support facade and yield no net deletion. Fixed reviewer PASSed the structural NO-GO with no evidence gaps. No edits, formatting, tests, builds or commits occurred; dev tracked state remained clean with only pre-existing artifacts.
+  commit: audit closure recorded by the canonical progress commit for this tranche
 
 - id: code-health-293-agent-identity-surface-audit
   owner: /self/owner_dev
