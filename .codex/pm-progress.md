@@ -67,13 +67,13 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: performance-279 installed effective; performance-280 closed NO-GO
   files: read-only candidate discovery; exact implementation scope must be proposed before any edit
   base_commit: c2ec9bff9
-  status: read_only_audit_in_progress
+  status: no_go_completed
   objective: Identify one fresh independent high-leverage ownership, allocation, repeated-work or narrow code-health boundary with a smallest sufficient implementation slice.
   constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude performance-258–280 files and semantic hotspots, active UI/Windows work, Runtime Launcher/Capsule, schemas/protocols, broad state-machine changes and every prior rejected or already-completed candidate.
   go_gate: Prove exact production/direct-test call sites, routine trigger frequency, before/after cost, independent sinks/lifetimes, await/lock/failure/side-effect boundaries, invariants, forbidden paths and focused regression matrix. Prefer payload-proportional repeated work; return NO-GO if evidence is incomplete.
-  next_action: Owner performs one strict fresh read-only audit and obtains fixed reviewer pre-edit review; no implementation is authorized.
-  validation: Pending.
-  commit: none
+  next_action: No implementation authorized. Begin the next fresh audit outside performance-258–281 files and semantic hotspots.
+  validation: Owner completed the strict read-only audit at canonical `56742c275af099920967da345de5f2d7d271c3e5` with no tracked changes. The only fresh lead was moving `skill_roots.contains(&root_path)` outside the per-skill loop in `skill-service/src/loader.rs::load_skills_from_roots`. Production reachability through thread bootstrap, turn-context rebuild and catalog listing was closed, but effective-config/cwd cache hits bypass scanning, no production root/skill cardinality or cache-miss/forced-reload frequency was established, and the change would remove no owner, allocation or I/O. It would only reduce path equality work from O(sum s_i*u_i) to O(sum u_i) while filesystem discovery, canonicalization and per-skill processing remain dominant. Fixed reviewer pre-edit PASSed the NO-GO with no findings. No code edits, formatting, tests or builds were performed.
+  commit: audit closure recorded by the canonical progress commit for this tranche
 
 - id: performance-code-health-280-independent-boundary-audit
   owner: /self/owner_main
