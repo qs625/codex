@@ -60,6 +60,25 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-300-skill-remote-url-ownership-fix
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_bugfix_discovery
+  depends_on: code-health-299 Edge C blocked by reproducible baseline E0382 under skill-service remote-http/all-features
+  files: codex-rs/skill-service/src/remote.rs exact failing function and directly relevant focused tests only
+  base_commit: 30b89f705
+  status: audit_authorized
+  objective: Restore skill-service remote-http/all-features compilation by correcting the `url` ownership flow without changing request URL construction, request ordering, authentication, response/error behavior or public API.
+  problem_model: The unchanged remote-http path moves owned String `url` into `build_remote_skill_request` at line 116, then captures `url` again in an error-context closure at line 120, causing reproducible E0382 before Edge C validation can run.
+  invariants: The exact URL string passed to the request builder and reported in error context, request method/body/headers/auth, error source/context text, async ordering and all public APIs remain unchanged.
+  forbidden_paths: No dependency/feature/cfg redesign, public signature change, lossy URL reconstruction, behavior or error-text change, broad refactor, Edge C manifest/lock edit, unrelated warning cleanup or runtime/UI/Launcher/Capsule change.
+  go_gate: Trace the value ownership and builder signature/callers, compare the smallest behavior-preserving options, prove allocation/lifetime/error-context effects, define exact implementation and focused all-feature/no-default regression matrix, and obtain fixed-reviewer pre-edit PASS. Discovery is read-only.
+  next_action: Owner performs the focused read-only diagnosis and fixed-reviewer pre-edit review, then reports GO/NO-GO. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-299-output-truncation-incoming-edge-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
