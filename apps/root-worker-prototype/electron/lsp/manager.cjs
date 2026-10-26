@@ -15,6 +15,7 @@ class LspManager {
   constructor(options = {}) {
     this.clients = new Map();
     this.commandChecks = new Map();
+    this.resolvedCommandSpecs = new Map();
     this.adapterForFile = options.adapterForFile ?? adapterForFile;
     this.resolveWorkspaceRoot =
       options.resolveWorkspaceRoot ?? resolveWorkspaceRoot;
@@ -138,6 +139,9 @@ class LspManager {
       onExit: () => {
         if (this.clients.get(cacheKey) === client) {
           this.clients.delete(cacheKey);
+          for (const commandSpec of target.adapter.commands) {
+            this.resolvedCommandSpecs.delete(commandSpec);
+          }
         }
       },
       workspaceRoot: target.workspaceRoot,
@@ -158,6 +162,11 @@ class LspManager {
 
   async resolveCommandSpec(commandSpec) {
     if (commandSpec.resolveCommand) {
+      const cachedCommandSpec = this.resolvedCommandSpecs.get(commandSpec);
+      if (cachedCommandSpec) {
+        return cachedCommandSpec;
+      }
+
       try {
         const { stdout } = await this.execFileAsync(
           commandSpec.resolveCommand.command,
@@ -169,10 +178,12 @@ class LspManager {
           return null;
         }
 
-        return {
+        const resolvedCommandSpec = {
           ...commandSpec,
           command: resolvedPath,
         };
+        this.resolvedCommandSpecs.set(commandSpec, resolvedCommandSpec);
+        return resolvedCommandSpec;
       } catch {
         return null;
       }
