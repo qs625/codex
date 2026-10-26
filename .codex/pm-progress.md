@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-295-openai-files-surface-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-294 NO-GO closed; dev synchronized to canonical 1c2b2142f
+  files: codex-rs/openai-files-api and codex-rs/openai-files only, plus read-only external caller/Cargo-edge reachability
+  base_commit: 1c2b2142f
+  status: audit_authorized
+  objective: Identify a zero-consumer public item/DTO/helper, duplicate forwarding or re-export, default-production test surface, redundant dependency edge or unnecessary ownership layer across the OpenAI files API/implementation boundary that can be deleted or narrowed without changing file upload/download/request behavior; otherwise return a closed NO-GO.
+  constraints: Strictly read-only and exact two-crate candidate scope. Exclude protocol/schema and wire-shape changes, network/retry/auth/provider behavior, file content/path semantics, app-server/thread lifecycle/history/recovery, model/config/MCP/memory/skill hotspots, Windows-specific work, UI/Electron/Launcher/Capsule and every 258–294 implementation file/hotspot. No formatting, tests, builds or commits during discovery.
+  go_gate: Inventory every public type/function/trait/impl/re-export, feature/cfg and normal/dev dependency edge; close all production/direct-test callers and serialization/network roles; distinguish API DTO ownership from implementation helpers; provide before/after counts, downstream/wire risk, invariants, forbidden paths, smallest implementation and focused regression matrix. Reject schema changes, caller migration, type relocation, replacement facade and visibility-only churn.
+  next_action: Owner performs the exact two-crate read-only audit, obtains fixed reviewer pre-edit review and reports GO or NO-GO. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-294-user-client-identity-surface-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
