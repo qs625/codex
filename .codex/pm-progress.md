@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-285-electron-structural-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_electron_code_health_discovery
+  depends_on: code-health-284 merged complete without Capsule; performance-283 shallow screen NO-GO
+  files: read-only Electron main/preload and non-visual service structural inventory; exact implementation scope must be proposed before any edit
+  base_commit: 6f3c664e1
+  status: read_only_audit_in_progress
+  objective: Complete the previously shallow Electron-main category with a deeper inventory for duplicate IPC adapters, repeated serialization/I/O, production-visible test hooks, redundant listener ownership or unnecessarily broad non-visual boundaries.
+  constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Allow two bounded scan children and enough time to close definitions/callers before conclusion. Exclude renderer/UI behavior and active redesign, performance-258–284 files/hotspots, Windows, Launcher/Capsule/update semantics, schema/protocol, recovery state machines and prior rejected/completed candidates.
+  go_gate: Exact definitions and all callers/listeners, production/test classification, routine trigger and material cost or net API/ownership deletion, async/failure/side-effect ordering, invariants, forbidden paths, smallest implementation shape and focused regression matrix. No replacement abstraction for a removable path.
+  next_action: Owner runs two non-overlapping read-only Electron inventories, closes at least one candidate fully or returns evidence-backed NO-GO, then obtains fixed reviewer pre-edit review; no implementation is authorized.
+  validation: Pending.
+  commit: none
+
 - id: performance-code-health-284-structural-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
