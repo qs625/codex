@@ -5,6 +5,7 @@ const net = require("node:net");
 
 const {
   buildJsonNewTargetInfo,
+  createCreateTargetLifecycleCoordinator,
   encodeWebSocketFrame,
   filterBrowserBackendMessage,
   normalizeTargetAutoAttachMessage,
@@ -128,6 +129,442 @@ test("remote debugging proxy does not pause filtered auto-attached targets", () 
       },
     },
   );
+});
+
+test("createTarget lifecycle waits for exact attached after nonempty target discovery", () => {
+  const harness = createLifecycleHarness();
+  const token = harness.coordinator.registerCreate(1);
+
+  harness.backend({
+    method: "Target.targetCreated",
+    params: {
+      targetInfo: {
+        targetId: "target-a",
+        type: "page",
+        title: "Ready",
+        url: "about:blank",
+      },
+    },
+  });
+  harness.coordinator.resolveCreate(token, "target-a");
+  assert.deepEqual(harness.messages(), [
+    {
+      method: "Target.targetCreated",
+      params: {
+        targetInfo: {
+          targetId: "target-a",
+          type: "page",
+          title: "Ready",
+          url: "about:blank",
+        },
+      },
+    },
+  ]);
+
+  harness.backend(emptyAttached("target-a", "session-a"));
+  assert.deepEqual(harness.messages().slice(-2), [
+    emptyAttached("target-a", "session-a"),
+    { id: 1, result: { targetId: "target-a" } },
+  ]);
+});
+
+test("createTarget lifecycle associates concurrent requests by exact target id", () => {
+  const harness = createLifecycleHarness();
+  const first = harness.coordinator.registerCreate(1);
+  const second = harness.coordinator.registerCreate(2);
+  harness.backend(emptyAttached("target-b", "session-b"));
+  harness.backend(emptyAttached("target-a", "session-a"));
+
+  harness.coordinator.resolveCreate(first, "target-a");
+  harness.coordinator.resolveCreate(second, "target-b");
+
+  assert.deepEqual(harness.messages(), [
+    emptyAttached("target-a", "session-a"),
+    { id: 1, result: { targetId: "target-a" } },
+    emptyAttached("target-b", "session-b"),
+    { id: 2, result: { targetId: "target-b" } },
+  ]);
+});
+
+test("createTarget lifecycle times out unknown targets once", () => {
+  const timers = createManualTimers();
+  const harness = createLifecycleHarness({ timers });
+  const token = harness.coordinator.registerCreate(1);
+
+  timers.fireAll();
+  harness.coordinator.resolveCreate(token, "target-late");
+  harness.coordinator.rejectCreate(token, "late failure");
+
+  assert.deepEqual(harness.messages(), [
+    {
+      id: 1,
+      error: { code: -32000, message: "Target creation timed out" },
+    },
+  ]);
+});
+
+test("createTarget lifecycle lets a late empty attachment pass after fallback success", () => {
+  const timers = createManualTimers();
+  const harness = createLifecycleHarness({ timers });
+  const token = harness.coordinator.registerCreate(1);
+  harness.coordinator.resolveCreate(token, "target-a");
+
+  timers.fireAll();
+  harness.backend(emptyAttached("target-a", "session-a"));
+
+  assert.deepEqual(harness.messages(), [
+    { id: 1, result: { targetId: "target-a" } },
+    emptyAttached("target-a", "session-a"),
+  ]);
+});
+
+test("createTarget lifecycle preserves terminal evidence until an exact response", () => {
+  const harness = createLifecycleHarness();
+  const token = harness.coordinator.registerCreate(1);
+  harness.backend({
+    method: "Target.targetDestroyed",
+    params: { targetId: "target-a" },
+  });
+
+  harness.coordinator.resolveCreate(token, "target-a");
+
+  assert.deepEqual(harness.messages(), [
+    {
+      method: "Target.targetDestroyed",
+      params: { targetId: "target-a" },
+    },
+    {
+      id: 1,
+      error: {
+        code: -32000,
+        message: "Target target-a closed before attachment",
+      },
+    },
+  ]);
+});
+
+test("createTarget lifecycle enforces pending capacity before target creation", () => {
+  const harness = createLifecycleHarness({
+    limits: {
+      maxPending: 1,
+      maxCandidates: 2,
+      maxFramesPerTarget: 3,
+      maxObservations: 2,
+      maxLateWatches: 1,
+      maxTombstones: 2,
+    },
+  });
+  assert.ok(harness.coordinator.registerCreate(1));
+  assert.equal(harness.coordinator.registerCreate(2), null);
+  assert.deepEqual(harness.messages(), [
+    {
+      id: 2,
+      error: {
+        code: -32000,
+        message: "Too many pending Target.createTarget requests",
+      },
+    },
+  ]);
+});
+
+test("createTarget lifecycle keeps unrelated empty targets hidden without pending creates", () => {
+  const harness = createLifecycleHarness();
+  harness.backend(emptyCreated("ordinary"));
+  harness.backend(emptyAttached("ordinary", "ordinary-session"));
+  harness.backend({
+    method: "Target.targetInfoChanged",
+    params: {
+      targetInfo: {
+        targetId: "ordinary",
+        type: "page",
+        title: "Ordinary",
+        url: "about:blank",
+      },
+    },
+  });
+
+  assert.deepEqual(harness.messages(), [
+    {
+      method: "Target.targetInfoChanged",
+      params: {
+        targetInfo: {
+          targetId: "ordinary",
+          type: "page",
+          title: "Ordinary",
+          url: "about:blank",
+        },
+      },
+    },
+  ]);
+});
+
+test("createTarget lifecycle releases an unmatched ordinary target after exact association", () => {
+  const harness = createLifecycleHarness();
+  const token = harness.coordinator.registerCreate(1);
+  harness.backend(emptyCreated("ordinary"));
+  harness.backend({
+    method: "Target.targetInfoChanged",
+    params: {
+      targetInfo: {
+        targetId: "ordinary",
+        type: "page",
+        title: "Ordinary",
+        url: "about:blank",
+      },
+    },
+  });
+  harness.backend(emptyAttached("target-a", "session-a"));
+
+  harness.coordinator.resolveCreate(token, "target-a");
+
+  assert.deepEqual(harness.messages(), [
+    emptyAttached("target-a", "session-a"),
+    {
+      method: "Target.targetInfoChanged",
+      params: {
+        targetInfo: {
+          targetId: "ordinary",
+          type: "page",
+          title: "Ordinary",
+          url: "about:blank",
+        },
+      },
+    },
+    { id: 1, result: { targetId: "target-a" } },
+  ]);
+});
+
+test("createTarget lifecycle recovers tombstone capacity without stale tokens", () => {
+  const limits = {
+    maxPending: 2,
+    maxCandidates: 2,
+    maxFramesPerTarget: 3,
+    maxObservations: 2,
+    maxLateWatches: 1,
+    maxTombstones: 1,
+  };
+  const harness = createLifecycleHarness({ limits });
+  harness.coordinator.registerCreate(1);
+  harness.coordinator.registerCreate(2);
+  harness.backend({
+    method: "Target.targetDestroyed",
+    params: { targetId: "target-a" },
+  });
+  harness.backend({
+    method: "Target.targetDestroyed",
+    params: { targetId: "target-b" },
+  });
+
+  const next = harness.coordinator.registerCreate(3);
+  harness.backend({
+    method: "Target.targetDestroyed",
+    params: { targetId: "target-c" },
+  });
+  harness.coordinator.resolveCreate(next, "target-c");
+
+  assert.deepEqual(
+    harness.messages().filter((message) => message.id === 3),
+    [
+      {
+        id: 3,
+        error: {
+          code: -32000,
+          message: "Target target-c closed before attachment",
+        },
+      },
+    ],
+  );
+});
+
+test("createTarget lifecycle does not create an orphan candidate after capacity failure", () => {
+  const harness = createLifecycleHarness({
+    limits: {
+      maxPending: 1,
+      maxCandidates: 1,
+      maxFramesPerTarget: 3,
+      maxObservations: 3,
+      maxLateWatches: 1,
+      maxTombstones: 1,
+    },
+  });
+  harness.coordinator.registerCreate(1);
+  harness.backend(emptyCreated("target-a"));
+  harness.backend(emptyCreated("target-b"));
+  harness.backend({
+    method: "Target.targetInfoChanged",
+    params: {
+      targetInfo: {
+        targetId: "target-b",
+        type: "page",
+        title: "Visible",
+        url: "about:blank",
+      },
+    },
+  });
+
+  assert.deepEqual(harness.messages(), [
+    {
+      id: 1,
+      error: {
+        code: -32000,
+        message: "Target lifecycle buffer capacity exceeded",
+      },
+    },
+    {
+      method: "Target.targetInfoChanged",
+      params: {
+        targetInfo: {
+          targetId: "target-b",
+          type: "page",
+          title: "Visible",
+          url: "about:blank",
+        },
+      },
+    },
+  ]);
+});
+
+test("createTarget lifecycle errors an associated target on terminal", () => {
+  const harness = createLifecycleHarness();
+  const token = harness.coordinator.registerCreate(1);
+  harness.coordinator.resolveCreate(token, "target-a");
+  harness.backend({
+    method: "Target.targetDestroyed",
+    params: { targetId: "target-a" },
+  });
+
+  assert.deepEqual(harness.messages(), [
+    {
+      id: 1,
+      error: {
+        code: -32000,
+        message: "Target target-a closed before attachment",
+      },
+    },
+    {
+      method: "Target.targetDestroyed",
+      params: { targetId: "target-a" },
+    },
+  ]);
+});
+
+test("createTarget lifecycle removes destroyed target session mappings", () => {
+  const harness = createLifecycleHarness();
+  const first = harness.coordinator.registerCreate(1);
+  harness.backend(emptyAttached("target-a", "reused-session"));
+  harness.backend({
+    method: "Target.targetDestroyed",
+    params: { targetId: "target-a" },
+  });
+  harness.coordinator.resolveCreate(first, "target-a");
+
+  const second = harness.coordinator.registerCreate(2);
+  harness.coordinator.resolveCreate(second, "target-a");
+  harness.backend({
+    method: "Target.detachedFromTarget",
+    params: { sessionId: "reused-session" },
+  });
+
+  assert.equal(
+    harness.messages().some((message) => message.id === 2),
+    false,
+  );
+  assert.deepEqual(harness.messages().at(-1), {
+    method: "Target.detachedFromTarget",
+    params: { sessionId: "reused-session" },
+  });
+});
+
+test("createTarget lifecycle treats detached sessions as terminal before response", () => {
+  const harness = createLifecycleHarness();
+  const token = harness.coordinator.registerCreate(1);
+  harness.backend(emptyAttached("target-a", "session-a"));
+  harness.backend({
+    method: "Target.detachedFromTarget",
+    params: { sessionId: "session-a" },
+  });
+  harness.coordinator.resolveCreate(token, "target-a");
+
+  assert.deepEqual(harness.messages(), [
+    {
+      method: "Target.detachedFromTarget",
+      params: { sessionId: "session-a" },
+    },
+    {
+      id: 1,
+      error: {
+        code: -32000,
+        message: "Target target-a closed before attachment",
+      },
+    },
+  ]);
+});
+
+test("createTarget lifecycle dispose cancels timers and late completions", () => {
+  const timers = createManualTimers();
+  const harness = createLifecycleHarness({ timers });
+  const token = harness.coordinator.registerCreate(1);
+  assert.equal(timers.size(), 1);
+
+  harness.coordinator.dispose();
+  timers.fireAll();
+  harness.coordinator.resolveCreate(token, "target-a");
+  harness.coordinator.rejectCreate(token, "late failure");
+
+  assert.equal(timers.size(), 0);
+  assert.deepEqual(harness.messages(), []);
+});
+
+test("createTarget lifecycle errors instead of overflowing late attachment watches", () => {
+  const timers = createManualTimers();
+  const harness = createLifecycleHarness({
+    timers,
+    limits: {
+      maxPending: 2,
+      maxCandidates: 2,
+      maxFramesPerTarget: 3,
+      maxObservations: 2,
+      maxLateWatches: 1,
+      maxTombstones: 2,
+    },
+  });
+  const first = harness.coordinator.registerCreate(1);
+  harness.coordinator.resolveCreate(first, "target-a");
+  timers.fireAll();
+
+  const second = harness.coordinator.registerCreate(2);
+  harness.coordinator.resolveCreate(second, "target-b");
+  timers.fireAll();
+
+  assert.deepEqual(harness.messages(), [
+    { id: 1, result: { targetId: "target-a" } },
+    {
+      id: 2,
+      error: {
+        code: -32000,
+        message: "Target attachment was not observed in time",
+      },
+    },
+  ]);
+});
+
+test("createTarget lifecycle keeps only the latest infoChanged at its arrival position", () => {
+  const harness = createLifecycleHarness();
+  const token = harness.coordinator.registerCreate(1);
+  harness.backend(emptyCreated("target-a"));
+  harness.backend(emptyInfoChanged("target-a", ""));
+  harness.backend(emptyCreated("target-a"));
+  harness.backend(emptyInfoChanged("target-a", "about:blank"));
+  harness.backend(emptyAttached("target-a", "session-a"));
+  harness.coordinator.resolveCreate(token, "target-a");
+
+  assert.deepEqual(harness.messages(), [
+    emptyCreated("target-a"),
+    emptyCreated("target-a"),
+    emptyInfoChanged("target-a", "about:blank"),
+    emptyAttached("target-a", "session-a"),
+    { id: 1, result: { targetId: "target-a" } },
+  ]);
 });
 
 test("remote debugging proxy rewrites /json/version WebSocket URLs", async (t) => {
@@ -275,7 +712,7 @@ test("remote debugging proxy parses and builds /json/new targets", () => {
   );
 });
 
-test("remote debugging proxy maps Target.createTarget to Browser panel creation", async (t) => {
+test("remote debugging proxy exposes real lifecycle and attaches before createTarget success", async (t) => {
   const backendMessages = [];
   let backendSocket = null;
   const backend = await startFakeBackend({
@@ -309,27 +746,49 @@ test("remote debugging proxy maps Target.createTarget to Browser panel creation"
     backendPort: String(backend.port),
     createTarget: async (url) => {
       createdTargets.push(url);
-      setImmediate(() => {
-        backendSocket.write(
-          encodeWebSocketFrame(
-            Buffer.from(
-              JSON.stringify({
-                method: "Target.attachedToTarget",
-                params: {
-                  sessionId: "session-1",
-                  targetInfo: {
-                    targetId: "browser-panel-target-1",
-                    type: "page",
-                    url: "about:blank",
-                  },
-                },
-              }),
-            ),
-            0x1,
-            false,
-          ),
-        );
-      });
+      const lifecycleFrames = [
+        {
+          method: "Target.targetCreated",
+          params: {
+            targetInfo: {
+              targetId: "browser-panel-target-1",
+              type: "page",
+              title: "",
+              url: "",
+            },
+          },
+        },
+        {
+          method: "Target.attachedToTarget",
+          params: {
+            sessionId: "session-1",
+            targetInfo: {
+              targetId: "browser-panel-target-1",
+              type: "page",
+              title: "",
+              url: "",
+            },
+          },
+        },
+        {
+          method: "Target.targetInfoChanged",
+          params: {
+            targetInfo: {
+              targetId: "browser-panel-target-1",
+              type: "page",
+              title: "",
+              url: "about:blank",
+            },
+          },
+        },
+      ].map((message) =>
+        encodeWebSocketFrame(
+          Buffer.from(JSON.stringify(message)),
+          0x1,
+          false,
+        ),
+      );
+      backendSocket.write(Buffer.concat(lifecycleFrames));
       return { targetId: "browser-panel-target-1" };
     },
     logger: quietLogger(),
@@ -340,7 +799,7 @@ test("remote debugging proxy maps Target.createTarget to Browser panel creation"
   const socket = await connectWebSocket(proxyPort, "/devtools/browser/root");
   t.after(() => socket.destroy());
 
-  const messages = readWebSocketMessages(socket, 2);
+  const messages = readWebSocketMessages(socket, 4);
   socket.write(
     encodeWebSocketFrame(
       Buffer.from(
@@ -355,10 +814,18 @@ test("remote debugging proxy maps Target.createTarget to Browser panel creation"
     ),
   );
 
-  const [firstMessage, secondMessage] = await messages;
+  const [firstMessage, secondMessage, thirdMessage, fourthMessage] =
+    await messages;
   assert.deepEqual(JSON.parse(firstMessage), {
-    id: 1,
-    result: { targetId: "browser-panel-target-1" },
+    method: "Target.targetCreated",
+    params: {
+      targetInfo: {
+        targetId: "browser-panel-target-1",
+        type: "page",
+        title: "",
+        url: "",
+      },
+    },
   });
   assert.deepEqual(JSON.parse(secondMessage), {
     method: "Target.attachedToTarget",
@@ -367,17 +834,41 @@ test("remote debugging proxy maps Target.createTarget to Browser panel creation"
       targetInfo: {
         targetId: "browser-panel-target-1",
         type: "page",
+        title: "",
+        url: "",
+      },
+    },
+  });
+  const third = JSON.parse(thirdMessage);
+  const fourth = JSON.parse(fourthMessage);
+  const infoChanged = [third, fourth].find(
+    (message) => message.method === "Target.targetInfoChanged",
+  );
+  const success = [third, fourth].find((message) => message.id === 1);
+  assert.deepEqual(infoChanged, {
+    method: "Target.targetInfoChanged",
+    params: {
+      targetInfo: {
+        targetId: "browser-panel-target-1",
+        type: "page",
+        title: "",
         url: "about:blank",
       },
     },
+  });
+  assert.deepEqual(success, {
+    id: 1,
+    result: { targetId: "browser-panel-target-1" },
   });
   assert.deepEqual(createdTargets, ["about:blank"]);
   assert.deepEqual(backendMessages, []);
 });
 
-test("remote debugging proxy returns Target.createTarget without waiting for attach", async (t) => {
+test("remote debugging proxy waits for a late exact attachment before createTarget success", async (t) => {
+  let backendSocket = null;
   const backend = await startFakeBackend({
     upgradeHandler(_request, socket) {
+      backendSocket = socket;
       socket.write(
         "HTTP/1.1 101 Switching Protocols\r\n" +
           "Upgrade: websocket\r\n" +
@@ -402,7 +893,7 @@ test("remote debugging proxy returns Target.createTarget without waiting for att
   const socket = await connectWebSocket(proxyPort, "/devtools/browser/root");
   t.after(() => socket.destroy());
 
-  const responseMessage = readWebSocketMessage(socket);
+  const responseMessages = readWebSocketMessages(socket, 2);
   socket.write(
     encodeWebSocketFrame(
       Buffer.from(
@@ -417,7 +908,34 @@ test("remote debugging proxy returns Target.createTarget without waiting for att
     ),
   );
 
-  assert.deepEqual(JSON.parse(await responseMessage), {
+  await new Promise((resolve) => setImmediate(resolve));
+  backendSocket.write(
+    encodeWebSocketFrame(
+      Buffer.from(
+        JSON.stringify({
+          method: "Target.attachedToTarget",
+          params: {
+            sessionId: "session-late",
+            targetInfo: {
+              targetId: "browser-panel-target-1",
+              type: "page",
+              title: "",
+              url: "",
+            },
+          },
+        }),
+      ),
+      0x1,
+      false,
+    ),
+  );
+
+  const [attachedMessage, successMessage] = await responseMessages;
+  assert.equal(
+    JSON.parse(attachedMessage).method,
+    "Target.attachedToTarget",
+  );
+  assert.deepEqual(JSON.parse(successMessage), {
     id: 1,
     result: { targetId: "browser-panel-target-1" },
   });
@@ -905,6 +1423,106 @@ function readWebSocketMessages(socket, count) {
       resolve(messages);
     });
   });
+}
+
+function createLifecycleHarness({ timers = createManualTimers(), limits } = {}) {
+  const writes = [];
+  const clientSocket = {
+    destroyed: false,
+    write(buffer) {
+      const parsed = parseWebSocketFrame(buffer);
+      assert.ok(parsed);
+      writes.push(JSON.parse(parsed.frame.payload.toString("utf8")));
+      return true;
+    },
+  };
+  const coordinator = createCreateTargetLifecycleCoordinator({
+    clientSocket,
+    logger: quietLogger(),
+    ttlMs: 100,
+    limits,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+  });
+  return {
+    backend(message) {
+      coordinator.handleBackendFrame({
+        opcode: 0x1,
+        payload: Buffer.from(JSON.stringify(message), "utf8"),
+      });
+    },
+    coordinator,
+    messages: () => writes,
+    timers,
+  };
+}
+
+function createManualTimers() {
+  const callbacks = new Map();
+  let nextId = 1;
+  return {
+    clearTimer(id) {
+      callbacks.delete(id);
+    },
+    fireAll() {
+      const pending = [...callbacks.values()];
+      callbacks.clear();
+      for (const callback of pending) {
+        callback();
+      }
+    },
+    size() {
+      return callbacks.size;
+    },
+    setTimer(callback) {
+      const id = nextId++;
+      callbacks.set(id, callback);
+      return id;
+    },
+  };
+}
+
+function emptyAttached(targetId, sessionId) {
+  return {
+    method: "Target.attachedToTarget",
+    params: {
+      sessionId,
+      targetInfo: {
+        targetId,
+        type: "page",
+        title: "",
+        url: "",
+      },
+    },
+  };
+}
+
+function emptyCreated(targetId) {
+  return {
+    method: "Target.targetCreated",
+    params: {
+      targetInfo: {
+        targetId,
+        type: "page",
+        title: "",
+        url: "",
+      },
+    },
+  };
+}
+
+function emptyInfoChanged(targetId, url) {
+  return {
+    method: "Target.targetInfoChanged",
+    params: {
+      targetInfo: {
+        targetId,
+        type: "page",
+        title: "",
+        url,
+      },
+    },
+  };
 }
 
 function quietLogger() {
