@@ -9,6 +9,9 @@ pub(super) fn upsert_turn_item(items: &mut Vec<ThreadItem>, item: ThreadItem) {
         .iter_mut()
         .find(|existing_item| existing_item.id() == item.id())
     {
+        if preserves_compaction_boundary_identity(existing_item, &item) {
+            return;
+        }
         if matches!(
             (&*existing_item, &item),
             (
@@ -25,6 +28,22 @@ pub(super) fn upsert_turn_item(items: &mut Vec<ThreadItem>, item: ThreadItem) {
         return;
     }
     items.push(item);
+}
+
+fn preserves_compaction_boundary_identity(existing: &ThreadItem, next: &ThreadItem) -> bool {
+    matches!(
+        (existing, next),
+        (
+            ThreadItem::InjectedContext {
+                kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                ..
+            },
+            ThreadItem::InjectedContext {
+                kind: Some(protocol::items::InjectedContextKind::Initialization),
+                ..
+            },
+        )
+    )
 }
 
 fn is_terminal_image_generation_status(status: &str) -> bool {
@@ -123,6 +142,17 @@ mod tests {
         }
     }
 
+    fn injected_context(kind: protocol::items::InjectedContextKind) -> ThreadItem {
+        ThreadItem::InjectedContext {
+            id: "context-1".to_string(),
+            kind: Some(kind),
+            injection_reason: None,
+            title: "Context".to_string(),
+            preview: String::new(),
+            sections: Vec::new(),
+        }
+    }
+
     #[test]
     fn non_terminal_image_generation_status_can_advance_to_in_progress() {
         for existing_status in ["", "queued"] {
@@ -133,6 +163,39 @@ mod tests {
             assert!(matches!(
                 items.as_slice(),
                 [ThreadItem::ImageGeneration { status, .. }] if status == "inProgress"
+            ));
+        }
+    }
+
+    #[test]
+    fn compaction_boundary_wins_same_id_conflicts_in_both_orders() {
+        for mut items in [
+            vec![injected_context(
+                protocol::items::InjectedContextKind::CompactionBoundary,
+            )],
+            vec![injected_context(
+                protocol::items::InjectedContextKind::Initialization,
+            )],
+        ] {
+            let next_kind = if matches!(
+                &items[0],
+                ThreadItem::InjectedContext {
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    ..
+                }
+            ) {
+                protocol::items::InjectedContextKind::Initialization
+            } else {
+                protocol::items::InjectedContextKind::CompactionBoundary
+            };
+            upsert_turn_item(&mut items, injected_context(next_kind));
+
+            assert!(matches!(
+                items.as_slice(),
+                [ThreadItem::InjectedContext {
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    ..
+                }]
             ));
         }
     }

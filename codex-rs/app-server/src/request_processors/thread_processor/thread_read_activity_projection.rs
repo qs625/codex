@@ -26,6 +26,7 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     let projection_items = compact_display_projection_rollout_items(rollout_items);
     apply_thread_stats_from_rollout_items(thread, &projection_items);
     let mut persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
+    merge_associated_compaction_tools(&mut persisted_turns);
     for (turn_id, item) in boundary_facts_from_rollout_items(&projection_items) {
         if !persisted_turns
             .iter()
@@ -54,7 +55,8 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
 
 fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(String, ThreadItem)> {
     let mut initialization = None;
-    let mut compaction = None;
+    let mut compaction_boundary = None;
+    let mut legacy_compaction_tools = None;
     for rollout_item in rollout_items {
         let RolloutItem::EventMsg(event) = rollout_item else {
             continue;
@@ -77,35 +79,134 @@ fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(Stri
                 ..
             }
         );
-        let is_compaction = matches!(
+        let is_compaction_boundary = matches!(
             &item,
             ThreadItem::InjectedContext {
-                kind: Some(
-                    protocol::items::InjectedContextKind::CompactionBoundary
-                        | protocol::items::InjectedContextKind::CompactionTools
-                ),
+                kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                ..
+            }
+        );
+        let is_compaction_tools = matches!(
+            &item,
+            ThreadItem::InjectedContext {
+                kind: Some(protocol::items::InjectedContextKind::CompactionTools),
                 ..
             }
         );
         if is_initialization && initialization.is_none() {
             initialization = Some((turn_id, item));
-        } else if is_compaction {
-            compaction = Some((turn_id, item));
+        } else if is_compaction_boundary {
+            compaction_boundary = Some((turn_id, item));
+        } else if is_compaction_tools {
+            legacy_compaction_tools = Some((turn_id, item));
         }
     }
-    initialization.into_iter().chain(compaction).collect()
+    initialization
+        .into_iter()
+        .chain(compaction_boundary.or(legacy_compaction_tools))
+        .collect()
 }
 
 pub(crate) fn build_display_turns_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<Turn> {
     let projection_items = compact_display_projection_rollout_items(rollout_items);
-    thread_history::build_turns_from_rollout_items(&projection_items)
+    let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
+    merge_associated_compaction_tools(&mut turns);
+    turns
 }
 
 pub(crate) fn build_display_turns_from_owned_rollout_items(
     rollout_items: Vec<RolloutItem>,
 ) -> Vec<Turn> {
     let projection_items = compact_display_projection_owned_rollout_items(rollout_items);
-    thread_history::build_turns_from_rollout_items(&projection_items)
+    let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
+    merge_associated_compaction_tools(&mut turns);
+    turns
+}
+
+fn merge_associated_compaction_tools(turns: &mut Vec<Turn>) {
+    let boundary_ids = turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::InjectedContext {
+                id,
+                kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                ..
+            } => Some(id.clone()),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
+    if boundary_ids.is_empty() {
+        return;
+    }
+
+    let associated_tools = turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::InjectedContext {
+                id,
+                kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+                sections,
+                ..
+            } => {
+                let boundary_id = id.strip_suffix(":tools")?;
+                let [section] = sections.as_slice() else {
+                    return None;
+                };
+                (boundary_ids.contains(boundary_id)
+                    && section.kind == "tools"
+                    && section.id.as_deref() == Some(format!("{id}:0").as_str())
+                    && section.order == Some(0)
+                    && section.placement.as_deref() == Some("compactionBoundary"))
+                .then(|| (boundary_id.to_string(), section.clone()))
+            }
+            _ => None,
+        })
+        .collect::<HashMap<_, _>>();
+    let embedded_tool_boundaries = turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .filter_map(|item| match item {
+            ThreadItem::InjectedContext {
+                id,
+                kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                sections,
+                ..
+            } if sections.iter().any(|section| section.kind == "tools") => Some(id.clone()),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
+
+    for turn in turns.iter_mut() {
+        turn.items.retain_mut(|item| match item {
+            ThreadItem::InjectedContext {
+                id,
+                kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                sections,
+                ..
+            } => {
+                if sections.iter().all(|section| section.kind != "tools")
+                    && let Some(tool_section) = associated_tools.get(id)
+                {
+                    sections.push(tool_section.clone());
+                }
+                true
+            }
+            ThreadItem::InjectedContext {
+                id,
+                kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+                ..
+            } => !id
+                .strip_suffix(":tools")
+                .is_some_and(|boundary_id| {
+                    associated_tools.contains_key(boundary_id)
+                        || embedded_tool_boundaries.contains(boundary_id)
+                }),
+            _ => true,
+        });
+    }
+    turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
 }
 
 pub(crate) fn populate_projected_display_turns_from_rollout_items(
@@ -832,6 +933,304 @@ mod restore_persisted_injected_context_turns_tests {
             id: id.to_string(),
             summary: None,
         }
+    }
+
+    fn completed_context(
+        id: &str,
+        kind: protocol::items::InjectedContextKind,
+        sections: Vec<protocol::items::InjectedContextSection>,
+    ) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::new(),
+            turn_id: "turn-compact".to_string(),
+            item: protocol::items::TurnItem::InjectedContext(
+                protocol::items::InjectedContextItem {
+                    id: id.to_string(),
+                    kind: Some(kind),
+                    injection_reason: Some("compaction".to_string()),
+                    title: "Compaction Boundary".to_string(),
+                    preview: String::new(),
+                    sections,
+                },
+            ),
+            completed_at_ms: 1,
+        }))
+    }
+
+    #[test]
+    fn projection_merges_deterministic_compaction_tools_into_real_boundary() {
+        let tool_section = protocol::items::InjectedContextSection {
+            id: Some("boundary-1:tools:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "[{\"name\":\"exec\"}]".to_string(),
+            structured: None,
+        };
+        let rollout_items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
+            completed_context(
+                "boundary-1",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+            completed_context(
+                "boundary-1:tools",
+                protocol::items::InjectedContextKind::CompactionTools,
+                vec![tool_section.clone()],
+            ),
+        ];
+
+        let turns = build_display_turns_from_rollout_items(&rollout_items);
+        let contexts = turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext {
+                    id,
+                    kind,
+                    sections,
+                    ..
+                } => Some((id, kind, sections)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(contexts.len(), 1);
+        assert_eq!(contexts[0].0, "boundary-1");
+        assert_eq!(
+            contexts[0].1,
+            &Some(protocol::items::InjectedContextKind::CompactionBoundary)
+        );
+        assert_eq!(contexts[0].2.len(), 1);
+        assert_eq!(contexts[0].2[0].id, tool_section.id);
+        assert_eq!(contexts[0].2[0].kind, tool_section.kind);
+        assert_eq!(contexts[0].2[0].text, tool_section.text);
+
+        let flattened = turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .collect::<Vec<_>>();
+        let marker_index = flattened
+            .iter()
+            .position(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
+            .expect("compaction marker");
+        let summary_index = flattened
+            .iter()
+            .position(|item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "summary"))
+            .expect("compaction summary");
+        let boundary_index = flattened
+            .iter()
+            .position(|item| matches!(
+                item,
+                ThreadItem::InjectedContext {
+                    id,
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    ..
+                } if id == "boundary-1"
+            ))
+            .expect("compaction boundary");
+        assert!(marker_index < summary_index);
+        assert!(summary_index < boundary_index);
+    }
+
+    #[test]
+    fn projection_preserves_malformed_associated_compaction_tools_for_audit() {
+        let malformed_section = protocol::items::InjectedContextSection {
+            id: Some("wrong-section-id".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "malformed".to_string(),
+            structured: None,
+        };
+        let rollout_items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
+            completed_context(
+                "boundary-1",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+            completed_context(
+                "boundary-1:tools",
+                protocol::items::InjectedContextKind::CompactionTools,
+                vec![malformed_section],
+            ),
+        ];
+
+        let turns = build_display_turns_from_rollout_items(&rollout_items);
+        let contexts = turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext {
+                    id,
+                    kind,
+                    sections,
+                    ..
+                } => Some((id.as_str(), kind.clone(), sections)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(contexts.len(), 2);
+        assert!(contexts.iter().any(|(id, kind, sections)| {
+            *id == "boundary-1"
+                && *kind == Some(protocol::items::InjectedContextKind::CompactionBoundary)
+                && sections.is_empty()
+        }));
+        assert!(contexts.iter().any(|(id, kind, _)| {
+            *id == "boundary-1:tools"
+                && *kind == Some(protocol::items::InjectedContextKind::CompactionTools)
+        }));
+
+        let mut thread = thread_with_turns(Vec::new());
+        restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
+        let restored_context_ids = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext { id, .. } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        assert_eq!(
+            restored_context_ids,
+            HashSet::from(["boundary-1", "boundary-1:tools"])
+        );
+    }
+
+    #[test]
+    fn projection_prefers_embedded_boundary_tools_and_hides_associated_child() {
+        let embedded_section = protocol::items::InjectedContextSection {
+            id: Some("boundary-1:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "embedded".to_string(),
+            structured: None,
+        };
+        let conflicting_child = protocol::items::InjectedContextSection {
+            id: Some("wrong-section-id".to_string()),
+            text: "child".to_string(),
+            ..embedded_section.clone()
+        };
+        let rollout_items = vec![
+            completed_context(
+                "boundary-1",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                vec![embedded_section],
+            ),
+            completed_context(
+                "boundary-1:tools",
+                protocol::items::InjectedContextKind::CompactionTools,
+                vec![conflicting_child],
+            ),
+        ];
+
+        let turns = build_display_turns_from_rollout_items(&rollout_items);
+        let contexts = turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext {
+                    id,
+                    kind,
+                    sections,
+                    ..
+                } => Some((id, kind, sections)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(contexts.len(), 1);
+        assert_eq!(contexts[0].0, "boundary-1");
+        assert_eq!(contexts[0].2.len(), 1);
+        assert_eq!(contexts[0].2[0].text, "embedded");
+    }
+
+    #[test]
+    fn loaded_restore_merges_deterministic_compaction_tools_into_boundary() {
+        let tool_section = protocol::items::InjectedContextSection {
+            id: Some("boundary-1:tools:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "restored".to_string(),
+            structured: None,
+        };
+        let rollout_items = vec![
+            completed_context(
+                "boundary-1",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+            completed_context(
+                "boundary-1:tools",
+                protocol::items::InjectedContextKind::CompactionTools,
+                vec![tool_section],
+            ),
+        ];
+        let mut thread = thread_with_turns(Vec::new());
+
+        restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
+
+        let contexts = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext {
+                    id,
+                    kind,
+                    sections,
+                    ..
+                } => Some((id, kind, sections)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(contexts.len(), 1);
+        assert_eq!(contexts[0].0, "boundary-1");
+        assert_eq!(contexts[0].2[0].text, "restored");
+    }
+
+    #[test]
+    fn projection_preserves_legacy_standalone_compaction_tools_without_boundary() {
+        let rollout_items = vec![completed_context(
+            "legacy-tools",
+            protocol::items::InjectedContextKind::CompactionTools,
+            Vec::new(),
+        )];
+
+        let turns = build_display_turns_from_rollout_items(&rollout_items);
+
+        assert!(turns.iter().flat_map(|turn| &turn.items).any(|item| matches!(
+            item,
+            ThreadItem::InjectedContext {
+                id,
+                kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+                ..
+            } if id == "legacy-tools"
+        )));
     }
 
     fn compaction_pair(id: &str, summary: &str) -> Vec<ThreadItem> {
