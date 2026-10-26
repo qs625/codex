@@ -121,6 +121,39 @@ impl EnvironmentContext {
         }
     }
 
+    pub fn structured_fact(&self) -> protocol::protocol::InitContextEnvironmentFact {
+        protocol::protocol::InitContextEnvironmentFact {
+            environments: self
+                .observation_entries()
+                .into_iter()
+                .map(|(id, environment)| protocol::protocol::InitContextEnvironmentEntryFact {
+                    id,
+                    cwd: environment.cwd.to_string_lossy().into_owned(),
+                    shell: environment.shell.clone(),
+                })
+                .collect(),
+            current_date: self.current_date.clone(),
+            timezone: self.timezone.clone(),
+            network: self.network.as_ref().map(|network| {
+                protocol::protocol::InitContextNetworkFact {
+                    allowed_domains: network.allowed_domains.clone(),
+                    denied_domains: network.denied_domains.clone(),
+                }
+            }),
+        }
+    }
+
+    fn observation_entries(&self) -> Vec<(Option<String>, &EnvironmentContextEnvironment)> {
+        match &self.environments {
+            EnvironmentContextEnvironments::None => Vec::new(),
+            EnvironmentContextEnvironments::Single(environment) => vec![(None, environment)],
+            EnvironmentContextEnvironments::Multiple(environments) => environments
+                .iter()
+                .map(|environment| (Some(environment.id.clone()), environment))
+                .collect(),
+        }
+    }
+
     fn new_with_environments(
         environments: EnvironmentContextEnvironments,
         current_date: Option<String>,
@@ -213,18 +246,22 @@ impl ContextualUserFragment for EnvironmentContext {
 
     fn body(&self) -> String {
         let mut lines = Vec::new();
-        match &self.environments {
-            EnvironmentContextEnvironments::Single(environment) => {
+        let observations = self.observation_entries();
+        match observations.as_slice() {
+            [(_, environment)] => {
                 lines.push(format!(
                     "  <cwd>{}</cwd>",
                     environment.cwd.to_string_lossy()
                 ));
                 lines.push(format!("  <shell>{}</shell>", environment.shell));
             }
-            EnvironmentContextEnvironments::Multiple(environments) => {
+            observations if !observations.is_empty() => {
                 lines.push("  <environments>".to_string());
-                for environment in environments {
-                    lines.push(format!("    <environment id=\"{}\">", environment.id));
+                for (id, environment) in observations {
+                    lines.push(format!(
+                        "    <environment id=\"{}\">",
+                        id.as_deref().unwrap_or_default()
+                    ));
                     lines.push(format!(
                         "      <cwd>{}</cwd>",
                         environment.cwd.to_string_lossy()
@@ -234,7 +271,7 @@ impl ContextualUserFragment for EnvironmentContext {
                 }
                 lines.push("  </environments>".to_string());
             }
-            EnvironmentContextEnvironments::None => {}
+            _ => {}
         }
         if let Some(current_date) = &self.current_date {
             lines.push(format!("  <current_date>{current_date}</current_date>"));

@@ -31,6 +31,12 @@ fn serialize_workspace_write_environment_context() {
     );
 
     assert_eq!(context.render(), expected);
+    let fact = context.structured_fact();
+    assert_eq!(fact.environments[0].id, None);
+    assert_eq!(fact.environments[0].cwd, "/repo");
+    assert_eq!(fact.environments[0].shell, "bash");
+    assert_eq!(fact.current_date.as_deref(), Some("2026-02-26"));
+    assert_eq!(fact.timezone.as_deref(), Some("America/Los_Angeles"));
 }
 
 #[test]

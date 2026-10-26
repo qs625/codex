@@ -15,6 +15,17 @@ impl MultiagentContext {
             direct_subagent_paths,
         }
     }
+
+    pub fn structured_fact(&self) -> protocol::protocol::InitContextMultiAgentFact {
+        protocol::protocol::InitContextMultiAgentFact {
+            current_thread_path: self.current_thread_path.to_string(),
+            direct_subagent_paths: self
+                .direct_subagent_paths
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        }
+    }
 }
 
 impl ContextualUserFragment for MultiagentContext {

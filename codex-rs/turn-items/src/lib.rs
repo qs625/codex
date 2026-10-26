@@ -371,7 +371,7 @@ pub fn assembled_injected_context_item_from_response_items(
     })
 }
 
-fn injected_context_section_label(role: &str, text: &str) -> &'static str {
+pub fn injected_context_section_label(role: &str, text: &str) -> &'static str {
     if is_instruction_context_text(text)
         && text
             .trim_start()

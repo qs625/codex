@@ -104,6 +104,14 @@ fn builds_permissions_from_profile() {
     assert!(text.contains("`sandbox_mode` is `workspace-write`"));
     assert!(text.contains("Network access is enabled."));
     assert!(text.contains(writable_root.to_string_lossy().as_ref()));
+    let fact = instructions.structured_fact();
+    assert_eq!(fact.approval_policy, "untrusted");
+    assert_eq!(fact.sandbox_policy, "workspace-write");
+    assert!(fact.network_access);
+    assert_eq!(
+        fact.writable_roots,
+        vec![writable_root.to_string_lossy().into_owned()]
+    );
 }
 
 #[test]
@@ -444,4 +452,55 @@ fn granular_policy_lists_request_permissions_category_without_tool_section_when_
 
     assert!(!text.contains("- `request_permissions`"));
     assert!(!text.contains("# request_permissions Tool"));
+}
+
+#[test]
+fn permissions_text_and_fact_share_sorted_writable_roots() {
+    let roots = ["/z-root", "/a-root"]
+        .into_iter()
+        .map(|path| WritableRoot {
+            root: AbsolutePathBuf::try_from(PathBuf::from(path)).expect("absolute root"),
+            read_only_subpaths: Vec::new(),
+            protected_metadata_names: Vec::new(),
+        })
+        .collect();
+    let instructions = PermissionsInstructions::from_permissions_with_network(
+        SandboxMode::WorkspaceWrite,
+        NetworkAccess::Restricted,
+        PermissionsPromptConfig {
+            approval_policy: AskForApproval::OnRequest,
+            approvals_reviewer: ApprovalsReviewer::User,
+            exec_policy: &Policy::empty(),
+            exec_permission_approvals_enabled: false,
+            request_permissions_tool_enabled: false,
+        },
+        Some(roots),
+    );
+    assert_eq!(
+        instructions.structured_fact().writable_roots,
+        vec!["/a-root", "/z-root"]
+    );
+    assert!(instructions.body().contains("`/a-root`, `/z-root`"));
+}
+
+#[test]
+fn never_policy_suppresses_raw_reviewer_and_permission_tool_flags() {
+    let instructions = PermissionsInstructions::from_permissions_with_network(
+        SandboxMode::DangerFullAccess,
+        NetworkAccess::Enabled,
+        PermissionsPromptConfig {
+            approval_policy: AskForApproval::Never,
+            approvals_reviewer: ApprovalsReviewer::AutoReview,
+            exec_policy: &Policy::empty(),
+            exec_permission_approvals_enabled: true,
+            request_permissions_tool_enabled: true,
+        },
+        None,
+    );
+    let fact = instructions.structured_fact();
+    assert_eq!(fact.approvals_reviewer, None);
+    assert!(!fact.exec_permission_approvals);
+    assert!(!fact.request_permissions_tool);
+    assert!(!instructions.body().contains("auto_review"));
+    assert!(!instructions.body().contains("# request_permissions Tool"));
 }

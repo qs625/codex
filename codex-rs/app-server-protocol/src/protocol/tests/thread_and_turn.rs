@@ -25,6 +25,32 @@ fn approvals_reviewer_serializes_auto_review_and_accepts_legacy_guardian_subagen
 }
 
 #[test]
+fn injected_context_section_preserves_new_known_structured_variants_and_ignores_unknown() {
+    let known: InjectedContextSection = serde_json::from_value(json!({
+        "kind": "apps",
+        "label": "Apps",
+        "text": "<apps_instructions>exact</apps_instructions>",
+        "structured": {"type": "apps", "available": true}
+    }))
+    .expect("known apps payload");
+    assert_eq!(
+        known.structured,
+        Some(protocol::protocol::InitContextStructured::Apps(
+            protocol::protocol::InitContextAppsFact { available: true }
+        ))
+    );
+
+    let unknown: InjectedContextSection = serde_json::from_value(json!({
+        "kind": "future",
+        "label": "Future",
+        "text": "exact",
+        "structured": {"type": "futureShape", "value": true}
+    }))
+    .expect("unknown payload remains forward compatible");
+    assert!(unknown.structured.is_none());
+}
+
+#[test]
 fn turn_defaults_legacy_missing_items_view_to_full() {
     let turn: Turn = serde_json::from_value(json!({
         "id": "turn_123",

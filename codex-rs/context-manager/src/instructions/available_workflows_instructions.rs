@@ -1,16 +1,39 @@
 use codex_workflow_api::WorkflowRegistry;
-use codex_workflow_api::render_available_workflows_body;
+use codex_workflow_api::render_available_workflows;
 
 use super::ContextualUserFragment;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AvailableWorkflowsInstructions {
     body: String,
+    workflows: Vec<protocol::protocol::InitContextWorkflowFact>,
+    omitted_count: usize,
 }
 
 impl AvailableWorkflowsInstructions {
     pub fn from_registry(registry: &WorkflowRegistry) -> Option<Self> {
-        render_available_workflows_body(registry).map(|body| Self { body })
+        render_available_workflows(registry).map(|rendered| Self {
+            body: rendered.body,
+            omitted_count: rendered.omitted_count,
+            workflows: rendered
+                .workflows
+                .iter()
+                .map(|workflow| protocol::protocol::InitContextWorkflowFact {
+                    id: workflow.id.clone(),
+                    name: workflow.name.clone(),
+                    description: workflow.description.clone(),
+                    source: format!("{:?}", workflow.source).to_lowercase(),
+                    when_to_use: workflow.when_to_use.clone(),
+                })
+                .collect(),
+        })
+    }
+
+    pub fn structured_fact(&self) -> protocol::protocol::InitContextWorkflowsFact {
+        protocol::protocol::InitContextWorkflowsFact {
+            workflows: self.workflows.clone(),
+            omitted_count: self.omitted_count,
+        }
     }
 }
 

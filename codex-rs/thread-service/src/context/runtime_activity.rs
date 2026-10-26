@@ -20,6 +20,36 @@ impl RuntimeActivityContext {
             && self.active_subscriptions.is_empty()
             && self.pending_poll_events.is_empty()
     }
+
+    pub(crate) fn structured_fact(&self) -> protocol::protocol::InitContextRuntimeActivityFact {
+        protocol::protocol::InitContextRuntimeActivityFact {
+            running_commands: self
+                .running_commands
+                .iter()
+                .map(|command| protocol::protocol::InitContextRunningCommandFact {
+                    command_id: command.process_id,
+                    call_id: command.call_id.clone(),
+                    label: command_label(&command.command),
+                    tty: command.tty,
+                    notify_on: match command.notify_on {
+                        CommandNotificationFilter::Output => "output",
+                        CommandNotificationFilter::Exit => "exit",
+                    }
+                    .to_string(),
+                    latest_output_tail: command.latest_output_tail.clone(),
+                    output_truncated: command.replay_truncated
+                        || command.latest_output_tail_truncated,
+                })
+                .collect(),
+            active_subscription_count: self.active_subscriptions.len(),
+            pending_poll_event_source_count: self.pending_poll_events.len(),
+            pending_poll_event_item_count: self
+                .pending_poll_events
+                .iter()
+                .map(|event| event.item_count)
+                .sum(),
+        }
+    }
 }
 
 impl ContextualUserFragment for RuntimeActivityContext {
@@ -176,6 +206,7 @@ mod tests {
                 tty: false,
                 notify_on: CommandNotificationFilter::Output,
                 latest_output_tail: Some("tail <&>".to_string()),
+                latest_output_tail_truncated: false,
                 latest_output_bytes: Vec::new(),
                 replay_truncated: false,
                 replay_through_sequence: 0,
@@ -209,6 +240,7 @@ mod tests {
                 tty: false,
                 notify_on: CommandNotificationFilter::Exit,
                 latest_output_tail: None,
+                latest_output_tail_truncated: false,
                 latest_output_bytes: Vec::new(),
                 replay_truncated: false,
                 replay_through_sequence: 0,
@@ -223,6 +255,37 @@ mod tests {
 
         assert!(rendered.contains("<notify_on>exit</notify_on>"));
         assert!(!rendered.contains("<latest_output_tail>"));
+    }
+
+    #[test]
+    fn structured_runtime_activity_keeps_bounded_tail_and_concrete_counts() {
+        let context = RuntimeActivityContext {
+            running_commands: vec![RunningCommandSnapshot {
+                process_id: 9,
+                call_id: "call_tail".to_string(),
+                command: "a very long running command".to_string(),
+                cwd: AbsolutePathBuf::try_from(PathBuf::from("/repo")).expect("absolute path"),
+                tty: true,
+                notify_on: CommandNotificationFilter::Output,
+                latest_output_tail: Some("bounded tail".to_string()),
+                latest_output_tail_truncated: true,
+                latest_output_bytes: Vec::new(),
+                replay_truncated: false,
+                replay_through_sequence: 4,
+                terminal_size: None,
+                can_resize: true,
+            }],
+            active_subscriptions: Vec::new(),
+            pending_poll_events: vec![RuntimePollEventSnapshot {
+                source_hint: "command_output".to_string(),
+                item_count: 2,
+            }],
+        };
+        let fact = context.structured_fact();
+        assert_eq!(fact.running_commands[0].latest_output_tail.as_deref(), Some("bounded tail"));
+        assert!(fact.running_commands[0].output_truncated);
+        assert_eq!(fact.pending_poll_event_source_count, 1);
+        assert_eq!(fact.pending_poll_event_item_count, 2);
     }
 
     #[test]

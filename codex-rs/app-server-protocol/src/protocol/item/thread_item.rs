@@ -630,21 +630,25 @@ where
     let Some(tag) = value.get("type").and_then(serde_json::Value::as_str) else {
         return Ok(None);
     };
-    if tag != "tools" {
+    const KNOWN: &[&str] = &[
+        "tools",
+        "permissions",
+        "apps",
+        "skills",
+        "workflows",
+        "agents",
+        "plugins",
+        "agentRole",
+        "environment",
+        "multiAgentContext",
+        "runtimeActivity",
+    ];
+    if !KNOWN.contains(&tag) {
         return Ok(None);
     }
-    #[derive(Deserialize)]
-    #[serde(tag = "type", rename_all = "camelCase")]
-    enum Known {
-        Tools {
-            tools: Vec<protocol::protocol::InitContextToolFact>,
-        },
-    }
-    match serde_json::from_value::<Known>(value).map_err(serde::de::Error::custom)? {
-        Known::Tools { tools } => Ok(Some(
-            protocol::protocol::InitContextStructured::Tools { tools },
-        )),
-    }
+    serde_json::from_value(value)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

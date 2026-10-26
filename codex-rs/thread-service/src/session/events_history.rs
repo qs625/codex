@@ -133,7 +133,32 @@ struct AssembledInitContext {
 #[derive(Clone, Debug)]
 struct AgentRoleDeveloperInstructions {
     role_name: String,
+    source: Option<String>,
     instructions: String,
+}
+
+struct InitContextSectionDraft {
+    role: &'static str,
+    kind: &'static str,
+    text: String,
+    structured: Option<InitContextStructured>,
+}
+
+fn push_init_context_section(
+    target: &mut Vec<String>,
+    drafts: &mut Vec<InitContextSectionDraft>,
+    role: &'static str,
+    kind: &'static str,
+    text: String,
+    structured: Option<InitContextStructured>,
+) {
+    target.push(text.clone());
+    drafts.push(InitContextSectionDraft {
+        role,
+        kind,
+        text,
+        structured,
+    });
 }
 
 struct DisplayFact {
@@ -481,12 +506,27 @@ impl Session {
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role.clone())?
         };
+        let source = codex_agent_roles::resolve_role_config(
+            &turn_context.config.agent_roles,
+            &role_name,
+        )
+            .and_then(|role| match &role.source {
+                Some(codex_agent_roles::AgentRoleSource::Plugin { plugin_id }) => {
+                    Some(format!("plugin:{plugin_id}"))
+                }
+                None => role
+                    .source_path
+                    .as_ref()
+                    .or(role.config_file.as_ref())
+                    .map(|path| path.display().to_string()),
+            });
         codex_agent_runtime::load_agent_role_layer(&turn_context.config, &role_name)
             .await
             .ok()??
             .developer_instructions()
             .map(|instructions| AgentRoleDeveloperInstructions {
                 role_name,
+                source,
                 instructions: instructions.to_string(),
             })
     }
@@ -2146,6 +2186,7 @@ impl Session {
         let mut developer_sections = Vec::<String>::with_capacity(8);
         let mut contextual_user_sections = Vec::<String>::with_capacity(2);
         let mut separate_developer_sections = Vec::<String>::new();
+        let mut display_section_drafts = Vec::<InitContextSectionDraft>::new();
         let mut snapshot_developer_sections = Vec::new();
         let mut snapshot_contextual_user_sections = Vec::new();
         let (
@@ -2175,11 +2216,17 @@ impl Session {
                 turn_context.personality,
             )
         {
-            developer_sections.push(model_switch_message);
+            push_init_context_section(
+                &mut developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "other",
+                model_switch_message,
+                None,
+            );
         }
         if turn_context.config.include_permissions_instructions {
-            developer_sections.push(
-                PermissionsInstructions::from_permission_profile(
+            let permissions = PermissionsInstructions::from_permission_profile(
                     &turn_context.permission_profile,
                     turn_context.approval_policy.value(),
                     turn_context.config.approvals_reviewer,
@@ -2192,8 +2239,15 @@ impl Session {
                     turn_context
                         .features
                         .enabled(Feature::RequestPermissionsTool),
-                )
-                .render(),
+                );
+            let structured = permissions.structured_fact();
+            push_init_context_section(
+                &mut developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "permissions",
+                permissions.render(),
+                Some(InitContextStructured::Permissions(structured)),
             );
         }
         let separate_guardian_developer_message = is_guardian_reviewer_source(&session_source);
@@ -2219,10 +2273,29 @@ impl Session {
                 .is_some_and(|role| developer_instructions_trimmed == role.instructions.trim());
             if is_exact_agent_role_instructions {
                 if let Some(role) = agent_role_instructions.as_ref() {
-                    separate_developer_sections.push(format_agent_role_init_context_section(role));
+                    push_init_context_section(
+                        &mut separate_developer_sections,
+                        &mut display_section_drafts,
+                        "developer",
+                        "agentRole",
+                        format_agent_role_init_context_section(role),
+                        Some(InitContextStructured::AgentRole(
+                            protocol::protocol::InitContextAgentRoleFact {
+                                name: role.role_name.clone(),
+                                source: role.source.clone(),
+                            },
+                        )),
+                    );
                 }
             } else {
-                developer_sections.push(developer_instructions.to_string());
+                push_init_context_section(
+                    &mut developer_sections,
+                    &mut display_section_drafts,
+                    "developer",
+                    "other",
+                    developer_instructions.to_string(),
+                    None,
+                );
             }
         }
         if !separate_guardian_developer_message
@@ -2232,9 +2305,19 @@ impl Session {
                 &agent_role_instructions.instructions,
             )
         {
-            separate_developer_sections.push(format_agent_role_init_context_section(
-                agent_role_instructions,
-            ));
+            push_init_context_section(
+                &mut separate_developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "agentRole",
+                format_agent_role_init_context_section(agent_role_instructions),
+                Some(InitContextStructured::AgentRole(
+                    protocol::protocol::InitContextAgentRoleFact {
+                        name: agent_role_instructions.role_name.clone(),
+                        source: agent_role_instructions.source.clone(),
+                    },
+                )),
+            );
         }
         // Add developer instructions for memories.
         if turn_context.features.enabled(Feature::MemoryTool)
@@ -2245,14 +2328,14 @@ impl Session {
                 .build_memory_tool_developer_instructions(&turn_context.config.codex_home)
                 .await
         {
-            developer_sections.push(memory_prompt);
+            push_init_context_section(&mut developer_sections, &mut display_section_drafts, "developer", "other", memory_prompt, None);
         }
         // Add developer instructions from collaboration_mode if they exist and are non-empty
         if turn_context.config.include_collaboration_mode_instructions
             && let Some(collab_instructions) =
                 CollaborationModeInstructions::from_collaboration_mode(&collaboration_mode)
         {
-            developer_sections.push(collab_instructions.render());
+            push_init_context_section(&mut developer_sections, &mut display_section_drafts, "developer", "other", collab_instructions.render(), None);
         }
         if let Some(realtime_update) = codex_context_manager::build_initial_realtime_item(
             reference_context_item.as_ref(),
@@ -2263,7 +2346,7 @@ impl Session {
                 .experimental_realtime_start_instructions
                 .as_deref(),
         ) {
-            developer_sections.push(realtime_update);
+            push_init_context_section(&mut developer_sections, &mut display_section_drafts, "developer", "other", realtime_update, None);
         }
         if self.features.enabled(Feature::Personality)
             && let Some(personality) = turn_context.personality
@@ -2275,8 +2358,14 @@ impl Session {
                 && let Some(personality_message) =
                     codex_context_manager::personality_message_for(&model_info, personality)
             {
-                developer_sections
-                    .push(PersonalitySpecInstructions::new(personality_message).render());
+                push_init_context_section(
+                    &mut developer_sections,
+                    &mut display_section_drafts,
+                    "developer",
+                    "other",
+                    PersonalitySpecInstructions::new(personality_message).render(),
+                    None,
+                );
             }
         }
         if turn_context.config.include_apps_instructions && turn_context.apps_enabled() {
@@ -2289,7 +2378,15 @@ impl Session {
             if let Some(apps_instructions) =
                 AppsInstructions::from_connectors(&accessible_and_enabled_connectors)
             {
-                developer_sections.push(apps_instructions.render());
+                let structured = apps_instructions.structured_fact();
+                push_init_context_section(
+                    &mut developer_sections,
+                    &mut display_section_drafts,
+                    "developer",
+                    "apps",
+                    apps_instructions.render(),
+                    Some(InitContextStructured::Apps(structured)),
+                );
             }
         }
         if turn_context.config.include_skill_instructions {
@@ -2302,6 +2399,7 @@ impl Session {
             );
             if let Some(available_skills) = available_skills {
                 let warning_message = available_skills.warning_message.clone();
+                let structured = available_skills.structured_fact();
                 let skills_instructions = AvailableSkillsInstructions::from(available_skills);
                 if let Some(warning_message) = warning_message {
                     self.send_event_raw(Event {
@@ -2314,19 +2412,42 @@ impl Session {
                 }
                 let section = skills_instructions.render();
                 snapshot_developer_sections.push(section.clone());
-                developer_sections.push(section);
+                push_init_context_section(
+                    &mut developer_sections,
+                    &mut display_section_drafts,
+                    "developer",
+                    "skills",
+                    section,
+                    Some(InitContextStructured::Skills(structured)),
+                );
             }
         }
         let workflow_registry = self.init_context_workflow_registry(turn_context);
         if let Some(workflow_instructions) =
             AvailableWorkflowsInstructions::from_registry(&workflow_registry)
         {
-            developer_sections.push(workflow_instructions.render());
+            let structured = workflow_instructions.structured_fact();
+            push_init_context_section(
+                &mut developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "workflows",
+                workflow_instructions.render(),
+                Some(InitContextStructured::Workflows(structured)),
+            );
         }
         if let Some(agent_instructions) =
             AvailableAgentsInstructions::from_agent_roles(&turn_context.config.agent_roles)
         {
-            developer_sections.push(agent_instructions.render());
+            let structured = agent_instructions.structured_fact();
+            push_init_context_section(
+                &mut developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "agents",
+                agent_instructions.render(),
+                Some(InitContextStructured::Agents(structured)),
+            );
         }
         let plugin_capability_summaries = self
             .services
@@ -2336,7 +2457,17 @@ impl Session {
         if let Some(plugin_instructions) =
             AvailablePluginsInstructions::from_plugins(&plugin_capability_summaries)
         {
-            developer_sections.push(plugin_instructions.render());
+            let structured = plugin_instructions.structured_facts();
+            push_init_context_section(
+                &mut developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "plugins",
+                plugin_instructions.render(),
+                Some(InitContextStructured::Plugins {
+                    plugins: structured,
+                }),
+            );
         }
         let context_contributors = self.services.extensions.context_contributors().to_vec();
         for contributor in context_contributors {
@@ -2349,13 +2480,13 @@ impl Session {
             {
                 match fragment.slot() {
                     PromptSlot::DeveloperPolicy | PromptSlot::DeveloperCapabilities => {
-                        developer_sections.push(fragment.text().to_string());
+                        push_init_context_section(&mut developer_sections, &mut display_section_drafts, "developer", "other", fragment.text().to_string(), None);
                     }
                     PromptSlot::ContextualUser => {
-                        contextual_user_sections.push(fragment.text().to_string());
+                        push_init_context_section(&mut contextual_user_sections, &mut display_section_drafts, "user", "other", fragment.text().to_string(), None);
                     }
                     PromptSlot::SeparateDeveloper => {
-                        separate_developer_sections.push(fragment.text().to_string());
+                        push_init_context_section(&mut separate_developer_sections, &mut display_section_drafts, "developer", "separateOther", fragment.text().to_string(), None);
                     }
                 }
             }
@@ -2371,30 +2502,45 @@ impl Session {
             }
             .render();
             snapshot_contextual_user_sections.push(section.clone());
-            contextual_user_sections.push(section);
+            push_init_context_section(&mut contextual_user_sections, &mut display_section_drafts, "user", "instructions", section, None);
         }
         if turn_context.config.include_environment_context {
             let shell = self.user_shell();
-            contextual_user_sections.push(
-                crate::context::environment_context_from_turn_context(turn_context, shell.as_ref())
-                    .render(),
+            let environment =
+                crate::context::environment_context_from_turn_context(turn_context, shell.as_ref());
+            let environment_structured = environment.structured_fact();
+            push_init_context_section(
+                &mut contextual_user_sections,
+                &mut display_section_drafts,
+                "user",
+                "environment",
+                environment.render(),
+                Some(InitContextStructured::Environment(environment_structured)),
             );
-            contextual_user_sections.push(
-                MultiagentContext::new(
-                    codex_agent_runtime::current_agent_path_for_session(
-                        &session_source,
-                        self.services
-                            .agent_control
-                            .get_agent_metadata(self.conversation_id)
-                            .as_ref()
-                            .or(root_agent_metadata.as_ref()),
-                    ),
+            let multiagent = MultiagentContext::new(
+                codex_agent_runtime::current_agent_path_for_session(
+                    &session_source,
                     self.services
                         .agent_control
-                        .direct_subagent_paths(self.conversation_id)
-                        .await,
-                )
-                .render(),
+                        .get_agent_metadata(self.conversation_id)
+                        .as_ref()
+                        .or(root_agent_metadata.as_ref()),
+                ),
+                self.services
+                    .agent_control
+                    .direct_subagent_paths(self.conversation_id)
+                    .await,
+            );
+            let multiagent_structured = multiagent.structured_fact();
+            push_init_context_section(
+                &mut contextual_user_sections,
+                &mut display_section_drafts,
+                "user",
+                "multiAgentContext",
+                multiagent.render(),
+                Some(InitContextStructured::MultiAgentContext(
+                    multiagent_structured,
+                )),
             );
             let running_commands = self
                 .services
@@ -2422,7 +2568,15 @@ impl Session {
                     .collect(),
             };
             if !runtime_activity.is_empty() {
-                contextual_user_sections.push(runtime_activity.render());
+                let structured = runtime_activity.structured_fact();
+                push_init_context_section(
+                    &mut contextual_user_sections,
+                    &mut display_section_drafts,
+                    "user",
+                    "runtimeActivity",
+                    runtime_activity.render(),
+                    Some(InitContextStructured::RuntimeActivity(structured)),
+                );
             }
         }
 
@@ -2448,6 +2602,12 @@ impl Session {
                     usage_hint_text.to_string(),
                 ])
         {
+            display_section_drafts.push(InitContextSectionDraft {
+                role: "developer",
+                kind: "usageHint",
+                text: usage_hint_text.to_string(),
+                structured: None,
+            });
             items.push(usage_hint_message);
         }
         if let Some(contextual_user_message) =
@@ -2465,30 +2625,79 @@ impl Session {
                     developer_instructions.to_string(),
                 ])
         {
+            let is_exact_agent_role = agent_role_instructions.as_ref().is_some_and(|role| {
+                developer_instructions.trim() == role.instructions.trim()
+            });
+            display_section_drafts.push(InitContextSectionDraft {
+                role: "developer",
+                kind: if is_exact_agent_role {
+                    "guardianAgentRole"
+                } else {
+                    "guardian"
+                },
+                text: developer_instructions.to_string(),
+                structured: is_exact_agent_role.then(|| {
+                    let role = agent_role_instructions
+                        .as_ref()
+                        .expect("exact role match requires resolved role");
+                    InitContextStructured::AgentRole(
+                        protocol::protocol::InitContextAgentRoleFact {
+                            name: role.role_name.clone(),
+                            source: role.source.clone(),
+                        },
+                    )
+                }),
+            });
             items.push(guardian_developer_message);
         }
         let assembly_id = uuid::Uuid::new_v4().to_string();
-        let mut display_item =
-            codex_turn_items::assembled_injected_context_item_from_response_items(
-                &items,
-                assembly_id.clone(),
-                Some(InjectedContextKind::Initialization),
-                Some("initialization".to_string()),
-                "Initialization Context".to_string(),
-            )
-            .unwrap_or_else(|| InjectedContextItem {
-                id: assembly_id.clone(),
-                kind: Some(InjectedContextKind::Initialization),
-                injection_reason: Some("initialization".to_string()),
-                title: "Initialization Context".to_string(),
-                preview: String::new(),
-                sections: Vec::new(),
-            });
-        for (order, section) in display_item.sections.iter_mut().enumerate() {
-            section.id = Some(format!("{assembly_id}:{order}"));
-            section.placement = Some("initialContext".to_string());
-            section.order = Some(order as u32);
+        display_section_drafts.sort_by_key(|draft| match (draft.role, draft.kind) {
+            ("developer", "agentRole" | "separateOther") => 1,
+            ("developer", "usageHint") => 2,
+            ("user", _) => 3,
+            ("developer", "guardian" | "guardianAgentRole") => 4,
+            _ => 0,
+        });
+        let sections = display_section_drafts
+            .into_iter()
+            .enumerate()
+            .map(|(order, draft)| InjectedContextSection {
+                id: Some(format!("{assembly_id}:{order}")),
+                kind: match draft.kind {
+                    "guardianAgentRole" => "agentRole",
+                    "separateOther" | "usageHint" | "guardian" => "other",
+                    kind => kind,
+                }
+                .to_string(),
+                channel: Some(draft.role.to_string()),
+                placement: Some("initialContext".to_string()),
+                order: Some(order as u32),
+                label: codex_turn_items::injected_context_section_label(
+                    draft.role,
+                    &draft.text,
+                )
+                .to_string(),
+                text: draft.text,
+                structured: draft.structured,
+            })
+            .collect::<Vec<_>>();
+        let mut preview_labels = Vec::new();
+        for section in &sections {
+            if !preview_labels.contains(&section.label) {
+                preview_labels.push(section.label.clone());
+            }
+            if preview_labels.len() == 3 {
+                break;
+            }
         }
+        let display_item = InjectedContextItem {
+            id: assembly_id,
+            kind: Some(InjectedContextKind::Initialization),
+            injection_reason: Some("initialization".to_string()),
+            title: "Initialization Context".to_string(),
+            preview: preview_labels.join(" • "),
+            sections,
+        };
         let snapshot = InitContextSnapshot {
             developer_sections: snapshot_developer_sections,
             contextual_user_sections: snapshot_contextual_user_sections,

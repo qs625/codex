@@ -524,6 +524,7 @@ mod tests {
                 tty: false,
                 notify_on: CommandNotificationFilter::Output,
                 latest_output_tail: Some("secret recent output".to_string()),
+                latest_output_tail_truncated: false,
                 latest_output_bytes: Vec::new(),
                 replay_truncated: false,
                 replay_through_sequence: 0,

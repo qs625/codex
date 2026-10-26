@@ -49,6 +49,21 @@ impl AvailableAgentsInstructions {
             omitted_agents,
         })
     }
+
+    pub fn structured_fact(&self) -> protocol::protocol::InitContextAgentsFact {
+        protocol::protocol::InitContextAgentsFact {
+            agents: self
+                .agents
+                .iter()
+                .map(|agent| protocol::protocol::InitContextAgentFact {
+                    name: agent.name.clone(),
+                    description: agent.description.clone(),
+                    source: agent.source.clone(),
+                })
+                .collect(),
+            omitted_count: self.omitted_agents,
+        }
+    }
 }
 
 impl ContextualUserFragment for AvailableAgentsInstructions {
@@ -147,6 +162,7 @@ mod tests {
     use codex_agent_roles::AgentRoleSource;
 
     use super::AvailableAgentsInstructions;
+    use super::MAX_RENDERED_AGENTS;
 
     #[test]
     fn renders_loaded_agent_frontmatter_without_body() {
@@ -189,5 +205,25 @@ mod tests {
         assert!(fragment
             .body()
             .contains("If `spawn_agent.cwd` points to another directory, that directory or its repository may contribute additional agent types even when they are not listed here."));
+    }
+
+    #[test]
+    fn structured_agents_share_the_rendered_cap_and_omission_count() {
+        let roles = (0..35)
+            .map(|index| {
+                (
+                    format!("agent-{index:02}"),
+                    AgentRoleConfig {
+                        description: Some(format!("Agent {index}")),
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let fragment = AvailableAgentsInstructions::from_agent_roles(&roles).expect("agents");
+        let fact = fragment.structured_fact();
+        assert_eq!(fact.agents.len(), MAX_RENDERED_AGENTS);
+        assert_eq!(fact.omitted_count, 3);
+        assert!(fragment.body().contains("3 additional agents omitted"));
     }
 }
