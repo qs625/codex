@@ -68,8 +68,8 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   task_type: bounded_bugfix_discovery
   depends_on: code-health-299 Edge C blocked by reproducible baseline E0382 under skill-service remote-http/all-features
   files: codex-rs/skill-service/src/remote.rs exact failing function and directly relevant focused tests only
-  base_commit: 30b89f705
-  status: implementation_authorized
+  base_commit: eb564ba527a715266f598f44e8c84617c23290e4
+  status: owner_complete_pending_pm_merge
   objective: Restore skill-service remote-http/all-features compilation by correcting the `url` ownership flow without changing request URL construction, request ordering, authentication, response/error behavior or public API.
   problem_model: The unchanged remote-http path moves owned String `url` into `build_remote_skill_request` at line 116, then captures `url` again in an error-context closure at line 120, causing reproducible E0382 before Edge C validation can run.
   invariants: The exact URL string passed to the request builder and reported in error context, request method/body/headers/auth, error source/context text, async ordering and all public APIs remain unchanged.
@@ -77,9 +77,9 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   go_gate: Trace the value ownership and builder signature/callers, compare the smallest behavior-preserving options, prove allocation/lifetime/error-context effects, define exact implementation and focused all-feature/no-default regression matrix, and obtain fixed-reviewer pre-edit PASS. Discovery is read-only.
   implementation_shape: Replace only the list_remote_skills call argument with `build_remote_skill_request(url.clone(), query_params, auth)`. Keep the private builder signature, append helper, error-context expression and all other code unchanged.
   regression_matrix: Fixed-reviewer actual-diff PASS on the exact one-line replacement; skill-service locked checks with all targets/all features and with no default features; locked all-target/all-feature checks for thread-service, plugin-service, app-server, codex-tui and codex-mcp-server; prove Cargo.toml/Cargo.lock/Edge C untouched; diff/status checks.
-  next_action: Owner performs the exact one-line fix, validates, obtains fixed-reviewer actual-diff PASS and commits for PM merge.
-  validation: Focused ownership trace closed both private builder callers. list_remote_skills moves the owned String and then needs it for lazy context; export_remote_skill already clones the same URL before the same builder and retains the original for error context, establishing the local correct pattern. The clone preserves byte-identical request and base endpoint context strings, signatures, query ordering and async behavior with one small allocation per remote list call. Borrow-signature expansion, eager context precomputation, an extra context binding and reading URL back from Request were rejected for greater churn, allocation timing change or error-text risk. No focused runtime harness exists; adding mock/model-service scaffolding would outweigh this ownership fix, so the feature-gated all-features type check is the direct regression gate. Fixed reviewer pre-edit PASSed with no issue.
-  commit: pending
+  next_action: PM independently verifies commit d7b6e029e, merges it to canonical main, records low-risk pending Capsule delivery, synchronizes the now-idle dev checkout and reauthorizes code-health-299 Edge C from the repaired baseline.
+  validation: Focused ownership trace closed both private builder callers. list_remote_skills moves the owned String and then needs it for lazy context; export_remote_skill already clones the same URL before the same builder and retains the original for error context, establishing the local correct pattern. The implementation is exactly one line in remote.rs, replacing the builder argument with url.clone(); Cargo manifests, lockfile and Edge C remain untouched. Fixed reviewer actual-diff PASSed. Locked checks PASSed for skill-service with all targets/all features and no default features, plus thread-service, plugin-service, app-server, codex-tui and codex-mcp-server with all targets/all features. git diff --check and final scope/status audits PASSed; only the pre-existing untracked artifacts directory remains. The clone preserves byte-identical request and base endpoint context strings, signatures, query ordering and async behavior with one small allocation per remote list call. The existing proc-macro-error2 future-incompat warning is unrelated and non-blocking.
+  commit: d7b6e029ef37c7c040b92f9198055bb54ec487d5
 
 - id: code-health-299-output-truncation-incoming-edge-audit
   owner: /self/owner_dev
