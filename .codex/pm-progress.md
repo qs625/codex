@@ -79,22 +79,22 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   commit: c437375b8b1c9d56639540e15c6708035891e4a0, 5dbb96ce1, eddd41d1e
 
 - id: bug-312-frontend-debug-create-target-lifecycle
-  owner: /self/owner_dev_2
-  reviewer: pending if implementation is authorized
-  checkout: /Users/bytedance/.morpheus/source_workspace-dev-2
-  branch: none_read_only_discovery
-  task_type: frontend_debug_cdp_protocol_bug_discovery
-  depends_on: installed Runtime Capsule sha256:060fce88af4bc8f59f0aeb7e112dc09be17b1e2a798417647dddf17ac79891cb
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: bugfix/playwright-create-target-lifecycle
+  task_type: complex_electron_cdp_lifecycle_bugfix
+  depends_on: feature-311 installed effective in Runtime Capsule sha256:ad31616053899bd2f8a402a5cfa57cdb0e519c9d16ed20d2550cd8cb62dc57fb; dev-3 synchronized to d10e1684f
   files: apps/root-worker-prototype/electron/remoteDebuggingProxy.cjs, main.cjs, remoteDebuggingProxy.test.cjs, browserPanelTabs.test.cjs, installed Playwright CDP behavior
-  base_commit: cdcdb0b38
-  status: implementation_authorized_waiting_safe_checkout
+  base_commit: d10e1684f0f60a3e94bd1dcd84144fed23cbfe75
+  status: implementation_in_progress
   objective: Make Playwright `tab-new` / `BrowserContext.newPage` create a Browser-panel-managed tab that is immediately visible as a Page in the same CDP session.
   problem_model: `Target.createTarget` succeeds, but the proxy permanently filters the new WebContents target's initial empty `Target.targetCreated` and `Target.attachedToTarget`. Later non-empty `Target.targetInfoChanged` events pass through without creating Playwright's CRPage, so the successful response targetId is absent from `_crPages` and `_page` access fails.
   design_intent: Coordinate only proxy-created pending target lifecycle on the requesting browser WebSocket. Buffer the real suppressed lifecycle, correlate by returned targetId, replay the real ordered created/attached/infoChanged frames before the createTarget success response, and retain ordinary empty Electron target filtering.
   invariants: Browser tabs remain panel-owned; no synthetic CDP session or guessed target; socket-scoped bounded state; concurrent creates correlate by exact targetId; non-created empty targets remain hidden; existing waitForDebuggerOnStart normalization, navigation, detach, explicit close and window teardown semantics remain unchanged.
   forbidden_paths: No Playwright upgrade as the fix; no global removal of empty-target filtering; no response-only delay while still dropping attached; no fabricated attached event/sessionId; no recent-target heuristic; no main tab-model rewrite.
   regression_matrix: about:blank and HTTPS with response before/after first infoChanged; attached before successful response; no orphan infoChanged; ordinary empty filtering; existing target discovery; concurrent creates; callback reject/timeout/socket close; Playwright newPage/tab-new; detach/re-attach; explicit close/targetDestroyed; main pre-response rollback.
-  next_action: User authorized implementation. All fixed dev checkouts are currently unsafe for a new implementation: dev-3 is active on feature-311, dev retains the frozen feature-308 draft, and dev-2 is behind canonical with unarchived design assets. Queue bug-312 behind feature-311 on dev-3; after feature-311 is submitted, reviewed, merged and the checkout is safely synchronized, assign this as a separate branch/commit with fixed-reviewer pre-edit and actual-diff review.
+  next_action: owner_dev_3 implements the socket-scoped pending create lifecycle buffer on the separate bugfix branch, reuses its fixed reviewer for pre-edit and actual-diff review, and returns focused proxy/browser tests plus a frontend production build. PM then inspects and Git-merges the dev commit, builds a complete Capsule and verifies installed `playwright-cli tab-new`.
   validation: Installed testing reproduced `_page` undefined for both about:blank and HTTPS. Raw browser-WS tracing showed no new-target created/attached event, only an orphan targetInfoChanged around the successful createTarget response. `/json/list` retained all created targets and Playwright could enumerate them after detach/re-attach, proving creation/navigation succeeded and same-session incremental lifecycle was the failure. Four temporary test tabs were explicitly closed. Static inspection confirmed Playwright creates CRPage only from attachedToTarget, current proxy tests inject a non-empty about:blank attached event and therefore miss the real empty-to-nonempty transition, and no automatic cleanup occurs on the current failure path.
   commit: none
 
