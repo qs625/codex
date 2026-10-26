@@ -10,6 +10,7 @@ export type ContextSectionPresentation = {
   eyebrow: string;
   summaryLabel: string;
   structured: InitContextStructured | null;
+  availability: "structured" | "missing" | "malformed" | "unknown";
 };
 
 export type InjectedContextItem = Extract<
@@ -20,42 +21,191 @@ export type InjectedContextItem = Extract<
 export function buildContextSectionPresentation(
   structured: InitContextStructured | undefined,
 ): ContextSectionPresentation {
-  const known = knownStructuredContext(structured);
-  if (!known) {
+  const result = validateStructuredContext(structured);
+  if (result.availability !== "structured") {
     return {
       kind: "exact",
       eyebrow: "Context",
       summaryLabel: "Exact text",
       structured: null,
+      availability: result.availability,
     };
   }
   return {
-    kind: known.type,
-    eyebrow: presentationCopy(known.type).eyebrow,
-    summaryLabel: presentationCopy(known.type).summaryLabel,
-    structured: known,
+    kind: result.structured.type,
+    eyebrow: presentationCopy(result.structured.type).eyebrow,
+    summaryLabel: presentationCopy(result.structured.type).summaryLabel,
+    structured: result.structured,
+    availability: "structured",
   };
 }
 
-function knownStructuredContext(
+type StructuredValidation =
+  | {
+      availability: "structured";
+      structured: InitContextStructured;
+    }
+  | {
+      availability: "missing" | "malformed" | "unknown";
+      structured: null;
+    };
+
+function validateStructuredContext(
   structured: InitContextStructured | undefined,
-): InitContextStructured | null {
-  switch (structured?.type) {
+): StructuredValidation {
+  if (structured === undefined) {
+    return { availability: "missing", structured: null };
+  }
+  if (!isRecord(structured) || typeof structured.type !== "string") {
+    return { availability: "malformed", structured: null };
+  }
+  const valid = (() => {
+    switch (structured.type) {
     case "tools":
+      return (
+        isArrayOf(structured.tools, isToolFact) &&
+        structured.tools.every((tool) => isJsonValue(tool.auditJson))
+      );
     case "permissions":
+      return (
+        isString(structured.approvalPolicy) &&
+        isString(structured.sandboxPolicy) &&
+        isBoolean(structured.networkAccess) &&
+        isArrayOf(structured.writableRoots, isString) &&
+        isOptionalNullable(structured.approvalsReviewer, isString) &&
+        isBoolean(structured.execPermissionApprovals) &&
+        isBoolean(structured.requestPermissionsTool)
+      );
     case "apps":
+      return isBoolean(structured.available);
     case "skills":
+      return (
+        isArrayOf(structured.skills, isSkillFact) &&
+        isArrayOf(structured.rootAliases, isString) &&
+        isFiniteNumber(structured.totalCount) &&
+        isFiniteNumber(structured.omittedCount) &&
+        isFiniteNumber(structured.truncatedDescriptionChars) &&
+        isFiniteNumber(structured.truncatedDescriptionCount)
+      );
     case "workflows":
+      return (
+        isArrayOf(structured.workflows, isWorkflowFact) &&
+        isFiniteNumber(structured.omittedCount)
+      );
     case "agents":
+      return (
+        isArrayOf(structured.agents, isAgentFact) &&
+        isFiniteNumber(structured.omittedCount)
+      );
     case "plugins":
+      return isArrayOf(structured.plugins, isPluginFact);
     case "agentRole":
+      return (
+        isString(structured.name) &&
+        isOptionalNullable(structured.source, isString)
+      );
     case "environment":
+      return (
+        isArrayOf(structured.environments, isEnvironmentFact) &&
+        isOptionalNullable(structured.currentDate, isString) &&
+        isOptionalNullable(structured.timezone, isString) &&
+        isOptionalNullable(structured.network, isNetworkFact)
+      );
     case "multiAgentContext":
+      return (
+        isString(structured.currentThreadPath) &&
+        isArrayOf(structured.directSubagentPaths, isString)
+      );
     case "runtimeActivity":
-      return structured;
+      return (
+        isArrayOf(structured.runningCommands, isRunningCommandFact) &&
+        isFiniteNumber(structured.activeSubscriptionCount) &&
+        isFiniteNumber(structured.pendingPollEventSourceCount) &&
+        isFiniteNumber(structured.pendingPollEventItemCount)
+      );
     default:
       return null;
+    }
+  })();
+  if (valid === null) {
+    return { availability: "unknown", structured: null };
   }
+  return valid
+    ? {
+        availability: "structured",
+        structured: structured as InitContextStructured,
+      }
+    : { availability: "malformed", structured: null };
+}
+
+export type ContextInspectorMode = "structured" | "exact";
+
+export type ContextInspectorUiState = {
+  itemId: string;
+  modes: Record<string, ContextInspectorMode>;
+  expandedKeys: ReadonlySet<string>;
+};
+
+export type ContextInspectorUiAction =
+  | { type: "resetItem"; itemId: string }
+  | { type: "setMode"; sectionKey: string; mode: ContextInspectorMode }
+  | { type: "toggleDisclosure"; disclosureKey: string }
+  | { type: "collapseSection"; sectionKey: string };
+
+export function initialContextInspectorUiState(
+  itemId: string,
+): ContextInspectorUiState {
+  return { itemId, modes: {}, expandedKeys: new Set() };
+}
+
+export function reduceContextInspectorUiState(
+  state: ContextInspectorUiState,
+  action: ContextInspectorUiAction,
+): ContextInspectorUiState {
+  switch (action.type) {
+    case "resetItem":
+      return action.itemId === state.itemId
+        ? state
+        : initialContextInspectorUiState(action.itemId);
+    case "setMode":
+      return {
+        ...state,
+        modes: { ...state.modes, [action.sectionKey]: action.mode },
+      };
+    case "toggleDisclosure": {
+      const expandedKeys = new Set(state.expandedKeys);
+      if (expandedKeys.has(action.disclosureKey)) {
+        expandedKeys.delete(action.disclosureKey);
+      } else {
+        expandedKeys.add(action.disclosureKey);
+      }
+      return { ...state, expandedKeys };
+    }
+    case "collapseSection": {
+      const prefix = `${action.sectionKey}:`;
+      return {
+        ...state,
+        expandedKeys: new Set(
+          [...state.expandedKeys].filter((key) => !key.startsWith(prefix)),
+        ),
+      };
+    }
+    default:
+      return assertNever(action);
+  }
+}
+
+export function contextInspectorTitle(item: InjectedContextItem): string {
+  if (item.kind === "initialization") {
+    return "Initialization Context";
+  }
+  if (
+    item.kind === "compactionBoundary" &&
+    item.injectionReason === "compaction"
+  ) {
+    return "Context after compaction";
+  }
+  return "Context";
 }
 
 export function contextCapturedBytes(item: InjectedContextItem): number {
@@ -109,6 +259,142 @@ export function findVisibleInjectedContextItem(
   return null;
 }
 
+type UnknownRecord = Record<string, unknown>;
+type ValueGuard = (value: unknown) => boolean;
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isArrayOf(value: unknown, guard: ValueGuard): value is unknown[] {
+  return Array.isArray(value) && value.every(guard);
+}
+
+function isOptionalNullable(value: unknown, guard: ValueGuard): boolean {
+  return value === undefined || value === null || guard(value);
+}
+
+function isSkillFact(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isString(value.name) &&
+    isString(value.description) &&
+    isString(value.path) &&
+    isString(value.scope) &&
+    isOptionalNullable(value.pluginId, isString)
+  );
+}
+
+function isWorkflowFact(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isString(value.description) &&
+    isString(value.source) &&
+    isArrayOf(value.whenToUse, isString)
+  );
+}
+
+function isAgentFact(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isString(value.name) &&
+    isString(value.description) &&
+    isOptionalNullable(value.source, isString)
+  );
+}
+
+function isPluginFact(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isString(value.displayName) &&
+    isOptionalNullable(value.description, isString)
+  );
+}
+
+function isEnvironmentFact(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isOptionalNullable(value.id, isString) &&
+    isString(value.cwd) &&
+    isString(value.shell)
+  );
+}
+
+function isNetworkFact(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isArrayOf(value.allowedDomains, isString) &&
+    isArrayOf(value.deniedDomains, isString)
+  );
+}
+
+function isRunningCommandFact(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.commandId) &&
+    isString(value.callId) &&
+    isString(value.label) &&
+    isBoolean(value.tty) &&
+    isString(value.notifyOn) &&
+    isOptionalNullable(value.latestOutputTail, isString) &&
+    isBoolean(value.outputTruncated)
+  );
+}
+
+function isToolFact(value: unknown): boolean {
+  if (!isRecord(value) || !("auditJson" in value) || !isRecord(value.inputSchema)) {
+    return false;
+  }
+  switch (value.inputSchema.status) {
+    case "complete":
+      return (
+        "schema" in value.inputSchema &&
+        isJsonValue(value.inputSchema.schema) &&
+        isFiniteNumber(value.inputSchema.captured_bytes)
+      );
+    case "omittedDueToSize":
+      return (
+        isFiniteNumber(value.inputSchema.captured_bytes) &&
+        isFiniteNumber(value.inputSchema.max_bytes)
+      );
+    case "unavailable":
+      return true;
+    default:
+      return false;
+  }
+}
+
+function isJsonValue(value: unknown): boolean {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+  if (isFiniteNumber(value)) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.every(isJsonValue);
+  }
+  return isRecord(value) && Object.values(value).every(isJsonValue);
+}
+
 function presentationCopy(
   kind: InitContextStructured["type"],
 ): Pick<ContextSectionPresentation, "eyebrow" | "summaryLabel"> {
@@ -149,4 +435,8 @@ function presentationCopy(
 
 function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled context inspector value: ${String(value)}`);
 }

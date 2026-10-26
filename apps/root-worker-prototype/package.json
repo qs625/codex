@@ -8,6 +8,7 @@
     "dev": "concurrently -k \"vite\" \"wait-on tcp:5173 && ROOT_WORKER_RENDERER_MODE=dev electron .\"",
     "build": "vite build",
     "test": "tsx --test",
+    "test:context-inspector-browser": "tsx --test src/lib/contextInspector.browser-regression.ts",
     "test:inter-agent-card-browser": "tsx --test src/components/Conversation.browser-regression.ts",
     "test:markdown-image-browser": "tsx --test src/lib/markdown.browser-regression.ts",
     "package:mac": "pnpm run package:mac:app && pnpm run package:mac:dmg",
