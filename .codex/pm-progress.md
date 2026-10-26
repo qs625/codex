@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-289-electron-ipc-lifecycle-audit
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_read_only_code_health_and_performance_discovery
+  depends_on: code-health-287 merged complete; performance-283 shallow Electron screen NO-GO; performance-285 LSP optimization installed; 288 inventories isolated to non-UI frontend state and codex-rs startup
+  files: read-only Electron main/preload IPC handler, listener, subscription and bridge lifecycle inventory outside LSP, renderer/frontend state and Runtime Capsule/update code; exact implementation files require PM approval
+  base_commit: 24525a54a
+  status: audit_authorized
+  objective: Identify one fresh Electron main/preload production lifecycle boundary where redundant listener/handler ownership, repeated registration/work, or an unnecessary public bridge surface can be deleted or narrowed without changing renderer-visible behavior; otherwise return a closed NO-GO.
+  constraints: Read-only only. Exclude renderer components/stores/selectors/hooks/services/workers and conversation UI; all codex-rs startup/session initialization; Electron LSP manager; Runtime Capsule/Launcher/update/restart; Windows-specific code; protocol/schema and recovery/liveness state machines; the previously rejected preloadSubscriptions test duplicate; and every performance/code-health-258–288 implementation file, semantic hotspot or rejected/completed candidate. No formatting, tests, builds or commits during discovery.
+  go_gate: Close exact registration, dispatch and teardown paths; every production/direct-test caller and consumer; single-versus-repeat lifecycle frequency; before/after handler/listener/work and API ownership counts; reload/restart/disposal, error and ordering semantics; invariants and forbidden paths; smallest implementation outline and focused regression matrix. Reject cosmetic deduplication, test-only cost, or any replacement abstraction with no net deletion.
+  next_action: Owner performs bounded read-only inventory, obtains fixed reviewer pre-edit review of GO or NO-GO, and reports evidence. No code edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: performance-code-health-288-fresh-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
