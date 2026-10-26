@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: performance-code-health-306-rollout-trace-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_and_performance_discovery
+  depends_on: code-health-305 closed NO-GO; dev must synchronize to canonical authorization commit
+  files: codex-rs/rollout-trace complete crate and its API boundary, plus read-only exact producers/consumers and direct tests
+  base_commit: aa6502c22f18b8801cefb6663eb51caba6ec4ccb
+  status: discovery_authorized
+  objective: Identify one behavior-preserving duplicate event projection, serialization/allocation/copy, dead surface or redundant dependency at the rollout-trace boundary, with exact trace ordering and redaction proof; otherwise close the crate as structural NO-GO.
+  constraints: Strictly read-only discovery. Inventory public/private/API surfaces, event classification/projection, serialization, sink ownership, ordering, filtering/redaction, callers, tests, feature/cfg and dependencies. Exclude changing persisted rollout/history/model context, trace schema/bytes/order, event inclusion, privacy/redaction, failure/backpressure behavior, caller migration, new cache/state/abstraction, runtime/UI/Launcher/Capsule and all 258–305 implementation hotspots. No formatting, tests, builds or commits during discovery.
+  go_gate: GO requires a reachable per-event or per-turn path, complete producer/consumer/sink proof and a net reduction in traversals, allocation, deep copy, surface or dependency ownership at an existing boundary. Provide before/after counts, smallest implementation and focused regression matrix. Reject schema consolidation, sink conflation, speculative micro-optimization, visibility-only churn and any change that weakens audit evidence. Fixed reviewer pre-edit PASS is required before implementation authorization.
+  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
+  validation: pending
+  commit: pending
+
 - id: code-health-305-keyring-store-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -69,13 +86,13 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-304 canonical merge aa6502c22 pending low-risk Capsule delivery; dev must synchronize to canonical authorization commit
   files: codex-rs/keyring-store complete crate, plus read-only exact callers and credential storage contracts
   base_commit: aa6502c22
-  status: discovery_authorized
+  status: no_go_completed
   objective: Identify one behavior-preserving simplification, redundant serialization/allocation, dead surface or dependency-edge narrowing in keyring-store without weakening credential security, compatibility or error behavior; otherwise close the crate as structural NO-GO.
   constraints: Strictly read-only discovery. Inventory every public/private item, credential encoding/decoding, service/account naming, get/set/delete lifecycle, platform/backend cfg, error mapping, callers, tests and dependencies. Exclude changing stored bytes/schema/keys, migration/fallback behavior, secret exposure/logging, access-control semantics, retry/error policy, caller migration, new cache/state/abstraction, runtime/UI/Launcher/Capsule and all 258–304 implementation hotspots. No formatting, tests, builds or commits during discovery.
   go_gate: GO requires complete caller/platform/storage compatibility proof and a net reduction at an existing boundary with exact secret bytes, key identity and error invariants. Provide before/after counts, smallest implementation and focused regression matrix. Reject speculative crypto/keyring optimization, schema migration, secret lifetime widening, replacement facade, visibility-only churn and test-only cleanup without production ownership benefit. Fixed reviewer pre-edit PASS is required before implementation authorization.
-  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
-  validation: pending
-  commit: pending
+  next_action: None. Preserve the current adapter, error API and platform backend features; remove this item from Active Work on the next progress refresh.
+  validation: Closed structural NO-GO after a complete read-only crate, caller, storage-contract, platform-feature and dependency inventory. The production adapter performs exactly one Entry construction and one backend operation per load/save/delete, adds zero serialization or save/delete secret copies, and moves the sole load String directly into Some. Service/account names, JSON/passphrase serialization, fallback/migration and operation ordering are caller-owned and live across login, rmcp-client and secrets. The public error wrapper is used through six message callers and three into_error callers; removing or borrowing it requires cross-caller API/error-timing changes. All keyring platform features select real native or secret-service backends; narrowing them changes storage/access semantics. Caching Entry would add state and widen backend/secret lifetime. The public shared mock supports three downstream test suites and cannot be removed locally without caller churn or production ownership benefit. No candidate reduces production work at the existing boundary while preserving stored bytes, key identity, access control, platform behavior and exact error contracts. No reviewer was required because no GO proposal exists. No files were edited and the tracked worktree remained clean.
+  commit: no implementation
 
 - id: code-health-304-ansi-escape-boundary-audit
   owner: /self/owner_dev
