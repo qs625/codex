@@ -497,6 +497,10 @@ test("computer use MCP lists typed tools", () => {
   const bind = server
     .listTools()
     .find((tool) => tool.name === "computer.bind_app");
+  const start = server
+    .listTools()
+    .find((tool) => tool.name === "computer.start_session");
+  assert.equal(start.inputSchema.properties.bind.type, "boolean");
   assert.doesNotMatch(
     `${bind.description} ${JSON.stringify(bind.inputSchema)}`,
     /perform|javascript|eval/i,
@@ -562,6 +566,19 @@ test("computer use MCP bind fails closed for every non-unique resolution", async
     );
     await server.close();
   }
+});
+
+test("computer use MCP bind preserves the legacy typed failure for a missing app", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient()),
+  });
+  const result = await server.callTool("computer.bind_app", {});
+
+  assert.equal(result.structuredContent.ok, false);
+  assert.equal(result.structuredContent.tool, "computer.bind_app");
+  assert.equal(result.structuredContent.status, "failed");
+  assert.match(result.structuredContent.error, /app must be a non-empty string/);
+  await server.close();
 });
 
 test("computer use MCP bind requires exact PID, bundle, and window identity", async () => {
@@ -1207,6 +1224,185 @@ test("computer use MCP keeps app bindings bounded and expires the oldest token",
   await server.close();
 });
 
+test("computer use MCP preserves every binding when capacity is fully leased", async () => {
+  const releases = [];
+  const entered = [];
+  let managerCount = 0;
+  const server = createComputerUseMcpServer({
+    managerFactory: async (options) => {
+      managerCount += 1;
+      const index = managerCount - 1;
+      let enterAction;
+      let releaseAction;
+      if (index < 16) {
+        entered[index] = new Promise((resolve) => {
+          enterAction = resolve;
+        });
+        const gate = new Promise((resolve) => {
+          releaseAction = resolve;
+        });
+        releases[index] = releaseAction;
+        return managerFactoryWithNative(
+          fakeNativeClient({
+            observeGate(count) {
+              if (count === 2) {
+                enterAction();
+                return gate;
+              }
+              return undefined;
+            },
+          }),
+        )(options);
+      }
+      return managerFactoryWithNative(fakeNativeClient())(options);
+    },
+  });
+  const bindings = [];
+  for (let index = 0; index < 16; index += 1) {
+    bindings.push(
+      await server.callTool("computer.bind_app", {
+        app: "com.apple.finder",
+        windowId: 123,
+      }),
+    );
+  }
+  const actions = bindings.map((binding) =>
+    server.callTool("computer.act", {
+      bindingToken: binding.structuredContent.binding.token,
+      observationId: binding.structuredContent.observationRef.observationId,
+      action: { type: "key", key: "Tab" },
+    }),
+  );
+  await Promise.all(entered);
+  const rejected = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  assert.equal(rejected.structuredContent.status, "failed");
+  assert.match(rejected.structuredContent.error, /capacity is busy/);
+  releases.forEach((release) => release());
+  await Promise.all(actions);
+  for (const binding of bindings) {
+    const stopped = await server.callTool("computer.stop", {
+      bindingToken: binding.structuredContent.binding.token,
+    });
+    assert.equal(stopped.structuredContent.status, "completed");
+  }
+  await server.close();
+});
+
+test("computer use MCP evicts the oldest non-leased binding at capacity", async () => {
+  let releaseOldest;
+  let enterOldest;
+  const oldestEntered = new Promise((resolve) => {
+    enterOldest = resolve;
+  });
+  const oldestGate = new Promise((resolve) => {
+    releaseOldest = resolve;
+  });
+  let managerCount = 0;
+  const server = createComputerUseMcpServer({
+    managerFactory: async (options) => {
+      managerCount += 1;
+      const currentManager = managerCount;
+      return managerFactoryWithNative(
+        fakeNativeClient({
+          observeGate(count) {
+            if (currentManager === 1 && count === 2) {
+              enterOldest();
+              return oldestGate;
+            }
+            return undefined;
+          },
+        }),
+      )(options);
+    },
+  });
+  const bindings = [];
+  for (let index = 0; index < 16; index += 1) {
+    bindings.push(
+      await server.callTool("computer.bind_app", {
+        app: "com.apple.finder",
+        windowId: 123,
+      }),
+    );
+  }
+  const leased = server.callTool("computer.act", {
+    bindingToken: bindings[0].structuredContent.binding.token,
+    observationId: bindings[0].structuredContent.observationRef.observationId,
+    action: { type: "key", key: "Tab" },
+  });
+  await oldestEntered;
+  const newest = await server.callTool("computer.bind_app", {
+    app: "com.apple.finder",
+    windowId: 123,
+  });
+  assert.equal(newest.structuredContent.status, "completed");
+  releaseOldest();
+  await leased;
+  const leasedStillValid = await server.callTool("computer.stop", {
+    bindingToken: bindings[0].structuredContent.binding.token,
+  });
+  assert.equal(leasedStillValid.structuredContent.status, "completed");
+  await assert.rejects(
+    server.callTool("computer.stop", {
+      bindingToken: bindings[1].structuredContent.binding.token,
+    }),
+    /Unknown or expired/,
+  );
+  const thirdStillValid = await server.callTool("computer.stop", {
+    bindingToken: bindings[2].structuredContent.binding.token,
+  });
+  assert.equal(thirdStillValid.structuredContent.status, "completed");
+  await server.close();
+});
+
+test("computer use MCP replaces a named binding at capacity without evicting a third party", async () => {
+  const server = createComputerUseMcpServer({
+    managerFactory: async (options) =>
+      managerFactoryWithNative(fakeNativeClient())(options),
+  });
+  const named = await server.callTool("computer.start_session", {
+    sessionId: "capacity-replacement",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  const thirdParties = [];
+  for (let index = 0; index < 15; index += 1) {
+    thirdParties.push(
+      await server.callTool("computer.bind_app", {
+        app: "com.apple.finder",
+        windowId: 123,
+      }),
+    );
+  }
+  const replacement = await server.callTool("computer.start_session", {
+    sessionId: "capacity-replacement",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  assert.equal(replacement.structuredContent.status, "completed");
+  await assert.rejects(
+    server.callTool("computer.stop", {
+      bindingToken: named.structuredContent.binding.token,
+    }),
+    /Unknown or expired/,
+  );
+  for (const binding of thirdParties) {
+    const stopped = await server.callTool("computer.stop", {
+      bindingToken: binding.structuredContent.binding.token,
+    });
+    assert.equal(stopped.structuredContent.status, "completed");
+  }
+  const replacementStopped = await server.callTool("computer.stop", {
+    bindingToken: replacement.structuredContent.binding.token,
+  });
+  assert.equal(replacementStopped.structuredContent.status, "completed");
+  await server.close();
+});
+
 test("computer use MCP bounds eviction cleanup that never resolves", async () => {
   const options = {};
   const server = createComputerUseMcpServer({
@@ -1443,6 +1639,526 @@ test("computer use MCP start returns resolved bind identity and typed ambiguity 
   });
 
   assert.deepEqual(result.structuredContent.resolution, resolution);
+  assert.equal(result.structuredContent.binding, undefined);
+  assert.equal(result.structuredContent.observationRef, undefined);
+  await server.close();
+});
+
+test("computer use MCP start can atomically bind one named exact-window session", async () => {
+  let cleanupCount = 0;
+  const options = {
+    cleanup: async () => {
+      cleanupCount += 1;
+    },
+  };
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(fakeNativeClient(options)),
+  });
+
+  const first = await server.callTool("computer.start_session", {
+    sessionId: "named-binding",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+    confirmRisk: "all",
+  });
+  assert.equal(first.structuredContent.status, "completed");
+  assert.equal(first.structuredContent.sessionId, "named-binding");
+  assert.match(first.structuredContent.binding.token, /^cua-app-/);
+  assert.equal(first.structuredContent.binding.window.id, 123);
+  assert.match(
+    first.structuredContent.observationRef.observationId,
+    /^cua-observation-/,
+  );
+  const firstToken = first.structuredContent.binding.token;
+  const firstObservationId =
+    first.structuredContent.observationRef.observationId;
+
+  options.resolution = { status: "ambiguous", matchCount: 2 };
+  const failedReplacement = await server.callTool("computer.start_session", {
+    sessionId: "named-binding",
+    app: "com.apple.finder",
+    bind: true,
+  });
+  assert.equal(failedReplacement.structuredContent.status, "failed");
+  assert.match(failedReplacement.structuredContent.error, /ambiguous/);
+  const preserved = await server.callTool("computer.act", {
+    bindingToken: firstToken,
+    observationId: firstObservationId,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(preserved.structuredContent.status, "completed");
+  assert.equal(cleanupCount, 1);
+
+  options.resolution = { status: "unique", matchCount: 1 };
+  const replacement = await server.callTool("computer.start_session", {
+    sessionId: "named-binding",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  assert.equal(replacement.structuredContent.status, "completed");
+  assert.notEqual(replacement.structuredContent.binding.token, firstToken);
+  await assert.rejects(
+    server.callTool("computer.act", {
+      bindingToken: firstToken,
+      observationId: firstObservationId,
+      action: { type: "key", key: "Tab" },
+    }),
+    /Unknown or expired/,
+  );
+  assert.equal(cleanupCount, 2);
+  await server.close();
+});
+
+test("computer use MCP rejects named binding replacement while its action is active", async () => {
+  let releaseActionObserve;
+  let enterActionObserve;
+  const actionObserveEntered = new Promise((resolve) => {
+    enterActionObserve = resolve;
+  });
+  const actionObserveGate = new Promise((resolve) => {
+    releaseActionObserve = resolve;
+  });
+  let cleanupCount = 0;
+  const nativeClient = fakeNativeClient({
+    observeGate(count) {
+      if (count === 2) {
+        enterActionObserve();
+        return actionObserveGate;
+      }
+      return undefined;
+    },
+    cleanup: async () => {
+      cleanupCount += 1;
+    },
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(nativeClient),
+  });
+  const started = await server.callTool("computer.start_session", {
+    sessionId: "active-binding",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  const token = started.structuredContent.binding.token;
+  const observationId = started.structuredContent.observationRef.observationId;
+  const actionPromise = server.callTool("computer.act", {
+    bindingToken: token,
+    observationId,
+    action: { type: "key", key: "Tab" },
+  });
+  await actionObserveEntered;
+  const replacement = await server.callTool("computer.start_session", {
+    sessionId: "active-binding",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  assert.equal(replacement.structuredContent.status, "failed");
+  assert.match(replacement.structuredContent.error, /busy with an active action/);
+  assert.equal(cleanupCount, 1);
+  releaseActionObserve();
+  assert.equal((await actionPromise).structuredContent.status, "completed");
+  const preserved = await server.callTool("computer.act", {
+    bindingToken: token,
+    observationId,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(preserved.structuredContent.status, "completed");
+  await server.close();
+});
+
+test("computer use MCP lets the latest named binding invocation win", async () => {
+  let releaseFirstObserve;
+  let enterFirstObserve;
+  const firstObserveEntered = new Promise((resolve) => {
+    enterFirstObserve = resolve;
+  });
+  const firstObserveGate = new Promise((resolve) => {
+    releaseFirstObserve = resolve;
+  });
+  let managerCount = 0;
+  const server = createComputerUseMcpServer({
+    managerFactory: async (options) => {
+      managerCount += 1;
+      const currentManager = managerCount;
+      const nativeClient = fakeNativeClient({
+        observeGate(count) {
+          if (currentManager === 1 && count === 1) {
+            enterFirstObserve();
+            return firstObserveGate;
+          }
+          return undefined;
+        },
+      });
+      return managerFactoryWithNative(nativeClient)(options);
+    },
+  });
+  const firstPromise = server.callTool("computer.start_session", {
+    sessionId: "racing-binding",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  await firstObserveEntered;
+  const second = await server.callTool("computer.start_session", {
+    sessionId: "racing-binding",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  assert.equal(second.structuredContent.status, "completed");
+  releaseFirstObserve();
+  const first = await firstPromise;
+  assert.equal(first.structuredContent.status, "failed");
+  assert.match(first.structuredContent.error, /superseded or cancelled/);
+  const current = await server.callTool("computer.act", {
+    bindingToken: second.structuredContent.binding.token,
+    observationId: second.structuredContent.observationRef.observationId,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(current.structuredContent.status, "completed");
+  await server.close();
+});
+
+test("computer use MCP stop cancels a staged named binding", async () => {
+  let releaseObserve;
+  let enterObserve;
+  const observeEntered = new Promise((resolve) => {
+    enterObserve = resolve;
+  });
+  const observeGate = new Promise((resolve) => {
+    releaseObserve = resolve;
+  });
+  const server = createComputerUseMcpServer({
+    managerFactory: managerFactoryWithNative(
+      fakeNativeClient({
+        observeGate(count) {
+          if (count === 1) {
+            enterObserve();
+            return observeGate;
+          }
+          return undefined;
+        },
+      }),
+    ),
+  });
+  const startPromise = server.callTool("computer.start_session", {
+    sessionId: "staged-binding",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  await observeEntered;
+  const stopped = await server.callTool("computer.stop", {
+    sessionId: "staged-binding",
+  });
+  assert.equal(stopped.structuredContent.status, "skipped");
+  releaseObserve();
+  const started = await startPromise;
+  assert.equal(started.structuredContent.status, "failed");
+  assert.match(started.structuredContent.error, /superseded or cancelled/);
+  const stoppedAgain = await server.callTool("computer.stop", {
+    sessionId: "staged-binding",
+  });
+  assert.equal(stoppedAgain.structuredContent.status, "skipped");
+  await server.close();
+});
+
+test("computer use MCP stop removes an existing binding and cancels its staged replacement", async () => {
+  let releaseReplacementObserve;
+  let enterReplacementObserve;
+  const replacementObserveEntered = new Promise((resolve) => {
+    enterReplacementObserve = resolve;
+  });
+  const replacementObserveGate = new Promise((resolve) => {
+    releaseReplacementObserve = resolve;
+  });
+  let managerCount = 0;
+  const server = createComputerUseMcpServer({
+    managerFactory: async (options) => {
+      managerCount += 1;
+      const currentManager = managerCount;
+      return managerFactoryWithNative(
+        fakeNativeClient({
+          observeGate(count) {
+            if (currentManager === 2 && count === 1) {
+              enterReplacementObserve();
+              return replacementObserveGate;
+            }
+            return undefined;
+          },
+        }),
+      )(options);
+    },
+  });
+  const existing = await server.callTool("computer.start_session", {
+    sessionId: "replace-then-stop",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  const replacementPromise = server.callTool("computer.start_session", {
+    sessionId: "replace-then-stop",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  await replacementObserveEntered;
+  const stopped = await server.callTool("computer.stop", {
+    sessionId: "replace-then-stop",
+  });
+  assert.equal(stopped.structuredContent.status, "completed");
+  releaseReplacementObserve();
+  const replacement = await replacementPromise;
+  assert.equal(replacement.structuredContent.status, "failed");
+  assert.match(replacement.structuredContent.error, /superseded or cancelled/);
+  await assert.rejects(
+    server.callTool("computer.act", {
+      bindingToken: existing.structuredContent.binding.token,
+      observationId: existing.structuredContent.observationRef.observationId,
+      action: { type: "key", key: "Tab" },
+    }),
+    /Unknown or expired/,
+  );
+  await server.close();
+});
+
+test("computer use MCP never lets a slow stop delete a newer named binding", async () => {
+  let releaseCleanup;
+  let enterCleanup;
+  const cleanupEntered = new Promise((resolve) => {
+    enterCleanup = resolve;
+  });
+  const cleanupGate = new Promise((resolve) => {
+    releaseCleanup = resolve;
+  });
+  let managerCount = 0;
+  const server = createComputerUseMcpServer({
+    managerFactory: async (options) => {
+      managerCount += 1;
+      const currentManager = managerCount;
+      return managerFactoryWithNative(
+        fakeNativeClient({
+          cleanup: async () => {
+            if (currentManager === 1) {
+              enterCleanup();
+              await cleanupGate;
+            }
+          },
+        }),
+      )(options);
+    },
+  });
+  await server.callTool("computer.start_session", {
+    sessionId: "slow-stop",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  const stopPromise = server.callTool("computer.stop", {
+    sessionId: "slow-stop",
+  });
+  await cleanupEntered;
+  const newer = await server.callTool("computer.start_session", {
+    sessionId: "slow-stop",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  releaseCleanup();
+  assert.equal((await stopPromise).structuredContent.status, "completed");
+  const current = await server.callTool("computer.act", {
+    bindingToken: newer.structuredContent.binding.token,
+    observationId: newer.structuredContent.observationRef.observationId,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(current.structuredContent.status, "completed");
+  await server.close();
+});
+
+test("computer use MCP does not publish a replacement stopped during prior cleanup", async () => {
+  let releasePriorCleanup;
+  let enterPriorCleanup;
+  const priorCleanupEntered = new Promise((resolve) => {
+    enterPriorCleanup = resolve;
+  });
+  const priorCleanupGate = new Promise((resolve) => {
+    releasePriorCleanup = resolve;
+  });
+  let managerCount = 0;
+  const server = createComputerUseMcpServer({
+    managerFactory: async (options) => {
+      managerCount += 1;
+      const currentManager = managerCount;
+      return managerFactoryWithNative(
+        fakeNativeClient({
+          cleanup: async () => {
+            if (currentManager === 1) {
+              enterPriorCleanup();
+              await priorCleanupGate;
+            }
+          },
+        }),
+      )(options);
+    },
+  });
+  await server.callTool("computer.start_session", {
+    sessionId: "stop-during-prior-cleanup",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  const replacementPromise = server.callTool("computer.start_session", {
+    sessionId: "stop-during-prior-cleanup",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  await priorCleanupEntered;
+  const stopped = await server.callTool("computer.stop", {
+    sessionId: "stop-during-prior-cleanup",
+  });
+  assert.equal(stopped.structuredContent.status, "completed");
+  const replacement = await replacementPromise;
+  assert.equal(replacement.structuredContent.status, "failed");
+  assert.match(replacement.structuredContent.error, /superseded or cancelled/);
+  releasePriorCleanup();
+  const stoppedAgain = await server.callTool("computer.stop", {
+    sessionId: "stop-during-prior-cleanup",
+  });
+  assert.equal(stoppedAgain.structuredContent.status, "skipped");
+  await server.close();
+});
+
+test("computer use MCP removes a committed candidate when its newer replacement fails", async () => {
+  let releasePriorCleanup;
+  let enterPriorCleanup;
+  const priorCleanupEntered = new Promise((resolve) => {
+    enterPriorCleanup = resolve;
+  });
+  const priorCleanupGate = new Promise((resolve) => {
+    releasePriorCleanup = resolve;
+  });
+  let releaseNewerObserve;
+  let enterNewerObserve;
+  const newerObserveEntered = new Promise((resolve) => {
+    enterNewerObserve = resolve;
+  });
+  const newerObserveGate = new Promise((resolve) => {
+    releaseNewerObserve = resolve;
+  });
+  let managerCount = 0;
+  let newerPromise;
+  let server;
+  server = createComputerUseMcpServer({
+    managerFactory: async (options) => {
+      managerCount += 1;
+      const currentManager = managerCount;
+      return managerFactoryWithNative(
+        fakeNativeClient({
+          ...(currentManager === 3
+            ? { resolution: { status: "ambiguous", matchCount: 2 } }
+            : {}),
+          observeGate(count) {
+            if (currentManager === 3 && count === 1) {
+              enterNewerObserve();
+              return newerObserveGate;
+            }
+            return undefined;
+          },
+          cleanup: async () => {
+            if (currentManager === 1) {
+              newerPromise = server.callTool("computer.start_session", {
+                sessionId: "failed-newer-replacement",
+                app: "com.apple.finder",
+                bind: true,
+              });
+              enterPriorCleanup();
+              await priorCleanupGate;
+            }
+          },
+        }),
+      )(options);
+    },
+  });
+  await server.callTool("computer.start_session", {
+    sessionId: "failed-newer-replacement",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  const committedPromise = server.callTool("computer.start_session", {
+    sessionId: "failed-newer-replacement",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  await priorCleanupEntered;
+  await newerObserveEntered;
+  const committed = await committedPromise;
+  assert.equal(committed.structuredContent.status, "failed");
+  assert.match(committed.structuredContent.error, /superseded or cancelled/);
+  releaseNewerObserve();
+  const newer = await newerPromise;
+  assert.equal(newer.structuredContent.status, "failed");
+  assert.match(newer.structuredContent.error, /ambiguous/);
+  releasePriorCleanup();
+  const stopped = await server.callTool("computer.stop", {
+    sessionId: "failed-newer-replacement",
+  });
+  assert.equal(stopped.structuredContent.status, "skipped");
+  await server.close();
+});
+
+test("computer use MCP never lets a slow legacy start replace a newer bound start", async () => {
+  let releaseLegacyObserve;
+  let enterLegacyObserve;
+  const legacyObserveEntered = new Promise((resolve) => {
+    enterLegacyObserve = resolve;
+  });
+  const legacyObserveGate = new Promise((resolve) => {
+    releaseLegacyObserve = resolve;
+  });
+  let managerCount = 0;
+  const server = createComputerUseMcpServer({
+    managerFactory: async (options) => {
+      managerCount += 1;
+      const currentManager = managerCount;
+      return managerFactoryWithNative(
+        fakeNativeClient({
+          observeGate(count) {
+            if (currentManager === 1 && count === 1) {
+              enterLegacyObserve();
+              return legacyObserveGate;
+            }
+            return undefined;
+          },
+        }),
+      )(options);
+    },
+  });
+  const legacyPromise = server.callTool("computer.start_session", {
+    sessionId: "slow-legacy-start",
+    app: "com.apple.finder",
+  });
+  await legacyObserveEntered;
+  const newer = await server.callTool("computer.start_session", {
+    sessionId: "slow-legacy-start",
+    app: "com.apple.finder",
+    windowId: 123,
+    bind: true,
+  });
+  releaseLegacyObserve();
+  await assert.rejects(legacyPromise, /superseded or cancelled/);
+  const current = await server.callTool("computer.act", {
+    bindingToken: newer.structuredContent.binding.token,
+    observationId: newer.structuredContent.observationRef.observationId,
+    action: { type: "key", key: "Tab" },
+  });
+  assert.equal(current.structuredContent.status, "completed");
   await server.close();
 });
 
@@ -1468,6 +2184,8 @@ test("computer use MCP observe returns typed evidence without screenshot data by
   assert.equal(started.structuredContent.image, undefined);
   assert.equal(started.structuredContent.state, undefined);
   assert.equal(started.structuredContent.audit, undefined);
+  assert.equal(started.structuredContent.binding, undefined);
+  assert.equal(started.structuredContent.observationRef, undefined);
   assert.equal(started.content.length, 1);
   assert.match(started.content[0].text, /computer.start_session/);
   await server.close();
@@ -2957,6 +3675,51 @@ test("computer use app-interface budget never truncates exact binding identity",
     impossible.error.code,
     "app-interface-identity-exceeds-compact-budget",
   );
+});
+
+test("computer use app-interface safety fallback preserves named session identity", () => {
+  const base = {
+    protocol: "computer-use-facts-v1",
+    ok: true,
+    status: "completed",
+    binding: {
+      token: "cua-app-token",
+      application: {
+        processIdentifier: 42,
+        identifier: "com.example.target",
+      },
+      window: { id: 123 },
+    },
+    observationRef: {
+      observationId: "cua-observation-id",
+      generation: 7,
+      geometry: { x: 0, y: 0, width: 800, height: 600 },
+      elementReferenceKind: "ax-property-selector-v1",
+    },
+    action: {
+      type: "key",
+      noise: Object.fromEntries(
+        Array.from({ length: 100 }, (_, index) => [
+          `field-${index}`,
+          "noise".repeat(100),
+        ]),
+      ),
+    },
+  };
+  const named = enforceCompactBudget({
+    ...base,
+    tool: "computer.start_session",
+    sessionId: "named-session",
+  });
+  assert.equal(named.sessionId, "named-session");
+  assert.equal(named.binding.token, "cua-app-token");
+
+  const legacyBind = enforceCompactBudget({
+    ...base,
+    tool: "computer.bind_app",
+  });
+  assert.equal(legacyBind.sessionId, undefined);
+  assert.equal(legacyBind.binding.token, "cua-app-token");
 });
 
 test("computer use compact fallback preserves post-action visual planning facts", () => {

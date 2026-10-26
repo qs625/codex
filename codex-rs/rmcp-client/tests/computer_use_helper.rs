@@ -79,6 +79,8 @@ fn packaged_helper(
     root: &TempDir,
     helper_script: &std::path::Path,
 ) -> anyhow::Result<PackagedHelper> {
+    #[cfg(unix)]
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700))?;
     let helper_bundle = root.path().join("Root Worker Computer Use.app");
     let executable_dir = helper_bundle.join("Contents").join("MacOS");
     let contents_dir = helper_bundle.join("Contents");
@@ -282,13 +284,20 @@ async fn rmcp_client_can_list_and_call_computer_use_helper() -> anyhow::Result<(
     let tools = client
         .list_tools(/*params*/ None, Some(Duration::from_secs(5)))
         .await?;
-    assert_eq!(tools.tools.len(), 6);
+    assert_eq!(tools.tools.len(), 8);
     assert!(
         tools
             .tools
             .iter()
             .any(|tool| tool.name == "computer.permissions_status")
     );
+    let start_session = tools
+        .tools
+        .iter()
+        .find(|tool| tool.name == "computer.start_session")
+        .expect("computer.start_session should be exposed");
+    let start_schema = serde_json::to_value(&start_session.input_schema)?;
+    assert_eq!(start_schema["properties"]["bind"]["type"], json!("boolean"));
 
     let result = client
         .call_tool(
@@ -392,7 +401,7 @@ async fn rmcp_client_can_launch_computer_use_helper_through_env_vars_allowlist()
             .await?
             .tools
             .len(),
-        6
+        8
     );
 
     let result = client

@@ -78,6 +78,9 @@ const TOOL_DEFINITIONS = [
       planOnly: booleanSchema(
         "Preflight side effects but block native input. Defaults to false.",
       ),
+      bind: booleanSchema(
+        "Bind the resolved exact application window and return a capability token plus observation reference. Defaults to false.",
+      ),
       includeDiagnostics: booleanSchema(
         "Include the full internal session result for explicit debugging. Defaults to false.",
       ),
@@ -275,8 +278,10 @@ const TOOL_DEFINITIONS = [
 export function createComputerUseMcpServer(options = {}) {
   const managerFactory = options.managerFactory ?? defaultManagerFactory;
   const sessions = new Map();
+  const sessionOperations = new Map();
   let bindingCommit = Promise.resolve();
   const inFlightBindings = new Set();
+  const inFlightCleanups = new Set();
   let closing = false;
   const diagnosticsFactory =
     options.diagnosticsFactory ?? (() => defaultPermissionDiagnostics());
@@ -317,55 +322,160 @@ export function createComputerUseMcpServer(options = {}) {
     }
 
     if (name === "computer.start_session") {
-      const session = await createOrReplaceSession(
-        args,
-        managerFactory,
-        sessions,
-      );
-      const state = await session.manager.startSession({
-        app: args.app ?? undefined,
-        windowId: args.windowId,
-        includeScreenshotData: args.includeScreenshotData === true,
-      });
-      return formatToolResult(
-        {
-          ok: true,
+      if (args.bind === true) {
+        const id = sessionIdFromArgs(args);
+        const operationToken = beginSessionOperation(id);
+        const bindingTask = startBoundSession({
+          args,
+          id,
+          operationToken,
+          managerFactory,
           tool: name,
-          sessionId: session.id,
-          status: "completed",
-          permissions: permissionsFromState(state),
-          state: sanitizeState(state, args),
-        },
-        args,
-      );
+          sessions,
+          includeSessionId: true,
+          commitBinding: commitBoundSession,
+          validateCommitted(session) {
+            return (
+              sessionOperations.get(id) === operationToken &&
+              sessions.get(id) === session
+            );
+          },
+          releaseCommitted(session) {
+            if (sessions.get(id) !== session) {
+              return false;
+            }
+            sessions.delete(id);
+            return true;
+          },
+        });
+        inFlightBindings.add(bindingTask);
+        try {
+          return formatToolResult(await bindingTask, args);
+        } finally {
+          inFlightBindings.delete(bindingTask);
+          finishSessionOperation(id, operationToken);
+        }
+      }
+      const id = sessionIdFromArgs(args);
+      const operationToken = beginSessionOperation(id);
+      try {
+        await detachNamedSession(id, operationToken);
+        const started = await startUnboundSession({
+          args,
+          id,
+          managerFactory,
+          commitSession: commitNamedSession,
+          operationToken,
+        });
+        return formatToolResult(started, args);
+      } finally {
+        finishSessionOperation(id, operationToken);
+      }
     }
 
     if (name === "computer.bind_app") {
-      const bindingTask = bindApp({
-          args,
-          managerFactory,
-          sessions,
-          commitBinding(session) {
-            const commit = bindingCommit.then(async () => {
-              if (closing) {
-                throw new Error("Computer Use MCP server is closing");
-              }
-              await reserveBindingCapacity(sessions);
-              if (closing) {
-                throw new Error("Computer Use MCP server is closing");
-              }
-              sessions.set(session.id, session);
-            });
-            bindingCommit = commit.catch(() => {});
-            return commit;
-          },
-        });
+      const bindingTask = startBoundSession({
+        args,
+        id: `app-${randomUUID()}`,
+        managerFactory,
+        tool: name,
+        sessions,
+        includeSessionId: false,
+        commitBinding: commitBoundSession,
+      });
       inFlightBindings.add(bindingTask);
       try {
         return formatToolResult(await bindingTask, args);
       } finally {
         inFlightBindings.delete(bindingTask);
       }
+    }
+
+    function beginSessionOperation(id) {
+      const token = Symbol(id);
+      sessionOperations.set(id, token);
+      return token;
+    }
+
+    function finishSessionOperation(id, token) {
+      if (sessionOperations.get(id) === token) {
+        sessionOperations.delete(id);
+      }
+    }
+
+    function assertCurrentSessionOperation(id, token) {
+      if (token !== undefined && sessionOperations.get(id) !== token) {
+        throw new Error(
+          "Computer Use session binding was superseded or cancelled",
+        );
+      }
+    }
+
+    async function detachNamedSession(id, operationToken) {
+      assertCurrentSessionOperation(id, operationToken);
+      const existing = sessions.get(id);
+      if (!existing) {
+        return;
+      }
+      sessions.delete(id);
+      try {
+        await existing.manager.cleanup?.();
+      } catch (error) {
+        if (
+          sessionOperations.get(id) === operationToken &&
+          !sessions.has(id)
+        ) {
+          sessions.set(id, existing);
+        }
+        throw error;
+      }
+      assertCurrentSessionOperation(id, operationToken);
+    }
+
+    function commitNamedSession(session, operationToken, bound = false) {
+      const commit = bindingCommit.then(async () => {
+        if (closing) {
+          throw new Error("Computer Use MCP server is closing");
+        }
+        assertCurrentSessionOperation(session.id, operationToken);
+        const replaced = sessions.get(session.id);
+        if (replaced && sessionIsLeased(replaced)) {
+          throw new Error(
+            "Computer Use session is busy with an active action",
+          );
+        }
+        const evicted = bound
+          ? selectBindingEviction(sessions, session.id)
+          : null;
+        if (closing) {
+          throw new Error("Computer Use MCP server is closing");
+        }
+        assertCurrentSessionOperation(session.id, operationToken);
+        if (evicted) {
+          sessions.delete(evicted.id);
+        }
+        sessions.set(session.id, session);
+        if (evicted) {
+          trackCleanup(evicted.manager);
+        }
+        if (replaced && replaced !== session) {
+          trackCleanup(replaced.manager);
+        }
+      });
+      bindingCommit = commit.catch(() => {});
+      return commit;
+    }
+
+    function commitBoundSession(session, operationToken) {
+      return commitNamedSession(session, operationToken, true);
+    }
+
+    function trackCleanup(manager) {
+      const cleanup = boundedBestEffortCleanup(manager);
+      inFlightCleanups.add(cleanup);
+      cleanup.finally(() => {
+        inFlightCleanups.delete(cleanup);
+      });
     }
 
     if (name === "computer.observe") {
@@ -428,33 +538,40 @@ export function createComputerUseMcpServer(options = {}) {
         ? requireBinding(args.bindingToken, sessions)
         : null;
       const id = boundSession?.id ?? sessionIdFromArgs(args);
+      const operationToken = beginSessionOperation(id);
       const session = boundSession ?? sessions.get(id);
-      if (!session) {
+      try {
+        if (!session) {
+          return formatToolResult(
+            {
+              ok: true,
+              tool: name,
+              sessionId: id,
+              status: "skipped",
+              state: null,
+            },
+            args,
+          );
+        }
+        if (sessions.get(id) === session) {
+          sessions.delete(id);
+        }
+        const state = await session.manager.stopSession();
+        await session.manager.cleanup?.();
         return formatToolResult(
           {
             ok: true,
             tool: name,
             sessionId: id,
-            status: "skipped",
-            state: null,
+            status: "completed",
+            permissions: permissionsFromState(state),
+            state: sanitizeState(state, args),
           },
           args,
         );
+      } finally {
+        finishSessionOperation(id, operationToken);
       }
-      const state = await session.manager.stopSession();
-      await session.manager.cleanup?.();
-      sessions.delete(id);
-      return formatToolResult(
-        {
-          ok: true,
-          tool: name,
-          sessionId: id,
-          status: "completed",
-          permissions: permissionsFromState(state),
-          state: sanitizeState(state, args),
-        },
-        args,
-      );
     }
 
     throw new Error(`Unsupported Computer Use MCP tool: ${name}`);
@@ -485,6 +602,7 @@ export function createComputerUseMcpServer(options = {}) {
     closing = true;
     await Promise.allSettled([...inFlightBindings]);
     await bindingCommit;
+    await Promise.allSettled([...inFlightCleanups]);
     for (const session of sessions.values()) {
       try {
         await session.manager.cleanup?.();
@@ -493,6 +611,7 @@ export function createComputerUseMcpServer(options = {}) {
       }
     }
     sessions.clear();
+    sessionOperations.clear();
   }
 
   return {
@@ -742,9 +861,19 @@ function normalizePostActionVisual(value) {
   return value;
 }
 
-async function bindApp({ args, managerFactory, sessions, commitBinding }) {
-  const id = `app-${randomUUID()}`;
+async function startBoundSession({
+  args,
+  id,
+  operationToken,
+  managerFactory,
+  tool,
+  includeSessionId,
+  commitBinding,
+  validateCommitted,
+  releaseCommitted,
+}) {
   const session = await newSession(args, managerFactory, id);
+  let committed = false;
   try {
     const state = await session.manager.startSession({
       app: requireString(args.app, "app"),
@@ -766,24 +895,75 @@ async function bindApp({ args, managerFactory, sessions, commitBinding }) {
     session.createdAtMs = Date.now();
     session.touchedAtMs = session.createdAtMs;
     const observationRef = captureObservationReference(session, state);
-    await commitBinding(session);
-    return {
+    const result = {
       ok: true,
-      tool: "computer.bind_app",
+      tool,
+      ...(includeSessionId ? { sessionId: session.id } : {}),
       status: "completed",
       binding: compactBindingFact(session.bindingToken, identity),
       observationRef,
       permissions: permissionsFromState(state),
       state: sanitizeState(state, args),
     };
+    await commitBinding(session, operationToken);
+    committed = true;
+    if (
+      validateCommitted &&
+      !validateCommitted(session)
+    ) {
+      if (releaseCommitted?.(session) === true) {
+        committed = false;
+      }
+      throw new Error(
+        "Computer Use session binding was superseded or cancelled",
+      );
+    }
+    return result;
   } catch (error) {
-    await session.manager.cleanup?.();
+    if (!committed) {
+      await session.manager.cleanup?.();
+    }
     return {
       ok: false,
-      tool: "computer.bind_app",
+      tool,
+      ...(includeSessionId ? { sessionId: session.id } : {}),
       status: "failed",
       error: errorMessage(error),
     };
+  }
+}
+
+async function startUnboundSession({
+  args,
+  id,
+  managerFactory,
+  commitSession,
+  operationToken,
+}) {
+  const session = await newSession(args, managerFactory, id);
+  let committed = false;
+  try {
+    const state = await session.manager.startSession({
+      app: args.app ?? undefined,
+      windowId: args.windowId,
+      includeScreenshotData: args.includeScreenshotData === true,
+    });
+    const result = {
+      ok: true,
+      tool: "computer.start_session",
+      sessionId: session.id,
+      status: "completed",
+      permissions: permissionsFromState(state),
+      state: sanitizeState(state, args),
+    };
+    await commitSession(session, operationToken, false);
+    committed = true;
+    return result;
+  } catch (error) {
+    if (!committed) {
+      await session.manager.cleanup?.();
+    }
+    throw error;
   }
 }
 
@@ -1087,14 +1267,31 @@ function elementReferenceText(element) {
   return null;
 }
 
-async function reserveBindingCapacity(sessions) {
+function selectBindingEviction(sessions, replacingId) {
   const bound = [...sessions.values()]
-    .filter((session) => session.bindingToken)
+    .filter(
+      (session) =>
+        session.bindingToken &&
+        session.id !== replacingId,
+    )
     .sort((left, right) => left.touchedAtMs - right.touchedAtMs);
-  while (bound.length >= MAX_APP_BINDINGS) {
-    const oldest = bound.shift();
-    sessions.delete(oldest.id);
-    await boundedBestEffortCleanup(oldest.manager);
+  if (bound.length < MAX_APP_BINDINGS) {
+    return null;
+  }
+  const oldest = bound.find((session) => !sessionIsLeased(session));
+  if (!oldest) {
+    throw new Error(
+      "Computer Use binding capacity is busy with active sessions",
+    );
+  }
+  return oldest;
+}
+
+function sessionIsLeased(session) {
+  try {
+    return session.manager.state?.().pendingAction != null;
+  } catch {
+    return true;
   }
 }
 
@@ -1117,18 +1314,6 @@ async function boundedBestEffortCleanup(manager) {
   } finally {
     clearTimeout(timeout);
   }
-}
-
-async function createOrReplaceSession(args, managerFactory, sessions) {
-  const id = sessionIdFromArgs(args);
-  const existing = sessions.get(id);
-  if (existing) {
-    await existing.manager.cleanup?.();
-    sessions.delete(id);
-  }
-  const session = await newSession(args, managerFactory, id);
-  sessions.set(id, session);
-  return session;
 }
 
 async function getOrCreateSession(args, managerFactory, sessions) {
@@ -1252,6 +1437,9 @@ function compactComputerUseResult(result) {
     compact.target = target;
   }
   if (tool === "computer.observe" && state) {
+    compact.observation = compactObservation(state, observation);
+  }
+  if (tool === "computer.start_session" && result?.binding) {
     compact.observation = compactObservation(state, observation);
   }
   if (tool === "computer.find_text") {
@@ -1797,6 +1985,7 @@ function enforceAppInterfaceBudget(value, budgetBytes) {
       ok: value.ok === true,
       tool: value.tool,
       status: value.status,
+      sessionId: value.sessionId,
       binding: value.binding,
       observationRef: exactObservationReference(count),
       action: value.action,
@@ -1828,6 +2017,7 @@ function enforceAppInterfaceBudget(value, budgetBytes) {
         ok: value?.ok === true,
         tool: value?.tool ?? "computer.unknown",
         status: value?.status ?? "unknown",
+        sessionId: essential.sessionId,
         binding: value.binding,
         observationRef: exactObservationReference(0),
         action: essential.action,
@@ -1857,6 +2047,7 @@ function enforceAppInterfaceBudget(value, budgetBytes) {
     ok: false,
     tool: value?.tool ?? "computer.unknown",
     status: "failed",
+    ...(value?.sessionId ? { sessionId: value.sessionId } : {}),
     error: {
       code: "app-interface-identity-exceeds-compact-budget",
       message:
