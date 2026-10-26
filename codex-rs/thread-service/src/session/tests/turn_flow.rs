@@ -5730,6 +5730,197 @@ async fn recovered_matching_initialization_fact_installs_tools_updated_reference
 }
 
 #[tokio::test]
+async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let fresh = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("build compact context");
+    let boundary = fresh.display_item.clone();
+    let mut incorrect_initialization = boundary.clone();
+    incorrect_initialization.kind =
+        Some(protocol::items::InjectedContextKind::Initialization);
+    incorrect_initialization.injection_reason = Some("initialization".to_string());
+    let mut untyped_duplicate = boundary.clone();
+    untyped_duplicate.kind = None;
+    untyped_duplicate.injection_reason = None;
+    let completed = |item| {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: session.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item: TurnItem::InjectedContext(item),
+            completed_at_ms: 1,
+        }))
+    };
+    session
+        .persist_rollout_items(&[
+            RolloutItem::TurnContext(fresh.reference_context_item.clone()),
+            completed(boundary.clone()),
+            completed(incorrect_initialization),
+            completed(untyped_duplicate),
+        ])
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(fresh.reference_context_item));
+    }
+    let prepared_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "exec",
+        "description": "execute",
+        "strict": false,
+        "parameters": {"type": "object"}
+    })];
+    let cancellation_token = tokio_util::sync::CancellationToken::new();
+
+    session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &prepared_tools,
+            &cancellation_token,
+        )
+        .await
+        .expect("persist compact tools without relabeling boundary");
+    session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &prepared_tools,
+            &cancellation_token,
+        )
+        .await
+        .expect("reuse deterministic compact tools");
+
+    let display_items = session.live_display_snapshot().await.items;
+    let boundary_facts = display_items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if event.item.id() == boundary.id =>
+            {
+                Some(&event.item)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(boundary_facts.len(), 1);
+    assert!(matches!(
+        boundary_facts[0],
+        TurnItem::InjectedContext(context)
+            if context.kind
+                == Some(protocol::items::InjectedContextKind::CompactionBoundary)
+                && context.injection_reason.as_deref() == Some("compaction")
+                && context.title == "Compaction Boundary"
+    ));
+    let tools_id = format!("{}:tools", boundary.id);
+    let tools_facts = display_items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if event.item.id() == tools_id =>
+            {
+                Some(&event.item)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(tools_facts.len(), 1);
+    assert!(matches!(
+        tools_facts[0],
+        TurnItem::InjectedContext(context)
+            if context.kind == Some(protocol::items::InjectedContextKind::CompactionTools)
+                && context.sections.len() == 1
+                && context.sections[0].id.as_deref()
+                    == Some(format!("{}:0", tools_id).as_str())
+                && context.sections[0].kind == "tools"
+    ));
+}
+
+#[tokio::test]
+async fn post_compact_tools_fail_closed_when_rollout_lineage_is_incomplete() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let fresh = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("build compact context");
+    session
+        .persist_rollout_items(&[
+            RolloutItem::TurnContext(fresh.reference_context_item.clone()),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: session.conversation_id,
+                turn_id: turn_context.sub_id.clone(),
+                item: TurnItem::InjectedContext(fresh.display_item.clone()),
+                completed_at_ms: 1,
+            })),
+        ])
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(fresh.reference_context_item));
+    }
+    let base_name = rollout_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("rollout file name");
+    let manifest_path = rollout::segment_manifest_path_for_rollout(&rollout_path);
+    tokio::fs::write(
+        manifest_path,
+        serde_json::json!({
+            "version": 1,
+            "thread_id": session.conversation_id,
+            "head": "missing-segment.jsonl",
+            "segments": [base_name, "missing-segment.jsonl"],
+            "updated_at": "2026-10-26T00:00:00Z"
+        })
+        .to_string(),
+    )
+    .await
+    .expect("write incomplete segment manifest");
+    let prepared_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "exec",
+        "description": "execute",
+        "strict": false,
+        "parameters": {"type": "object"}
+    })];
+
+    let error = session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &prepared_tools,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect_err("incomplete durable lineage must block canonical repair");
+
+    assert!(matches!(
+        error,
+        CodexErr::DurableCheckpointFailed(message)
+            if message.contains("complete rollout lineage segment")
+                && message.contains("missing-segment.jsonl")
+    ));
+    assert!(session
+        .live_display_snapshot()
+        .await
+        .items
+        .iter()
+        .any(|item| matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(context)
+                        if context.id == fresh.display_item.id
+                            && context.kind
+                                == Some(protocol::items::InjectedContextKind::CompactionBoundary)
+                )
+        )));
+}
+
+#[tokio::test]
 async fn legacy_init_snapshot_establishes_stable_tool_audit_identity() {
     let (mut session, turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;

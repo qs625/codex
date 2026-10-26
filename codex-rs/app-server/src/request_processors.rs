@@ -605,11 +605,27 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
             is_initialization_boundary_item(item).then(|| (turn.clone(), item.clone()))
         })
     });
-    let compaction_fact = turns.iter().rev().find_map(|turn| {
+    let compaction_boundary_fact = turns.iter().rev().find_map(|turn| {
         turn.items.iter().find_map(|item| {
             is_compaction_boundary_item(item).then(|| (turn.clone(), item.clone()))
         })
     });
+    let (compaction_fact, same_compaction_boundary) =
+        if let Some(fact) = compaction_boundary_fact {
+            (
+                Some(fact),
+                is_compaction_boundary_item as fn(&ThreadItem) -> bool,
+            )
+        } else {
+            (
+                turns.iter().rev().find_map(|turn| {
+                    turn.items.iter().find_map(|item| {
+                        is_compaction_tools_item(item).then(|| (turn.clone(), item.clone()))
+                    })
+                }),
+                is_compaction_tools_item as fn(&ThreadItem) -> bool,
+            )
+        };
     for turn in turns.iter_mut() {
         turn.items = normalize_compaction_display_items(&turn.items);
     }
@@ -650,7 +666,7 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
     restore_boundary_fact(turns, initialization_fact, is_initialization_boundary_item);
-    restore_boundary_fact(turns, compaction_fact, is_compaction_boundary_item);
+    restore_boundary_fact(turns, compaction_fact, same_compaction_boundary);
 }
 
 fn is_initialization_boundary_item(item: &ThreadItem) -> bool {
@@ -670,10 +686,17 @@ fn is_compaction_boundary_item(item: &ThreadItem) -> bool {
     matches!(
         item,
         ThreadItem::InjectedContext {
-            kind: Some(
-                protocol::items::InjectedContextKind::CompactionBoundary
-                    | protocol::items::InjectedContextKind::CompactionTools
-            ),
+            kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+            ..
+        }
+    )
+}
+
+fn is_compaction_tools_item(item: &ThreadItem) -> bool {
+    matches!(
+        item,
+        ThreadItem::InjectedContext {
+            kind: Some(protocol::items::InjectedContextKind::CompactionTools),
             ..
         }
     )
