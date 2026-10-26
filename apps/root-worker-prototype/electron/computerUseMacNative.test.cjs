@@ -2895,7 +2895,19 @@ test("Swift MCP app bindings are exact-window scoped and invalidate opaque token
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(
     helperSource,
-    /case "computer\.bind_app":[\s\S]*mcpExactBindingIdentity\(session\.observation\)[\s\S]*session\.bindingToken = "cua-app-/,
+    /func mcpStartBoundSession[\s\S]*mcpExactBindingIdentity\(candidate\.observation\)[\s\S]*candidate\.bindingToken = "cua-app-/,
+  );
+  assert.match(
+    helperSource,
+    /case "computer\.bind_app":[\s\S]*mcpStartBoundSession/,
+  );
+  assert.match(
+    helperSource,
+    /case "computer\.start_session":[\s\S]*args\["bind"\] as\? Bool == true[\s\S]*mcpStartBoundSession/,
+  );
+  assert.match(
+    helperSource,
+    /let replaced = sessions\[id\][\s\S]*sessions\[id\] = candidate[\s\S]*mcpDestroyOverlay\(replaced\)/,
   );
   assert.match(
     helperSource,
@@ -3019,6 +3031,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.equal(actTool.inputSchema.properties.elementIndex.maximum, 79);
   assert.equal(stopTool.inputSchema.properties.bindingToken.type, "string");
   assert.equal(startTool.inputSchema.properties.windowId.type, "integer");
+  assert.equal(startTool.inputSchema.properties.bind.type, "boolean");
   assert.match(
     startTool.inputSchema.properties.includeScreenshotData.description,
     /native MCP image content blocks/,

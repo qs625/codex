@@ -4334,6 +4334,7 @@ final class McpComputerUseSession {
   var trace: [[String: Any]] = []
   var policy: [String: Any]?
   var error: [String: Any]?
+  var hasActiveLease = false
   var agentCursor: [String: Double]?
   var cursorEstablished = false
   var cursorEstablishedByAction = false
@@ -5263,6 +5264,111 @@ func handleMcpMessage(_ message: [String: Any], sessions: inout [String: McpComp
   }
 }
 
+func mcpStartBoundSession(
+  _ args: [String: Any],
+  id: String,
+  tool: String,
+  includeSessionId: Bool,
+  sessions: inout [String: McpComputerUseSession]
+) throws -> [String: Any] {
+  let app = try mcpRequiredString(args["app"], "app")
+  var candidateArgs = args
+  candidateArgs["app"] = app
+  candidateArgs["sessionId"] = id
+  let candidate = McpComputerUseSession(id: id, args: candidateArgs)
+  var candidateCommitted = false
+  defer {
+    if !candidateCommitted {
+      mcpDestroyOverlay(candidate)
+    }
+  }
+  guard observeMcpSession(candidate, reason: tool == "computer.bind_app" ? "bind" : "start"),
+    let identity = mcpExactBindingIdentity(candidate.observation),
+    let resolution = candidate.observation?["resolution"] as? [String: Any],
+    resolution["status"] as? String == "unique" else {
+    let resolutionStatus = (candidate.observation?["resolution"] as? [String: Any])?["status"] as? String
+    var failure: [String: Any] = [
+      "ok": false,
+      "tool": tool,
+      "status": "failed",
+      "error": resolutionStatus == "ambiguous"
+        ? "App binding is ambiguous; provide an exact windowId"
+        : "App binding requires one exact non-minimized application window",
+      "resolution": candidate.observation?["resolution"] as Any,
+    ]
+    if includeSessionId {
+      failure["sessionId"] = id
+    }
+    return failure
+  }
+
+  if sessions[id]?.hasActiveLease == true {
+    var failure: [String: Any] = [
+      "ok": false,
+      "tool": tool,
+      "status": "failed",
+      "error": "Computer Use session is busy with an active action",
+    ]
+    if includeSessionId {
+      failure["sessionId"] = id
+    }
+    return failure
+  }
+
+  candidate.bindingToken = "cua-app-\(UUID().uuidString)"
+  candidate.bindingIdentity = identity
+  candidate.touchedAtMs = nowUnixTimestampMs()
+  let observationReference = try mcpCaptureObservationReference(candidate)
+  let boundSessions = sessions.values
+    .filter { $0.bindingToken != nil && $0.id != id }
+    .sorted { $0.touchedAtMs < $1.touchedAtMs }
+  let evicted: McpComputerUseSession?
+  if boundSessions.count >= maxMcpAppBindings {
+    guard let oldest = boundSessions.first(where: { !$0.hasActiveLease }) else {
+      var failure: [String: Any] = [
+        "ok": false,
+        "tool": tool,
+        "status": "failed",
+        "error": "Computer Use binding capacity is busy with active sessions",
+      ]
+      if includeSessionId {
+        failure["sessionId"] = id
+      }
+      return failure
+    }
+    evicted = oldest
+  } else {
+    evicted = nil
+  }
+
+  let replaced = sessions[id]
+  if let evicted = evicted {
+    sessions.removeValue(forKey: evicted.id)
+  }
+  sessions[id] = candidate
+  candidateCommitted = true
+  if let evicted = evicted {
+    mcpDestroyOverlay(evicted)
+  }
+  if let replaced = replaced, replaced !== candidate {
+    mcpDestroyOverlay(replaced)
+  }
+
+  var result: [String: Any] = [
+    "ok": true,
+    "tool": tool,
+    "status": "completed",
+    "binding": mcpBindingFact(candidate) as Any,
+    "observationRef": observationReference,
+    "permissions": mcpPermissions(from: candidate.observation),
+    "state": candidate.state(),
+  ]
+  if includeSessionId {
+    result["sessionId"] = id
+  }
+  return result
+}
+
 func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String: McpComputerUseSession]) throws -> [String: Any] {
   switch name {
   case "computer.inventory":
@@ -5282,6 +5388,19 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
       includeDiagnostics: args["includeDiagnostics"] as? Bool == true
     )
   case "computer.start_session":
+    if args["bind"] as? Bool == true {
+      return formatMcpToolResult(
+        try mcpStartBoundSession(
+          args,
+          id: mcpSessionId(args),
+          tool: name,
+          includeSessionId: true,
+          sessions: &sessions
+        ),
+        includeImageContent: args["includeScreenshotData"] as? Bool == true,
+        includeDiagnostics: args["includeDiagnostics"] as? Bool == true
+      )
+    }
     let id = mcpSessionId(args)
     if let existing = sessions[id] {
       mcpDestroyOverlay(existing)
@@ -5300,53 +5419,17 @@ func callMcpTool(_ name: String, _ args: [String: Any], sessions: inout [String:
     includeImageContent: session.includeScreenshotData,
     includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   case "computer.bind_app":
-    let app = try mcpRequiredString(args["app"], "app")
-    var bindingArgs = args
-    bindingArgs["app"] = app
-    bindingArgs["sessionId"] = "app-\(UUID().uuidString)"
-    let session = McpComputerUseSession(
-      id: bindingArgs["sessionId"] as? String ?? UUID().uuidString,
-      args: bindingArgs
+    return formatMcpToolResult(
+      try mcpStartBoundSession(
+        args,
+        id: "app-\(UUID().uuidString)",
+        tool: name,
+        includeSessionId: false,
+        sessions: &sessions
+      ),
+      includeImageContent: args["includeScreenshotData"] as? Bool == true,
+      includeDiagnostics: args["includeDiagnostics"] as? Bool == true
     )
-    guard observeMcpSession(session, reason: "bind"),
-      let identity = mcpExactBindingIdentity(session.observation),
-      let resolution = session.observation?["resolution"] as? [String: Any],
-      resolution["status"] as? String == "unique" else {
-      let resolutionStatus = (session.observation?["resolution"] as? [String: Any])?["status"] as? String
-      mcpDestroyOverlay(session)
-      return formatMcpToolResult([
-        "ok": false,
-        "tool": name,
-        "status": "failed",
-        "error": resolutionStatus == "ambiguous"
-          ? "App binding is ambiguous; provide an exact windowId"
-          : "App binding requires one exact non-minimized application window",
-        "resolution": session.observation?["resolution"] as Any,
-      ], includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
-    }
-    session.bindingToken = "cua-app-\(UUID().uuidString)"
-    session.bindingIdentity = identity
-    session.touchedAtMs = nowUnixTimestampMs()
-    let observationReference = try mcpCaptureObservationReference(session)
-    let boundSessions = sessions.values
-      .filter { $0.bindingToken != nil }
-      .sorted { $0.touchedAtMs < $1.touchedAtMs }
-    if boundSessions.count >= maxMcpAppBindings, let oldest = boundSessions.first {
-      sessions.removeValue(forKey: oldest.id)
-      mcpDestroyOverlay(oldest)
-    }
-    sessions[session.id] = session
-    return formatMcpToolResult([
-      "ok": true,
-      "tool": name,
-      "status": "completed",
-      "binding": mcpBindingFact(session) as Any,
-      "observationRef": observationReference,
-      "permissions": mcpPermissions(from: session.observation),
-      "state": session.state(),
-    ],
-    includeImageContent: session.includeScreenshotData,
-    includeDiagnostics: args["includeDiagnostics"] as? Bool == true)
   case "computer.observe":
     let boundSession = try mcpBindingSession(args, sessions: &sessions)
     let session = boundSession ?? mcpGetOrCreateSession(args, sessions: &sessions)
@@ -5669,6 +5752,11 @@ func mcpRunAction(
   bindingGuard: [String: Any]? = nil,
   postActionVisualMode: String = "auto"
 ) throws -> [String: Any] {
+  guard !session.hasActiveLease else {
+    throw McpServerError(code: -32602, message: "Computer Use session is busy with an active action")
+  }
+  session.hasActiveLease = true
+  defer { session.hasActiveLease = false }
   let normalized = try normalizeMcpAction(action)
   let observationSucceeded = observeMcpSession(session, reason: "pre-action")
   let beforeObservation = session.observation
@@ -7226,6 +7314,9 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   if tool == "computer.start_session", let resolution = state?["resolution"] {
     compact["resolution"] = resolution
   }
+  if tool == "computer.start_session", result["binding"] != nil {
+    compact["observation"] = mcpCompactObservation(state, observation: observation)
+  }
 
   switch tool {
   case "computer.inventory":
@@ -8412,6 +8503,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "axDetail": enumSchema(["bounded", "full"], "Accessibility detail level. Defaults to bounded; full uses a fixed safety cap and reports truncation."),
         "confirmRisk": enumSchema(["high", "all"], "Risk confirmation level for high-risk actions in this session."),
         "planOnly": booleanSchema("Preflight side effects but block native input. Defaults to false."),
+        "bind": booleanSchema("Bind the resolved exact application window and return a capability token plus observation reference. Defaults to false."),
         "sessionId": stringSchema("Optional stable session id. Defaults to the server's default session."),
         "includeDiagnostics": booleanSchema("Include the full internal session result for explicit debugging. Defaults to false."),
       ]),
