@@ -113,7 +113,7 @@ pub async fn list_remote_skills(
         query_params.push(("enabled", enabled));
     }
 
-    let request = build_remote_skill_request(url, query_params, auth);
+    let request = build_remote_skill_request(url.clone(), query_params, auth);
     let response = model_service
         .execute_provider_http(request)
         .await
