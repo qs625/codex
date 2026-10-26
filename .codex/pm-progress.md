@@ -60,6 +60,25 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: feature-307-computer-use-session-batch
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: feature/computer-use-session-batch
+  task_type: complex_runtime_tool_api_feature
+  depends_on: owner_dev synchronized to canonical d5557646e; independent of pending low-risk Capsule delivery for 300/304/306
+  files: Computer Use MCP helper/tool schemas, start/bind/session/action handlers and state, plus exact tests and read-only callers
+  base_commit: d5557646e4128d2a3bc630a299d7135b0bb879e9
+  status: discovery_in_progress
+  objective: Determine whether computer_start_session and computer_bind_app can share or collapse their initialization handshake, and design a bounded batch API that executes observe/action sequences in one model tool request while retaining per-step safety proofs and auditability.
+  constraints: Preserve every existing single-step API and exact-window safety invariant. Each side-effecting step must use fresh target/recipient/geometry evidence; intermediate failure stops the batch; permissions, confirmRisk, secure-input, occlusion/foreground gates, screenshots, overlay and cleanup semantics cannot weaken. No arbitrary scripts, loops, conditions, stale observation reuse, global input fallback, generic workflow engine, UI work or unrelated refactor.
+  interaction_contract: A caller identifies an exact app/window and submits a bounded ordered sequence. Runtime reports initialization, ordered typed step results, the exact failing step when applicable and an optional final observation. The runtime never silently continues after a failed side effect and never infers authorization to send text or submit beyond the declared steps.
+  alternatives: Compare start_session optional binding, bind_app compatibility forwarding into a unified start path, and a new start_bound_session convenience; compare computer_batch, actions[] on computer_act and a high-level chat-specific API.
+  regression_matrix: Legacy start/bind/act; unified start+bind success and target errors; bounded observe/click/hotkey/type sequences; fresh proof between steps; failure short-circuit; permissions/risk/stale geometry/unsupported action; ordered typed results; final observation; schema/provider exposure; focused tests and non-release app-server build where applicable.
+  next_action: Owner completes read-only end-to-end inventory and smallest-sufficient design, then obtains fixed-reviewer pre-edit review before PM implementation authorization.
+  validation: Pending.
+  commit: pending
+
 - id: performance-code-health-306-rollout-trace-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
