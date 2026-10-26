@@ -69,13 +69,13 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-289–291 installed effective; dev synchronized to canonical f675a4e5d
   files: read-only inventory in at most two mutually exclusive small crate clusters chosen from async-utils, user-info, agent-identity, agent-identity-api, client-identity and process-hardening; exact clusters must be reported before inventory
   base_commit: f675a4e5d
-  status: audit_authorized
+  status: no_go_completed
   objective: Identify one fresh default-production public helper, re-export, forwarding layer, feature/dependency edge or redundant ownership boundary in small Rust utility/identity crates that can be deleted or narrowed with net surface reduction and no runtime behavior change; otherwise return a closed NO-GO.
   constraints: Read-only only. Exclude shell-utils and all Windows paths; terminal-detection, git-info and every 258–291 implementation file/hotspot; protocol/schema changes; app-server/thread lifecycle/history/recovery; model/config/MCP/memory/skill hotspots; UI/Electron/Launcher/Capsule. No formatting, tests, builds or commits during discovery.
   go_gate: Close exact definitions, exports, implementors and every production/direct-test caller; Cargo feature/dependency graph and cfg reachability; before/after API/dependency/ownership counts; public API/downstream risk; invariants, forbidden paths, smallest implementation outline and focused regression matrix. Reject speculative cleanup, pure naming/visibility churn, relocation or replacement facade.
-  next_action: Owner selects and reports exact clusters, performs bounded read-only inventory, obtains fixed reviewer pre-edit review and formally returns GO or NO-GO. No edits are authorized.
-  validation: Pending.
-  commit: pending
+  next_action: No implementation authorized. Do not revisit async-utils or non-Windows process-hardening until product work removes a real production consumer; do not preemptively relocate or wrap either surface.
+  validation: Final evidence used only the PM-frozen clusters async-utils and process-hardening with every Windows path excluded; an accidentally started identity inventory was stopped and none of its evidence entered the conclusion. async-utils has no features or reexports: its complete public surface is CancelErr plus OrCancelExt and the sole blanket impl, with nine real production calls across mcp-service and thread-service, two required dependency edges and three direct race/result tests. process-hardening has two non-Windows public entrypoints, each with a unique real production caller and dependency edge: pre-main hardening for responses-api-proxy and Linux dump hardening for the sandbox bridge. Internal Unix helpers all serve those security paths. The minimum behavior-preserving after-counts equal the current counts; moving or copying the helpers would only relocate or duplicate ownership. Fixed reviewer PASSed the structural NO-GO with no evidence gaps. No edits, formatting, tests, builds or commits occurred; dev tracked state remained clean with only pre-existing artifacts.
+  commit: audit closure recorded by the canonical progress commit for this tranche
 
 - id: code-health-291-terminal-detection-dead-api
   owner: /self/owner_main
