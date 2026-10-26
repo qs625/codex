@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-293-agent-identity-surface-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-292 NO-GO closed; dev synchronized to canonical df22c3c86
+  files: codex-rs/agent-identity-api and codex-rs/agent-identity only, plus read-only external caller and Cargo-edge reachability needed to close the graph
+  base_commit: df22c3c86
+  status: audit_authorized
+  objective: Determine whether the agent identity API/implementation boundary contains a zero-consumer public item, duplicate forwarding/re-export, default-production test surface, redundant dependency edge or ownership layer that can be deleted or narrowed without changing identity resolution or runtime behavior; otherwise return a closed NO-GO.
+  constraints: Strictly read-only. Evidence must be freshly closed for this tranche; do not rely on the stopped 292 identity child. Exclude every other crate as a candidate, all protocol/schema changes, thread/app-server lifecycle/history/recovery, provider behavior, authentication/policy, Windows-specific work, UI/Electron/Launcher/Capsule and every 258–292 implementation file/hotspot. No formatting, tests, builds or commits during discovery.
+  go_gate: Inventory every public item, re-export, trait/impl and dependency edge in both crates; close all production/direct-test callers and cfg/feature reachability; explain API-versus-implementation ownership; provide before/after surface and dependency counts, downstream risk, invariants, forbidden paths, smallest implementation outline and focused regression matrix. Reject moves that merely collapse the API crate, relocate types, add a facade or alter identity semantics.
+  next_action: Owner performs the exact two-crate read-only audit, obtains fixed reviewer pre-edit review and reports GO or NO-GO. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-292-small-rust-utility-surface-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
