@@ -60,6 +60,25 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: feature-308-durable-tool-execution-reconciliation
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: feature/durable-tool-reconciliation
+  task_type: complex_runtime_liveness_and_state_machine_feature
+  depends_on: feature-307 start/bind installed effective in Runtime Capsule sha256:2de9c552c6994836b7216287ca313880df1fa642a26b3ffe68271eeb7fc2ed27; batch implementation remains blocked on this prerequisite
+  files: rmcp-client handoff classification, trusted MCP execution-safety metadata, mcp-service/tool-service propagation, typed protocol history/status, thread-service durability/reload/ack and minimal app-server projection
+  base_commit: a31a7937d6dd760e1f7e54977608ee1d218eba59
+  status: discovery_in_progress
+  objective: Add the smallest provider-neutral durable reconciliation path for non-idempotent external tool executions whose post-handoff outcome is unknown, preventing unsafe automatic continuation or replay while preserving normal retryable liveness elsewhere.
+  design_intent: Reuse existing typed durable history, lifecycle/status and narrow runtime surfaces. Persist one authoritative reconciliation-required fact before entering Blocked; reconstruct Blocked after reload/restart; unblock only through explicit matching-call acknowledgement or takeover. Do not key behavior on Computer Use or tool names.
+  invariants: Read-only/idempotent/retryable paths remain live; pre-handoff failures remain ordinary; audit history is not rewritten; live, persisted and model-visible facts remain separate; durability precedes Blocked; untrusted metadata cannot opt in; ambiguous calls are never retried, replayed or silently continued.
+  forbidden_paths: No helper-text authority, tool-name special cases, live-only flags, fake tool outputs, broad ThreadProvider facade, generic workflow/state framework, UI redesign or computer_batch implementation.
+  regression_matrix: Trusted metadata derivation; spoof/missing metadata; pre/post-handoff transport failures; trusted structured ambiguity; durable append ordering/failure; no retry/continuation/replay; reload/restart Blocked; matching/wrong/duplicate acknowledgement; cancel/auth/policy invariants; typed history/status/schema projection; provider-neutral callers.
+  next_action: Owner completes strict read-only end-to-end inventory and smallest-sufficient state transition design, then obtains fixed-reviewer pre-edit review before implementation authorization.
+  validation: Pending.
+  commit: pending
+
 - id: feature-307-computer-use-session-batch
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
