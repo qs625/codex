@@ -60,6 +60,25 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: design-309-conversation-init-context-tool-items-v3
+  owner: /self/ui_design
+  reviewer: design self-review plus PM visual acceptance
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: ui_product_interaction_design
+  depends_on: installed Morpheus Runtime Capsule sha256:2de9c552c6994836b7216287ca313880df1fa642a26b3ffe68271eeb7fc2ed27 provides the real baseline; historical v2 assets are reference-only
+  files: new docs/superpowers/specs conversation-ui-redesign-v3 spec and standalone baseline/reference/storyboard assets only
+  base_commit: d3ad89ab2
+  status: baseline_and_reference_capture_in_progress
+  objective: Redesign Conversation around low-noise but fully auditable Init Context and Tool Items, preserving the existing Morpheus shell while improving scanability, execution-state comprehension, error recovery and completed-turn closure.
+  interaction_contract: Users can follow the conversational main line, discover and inspect exactly what Init Context reached the model, understand each tool's target/state/result, act on approval/error/blocked states, connect work to RightPanel/Browser/Terminal/Live Commands, and retain reloadable audit evidence without raw-marker or fake-JSON reconstruction.
+  alternatives: Compare independent item cards, per-turn activity groups and compact conversation rows with optional inline/right-panel audit details; recommend the smallest coherent hybrid after evidence-based baseline/reference comparison.
+  constraints: Use ui-design, self-debug, frontend-debug, playwright-cli and imagegen workflows. Capture the installed Electron baseline and 1–3 real reference apps. Every storyboard action requires a standalone full Morpheus state image, adjacent baseline evidence and a separate real reference screenshot. Preserve shell, tabs, three-column proportions, RightPanel, composer and density; no montage, inset, wireframe, brand copying or product-code changes.
+  regression_matrix: Init Context compact/expanded; single tool running; streaming/long output with related surface; multi-tool grouping; approval/failure/blocked recovery; completed-turn closure; narrow/responsive behavior; keyboard/accessibility; reload-stable audit evidence.
+  next_action: UI design owner captures the real baseline and step-specific references, compares product forms, generates at least six standalone storyboard states and delivers a v3 implementation brief for PM visual acceptance.
+  validation: Pending.
+  commit: pending
+
 - id: feature-308-durable-tool-execution-reconciliation
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
