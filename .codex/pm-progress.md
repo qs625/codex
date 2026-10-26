@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-303-arg0-dispatch-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_and_performance_discovery
+  depends_on: code-health-302 closed NO-GO; dev must synchronize to canonical authorization commit
+  files: codex-rs/arg0 complete crate, plus read-only exact entrypoint/caller and platform reachability
+  base_commit: 4de6638b7
+  status: discovery_authorized
+  objective: Identify one behavior-preserving simplification, dispatch-table deduplication, dead platform/alias surface, redundant dependency or provable startup-work reduction in arg0 process dispatch; otherwise close the crate as structural NO-GO.
+  constraints: Strictly read-only discovery. Inventory every public/private item, dispatch alias and target, argv/path/env ownership, platform cfg, error/exit behavior, tests and dependency edge. Exclude changing executable aliases, command selection precedence, sandbox/security behavior, argv contents, environment mutation, exit codes/error text, caller migration, new registry/schema/cache/state, runtime/UI/Launcher/Capsule and all 258–302 implementation hotspots. No formatting, tests, builds or commits during discovery.
+  go_gate: GO requires complete alias/caller/platform proof and a net reduction at the existing boundary with exact dispatch, security, argv/env, exit and error invariants. Provide before/after counts, smallest implementation and focused regression matrix. Reject cosmetic table rewrites, speculative startup optimization, replacement facade, alias removal without ownership proof and visibility-only churn. Fixed reviewer pre-edit PASS is required before implementation authorization.
+  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
+  validation: pending
+  commit: pending
+
 - id: code-health-302-stdio-uds-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
