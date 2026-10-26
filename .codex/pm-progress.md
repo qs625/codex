@@ -69,12 +69,18 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-295 merged complete; dev synchronized to canonical 713329cc0
   files: codex-rs/file-search and codex-rs/utils/fuzzy-match only, plus read-only direct caller and Cargo-edge reachability
   base_commit: 713329cc0
-  status: audit_authorized
+  status: implementation_authorized
   objective: Identify a zero-consumer public item/helper/re-export, default-production test surface, redundant dependency edge or unnecessary ownership layer across the file-search/fuzzy-match boundary that can be deleted or narrowed without changing matching, ranking, path filtering, cancellation, output ordering or CLI behavior; otherwise return a closed NO-GO.
   constraints: Strictly read-only in discovery. Exclude algorithm/ranking/scoring changes, performance rewrites, protocol/schema and output-shape changes, caller migration, new abstraction/cache/state, file-search-cli edits, app-server/thread/runtime/UI/Launcher/Capsule, Windows-specific work and every 258–295 implementation hotspot. No formatting, tests, builds or commits during discovery.
   go_gate: Inventory every public item, implementation/helper, feature/cfg and normal/dev dependency edge in both crates; close all production/direct-test callers and ownership roles; provide before/after counts, behavior risk, invariants, forbidden paths, smallest implementation and focused regression matrix. Reject semantic matching changes, caller migration, replacement facade and visibility-only churn.
-  next_action: Owner performs the exact two-crate read-only audit, obtains fixed reviewer pre-edit review and reports GO or NO-GO. No edits are authorized.
-  validation: Pending.
+  design_intent: Remove one repository-wide zero-consumer helper and its tests without altering the live file-search or fuzzy-match algorithms, public DTOs, sessions, dependencies or callers.
+  problem_model: `file_name_from_path` is a public free function with exactly three repository hits: its definition and two dedicated unit tests. It has no production, macro, doctest, re-export or cross-crate test consumer and is outside every live matching/search path.
+  invariants: Matching, scoring, indices, root/path/ignore filtering, cancellation, worker/session lifecycle, sorting/output ordering, serialization, CLI behavior and every remaining public symbol stay unchanged.
+  forbidden_paths: No import cleanup beyond what the exact deletion requires; retain `Path`; no visibility churn, caller migration, replacement helper/facade, algorithm/performance rewrite, schema/output change, manifest/Cargo.lock edit or scope expansion.
+  implementation_shape: In `codex-rs/file-search/src/lib.rs`, delete exactly the complete `file_name_from_path` function and its two dedicated test blocks, plus only necessary adjacent blank lines.
+  regression_matrix: Repository-wide exact residual search; `cargo test` and `cargo check` for codex-file-search; downstream checks for codex-file-search-cli, codex-app-server, codex-rollout and codex-tui; diff check proving only the three authorized blocks changed and Cargo.lock is unchanged; fixed-reviewer actual-diff review.
+  next_action: Owner performs the exact deletion in dev, validates, obtains fixed-reviewer actual-diff PASS and commits for PM merge.
+  validation: Complete two-crate inventory found the helper is the only zero-consumer item. Public top-level declarations are expected to shrink 12->11, file-search public free functions 4->3, dead public helpers 1->0 and tests 23->21; all types, fields, methods, traits, impls, dependencies, features, cfg and caller edges remain unchanged. All five file-search normal dependencies, both dev dependencies and the sole fuzzy-match function are live. Fixed reviewer pre-edit PASSed. PM independently confirmed the exact three repository hits and no doctests; the crate is an internal path-based workspace dependency with no repository evidence of an external compatibility contract, so hypothetical unpublished external use does not block this bounded cleanup.
   commit: pending
 
 - id: code-health-295-openai-files-surface-audit
