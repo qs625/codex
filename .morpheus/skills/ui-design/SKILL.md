@@ -11,7 +11,7 @@ description: "基于当前真实 UI baseline 和相关参考 App 设计 Morpheus
 每个 UI story 按以下流程进行：
 
 1. 捕获当前真实 UI，作为 baseline。
-   - Morpheus 使用 `self-debug`、`frontend-debug` 和 `playwright-cli`。
+   - Morpheus 使用 `self-debug`、`browser-use` 和 `playwright-cli`。
    - 记录必须保留的内容、需要改变的内容和当前问题。
 2. 捕获 1–3 个相关参考 App 的真实截图。
    - 截图应展示相同或高度相关的交互状态。

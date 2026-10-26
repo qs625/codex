@@ -1,6 +1,6 @@
 ---
 name: self-debug
-description: "调试当前正在运行的 Morpheus/Root Worker 客户端自身时使用。必须配合 frontend-debug 和 playwright-cli：连接客户端暴露的 CDP endpoint，用 Playwright CLI 检查当前 Electron renderer、右侧 Browser panel、内置 web tab、DOM、console、network、截图和交互。"
+description: "调试当前正在运行的 Morpheus/Root Worker 客户端自身时使用。必须配合 browser-use 和 playwright-cli：连接客户端暴露的 CDP endpoint，用 Playwright CLI 检查当前 Electron renderer、右侧 Browser panel、内置 web tab、DOM、console、network、截图和交互。"
 ---
 
 # Self Debug
@@ -11,10 +11,10 @@ description: "调试当前正在运行的 Morpheus/Root Worker 客户端自身�
 
 触发本 skill 时，必须同时使用：
 
-- `frontend-debug`
+- `browser-use`
 - `playwright-cli`
 
-先按 `frontend-debug` 的流程连接客户端暴露的 CDP endpoint：
+先按 `browser-use` 的流程连接客户端暴露的 CDP endpoint：
 
 ```bash
 playwright-cli attach --cdp=http://127.0.0.1:9222
