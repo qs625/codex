@@ -467,6 +467,9 @@ fn code_mode_write_stdin_result_projects_structured_exec_fields() -> anyhow::Res
             "value": {
                 "chunk_id": "abc123",
                 "wall_time_seconds": 1.25,
+                "unknown_details": {
+                    "nested": ["ignored", {"still": "ignored"}]
+                },
                 "exit_code": 0,
                 "original_token_count": 3,
                 "output": "done\n"
@@ -518,6 +521,37 @@ fn code_mode_write_stdin_result_projects_structured_exec_fields() -> anyhow::Res
     );
 
     Ok(())
+}
+
+#[test]
+fn code_mode_exec_result_preserves_exact_fallback_output() {
+    for (value, expected_output) in [
+        (
+            json!({"exit_code": 0, "unexpected": {"nested": [1, 2]}}),
+            r#"{"exit_code":0,"unexpected":{"nested":[1,2]}}"#,
+        ),
+        (
+            json!({"exit_code": 0, "output": {"text": "wrong type"}}),
+            r#"{"exit_code":0,"output":{"text":"wrong type"}}"#,
+        ),
+        (json!("plain fallback"), "plain fallback"),
+        (
+            json!([{"text": "first"}, {"ignored": true}, {"text": "second"}]),
+            "first\nsecond",
+        ),
+    ] {
+        assert_eq!(
+            super::parse_code_mode_exec_result(value),
+            TerminalResult {
+                exit_code: None,
+                stdout: expected_output.to_string(),
+                stderr: String::new(),
+                formatted_output: Some(expected_output.to_string()),
+                original_token_count: None,
+                chunk_id: None,
+            },
+        );
+    }
 }
 
 fn append_inference_with_tool_call(writer: &TraceWriter) -> anyhow::Result<()> {

@@ -499,7 +499,7 @@ fn parse_dispatch_terminal_response(value: JsonValue) -> Result<ParsedTerminalRe
 }
 
 fn parse_code_mode_exec_result(value: JsonValue) -> TerminalResult {
-    match serde_json::from_value::<CodeModeExecResult>(value.clone()) {
+    match CodeModeExecResult::deserialize(&value) {
         Ok(result) => TerminalResult {
             exit_code: result.exit_code,
             stdout: result.output.clone(),
