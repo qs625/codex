@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-298-output-truncation-surface-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-297 structural NO-GO closed; dev synchronized to canonical c45aacb65
+  files: codex-rs/utils/output-truncation only, plus read-only direct caller and Cargo-edge reachability
+  base_commit: c45aacb65
+  status: audit_authorized
+  objective: Identify a zero-consumer public item/helper, duplicate wrapper, default-production test surface, redundant dependency edge or unnecessary ownership layer in output truncation that can be deleted or narrowed without changing byte/token limits, omission markers, UTF-8 handling, ordering or model/display-visible output; otherwise return a closed NO-GO.
+  constraints: Strictly read-only in discovery. Exclude truncation algorithm or threshold changes, model/display output changes, caller migration, protocol/schema changes, new abstraction/cache/state, command/tool/runtime behavior, app-server/thread/UI/Launcher/Capsule, Windows-specific work and every 258–297 implementation hotspot. No formatting, tests, builds or commits during discovery.
+  go_gate: Inventory every public item, impl/helper, feature/cfg and normal/dev dependency edge; close all production/direct-test callers and exact output ownership; distinguish live compatibility surface from internal test-only exposure; provide before/after counts, behavior risk, invariants, forbidden paths, smallest implementation and focused regression matrix. Reject semantic consolidation, caller migration, replacement facade and visibility-only churn.
+  next_action: Owner performs the exact crate read-only audit, obtains fixed reviewer pre-edit review and reports GO or NO-GO. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-297-path-utility-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
