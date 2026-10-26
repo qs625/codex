@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-292-small-rust-utility-surface-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-289–291 installed effective; dev synchronized to canonical f675a4e5d
+  files: read-only inventory in at most two mutually exclusive small crate clusters chosen from async-utils, user-info, agent-identity, agent-identity-api, client-identity and process-hardening; exact clusters must be reported before inventory
+  base_commit: f675a4e5d
+  status: audit_authorized
+  objective: Identify one fresh default-production public helper, re-export, forwarding layer, feature/dependency edge or redundant ownership boundary in small Rust utility/identity crates that can be deleted or narrowed with net surface reduction and no runtime behavior change; otherwise return a closed NO-GO.
+  constraints: Read-only only. Exclude shell-utils and all Windows paths; terminal-detection, git-info and every 258–291 implementation file/hotspot; protocol/schema changes; app-server/thread lifecycle/history/recovery; model/config/MCP/memory/skill hotspots; UI/Electron/Launcher/Capsule. No formatting, tests, builds or commits during discovery.
+  go_gate: Close exact definitions, exports, implementors and every production/direct-test caller; Cargo feature/dependency graph and cfg reachability; before/after API/dependency/ownership counts; public API/downstream risk; invariants, forbidden paths, smallest implementation outline and focused regression matrix. Reject speculative cleanup, pure naming/visibility churn, relocation or replacement facade.
+  next_action: Owner selects and reports exact clusters, performs bounded read-only inventory, obtains fixed reviewer pre-edit review and formally returns GO or NO-GO. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-291-terminal-detection-dead-api
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
