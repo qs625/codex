@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-297-path-utility-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-296 merged complete; dev synchronized to canonical 52fc6abc0
+  files: codex-rs/utils/absolute-path and codex-rs/utils/path-utils only, plus read-only direct caller and Cargo-edge reachability
+  base_commit: 52fc6abc0
+  status: audit_authorized
+  objective: Identify a zero-consumer public item/helper/re-export, duplicate forwarding path, default-production test surface, redundant dependency edge or unnecessary ownership layer across the absolute-path/path-utils boundary that can be deleted or narrowed without changing path normalization, joining, containment, platform handling, serialization or error behavior; otherwise return a closed NO-GO.
+  constraints: Strictly read-only in discovery. Exclude path semantic changes, normalization/canonicalization rewrites, caller migration, public type relocation, Windows-specific implementation work, protocol/schema changes, new abstraction/cache/state, app-server/thread/runtime/UI/Launcher/Capsule and every 258–296 implementation hotspot. No formatting, tests, builds or commits during discovery.
+  go_gate: Inventory every public item, impl/helper, serialization role, feature/cfg and normal/dev dependency edge in both crates; close production/direct-test callers and platform roles; provide before/after counts, behavior and downstream risk, invariants, forbidden paths, smallest implementation and focused regression matrix. Reject semantic consolidation, caller migration, replacement facade and visibility-only churn.
+  next_action: Owner performs the exact two-crate read-only audit, obtains fixed reviewer pre-edit review and reports GO or NO-GO. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-296-file-search-fuzzy-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
