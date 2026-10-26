@@ -67,7 +67,7 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: code-health-290 read-only discovery; independent of 290 implementation
   files: codex-rs/terminal-detection/src/lib.rs and src/terminal_tests.rs only
   base_commit: a54fb374c
-  status: implementation_authorized
+  status: canonical_complete_no_capsule
   objective: Delete the zero-production-caller TerminalInfo::is_zellij convenience method and its sole dedicated direct test while preserving the multiplexer data and all real consumers.
   design_intent: Remove a default-production public helper whose only caller is its own test, without changing terminal detection, data ownership or consumer logic and without adding a replacement abstraction.
   problem_model: TerminalInfo exposes one public inherent method, is_zellij. Repository-wide member-call search finds only two assertions in one dedicated unit test and no production caller; real consumers read TerminalInfo.multiplexer and match Multiplexer variants directly.
@@ -75,9 +75,9 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   forbidden_paths: No replacement helper, consumer edit, field/enum/detection change, feature/dependency change, broad terminal-detection cleanup, Windows shell/command work or other 258–290 hotspot.
   implementation_shape: Delete only the complete TerminalInfo::is_zellij method and its single dedicated unit test; do not alter neighboring code or imports unless the exact deletion makes one unused.
   regression_matrix: Exact residual member-call search; terminal-detection tests; checks for transport-client-identity, codex-mcp-server, app-server, codex-tui and codex-cli; diff check; fixed-reviewer actual-diff review. For cargo-induced lockfile ordering noise, restore the tracked baseline with apply_patch.
-  next_action: Owner implements, validates, obtains fixed-reviewer actual-diff PASS and commits on canonical main.
-  validation: Discovery closed zero production callers and one direct helper test. Before/after: TerminalInfo public inherent methods 1->0, dead production helper 1->0, dedicated tests 1->0; features and dependency edges unchanged. Fixed reviewer pre-edit PASSed and ranked this independently implementable behind 290 only on net-benefit size, not safety.
-  commit: pending
+  next_action: Complete. This is a compile/API surface deletion with no runtime behavior change and requires no independent Runtime Capsule delivery.
+  validation: Discovery closed zero production callers and one direct helper test. Before/after: TerminalInfo public inherent methods 1->0, dead production helper 1->0, dedicated tests 1->0; features and dependency edges unchanged. Implementation is an exact two-file, 26-line deletion. Exact residual search is zero; terminal-detection tests passed 22/22; combined downstream checks passed for transport-client-identity, codex-mcp-server, app-server, codex-tui and codex-cli; diff check passed. Cargo.lock ordering noise was restored with apply_patch. Fixed reviewer pre-edit and actual-diff PASSed with no findings. PM independently verified the two-file diff, zero residual and clean tracked tree.
+  commit: canonical `8eb272420e5554df0b22ff1258b447df1df1d72e`
 
 - id: code-health-290-rust-utility-production-surface-audit
   owner: /self/owner_dev
@@ -88,7 +88,7 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: 288 NO-GO closed; 289 canonical complete pending Capsule; dev fast-forwarded to canonical 057c1d051
   files: read-only production-surface inventory in a bounded set of codex-rs utility/service crates not modified by 258–289; exact crates and implementation files must be reported and approved before edits
   base_commit: 057c1d051
-  status: implementation_authorized
+  status: merged_complete_no_capsule
   objective: Delete the zero-caller codex_git_info::get_git_remote_urls wrapper and crate-root re-export while preserving the used assume-git-repo helper and every real Git metadata consumer.
   constraints: Read-only only. First select at most two mutually exclusive small crate clusters and report them. Exclude thread-service, mcp-service, command-service deterministic IDs, model-service cache, config startup, Responses WebSocket, MCP refresh, memory search, skill loading, app-server lifecycle/history/recovery, protocol/schema, Windows permissions/shell/command work, UI/Electron/Launcher/Capsule, and every 258–289 implementation file, hotspot or rejected/completed candidate. No formatting, tests, builds or commits during discovery.
   go_gate: Close Cargo feature/dependency graph, exact definitions/re-exports and every production/direct-test caller or implementor; classify default-production versus test-only reachability; prove before/after API/dependency/ownership counts and net deletion; state downstream and cfg implications, invariants, forbidden paths, smallest implementation outline and focused compile/test matrix. Reject relocation, facade replacement, broad feature reshaping and cosmetic visibility changes without eliminated production surface.
@@ -98,9 +98,9 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   forbidden_paths: No rename of the assume helper to the deleted name, replacement wrapper/facade, caller edits, broad git-info reshaping, dependency/feature change, git-baseline edit or other excluded hotspot.
   implementation_shape: Delete only the complete wrapper in git-info/src/info.rs and its crate-root re-export in git-info/src/lib.rs.
   regression_matrix: Exact residual search; codex-git-info tests/check; checks for codex-analytics and codex-turn-metadata; diff check; fixed-reviewer actual-diff review. Restore any cargo lockfile ordering noise with apply_patch.
-  next_action: Owner implements the two-file deletion in dev, validates, obtains fixed-reviewer actual-diff PASS and commits for PM merge.
-  validation: Two bounded inventories completed. The selected candidate has zero production callers, direct-test callers or implementors; before/after public free functions 19->18, crate-root pub-use lines 26->25 and zero-caller wrappers 1->0, with no feature/dependency change. The independent ansi-escape and git-baseline surfaces all retain real callers or necessary internal implementation. Fixed reviewer pre-edit PASSed and ranked this candidate first. The erroneous terminal-emulator name was never in the actual inventory or evidence.
-  commit: pending
+  next_action: Complete. This is a compile/API surface deletion with no runtime behavior change and requires no independent Runtime Capsule delivery.
+  validation: Two bounded inventories completed. The selected candidate has zero production callers, direct-test callers or implementors; before/after public free functions 19->18, crate-root pub-use lines 26->25 and zero-caller wrappers 1->0, with no feature/dependency change. Implementation deletes exactly 14 lines from two files. Exact residual and retained-helper caller searches passed; codex-git-info tests/check passed; codex-analytics and codex-turn-metadata checks passed; diff check passed. Cargo.lock ordering noise was restored with apply_patch. Fixed reviewer pre-edit and actual-diff PASSed with no findings. PM independently verified both branch diffs and merged the dev commit to canonical with merge commit `af5959ac9`; the erroneous terminal-emulator name never entered the inventory or implementation.
+  commit: owner `85e945ae12b374354b57075b8b4ddbc591bb2139`; canonical merge `af5959ac9`
 
 - id: performance-code-health-289-electron-ipc-lifecycle-audit
   owner: /self/owner_main
