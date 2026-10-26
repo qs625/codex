@@ -65,14 +65,19 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   branch: main
   task_type: bounded_read_only_code_health_discovery
   depends_on: code-health-284 merged complete; performance-285 installed; performance-286 NO-GO
-  files: read-only production-surface inventory outside recent hotspots; exact scope required before edits
+  files: codex-rs/mcp-service/Cargo.toml, src/lib.rs, src/app_tools.rs, and codex-rs/thread-service/Cargo.toml only
   base_commit: 901e5d741
-  status: read_only_audit_in_progress
-  objective: Find one production-compiled test hook, compatibility facade, public forwarding method, feature leak or adapter layer that can be deleted or cfg/visibility-gated with a net API/ownership reduction and no replacement abstraction.
+  status: implementation_authorized
+  objective: Delete the unused empty mcp-service test-support feature, four conditional crate-root forwarding exports and the duplicate thread-service dev dependency, while making the four owner helpers private.
   constraints: Read-only until PM acceptance and fixed reviewer pre-edit GO. Exclude the six ThreadService convenience methods already rejected, deterministic command IDs completed in 284, performance-258–286 files/hotspots, UI/Windows, Launcher/Capsule, schema/protocol and recovery state machines.
   go_gate: Exact definition/all callers/implementors and Cargo feature graph, production versus test use, before/after surface and net deletion, why direct owner access is valid, invariants, forbidden paths and focused compile/test matrix. Reject moves that merely relocate the same API or require a new builder/facade.
-  next_action: Owner performs two non-overlapping read-only surface inventories and obtains fixed reviewer pre-edit review; no implementation is authorized.
-  validation: Pending.
+  design_intent: Remove an externally selectable feature and forwarding surface that have no cross-crate caller, leaving production and child-module tests on the direct owner implementation without introducing any wrapper or replacement abstraction.
+  problem_model: mcp-service defines an empty `test-support` feature solely activated by a duplicate thread-service dev dependency. The feature conditionally re-exports four app_tools helpers at crate root, but all production callers are inside app_tools and all direct tests are its cfg(test) child module, which can access private parent items.
+  invariants: App enablement/defaults, managed requirement constraints, approval precedence, tool lookup/annotations, connector projection, test behavior, normal production dependencies and thread-service test-support behavior remain unchanged; helper bodies remain byte-identical.
+  forbidden_paths: No helper body/test/assertion changes, replacement test wrapper/module/export, other feature/dependency cleanup, service API/config/schema/protocol changes, ThreadService convenience methods, UI/Windows/Launcher/Capsule/recovery or recent hotspots.
+  implementation_shape: Delete mcp-service's entire features section and four conditional crate-root reexports; change exactly four app_tools `pub fn` declarations to private `fn`; delete the duplicate thread-service dev-dependency line while retaining its normal mcp-service dependency.
+  next_action: Owner implements the exact four-file deletion, obtains fixed reviewer actual-diff PASS, runs the focused compile/test and feature-graph matrix, and commits canonical main.
+  validation: Two inventories completed. Node inventory found only a packaged test helper whose removal crosses excluded packaging boundaries and rejected it. Rust inventory closed the feature definition, sole activation, all root reexports, helper callers and test module privacy. Workspace search found no external caller/implementor/reexport; the four helpers have only same-module production callers and child-module tests. Before/after removes one feature, four cfg/root forwards, one duplicate dev dependency and four public visibilities with zero new API/type/module/dependency. Fixed reviewer initially rejected replacing the dev edge with another duplicate default edge; revised pure deletion PASSed pre-edit. Required matrix: 24 focused app_tools tests; full mcp-service suite/check; thread-service lib test no-run; non-release app-server build; app-server normal/build feature graph; exact search proves feature/activation/root exports gone; target rustfmt/diff; Cargo.lock unchanged.
   commit: none
 
 - id: performance-code-health-286-backend-serialization-audit
