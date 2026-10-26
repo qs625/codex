@@ -21,7 +21,6 @@ const CREATE_TARGET_LIFECYCLE_LIMITS = Object.freeze({
   maxCandidates: 32,
   maxFramesPerTarget: 8,
   maxObservations: 64,
-  maxLateWatches: 8,
   maxTombstones: 32,
 });
 
@@ -388,7 +387,6 @@ function createCreateTargetLifecycleCoordinator({
   const candidates = new Map();
   const observations = new Map();
   const sessionTargets = new Map();
-  const lateWatches = new Set();
   const tombstones = new Map();
   let disposed = false;
 
@@ -485,22 +483,18 @@ function createCreateTargetLifecycleCoordinator({
     }
   }
 
-  function succeedToken(token, { watchForLateAttach = false } = {}) {
+  function succeedToken(token) {
     const targetId = token.targetId;
     if (!targetId || token.settled) {
       return;
     }
-    if (watchForLateAttach) {
-      if (lateWatches.size >= limits.maxLateWatches) {
-        candidates.delete(targetId);
-        failToken(token, "Target attachment was not observed in time");
-        return;
-      }
-      flushCandidate(targetId);
-      lateWatches.add(targetId);
-    } else {
-      flushCandidate(targetId);
+    if (
+      !candidateHasAttached(candidates.get(targetId)) &&
+      !observations.get(targetId)?.attachedForwarded
+    ) {
+      return;
     }
+    flushCandidate(targetId);
     if (!settleToken(token)) {
       return;
     }
@@ -519,7 +513,8 @@ function createCreateTargetLifecycleCoordinator({
       failToken(token, "Target creation timed out");
       return;
     }
-    succeedToken(token, { watchForLateAttach: true });
+    candidates.delete(token.targetId);
+    failToken(token, "Target attachment was not observed in time");
   }
 
   function registerCreate(id) {
@@ -586,7 +581,7 @@ function createCreateTargetLifecycleCoordinator({
       succeedToken(token);
       return;
     }
-    if (observation?.attachedSeen) {
+    if (observation?.attachedForwarded) {
       succeedToken(token);
     }
   }
@@ -614,8 +609,7 @@ function createCreateTargetLifecycleCoordinator({
       failUnknownTokens("Target lifecycle observation capacity exceeded");
       for (const existingTargetId of [...observations.keys()]) {
         if (
-          !associatedByTargetId.has(existingTargetId) &&
-          !lateWatches.has(existingTargetId)
+          !associatedByTargetId.has(existingTargetId)
         ) {
           observations.delete(existingTargetId);
         }
@@ -624,7 +618,7 @@ function createCreateTargetLifecycleCoordinator({
     if (observations.size >= limits.maxObservations) {
       return null;
     }
-    observation = { attachedSeen: false };
+    observation = { attachedForwarded: false };
     observations.set(targetId, observation);
     return observation;
   }
@@ -750,7 +744,6 @@ function createCreateTargetLifecycleCoordinator({
       }
       candidates.delete(targetId);
       observations.delete(targetId);
-      lateWatches.delete(targetId);
       const token = associatedByTargetId.get(targetId);
       if (token) {
         failToken(token, `Target ${targetId} closed before attachment`);
@@ -790,18 +783,6 @@ function createCreateTargetLifecycleCoordinator({
       sessionTargets.set(sessionId, targetId);
     }
     const observation = ensureObservation(targetId);
-    if (method === "Target.attachedToTarget" && observation) {
-      observation.attachedSeen = true;
-    }
-
-    if (lateWatches.has(targetId)) {
-      writePayload(frame.payload, frame.opcode);
-      if (method === "Target.attachedToTarget") {
-        lateWatches.delete(targetId);
-      }
-      return;
-    }
-
     const associated = associatedByTargetId.get(targetId);
     const existingCandidate = candidates.get(targetId);
     const filtered = filterBrowserBackendMessage(frame.payload);
@@ -817,12 +798,29 @@ function createCreateTargetLifecycleCoordinator({
           succeedToken(associated);
         }
       } else if (filtered) {
-        writePayload(filtered, frame.opcode);
+        const forwarded = writePayload(filtered, frame.opcode);
+        if (
+          forwarded &&
+          method === "Target.attachedToTarget" &&
+          observation
+        ) {
+          observation.attachedForwarded = true;
+          if (associated) {
+            succeedToken(associated);
+          }
+        }
       }
       return;
     }
     if (filtered) {
-      writePayload(filtered, frame.opcode);
+      const forwarded = writePayload(filtered, frame.opcode);
+      if (
+        forwarded &&
+        method === "Target.attachedToTarget" &&
+        observation
+      ) {
+        observation.attachedForwarded = true;
+      }
     }
   }
 
@@ -844,7 +842,6 @@ function createCreateTargetLifecycleCoordinator({
     candidates.clear();
     observations.clear();
     sessionTargets.clear();
-    lateWatches.clear();
     tombstones.clear();
   }
 

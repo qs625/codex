@@ -203,7 +203,7 @@ test("createTarget lifecycle times out unknown targets once", () => {
   ]);
 });
 
-test("createTarget lifecycle lets a late empty attachment pass after fallback success", () => {
+test("createTarget lifecycle errors known targets that never attach", () => {
   const timers = createManualTimers();
   const harness = createLifecycleHarness({ timers });
   const token = harness.coordinator.registerCreate(1);
@@ -213,8 +213,30 @@ test("createTarget lifecycle lets a late empty attachment pass after fallback su
   harness.backend(emptyAttached("target-a", "session-a"));
 
   assert.deepEqual(harness.messages(), [
-    { id: 1, result: { targetId: "target-a" } },
+    {
+      id: 1,
+      error: {
+        code: -32000,
+        message: "Target attachment was not observed in time",
+      },
+    },
+  ]);
+});
+
+test("createTarget lifecycle does not trust a previously hidden attachment", () => {
+  const harness = createLifecycleHarness();
+  harness.backend(emptyAttached("target-a", "stale-session"));
+
+  const token = harness.coordinator.registerCreate(1);
+  harness.coordinator.resolveCreate(token, "target-a");
+
+  assert.deepEqual(harness.messages(), []);
+
+  harness.backend(emptyAttached("target-a", "session-a"));
+
+  assert.deepEqual(harness.messages(), [
     emptyAttached("target-a", "session-a"),
+    { id: 1, result: { targetId: "target-a" } },
   ]);
 });
 
@@ -250,7 +272,6 @@ test("createTarget lifecycle enforces pending capacity before target creation", 
       maxCandidates: 2,
       maxFramesPerTarget: 3,
       maxObservations: 2,
-      maxLateWatches: 1,
       maxTombstones: 2,
     },
   });
@@ -340,7 +361,6 @@ test("createTarget lifecycle recovers tombstone capacity without stale tokens", 
     maxCandidates: 2,
     maxFramesPerTarget: 3,
     maxObservations: 2,
-    maxLateWatches: 1,
     maxTombstones: 1,
   };
   const harness = createLifecycleHarness({ limits });
@@ -383,7 +403,6 @@ test("createTarget lifecycle does not create an orphan candidate after capacity 
       maxCandidates: 1,
       maxFramesPerTarget: 3,
       maxObservations: 3,
-      maxLateWatches: 1,
       maxTombstones: 1,
     },
   });
@@ -513,39 +532,6 @@ test("createTarget lifecycle dispose cancels timers and late completions", () =>
 
   assert.equal(timers.size(), 0);
   assert.deepEqual(harness.messages(), []);
-});
-
-test("createTarget lifecycle errors instead of overflowing late attachment watches", () => {
-  const timers = createManualTimers();
-  const harness = createLifecycleHarness({
-    timers,
-    limits: {
-      maxPending: 2,
-      maxCandidates: 2,
-      maxFramesPerTarget: 3,
-      maxObservations: 2,
-      maxLateWatches: 1,
-      maxTombstones: 2,
-    },
-  });
-  const first = harness.coordinator.registerCreate(1);
-  harness.coordinator.resolveCreate(first, "target-a");
-  timers.fireAll();
-
-  const second = harness.coordinator.registerCreate(2);
-  harness.coordinator.resolveCreate(second, "target-b");
-  timers.fireAll();
-
-  assert.deepEqual(harness.messages(), [
-    { id: 1, result: { targetId: "target-a" } },
-    {
-      id: 2,
-      error: {
-        code: -32000,
-        message: "Target attachment was not observed in time",
-      },
-    },
-  ]);
 });
 
 test("createTarget lifecycle keeps only the latest infoChanged at its arrival position", () => {
