@@ -310,10 +310,6 @@ pub fn set_thread_service_test_mode(enabled: bool) {
     thread::set_thread_service_test_mode_for_tests(enabled);
 }
 
-pub fn set_deterministic_process_ids(enabled: bool) {
-    command_service::set_deterministic_process_ids_for_tests(enabled);
-}
-
 pub fn auth_manager_from_auth(auth: CodexAuth) -> Arc<AuthManager> {
     AuthManager::from_auth_for_testing(auth)
 }

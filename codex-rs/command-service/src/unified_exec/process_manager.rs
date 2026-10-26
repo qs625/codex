@@ -1,5 +1,7 @@
 use std::sync::Arc;
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicBool;
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::Ordering;
 use tokio::time::Duration;
 use tokio::time::Instant;
@@ -88,11 +90,10 @@ const NETWORK_ACCESS_DENIED_MESSAGE: &str =
 const LATE_NETWORK_DENIAL_GRACE_PERIOD: Duration = Duration::from_millis(100);
 
 /// Test-only override for deterministic unified exec process IDs.
-///
-/// In production builds this value should remain at its default (`false`) and
-/// must not be toggled.
+#[cfg(any(test, feature = "test-support"))]
 static FORCE_DETERMINISTIC_PROCESS_IDS: AtomicBool = AtomicBool::new(false);
 
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn set_deterministic_process_ids_for_tests(enabled: bool) {
     FORCE_DETERMINISTIC_PROCESS_IDS.store(enabled, Ordering::Relaxed);
 }
@@ -253,12 +254,19 @@ fn command_session_error_from_unified_exec(err: UnifiedExecError) -> CommandSess
     CommandSessionError::new(err.to_string())
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn deterministic_process_ids_forced_for_tests() -> bool {
     FORCE_DETERMINISTIC_PROCESS_IDS.load(Ordering::Relaxed)
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn should_use_deterministic_process_ids() -> bool {
     cfg!(test) || deterministic_process_ids_forced_for_tests()
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+fn should_use_deterministic_process_ids() -> bool {
+    false
 }
 
 fn exec_server_params_for_request(

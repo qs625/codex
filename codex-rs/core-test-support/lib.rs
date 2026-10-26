@@ -54,7 +54,7 @@ static TEST_ARG0_PATH_ENTRY: OnceLock<Option<Arg0PathEntryGuard>> = OnceLock::ne
 #[ctor]
 fn enable_deterministic_unified_exec_process_ids_for_tests() {
     thread_service::test_support::set_thread_service_test_mode(/*enabled*/ true);
-    thread_service::test_support::set_deterministic_process_ids(/*enabled*/ true);
+    command_service::set_deterministic_process_ids_for_tests(/*enabled*/ true);
 }
 
 #[ctor]

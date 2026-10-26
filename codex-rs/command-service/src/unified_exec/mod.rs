@@ -60,6 +60,7 @@ pub(crate) use runtime_types::CommandProcessPruneMeta;
 pub(crate) use runtime_types::ProcessState;
 pub(crate) use runtime_types::command_process_id_to_prune;
 
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn set_deterministic_process_ids_for_tests(enabled: bool) {
     process_manager::set_deterministic_process_ids_for_tests(enabled);
 }
