@@ -60,6 +60,27 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: feature-310-post-compact-context-inspector
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: feature/post-compact-context-inspector
+  task_type: frontend_backend_observability_feature
+  depends_on: design-309 accepted direction and canonical main afd77dee7; independent of the frozen feature-308 draft and Windows-only code-health-303 validation branch, which remains preserved
+  files: injected-context typed projection only as minimally required; root-worker conversation projection/grouping, shared selection state, RightPanel Thread Analysis Context Inspector, semantic section renderers, focused tests
+  base_commit: afd77dee7baca3d7ac65816e1ed4a4178dcda9ff
+  status: authorized_pending_owner_start
+  objective: Replace post-compaction per-section Init Context conversation items with one lightweight restoration summary and add a RightPanel inspector whose overview and detail presentation follow each section's semantics, including Skills, Plugins, Apps, Agents, Workflows, Permissions and Agent Role, while preserving exact model-visible text as the audit view.
+  interaction_contract: Compact summary remains a distinct lifecycle item. The following injected context is represented by one selectable low-noise conversation row. Selecting it opens Context Inspector mode inside the existing Thread Analysis panel. The inspector shows an overview and section-specific semantic summaries/details; selecting a section updates only the right panel and never appends conversation items. Exact model-visible text remains available for every section. Empty, unsupported and malformed sections degrade to a bounded generic text view without losing audit evidence.
+  design_intent: Conversation proves that context was restored without repeating every section as a heavy tool item; the right panel is the sole detailed observation surface. Reuse existing typed InjectedContextItem and ToolRow/detail infrastructure where appropriate, but do not give context sections tool execution semantics or status language such as completed.
+  invariants: Preserve EventMsg -> ThreadItem typed display ownership, exact section text, reload/cold-history behavior, compact ordering, normal startup Init Context, tools snapshots and unrelated Tool Item rendering. Do not parse raw marker text in the client to claim provenance or truncation. Do not expose editing/enabling controls that runtime does not support.
+  forbidden_paths: No raw marker reconstruction as the data authority; no one-card-per-section conversation rendering; no duplicate details in conversation and panel; no broad RightPanel rewrite; no speculative durable state machine; no coupling to feature-308 reconciliation; no deletion or overwrite of the preserved Windows validation branch.
+  implementation_shape: First group one InjectedContextItem into one conversation entry and lift selected item/section state above ConversationVirtualList. Add Context Inspector mode to existing Thread Analysis. Render current typed label/text with semantic adapters for known section categories and a generic fallback, always retaining exact text. Add only the smallest backend typed metadata needed for correctness; frontend-computable payload bytes must be labeled as captured bytes. Explicit compaction linkage or trusted provenance may be added only if implemented end-to-end at the authoritative assembly/projection boundary.
+  regression_matrix: Post-compact summary followed by one context row; fresh startup Init Context; Skills/Plugins/Apps/Agents/Workflows/Permissions/Agent Role semantic renderers; unknown/empty/large/malformed section fallback; exact text audit; panel selection switching and persistence across virtualization; reload/cold history; compact summary remains separate; tools snapshots and ordinary Tool Items unchanged; focused frontend tests and non-release app-server build if protocol/backend changes.
+  next_action: Preserve the dev-3 Windows branch, create feature/post-compact-context-inspector from canonical main, implement through fixed reviewer and focused verification, then return a commit for canonical merge.
+  validation: Design gallery accepted as an initial direction. Read-only discovery confirmed typed InjectedContextItem title/preview/sections and exact section text already exist; current client creates one synthetic entry per section and keeps selection local to ConversationVirtualList. ContextCompaction is separately typed, while its summary is currently discarded in the conversation projection. Frontend-only implementation can truthfully show labels, exact text and captured payload bytes; trusted provenance/truncation/compact association requires minimal backend metadata.
+  commit: pending
+
 - id: design-309-conversation-init-context-tool-items-v3
   owner: /self/ui_design
   reviewer: design self-review plus PM visual acceptance
