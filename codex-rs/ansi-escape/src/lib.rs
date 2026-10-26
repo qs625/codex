@@ -26,13 +26,13 @@ fn expand_tabs(s: &str) -> std::borrow::Cow<'_, str> {
 pub fn ansi_escape_line(s: &str) -> Line<'static> {
     // Normalize tabs to spaces to avoid odd gutter collisions in transcript mode.
     let s = expand_tabs(s);
-    let text = ansi_escape(&s);
-    match text.lines.as_slice() {
+    let lines = ansi_escape(&s).lines;
+    match lines.as_slice() {
         [] => "".into(),
-        [only] => only.clone(),
+        [_] => lines.into_iter().next().unwrap(),
         [first, rest @ ..] => {
             tracing::warn!("ansi_escape_line: expected a single line, got {first:?} and {rest:?}");
-            first.clone()
+            lines.into_iter().next().unwrap()
         }
     }
 }
