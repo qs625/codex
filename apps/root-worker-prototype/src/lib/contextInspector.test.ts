@@ -4,8 +4,11 @@ import assert from "node:assert/strict";
 import {
   buildContextSectionPresentation,
   contextCapturedBytes,
+  contextInspectorTitle,
   findInjectedContextItem,
   findVisibleInjectedContextItem,
+  initialContextInspectorUiState,
+  reduceContextInspectorUiState,
 } from "./contextInspector";
 import type { ThreadItem } from "../types";
 
@@ -20,6 +23,7 @@ test("uses only known structured discriminants for semantic presentation", () =>
     truncatedDescriptionCount: 0,
   });
   assert.equal(skills.kind, "skills");
+  assert.equal(skills.availability, "structured");
   assert.equal(skills.summaryLabel, "Skill context UI summary");
   assert.equal(skills.structured?.type, "skills");
 
@@ -28,12 +32,110 @@ test("uses only known structured discriminants for semantic presentation", () =>
     eyebrow: "Context",
     summaryLabel: "Exact text",
     structured: null,
+    availability: "missing",
   });
   assert.equal(
     buildContextSectionPresentation(
       { type: "futureVariant" } as never,
     ).structured,
     null,
+  );
+});
+
+test("distinguishes typed empty, missing, malformed, and unknown payloads", () => {
+  const typedEmpty = buildContextSectionPresentation({
+    type: "agents",
+    agents: [],
+    omittedCount: 0,
+  });
+  assert.equal(typedEmpty.availability, "structured");
+
+  const malformed = buildContextSectionPresentation({
+    type: "skills",
+    skills: [{ name: "broken" }],
+    rootAliases: [],
+    totalCount: 1,
+    omittedCount: 0,
+    truncatedDescriptionChars: 0,
+    truncatedDescriptionCount: 0,
+  } as never);
+  assert.equal(malformed.availability, "malformed");
+  assert.equal(malformed.structured, null);
+
+  const unknown = buildContextSectionPresentation({
+    type: "instructions",
+    documents: [],
+  } as never);
+  assert.equal(unknown.availability, "unknown");
+  assert.equal(
+    buildContextSectionPresentation(undefined).availability,
+    "missing",
+  );
+});
+
+test("context inspector state retains per-section state and resets for a new item", () => {
+  let state = initialContextInspectorUiState("context-1");
+  state = reduceContextInspectorUiState(state, {
+    type: "setMode",
+    sectionKey: "skills:skills",
+    mode: "exact",
+  });
+  state = reduceContextInspectorUiState(state, {
+    type: "toggleDisclosure",
+    disclosureKey: "skills:skills:0:item",
+  });
+  state = reduceContextInspectorUiState(state, {
+    type: "toggleDisclosure",
+    disclosureKey: "tools:tools:0:item",
+  });
+
+  assert.equal(state.modes["skills:skills"], "exact");
+  assert.equal(state.expandedKeys.has("skills:skills:0:item"), true);
+  assert.equal(state.expandedKeys.has("tools:tools:0:item"), true);
+
+  state = reduceContextInspectorUiState(state, {
+    type: "collapseSection",
+    sectionKey: "skills:skills",
+  });
+  assert.equal(state.expandedKeys.has("skills:skills:0:item"), false);
+  assert.equal(state.expandedKeys.has("tools:tools:0:item"), true);
+
+  state = reduceContextInspectorUiState(state, {
+    type: "resetItem",
+    itemId: "context-2",
+  });
+  assert.deepEqual(state.modes, {});
+  assert.equal(state.expandedKeys.size, 0);
+});
+
+test("context titles use only authoritative kind and reason", () => {
+  const item = {
+    type: "injectedContext" as const,
+    id: "context",
+    title: "Misleading persisted title",
+    preview: "",
+    sections: [],
+  };
+  assert.equal(contextInspectorTitle(item), "Context");
+  assert.equal(
+    contextInspectorTitle({ ...item, kind: "initialization" }),
+    "Initialization Context",
+  );
+  assert.equal(
+    contextInspectorTitle({
+      ...item,
+      kind: "compactionBoundary",
+      injectionReason: "compaction",
+    }),
+    "Context after compaction",
+  );
+  assert.equal(
+    contextInspectorTitle({
+      ...item,
+      kind: "compactionBoundary",
+      injectionReason: "initialization",
+    }),
+    "Context",
   );
 });
 

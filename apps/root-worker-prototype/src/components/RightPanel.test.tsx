@@ -160,7 +160,7 @@ test("context inspector renders every structured variant without deriving Markdo
     {
       type: "apps" as const,
       available: true,
-      expected: ["Available", "Yes"],
+      expected: ["Availability", "Enabled"],
     },
     {
       type: "workflows" as const,
@@ -228,7 +228,7 @@ test("context inspector renders every structured variant without deriving Markdo
       activeSubscriptionCount: 3,
       pendingPollEventSourceCount: 2,
       pendingPollEventItemCount: 4,
-      expected: ["Command 7", "call-7", "generated", "output truncated"],
+      expected: ["Command 7", "call-7", "generated", "Output truncated", "Yes"],
     },
   ];
 
@@ -329,7 +329,8 @@ test("context inspector falls back to byte-unchanged audit text without structur
     />,
   );
 
-  assert.match(markup, /No structured facts were captured/);
+  assert.match(markup, /Structured view unavailable/);
+  assert.match(markup, /No typed representation was captured/);
   assert.doesNotMatch(markup, /Skill context UI summary/);
   assert.match(markup, /# Unknown\n  preserve spacing\n&lt;xml \/&gt;/);
 });
@@ -350,6 +351,106 @@ test("context inspector renders an explicit empty typed-item fallback", () => {
 
   assert.match(markup, /No context sections captured/);
   assert.match(markup, /typed item contains no section text/);
+});
+
+test("context inspector keeps large skill collections collapsed with accessible disclosures", () => {
+  const skills = Array.from({ length: 63 }, (_, index) => ({
+    name: `skill-${index + 1}`,
+    description: `Description ${index + 1}`,
+    path: `/skills/${index + 1}/SKILL.md`,
+    scope: "system",
+    pluginId: null,
+  }));
+  const markup = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "skills-63",
+        kind: "initialization",
+        injectionReason: "initialization",
+        title: "Untrusted title",
+        preview: "",
+        sections: [
+          {
+            id: "skills",
+            label: "Skills",
+            text: "exact skills",
+            structured: {
+              type: "skills",
+              skills,
+              rootAliases: [],
+              totalCount: 63,
+              omittedCount: 0,
+              truncatedDescriptionChars: 0,
+              truncatedDescriptionCount: 0,
+            },
+          },
+        ],
+      }}
+      selectedSectionIndex={0}
+    />,
+  );
+
+  assert.match(markup, /Initialization Context/);
+  assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 63);
+  assert.equal((markup.match(/aria-controls=/g) ?? []).length, 63);
+  assert.doesNotMatch(markup, /Collapse all/);
+  assert.doesNotMatch(markup, /Expand all/);
+  assert.match(markup, />Structured</);
+  assert.match(markup, />Exact</);
+});
+
+test("context inspector distinguishes malformed structured data from typed empty", () => {
+  const malformed = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "malformed",
+        title: "Legacy",
+        preview: "",
+        sections: [
+          {
+            label: "Skills",
+            text: "exact malformed payload",
+            structured: {
+              type: "skills",
+              skills: [{ name: "missing required fields" }],
+              rootAliases: [],
+              totalCount: 1,
+              omittedCount: 0,
+              truncatedDescriptionChars: 0,
+              truncatedDescriptionCount: 0,
+            } as never,
+          },
+        ],
+      }}
+      selectedSectionIndex={0}
+    />,
+  );
+  const typedEmpty = renderToStaticMarkup(
+    <ContextInspector
+      item={{
+        type: "injectedContext",
+        id: "typed-empty",
+        title: "Context",
+        preview: "",
+        sections: [
+          {
+            label: "Agents",
+            text: "exact empty agents",
+            structured: { type: "agents", agents: [], omittedCount: 0 },
+          },
+        ],
+      }}
+      selectedSectionIndex={0}
+    />,
+  );
+
+  assert.match(malformed, /typed representation is malformed/i);
+  assert.match(malformed, /exact malformed payload/);
+  assert.match(malformed, /disabled=""/);
+  assert.match(typedEmpty, /No agent types captured/);
+  assert.doesNotMatch(typedEmpty, /Structured view unavailable/);
 });
 const {
   WORKSPACE_OBJECT_DRAG_TYPE,

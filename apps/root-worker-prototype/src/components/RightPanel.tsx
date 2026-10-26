@@ -1,6 +1,7 @@
 import React, {
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type DragEvent,
@@ -63,6 +64,9 @@ import {
 import {
   buildContextSectionPresentation,
   contextCapturedBytes,
+  contextInspectorTitle,
+  initialContextInspectorUiState,
+  reduceContextInspectorUiState,
   type InjectedContextItem,
 } from "../lib/contextInspector";
 import {
@@ -1460,6 +1464,18 @@ export function ContextInspector({
   selectedSectionIndex: number | null;
   onSelectSection?: (sectionIndex: number | null) => void;
 }) {
+  const [uiState, dispatchUi] = useReducer(
+    reduceContextInspectorUiState,
+    item.id,
+    initialContextInspectorUiState,
+  );
+  useEffect(() => {
+    dispatchUi({ type: "resetItem", itemId: item.id });
+  }, [item.id]);
+  const effectiveUiState =
+    uiState.itemId === item.id
+      ? uiState
+      : initialContextInspectorUiState(item.id);
   const selectedSection =
     selectedSectionIndex == null
       ? null
@@ -1489,7 +1505,7 @@ export function ContextInspector({
       <div className="skills-scroll context-inspector-scroll">
         <section className="context-inspector-identity">
           <span className="context-section-eyebrow">Captured context</span>
-          <strong>{item.title || "Context restored"}</strong>
+          <strong>{contextInspectorTitle(item)}</strong>
           {item.preview ? <p>{item.preview}</p> : null}
           {item.injectionReason ? (
             <p>Injection reason: {item.injectionReason}</p>
@@ -1509,6 +1525,13 @@ export function ContextInspector({
             label={selectedSection.label}
             text={selectedSection.text}
             presentation={selectedPresentation}
+            sectionKey={contextSectionStateKey(
+              selectedSection,
+              selectedSectionIndex ?? 0,
+              selectedPresentation.kind,
+            )}
+            uiState={effectiveUiState}
+            dispatchUi={dispatchUi}
           />
         ) : (
           <ContextInspectorOverview
@@ -1579,30 +1602,107 @@ function ContextInspectorSection({
   label,
   text,
   presentation,
+  sectionKey,
+  uiState,
+  dispatchUi,
 }: {
   index: number;
   label: string;
   text: string;
   presentation: ReturnType<typeof buildContextSectionPresentation>;
+  sectionKey: string;
+  uiState: ReturnType<typeof initialContextInspectorUiState>;
+  dispatchUi: React.Dispatch<
+    Parameters<typeof reduceContextInspectorUiState>[1]
+  >;
 }) {
+  const mode =
+    presentation.availability === "structured"
+      ? (uiState.modes[sectionKey] ?? "structured")
+      : "exact";
+  const expandedKeys = [...uiState.expandedKeys].filter((key) =>
+    key.startsWith(`${sectionKey}:`),
+  );
+  const collapseAll =
+    expandedKeys.length > 0
+      ? () => dispatchUi({ type: "collapseSection", sectionKey })
+      : undefined;
   return (
     <>
       <section className="context-inspector-semantic">
-        <span className="context-section-eyebrow">{presentation.eyebrow}</span>
-        <h3>{label.trim() || `Section ${index + 1}`}</h3>
+        <div className="context-section-header">
+          <div>
+            <span className="context-section-eyebrow">
+              {presentation.eyebrow}
+            </span>
+            <h3>{label.trim() || `Section ${index + 1}`}</h3>
+          </div>
+          {mode === "structured" && collapseAll ? (
+            <button
+              type="button"
+              className="context-inspector-collapse"
+              onClick={collapseAll}
+            >
+              Collapse all
+            </button>
+          ) : null}
+        </div>
         <span className="context-inspector-summary-label">
           {presentation.summaryLabel}
         </span>
-        {presentation.structured ? (
-          <StructuredContextFacts structured={presentation.structured} />
-        ) : (
+        <div
+          className="context-inspector-mode-switch"
+          role="group"
+          aria-label="Context presentation"
+        >
+          <button
+            type="button"
+            className={mode === "structured" ? "selected" : ""}
+            disabled={presentation.availability !== "structured"}
+            aria-pressed={mode === "structured"}
+            onClick={() =>
+              dispatchUi({ type: "setMode", sectionKey, mode: "structured" })
+            }
+          >
+            Structured
+          </button>
+          <button
+            type="button"
+            className={mode === "exact" ? "selected" : ""}
+            aria-pressed={mode === "exact"}
+            onClick={() =>
+              dispatchUi({ type: "setMode", sectionKey, mode: "exact" })
+            }
+          >
+            Exact
+          </button>
+        </div>
+        {mode === "structured" && presentation.structured ? (
+          <StructuredContextFacts
+            structured={presentation.structured}
+            sectionKey={sectionKey}
+            expandedKeys={uiState.expandedKeys}
+            onToggle={(disclosureKey) =>
+              dispatchUi({ type: "toggleDisclosure", disclosureKey })
+            }
+          />
+        ) : mode === "exact" ? null : (
           <p className="context-inspector-empty-copy">
-            No structured facts were captured. Use the exact audit text below.
+            Structured view unavailable.
           </p>
         )}
+        {presentation.availability !== "structured" ? (
+          <div className="context-inspector-unavailable" role="status">
+            <strong>Structured view unavailable</strong>
+            <span>{structuredUnavailableCopy(presentation.availability)}</span>
+          </div>
+        ) : null}
       </section>
 
-      <section className="context-inspector-exact">
+      <section
+        className="context-inspector-exact"
+        hidden={mode !== "exact"}
+      >
         <div className="context-section-header">
           <div>
             <span className="context-section-eyebrow">Audit view</span>
@@ -1620,171 +1720,500 @@ function ContextInspectorSection({
 
 function StructuredContextFacts({
   structured,
+  sectionKey,
+  expandedKeys,
+  onToggle,
 }: {
   structured: NonNullable<
     ReturnType<typeof buildContextSectionPresentation>["structured"]
   >;
+  sectionKey: string;
+  expandedKeys: ReadonlySet<string>;
+  onToggle: (key: string) => void;
 }) {
   switch (structured.type) {
     case "permissions":
       return (
-        <ContextFactList
-          facts={[
-            ["Approval policy", structured.approvalPolicy],
-            ["Sandbox policy", structured.sandboxPolicy],
-            ["Network access", yesNo(structured.networkAccess)],
-            ["Writable roots", structured.writableRoots],
-            ["Approvals reviewer", structured.approvalsReviewer ?? "None"],
-            ["Exec approvals", yesNo(structured.execPermissionApprovals)],
-            ["Permission requests", yesNo(structured.requestPermissionsTool)],
-          ]}
-        />
+        <div className="context-inspector-status-groups">
+          <SemanticGroup title="Approval">
+            <ContextFactList
+              facts={[
+                ["Policy", structured.approvalPolicy || "Unknown"],
+                [
+                  "Interactive approval",
+                  statusBadge(structured.execPermissionApprovals),
+                ],
+                ["Reviewer", structured.approvalsReviewer ?? "Unknown"],
+              ]}
+            />
+          </SemanticGroup>
+          <SemanticGroup title="Sandbox">
+            <ContextFactList
+              facts={[
+                ["Policy", structured.sandboxPolicy || "Unknown"],
+                ["Writable roots", structured.writableRoots],
+              ]}
+            />
+          </SemanticGroup>
+          <SemanticGroup title="Network">
+            <ContextFactList
+              facts={[["Access", statusBadge(structured.networkAccess)]]}
+            />
+          </SemanticGroup>
+          <SemanticGroup title="Requestable permissions">
+            <ContextFactList
+              facts={[
+                ["Permission requests", statusBadge(structured.requestPermissionsTool)],
+              ]}
+            />
+          </SemanticGroup>
+        </div>
       );
     case "apps":
-      return <ContextFactList facts={[["Available", yesNo(structured.available)]]} />;
+      return (
+        <SemanticGroup title="App connectors">
+          <ContextFactList
+            facts={[["Availability", statusBadge(structured.available)]]}
+          />
+          <p className="context-inspector-note">
+            No connector inventory was captured in this typed snapshot.
+          </p>
+        </SemanticGroup>
+      );
     case "skills":
       return (
-        <ContextFactList
-          facts={[
-            ["Total", structured.totalCount],
-            ["Omitted", structured.omittedCount],
-            ["Root aliases", structured.rootAliases],
-            [
-              "Truncated descriptions",
-              `${structured.truncatedDescriptionCount} (${structured.truncatedDescriptionChars} chars)`,
-            ],
-            ...structured.skills.map(
-              (skill): [string, ReactNode] => [
-                skill.name,
-                [skill.description, skill.path, skill.scope, skill.pluginId]
-                  .filter(Boolean)
-                  .join(" · "),
-              ],
+        <CollectionRenderer
+          emptyCopy="No skills captured"
+          items={structured.skills.map((skill, itemIndex) => ({
+            key: `${itemIndex}`,
+            title: skill.name,
+            summary: skill.description,
+            meta: `${skill.path} · ${skill.scope}`,
+            detail: (
+              <ContextFactList
+                facts={[
+                  ["Description", skill.description],
+                  ["Location", skill.path],
+                  ["Scope", skill.scope],
+                  ["Plugin", skill.pluginId ?? "None"],
+                ]}
+              />
             ),
-          ]}
+          }))}
+          sectionKey={sectionKey}
+          rendererKind="skills"
+          expandedKeys={expandedKeys}
+          onToggle={onToggle}
+          footer={
+            <ContextFactList
+              facts={[
+                ["Total", structured.totalCount],
+                ["Omitted", structured.omittedCount],
+                ["Root aliases", structured.rootAliases],
+                [
+                  "Truncated descriptions",
+                  `${structured.truncatedDescriptionCount} (${structured.truncatedDescriptionChars} chars)`,
+                ],
+              ]}
+            />
+          }
         />
       );
     case "workflows":
       return (
-        <ContextFactList
-          facts={[
-            ["Omitted", structured.omittedCount],
-            ...structured.workflows.map(
-              (workflow): [string, ReactNode] => [
-                workflow.name,
-                [
-                  workflow.id,
-                  workflow.source,
-                  workflow.description,
-                  ...workflow.whenToUse,
-                ].join(" · "),
-              ],
+        <CollectionRenderer
+          emptyCopy="No workflows captured"
+          items={structured.workflows.map((workflow, itemIndex) => ({
+            key: workflow.id || `${itemIndex}`,
+            title: workflow.name,
+            summary: workflow.description,
+            meta: workflow.source,
+            detail: (
+              <ContextFactList
+                facts={[
+                  ["ID", workflow.id],
+                  ["Source", workflow.source],
+                  ["When to use", workflow.whenToUse],
+                ]}
+              />
             ),
-          ]}
+          }))}
+          sectionKey={sectionKey}
+          rendererKind="workflows"
+          expandedKeys={expandedKeys}
+          onToggle={onToggle}
+          footer={<span>{structured.omittedCount} omitted</span>}
         />
       );
     case "agents":
       return (
-        <ContextFactList
-          facts={[
-            ["Omitted", structured.omittedCount],
-            ...structured.agents.map(
-              (agent): [string, ReactNode] => [
-                agent.name,
-                [agent.description, agent.source].filter(Boolean).join(" · "),
-              ],
+        <CollectionRenderer
+          emptyCopy="No agent types captured"
+          items={structured.agents.map((agent, itemIndex) => ({
+            key: `${itemIndex}`,
+            title: agent.name,
+            summary: agent.description,
+            meta: agent.source ?? "Source not recorded",
+            detail: (
+              <ContextFactList
+                facts={[
+                  ["Description", agent.description],
+                  ["Source", agent.source ?? "Not recorded"],
+                ]}
+              />
             ),
-          ]}
+          }))}
+          sectionKey={sectionKey}
+          rendererKind="agents"
+          expandedKeys={expandedKeys}
+          onToggle={onToggle}
+          footer={<span>{structured.omittedCount} omitted</span>}
         />
       );
     case "plugins":
       return (
-        <ContextFactList
-          facts={structured.plugins.map((plugin) => [
-            plugin.displayName,
-            plugin.description ?? "No description",
-          ])}
+        <CollectionRenderer
+          emptyCopy="No plugins captured"
+          items={structured.plugins.map((plugin, itemIndex) => ({
+            key: `${itemIndex}`,
+            title: plugin.displayName,
+            summary: plugin.description ?? "No description captured",
+            meta: "Availability not recorded",
+            detail: (
+              <ContextFactList
+                facts={[
+                  ["Description", plugin.description ?? "Not recorded"],
+                  ["Status", "Unknown"],
+                ]}
+              />
+            ),
+          }))}
+          sectionKey={sectionKey}
+          rendererKind="plugins"
+          expandedKeys={expandedKeys}
+          onToggle={onToggle}
         />
       );
     case "agentRole":
       return (
-        <ContextFactList
-          facts={[
-            ["Role", structured.name],
-            ["Source", structured.source ?? "Not recorded"],
-          ]}
-        />
+        <SemanticGroup title="Role identity">
+          <ContextFactList
+            facts={[
+              ["Role", structured.name],
+              ["Source", structured.source ?? "Not recorded"],
+            ]}
+          />
+          <p className="context-inspector-note">
+            The exact role document remains available in Exact.
+          </p>
+        </SemanticGroup>
       );
     case "environment":
       return (
-        <ContextFactList
-          facts={[
-            ["Current date", structured.currentDate ?? "Not recorded"],
-            ["Timezone", structured.timezone ?? "Not recorded"],
-            ...(structured.network
-              ? [
+        <div className="context-inspector-status-groups">
+          <SemanticGroup title="Session">
+            <ContextFactList
+              facts={[
+                ["Current date", structured.currentDate ?? "Unknown"],
+                ["Timezone", structured.timezone ?? "Unknown"],
+              ]}
+            />
+          </SemanticGroup>
+          {structured.environments.map((environment, environmentIndex) => (
+            <SemanticGroup
+              key={`${environment.id}:${environmentIndex}`}
+              title={environment.id ?? `Environment ${environmentIndex + 1}`}
+            >
+              <ContextFactList
+                facts={[
+                  ["Working directory", environment.cwd],
+                  ["Shell", environment.shell],
+                ]}
+              />
+            </SemanticGroup>
+          ))}
+          {structured.network ? (
+            <SemanticGroup title="Network policy">
+              <ContextFactList
+                facts={[
                   ["Allowed domains", structured.network.allowedDomains],
                   ["Denied domains", structured.network.deniedDomains],
-                ] satisfies Array<[string, ReactNode]>
-              : []),
-            ...structured.environments.map(
-              (environment, environmentIndex): [string, ReactNode] => [
-                environment.id ?? `Environment ${environmentIndex + 1}`,
-                `${environment.cwd} · ${environment.shell}`,
-              ],
-            ),
-          ]}
-        />
+                ]}
+              />
+            </SemanticGroup>
+          ) : null}
+        </div>
       );
     case "multiAgentContext":
       return (
-        <ContextFactList
-          facts={[
-            ["Current thread", structured.currentThreadPath],
-            ["Direct subagents", structured.directSubagentPaths],
-          ]}
-        />
+        <SemanticGroup title="Agent topology">
+          <div className="context-inspector-path">
+            {structured.currentThreadPath || "Unknown path"}
+          </div>
+          {structured.directSubagentPaths.length > 0 ? (
+            <ul className="context-inspector-compact-list">
+              {structured.directSubagentPaths.map((path) => (
+                <li key={path}>{path}</li>
+              ))}
+            </ul>
+          ) : (
+            <TypedEmpty copy="No direct subagents captured" />
+          )}
+        </SemanticGroup>
       );
     case "runtimeActivity":
       return (
-        <ContextFactList
-          facts={[
-            ["Active subscriptions", structured.activeSubscriptionCount],
-            ["Pending event sources", structured.pendingPollEventSourceCount],
-            ["Pending event items", structured.pendingPollEventItemCount],
-            ...structured.runningCommands.map(
-              (command): [string, ReactNode] => [
-                `Command ${command.commandId}`,
-                [
-                  command.label,
-                  command.callId,
-                  command.tty ? "TTY" : "No TTY",
-                  `notify: ${command.notifyOn}`,
-                  command.latestOutputTail,
-                  command.outputTruncated ? "output truncated" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-              ],
-            ),
-          ]}
-        />
+        <div className="context-inspector-status-groups">
+          <p className="context-inspector-snapshot-note">
+            Captured snapshot — not live
+          </p>
+          <SemanticGroup title={`Commands (${structured.runningCommands.length})`}>
+            {structured.runningCommands.length > 0 ? (
+              <CollectionRenderer
+                emptyCopy="No captured commands"
+                items={structured.runningCommands.map((command) => ({
+                  key: String(command.commandId),
+                  title: `Command ${command.commandId}`,
+                  summary: command.label,
+                  meta: command.callId,
+                  detail: (
+                    <ContextFactList
+                      facts={[
+                        ["TTY", yesNo(command.tty)],
+                        ["Notify", command.notifyOn],
+                        ["Latest output", command.latestOutputTail ?? "None"],
+                        ["Output truncated", yesNo(command.outputTruncated)],
+                      ]}
+                    />
+                  ),
+                }))}
+                sectionKey={sectionKey}
+                rendererKind="runtime-command"
+                expandedKeys={expandedKeys}
+                onToggle={onToggle}
+              />
+            ) : (
+              <TypedEmpty copy="No captured commands" />
+            )}
+          </SemanticGroup>
+          <SemanticGroup
+            title={`Pending events (${structured.pendingPollEventItemCount})`}
+          >
+            <ContextFactList
+              facts={[
+                ["Sources", structured.pendingPollEventSourceCount],
+                ["Items", structured.pendingPollEventItemCount],
+              ]}
+            />
+          </SemanticGroup>
+          <SemanticGroup
+            title={`Subscriptions (${structured.activeSubscriptionCount})`}
+          >
+            {structured.activeSubscriptionCount === 0 ? (
+              <TypedEmpty copy="No active subscriptions captured" />
+            ) : (
+              <span>{structured.activeSubscriptionCount} captured</span>
+            )}
+          </SemanticGroup>
+        </div>
       );
     case "tools":
       return (
-        <div className="context-inspector-tool-facts">
-          {structured.tools.map((tool, toolIndex) => (
-            <section key={toolIndex}>
-              <strong>Tool {toolIndex + 1}</strong>
-              <span>{toolSchemaStatus(tool.inputSchema)}</span>
-              <pre>{JSON.stringify(tool.auditJson, null, 2)}</pre>
-            </section>
-          ))}
-        </div>
+        <SemanticGroup title={`Captured tools (${structured.tools.length})`}>
+          {structured.tools.length === 0 ? (
+            <TypedEmpty copy="No tools captured" />
+          ) : (
+            <CollectionRenderer
+              emptyCopy="No tools captured"
+              items={structured.tools.map((tool, toolIndex) => ({
+                key: `${toolIndex}`,
+                title: `Tool ${toolIndex + 1}`,
+                summary: toolSchemaStatus(tool.inputSchema),
+                meta: "Provider-facing audit",
+                detail: (
+                  <ToolDetails
+                    tool={tool}
+                    toolIndex={toolIndex}
+                    sectionKey={sectionKey}
+                    expandedKeys={expandedKeys}
+                    onToggle={onToggle}
+                  />
+                ),
+              }))}
+              sectionKey={sectionKey}
+              rendererKind="tools"
+              expandedKeys={expandedKeys}
+              onToggle={onToggle}
+            />
+          )}
+        </SemanticGroup>
       );
     default:
       return assertNever(structured);
   }
+}
+
+type CollectionItem = {
+  key: string;
+  title: string;
+  summary: string;
+  meta?: string;
+  detail: ReactNode;
+};
+
+function CollectionRenderer({
+  emptyCopy,
+  items,
+  sectionKey,
+  rendererKind,
+  expandedKeys,
+  onToggle,
+  footer,
+}: {
+  emptyCopy: string;
+  items: CollectionItem[];
+  sectionKey: string;
+  rendererKind: string;
+  expandedKeys: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+  footer?: ReactNode;
+}) {
+  if (items.length === 0) {
+    return <TypedEmpty copy={emptyCopy} />;
+  }
+  return (
+    <div className="context-inspector-collection">
+      {items.map((item, index) => {
+        const disclosureKey = `${sectionKey}:${rendererKind}:${index}:${item.key}:item`;
+        const expanded = expandedKeys.has(disclosureKey);
+        const panelId = contextDisclosureId(disclosureKey, index);
+        return (
+          <article
+            key={`${item.key}:${index}`}
+            className={`context-inspector-disclosure${expanded ? " expanded" : ""}`}
+          >
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={panelId}
+              onClick={() => onToggle(disclosureKey)}
+            >
+              <span aria-hidden="true">{expanded ? "⌄" : "›"}</span>
+              <span className="context-inspector-disclosure-copy">
+                <strong>{item.title}</strong>
+                <span>{item.summary}</span>
+                {item.meta ? <small>{item.meta}</small> : null}
+              </span>
+            </button>
+            <div id={panelId} hidden={!expanded}>
+              {item.detail}
+            </div>
+          </article>
+        );
+      })}
+      {footer ? <footer>{footer}</footer> : null}
+    </div>
+  );
+}
+
+function ToolDetails({
+  tool,
+  toolIndex,
+  sectionKey,
+  expandedKeys,
+  onToggle,
+}: {
+  tool: Extract<
+    NonNullable<
+      ReturnType<typeof buildContextSectionPresentation>["structured"]
+    >,
+    { type: "tools" }
+  >["tools"][number];
+  toolIndex: number;
+  sectionKey: string;
+  expandedKeys: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+}) {
+  return (
+    <div className="context-inspector-tool-details">
+      <NestedDisclosure
+        title="Input schema"
+        summary={toolSchemaStatus(tool.inputSchema)}
+        disclosureKey={`${sectionKey}:tools:${toolIndex}:schema`}
+        expandedKeys={expandedKeys}
+        onToggle={onToggle}
+      >
+        {tool.inputSchema.status === "complete" ? (
+          <pre>{JSON.stringify(tool.inputSchema.schema, null, 2)}</pre>
+        ) : (
+          <TypedEmpty copy={toolSchemaStatus(tool.inputSchema)} />
+        )}
+      </NestedDisclosure>
+      <NestedDisclosure
+        title="Raw provider JSON"
+        summary="Exact captured audit value"
+        disclosureKey={`${sectionKey}:tools:${toolIndex}:raw`}
+        expandedKeys={expandedKeys}
+        onToggle={onToggle}
+      >
+        <pre>{JSON.stringify(tool.auditJson, null, 2)}</pre>
+      </NestedDisclosure>
+    </div>
+  );
+}
+
+function NestedDisclosure({
+  title,
+  summary,
+  disclosureKey,
+  expandedKeys,
+  onToggle,
+  children,
+}: {
+  title: string;
+  summary: string;
+  disclosureKey: string;
+  expandedKeys: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+  children: ReactNode;
+}) {
+  const expanded = expandedKeys.has(disclosureKey);
+  const panelId = contextDisclosureId(disclosureKey, 0);
+  return (
+    <section className="context-inspector-nested-disclosure">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => onToggle(disclosureKey)}
+      >
+        <strong>{title}</strong>
+        <span>{summary}</span>
+      </button>
+      <div id={panelId} hidden={!expanded}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function SemanticGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="context-inspector-semantic-group">
+      <h4>{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+function TypedEmpty({ copy }: { copy: string }) {
+  return <div className="context-inspector-typed-empty">{copy}</div>;
 }
 
 function ContextFactList({
@@ -1809,6 +2238,45 @@ function ContextFactList({
         </React.Fragment>
       ))}
     </dl>
+  );
+}
+
+function contextSectionStateKey(
+  section: InjectedContextItem["sections"][number],
+  index: number,
+  rendererKind: string,
+): string {
+  return `${index}:${section.id ?? "section"}:${rendererKind}`;
+}
+
+function contextDisclosureId(key: string, index: number): string {
+  return `context-disclosure-${key.replaceAll(/[^a-zA-Z0-9_-]/g, "-")}-${index}`;
+}
+
+function structuredUnavailableCopy(
+  availability: ReturnType<
+    typeof buildContextSectionPresentation
+  >["availability"],
+): string {
+  switch (availability) {
+    case "missing":
+      return "No typed representation was captured. Showing exact text.";
+    case "malformed":
+      return "The typed representation is malformed. Showing exact text.";
+    case "unknown":
+      return "This typed representation is not recognized. Showing exact text.";
+    case "structured":
+      return "";
+    default:
+      return assertNever(availability);
+  }
+}
+
+function statusBadge(value: boolean): ReactNode {
+  return (
+    <span className={`context-status-badge ${value ? "enabled" : "disabled"}`}>
+      {value ? "Enabled" : "Disabled"}
+    </span>
   );
 }
 
