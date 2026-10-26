@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-302-stdio-uds-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_and_performance_discovery
+  depends_on: code-health-301 closed NO-GO; dev must synchronize to canonical authorization commit
+  files: codex-rs/stdio-to-uds complete crate, plus read-only exact callers/package entrypoints and directly relevant tests
+  base_commit: 953a84268
+  status: discovery_authorized
+  objective: Identify one behavior-preserving simplification, duplicate data movement removal, unnecessary ownership layer, dead surface or redundant dependency in the stdio-to-UDS bridge, with particular attention to production per-chunk/per-connection work; otherwise close the crate as structural NO-GO.
+  constraints: Strictly read-only discovery. Inventory lib/bin public and private surface, process/stream lifecycle, task spawning, buffer/copy boundaries, shutdown/error ordering, platform cfg, tests and every dependency edge. Exclude protocol/framing changes, buffering or backpressure policy changes, reconnect/retry behavior, error text/timing changes, new abstraction/cache/state, caller migration, runtime/UI/Launcher/Capsule and all 258–301 implementation hotspots. No formatting, tests, builds or commits during discovery.
+  go_gate: GO requires a reachable production path, complete caller/ownership/configuration proof, measurable structural or work-count reduction at an existing boundary, exact behavior invariants, before/after counts, smallest implementation and focused regression matrix. Reject speculative micro-optimization, unproven copy savings, replacement facade, semantic consolidation and visibility-only churn. Fixed reviewer pre-edit PASS is required before implementation authorization.
+  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
+  validation: pending
+  commit: pending
+
 - id: code-health-301-otel-init-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
