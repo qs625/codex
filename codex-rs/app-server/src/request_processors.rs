@@ -600,19 +600,14 @@ pub(crate) fn apply_thread_stats_from_rollout_items(thread: &mut Thread, items: 
 }
 
 pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
-    let canonical_tools = turns.iter().find_map(|turn| {
+    let initialization_fact = turns.iter().find_map(|turn| {
         turn.items.iter().find_map(|item| {
-            matches!(
-                item,
-                ThreadItem::InjectedContext {
-                    kind: Some(
-                        protocol::items::InjectedContextKind::InitializationTools
-                            | protocol::items::InjectedContextKind::CompactionTools
-                    ),
-                    ..
-                }
-            )
-            .then(|| (turn.clone(), item.clone()))
+            is_initialization_boundary_item(item).then(|| (turn.clone(), item.clone()))
+        })
+    });
+    let compaction_fact = turns.iter().rev().find_map(|turn| {
+        turn.items.iter().find_map(|item| {
+            is_compaction_boundary_item(item).then(|| (turn.clone(), item.clone()))
         })
     });
     for turn in turns.iter_mut() {
@@ -654,21 +649,46 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
     }
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
-    if let Some((source_turn, item)) = canonical_tools {
+    restore_boundary_fact(turns, initialization_fact, is_initialization_boundary_item);
+    restore_boundary_fact(turns, compaction_fact, is_compaction_boundary_item);
+}
+
+fn is_initialization_boundary_item(item: &ThreadItem) -> bool {
+    matches!(
+        item,
+        ThreadItem::InjectedContext {
+            kind: Some(
+                protocol::items::InjectedContextKind::Initialization
+                    | protocol::items::InjectedContextKind::InitializationTools
+            ),
+            ..
+        }
+    )
+}
+
+fn is_compaction_boundary_item(item: &ThreadItem) -> bool {
+    matches!(
+        item,
+        ThreadItem::InjectedContext {
+            kind: Some(
+                protocol::items::InjectedContextKind::CompactionBoundary
+                    | protocol::items::InjectedContextKind::CompactionTools
+            ),
+            ..
+        }
+    )
+}
+
+fn restore_boundary_fact(
+    turns: &mut Vec<Turn>,
+    fact: Option<(Turn, ThreadItem)>,
+    same_boundary: fn(&ThreadItem) -> bool,
+) {
+    if let Some((source_turn, item)) = fact {
         let item_id = item.id().to_string();
         for turn in turns.iter_mut() {
             turn.items.retain(|candidate| {
-                candidate.id() != item_id
-                    && !matches!(
-                        candidate,
-                        ThreadItem::InjectedContext {
-                            kind: Some(
-                                protocol::items::InjectedContextKind::InitializationTools
-                                    | protocol::items::InjectedContextKind::CompactionTools
-                            ),
-                            ..
-                        }
-                    )
+                candidate.id() != item_id && !same_boundary(candidate)
             });
         }
         turns
@@ -994,6 +1014,7 @@ mod build_api_turns_from_rollout_items_tests {
         ThreadItem::InjectedContext {
             id: id.into(),
             kind: None,
+            injection_reason: None,
             title: "Init Context".into(),
             preview: "Environment".into(),
             sections: Vec::new(),
@@ -1004,11 +1025,18 @@ mod build_api_turns_from_rollout_items_tests {
         ThreadItem::InjectedContext {
             id: id.into(),
             kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+            injection_reason: None,
             title: "Initialization Tools".into(),
             preview: "tool specifications captured at initialization".into(),
             sections: vec![app_server_protocol::InjectedContextSection {
+                id: None,
+                kind: "tools".into(),
+                channel: None,
+                placement: None,
+                order: None,
                 label: "Tools".into(),
                 text: payload.into(),
+                structured: None,
             }],
         }
     }
@@ -1017,11 +1045,18 @@ mod build_api_turns_from_rollout_items_tests {
         ThreadItem::InjectedContext {
             id: id.into(),
             kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+            injection_reason: None,
             title: "Compact-time Tools".into(),
             preview: "tool specifications captured at Compact time".into(),
             sections: vec![app_server_protocol::InjectedContextSection {
+                id: None,
+                kind: "tools".into(),
+                channel: None,
+                placement: None,
+                order: None,
                 label: "Tools".into(),
                 text: payload.into(),
+                structured: None,
             }],
         }
     }
@@ -1191,6 +1226,41 @@ mod build_api_turns_from_rollout_items_tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn pruning_preserves_initialization_and_compaction_facts_independently() {
+        let initialization = initialization_tools("init-tools", "[]");
+        let older_compaction = compaction_tools("compact-tools-old", "[\"old\"]");
+        let compaction = compaction_tools("compact-tools", "[\"latest\"]");
+        let mut turns = vec![
+            completed_turn("initialization", vec![initialization.clone()]),
+            completed_turn(
+                "compact-old",
+                vec![context_compaction("compact-0"), older_compaction],
+            ),
+            completed_turn(
+                "compact-latest",
+                vec![context_compaction("compact-1"), compaction.clone()],
+            ),
+        ];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        let retained = turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter(|item| item.id() == "init-tools" || item.id() == "compact-tools")
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(retained.len(), 2);
+        assert!(retained.contains(&initialization));
+        assert!(retained.contains(&compaction));
+        assert!(turns
+            .iter()
+            .flat_map(|turn| &turn.items)
+            .all(|item| item.id() != "compact-tools-old"));
     }
 
     #[test]
@@ -1382,16 +1452,29 @@ mod build_api_turns_from_rollout_items_tests {
                         protocol::items::InjectedContextItem {
                             id: "ctx-1".to_string(),
                             kind: None,
+                            injection_reason: None,
                             title: "Init Context".to_string(),
                             preview: "Permissions, Environment".to_string(),
                             sections: vec![
                                 protocol::items::InjectedContextSection {
+                                    id: None,
+                                    kind: "other".to_string(),
+                                    channel: None,
+                                    placement: None,
+                                    order: None,
                                     label: "Permissions".to_string(),
                                     text: "danger-full-access".to_string(),
+                                    structured: None,
                                 },
                                 protocol::items::InjectedContextSection {
+                                    id: None,
+                                    kind: "other".to_string(),
+                                    channel: None,
+                                    placement: None,
+                                    order: None,
                                     label: "Environment".to_string(),
                                     text: "cwd=/tmp/project".to_string(),
+                                    structured: None,
                                 },
                             ],
                         },
@@ -1447,11 +1530,18 @@ mod build_api_turns_from_rollout_items_tests {
             protocol::items::TurnItem::InjectedContext(protocol::items::InjectedContextItem {
                 id: "ctx-1".to_string(),
                 kind: None,
+                injection_reason: None,
                 title: "Init Context".to_string(),
                 preview: "Permissions".to_string(),
                 sections: vec![protocol::items::InjectedContextSection {
+                    id: None,
+                    kind: "other".to_string(),
+                    channel: None,
+                    placement: None,
+                    order: None,
                     label: "Permissions".to_string(),
                     text: "danger-full-access".to_string(),
+                    structured: None,
                 }],
             });
         let persisted = persisted_rollout_items(

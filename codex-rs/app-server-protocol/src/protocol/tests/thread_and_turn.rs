@@ -193,17 +193,30 @@ fn thread_turns_items_list_round_trips() {
         data: vec![
             ThreadItem::InjectedContext {
                 id: "item_1".to_string(),
+                injection_reason: None,
                 kind: None,
                 title: "Initial context injected".to_string(),
                 preview: "Permissions • Environment".to_string(),
                 sections: vec![
                     InjectedContextSection {
+                        id: None,
+                        kind: "other".to_string(),
+                        channel: None,
+                        placement: None,
+                        order: None,
                         label: "Permissions".to_string(),
                         text: "Sandbox: workspace-write".to_string(),
+                        structured: None,
                     },
                     InjectedContextSection {
+                        id: None,
+                        kind: "other".to_string(),
+                        channel: None,
+                        placement: None,
+                        order: None,
                         label: "Environment".to_string(),
                         text: "<cwd>/workspace</cwd>".to_string(),
+                        structured: None,
                     },
                 ],
             },
@@ -1068,12 +1081,34 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
                         id: init_context_id.into(),
-                        kind: None,
+                        injection_reason: Some("compaction".into()),
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
                         title: "Init Context".into(),
                         preview: "Permissions • Apps • Skills".into(),
                         sections: vec![protocol::items::InjectedContextSection {
-                            label: "Permissions".into(),
-                            text: "danger-full-access".into(),
+                            id: Some(format!("{init_context_id}:0")),
+                            kind: "tools".into(),
+                            channel: Some("developer".into()),
+                            placement: Some("compactionBoundary".into()),
+                            order: Some(0),
+                            label: "Tools".into(),
+                            text: "[]".into(),
+                            structured: Some(
+                                protocol::protocol::InitContextStructured::Tools {
+                                    tools: vec![protocol::protocol::InitContextToolFact {
+                                        audit_json: serde_json::json!({
+                                            "type": "function",
+                                            "name": "example",
+                                            "parameters": {"type": "object"}
+                                        }),
+                                        input_schema:
+                                            protocol::protocol::InitContextToolInputSchema::Complete {
+                                                schema: serde_json::json!({"type": "object"}),
+                                                captured_bytes: 17,
+                                            },
+                                    }],
+                                },
+                            ),
                         }],
                     },
                 ),
@@ -1101,12 +1136,32 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
             },
             ThreadItem::InjectedContext {
                 id: init_context_id.into(),
-                kind: None,
+                injection_reason: Some("compaction".into()),
+                kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
                 title: "Init Context".into(),
                 preview: "Permissions • Apps • Skills".into(),
                 sections: vec![InjectedContextSection {
-                    label: "Permissions".into(),
-                    text: "danger-full-access".into(),
+                    id: Some(format!("{init_context_id}:0")),
+                    kind: "tools".into(),
+                    channel: Some("developer".into()),
+                    placement: Some("compactionBoundary".into()),
+                    order: Some(0),
+                    label: "Tools".into(),
+                    text: "[]".into(),
+                    structured: Some(protocol::protocol::InitContextStructured::Tools {
+                        tools: vec![protocol::protocol::InitContextToolFact {
+                            audit_json: serde_json::json!({
+                                "type": "function",
+                                "name": "example",
+                                "parameters": {"type": "object"}
+                            }),
+                            input_schema:
+                                protocol::protocol::InitContextToolInputSchema::Complete {
+                                    schema: serde_json::json!({"type": "object"}),
+                                    captured_bytes: 17,
+                                },
+                        }],
+                    }),
                 }],
             },
         ]

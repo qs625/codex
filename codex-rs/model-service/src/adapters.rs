@@ -146,6 +146,7 @@ impl ModelClientApi for LegacyModelClientAdapter {
         let session_telemetry = self.session_telemetry.clone();
         let descriptor_model = self.descriptor.model.clone();
         Box::pin(async move {
+            let prepared_tools_json = request.prepared_tools_json;
             let model = request
                 .model
                 .clone()
@@ -165,6 +166,7 @@ impl ModelClientApi for LegacyModelClientAdapter {
             let (stream, _attempt_context) = session
                 .stream(
                     &prompt,
+                    prepared_tools_json.as_deref(),
                     &model_info,
                     &session_telemetry,
                     request.reasoning_effort,
@@ -435,10 +437,12 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
                 output_schema: request.request.output_schema,
                 output_schema_strict: request.request.output_schema_strict,
             };
+            let prepared_tools_json = request.request.prepared_tools_json;
             let (stream, attempt_context) = self
                 .session
                 .stream(
                     &prompt,
+                    prepared_tools_json.as_deref(),
                     &request.model_info,
                     &request.session_telemetry,
                     request.request.reasoning_effort,

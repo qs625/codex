@@ -26,55 +26,74 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     let projection_items = compact_display_projection_rollout_items(rollout_items);
     apply_thread_stats_from_rollout_items(thread, &projection_items);
     let mut persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
-    if let Some((turn_id, item)) = canonical_tools_from_rollout_items(&projection_items)
-        && !persisted_turns
+    for (turn_id, item) in boundary_facts_from_rollout_items(&projection_items) {
+        if !persisted_turns
             .iter()
             .flat_map(|turn| turn.items.iter())
             .any(|candidate| candidate.id() == item.id())
-    {
-        persisted_turns.insert(
-            0,
-            Turn {
-                id: turn_id,
-                items: vec![item],
-                items_view: TurnItemsView::Full,
-                status: TurnStatus::Completed,
-                error: None,
-                started_at: None,
-                completed_at: None,
-                duration_ms: None,
-            },
-        );
+        {
+            persisted_turns.insert(
+                0,
+                Turn {
+                    id: turn_id,
+                    items: vec![item],
+                    items_view: TurnItemsView::Full,
+                    status: TurnStatus::Completed,
+                    error: None,
+                    started_at: None,
+                    completed_at: None,
+                    duration_ms: None,
+                },
+            );
+        }
     }
     restore_persisted_display_turns(thread, &persisted_turns);
     apply_runtime_activity_items_from_turns(thread, &persisted_turns);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
 }
 
-fn canonical_tools_from_rollout_items(
-    rollout_items: &[RolloutItem],
-) -> Option<(String, ThreadItem)> {
-    rollout_items.iter().find_map(|rollout_item| {
+fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(String, ThreadItem)> {
+    let mut initialization = None;
+    let mut compaction = None;
+    for rollout_item in rollout_items {
         let RolloutItem::EventMsg(event) = rollout_item else {
-            return None;
+            continue;
         };
         let app_server_protocol::ProjectedEventItem::Completed { turn_id, item, .. } =
-            app_server_protocol::project_event_msg_item(event)?
+            (match app_server_protocol::project_event_msg_item(event) {
+                Some(projected) => projected,
+                None => continue,
+            })
         else {
-            return None;
+            continue;
         };
-        matches!(
-            item,
+        let is_initialization = matches!(
+            &item,
             ThreadItem::InjectedContext {
                 kind: Some(
-                    protocol::items::InjectedContextKind::InitializationTools
+                    protocol::items::InjectedContextKind::Initialization
+                        | protocol::items::InjectedContextKind::InitializationTools
+                ),
+                ..
+            }
+        );
+        let is_compaction = matches!(
+            &item,
+            ThreadItem::InjectedContext {
+                kind: Some(
+                    protocol::items::InjectedContextKind::CompactionBoundary
                         | protocol::items::InjectedContextKind::CompactionTools
                 ),
                 ..
             }
-        )
-        .then_some((turn_id, item))
-    })
+        );
+        if is_initialization && initialization.is_none() {
+            initialization = Some((turn_id, item));
+        } else if is_compaction {
+            compaction = Some((turn_id, item));
+        }
+    }
+    initialization.into_iter().chain(compaction).collect()
 }
 
 pub(crate) fn build_display_turns_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<Turn> {
@@ -763,11 +782,18 @@ mod restore_persisted_injected_context_turns_tests {
         ThreadItem::InjectedContext {
             id: id.to_string(),
             kind: None,
+            injection_reason: None,
             title: "Init Context".to_string(),
             preview: "Init Context".to_string(),
             sections: vec![InjectedContextSection {
+                id: None,
+                kind: "other".to_string(),
+                channel: None,
+                placement: None,
+                order: None,
                 label: label.to_string(),
                 text: text.to_string(),
+                structured: None,
             }],
         }
     }
@@ -776,11 +802,18 @@ mod restore_persisted_injected_context_turns_tests {
         ThreadItem::InjectedContext {
             id: id.to_string(),
             kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+            injection_reason: None,
             title: "Initialization Tools".to_string(),
             preview: "tool specifications captured at initialization".to_string(),
             sections: vec![InjectedContextSection {
+                id: None,
+                kind: "tools".to_string(),
+                channel: None,
+                placement: None,
+                order: None,
                 label: "Tools".to_string(),
                 text: text.to_string(),
+                structured: None,
             }],
         }
     }
@@ -1065,11 +1098,18 @@ mod restore_persisted_injected_context_turns_tests {
                     protocol::items::InjectedContextItem {
                         id: "tools-1".to_string(),
                         kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                        injection_reason: None,
                         title: "Initialization Tools".to_string(),
                         preview: "tool specifications captured at initialization".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
+                            id: None,
+                            kind: "tools".to_string(),
+                            channel: None,
+                            placement: None,
+                            order: None,
                             label: "Tools".to_string(),
                             text: payload.to_string(),
+                            structured: None,
                         }],
                     },
                 ),
@@ -1168,11 +1208,18 @@ mod restore_persisted_injected_context_turns_tests {
                     protocol::items::InjectedContextItem {
                         id: "ctx-1".to_string(),
                         kind: None,
+                        injection_reason: None,
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
+                            id: None,
+                            kind: "other".to_string(),
+                            channel: None,
+                            placement: None,
+                            order: None,
                             label: "User Preferences".to_string(),
                             text: "# User Preferences\n\nProject body".to_string(),
+                            structured: None,
                         }],
                     },
                 ),
@@ -1208,11 +1255,18 @@ mod restore_persisted_injected_context_turns_tests {
                     protocol::items::InjectedContextItem {
                         id: id.to_string(),
                         kind: None,
+                        injection_reason: None,
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
+                            id: None,
+                            kind: "other".to_string(),
+                            channel: None,
+                            placement: None,
+                            order: None,
                             label: "Project".to_string(),
                             text: text.to_string(),
+                            structured: None,
                         }],
                     },
                 ),
@@ -1364,11 +1418,18 @@ mod restore_persisted_injected_context_turns_tests {
                     protocol::items::InjectedContextItem {
                         id: init_context_id.to_string(),
                         kind: None,
+                        injection_reason: None,
                         title: "Init Context".to_string(),
                         preview: "Permissions • Apps • Skills".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
+                            id: None,
+                            kind: "other".to_string(),
+                            channel: None,
+                            placement: None,
+                            order: None,
                             label: "Permissions".to_string(),
                             text: "danger-full-access".to_string(),
+                            structured: None,
                         }],
                     },
                 ),
@@ -1425,11 +1486,18 @@ mod restore_persisted_injected_context_turns_tests {
                     protocol::items::InjectedContextItem {
                         id: "ctx-1".to_string(),
                         kind: None,
+                        injection_reason: None,
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
+                            id: None,
+                            kind: "other".to_string(),
+                            channel: None,
+                            placement: None,
+                            order: None,
                             label: "User Preferences".to_string(),
                             text: "# User Preferences\n\nProject body".to_string(),
+                            structured: None,
                         }],
                     },
                 ),
@@ -1494,11 +1562,18 @@ mod restore_persisted_injected_context_turns_tests {
                     protocol::items::InjectedContextItem {
                         id: "ctx-1".to_string(),
                         kind: None,
+                        injection_reason: None,
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
+                            id: None,
+                            kind: "other".to_string(),
+                            channel: None,
+                            placement: None,
+                            order: None,
                             label: "User Preferences".to_string(),
                             text: "# User Preferences\n\nProject body".to_string(),
+                            structured: None,
                         }],
                     },
                 ),

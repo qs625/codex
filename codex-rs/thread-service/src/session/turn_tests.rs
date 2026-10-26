@@ -56,6 +56,7 @@ fn prompt_handoff_moves_model_input_without_cloning() {
             output_schema: Some(output_schema.clone()),
             output_schema_strict: false,
         },
+        None,
         "test-model".to_string(),
         Some(protocol::openai_models::ReasoningEffort::High),
         protocol::config_types::ReasoningSummary::Detailed,

@@ -431,6 +431,11 @@ pub struct ResponsesModelRequest {
     /// Model-visible tools available during this request.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<ToolSpec>,
+    /// Exact provider-facing tool JSON prepared and durably audited by the
+    /// ordinary sampling caller. Other request classes leave this unset and
+    /// retain the model service's normal conversion path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared_tools_json: Option<Vec<Value>>,
     /// Whether parallel tool calls are allowed for this request.
     pub parallel_tool_calls: bool,
     /// Base instructions applied to the request.

@@ -18,6 +18,7 @@ impl ModelClientSession {
     pub(super) async fn stream_chat_completions_api(
         &mut self,
         prompt: &Prompt,
+        prepared_tools_json: Option<&[serde_json::Value]>,
         model_info: &ModelInfo,
         session_telemetry: &SharedSessionTelemetry,
         effort: Option<ReasoningEffortConfig>,
@@ -54,6 +55,7 @@ impl ModelClientSession {
             let request = self.client.build_responses_request(
                 &client_setup.api_provider,
                 prompt,
+                prepared_tools_json,
                 model_info,
                 effort,
                 summary,

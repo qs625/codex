@@ -113,11 +113,18 @@ mod tests {
         ThreadItem::InjectedContext {
             id: id.to_string(),
             kind: None,
+            injection_reason: None,
             title: "Init Context".to_string(),
             preview: "Init Context".to_string(),
             sections: vec![InjectedContextSection {
+                id: None,
+                kind: "other".to_string(),
+                channel: None,
+                placement: None,
+                order: None,
                 label: "Instructions".to_string(),
                 text: text.to_string(),
+                structured: None,
             }],
         }
     }

@@ -291,6 +291,7 @@ impl ModelClient {
         let request = self.build_responses_request(
             &client_setup.api_provider,
             prompt,
+            None,
             model_info,
             settings.effort,
             settings.summary,
@@ -443,6 +444,7 @@ impl ModelClient {
         &self,
         provider: &ApiProvider,
         prompt: &Prompt,
+        prepared_tools_json: Option<&[serde_json::Value]>,
         model_info: &ModelInfo,
         effort: Option<ReasoningEffortConfig>,
         summary: ReasoningSummaryConfig,
@@ -450,7 +452,10 @@ impl ModelClient {
     ) -> Result<ResponsesApiRequest> {
         let instructions = &prompt.base_instructions.text;
         let prepared_input = prompt.get_formatted_responses_input();
-        let tools = create_tools_json_for_responses_api(&prompt.tools)?;
+        let tools = match prepared_tools_json {
+            Some(tools) => tools.to_vec(),
+            None => create_tools_json_for_responses_api(&prompt.tools)?,
+        };
         let reasoning = Self::build_reasoning(model_info, effort, summary);
         let include = if reasoning.is_some() {
             vec!["reasoning.encrypted_content".to_string()]

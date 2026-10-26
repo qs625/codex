@@ -307,6 +307,7 @@ pub(crate) async fn schedule_startup_prewarm_inner(
             request: model_service_api::ResponsesModelRequest {
                 input: startup_prompt.input.clone(),
                 tools: startup_prompt.tools.clone(),
+                prepared_tools_json: None,
                 parallel_tool_calls: startup_prompt.parallel_tool_calls,
                 base_instructions: startup_prompt.base_instructions.clone(),
                 personality: startup_prompt.personality,

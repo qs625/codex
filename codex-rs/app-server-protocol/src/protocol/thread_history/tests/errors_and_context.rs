@@ -222,12 +222,19 @@ use super::*;
                 turn_id: "turn-a".into(),
                 item: CoreTurnItem::InjectedContext(CoreInjectedContextItem {
                     id: "ctx-1".into(),
+                    injection_reason: None,
                     kind: None,
                     title: "Init Context".into(),
                     preview: "Developer".into(),
                     sections: vec![CoreInjectedContextSection {
+                        id: None,
+                        kind: "other".into(),
+                        channel: None,
+                        placement: None,
+                        order: None,
                         label: "Developer".into(),
                         text: "Agent type file body".into(),
+                        structured: None,
                     }],
                 }),
                 completed_at_ms: 1_000,
@@ -241,12 +248,19 @@ use super::*;
             turns[0].items,
             vec![ThreadItem::InjectedContext {
                 id: "ctx-1".into(),
+                injection_reason: None,
                 kind: None,
                 title: "Init Context".into(),
                 preview: "Developer".into(),
                 sections: vec![InjectedContextSection {
+                    id: None,
+                    kind: "other".into(),
+                    channel: None,
+                    placement: None,
+                    order: None,
                     label: "Developer".into(),
                     text: "Agent type file body".into(),
+                    structured: None,
                 }],
             }]
         );

@@ -3,6 +3,7 @@ use protocol::items::AgentMessageItem;
 use protocol::items::CollabAgentMessageItem;
 use protocol::items::EventDrivenToolItem;
 use protocol::items::InjectedContextItem;
+use protocol::items::InjectedContextKind;
 use protocol::items::InjectedContextSection;
 use protocol::items::ReasoningItem;
 use protocol::items::TurnItem;
@@ -297,6 +298,26 @@ pub fn is_structured_display_response_item(item: &ResponseItem) -> bool {
 }
 
 pub fn injected_context_item_from_response_items(items: &[ResponseItem]) -> Option<TurnItem> {
+    assembled_injected_context_item_from_response_items(
+        items,
+        Uuid::new_v4().to_string(),
+        None,
+        None,
+        "Init Context".to_string(),
+    )
+    .map(TurnItem::InjectedContext)
+}
+
+/// Builds the display projection while the caller still owns the exact
+/// assembled provider input. New authoritative paths should retain this value
+/// instead of attempting to reconstruct it from persisted history later.
+pub fn assembled_injected_context_item_from_response_items(
+    items: &[ResponseItem],
+    id: String,
+    kind: Option<InjectedContextKind>,
+    injection_reason: Option<String>,
+    title: String,
+) -> Option<InjectedContextItem> {
     let sections: Vec<InjectedContextSection> = items
         .iter()
         .filter_map(|item| match item {
@@ -311,8 +332,14 @@ pub fn injected_context_item_from_response_items(items: &[ResponseItem]) -> Opti
             content.iter().filter_map(move |item| match item {
                 ContentItem::InputText { text } if !text.trim().is_empty() => {
                     Some(InjectedContextSection {
+                        id: None,
+                        kind: "other".to_string(),
+                        channel: Some(role.to_string()),
+                        placement: None,
+                        order: None,
                         label: injected_context_section_label(role, text).to_string(),
                         text: text.clone(),
+                        structured: None,
                     })
                 }
                 _ => None,
@@ -334,13 +361,14 @@ pub fn injected_context_item_from_response_items(items: &[ResponseItem]) -> Opti
         }
     }
 
-    Some(TurnItem::InjectedContext(InjectedContextItem {
-        id: Uuid::new_v4().to_string(),
-        kind: None,
-        title: "Init Context".to_string(),
+    Some(InjectedContextItem {
+        id,
+        kind,
+        injection_reason,
+        title,
         preview: preview_labels.join(" • "),
         sections,
-    }))
+    })
 }
 
 fn injected_context_section_label(role: &str, text: &str) -> &'static str {

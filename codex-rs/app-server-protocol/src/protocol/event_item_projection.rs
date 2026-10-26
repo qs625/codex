@@ -341,14 +341,21 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
         CoreTurnItem::InjectedContext(context) => Some(ThreadItem::InjectedContext {
             id: context.id,
             kind: context.kind,
+            injection_reason: context.injection_reason,
             title: context.title,
             preview: context.preview,
             sections: context
                 .sections
                 .into_iter()
                 .map(|section| InjectedContextSection {
+                    id: section.id,
+                    kind: section.kind,
+                    channel: section.channel,
+                    placement: section.placement,
+                    order: section.order,
                     label: section.label,
                     text: section.text,
+                    structured: section.structured,
                 })
                 .collect(),
         }),

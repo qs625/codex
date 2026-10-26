@@ -5,11 +5,129 @@ use protocol::items::InjectedContextItem;
 use protocol::items::InjectedContextKind;
 use protocol::items::InjectedContextSection;
 use protocol::protocol::InitContextSnapshot;
+use protocol::protocol::InjectedContextEnvelope;
+use protocol::protocol::InitContextStructured;
+use protocol::protocol::InitContextToolFact;
+use protocol::protocol::InitContextToolInputSchema;
+
+const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
+
+pub(crate) fn tool_facts(
+    prepared_tools_json: &[serde_json::Value],
+) -> Vec<InitContextToolFact> {
+    prepared_tools_json
+        .iter()
+        .map(|tool| {
+            let schema = match tool.get("type").and_then(serde_json::Value::as_str) {
+                Some("function" | "tool_search") => tool.get("parameters").cloned(),
+                _ => None,
+            };
+            let input_schema = match schema {
+                Some(schema) => {
+                    let captured_bytes = serde_json::to_vec(&schema)
+                        .map(|bytes| bytes.len())
+                        .unwrap_or(0);
+                    if captured_bytes > MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES {
+                        InitContextToolInputSchema::OmittedDueToSize {
+                            captured_bytes,
+                            max_bytes: MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES,
+                        }
+                    } else {
+                        InitContextToolInputSchema::Complete {
+                            schema,
+                            captured_bytes,
+                        }
+                    }
+                }
+                None => InitContextToolInputSchema::Unavailable,
+            };
+            InitContextToolFact {
+                audit_json: tool.clone(),
+                input_schema,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod init_context_tool_fact_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn tool_fact_classifies_provider_types_and_honors_exact_schema_boundary() {
+        let function = json!({
+            "type": "function",
+            "name": "function",
+            "description": "kept in full",
+            "parameters": "x".repeat(MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES - 2)
+        });
+        let tool_search = json!({
+            "type": "tool_search",
+            "execution": "server",
+            "description": "search",
+            "parameters": "x".repeat(MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES - 1)
+        });
+        let namespace = json!({
+            "type": "namespace",
+            "name": "namespace",
+            "description": "nested schemas are not the namespace input schema",
+            "tools": [{"type": "function", "name": "nested", "parameters": {"type": "object"}}]
+        });
+        let freeform = json!({"type": "custom", "name": "freeform", "format": {}});
+        let web = json!({"type": "web_search"});
+        let image = json!({"type": "image_generation", "output_format": "png"});
+        let values = vec![
+            function.clone(),
+            tool_search.clone(),
+            namespace.clone(),
+            freeform.clone(),
+            web.clone(),
+            image.clone(),
+        ];
+        let facts = tool_facts(&values);
+        assert_eq!(
+            facts.iter().map(|fact| &fact.audit_json).collect::<Vec<_>>(),
+            values.iter().collect::<Vec<_>>(),
+            "audit JSON must remain full, uncapped, and order aligned"
+        );
+        assert!(matches!(
+            facts[0].input_schema,
+            InitContextToolInputSchema::Complete {
+                captured_bytes: MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES,
+                ..
+            }
+        ));
+        assert!(matches!(
+            facts[1].input_schema,
+            InitContextToolInputSchema::OmittedDueToSize {
+                captured_bytes,
+                max_bytes: MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES,
+                ..
+            } if captured_bytes == MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES + 1
+        ));
+        for fact in &facts[2..] {
+            assert_eq!(
+                fact.input_schema,
+                InitContextToolInputSchema::Unavailable
+            );
+        }
+    }
+}
 
 pub(crate) struct FreshCompactInitialContext {
     pub(crate) user_instructions: Option<String>,
     pub(crate) response_items: Vec<ResponseItem>,
+    pub(crate) display_item: InjectedContextItem,
     pub(crate) reference_context_item: TurnContextItem,
+}
+
+struct AssembledInitContext {
+    response_items: Vec<ResponseItem>,
+    display_item: InjectedContextItem,
+    snapshot: InitContextSnapshot,
+    user_instructions: Option<String>,
+    agent_role_instructions: Option<AgentRoleDeveloperInstructions>,
 }
 
 #[derive(Clone, Debug)]
@@ -18,12 +136,12 @@ struct AgentRoleDeveloperInstructions {
     instructions: String,
 }
 
-struct CanonicalToolsDisplayFact {
+struct DisplayFact {
     item: RolloutItem,
     already_in_live_display: bool,
 }
 
-fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
+fn initialization_display_fact(items: &[RolloutItem], expected_id: &str) -> Option<RolloutItem> {
     items.iter().find_map(|item| {
         matches!(
             item,
@@ -31,8 +149,29 @@ fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
                 if matches!(
                     &event.item,
                     TurnItem::InjectedContext(InjectedContextItem {
+                        id,
                         kind: Some(
-                            InjectedContextKind::InitializationTools
+                            InjectedContextKind::Initialization
+                                | InjectedContextKind::InitializationTools
+                        ),
+                        ..
+                    }) if id == expected_id
+                )
+        )
+        .then(|| item.clone())
+    })
+}
+
+fn compaction_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
+    items.iter().rev().find_map(|item| {
+        matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(InjectedContextItem {
+                        kind: Some(
+                            InjectedContextKind::CompactionBoundary
                                 | InjectedContextKind::CompactionTools
                         ),
                         ..
@@ -82,20 +221,27 @@ fn format_agent_role_init_context_section(role: &AgentRoleDeveloperInstructions)
 }
 
 pub(crate) fn initial_tools_display_item(
-    tool_specs: &[tool_service_api::ToolSpec],
+    prepared_tools_json: &[serde_json::Value],
 ) -> Result<TurnItem, serde_json::Error> {
-    let tools_json = serde_json::to_string_pretty(tool_specs)?;
+    let tools_json = serde_json::to_string_pretty(prepared_tools_json)?;
     Ok(TurnItem::InjectedContext(InjectedContextItem {
         id: uuid::Uuid::new_v4().to_string(),
         kind: Some(InjectedContextKind::InitializationTools),
+        injection_reason: None,
         title: "Initialization Tools".to_string(),
         preview: format!(
             "{} tool specifications captured at initialization",
-            tool_specs.len()
+            prepared_tools_json.len()
         ),
         sections: vec![InjectedContextSection {
+            id: None,
+            kind: "tools".to_string(),
+            channel: None,
+            placement: None,
+            order: None,
             label: "Tools".to_string(),
             text: tools_json,
+            structured: None,
         }],
     }))
 }
@@ -107,14 +253,21 @@ pub(crate) fn compaction_tools_display_item(
     Ok(TurnItem::InjectedContext(InjectedContextItem {
         id: uuid::Uuid::new_v4().to_string(),
         kind: Some(InjectedContextKind::CompactionTools),
+        injection_reason: None,
         title: "Compact-time Tools".to_string(),
         preview: format!(
             "{} tool specifications captured at Compact time",
             tool_specs.len()
         ),
         sections: vec![InjectedContextSection {
+            id: None,
+            kind: "tools".to_string(),
+            channel: None,
+            placement: None,
+            order: None,
             label: "Tools".to_string(),
             text: tools_json,
+            structured: None,
         }],
     }))
 }
@@ -293,6 +446,8 @@ impl Session {
         InitContextSnapshot {
             developer_sections,
             contextual_user_sections,
+            prepared_display_item: None,
+            assembly: None,
         }
     }
 
@@ -351,10 +506,11 @@ impl Session {
         let user_instructions = self
             .current_user_instructions_for_turn(turn_context, session_user_instructions)
             .await;
-        item.user_instructions = user_instructions;
-        if let Some(agent_role_instructions) = self
+        item.user_instructions = user_instructions.clone();
+        let agent_role_instructions = self
             .current_agent_role_developer_instructions(turn_context, &session_source)
-            .await
+            .await;
+        if let Some(agent_role_instructions) = agent_role_instructions.as_ref()
             && !developer_instructions_contains_section(
                 item.developer_instructions.as_deref(),
                 &agent_role_instructions.instructions,
@@ -362,11 +518,15 @@ impl Session {
         {
             append_developer_instructions_section(
                 &mut item.developer_instructions,
-                agent_role_instructions.instructions,
+                agent_role_instructions.instructions.clone(),
             );
         }
         let snapshot = self
-            .build_init_context_snapshot(turn_context, None, None)
+            .build_init_context_snapshot(
+                turn_context,
+                Some(&user_instructions),
+                Some(&agent_role_instructions),
+            )
             .await;
         if !snapshot.is_empty() {
             item.init_context_snapshot = Some(snapshot);
@@ -1685,11 +1845,48 @@ impl Session {
         compacted_item: CompactedItem,
         user_instructions: Option<String>,
     ) -> CodexResult<()> {
+        let boundary = if let Some(boundary) = self.compaction_display_fact().await {
+            boundary.item
+        } else {
+            let item = injected_context_item_from_response_items(&post_compact_response_items)
+                .unwrap_or_else(|| {
+                    TurnItem::InjectedContext(InjectedContextItem {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        kind: Some(InjectedContextKind::CompactionBoundary),
+                        injection_reason: Some("compaction".to_string()),
+                        title: "Compaction Boundary".to_string(),
+                        preview: String::new(),
+                        sections: Vec::new(),
+                    })
+                });
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: self.conversation_id,
+                turn_id: "legacy-compaction".to_string(),
+                item,
+                completed_at_ms: now_unix_timestamp_ms(),
+            }))
+        };
+        self.replace_compacted_history_with_boundary(
+            items,
+            post_compact_response_items,
+            reference_context_item,
+            compacted_item,
+            boundary,
+            user_instructions,
+        )
+        .await
+    }
+
+    pub(crate) async fn replace_compacted_history_with_boundary(
+        &self,
+        items: Vec<ResponseItem>,
+        post_compact_response_items: Vec<ResponseItem>,
+        reference_context_item: Option<TurnContextItem>,
+        compacted_item: CompactedItem,
+        compaction_boundary: RolloutItem,
+        user_instructions: Option<String>,
+    ) -> CodexResult<()> {
         let compact_window_start = items.len();
-        let canonical_tools = self.canonical_tools_display_fact().await;
-        let canonical_tools_already_in_live_display = canonical_tools
-            .as_ref()
-            .is_some_and(|canonical_tools| canonical_tools.already_in_live_display);
         let mut checkpoint_items = vec![RolloutItem::Compacted(compacted_item)];
         checkpoint_items.extend(
             post_compact_response_items
@@ -1699,10 +1896,8 @@ impl Session {
         if let Some(turn_context_item) = reference_context_item.clone() {
             checkpoint_items.push(RolloutItem::TurnContext(turn_context_item));
         }
+        checkpoint_items.push(compaction_boundary);
         if let Some(live_thread) = self.live_thread() {
-            if let Some(canonical_tools) = canonical_tools {
-                checkpoint_items.push(canonical_tools.item);
-            }
             live_thread
                 .append_items(&checkpoint_items)
                 .await
@@ -1712,27 +1907,6 @@ impl Session {
             live_thread.flush().await.map_err(|err| {
                 CodexErr::Fatal(format!("failed to flush compact checkpoint: {err}"))
             })?;
-            if canonical_tools_already_in_live_display {
-                let canonical_tools = checkpoint_items.pop();
-                debug_assert!(matches!(
-                    canonical_tools,
-                    Some(RolloutItem::EventMsg(EventMsg::ItemCompleted(event)))
-                        if matches!(
-                            event.item,
-                            TurnItem::InjectedContext(InjectedContextItem {
-                                kind: Some(
-                                    InjectedContextKind::InitializationTools
-                                        | InjectedContextKind::CompactionTools
-                                ),
-                                ..
-                            })
-                        )
-                ));
-            }
-        } else if let Some(canonical_tools) = canonical_tools
-            && !canonical_tools_already_in_live_display
-        {
-            checkpoint_items.push(canonical_tools.item);
         }
         self.append_display_rollout_items(&checkpoint_items).await;
 
@@ -1753,7 +1927,7 @@ impl Session {
         turn_context: &TurnContext,
         tool_specs: &[tool_service_api::ToolSpec],
     ) {
-        if self.canonical_tools_display_fact().await.is_some() {
+        if self.compaction_display_fact().await.is_some() {
             return;
         }
         match compaction_tools_display_item(tool_specs) {
@@ -1762,11 +1936,11 @@ impl Session {
         }
     }
 
-    async fn canonical_tools_display_fact(&self) -> Option<CanonicalToolsDisplayFact> {
+    async fn compaction_display_fact(&self) -> Option<DisplayFact> {
         if let Some(item) =
-            canonical_tools_display_fact(self.display_rollout_items.lock().await.as_slice())
+            compaction_display_fact(self.display_rollout_items.lock().await.as_slice())
         {
-            return Some(CanonicalToolsDisplayFact {
+            return Some(DisplayFact {
                 item,
                 already_in_live_display: true,
             });
@@ -1799,8 +1973,56 @@ impl Session {
                     continue;
                 }
             };
-            if let Some(item) = canonical_tools_display_fact(&items) {
-                return Some(CanonicalToolsDisplayFact {
+            if let Some(item) = compaction_display_fact(&items) {
+                return Some(DisplayFact {
+                    item,
+                    already_in_live_display: false,
+                });
+            }
+        }
+        None
+    }
+
+    async fn initialization_display_fact(&self, expected_id: &str) -> Option<DisplayFact> {
+        if let Some(item) = initialization_display_fact(
+            self.display_rollout_items.lock().await.as_slice(),
+            expected_id,
+        ) {
+            return Some(DisplayFact {
+                item,
+                already_in_live_display: true,
+            });
+        }
+
+        let live_thread = self.live_thread()?;
+        let rollout_path = match live_thread.local_rollout_path().await {
+            Ok(Some(path)) => path,
+            Ok(None) => return None,
+            Err(err) => {
+                warn!("failed to locate rollout lineage for initialization recovery: {err}");
+                return None;
+            }
+        };
+        let segment_paths = match rollout::segment_paths_for_rollout(&rollout_path) {
+            Ok(paths) => paths,
+            Err(err) => {
+                warn!("failed to read rollout lineage for initialization recovery: {err}");
+                return None;
+            }
+        };
+        for segment_path in segment_paths {
+            let items = match rollout::RolloutRecorder::load_rollout_items(&segment_path).await {
+                Ok((items, _, _)) => items,
+                Err(err) => {
+                    warn!(
+                        "failed to read rollout segment {} for initialization recovery: {err}",
+                        segment_path.display()
+                    );
+                    continue;
+                }
+            };
+            if let Some(item) = initialization_display_fact(&items, expected_id) {
+                return Some(DisplayFact {
                     item,
                     already_in_live_display: false,
                 });
@@ -1912,6 +2134,7 @@ impl Session {
     ) -> Vec<ResponseItem> {
         self.build_initial_context_with_overrides(turn_context, None, None)
             .await
+            .response_items
     }
 
     async fn build_initial_context_with_overrides(
@@ -1919,10 +2142,12 @@ impl Session {
         turn_context: &TurnContext,
         user_instructions_override: Option<&Option<String>>,
         agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
-    ) -> Vec<ResponseItem> {
+    ) -> AssembledInitContext {
         let mut developer_sections = Vec::<String>::with_capacity(8);
         let mut contextual_user_sections = Vec::<String>::with_capacity(2);
         let mut separate_developer_sections = Vec::<String>::new();
+        let mut snapshot_developer_sections = Vec::new();
+        let mut snapshot_contextual_user_sections = Vec::new();
         let (
             reference_context_item,
             previous_turn_settings,
@@ -1979,6 +2204,9 @@ impl Session {
                     .await
             }
         };
+        if let Some(role) = agent_role_instructions.as_ref() {
+            snapshot_developer_sections.push(format_agent_role_init_context_section(role));
+        }
         // Keep the guardian policy prompt out of the aggregated developer bundle so it
         // stays isolated as its own top-level developer message for guardian subagents.
         if !separate_guardian_developer_message
@@ -2084,7 +2312,9 @@ impl Session {
                     })
                     .await;
                 }
-                developer_sections.push(skills_instructions.render());
+                let section = skills_instructions.render();
+                snapshot_developer_sections.push(section.clone());
+                developer_sections.push(section);
             }
         }
         let workflow_registry = self.init_context_workflow_registry(turn_context);
@@ -2134,14 +2364,14 @@ impl Session {
             .cloned()
             .unwrap_or(session_user_instructions);
         if let Some(user_instructions) = user_instructions.as_deref() {
-            contextual_user_sections.push(
-                UserInstructions {
-                    text: user_instructions.to_string(),
-                    #[allow(deprecated)]
-                    directory: turn_context.cwd.to_string_lossy().into_owned(),
-                }
-                .render(),
-            );
+            let section = UserInstructions {
+                text: user_instructions.to_string(),
+                #[allow(deprecated)]
+                directory: turn_context.cwd.to_string_lossy().into_owned(),
+            }
+            .render();
+            snapshot_contextual_user_sections.push(section.clone());
+            contextual_user_sections.push(section);
         }
         if turn_context.config.include_environment_context {
             let shell = self.user_shell();
@@ -2237,7 +2467,45 @@ impl Session {
         {
             items.push(guardian_developer_message);
         }
-        items
+        let assembly_id = uuid::Uuid::new_v4().to_string();
+        let mut display_item =
+            codex_turn_items::assembled_injected_context_item_from_response_items(
+                &items,
+                assembly_id.clone(),
+                Some(InjectedContextKind::Initialization),
+                Some("initialization".to_string()),
+                "Initialization Context".to_string(),
+            )
+            .unwrap_or_else(|| InjectedContextItem {
+                id: assembly_id.clone(),
+                kind: Some(InjectedContextKind::Initialization),
+                injection_reason: Some("initialization".to_string()),
+                title: "Initialization Context".to_string(),
+                preview: String::new(),
+                sections: Vec::new(),
+            });
+        for (order, section) in display_item.sections.iter_mut().enumerate() {
+            section.id = Some(format!("{assembly_id}:{order}"));
+            section.placement = Some("initialContext".to_string());
+            section.order = Some(order as u32);
+        }
+        let snapshot = InitContextSnapshot {
+            developer_sections: snapshot_developer_sections,
+            contextual_user_sections: snapshot_contextual_user_sections,
+            prepared_display_item: Some(display_item.clone()),
+            assembly: Some(InjectedContextEnvelope {
+                id: display_item.id.clone(),
+                injection_reason: display_item.injection_reason.clone(),
+                sections: display_item.sections.clone(),
+            }),
+        };
+        AssembledInitContext {
+            response_items: items,
+            display_item,
+            snapshot,
+            user_instructions,
+            agent_role_instructions,
+        }
     }
 
     pub(crate) async fn build_fresh_compact_initial_context(
@@ -2266,7 +2534,7 @@ impl Session {
         let agent_role_instructions = self
             .current_agent_role_developer_instructions(turn_context, &session_source)
             .await;
-        let initial_context = self
+        let mut assembled = self
             .build_initial_context_with_overrides(
                 turn_context,
                 Some(&user_instructions),
@@ -2286,19 +2554,26 @@ impl Session {
                 agent_role_instructions.instructions.clone(),
             );
         }
-        let snapshot = self
-            .build_init_context_snapshot(
-                turn_context,
-                Some(&user_instructions),
-                Some(&agent_role_instructions),
-            )
-            .await;
+        assembled.display_item.kind = Some(InjectedContextKind::CompactionBoundary);
+        assembled.display_item.injection_reason = Some("compaction".to_string());
+        assembled.display_item.title = "Compaction Boundary".to_string();
+        for section in &mut assembled.display_item.sections {
+            section.placement = Some("compactionBoundary".to_string());
+        }
+        assembled.snapshot.prepared_display_item = Some(assembled.display_item.clone());
+        if let Some(assembly) = assembled.snapshot.assembly.as_mut() {
+            assembly.injection_reason = Some("compaction".to_string());
+            assembly.sections = assembled.display_item.sections.clone();
+        }
+        let snapshot = assembled.snapshot.clone();
         if !snapshot.is_empty() {
             reference_context_item.init_context_snapshot = Some(snapshot);
         }
+        let display_item = assembled.display_item;
         Ok(FreshCompactInitialContext {
             user_instructions,
-            response_items: initial_context,
+            response_items: assembled.response_items,
+            display_item,
             reference_context_item,
         })
     }
@@ -2386,6 +2661,27 @@ impl Session {
             items,
         );
         presentation.updated_at = Utc::now().timestamp();
+    }
+
+    /// Atomically projects one recovered initialization fact into live display
+    /// state when its exact injected-context item ID is not already present.
+    async fn insert_recovered_initialization_display_fact(
+        &self,
+        expected_id: &str,
+        item: &RolloutItem,
+    ) -> bool {
+        let mut display_items = self.display_rollout_items.lock().await;
+        if initialization_display_fact(display_items.as_slice(), expected_id).is_some() {
+            return false;
+        }
+        display_items.push(item.clone());
+        let mut presentation = self.display_presentation.lock().await;
+        crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
+            &mut presentation,
+            std::slice::from_ref(item),
+        );
+        presentation.updated_at = Utc::now().timestamp();
+        true
     }
 
     async fn append_display_rollout_items_owned(&self, items: Vec<RolloutItem>) {
@@ -2526,7 +2822,31 @@ impl Session {
                 "ordinary context update missing reference context baseline; installing diagnostic baseline without full init context reinjection"
             );
         }
-        let turn_context_item = self.reference_context_item_for_turn(turn_context).await;
+        let mut turn_context_item = self.reference_context_item_for_turn(turn_context).await;
+        let prior_snapshot_identity = reference_context_item
+            .as_ref()
+            .and_then(|item| item.init_context_snapshot.as_ref())
+            .map(|snapshot| {
+                (
+                    snapshot.prepared_display_item.clone(),
+                    snapshot.assembly.clone(),
+                )
+            });
+        if let Some((prepared_display_item, assembly)) = prior_snapshot_identity {
+            match turn_context_item.init_context_snapshot.as_mut() {
+                Some(snapshot) => {
+                    snapshot.prepared_display_item = prepared_display_item;
+                    snapshot.assembly = assembly;
+                }
+                None => {
+                    turn_context_item.init_context_snapshot = Some(InitContextSnapshot {
+                        prepared_display_item,
+                        assembly,
+                        ..Default::default()
+                    });
+                }
+            }
+        }
         let context_items = self
             .build_settings_update_items(
                 reference_context_item.as_ref(),
@@ -2553,31 +2873,300 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) {
-        let tool_specs = self.initial_tool_specs(turn_context).await;
-        let context_items = self.build_initial_context(turn_context).await;
-        let turn_context_item = self.reference_context_item_for_turn(turn_context).await;
+        let assembled = self
+            .build_initial_context_with_overrides(turn_context, None, None)
+            .await;
+        let mut turn_context_item = turn_context.to_turn_context_item();
+        turn_context_item.user_instructions = assembled.user_instructions.clone();
+        if let Some(role) = assembled.agent_role_instructions.as_ref()
+            && !developer_instructions_contains_section(
+                turn_context_item.developer_instructions.as_deref(),
+                &role.instructions,
+            )
+        {
+            append_developer_instructions_section(
+                &mut turn_context_item.developer_instructions,
+                role.instructions.clone(),
+            );
+        }
+        turn_context_item.init_context_snapshot = Some(assembled.snapshot);
+        let context_items = assembled.response_items;
         if !context_items.is_empty() {
             self.record_conversation_items(turn_context, &context_items)
                 .await;
-            if let Some(item) = injected_context_item_from_response_items(&context_items) {
-                self.emit_turn_item_completed(turn_context, item).await;
-            }
-        }
-        if let Some(tool_specs) = tool_specs {
-            match initial_tools_display_item(&tool_specs) {
-                Ok(item) => {
-                    self.emit_turn_item_completed(turn_context, item).await;
-                }
-                Err(err) => {
-                    warn!("failed to serialize initial tool snapshot: {err}");
-                }
-            }
         }
         self.persist_rollout_items(&[RolloutItem::TurnContext(turn_context_item.clone())])
             .await;
 
         let mut state = self.state.lock().await;
         state.set_reference_context_item(Some(turn_context_item));
+    }
+
+    /// Persist the exact provider-facing tools before the first ordinary
+    /// sampling dispatch. Existing durable facts win on retry or reload.
+    pub(crate) async fn persist_initial_tools_before_dispatch(
+        &self,
+        turn_context: &TurnContext,
+        prepared_tools_json: &[serde_json::Value],
+        cancellation_token: &CancellationToken,
+    ) -> CodexResult<()> {
+        let tools_json = serde_json::to_string_pretty(prepared_tools_json).map_err(|err| {
+            CodexErr::Fatal(format!("failed to serialize initial tool audit: {err}"))
+        })?;
+        let mut reference_context_item = {
+            let state = self.state.lock().await;
+            state.reference_context_item()
+        };
+        let mut existing_local_tool_section = None;
+        let item = if let Some(snapshot) = reference_context_item
+            .as_mut()
+            .and_then(|item| item.init_context_snapshot.as_mut())
+        {
+            let Some(mut context) = snapshot.prepared_display_item.clone() else {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "initialization audit is missing its stable prepared display identity"
+                        .to_string(),
+                ));
+            };
+            context.kind = Some(InjectedContextKind::Initialization);
+            context.injection_reason = Some("initialization".to_string());
+            let tool_sections = context
+                .sections
+                .iter()
+                .enumerate()
+                .filter(|(_, section)| section.kind == "tools")
+                .collect::<Vec<_>>();
+            if tool_sections.len() > 1 {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "initialization audit contains duplicate Tools sections".to_string(),
+                ));
+            }
+            if let Some((index, section)) = tool_sections.first() {
+                let expected_order = *index as u32;
+                let Some(order) = section.order else {
+                    return Err(CodexErr::DurableCheckpointFailed(
+                        "initialization Tools section is missing its stable order".to_string(),
+                    ));
+                };
+                let expected_id = format!("{}:{expected_order}", context.id);
+                if order != expected_order || section.id.as_deref() != Some(expected_id.as_str()) {
+                    return Err(CodexErr::DurableCheckpointFailed(
+                        "initialization Tools section has a mismatched stable identity".to_string(),
+                    ));
+                }
+                existing_local_tool_section = Some((**section).clone());
+            } else {
+                let order = context.sections.len() as u32;
+                let tool_section = InjectedContextSection {
+                    id: Some(format!("{}:{order}", context.id)),
+                    kind: "tools".to_string(),
+                    channel: Some("developer".to_string()),
+                    placement: Some("initialContext".to_string()),
+                    order: Some(order),
+                    label: "Tools".to_string(),
+                    text: tools_json.clone(),
+                    structured: Some(InitContextStructured::Tools {
+                        tools: tool_facts(prepared_tools_json),
+                    }),
+                };
+                context.sections.push(tool_section);
+                context.preview = format!(
+                    "{} context sections and {} tool specifications captured at initialization",
+                    context.sections.len().saturating_sub(1),
+                    prepared_tools_json.len()
+                );
+            }
+            snapshot.prepared_display_item = Some(context.clone());
+            if let Some(assembly) = snapshot.assembly.as_mut() {
+                assembly.injection_reason = context.injection_reason.clone();
+                assembly.sections = context.sections.clone();
+            }
+            TurnItem::InjectedContext(context)
+        } else {
+            return Err(CodexErr::DurableCheckpointFailed(
+                "initialization tool audit is missing its stable prepared display identity"
+                    .to_string(),
+            ));
+        };
+        let item_id = match &item {
+            TurnItem::InjectedContext(context) => context.id.clone(),
+            _ => unreachable!("initialization audit is always injected context"),
+        };
+        if let Some(display_fact) = self.initialization_display_fact(&item_id).await {
+            let persisted_context = match &display_fact.item {
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                    item: TurnItem::InjectedContext(context),
+                    ..
+                })) => context.clone(),
+                _ => {
+                    return Err(CodexErr::DurableCheckpointFailed(
+                        "matching initialization display fact is not an ItemCompleted event"
+                            .to_string(),
+                    ));
+                }
+            };
+            let persisted_tool_sections = persisted_context
+                .sections
+                .iter()
+                .enumerate()
+                .filter(|(_, section)| section.kind == "tools")
+                .collect::<Vec<_>>();
+            let [(persisted_index, persisted_tool_section)] = persisted_tool_sections.as_slice()
+            else {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "matching initialization fact must contain exactly one Tools section"
+                        .to_string(),
+                ));
+            };
+            let expected_order = *persisted_index as u32;
+            let Some(order) = persisted_tool_section.order else {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "persisted initialization Tools section is missing its stable order"
+                        .to_string(),
+                ));
+            };
+            let expected_id = format!("{}:{expected_order}", persisted_context.id);
+            if order != expected_order
+                || persisted_tool_section.id.as_deref() != Some(expected_id.as_str())
+            {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "persisted initialization Tools section has a mismatched stable identity"
+                        .to_string(),
+                ));
+            }
+            if existing_local_tool_section
+                .as_ref()
+                .is_some_and(|section| section != *persisted_tool_section)
+            {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "matching initialization fact has different canonical Tools audit data"
+                        .to_string(),
+                ));
+            }
+            if let Some(snapshot) = reference_context_item
+                .as_mut()
+                .and_then(|item| item.init_context_snapshot.as_mut())
+            {
+                snapshot.prepared_display_item = Some(persisted_context.clone());
+                if let Some(assembly) = snapshot.assembly.as_mut() {
+                    assembly.injection_reason = persisted_context.injection_reason.clone();
+                    assembly.sections = persisted_context.sections.clone();
+                }
+            }
+            let Some(live_thread) = self.live_thread() else {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "matching initialization fact has no live persistence backend to prove flush"
+                        .to_string(),
+                ));
+            };
+            loop {
+                tokio::select! {
+                    _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+                    result = live_thread.flush() => match result {
+                        Ok(()) => break,
+                        Err(err) => {
+                            warn!(
+                                item_id,
+                                "failed to prove matching initialization fact durable; retrying flush: {err}"
+                            );
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                    }
+                }
+            }
+            if let Some(reference_context_item) = reference_context_item.clone() {
+                let mut state = self.state.lock().await;
+                state.set_reference_context_item(Some(reference_context_item));
+            }
+            if display_fact.already_in_live_display {
+                return Ok(());
+            }
+            if !self
+                .insert_recovered_initialization_display_fact(&item_id, &display_fact.item)
+                .await
+            {
+                return Ok(());
+            }
+            if let RolloutItem::EventMsg(completed @ EventMsg::ItemCompleted(_)) =
+                display_fact.item
+            {
+                let EventMsg::ItemCompleted(completed_event) = &completed else {
+                    unreachable!("guarded by ItemCompleted pattern");
+                };
+                self.deliver_event_raw(Event {
+                    id: completed_event.turn_id.clone(),
+                    msg: completed,
+                })
+                .await;
+            } else {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "matching initialization display fact is not an ItemCompleted event"
+                        .to_string(),
+                ));
+            }
+            return Ok(());
+        }
+        if let Some(existing_tool_section) = existing_local_tool_section.as_ref() {
+            let expected_structured = InitContextStructured::Tools {
+                tools: tool_facts(prepared_tools_json),
+            };
+            if existing_tool_section.text != tools_json
+                || existing_tool_section.structured.as_ref() != Some(&expected_structured)
+            {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "unpersisted initialization Tools section has different audit data".to_string(),
+                ));
+            }
+        }
+        let completed = EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: self.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item,
+            completed_at_ms: now_unix_timestamp_ms(),
+        });
+        let rollout_item = RolloutItem::EventMsg(completed.clone());
+        let Some(live_thread) = self.live_thread() else {
+            return Err(CodexErr::DurableCheckpointFailed(
+                "session has no persistence backend for initial tool audit".to_string(),
+            ));
+        };
+        let mut durable_items = Vec::with_capacity(2);
+        if let Some(reference_context_item) = reference_context_item.clone() {
+            durable_items.push(RolloutItem::TurnContext(reference_context_item));
+        }
+        durable_items.push(rollout_item.clone());
+        live_thread.append_items(&durable_items).await.map_err(|err| {
+            CodexErr::DurableCheckpointFailed(format!(
+                "failed to append initial tool audit before dispatch: {err}"
+            ))
+        })?;
+        loop {
+            tokio::select! {
+                _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+                result = live_thread.flush() => match result {
+                    Ok(()) => break,
+                    Err(err) => {
+                        warn!(
+                            item_id,
+                            "failed to flush initial tool audit before dispatch; retrying without appending again: {err}"
+                        );
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                }
+            }
+        }
+        self.append_display_rollout_items(std::slice::from_ref(&rollout_item))
+            .await;
+        if let Some(reference_context_item) = reference_context_item {
+            let mut state = self.state.lock().await;
+            state.set_reference_context_item(Some(reference_context_item));
+        }
+        self.deliver_event_raw(Event {
+            id: turn_context.sub_id.clone(),
+            msg: completed,
+        })
+        .await;
+        Ok(())
     }
 
     pub(crate) async fn record_token_usage_info(

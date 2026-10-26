@@ -42,11 +42,150 @@ pub struct InitContextSnapshot {
     pub developer_sections: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contextual_user_sections: Vec<String>,
+    /// Canonical display projection prepared from the same assembled
+    /// ResponseItems. Older rollouts omit this and retain heuristic fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared_display_item: Option<crate::items::InjectedContextItem>,
+    /// Additive typed description of the exact assembly that produced the
+    /// model-visible response items and the prepared display projection.
+    /// Legacy snapshots omit this; callers must not infer it by parsing text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assembly: Option<InjectedContextEnvelope>,
 }
 
 impl InitContextSnapshot {
     pub fn is_empty(&self) -> bool {
-        self.developer_sections.is_empty() && self.contextual_user_sections.is_empty()
+        self.developer_sections.is_empty()
+            && self.contextual_user_sections.is_empty()
+            && self.prepared_display_item.is_none()
+            && self.assembly.is_none()
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InjectedContextEnvelope {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub injection_reason: Option<String>,
+    pub sections: Vec<crate::items::InjectedContextSection>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum InitContextStructured {
+    Tools { tools: Vec<InitContextToolFact> },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InitContextToolFact {
+    pub audit_json: Value,
+    pub input_schema: InitContextToolInputSchema,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum InitContextToolInputSchema {
+    Complete { schema: Value, captured_bytes: usize },
+    OmittedDueToSize { captured_bytes: usize, max_bytes: usize },
+    Unavailable,
+}
+
+pub(crate) fn deserialize_known_init_context_structured<'de, D>(
+    deserializer: D,
+) -> Result<Option<InitContextStructured>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let Some(tag) = value.get("type").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    if tag != "tools" {
+        return Ok(None);
+    }
+    #[derive(Deserialize)]
+    #[serde(tag = "type", rename_all = "camelCase")]
+    enum Known {
+        Tools { tools: Vec<InitContextToolFact> },
+    }
+    match serde_json::from_value::<Known>(value).map_err(serde::de::Error::custom)? {
+        Known::Tools { tools } => Ok(Some(InitContextStructured::Tools { tools })),
+    }
+}
+
+#[cfg(test)]
+mod init_context_assembly_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn legacy_snapshot_without_assembly_remains_readable() {
+        let snapshot: InitContextSnapshot = serde_json::from_value(json!({
+            "developer_sections": ["legacy"]
+        }))
+        .expect("legacy snapshot");
+        assert_eq!(snapshot.developer_sections, vec!["legacy"]);
+        assert!(snapshot.assembly.is_none());
+    }
+
+    #[test]
+    fn unknown_structured_tag_is_ignored_without_dropping_section() {
+        let section: crate::items::InjectedContextSection = serde_json::from_value(json!({
+            "id": "assembly:0",
+            "kind": "future",
+            "channel": "developer",
+            "placement": "initialContext",
+            "order": 0,
+            "label": "Future",
+            "text": "exact bytes",
+            "structured": {"type": "futureShape", "payload": {"keptElsewhere": true}}
+        }))
+        .expect("forward compatible section");
+        assert_eq!(section.text, "exact bytes");
+        assert!(section.structured.is_none());
+    }
+
+    #[test]
+    fn malformed_known_structured_tag_is_rejected() {
+        let error = serde_json::from_value::<crate::items::InjectedContextSection>(json!({
+            "kind": "tools",
+            "channel": "developer",
+            "placement": "initialContext",
+            "order": 0,
+            "label": "Tools",
+            "text": "[]",
+            "structured": {"type": "tools", "tools": "not-an-array"}
+        }))
+        .expect_err("known malformed payload must fail");
+        assert!(error.to_string().contains("sequence"));
+    }
+
+    #[test]
+    fn known_tools_structured_payload_round_trips() {
+        let section = crate::items::InjectedContextSection {
+            id: Some("assembly:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "[]".to_string(),
+            structured: Some(InitContextStructured::Tools {
+                tools: vec![InitContextToolFact {
+                    audit_json: json!({"type": "future_tool", "name": "opaque"}),
+                    input_schema: InitContextToolInputSchema::Unavailable,
+                }],
+            }),
+        };
+        let encoded = serde_json::to_value(&section).expect("serialize known payload");
+        let decoded: crate::items::InjectedContextSection =
+            serde_json::from_value(encoded).expect("deserialize known payload");
+        assert_eq!(decoded, section);
     }
 }
 

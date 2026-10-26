@@ -250,6 +250,9 @@ pub enum ThreadItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "schema-export", ts(optional))]
         kind: Option<protocol::items::InjectedContextKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional))]
+        injection_reason: Option<String>,
         title: String,
         preview: String,
         sections: Vec<InjectedContextSection>,
@@ -585,8 +588,63 @@ impl From<protocol::items::HookPromptFragment> for HookPromptFragment {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
 pub struct InjectedContextSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub id: Option<String>,
+    #[serde(default = "default_injected_context_section_kind")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub placement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub order: Option<u32>,
     pub label: String,
     pub text: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_known_init_context_structured"
+    )]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub structured: Option<protocol::protocol::InitContextStructured>,
+}
+
+fn default_injected_context_section_kind() -> String {
+    "other".to_string()
+}
+
+fn deserialize_known_init_context_structured<'de, D>(
+    deserializer: D,
+) -> Result<Option<protocol::protocol::InitContextStructured>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let Some(tag) = value.get("type").and_then(serde_json::Value::as_str) else {
+        return Ok(None);
+    };
+    if tag != "tools" {
+        return Ok(None);
+    }
+    #[derive(Deserialize)]
+    #[serde(tag = "type", rename_all = "camelCase")]
+    enum Known {
+        Tools {
+            tools: Vec<protocol::protocol::InitContextToolFact>,
+        },
+    }
+    match serde_json::from_value::<Known>(value).map_err(serde::de::Error::custom)? {
+        Known::Tools { tools } => Ok(Some(
+            protocol::protocol::InitContextStructured::Tools { tools },
+        )),
+    }
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

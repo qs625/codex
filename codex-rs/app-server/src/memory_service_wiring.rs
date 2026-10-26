@@ -243,6 +243,7 @@ impl StageOneResponsesRequest {
         ResponsesModelRequest {
             input: self.prompt.input,
             tools: Vec::new(),
+            prepared_tools_json: None,
             parallel_tool_calls: false,
             base_instructions: self.prompt.base_instructions,
             personality: None,

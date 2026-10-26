@@ -2014,14 +2014,26 @@ impl AgentControl {
         let provider_content = external_agent_initialization_context_for_run(run);
         let bounded_provider_content = bounded_external_output(&provider_content);
         let mut sections = vec![InjectedContextSection {
+            id: None,
+            kind: "other".to_string(),
+            channel: None,
+            placement: None,
+            order: None,
             label: "Provider input".to_string(),
             text: bounded_provider_content,
+            structured: None,
         }];
         if let Some((_, metadata)) = provider_content.split_once("Current external agent metadata:")
         {
             sections.push(InjectedContextSection {
+                id: None,
+                kind: "other".to_string(),
+                channel: None,
+                placement: None,
+                order: None,
                 label: "Current external agent metadata".to_string(),
                 text: bounded_external_output(metadata),
+                structured: None,
             });
         }
 
@@ -2043,6 +2055,7 @@ impl AgentControl {
                         turn_id: turn_id.clone(),
                         item: TurnItem::InjectedContext(InjectedContextItem {
                             id: format!("{turn_id}:external-provider-init-context"),
+                            injection_reason: None,
                             kind: None,
                             title: "Init Context".to_string(),
                             preview: "External provider initialization context".to_string(),
@@ -2083,12 +2096,19 @@ impl AgentControl {
                     turn_id: turn_id.clone(),
                     item: TurnItem::InjectedContext(InjectedContextItem {
                         id: format!("{turn_id}:external-provider-reactivation-context"),
+                        injection_reason: None,
                         kind: None,
                         title: "Reactivation Context".to_string(),
                         preview: "External provider durable history reactivation".to_string(),
                         sections: vec![InjectedContextSection {
+                            id: None,
+                            kind: "other".to_string(),
+                            channel: None,
+                            placement: None,
+                            order: None,
                             label: "Provider input".to_string(),
                             text: provider_content.to_string(),
+                            structured: None,
                         }],
                     }),
                     completed_at_ms: now_unix_timestamp_ms(),
