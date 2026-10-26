@@ -58,6 +58,23 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: performance-code-health-288-fresh-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_and_performance_discovery
+  depends_on: code-health-287 merged complete without Capsule; performance-286 NO-GO; dev checkout fast-forwarded to canonical 2dd9284b9
+  files: read-only discovery in one fresh boundary category; exact implementation files must be proposed and approved before edits
+  base_commit: 2dd9284b9
+  status: audit_authorized
+  objective: Identify one fresh, bounded, high-leverage simplification or routine-work reduction outside tranches 258–287, with complete ownership/caller evidence and a smallest sufficient implementation slice; otherwise return a closed NO-GO.
+  constraints: Read-only only. Prefer non-UI frontend state derivation, CLI/service startup repeated work, or a new production-surface inventory. Exclude every performance/code-health-258–287 implementation file and semantic hotspot, active conversation UI material in dev-2, Windows validation work in dev-3, Runtime Launcher/Capsule/update semantics, protocol/schema changes, recovery/liveness state machines, WebSocket request serialization, ThreadService test convenience methods, memory-search query cloning, skill-root contains work, model-cache cloning, MCP refresh decoding and all previously rejected/completed candidates. No formatting, tests, builds or commits during discovery.
+  go_gate: Close exact definitions and every production/direct-test caller or implementor; classify production versus test surface; prove routine frequency/materiality or net API/ownership deletion; state before/after ownership/work counts; close lifetime, async, lock, failure and side-effect ordering; list invariants and forbidden paths; provide the simplest implementation outline and a focused regression matrix. No speculative abstraction, schema, persistent state, state machine or replacement facade.
+  next_action: Owner performs a bounded read-only inventory, obtains fixed reviewer pre-edit review of the proposed GO or NO-GO, and reports evidence to PM. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-287-production-surface-audit
   owner: /self/owner_main
   reviewer: /self/owner_main/reviewer
