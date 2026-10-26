@@ -68,14 +68,6 @@ impl FileMatch {
     }
 }
 
-/// Returns the final path component for a matched path, falling back to the full path.
-pub fn file_name_from_path(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string())
-}
-
 #[derive(Debug)]
 pub struct FileSearchResults {
     pub matches: Vec<FileMatch>,
@@ -605,16 +597,6 @@ mod tests {
         ];
 
         assert_eq!(matches, expected);
-    }
-
-    #[test]
-    fn file_name_from_path_uses_basename() {
-        assert_eq!(file_name_from_path("foo/bar.txt"), "bar.txt");
-    }
-
-    #[test]
-    fn file_name_from_path_falls_back_to_full_path() {
-        assert_eq!(file_name_from_path(""), "");
     }
 
     #[derive(Default)]
