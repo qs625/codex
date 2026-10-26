@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-305-keyring-store-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_and_performance_discovery
+  depends_on: code-health-304 canonical merge aa6502c22 pending low-risk Capsule delivery; dev must synchronize to canonical authorization commit
+  files: codex-rs/keyring-store complete crate, plus read-only exact callers and credential storage contracts
+  base_commit: aa6502c22
+  status: discovery_authorized
+  objective: Identify one behavior-preserving simplification, redundant serialization/allocation, dead surface or dependency-edge narrowing in keyring-store without weakening credential security, compatibility or error behavior; otherwise close the crate as structural NO-GO.
+  constraints: Strictly read-only discovery. Inventory every public/private item, credential encoding/decoding, service/account naming, get/set/delete lifecycle, platform/backend cfg, error mapping, callers, tests and dependencies. Exclude changing stored bytes/schema/keys, migration/fallback behavior, secret exposure/logging, access-control semantics, retry/error policy, caller migration, new cache/state/abstraction, runtime/UI/Launcher/Capsule and all 258–304 implementation hotspots. No formatting, tests, builds or commits during discovery.
+  go_gate: GO requires complete caller/platform/storage compatibility proof and a net reduction at an existing boundary with exact secret bytes, key identity and error invariants. Provide before/after counts, smallest implementation and focused regression matrix. Reject speculative crypto/keyring optimization, schema migration, secret lifetime widening, replacement facade, visibility-only churn and test-only cleanup without production ownership benefit. Fixed reviewer pre-edit PASS is required before implementation authorization.
+  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
+  validation: pending
+  commit: pending
+
 - id: code-health-304-ansi-escape-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -69,14 +86,14 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-303 blocked on external Windows/MSVC validation with product diff restored; dev must synchronize to canonical authorization commit
   files: codex-rs/ansi-escape complete crate, plus read-only exact callers and output contracts
   base_commit: 3376d2d9b
-  status: owner_complete_pending_pm_merge
+  status: canonical_merged_pending_capsule_delivery
   objective: Identify one behavior-preserving simplification, duplicate scan/allocation removal, dead public surface or redundant dependency in ANSI escape stripping, with exact output-byte proof; otherwise close the crate as structural NO-GO.
   constraints: Strictly read-only discovery. Inventory every public/private item, parser/scan/allocation path, UTF-8 and malformed sequence behavior, callers, tests, feature/cfg and dependency edge. Exclude changing stripped bytes, newline/control handling, UTF-8 replacement policy, streaming semantics, caller migration, new parser/cache/state, terminal/UI behavior, runtime/Launcher/Capsule and all 258–303 implementation hotspots. No formatting, tests, builds or commits during discovery.
   go_gate: GO requires complete caller and byte-level behavior proof plus a net reduction in scans, allocations, copies, surface or dependency ownership at the existing boundary. Provide before/after counts, smallest implementation and focused regression matrix. Reject semantic parser replacement, speculative micro-optimization, broadened accepted syntax, visibility-only churn and test-only cleanup without production ownership benefit. Fixed reviewer pre-edit PASS is required before implementation authorization.
   implementation_shape: In ansi_escape_line, own `ansi_escape(&s).lines`, retain the same empty/single/multi slice match and exact multi-line warning, then move the first line out with `lines.into_iter().next().unwrap()` instead of cloning it. Do not change the parser, tab expansion, callers, dependencies or public API.
   regression_matrix: Fixed-reviewer actual-diff PASS; exact equality coverage for empty, plain, styled multi-span, tabs, multiline/empty-first/trailing-LF/CRLF, malformed or unsupported ANSI and Unicode; direct TUI status-indicator regression and focused caller rendering tests; crate locked check and diff/status gates.
-  next_action: PM independently verifies commit 27e180755, merges it to canonical main and records low-risk Capsule delivery status.
-  validation: Complete read-only inventory found one GO candidate. ansi_escape_line parses into an owned Text whose lines contain owned span Strings, then immediately deep-clones the first Line before dropping the original Text. The implementation owns the parsed lines and moves the first nonempty Line out, preserving the empty branch, exact multi-line warning, parser, tab behavior and public API. Five direct integration regressions cover empty/plain, styled multi-span, tabs/Unicode, multiline/CRLF and unsupported ANSI with both structural and flattened-text assertions. Fixed reviewer PASSed pre-edit, actual diff, corrected expectations for the existing two-span unsupported SGR and explicit reset style, and final test diff. Locked ansi-escape all-target check, five direct tests, the TUI status-indicator regression and ten exec-cell render tests PASSed; diff checks and Cargo.lock zero-diff PASSed. The exact two-file commit is +70/-4, with no parser, caller, dependency or unrelated change.
+  next_action: Low-risk rendering allocation optimization remains pending Capsule delivery from canonical merge aa6502c22; batch with a later runtime-affecting delivery.
+  validation: Complete read-only inventory found one GO candidate. ansi_escape_line parses into an owned Text whose lines contain owned span Strings, then immediately deep-clones the first Line before dropping the original Text. The implementation owns the parsed lines and moves the first nonempty Line out, preserving the empty branch, exact multi-line warning, parser, tab behavior and public API. Five direct integration regressions cover empty/plain, styled multi-span, tabs/Unicode, multiline/CRLF and unsupported ANSI with both structural and flattened-text assertions. Fixed reviewer PASSed pre-edit, actual diff, corrected expectations for the existing two-span unsupported SGR and explicit reset style, and final test diff. Locked ansi-escape all-target check, five direct tests, the TUI status-indicator regression and ten exec-cell render tests PASSed; diff checks and Cargo.lock zero-diff PASSed. PM independently verified the exact two-file +70/-4 commit, including zero Cargo diff, then merged owner commit 27e180755 to canonical aa6502c22. Current installed release remains sha256:b0426de346ea9b1b0ffb3a26e260f77d324f8d251223f9333142c22481e0edb6 from source eb6e351192f798afbaaee40e80590d868eea4db1; batch this low-risk source change with a later runtime-affecting delivery.
   commit: 27e18075528e79697f3f82e6a4e8e2dbbae02886
 
 - id: code-health-303-arg0-dispatch-boundary-audit
