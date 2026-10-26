@@ -241,8 +241,7 @@ fn dropped_registered_agent_reservation_rolls_back_after_same_thread_path_move()
         registry
             .agent_metadata_for_thread(thread_id)
             .is_some_and(|metadata| {
-                metadata.agent_path.as_ref() == Some(&agent_path("/renamed"))
-                    && !metadata.counted
+                metadata.agent_path.as_ref() == Some(&agent_path("/renamed")) && !metadata.counted
             })
     );
     let available = registry
@@ -841,6 +840,213 @@ fn committed_agent_path_is_indexed_until_release() {
         registry.agent_id_for_path(&agent_path("/root/researcher")),
         None
     );
+}
+
+#[test]
+fn loaded_subagent_rehydration_restores_count_once() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    let metadata = AgentMetadata {
+        agent_id: Some(thread_id),
+        agent_path: Some(agent_path("/root/reviewer")),
+        ..Default::default()
+    };
+
+    registry
+        .rehydrate_live_agent_metadata(metadata.clone(), true)
+        .expect("rehydrate loaded subagent");
+    registry
+        .rehydrate_live_agent_metadata(metadata, true)
+        .expect("repeat rehydration is idempotent");
+    assert!(matches!(
+        registry.reserve_spawn_slot(Some(1)),
+        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+    ));
+
+    registry.release_spawned_thread(thread_id);
+    registry
+        .reserve_spawn_slot(Some(1))
+        .expect("release decrements the restored count exactly once");
+}
+
+#[test]
+fn loaded_root_rehydration_does_not_consume_spawn_quota() {
+    let registry = Arc::new(AgentRegistry::default());
+    registry
+        .rehydrate_live_agent_metadata(
+            AgentMetadata {
+                agent_id: Some(ThreadId::new()),
+                agent_path: Some(agent_path("/project")),
+                ..Default::default()
+            },
+            false,
+        )
+        .expect("rehydrate loaded root");
+
+    registry
+        .reserve_spawn_slot(Some(1))
+        .expect("root rehydration must remain uncounted");
+}
+
+#[test]
+fn loaded_agent_rehydration_rejects_a_different_path_owner() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/reviewer");
+    registry
+        .rehydrate_live_agent_metadata(
+            AgentMetadata {
+                agent_id: Some(ThreadId::new()),
+                agent_path: Some(path.clone()),
+                ..Default::default()
+            },
+            true,
+        )
+        .expect("register first live owner");
+
+    let error = registry
+        .rehydrate_live_agent_metadata(
+            AgentMetadata {
+                agent_id: Some(ThreadId::new()),
+                agent_path: Some(path),
+                ..Default::default()
+            },
+            true,
+        )
+        .expect_err("different live owner must be rejected");
+    assert!(error.to_string().contains("already exists"));
+}
+
+#[test]
+fn loaded_agent_rehydration_moves_the_same_thread_to_its_persisted_path() {
+    let registry = Arc::new(AgentRegistry::default());
+    let thread_id = ThreadId::new();
+    registry
+        .rehydrate_live_agent_metadata(
+            AgentMetadata {
+                agent_id: Some(thread_id),
+                agent_path: Some(agent_path("/root/old_reviewer")),
+                ..Default::default()
+            },
+            true,
+        )
+        .expect("register stale live path");
+
+    registry
+        .rehydrate_live_agent_metadata(
+            AgentMetadata {
+                agent_id: Some(thread_id),
+                agent_path: Some(agent_path("/root/reviewer")),
+                ..Default::default()
+            },
+            true,
+        )
+        .expect("move the same live thread to its persisted path");
+    assert_eq!(
+        registry.agent_id_for_path(&agent_path("/root/old_reviewer")),
+        None
+    );
+    assert_eq!(
+        registry.agent_id_for_path(&agent_path("/root/reviewer")),
+        Some(thread_id)
+    );
+    assert!(matches!(
+        registry.reserve_spawn_slot(Some(1)),
+        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+    ));
+    registry.release_spawned_thread(thread_id);
+    registry
+        .reserve_spawn_slot(Some(1))
+        .expect("path migration must not double-count the live thread");
+}
+
+#[test]
+fn loaded_agent_rehydration_rejects_an_active_path_reservation() {
+    let registry = Arc::new(AgentRegistry::default());
+    let path = agent_path("/root/reviewer");
+    let reservation = registry
+        .reserve_agent_path_registration(&path)
+        .expect("reserve target path");
+
+    let error = registry
+        .rehydrate_live_agent_metadata(
+            AgentMetadata {
+                agent_id: Some(ThreadId::new()),
+                agent_path: Some(path),
+                ..Default::default()
+            },
+            true,
+        )
+        .expect_err("rehydration must not replace an active reservation");
+    assert!(error.to_string().contains("active reservation"));
+    drop(reservation);
+}
+
+#[test]
+fn closing_parent_rejects_an_inflight_child_at_commit() {
+    let registry = Arc::new(AgentRegistry::default());
+    let parent_thread_id = ThreadId::new();
+    let child_thread_id = ThreadId::new();
+    let child_path = agent_path("/root/late_child");
+    let mut reservation = registry
+        .reserve_spawn_slot(None)
+        .expect("reserve child before close gate");
+    reservation
+        .reserve_agent_path(&child_path)
+        .expect("reserve late child path");
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&[parent_thread_id]),
+        AgentSubtreeDeletionAdmission::Started
+    );
+
+    assert!(
+        !reservation
+            .commit_for_parent(
+                AgentMetadata {
+                    agent_id: Some(child_thread_id),
+                    agent_path: Some(child_path.clone()),
+                    ..Default::default()
+                },
+                parent_thread_id,
+            )
+            .expect("closing parent produces a rejected commit")
+    );
+    assert_eq!(registry.agent_id_for_path(&child_path), None);
+    registry.cancel_agent_subtree_deletion(&[parent_thread_id]);
+    registry
+        .reserve_spawn_slot(Some(1))
+        .expect("rejected inflight child releases its spawn count");
+}
+
+#[test]
+fn closing_parent_rolls_back_registered_child_count_promotion() {
+    let registry = Arc::new(AgentRegistry::default());
+    let parent_thread_id = ThreadId::new();
+    let child_thread_id = ThreadId::new();
+    let child_path = agent_path("/root/reactivating_child");
+    let metadata = AgentMetadata {
+        agent_id: Some(child_thread_id),
+        agent_path: Some(child_path),
+        ..Default::default()
+    };
+    registry
+        .rehydrate_live_agent_metadata(metadata.clone(), false)
+        .expect("register unloaded child metadata");
+    let reservation = registry
+        .reserve_registered_agent_count(metadata, Some(1))
+        .expect("reserve reactivation count")
+        .expect("uncounted child needs a promotion reservation");
+    assert_eq!(
+        registry.begin_agent_subtree_deletion(&[parent_thread_id]),
+        AgentSubtreeDeletionAdmission::Started
+    );
+    assert!(
+        !reservation.commit_for_parent(parent_thread_id),
+        "parent close gate must reject final reactivation"
+    );
+    registry.cancel_agent_subtree_deletion(&[parent_thread_id]);
+    registry
+        .reserve_spawn_slot(Some(1))
+        .expect("failed reactivation must roll back count promotion");
 }
 
 #[test]

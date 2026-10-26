@@ -116,6 +116,13 @@ pub trait ThreadStateRuntime: Send + Sync {
         status: DirectionalThreadSpawnEdgeStatus,
     ) -> StateApiFuture<'_, ()>;
 
+    fn transition_thread_spawn_edge_status(
+        &self,
+        child_thread_id: ThreadId,
+        expected: DirectionalThreadSpawnEdgeStatus,
+        next: DirectionalThreadSpawnEdgeStatus,
+    ) -> StateApiFuture<'_, bool>;
+
     fn upsert_thread_spawn_edge(
         &self,
         parent_thread_id: ThreadId,

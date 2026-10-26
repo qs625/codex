@@ -268,10 +268,6 @@ pub fn normalized_thread_lifecycle_from_inputs(
     }
 
     let agent_status = match inputs.live_agent_status {
-        Some(AgentStatus::PendingInit) => inputs
-            .persisted_final_agent_status
-            .clone()
-            .unwrap_or(AgentStatus::PendingInit),
         Some(status) => status,
         None => match inputs.persisted_final_agent_status {
             Some(status) => status,
@@ -1211,7 +1207,7 @@ mod tests {
             waiting(),
         );
         assert_projection(
-            "pending init with persisted final and subscription",
+            "live pending init with persisted final and subscription",
             ThreadLifecycleInputs {
                 manager_available: true,
                 thread_found: true,
@@ -1222,7 +1218,20 @@ mod tests {
                 ))),
                 ..ThreadLifecycleInputs::default()
             },
-            ThreadLifecycleStatus::completed(Some("done".to_string())),
+            waiting(),
+        );
+        assert_projection(
+            "live pending init overrides persisted final",
+            ThreadLifecycleInputs {
+                manager_available: true,
+                thread_found: true,
+                live_agent_status: Some(AgentStatus::PendingInit),
+                persisted_final_agent_status: Some(AgentStatus::Completed(Some(
+                    "done".to_string(),
+                ))),
+                ..ThreadLifecycleInputs::default()
+            },
+            ThreadLifecycleStatus::Initializing,
         );
         assert_projection(
             "pending init without persisted final",

@@ -597,6 +597,21 @@ impl Session {
             .await
     }
 
+    pub(crate) async fn resolve_open_agent_target_for_close(
+        &self,
+        turn: &TurnContext,
+        target: &str,
+    ) -> CodexResult<(ThreadId, AgentMetadata)> {
+        self.services
+            .agent_control
+            .resolve_open_agent_target_for_close(
+                self.conversation_id,
+                &turn.session_source(),
+                target,
+            )
+            .await
+    }
+
     pub(crate) fn agent_metadata(&self, thread_id: ThreadId) -> AgentMetadata {
         self.services
             .agent_control

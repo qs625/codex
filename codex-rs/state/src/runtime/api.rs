@@ -261,6 +261,18 @@ impl ThreadStateRuntime for StateRuntime {
         })
     }
 
+    fn transition_thread_spawn_edge_status(
+        &self,
+        child_thread_id: ThreadId,
+        expected: DirectionalThreadSpawnEdgeStatus,
+        next: DirectionalThreadSpawnEdgeStatus,
+    ) -> StateApiFuture<'_, bool> {
+        Box::pin(async move {
+            StateRuntime::transition_thread_spawn_edge_status(self, child_thread_id, expected, next)
+                .await
+        })
+    }
+
     fn upsert_thread_spawn_edge(
         &self,
         parent_thread_id: ThreadId,

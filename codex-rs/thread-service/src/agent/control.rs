@@ -973,9 +973,10 @@ impl AgentControl {
             .unwrap_or_default();
         let reactivation_context = external_reactivation_history_context(&history);
         let initial_display_items = history.clone();
+        let registered_new_subagent = resumed_subagent_reservation.is_some();
         let registration = if let Some(reservation) = resumed_subagent_reservation {
             reservation
-                .commit(agent_metadata.clone())
+                .commit_for_parent(agent_metadata.clone(), parent_thread_id)
                 .and_then(|registered| {
                     if registered {
                         Ok(())
@@ -1000,9 +1001,6 @@ impl AgentControl {
                 "external thread {thread_id} is unavailable"
             )));
         }
-        if let Some(reservation) = resumed_registered_subagent_reservation {
-            reservation.commit();
-        }
         state
             .register_external_live_thread_snapshot_with_features(
                 thread_id,
@@ -1024,6 +1022,32 @@ impl AgentControl {
                 initial_display_items,
             )
             .await;
+        let persisted_open_ancestry = if depth > 0 {
+            self.persisted_agent_has_open_ancestry(thread_id).await
+        } else {
+            Ok(true)
+        };
+        let activation_error = match persisted_open_ancestry {
+            Ok(true) => {
+                let registered_parent_available = resumed_registered_subagent_reservation
+                    .map(|reservation| reservation.commit_for_parent(parent_thread_id))
+                    .unwrap_or(true);
+                let new_parent_available =
+                    !registered_new_subagent || !self.state.agent_is_unavailable(parent_thread_id);
+                (!registered_parent_available || !new_parent_available)
+                    .then_some(CodexErr::ThreadNotFound(parent_thread_id))
+            }
+            Ok(false) => Some(CodexErr::ThreadNotFound(parent_thread_id)),
+            Err(err) => Some(err),
+        };
+        if let Some(err) = activation_error {
+            let _ = ThreadLifecycleRuntime::remove_live_thread(state.as_ref(), thread_id).await;
+            if registered_new_subagent {
+                self.state.release_spawned_thread(thread_id);
+            }
+            let _ = live_thread.shutdown().await;
+            return Err(err);
+        }
 
         let (input_tx, input_rx) = mpsc::unbounded_channel();
         let run = ExternalAgentRun {
@@ -1335,7 +1359,7 @@ impl AgentControl {
                 })?;
                 agent_metadata.agent_id = Some(thread_id);
                 agent_metadata.last_task_message = Some(message.clone());
-                if !reservation.commit(agent_metadata.clone())? {
+                if !reservation.commit_for_parent(agent_metadata.clone(), parent_thread_id)? {
                     return Err(CodexErr::ThreadNotFound(thread_id));
                 }
                 (session_source, agent_metadata, thread_id, agent_path)
@@ -2491,7 +2515,23 @@ impl AgentControl {
             (None, _) => Box::pin(state.spawn_new_thread(config.clone(), self.clone())).await?,
         };
         agent_metadata.agent_id = Some(new_thread.thread_id);
-        match reservation.commit(agent_metadata.clone()) {
+        let spawn_parent_thread_id = notification_source.as_ref().and_then(|source| {
+            if let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id, ..
+            }) = source
+            {
+                Some(*parent_thread_id)
+            } else {
+                None
+            }
+        });
+        let commit_result = match spawn_parent_thread_id {
+            Some(parent_thread_id) => {
+                reservation.commit_for_parent(agent_metadata.clone(), parent_thread_id)
+            }
+            None => reservation.commit(agent_metadata.clone()),
+        };
+        match commit_result {
             Ok(true) => {}
             Ok(false) => {
                 self.cleanup_rejected_spawn(new_thread.thread_id).await;
@@ -2687,6 +2727,8 @@ impl AgentControl {
             .await?
             .is_some()
         {
+            self.rehydrate_loaded_native_agent_registration(thread_id, &session_source)
+                .await?;
             return Ok(thread_id);
         }
         let state_db_ctx = state.thread_state_runtime();
@@ -2796,7 +2838,22 @@ impl AgentControl {
         self.pause_resume_before_registration_for_test().await;
         let mut agent_metadata = agent_metadata;
         agent_metadata.agent_id = Some(resumed_thread.thread_id);
-        match reservation.commit(agent_metadata.clone()) {
+        let resume_parent_thread_id =
+            if let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id, ..
+            }) = &notification_source
+            {
+                Some(*parent_thread_id)
+            } else {
+                None
+            };
+        let commit_result = match resume_parent_thread_id {
+            Some(parent_thread_id) => {
+                reservation.commit_for_parent(agent_metadata.clone(), parent_thread_id)
+            }
+            None => reservation.commit(agent_metadata.clone()),
+        };
+        match commit_result {
             Ok(true) => {}
             Ok(false) => {
                 self.cleanup_rejected_spawn(resumed_thread.thread_id).await;
@@ -2822,6 +2879,53 @@ impl AgentControl {
         state.notify_thread_resumed(resumed_thread.thread_id);
 
         Ok(resumed_thread.thread_id)
+    }
+
+    async fn rehydrate_loaded_native_agent_registration(
+        &self,
+        thread_id: ThreadId,
+        session_source: &SessionSource,
+    ) -> CodexResult<()> {
+        let state = self.upgrade()?;
+        let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
+            CodexErr::UnsupportedOperation(format!(
+                "loaded agent thread `{thread_id}` is missing persisted state"
+            ))
+        })?;
+        let metadata = state_db_ctx
+            .get_thread(thread_id)
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to load persisted metadata for live agent {thread_id}: {err}"
+                ))
+            })?
+            .ok_or_else(|| CodexErr::ThreadNotFound(thread_id))?;
+        if metadata.id != thread_id {
+            return Err(CodexErr::Fatal(format!(
+                "persisted metadata id {} does not match live agent {thread_id}",
+                metadata.id
+            )));
+        }
+        let agent_metadata = persisted_agent_metadata_from_state_metadata(thread_id, &metadata)
+            .ok_or_else(|| {
+                CodexErr::UnsupportedOperation(format!(
+                    "loaded agent thread `{thread_id}` is missing valid persisted agent metadata"
+                ))
+            })?;
+        let agent_path = agent_metadata.agent_path.as_ref().ok_or_else(|| {
+            CodexErr::UnsupportedOperation(format!(
+                "loaded agent thread `{thread_id}` is missing a persisted agent path"
+            ))
+        })?;
+        self.ensure_persisted_agent_path_materialization(agent_path, Some(thread_id))
+            .await?;
+        let counted = matches!(
+            session_source,
+            SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. })
+        );
+        self.state
+            .rehydrate_live_agent_metadata(agent_metadata, counted)
     }
 
     /// Send rich user input items to an existing agent thread.
@@ -2962,33 +3066,108 @@ impl AgentControl {
     /// Mark `agent_id` as explicitly closed in persisted spawn-edge state, then shut down the
     /// agent and any live descendants reached from the in-memory tree.
     pub(crate) async fn close_agent(&self, agent_id: ThreadId) -> CodexResult<String> {
-        if self.external_agents.get(agent_id).is_some() {
-            let state = self.upgrade().ok();
-            if let Some(state) = state.as_ref() {
-                if let Some(state_db_ctx) = state.thread_state_runtime()
-                    && let Err(err) = state_db_ctx
-                        .set_thread_spawn_edge_status(
-                            agent_id,
-                            DirectionalThreadSpawnEdgeStatus::Closed,
-                        )
-                        .await
-                {
-                    warn!(
-                        "failed to persist external thread-spawn edge status for {agent_id}: {err}"
+        let mut claimed_thread_ids = vec![agent_id];
+        claimed_thread_ids.extend(self.live_thread_spawn_descendants(agent_id).await?);
+        match self.state.begin_agent_subtree_deletion(&claimed_thread_ids) {
+            AgentSubtreeDeletionAdmission::Started => {}
+            AgentSubtreeDeletionAdmission::AlreadyDeleted
+            | AgentSubtreeDeletionAdmission::Conflict => {
+                return Err(CodexErr::UnsupportedOperation(format!(
+                    "agent `{agent_id}` is already closing, deleting, or unavailable"
+                )));
+            }
+        }
+        if let Err(err) = self
+            .stabilize_closing_agent_subtree(agent_id, &mut claimed_thread_ids)
+            .await
+        {
+            self.state
+                .cancel_agent_subtree_deletion(&claimed_thread_ids);
+            return Err(err);
+        }
+        let result = async {
+            let state = self.upgrade()?;
+            let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
+                CodexErr::UnsupportedOperation(
+                    "closing an agent requires persisted thread state".to_string(),
+                )
+            })?;
+            let transitioned = state_db_ctx
+                .transition_thread_spawn_edge_status(
+                    agent_id,
+                    DirectionalThreadSpawnEdgeStatus::Open,
+                    DirectionalThreadSpawnEdgeStatus::Closed,
+                )
+                .await
+                .map_err(|err| {
+                    CodexErr::Fatal(format!(
+                        "failed to durably close agent {agent_id} spawn edge: {err}"
+                    ))
+                })?;
+            if !transitioned {
+                return Err(CodexErr::UnsupportedOperation(format!(
+                    "agent `{agent_id}` does not have an open persisted spawn edge"
+                )));
+            }
+            self.stabilize_closing_agent_subtree(agent_id, &mut claimed_thread_ids)
+                .await?;
+            let descendant_ids = claimed_thread_ids
+                .iter()
+                .copied()
+                .filter(|thread_id| *thread_id != agent_id)
+                .collect::<Vec<_>>();
+            match self
+                .shutdown_agent_tree_with_descendants(agent_id, descendant_ids)
+                .await
+            {
+                Ok(result) => Ok(result),
+                Err(CodexErr::ThreadNotFound(_) | CodexErr::InternalAgentDied) => {
+                    self.state.release_spawned_thread(agent_id);
+                    Ok(agent_id.to_string())
+                }
+                Err(err) => Err(err),
+            }
+        }
+        .await;
+        self.state
+            .cancel_agent_subtree_deletion(&claimed_thread_ids);
+        result
+    }
+
+    async fn stabilize_closing_agent_subtree(
+        &self,
+        agent_id: ThreadId,
+        claimed_thread_ids: &mut Vec<ThreadId>,
+    ) -> CodexResult<()> {
+        loop {
+            let mut stabilized_thread_ids = vec![agent_id];
+            stabilized_thread_ids.extend(self.live_thread_spawn_descendants(agent_id).await?);
+            let claimed = claimed_thread_ids.iter().copied().collect::<HashSet<_>>();
+            if stabilized_thread_ids
+                .iter()
+                .all(|thread_id| claimed.contains(thread_id))
+            {
+                return Ok(());
+            }
+            match self
+                .state
+                .extend_agent_subtree_deletion(claimed_thread_ids, &stabilized_thread_ids)
+            {
+                AgentSubtreeDeletionAdmission::Started => {
+                    claimed_thread_ids.extend(
+                        stabilized_thread_ids
+                            .into_iter()
+                            .filter(|thread_id| !claimed.contains(thread_id)),
                     );
                 }
+                AgentSubtreeDeletionAdmission::AlreadyDeleted
+                | AgentSubtreeDeletionAdmission::Conflict => {
+                    return Err(CodexErr::UnsupportedOperation(format!(
+                        "agent `{agent_id}` close conflicts with a concurrent subtree change"
+                    )));
+                }
             }
-            return Box::pin(self.shutdown_agent_tree(agent_id)).await;
         }
-        let state = self.upgrade()?;
-        if let Some(state_db_ctx) = state.thread_state_runtime()
-            && let Err(err) = state_db_ctx
-                .set_thread_spawn_edge_status(agent_id, DirectionalThreadSpawnEdgeStatus::Closed)
-                .await
-        {
-            warn!("failed to persist thread-spawn edge status for {agent_id}: {err}");
-        }
-        Box::pin(self.shutdown_agent_tree(agent_id)).await
     }
 
     pub(crate) async fn delete_agent_subtree(
@@ -3248,8 +3427,18 @@ impl AgentControl {
     }
 
     /// Shut down `agent_id` and any live descendants reachable from the in-memory spawn tree.
+    #[cfg(test)]
     async fn shutdown_agent_tree(&self, agent_id: ThreadId) -> CodexResult<String> {
         let descendant_ids = self.live_thread_spawn_descendants(agent_id).await?;
+        self.shutdown_agent_tree_with_descendants(agent_id, descendant_ids)
+            .await
+    }
+
+    async fn shutdown_agent_tree_with_descendants(
+        &self,
+        agent_id: ThreadId,
+        descendant_ids: Vec<ThreadId>,
+    ) -> CodexResult<String> {
         let result = self.shutdown_live_agent_record(agent_id).await;
         for descendant_id in descendant_ids {
             match self.shutdown_live_agent_record(descendant_id).await {
@@ -4098,6 +4287,81 @@ impl AgentControl {
         }
 
         Ok(target_thread_id)
+    }
+
+    pub(crate) async fn resolve_open_agent_target_for_close(
+        &self,
+        current_thread_id: ThreadId,
+        current_session_source: &SessionSource,
+        target: &str,
+    ) -> CodexResult<(ThreadId, AgentMetadata)> {
+        let (persisted_target, expected_agent_path) =
+            if let Ok(target_thread_id) = ThreadId::from_string(target) {
+                (
+                    self.persisted_agent_target_for_thread_id(
+                        current_thread_id,
+                        current_session_source,
+                        target_thread_id,
+                    )
+                    .await?,
+                    None,
+                )
+            } else {
+                let current_agent_path = self
+                    .current_agent_path_with_persisted_metadata(
+                        current_thread_id,
+                        current_session_source,
+                    )
+                    .await;
+                let agent_path = resolve_agent_reference_path(&current_agent_path, target)
+                    .map_err(CodexErr::UnsupportedOperation)?;
+                (
+                    self.persisted_agent_target_for_reference(
+                        current_thread_id,
+                        current_session_source,
+                        target,
+                        &agent_path,
+                    )
+                    .await?,
+                    Some(agent_path),
+                )
+            };
+        let Some(persisted_target) = persisted_target else {
+            return Err(CodexErr::UnsupportedOperation(format!(
+                "agent target `{target}` is not a visible agent with an open persisted spawn edge"
+            )));
+        };
+        let state = self.upgrade()?;
+        let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
+            CodexErr::UnsupportedOperation(
+                "closing an agent requires persisted thread state".to_string(),
+            )
+        })?;
+        let metadata = state_db_ctx
+            .get_thread(persisted_target.thread_id)
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to load persisted metadata for close target {}: {err}",
+                    persisted_target.thread_id
+                ))
+            })?
+            .and_then(|metadata| {
+                persisted_agent_metadata_from_state_metadata(persisted_target.thread_id, &metadata)
+            })
+            .ok_or_else(|| {
+                CodexErr::UnsupportedOperation(format!(
+                    "agent target `{target}` is missing valid persisted agent metadata"
+                ))
+            })?;
+        if let Some(expected_agent_path) = expected_agent_path
+            && metadata.agent_path.as_ref() != Some(&expected_agent_path)
+        {
+            return Err(CodexErr::UnsupportedOperation(format!(
+                "agent target `{target}` changed persisted path during close resolution"
+            )));
+        }
+        Ok((persisted_target.thread_id, metadata))
     }
 
     async fn persisted_agent_reference_resolution(
@@ -5445,6 +5709,33 @@ impl AgentControl {
             .await
             .ok()
             .flatten()
+    }
+
+    async fn persisted_agent_has_open_ancestry(&self, thread_id: ThreadId) -> CodexResult<bool> {
+        let state = self.upgrade()?;
+        let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
+            CodexErr::UnsupportedOperation(
+                "persisted agent ancestry requires thread state".to_string(),
+            )
+        })?;
+        let Some(root_thread_id) = state_db_ctx
+            .find_thread_spawn_root(thread_id)
+            .await
+            .map_err(|err| {
+                CodexErr::Fatal(format!(
+                    "failed to find persisted spawn root for {thread_id}: {err}"
+                ))
+            })?
+        else {
+            return Ok(false);
+        };
+        if root_thread_id == thread_id {
+            return Ok(true);
+        }
+        Ok(self
+            .persisted_agent_target_for_thread_id_from_root(root_thread_id, thread_id)
+            .await?
+            .is_some())
     }
 
     async fn persisted_final_agent_status(&self, thread_id: ThreadId) -> Option<AgentStatus> {

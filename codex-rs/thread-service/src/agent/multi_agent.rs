@@ -223,8 +223,15 @@ pub(crate) async fn close_agent_tool(
 ) -> Result<CloseAgentToolResult, FunctionCallError> {
     let sender_thread_id = session.thread_id();
     let sender_agent_path = session.current_agent_path_for_turn(turn.as_ref());
-    let agent_id = resolve_agent_target(&session, &turn, &target).await?;
-    let receiver_agent = session.agent_metadata(agent_id);
+    let (agent_id, receiver_agent) = session
+        .resolve_open_agent_target_for_close(turn.as_ref(), &target)
+        .await
+        .map_err(|err| match err {
+            protocol::error::CodexErr::UnsupportedOperation(message) => {
+                FunctionCallError::RespondToModel(message)
+            }
+            other => FunctionCallError::RespondToModel(other.to_string()),
+        })?;
     reject_root_agent(
         receiver_agent.agent_path.as_ref(),
         "root is not a spawned agent",

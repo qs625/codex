@@ -276,6 +276,23 @@ ON CONFLICT(child_thread_id) DO UPDATE SET
         Ok(())
     }
 
+    pub async fn transition_thread_spawn_edge_status(
+        &self,
+        child_thread_id: ThreadId,
+        expected: crate::DirectionalThreadSpawnEdgeStatus,
+        next: crate::DirectionalThreadSpawnEdgeStatus,
+    ) -> anyhow::Result<bool> {
+        let result = sqlx::query(
+            "UPDATE thread_spawn_edges SET status = ? WHERE child_thread_id = ? AND status = ?",
+        )
+        .bind(next.as_ref())
+        .bind(child_thread_id.to_string())
+        .bind(expected.as_ref())
+        .execute(self.pool.as_ref())
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// List direct spawned children of `parent_thread_id` whose edge matches `status`.
     pub async fn list_thread_spawn_children_with_status(
         &self,
@@ -4555,6 +4572,55 @@ END
             .await
             .expect("missing spawn root lookup should load");
         assert_eq!(parent_root, None);
+    }
+
+    #[tokio::test]
+    async fn thread_spawn_edge_transition_requires_matching_existing_status() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let parent_thread_id = ThreadId::new();
+        let child_thread_id = ThreadId::new();
+        runtime
+            .upsert_thread_spawn_edge(
+                parent_thread_id,
+                child_thread_id,
+                DirectionalThreadSpawnEdgeStatus::Open,
+            )
+            .await
+            .expect("open edge insert");
+
+        assert!(
+            runtime
+                .transition_thread_spawn_edge_status(
+                    child_thread_id,
+                    DirectionalThreadSpawnEdgeStatus::Open,
+                    DirectionalThreadSpawnEdgeStatus::Closed,
+                )
+                .await
+                .expect("open edge transition")
+        );
+        assert!(
+            !runtime
+                .transition_thread_spawn_edge_status(
+                    child_thread_id,
+                    DirectionalThreadSpawnEdgeStatus::Open,
+                    DirectionalThreadSpawnEdgeStatus::Closed,
+                )
+                .await
+                .expect("closed edge must not transition from open")
+        );
+        assert!(
+            !runtime
+                .transition_thread_spawn_edge_status(
+                    ThreadId::new(),
+                    DirectionalThreadSpawnEdgeStatus::Open,
+                    DirectionalThreadSpawnEdgeStatus::Closed,
+                )
+                .await
+                .expect("missing edge must not transition")
+        );
     }
 
     #[tokio::test]

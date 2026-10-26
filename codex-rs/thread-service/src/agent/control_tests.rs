@@ -9833,7 +9833,7 @@ async fn resume_deleted_before_registration_cleans_live_thread_without_resume_no
 }
 
 #[tokio::test]
-async fn subagent_resume_deleted_before_registration_does_not_persist_edge_or_notify() {
+async fn subagent_resume_rejected_when_parent_starts_closing_before_registration() {
     let harness = AgentControlHarness::new().await;
     let (parent_thread_id, parent_thread) = harness.start_thread().await;
     persist_thread_for_tree_resume(&parent_thread, "parent persisted").await;
@@ -9909,14 +9909,14 @@ async fn subagent_resume_deleted_before_registration_does_not_persist_edge_or_no
         child.thread_id,
         child_source,
     );
-    let delete_during_registration = async {
+    let close_parent_during_registration = async {
         materialized_rx
             .await
             .expect("resume should pause after materialization");
         assert_eq!(
             restarted_control
                 .state
-                .begin_agent_subtree_deletion(&[child.thread_id]),
+                .begin_agent_subtree_deletion(&[parent_thread_id]),
             AgentSubtreeDeletionAdmission::Started
         );
         continue_tx
@@ -9924,7 +9924,7 @@ async fn subagent_resume_deleted_before_registration_does_not_persist_edge_or_no
             .expect("resume should still be waiting before registration");
     };
     let (resume_result, ()) = timeout(Duration::from_secs(5), async {
-        tokio::join!(resume, delete_during_registration)
+        tokio::join!(resume, close_parent_during_registration)
     })
     .await
     .expect("subagent resume deletion-race handshake should not hang");
@@ -12507,6 +12507,374 @@ async fn direct_subagent_paths_use_live_source_when_registry_metadata_is_missing
         .direct_subagent_paths(parent_thread_id)
         .await;
     assert_eq!(direct_paths, vec![worker_path]);
+}
+
+#[tokio::test]
+async fn resolving_loaded_agent_rehydrates_missing_path_registration() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let reviewer_path = AgentPath::root().join("reviewer").expect("reviewer path");
+    let reviewer_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+        parent_thread_id: root_thread_id,
+        depth: 1,
+        agent_path: Some(reviewer_path.clone()),
+        agent_nickname: Some("reviewer".to_string()),
+        agent_role: Some("reviewer".to_string()),
+    });
+    let reviewer_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("review"),
+            Some(reviewer_source),
+        )
+        .await
+        .expect("reviewer spawn");
+    let reviewer_thread = harness
+        .manager
+        .get_thread(reviewer_thread_id)
+        .await
+        .expect("reviewer is loaded");
+    persist_thread_for_tree_resume(&reviewer_thread, "reviewer persisted").await;
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[reviewer_thread_id])
+        .await;
+    harness
+        .control
+        .state
+        .release_spawned_thread(reviewer_thread_id);
+    assert_eq!(
+        harness.control.state.agent_id_for_path(&reviewer_path),
+        None
+    );
+
+    let resolved = harness
+        .control
+        .resolve_agent_reference(
+            root_thread_id,
+            &SessionSource::Exec,
+            Some(harness.config.clone()),
+            reviewer_path.as_str(),
+        )
+        .await
+        .expect("loaded reviewer should rehydrate its exact path registration");
+    assert_eq!(resolved, reviewer_thread_id);
+    assert_eq!(
+        harness.control.state.agent_id_for_path(&reviewer_path),
+        Some(reviewer_thread_id)
+    );
+    harness
+        .manager
+        .get_thread(reviewer_thread_id)
+        .await
+        .expect("rehydration must reuse the loaded thread");
+}
+
+#[tokio::test]
+async fn durable_close_of_unloaded_agent_releases_path_for_exact_respawn() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, root_thread) = harness.start_thread().await;
+    assert!(
+        harness
+            .control
+            .resolve_open_agent_target_for_close(
+                root_thread_id,
+                &SessionSource::Exec,
+                &root_thread_id.to_string(),
+            )
+            .await
+            .is_err(),
+        "root threads do not have a closeable incoming spawn edge"
+    );
+    let reviewer_path = AgentPath::root().join("reviewer").expect("reviewer path");
+    let reviewer_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("old review"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_thread_id,
+                depth: 1,
+                agent_path: Some(reviewer_path.clone()),
+                agent_nickname: Some("reviewer".to_string()),
+                agent_role: Some("reviewer".to_string()),
+            })),
+        )
+        .await
+        .expect("old reviewer spawn");
+    let reviewer_thread = harness
+        .manager
+        .get_thread(reviewer_thread_id)
+        .await
+        .expect("old reviewer is loaded");
+    persist_thread_for_tree_resume(&reviewer_thread, "old reviewer persisted").await;
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[reviewer_thread_id])
+        .await;
+    harness
+        .control
+        .shutdown_live_agent(reviewer_thread_id)
+        .await
+        .expect("simulate an unloaded persisted reviewer");
+
+    let (close_target, close_metadata) = harness
+        .control
+        .resolve_open_agent_target_for_close(
+            root_thread_id,
+            &SessionSource::Exec,
+            reviewer_path.as_str(),
+        )
+        .await
+        .expect("open persisted reviewer remains closeable without restore");
+    assert_eq!(close_target, reviewer_thread_id);
+    assert_eq!(
+        close_metadata.agent_path.as_ref(),
+        Some(&reviewer_path),
+        "cold close resolution must retain persisted event metadata"
+    );
+    let close_turn = root_thread.codex.session.new_default_turn().await;
+    crate::agent::multi_agent::close_agent_tool(
+        Arc::clone(&root_thread.codex.session),
+        close_turn,
+        "cold-close-call".to_string(),
+        reviewer_path.to_string(),
+    )
+    .await
+    .expect("tool entry durably closes an unloaded persisted reviewer");
+
+    let replacement_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("new review"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_thread_id,
+                depth: 1,
+                agent_path: Some(reviewer_path.clone()),
+                agent_nickname: Some("reviewer".to_string()),
+                agent_role: Some("reviewer".to_string()),
+            })),
+        )
+        .await
+        .expect("closed path should be reusable");
+    assert_ne!(replacement_thread_id, reviewer_thread_id);
+    assert_eq!(
+        harness.control.state.agent_id_for_path(&reviewer_path),
+        Some(replacement_thread_id)
+    );
+    assert!(
+        harness
+            .control
+            .resolve_open_agent_target_for_close(
+                root_thread_id,
+                &SessionSource::Exec,
+                &reviewer_thread_id.to_string(),
+            )
+            .await
+            .is_err(),
+        "closed old reviewer is no longer an open close target"
+    );
+}
+
+#[tokio::test]
+async fn persisted_open_ancestry_rejects_a_child_below_a_closed_parent_edge() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let parent_path = AgentPath::root().join("parent").expect("parent path");
+    let parent_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("parent"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_thread_id,
+                depth: 1,
+                agent_path: Some(parent_path.clone()),
+                agent_nickname: Some("parent".to_string()),
+                agent_role: Some("worker".to_string()),
+            })),
+        )
+        .await
+        .expect("parent spawn");
+    let child_path = parent_path.join("child").expect("child path");
+    let child_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("child"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id,
+                depth: 2,
+                agent_path: Some(child_path),
+                agent_nickname: Some("child".to_string()),
+                agent_role: Some("worker".to_string()),
+            })),
+        )
+        .await
+        .expect("child spawn");
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[parent_thread_id])
+        .await;
+    wait_for_live_thread_spawn_children(&harness.control, parent_thread_id, &[child_thread_id])
+        .await;
+    assert!(
+        harness
+            .control
+            .persisted_agent_has_open_ancestry(child_thread_id)
+            .await
+            .expect("open ancestry lookup"),
+        "root -> parent -> child is initially fully open"
+    );
+
+    let state_db = harness
+        .state_db
+        .as_ref()
+        .expect("sqlite state db should be available");
+    assert!(
+        state_db
+            .transition_thread_spawn_edge_status(
+                parent_thread_id,
+                DirectionalThreadSpawnEdgeStatus::Open,
+                DirectionalThreadSpawnEdgeStatus::Closed,
+            )
+            .await
+            .expect("close parent incoming edge")
+    );
+    assert!(
+        !harness
+            .control
+            .persisted_agent_has_open_ancestry(child_thread_id)
+            .await
+            .expect("closed ancestry lookup"),
+        "child direct edge stays open but its closed ancestor makes it unreachable"
+    );
+}
+
+#[tokio::test]
+async fn post_transition_stabilization_claims_a_late_published_live_child() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let parent_path = AgentPath::root().join("parent").expect("parent path");
+    let parent_thread_id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("parent"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_thread_id,
+                depth: 1,
+                agent_path: Some(parent_path.clone()),
+                agent_nickname: Some("parent".to_string()),
+                agent_role: Some("worker".to_string()),
+            })),
+        )
+        .await
+        .expect("parent spawn");
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[parent_thread_id])
+        .await;
+    let external_config = ExternalSpawnConfig::from_config(&harness.config);
+    let old_child_id = ThreadId::new();
+    let old_child_path = parent_path.join("old").expect("old child path");
+    let old_child_metadata = AgentMetadata {
+        agent_id: Some(old_child_id),
+        agent_path: Some(old_child_path.clone()),
+        ..Default::default()
+    };
+    let runtime = harness
+        .control
+        .upgrade()
+        .expect("manager should be available");
+    runtime
+        .register_external_live_thread_snapshot(
+            old_child_id,
+            external_live_thread_snapshot(
+                &external_config,
+                old_child_id,
+                external_session_source_for(
+                    parent_thread_id,
+                    2,
+                    old_child_path,
+                    SpawnAgentProvider::CodexCli,
+                ),
+                &old_child_metadata,
+            ),
+            AgentStatus::Running,
+        )
+        .await;
+    let mut claimed_thread_ids = vec![parent_thread_id, old_child_id];
+    assert_eq!(
+        harness
+            .control
+            .state
+            .begin_agent_subtree_deletion(&claimed_thread_ids),
+        AgentSubtreeDeletionAdmission::Started
+    );
+    harness
+        .control
+        .stabilize_closing_agent_subtree(parent_thread_id, &mut claimed_thread_ids)
+        .await
+        .expect("pre-transition stabilization");
+    assert!(
+        ThreadLifecycleRuntime::remove_live_thread(runtime.as_ref(), old_child_id).await,
+        "remove old child snapshot"
+    );
+
+    let late_child_id = ThreadId::new();
+    let late_child_path = parent_path.join("late").expect("late child path");
+    let late_child_source = external_session_source_for(
+        parent_thread_id,
+        2,
+        late_child_path.clone(),
+        SpawnAgentProvider::CodexCli,
+    );
+    let late_child_metadata = AgentMetadata {
+        agent_id: Some(late_child_id),
+        agent_path: Some(late_child_path),
+        ..Default::default()
+    };
+    runtime
+        .register_external_live_thread_snapshot(
+            late_child_id,
+            external_live_thread_snapshot(
+                &external_config,
+                late_child_id,
+                late_child_source,
+                &late_child_metadata,
+            ),
+            AgentStatus::Running,
+        )
+        .await;
+
+    let state_db = harness
+        .state_db
+        .as_ref()
+        .expect("sqlite state db should be available");
+    assert!(
+        state_db
+            .transition_thread_spawn_edge_status(
+                parent_thread_id,
+                DirectionalThreadSpawnEdgeStatus::Open,
+                DirectionalThreadSpawnEdgeStatus::Closed,
+            )
+            .await
+            .expect("close parent incoming edge")
+    );
+    harness
+        .control
+        .stabilize_closing_agent_subtree(parent_thread_id, &mut claimed_thread_ids)
+        .await
+        .expect("post-transition stabilization");
+    assert!(
+        claimed_thread_ids.contains(&old_child_id),
+        "gate ownership must retain children that leave the live snapshot"
+    );
+    assert!(
+        claimed_thread_ids.contains(&late_child_id),
+        "snapshot published after the first stabilization must join the shutdown claim"
+    );
+    harness
+        .control
+        .state
+        .cancel_agent_subtree_deletion(&claimed_thread_ids);
+    assert!(!harness.control.state.agent_is_deleting(old_child_id));
+    assert!(!harness.control.state.agent_is_deleting(late_child_id));
 }
 
 #[tokio::test]
