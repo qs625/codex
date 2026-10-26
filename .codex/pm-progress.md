@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-304-ansi-escape-boundary-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_and_performance_discovery
+  depends_on: code-health-303 blocked on external Windows/MSVC validation with product diff restored; dev must synchronize to canonical authorization commit
+  files: codex-rs/ansi-escape complete crate, plus read-only exact callers and output contracts
+  base_commit: 3376d2d9b
+  status: discovery_authorized
+  objective: Identify one behavior-preserving simplification, duplicate scan/allocation removal, dead public surface or redundant dependency in ANSI escape stripping, with exact output-byte proof; otherwise close the crate as structural NO-GO.
+  constraints: Strictly read-only discovery. Inventory every public/private item, parser/scan/allocation path, UTF-8 and malformed sequence behavior, callers, tests, feature/cfg and dependency edge. Exclude changing stripped bytes, newline/control handling, UTF-8 replacement policy, streaming semantics, caller migration, new parser/cache/state, terminal/UI behavior, runtime/Launcher/Capsule and all 258–303 implementation hotspots. No formatting, tests, builds or commits during discovery.
+  go_gate: GO requires complete caller and byte-level behavior proof plus a net reduction in scans, allocations, copies, surface or dependency ownership at the existing boundary. Provide before/after counts, smallest implementation and focused regression matrix. Reject semantic parser replacement, speculative micro-optimization, broadened accepted syntax, visibility-only churn and test-only cleanup without production ownership benefit. Fixed reviewer pre-edit PASS is required before implementation authorization.
+  next_action: Owner performs the bounded read-only inventory and returns one ranked GO candidate or a closed NO-GO; do not edit or implement.
+  validation: pending
+  commit: pending
+
 - id: code-health-303-arg0-dispatch-boundary-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
