@@ -12485,7 +12485,6 @@ dependencies = [
  "codex-skills",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
- "codex-utils-output-truncation",
  "config-service",
  "dunce",
  "http 1.4.0",
