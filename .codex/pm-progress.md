@@ -60,6 +60,26 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: feature-311-context-inspector-semantic-collections
+  owner: /self/owner_dev_3
+  reviewer: /self/owner_dev_3/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev-3
+  branch: feature/context-inspector-semantic-collections
+  task_type: frontend_observability_followup
+  depends_on: feature-310 installed effective in Runtime Capsule sha256:060fce88af4bc8f59f0aeb7e112dc09be17b1e2a798417647dddf17ac79891cb
+  files: root-worker contextInspector semantic adapters, RightPanel Context Inspector presentation, focused tests and scoped styles only
+  base_commit: 6d943f15b
+  status: authorized_pending_owner_start
+  objective: Make Skills and Plugins genuinely structured in Context Inspector by parsing the stable generated Markdown list grammar into one independently scannable entry per skill or plugin, while retaining exact model-visible text and bounded fallback behavior.
+  interaction_contract: Selecting Skills shows a list of individual skills with name, description and declared SKILL.md path or alias when present. Selecting Plugins shows one entry per plugin with name and description, and visually distinguishes plugin identities from prefixed skills without inventing ownership facts. Long descriptions remain bounded and inspectable; malformed or changed grammar falls back to the existing generic summary plus exact text.
+  design_intent: Improve observation density and findability inside the right panel without adding conversation items or pretending frontend parsing is authoritative provenance. Reuse the installed inspector and selection model; this is a narrow semantic adapter improvement.
+  invariants: Exact model-visible text remains byte-for-byte available; conversation grouping, selection lifecycle, compact separation, other section adapters, tools snapshots and ordinary Tool Items remain unchanged.
+  forbidden_paths: No backend/protocol change unless current text grammar cannot meet the requested display and the owner first proves it; no generic Markdown parser dependency; no raw-marker parsing as authority; no plugin/skill enable or edit controls; no broad Inspector redesign.
+  regression_matrix: Multiple/single/empty/malformed skill entries; skill descriptions containing punctuation/backticks/parentheses and paths with aliases; multiple/single/empty/malformed plugin entries; long descriptions; prefixed plugin skill names; generic fallback; exact text unchanged; installed Skills/Plugins selection flow; existing Context Inspector and conversation tests.
+  next_action: Create a fresh branch from canonical main in dev-3, implement through the fixed reviewer, run focused frontend tests and production build, then return a commit for canonical merge and Capsule delivery.
+  validation: User reviewed the installed feature-310 interaction and found Skills/Plugins insufficiently structured because the current adapter only surfaces bounded scan lines instead of one semantic record per listed item.
+  commit: pending
+
 - id: feature-310-post-compact-context-inspector
   owner: /self/owner_dev_3
   reviewer: /self/owner_dev_3/reviewer
