@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-294-user-client-identity-surface-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-293 merged complete without Capsule; dev synchronized to canonical d49072f5b
+  files: codex-rs/user-info and codex-rs/client-identity only, plus read-only external caller/Cargo-edge reachability
+  base_commit: d49072f5b
+  status: audit_authorized
+  objective: Identify a zero-consumer public item, duplicate forwarding/re-export, default-production test surface, redundant dependency edge or unnecessary ownership layer in the user/client identity utility boundary that can be deleted or narrowed without changing reported identity or request behavior; otherwise return a closed NO-GO.
+  constraints: Strictly read-only and exact two-crate candidate scope. Exclude agent-identity crates and 293 symbols, terminal/git/process/async utilities, protocol/schema, provider/auth/policy behavior, network request semantics, thread/app-server lifecycle/history/recovery, Windows-specific changes, UI/Electron/Launcher/Capsule and every 258–293 implementation file/hotspot. No formatting, tests, builds or commits during discovery.
+  go_gate: Inventory every public item, re-export, trait/impl, cfg/feature and dependency edge; close every production/direct-test caller and usage mode; distinguish identity data ownership from formatting/transport consumers; provide before/after counts, downstream risk, invariants, forbidden paths, smallest implementation and focused regression matrix. Reject behavior changes, semantic consolidation, type moves, replacement facade and visibility-only churn.
+  next_action: Owner performs the exact two-crate read-only audit, obtains fixed reviewer pre-edit review and returns GO or NO-GO. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-293-agent-identity-surface-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
