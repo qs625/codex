@@ -58,6 +58,27 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
 
 ## Active Work
 
+- id: code-health-291-terminal-detection-dead-api
+  owner: /self/owner_main
+  reviewer: /self/owner_main/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace
+  branch: main
+  task_type: bounded_code_health_implementation
+  depends_on: code-health-290 read-only discovery; independent of 290 implementation
+  files: codex-rs/terminal-detection/src/lib.rs and src/terminal_tests.rs only
+  base_commit: a54fb374c
+  status: implementation_authorized
+  objective: Delete the zero-production-caller TerminalInfo::is_zellij convenience method and its sole dedicated direct test while preserving the multiplexer data and all real consumers.
+  design_intent: Remove a default-production public helper whose only caller is its own test, without changing terminal detection, data ownership or consumer logic and without adding a replacement abstraction.
+  problem_model: TerminalInfo exposes one public inherent method, is_zellij. Repository-wide member-call search finds only two assertions in one dedicated unit test and no production caller; real consumers read TerminalInfo.multiplexer and match Multiplexer variants directly.
+  invariants: TerminalInfo fields, TerminalName and Multiplexer variants, environment detection precedence, OnceLock caching, user-agent formatting and sanitization, tmux/zellij detection, and all production consumer behavior remain unchanged.
+  forbidden_paths: No replacement helper, consumer edit, field/enum/detection change, feature/dependency change, broad terminal-detection cleanup, Windows shell/command work or other 258–290 hotspot.
+  implementation_shape: Delete only the complete TerminalInfo::is_zellij method and its single dedicated unit test; do not alter neighboring code or imports unless the exact deletion makes one unused.
+  regression_matrix: Exact residual member-call search; terminal-detection tests; checks for transport-client-identity, codex-mcp-server, app-server, codex-tui and codex-cli; diff check; fixed-reviewer actual-diff review. For cargo-induced lockfile ordering noise, restore the tracked baseline with apply_patch.
+  next_action: Owner implements, validates, obtains fixed-reviewer actual-diff PASS and commits on canonical main.
+  validation: Discovery closed zero production callers and one direct helper test. Before/after: TerminalInfo public inherent methods 1->0, dead production helper 1->0, dedicated tests 1->0; features and dependency edges unchanged. Fixed reviewer pre-edit PASSed and ranked this independently implementable behind 290 only on net-benefit size, not safety.
+  commit: pending
+
 - id: code-health-290-rust-utility-production-surface-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
@@ -67,12 +88,18 @@ Performance tranches 260 and 261 are installed effective in Runtime Capsule `sha
   depends_on: 288 NO-GO closed; 289 canonical complete pending Capsule; dev fast-forwarded to canonical 057c1d051
   files: read-only production-surface inventory in a bounded set of codex-rs utility/service crates not modified by 258–289; exact crates and implementation files must be reported and approved before edits
   base_commit: 057c1d051
-  status: audit_authorized
-  objective: Find one fresh default-production feature, public re-export, forwarding helper, adapter or dependency edge in a bounded Rust utility/service boundary that has no production consumer and can be deleted or made private with net surface reduction and no replacement abstraction; otherwise return a closed NO-GO.
+  status: implementation_authorized
+  objective: Delete the zero-caller codex_git_info::get_git_remote_urls wrapper and crate-root re-export while preserving the used assume-git-repo helper and every real Git metadata consumer.
   constraints: Read-only only. First select at most two mutually exclusive small crate clusters and report them. Exclude thread-service, mcp-service, command-service deterministic IDs, model-service cache, config startup, Responses WebSocket, MCP refresh, memory search, skill loading, app-server lifecycle/history/recovery, protocol/schema, Windows permissions/shell/command work, UI/Electron/Launcher/Capsule, and every 258–289 implementation file, hotspot or rejected/completed candidate. No formatting, tests, builds or commits during discovery.
   go_gate: Close Cargo feature/dependency graph, exact definitions/re-exports and every production/direct-test caller or implementor; classify default-production versus test-only reachability; prove before/after API/dependency/ownership counts and net deletion; state downstream and cfg implications, invariants, forbidden paths, smallest implementation outline and focused compile/test matrix. Reject relocation, facade replacement, broad feature reshaping and cosmetic visibility changes without eliminated production surface.
-  next_action: Owner performs bounded read-only inventory, obtains fixed reviewer pre-edit review of GO or NO-GO, and formally reports evidence. No edits are authorized.
-  validation: Pending.
+  design_intent: Remove a workspace-internal public wrapper with no production or test caller, leaving the lower-level owner used by analytics and turn metadata intact and adding no alias, deprecation facade or replacement abstraction.
+  problem_model: git-info defines get_git_remote_urls as a forwarding wrapper around get_git_remote_urls_assume_git_repo and re-exports both. Full repository search finds only the wrapper definition and its re-export; the assume helper has real analytics and turn-metadata callers.
+  invariants: The assume helper, analytics and turn-metadata behavior, collect_git_info remote handling, timeout/error-to-None behavior, GitInfo/GitSha data, apply/branch/trust behavior, Cargo features and dependency edges remain unchanged.
+  forbidden_paths: No rename of the assume helper to the deleted name, replacement wrapper/facade, caller edits, broad git-info reshaping, dependency/feature change, git-baseline edit or other excluded hotspot.
+  implementation_shape: Delete only the complete wrapper in git-info/src/info.rs and its crate-root re-export in git-info/src/lib.rs.
+  regression_matrix: Exact residual search; codex-git-info tests/check; checks for codex-analytics and codex-turn-metadata; diff check; fixed-reviewer actual-diff review. Restore any cargo lockfile ordering noise with apply_patch.
+  next_action: Owner implements the two-file deletion in dev, validates, obtains fixed-reviewer actual-diff PASS and commits for PM merge.
+  validation: Two bounded inventories completed. The selected candidate has zero production callers, direct-test callers or implementors; before/after public free functions 19->18, crate-root pub-use lines 26->25 and zero-caller wrappers 1->0, with no feature/dependency change. The independent ansi-escape and git-baseline surfaces all retain real callers or necessary internal implementation. Fixed reviewer pre-edit PASSed and ranked this candidate first. The erroneous terminal-emulator name was never in the actual inventory or evidence.
   commit: pending
 
 - id: performance-code-health-289-electron-ipc-lifecycle-audit
