@@ -8674,7 +8674,6 @@ dependencies = [
  "codex-connectors-api",
  "codex-openai-files-api",
  "codex-tool-service-api",
- "codex-utils-output-truncation",
  "config-service",
  "exec-server-api",
  "http 1.4.0",
