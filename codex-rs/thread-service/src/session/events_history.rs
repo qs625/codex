@@ -207,6 +207,32 @@ fn compaction_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
     })
 }
 
+fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
+    items.iter().rev().find_map(|item| {
+        matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(InjectedContextItem {
+                        kind: Some(InjectedContextKind::InitializationTools
+                            | InjectedContextKind::CompactionTools),
+                        ..
+                    })
+                ) || matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(InjectedContextItem {
+                        kind: Some(InjectedContextKind::Initialization
+                            | InjectedContextKind::CompactionBoundary),
+                        sections,
+                        ..
+                    }) if sections.iter().any(|section| section.kind == "tools")
+                )
+        )
+        .then(|| item.clone())
+    })
+}
+
 fn developer_instructions_contains_section(
     developer_instructions: Option<&str>,
     section: &str,
@@ -1885,7 +1911,11 @@ impl Session {
         compacted_item: CompactedItem,
         user_instructions: Option<String>,
     ) -> CodexResult<()> {
-        let boundary = if let Some(boundary) = self.compaction_display_fact().await {
+        let boundary = if let Some(boundary) = self
+            .canonical_tools_display_fact()
+            .await
+            .or(self.compaction_display_fact().await)
+        {
             boundary.item
         } else {
             let item = injected_context_item_from_response_items(&post_compact_response_items)
@@ -1948,7 +1978,8 @@ impl Session {
                 CodexErr::Fatal(format!("failed to flush compact checkpoint: {err}"))
             })?;
         }
-        self.append_display_rollout_items(&checkpoint_items).await;
+        self.append_compact_checkpoint_display_items(&checkpoint_items)
+            .await;
 
         let mut state = self.state.lock().await;
         state.session_configuration.user_instructions = user_instructions;
@@ -1967,7 +1998,7 @@ impl Session {
         turn_context: &TurnContext,
         tool_specs: &[tool_service_api::ToolSpec],
     ) {
-        if self.compaction_display_fact().await.is_some() {
+        if self.canonical_tools_display_fact().await.is_some() {
             return;
         }
         match compaction_tools_display_item(tool_specs) {
@@ -2014,6 +2045,53 @@ impl Session {
                 }
             };
             if let Some(item) = compaction_display_fact(&items) {
+                return Some(DisplayFact {
+                    item,
+                    already_in_live_display: false,
+                });
+            }
+        }
+        None
+    }
+
+    async fn canonical_tools_display_fact(&self) -> Option<DisplayFact> {
+        if let Some(item) =
+            canonical_tools_display_fact(self.display_rollout_items.lock().await.as_slice())
+        {
+            return Some(DisplayFact {
+                item,
+                already_in_live_display: true,
+            });
+        }
+
+        let live_thread = self.live_thread()?;
+        let rollout_path = match live_thread.local_rollout_path().await {
+            Ok(Some(path)) => path,
+            Ok(None) => return None,
+            Err(err) => {
+                warn!("failed to locate rollout lineage for canonical Tools recovery: {err}");
+                return None;
+            }
+        };
+        let segment_paths = match rollout::segment_paths_for_rollout(&rollout_path) {
+            Ok(paths) => paths,
+            Err(err) => {
+                warn!("failed to read rollout lineage for canonical Tools recovery: {err}");
+                return None;
+            }
+        };
+        for segment_path in segment_paths.into_iter().rev() {
+            let items = match rollout::RolloutRecorder::load_rollout_items(&segment_path).await {
+                Ok((items, _, _)) => items,
+                Err(err) => {
+                    warn!(
+                        "failed to read rollout segment {} for canonical Tools recovery: {err}",
+                        segment_path.display()
+                    );
+                    continue;
+                }
+            };
+            if let Some(item) = canonical_tools_display_fact(&items) {
                 return Some(DisplayFact {
                     item,
                     already_in_live_display: false,
@@ -2862,6 +2940,30 @@ impl Session {
                     !rollout_item_contains_retracted_preview(existing, retraction)
                 });
             }
+        }
+        display_items.extend_from_slice(items);
+        let mut presentation = self.display_presentation.lock().await;
+        crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
+            &mut presentation,
+            items,
+        );
+        presentation.updated_at = Utc::now().timestamp();
+    }
+
+    async fn append_compact_checkpoint_display_items(&self, items: &[RolloutItem]) {
+        let boundary_id = items.last().and_then(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => Some(event.item.id()),
+            _ => None,
+        });
+        let mut display_items = self.display_rollout_items.lock().await;
+        if let Some(boundary_id) = boundary_id {
+            display_items.retain(|existing| {
+                !matches!(
+                    existing,
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                        if event.item.id() == boundary_id
+                )
+            });
         }
         display_items.extend_from_slice(items);
         let mut presentation = self.display_presentation.lock().await;
