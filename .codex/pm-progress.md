@@ -69,12 +69,18 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
   depends_on: code-health-292 NO-GO closed; dev synchronized to canonical df22c3c86
   files: codex-rs/agent-identity-api and codex-rs/agent-identity only, plus read-only external caller and Cargo-edge reachability needed to close the graph
   base_commit: df22c3c86
-  status: audit_authorized
+  status: implementation_authorized
   objective: Determine whether the agent identity API/implementation boundary contains a zero-consumer public item, duplicate forwarding/re-export, default-production test surface, redundant dependency edge or ownership layer that can be deleted or narrowed without changing identity resolution or runtime behavior; otherwise return a closed NO-GO.
   constraints: Strictly read-only. Evidence must be freshly closed for this tranche; do not rely on the stopped 292 identity child. Exclude every other crate as a candidate, all protocol/schema changes, thread/app-server lifecycle/history/recovery, provider behavior, authentication/policy, Windows-specific work, UI/Electron/Launcher/Capsule and every 258–292 implementation file/hotspot. No formatting, tests, builds or commits during discovery.
   go_gate: Inventory every public item, re-export, trait/impl and dependency edge in both crates; close all production/direct-test callers and cfg/feature reachability; explain API-versus-implementation ownership; provide before/after surface and dependency counts, downstream risk, invariants, forbidden paths, smallest implementation outline and focused regression matrix. Reject moves that merely collapse the API crate, relocate types, add a facade or alter identity semantics.
-  next_action: Owner performs the exact two-crate read-only audit, obtains fixed reviewer pre-edit review and reports GO or NO-GO. No edits are authorized.
-  validation: Pending.
+  design_intent: Preserve agent-identity-api as the authority for task authorization types/functions and agent-identity as the runtime implementation; remove only two unused convenience re-exports from the implementation crate, retaining the AgentIdentityKey re-export required by login.
+  problem_model: agent-identity re-exports three API items. AgentIdentityKey has a real login consumer and is also used internally; AgentTaskAuthorizationTarget and authorization_header_for_agent_task have no consumer through the runtime crate, while model-service-api imports both directly from the authoritative API crate.
+  invariants: Agent assertion serialization and verification, runtime mismatch rejection, registration/JWT/JWKS/key generation/decryption/URL/ABOM behavior, API/implementation ownership, all callers, Cargo features and dependency edges remain unchanged.
+  forbidden_paths: No API definition or test change, no type/function move, alias, replacement facade or deprecation wrapper, no AgentIdentityKey change, caller/manifest/dependency edit, API crate collapse, identity/provider/auth/policy semantic change or scope expansion.
+  implementation_shape: Delete exactly the two target pub-use lines from codex-rs/agent-identity/src/lib.rs and make no other source change.
+  regression_matrix: Exact residual and qualified-caller searches; agent-identity-api test/check; agent-identity test/check; downstream checks for model-service-api and codex-login; diff/status checks; fixed-reviewer actual-diff review. Restore Cargo.lock ordering noise with apply_patch if generated.
+  next_action: Owner implements the single-file two-line deletion in dev, validates, obtains fixed-reviewer actual-diff PASS and commits for PM merge.
+  validation: Fresh 293 inventory closed every public item, trait/impl, re-export and Cargo edge in both crates. The two target runtime-crate re-exports have zero production/direct-test consumers; their authoritative API definitions and real model-service-api callers remain. Before/after runtime public top-level items 22->20, API re-exports 3->1 and zero-consumer forwarders 2->0, with no body, caller, test, feature, cfg or dependency change. Fixed reviewer pre-edit PASSed the exact one-file GO. PM independently confirmed the symbol graph and required AgentIdentityKey runtime re-export.
   commit: pending
 
 - id: code-health-292-small-rust-utility-surface-audit
