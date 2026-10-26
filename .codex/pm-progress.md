@@ -60,6 +60,23 @@ Code-health tranches 289–291 are installed effective in Runtime Capsule `sha25
 
 ## Active Work
 
+- id: code-health-299-output-truncation-incoming-edge-audit
+  owner: /self/owner_dev
+  reviewer: /self/owner_dev/reviewer
+  checkout: /Users/bytedance/.morpheus/source_workspace-dev
+  branch: perf/code-health-137-thread-subtree-delete-batching-audit
+  task_type: bounded_read_only_code_health_discovery
+  depends_on: code-health-298 structural NO-GO closed with three scope-external source-zero manifest-edge leads; dev synchronized to canonical 8bcd9a874
+  files: codex-rs/command-service-api/Cargo.toml, codex-rs/mcp-service-api/Cargo.toml and codex-rs/skill-service/Cargo.toml, plus read-only complete target/feature/cfg reachability inside those three crates
+  base_commit: 8bcd9a874
+  status: audit_authorized
+  objective: Determine whether each of the three direct codex-utils-output-truncation dependency edges is truly unused across every crate target and configuration and can be independently deleted without changing APIs, compilation, features or runtime behavior; otherwise close the unsupported edges individually as NO-GO.
+  constraints: Strictly read-only in discovery. Audit each edge independently. Include lib/bin/build.rs/tests/examples/benches/generated/include paths, macro references, renamed/package aliases, target-specific and feature/cfg uses. Exclude source/API changes, caller migration, feature redesign, other dependency cleanup, lockfile edits, runtime semantics, UI/Launcher/Capsule and every 258–298 implementation hotspot. No formatting, tests, builds or commits during discovery.
+  go_gate: For each manifest edge, prove declaration ownership, exact dependency kind/options, complete use/residual closure and expected Cargo.lock effect; provide per-edge before/after counts, invariants, forbidden paths, smallest implementation and focused per-crate/downstream validation. Fixed reviewer must separately PASS every edge proposed for deletion.
+  next_action: Owner performs the exact three-edge read-only audit, obtains fixed reviewer pre-edit review and reports per-edge GO or NO-GO. No edits are authorized.
+  validation: Pending.
+  commit: pending
+
 - id: code-health-298-output-truncation-surface-audit
   owner: /self/owner_dev
   reviewer: /self/owner_dev/reviewer
