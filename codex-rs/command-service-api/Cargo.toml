@@ -26,7 +26,6 @@ session-telemetry-api = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
 encoding_rs = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

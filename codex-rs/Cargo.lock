@@ -4116,7 +4116,6 @@ dependencies = [
  "codex-network-proxy-api",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
- "codex-utils-output-truncation",
  "encoding_rs",
  "exec-server-api",
  "hooks-api",
