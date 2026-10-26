@@ -1,6 +1,31 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
+    "BrowserAnnotationSelection": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selectorHint": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "selectorHint",
+        "summary"
+      ],
+      "type": "object"
+    },
     "ByteRange": {
       "properties": {
         "end": {
@@ -159,6 +184,53 @@
             "type"
           ],
           "title": "MentionUserInput",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "annotation_session_id": {
+              "type": "string"
+            },
+            "browser_tab_id": {
+              "type": "string"
+            },
+            "comment": {
+              "type": "string"
+            },
+            "destination_thread_id": {
+              "type": "string"
+            },
+            "page_title": {
+              "type": "string"
+            },
+            "page_url": {
+              "type": "string"
+            },
+            "selections": {
+              "items": {
+                "$ref": "#/definitions/BrowserAnnotationSelection"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "browserAnnotation"
+              ],
+              "title": "BrowserAnnotationUserInputType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "annotation_session_id",
+            "browser_tab_id",
+            "comment",
+            "destination_thread_id",
+            "page_title",
+            "page_url",
+            "selections",
+            "type"
+          ],
+          "title": "BrowserAnnotationUserInput",
           "type": "object"
         }
       ]

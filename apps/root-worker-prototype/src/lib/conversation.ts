@@ -2486,10 +2486,14 @@ function buildInjectedContextEntries(
         timestamp,
         attachments: [],
         injectedContext: {
+          ...(item.kind !== undefined ? { kind: item.kind } : {}),
+          ...(item.injectionReason !== undefined
+            ? { injectionReason: item.injectionReason }
+            : {}),
           title: item.title || "Context restored",
           preview: item.preview,
           sections: item.sections.map((section) => ({
-            label: section.label,
+            ...section,
             text: stringOrFallback(section.text, ""),
           })),
         },

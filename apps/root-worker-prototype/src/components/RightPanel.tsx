@@ -1465,10 +1465,7 @@ export function ContextInspector({
       ? null
       : (item.sections[selectedSectionIndex] ?? null);
   const selectedPresentation = selectedSection
-    ? buildContextSectionPresentation(
-        selectedSection.label,
-        selectedSection.text,
-      )
+    ? buildContextSectionPresentation(selectedSection.structured)
     : null;
 
   return (
@@ -1494,6 +1491,9 @@ export function ContextInspector({
           <span className="context-section-eyebrow">Captured context</span>
           <strong>{item.title || "Context restored"}</strong>
           {item.preview ? <p>{item.preview}</p> : null}
+          {item.injectionReason ? (
+            <p>Injection reason: {item.injectionReason}</p>
+          ) : null}
           <div className="context-inspector-metrics">
             <span>
               {item.sections.length} section
@@ -1550,8 +1550,7 @@ function ContextInspectorOverview({
       </div>
       {item.sections.map((section, index) => {
         const presentation = buildContextSectionPresentation(
-          section.label,
-          section.text,
+          section.structured,
         );
         return (
           <button
@@ -1594,17 +1593,11 @@ function ContextInspectorSection({
         <span className="context-inspector-summary-label">
           {presentation.summaryLabel}
         </span>
-        {presentation.scanLines.length > 0 ? (
-          <ul>
-            {presentation.scanLines.map((line, lineIndex) => (
-              <li key={`${line}:${lineIndex}`}>{line}</li>
-            ))}
-          </ul>
+        {presentation.structured ? (
+          <StructuredContextFacts structured={presentation.structured} />
         ) : (
           <p className="context-inspector-empty-copy">
-            {presentation.isEmpty
-              ? "This section is empty."
-              : "No concise scan lines could be derived for presentation."}
+            No structured facts were captured. Use the exact audit text below.
           </p>
         )}
       </section>
@@ -1623,6 +1616,228 @@ function ContextInspectorSection({
       </section>
     </>
   );
+}
+
+function StructuredContextFacts({
+  structured,
+}: {
+  structured: NonNullable<
+    ReturnType<typeof buildContextSectionPresentation>["structured"]
+  >;
+}) {
+  switch (structured.type) {
+    case "permissions":
+      return (
+        <ContextFactList
+          facts={[
+            ["Approval policy", structured.approvalPolicy],
+            ["Sandbox policy", structured.sandboxPolicy],
+            ["Network access", yesNo(structured.networkAccess)],
+            ["Writable roots", structured.writableRoots],
+            ["Approvals reviewer", structured.approvalsReviewer ?? "None"],
+            ["Exec approvals", yesNo(structured.execPermissionApprovals)],
+            ["Permission requests", yesNo(structured.requestPermissionsTool)],
+          ]}
+        />
+      );
+    case "apps":
+      return <ContextFactList facts={[["Available", yesNo(structured.available)]]} />;
+    case "skills":
+      return (
+        <ContextFactList
+          facts={[
+            ["Total", structured.totalCount],
+            ["Omitted", structured.omittedCount],
+            ["Root aliases", structured.rootAliases],
+            [
+              "Truncated descriptions",
+              `${structured.truncatedDescriptionCount} (${structured.truncatedDescriptionChars} chars)`,
+            ],
+            ...structured.skills.map(
+              (skill): [string, ReactNode] => [
+                skill.name,
+                [skill.description, skill.path, skill.scope, skill.pluginId]
+                  .filter(Boolean)
+                  .join(" · "),
+              ],
+            ),
+          ]}
+        />
+      );
+    case "workflows":
+      return (
+        <ContextFactList
+          facts={[
+            ["Omitted", structured.omittedCount],
+            ...structured.workflows.map(
+              (workflow): [string, ReactNode] => [
+                workflow.name,
+                [
+                  workflow.id,
+                  workflow.source,
+                  workflow.description,
+                  ...workflow.whenToUse,
+                ].join(" · "),
+              ],
+            ),
+          ]}
+        />
+      );
+    case "agents":
+      return (
+        <ContextFactList
+          facts={[
+            ["Omitted", structured.omittedCount],
+            ...structured.agents.map(
+              (agent): [string, ReactNode] => [
+                agent.name,
+                [agent.description, agent.source].filter(Boolean).join(" · "),
+              ],
+            ),
+          ]}
+        />
+      );
+    case "plugins":
+      return (
+        <ContextFactList
+          facts={structured.plugins.map((plugin) => [
+            plugin.displayName,
+            plugin.description ?? "No description",
+          ])}
+        />
+      );
+    case "agentRole":
+      return (
+        <ContextFactList
+          facts={[
+            ["Role", structured.name],
+            ["Source", structured.source ?? "Not recorded"],
+          ]}
+        />
+      );
+    case "environment":
+      return (
+        <ContextFactList
+          facts={[
+            ["Current date", structured.currentDate ?? "Not recorded"],
+            ["Timezone", structured.timezone ?? "Not recorded"],
+            ...(structured.network
+              ? [
+                  ["Allowed domains", structured.network.allowedDomains],
+                  ["Denied domains", structured.network.deniedDomains],
+                ] satisfies Array<[string, ReactNode]>
+              : []),
+            ...structured.environments.map(
+              (environment, environmentIndex): [string, ReactNode] => [
+                environment.id ?? `Environment ${environmentIndex + 1}`,
+                `${environment.cwd} · ${environment.shell}`,
+              ],
+            ),
+          ]}
+        />
+      );
+    case "multiAgentContext":
+      return (
+        <ContextFactList
+          facts={[
+            ["Current thread", structured.currentThreadPath],
+            ["Direct subagents", structured.directSubagentPaths],
+          ]}
+        />
+      );
+    case "runtimeActivity":
+      return (
+        <ContextFactList
+          facts={[
+            ["Active subscriptions", structured.activeSubscriptionCount],
+            ["Pending event sources", structured.pendingPollEventSourceCount],
+            ["Pending event items", structured.pendingPollEventItemCount],
+            ...structured.runningCommands.map(
+              (command): [string, ReactNode] => [
+                `Command ${command.commandId}`,
+                [
+                  command.label,
+                  command.callId,
+                  command.tty ? "TTY" : "No TTY",
+                  `notify: ${command.notifyOn}`,
+                  command.latestOutputTail,
+                  command.outputTruncated ? "output truncated" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              ],
+            ),
+          ]}
+        />
+      );
+    case "tools":
+      return (
+        <div className="context-inspector-tool-facts">
+          {structured.tools.map((tool, toolIndex) => (
+            <section key={toolIndex}>
+              <strong>Tool {toolIndex + 1}</strong>
+              <span>{toolSchemaStatus(tool.inputSchema)}</span>
+              <pre>{JSON.stringify(tool.auditJson, null, 2)}</pre>
+            </section>
+          ))}
+        </div>
+      );
+    default:
+      return assertNever(structured);
+  }
+}
+
+function ContextFactList({
+  facts,
+}: {
+  facts: Array<[string, ReactNode]>;
+}) {
+  return (
+    <dl className="context-inspector-facts">
+      {facts.map(([label, value], index) => (
+        <React.Fragment key={`${label}:${index}`}>
+          <dt>{label}</dt>
+          <dd>
+            {Array.isArray(value)
+              ? value.length > 0
+                ? value.map((entry, entryIndex) => (
+                    <span key={`${entry}:${entryIndex}`}>{entry}</span>
+                  ))
+                : "None"
+              : value}
+          </dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  );
+}
+
+function toolSchemaStatus(
+  schema: Extract<
+    NonNullable<
+      ReturnType<typeof buildContextSectionPresentation>["structured"]
+    >,
+    { type: "tools" }
+  >["tools"][number]["inputSchema"],
+): string {
+  switch (schema.status) {
+    case "complete":
+      return `Schema complete · ${schema.captured_bytes} bytes`;
+    case "omittedDueToSize":
+      return `Schema omitted · ${schema.captured_bytes}/${schema.max_bytes} bytes`;
+    case "unavailable":
+      return "Schema unavailable";
+    default:
+      return assertNever(schema);
+  }
+}
+
+function yesNo(value: boolean): string {
+  return value ? "Yes" : "No";
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled structured context variant: ${JSON.stringify(value)}`);
 }
 
 function RuntimeRestartProgressCard({

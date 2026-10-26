@@ -266,10 +266,12 @@ fn thread_turns_items_list_round_trips() {
                     "preview": "Permissions • Environment",
                     "sections": [
                         {
+                            "kind": "other",
                             "label": "Permissions",
                             "text": "Sandbox: workspace-write",
                         },
                         {
+                            "kind": "other",
                             "label": "Environment",
                             "text": "<cwd>/workspace</cwd>",
                         }
