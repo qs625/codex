@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 import {
   MAX_THREAD_READ_EPOCH_RETRIES,
+  compactCompletionConvergenceAction,
   decideThreadSelectionAction,
   hasExhaustedThreadReadEpochRetries,
   isSelectedThreadLoading,
@@ -98,7 +99,7 @@ test("running plan updates do not start read hydration that can race live deltas
   assert.doesNotMatch(planUpdateSource, /loadThread\(/);
 });
 
-test("live turn and compact item notifications do not start read hydration", () => {
+test("live notifications hydrate only through compact convergence", () => {
   const turnNotificationSource = appCaseSource(
     'case "turn/started":',
     'case "item/started":',
@@ -111,7 +112,105 @@ test("live turn and compact item notifications do not start read hydration", () 
   assert.match(turnNotificationSource, /updateThreadTurnNotification/);
   assert.doesNotMatch(turnNotificationSource, /loadThread\(/);
   assert.match(itemNotificationSource, /updateThreadItem/);
-  assert.doesNotMatch(itemNotificationSource, /loadThread\(/);
+  assert.match(
+    itemNotificationSource,
+    /convergeSelectedThreadAfterCompaction/,
+  );
+});
+
+test("compact convergence hydrates each completed compact id at most once", () => {
+  const seenCompactionIds = new Set<string>();
+  const base = {
+    selectedThreadId: "thread-a",
+    threadId: "thread-a",
+    method: "item/completed" as const,
+    itemType: "contextCompaction",
+    seenCompactionIds,
+  };
+
+  assert.equal(
+    compactCompletionConvergenceAction({
+      ...base,
+      itemId: "compact-a",
+    }),
+    "hydrate",
+  );
+  seenCompactionIds.add("compact-a");
+  assert.equal(
+    compactCompletionConvergenceAction({
+      ...base,
+      itemId: "compact-b",
+    }),
+    "hydrate",
+  );
+  seenCompactionIds.add("compact-b");
+  assert.equal(
+    compactCompletionConvergenceAction({
+      ...base,
+      itemId: "compact-a",
+    }),
+    "none",
+  );
+});
+
+test("compact convergence marks nonselected threads stale without hydrating", () => {
+  const base = {
+    selectedThreadId: "thread-b",
+    threadId: "thread-a",
+    method: "item/completed" as const,
+    itemType: "contextCompaction",
+    itemId: "compact-a",
+    seenCompactionIds: undefined,
+  };
+
+  assert.equal(
+    compactCompletionConvergenceAction(base),
+    "markStale",
+  );
+  assert.equal(
+    compactCompletionConvergenceAction({
+      ...base,
+      method: "item/started",
+    }),
+    "none",
+  );
+  assert.equal(
+    compactCompletionConvergenceAction({
+      ...base,
+      itemType: "agentMessage",
+    }),
+    "none",
+  );
+  assert.equal(
+    decideThreadSelectionAction({
+      selectedThreadId: "thread-a",
+      hasLocalThread: true,
+      isLoaded: true,
+      isSubscribed: true,
+      isLoading: false,
+      hasLiveCache: true,
+      isHydrationStale: true,
+      selectionChanged: true,
+    }),
+    "readAndSubscribe",
+  );
+});
+
+test("compact convergence reuses an in-flight epoch-aware read instead of starting another", () => {
+  const convergenceSource = appFunctionSource(
+    "convergeSelectedThreadAfterCompaction",
+    "updateSelectedComposerDraft",
+  );
+
+  assert.match(
+    convergenceSource,
+    /staleThreadHydrationIdsRef\.current\.add\(threadId\)/,
+  );
+  assert.match(
+    convergenceSource,
+    /if \(loadingThreadIdsRef\.current\.has\(threadId\)\) \{[\s\S]*return;/,
+  );
+  assert.match(convergenceSource, /void loadThread\(threadId\)/);
 });
 
 test("item completion and deltas advance the conversation epoch during initial hydration", () => {
