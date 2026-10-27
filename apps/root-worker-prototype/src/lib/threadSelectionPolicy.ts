@@ -196,3 +196,33 @@ export function isSelectedThreadLoading(
 ) {
   return selectedThreadId !== null && loadingThreadIds.has(selectedThreadId);
 }
+
+export type CompactCompletionConvergenceAction =
+  | "none"
+  | "markStale"
+  | "hydrate";
+
+export function compactCompletionConvergenceAction({
+  selectedThreadId,
+  threadId,
+  method,
+  itemType,
+  itemId,
+  seenCompactionIds,
+}: {
+  selectedThreadId: string | null;
+  threadId: string;
+  method: "item/started" | "item/completed";
+  itemType: string;
+  itemId: string;
+  seenCompactionIds: ReadonlySet<string> | undefined;
+}): CompactCompletionConvergenceAction {
+  if (
+    method !== "item/completed" ||
+    itemType !== "contextCompaction" ||
+    seenCompactionIds?.has(itemId)
+  ) {
+    return "none";
+  }
+  return selectedThreadId === threadId ? "hydrate" : "markStale";
+}

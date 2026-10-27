@@ -128,6 +128,7 @@ import { isChatCompatCwd } from "./lib/chatCompat";
 import type { TerminalCommandFocusRequest } from "./lib/terminalCommandFocus";
 import {
   MAX_THREAD_READ_EPOCH_RETRIES,
+  compactCompletionConvergenceAction,
   decideThreadSelectionAction,
   hasExhaustedThreadReadEpochRetries,
   isSelectedThreadLoading,
@@ -612,6 +613,9 @@ function App() {
   const runConfigUpdateGateRef = useRef(new RunConfigUpdateGate());
   const loadedThreadIdsRef = useRef<Set<string>>(new Set());
   const staleThreadHydrationIdsRef = useRef<Set<string>>(new Set());
+  const hydratedCompactionIdsByThreadIdRef = useRef<
+    Map<string, Set<string>>
+  >(new Map());
   const subscribedThreadIdsRef = useRef<Set<string>>(new Set());
   const subscribeThreadPromisesRef = useRef<Map<string, Promise<boolean>>>(
     new Map(),
@@ -1782,6 +1786,47 @@ function App() {
     return applyPendingThreadUpdates(thread, pendingThreadUpdatesRef.current);
   }
 
+  function convergeSelectedThreadAfterCompaction({
+    threadId,
+    method,
+    item,
+  }: {
+    threadId: string;
+    method: "item/started" | "item/completed";
+    item: ThreadItem;
+  }) {
+    const seenCompactionIds =
+      hydratedCompactionIdsByThreadIdRef.current.get(threadId);
+    const action = compactCompletionConvergenceAction({
+      selectedThreadId: selectedThreadIdRef.current,
+      threadId,
+      method,
+      itemType: item.type,
+      itemId: item.id,
+      seenCompactionIds,
+    });
+    if (action === "none") {
+      return;
+    }
+    if (seenCompactionIds) {
+      seenCompactionIds.add(item.id);
+    } else {
+      hydratedCompactionIdsByThreadIdRef.current.set(
+        threadId,
+        new Set([item.id]),
+      );
+    }
+    staleThreadHydrationIdsRef.current.add(threadId);
+    syncSelectedThreadLoading();
+    if (action === "markStale") {
+      return;
+    }
+    if (loadingThreadIdsRef.current.has(threadId)) {
+      return;
+    }
+    void loadThread(threadId);
+  }
+
   function updateSelectedComposerDraft(
     update: (draft: ComposerDraft) => ComposerDraft,
   ) {
@@ -1866,6 +1911,7 @@ function App() {
     for (const threadId of threadIdSet) {
       loadedThreadIdsRef.current.delete(threadId);
       staleThreadHydrationIdsRef.current.delete(threadId);
+      hydratedCompactionIdsByThreadIdRef.current.delete(threadId);
       subscribedThreadIdsRef.current.delete(threadId);
       liveThreadIdsRef.current.delete(threadId);
       conversationEpochsByThreadIdRef.current.delete(threadId);
@@ -3501,6 +3547,11 @@ function App() {
               );
             });
           }
+          convergeSelectedThreadAfterCompaction({
+            threadId: notification.threadId,
+            method,
+            item: notification.item,
+          });
           break;
         }
         case "item/retracted": {
