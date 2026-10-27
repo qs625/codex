@@ -1156,11 +1156,25 @@ async fn compact_checkpoint_persists_one_initialization_fact_without_boundary() 
     let (mut session, turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
     let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let ordinary_initialization_id = session
+        .reference_context_item()
+        .await
+        .and_then(|context| context.init_context_snapshot)
+        .and_then(|snapshot| snapshot.prepared_display_item)
+        .map(|item| item.id)
+        .expect("ordinary initialization id");
     let fresh = session
         .build_fresh_compact_initial_context(&turn_context)
         .await
         .expect("build compact context");
     let initialization = fresh.initialization_display_item;
+    assert_ne!(
+        ordinary_initialization_id, initialization.id,
+        "each compact must create its own initialization identity"
+    );
     let completed = |item| {
         RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: session.conversation_id,
@@ -1197,7 +1211,7 @@ async fn compact_checkpoint_persists_one_initialization_fact_without_boundary() 
         .expect("persist compact initialization fact");
 
     let persisted = current_segment_raw_items(session.as_ref()).await;
-    let _initialization_index = persisted
+    let initialization_index = persisted
         .iter()
         .position(|item| {
             is_context(
@@ -1207,6 +1221,14 @@ async fn compact_checkpoint_persists_one_initialization_fact_without_boundary() 
             )
         })
         .expect("persisted initialization fact");
+    let compact_index = persisted
+        .iter()
+        .position(|item| matches!(item, RolloutItem::Compacted(_)))
+        .expect("persisted compact marker and summary");
+    assert!(
+        compact_index < initialization_index,
+        "compact initialization must be persisted after its marker and summary"
+    );
     assert_eq!(
         initialization.injection_reason.as_deref(),
         Some("compaction")

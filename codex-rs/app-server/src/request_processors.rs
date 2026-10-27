@@ -665,7 +665,21 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
     }
     turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
     turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
-    restore_boundary_fact(turns, initialization_fact, is_initialization_boundary_item);
+    let active_segment_has_compact_initialization = turns.iter().any(|turn| {
+        turn.items.iter().any(|item| {
+            matches!(
+                item,
+                ThreadItem::InjectedContext {
+                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    injection_reason: Some(reason),
+                    ..
+                } if reason == "compaction"
+            )
+        })
+    });
+    if !active_segment_has_compact_initialization {
+        restore_boundary_fact(turns, initialization_fact, is_initialization_boundary_item);
+    }
     restore_boundary_fact(turns, compaction_fact, same_compaction_boundary);
 }
 
@@ -1044,6 +1058,17 @@ mod build_api_turns_from_rollout_items_tests {
         }
     }
 
+    fn initialization_context(id: &str, reason: &str) -> ThreadItem {
+        ThreadItem::InjectedContext {
+            id: id.into(),
+            kind: Some(protocol::items::InjectedContextKind::Initialization),
+            injection_reason: Some(reason.into()),
+            title: "Initialization Context".into(),
+            preview: String::new(),
+            sections: Vec::new(),
+        }
+    }
+
     fn initialization_tools(id: &str, payload: &str) -> ThreadItem {
         ThreadItem::InjectedContext {
             id: id.into(),
@@ -1159,6 +1184,50 @@ mod build_api_turns_from_rollout_items_tests {
             vec!["compact-1", "ctx-1", "suffix-agent", "new-agent"]
         );
         assert_eq!(turns[0].items[0], context_compaction("compact-1"));
+    }
+
+    #[test]
+    fn pruning_restores_legacy_initialization_when_latest_compact_has_no_own_fact() {
+        let mut turns = vec![
+            completed_turn(
+                "initialization",
+                vec![initialization_context("init-a", "initialization")],
+            ),
+            completed_turn(
+                "first-compact",
+                vec![
+                    context_compaction("compact-1"),
+                    agent_message("compact-1:summary", "summary one"),
+                    initialization_context("init-b1", "compaction"),
+                ],
+            ),
+            completed_turn(
+                "latest-compact",
+                compaction_pair("compact-2", "summary two"),
+            ),
+        ];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        let initialization_ids = turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext {
+                    id,
+                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    ..
+                } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(initialization_ids, vec!["init-a"]);
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .any(|item| item.id() == "compact-2")
+        );
     }
 
     #[test]
