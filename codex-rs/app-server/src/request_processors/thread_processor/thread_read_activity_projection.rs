@@ -54,7 +54,8 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
 }
 
 fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(String, ThreadItem)> {
-    let mut initialization = None;
+    let mut initializations: Vec<(String, ThreadItem)> = Vec::new();
+    let mut initialization_indexes: HashMap<String, usize> = HashMap::new();
     let mut compaction_boundary = None;
     let mut legacy_compaction_tools = None;
     for rollout_item in rollout_items {
@@ -93,18 +94,22 @@ fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(Stri
                 ..
             }
         );
-        if is_initialization && initialization.is_none() {
-            initialization = Some((turn_id, item));
+        if is_initialization {
+            let item_id = item.id().to_string();
+            if let Some(index) = initialization_indexes.get(&item_id).copied() {
+                initializations[index].1 = item;
+            } else {
+                initialization_indexes.insert(item_id, initializations.len());
+                initializations.push((turn_id, item));
+            }
         } else if is_compaction_boundary {
             compaction_boundary = Some((turn_id, item));
         } else if is_compaction_tools {
             legacy_compaction_tools = Some((turn_id, item));
         }
     }
-    initialization
-        .into_iter()
-        .chain(compaction_boundary.or(legacy_compaction_tools))
-        .collect()
+    initializations.extend(compaction_boundary.or(legacy_compaction_tools));
+    initializations
 }
 
 pub(crate) fn build_display_turns_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<Turn> {
@@ -318,6 +323,7 @@ fn compact_display_projection_rollout_items(rollout_items: &[RolloutItem]) -> Ve
         .filter(|item| is_persisted_rollout_item(item, EventPersistenceMode::Limited))
         .cloned()
         .collect::<Vec<_>>();
+    collapse_updated_injected_context_facts(&mut limited_items);
     insert_legacy_compact_summary_if_needed(&mut limited_items);
     limited_items
 }
@@ -326,8 +332,69 @@ fn compact_display_projection_owned_rollout_items(
     mut rollout_items: Vec<RolloutItem>,
 ) -> Vec<RolloutItem> {
     rollout_items.retain(|item| is_persisted_rollout_item(item, EventPersistenceMode::Limited));
+    collapse_updated_injected_context_facts(&mut rollout_items);
     insert_legacy_compact_summary_if_needed(&mut rollout_items);
     rollout_items
+}
+
+fn collapse_updated_injected_context_facts(items: &mut Vec<RolloutItem>) {
+    let latest_item_by_id = items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(
+                    &event.item,
+                    protocol::items::TurnItem::InjectedContext(
+                        protocol::items::InjectedContextItem {
+                            kind: Some(protocol::items::InjectedContextKind::Initialization),
+                            ..
+                        }
+                    )
+                ) =>
+            {
+                Some((event.item.id().to_string(), event.item.clone()))
+            }
+            _ => None,
+        })
+        .collect::<HashMap<_, _>>();
+    let mut emitted = HashSet::new();
+    *items = items
+        .drain(..)
+        .filter_map(|mut item| {
+            let id = match &item {
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(
+                        &event.item,
+                        protocol::items::TurnItem::InjectedContext(
+                            protocol::items::InjectedContextItem {
+                                kind: Some(
+                                    protocol::items::InjectedContextKind::Initialization
+                                ),
+                                ..
+                            }
+                        )
+                    ) =>
+                {
+                    Some(event.item.id().to_string())
+                }
+                _ => None,
+            };
+            let Some(id) = id else {
+                return Some(item);
+            };
+            if !emitted.insert(id.clone()) {
+                return None;
+            }
+            if let (
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event)),
+                Some(latest_item),
+            ) = (&mut item, latest_item_by_id.get(&id))
+            {
+                event.item = latest_item.clone();
+            }
+            Some(item)
+        })
+        .collect();
 }
 
 fn insert_legacy_compact_summary_if_needed(limited_items: &mut Vec<RolloutItem>) {
@@ -1181,6 +1248,70 @@ mod restore_persisted_injected_context_turns_tests {
             error.to_string().contains("missing-base.jsonl"),
             "unexpected error: {error}"
         );
+    }
+
+    #[test]
+    fn projection_keeps_latest_same_id_initialization_at_its_original_position() {
+        let initial = completed_context(
+            "init-1",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        );
+        let tool_section = protocol::items::InjectedContextSection {
+            id: Some("init-1:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "exact tools".to_string(),
+            structured: None,
+        };
+        let mut upgraded = completed_context(
+            "init-1",
+            protocol::items::InjectedContextKind::Initialization,
+            vec![tool_section],
+        );
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut upgraded {
+            event.turn_id = "turn-first-user".to_string();
+        }
+        let user = RolloutItem::EventMsg(EventMsg::UserMessage(
+            protocol::protocol::UserMessageEvent {
+                message: "hello".to_string(),
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            },
+        ));
+
+        let turns = build_display_turns_from_rollout_items(&[
+            initial,
+            user,
+            upgraded,
+        ]);
+        let items = turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .collect::<Vec<_>>();
+        let initialization_items = items
+            .iter()
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext { id, sections, .. } if id == "init-1" => {
+                    Some(sections)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(initialization_items.len(), 1);
+        assert_eq!(initialization_items[0][0].text, "exact tools");
+        assert!(matches!(items.first(), Some(ThreadItem::InjectedContext { .. })));
+        assert!(turns.iter().any(|turn| {
+            turn.id == "turn-compact"
+                && turn.items.iter().any(
+                    |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == "init-1"),
+                )
+        }));
     }
 
     #[test]

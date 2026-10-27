@@ -20,6 +20,21 @@ const OLD_CONTEXT_WINDOW_FATAL_PREFIX: &str = "Codex ran out of room in the mode
 const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
     "Start a new thread or clear earlier history before retrying";
 
+fn legacy_boundary_from_initialization(
+    initialization: &protocol::items::InjectedContextItem,
+) -> protocol::items::InjectedContextItem {
+    let mut boundary = initialization.clone();
+    boundary.id = uuid::Uuid::new_v4().to_string();
+    boundary.kind = Some(protocol::items::InjectedContextKind::CompactionBoundary);
+    boundary.injection_reason = Some("compaction".to_string());
+    boundary.title = "Compaction Boundary".to_string();
+    for (order, section) in boundary.sections.iter_mut().enumerate() {
+        section.id = Some(format!("{}:{order}", boundary.id));
+        section.placement = Some("compactionBoundary".to_string());
+    }
+    boundary
+}
+
 fn counted_user_input_projection(input: Vec<UserInput>, count: &Cell<usize>) -> ResponseItem {
     count.set(count.get() + 1);
     let item: ResponseInputItem = codex_model_input::response_input_item_from_user_input(input);
@@ -5617,13 +5632,24 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
         )),
         "materialized rollout should include the initial context messages"
     );
-    assert!(
-        resumed.history.iter().all(|item| !matches!(
-            item,
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
-                if matches!(&event.item, TurnItem::InjectedContext(_))
-        )),
-        "initial history prepares stable display identity but defers the exact tool fact until pre-dispatch"
+    assert_eq!(
+        resumed
+            .history
+            .iter()
+            .filter(|item| matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(
+                        &event.item,
+                        TurnItem::InjectedContext(context)
+                            if context.kind
+                                == Some(protocol::items::InjectedContextKind::Initialization)
+                                && context.sections.iter().all(|section| section.kind != "tools")
+                    )
+            ))
+            .count(),
+        1,
+        "initial history must immediately expose one stable initialization fact before tool preparation"
     );
     session
         .record_context_updates_and_set_reference_context_item(&turn_context)
@@ -5664,12 +5690,47 @@ async fn record_initial_history_new_materializes_initial_context_immediately() {
 
 #[tokio::test]
 async fn recovered_matching_initialization_fact_installs_tools_updated_reference_state() {
-    let (mut session, turn_context) = make_session_and_context().await;
+    let (mut session, mut turn_context) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
     let session = Arc::new(session);
     session
         .record_initial_context_and_set_reference_context_item(&turn_context)
         .await;
+    let initial_display_items = session.live_display_snapshot().await.items;
+    assert_eq!(
+        initial_display_items
+            .iter()
+            .filter(|item| matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(
+                        &event.item,
+                        TurnItem::InjectedContext(context)
+                            if context.kind
+                                == Some(protocol::items::InjectedContextKind::Initialization)
+                    )
+            ))
+            .count(),
+        1,
+        "new sessions must expose one initialization item before the first dispatch"
+    );
+    let initialization_turn_id = initial_display_items
+        .iter()
+        .find_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(context)
+                        if context.kind
+                            == Some(protocol::items::InjectedContextKind::Initialization)
+                ) =>
+            {
+                Some(event.turn_id.clone())
+            }
+            _ => None,
+        })
+        .expect("initialization turn id");
+    turn_context.sub_id = "first-user-turn".to_string();
     let stale_reference = session
         .reference_context_item()
         .await
@@ -5724,6 +5785,66 @@ async fn recovered_matching_initialization_fact_installs_tools_updated_reference
         recovered.assembly.expect("recovered envelope").sections,
         prepared.sections
     );
+    let upgraded_display_items = session.live_display_snapshot().await.items;
+    let upgraded_events = upgraded_display_items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if event.item.id() == prepared.id =>
+            {
+                Some(event)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(upgraded_events.len(), 1);
+    assert_eq!(upgraded_events[0].turn_id, initialization_turn_id);
+}
+
+#[tokio::test]
+async fn initial_tools_fail_closed_on_conflicting_same_id_pre_tools_fact() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let mut conflicting = session
+        .reference_context_item()
+        .await
+        .and_then(|item| item.init_context_snapshot)
+        .and_then(|snapshot| snapshot.prepared_display_item)
+        .expect("prepared initialization");
+    conflicting.injection_reason = Some("malformed".to_string());
+    session
+        .persist_rollout_items(&[RolloutItem::EventMsg(EventMsg::ItemCompleted(
+            ItemCompletedEvent {
+                thread_id: session.conversation_id,
+                turn_id: "conflicting-turn".to_string(),
+                item: TurnItem::InjectedContext(conflicting),
+                completed_at_ms: 2,
+            },
+        ))])
+        .await;
+
+    let error = session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &[serde_json::json!({
+                "type": "function",
+                "name": "example",
+                "parameters": {"type": "object"}
+            })],
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect_err("conflicting pre-Tools initialization must fail closed");
+
+    assert!(matches!(
+        error,
+        CodexErr::DurableCheckpointFailed(message)
+            if message.contains("conflicts with its canonical pre-Tools baseline")
+    ));
 }
 
 #[tokio::test]
@@ -5735,7 +5856,7 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
         .build_fresh_compact_initial_context(&turn_context)
         .await
         .expect("build compact context");
-    let boundary = fresh.display_item.clone();
+    let boundary = legacy_boundary_from_initialization(&fresh.initialization_display_item);
     let mut incorrect_initialization = boundary.clone();
     incorrect_initialization.kind = Some(protocol::items::InjectedContextKind::Initialization);
     incorrect_initialization.injection_reason = Some("initialization".to_string());
@@ -5859,7 +5980,7 @@ async fn embedded_compaction_tools_remain_canonical_when_later_turn_tools_change
         "strict": false,
         "parameters": {"type": "object"}
     })];
-    let mut boundary = fresh.display_item.clone();
+    let mut boundary = legacy_boundary_from_initialization(&fresh.initialization_display_item);
     let order = boundary.sections.len();
     boundary
         .sections
@@ -5951,7 +6072,7 @@ async fn embedded_compaction_tools_fail_closed_when_sections_are_duplicated() {
         "strict": false,
         "parameters": {"type": "object"}
     })];
-    let mut boundary = fresh.display_item.clone();
+    let mut boundary = legacy_boundary_from_initialization(&fresh.initialization_display_item);
     let order = boundary.sections.len();
     let tool_section = protocol::items::InjectedContextSection {
         id: Some(format!("{}:{order}", boundary.id)),
@@ -6025,7 +6146,7 @@ async fn embedded_compaction_tools_fail_closed_when_boundary_reason_is_invalid()
         "name": "compact_tool",
         "parameters": {"type": "object"}
     })];
-    let mut boundary = fresh.display_item.clone();
+    let mut boundary = legacy_boundary_from_initialization(&fresh.initialization_display_item);
     boundary.injection_reason = Some("initialization".to_string());
     let order = boundary.sections.len();
     boundary
@@ -6096,7 +6217,7 @@ async fn prepared_compaction_boundary_tools_fail_closed_when_reason_is_invalid()
         "name": "compact_tool",
         "parameters": {"type": "object"}
     })];
-    let mut boundary = fresh.display_item;
+    let mut boundary = legacy_boundary_from_initialization(&fresh.initialization_display_item);
     boundary.injection_reason = None;
     let order = boundary.sections.len();
     boundary
@@ -6162,7 +6283,7 @@ async fn prepared_compaction_boundary_tools_fail_closed_when_matching_fact_is_ma
         "name": "compact_tool",
         "parameters": {"type": "object"}
     })];
-    let mut boundary = fresh.display_item;
+    let mut boundary = legacy_boundary_from_initialization(&fresh.initialization_display_item);
     let order = boundary.sections.len();
     boundary
         .sections
@@ -6235,7 +6356,9 @@ async fn post_compact_tools_fail_closed_when_rollout_lineage_is_incomplete() {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
                 thread_id: session.conversation_id,
                 turn_id: turn_context.sub_id.clone(),
-                item: TurnItem::InjectedContext(fresh.display_item.clone()),
+                item: TurnItem::InjectedContext(legacy_boundary_from_initialization(
+                    &fresh.initialization_display_item,
+                )),
                 completed_at_ms: 1,
             })),
         ])
@@ -6296,9 +6419,8 @@ async fn post_compact_tools_fail_closed_when_rollout_lineage_is_incomplete() {
                 if matches!(
                     &event.item,
                     TurnItem::InjectedContext(context)
-                        if context.id == fresh.display_item.id
-                            && context.kind
-                                == Some(protocol::items::InjectedContextKind::CompactionBoundary)
+                        if context.kind
+                            == Some(protocol::items::InjectedContextKind::CompactionBoundary)
                 )
         )));
 }

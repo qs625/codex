@@ -154,7 +154,7 @@ mod init_context_tool_fact_tests {
     }
 
     #[test]
-    fn prepared_display_fact_prefers_boundary_and_first_same_rank_for_exact_id() {
+    fn prepared_display_fact_prefers_boundary_and_latest_same_rank_for_exact_id() {
         let first_boundary = completed_context(
             "context-1",
             InjectedContextKind::CompactionBoundary,
@@ -177,12 +177,7 @@ mod init_context_tool_fact_tests {
         );
 
         let selected = prepared_display_fact(
-            &[
-                initialization.clone(),
-                first_boundary.clone(),
-                later_boundary,
-                unrelated,
-            ],
+            &[initialization.clone(), first_boundary.clone(), later_boundary, unrelated],
             "context-1",
         );
         assert!(matches!(
@@ -190,7 +185,7 @@ mod init_context_tool_fact_tests {
             Some(RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
                 item: TurnItem::InjectedContext(context),
                 ..
-            }))) if context.title == "first boundary"
+            }))) if context.title == "later boundary"
         ));
         let selected = prepared_display_fact(&[first_boundary, initialization], "context-1");
         assert!(matches!(
@@ -199,6 +194,29 @@ mod init_context_tool_fact_tests {
                 item: TurnItem::InjectedContext(context),
                 ..
             }))) if context.title == "first boundary"
+        ));
+
+        let first_initialization = completed_context(
+            "context-3",
+            InjectedContextKind::Initialization,
+            "without tools",
+        );
+        let upgraded_initialization = completed_context(
+            "context-3",
+            InjectedContextKind::Initialization,
+            "with tools",
+        );
+        let selected = select_prepared_display_fact(
+            Some(first_initialization),
+            upgraded_initialization,
+            "context-3",
+        );
+        assert!(matches!(
+            selected,
+            Some(RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                item: TurnItem::InjectedContext(context),
+                ..
+            }))) if context.title == "with tools"
         ));
     }
 
@@ -370,7 +388,6 @@ pub(crate) struct FreshCompactInitialContext {
     pub(crate) user_instructions: Option<String>,
     pub(crate) response_items: Vec<ResponseItem>,
     pub(crate) initialization_display_item: InjectedContextItem,
-    pub(crate) display_item: InjectedContextItem,
     pub(crate) reference_context_item: TurnContextItem,
 }
 
@@ -419,19 +436,27 @@ struct DisplayFact {
 
 fn prepared_display_fact(items: &[RolloutItem], expected_id: &str) -> Option<RolloutItem> {
     items.iter().fold(None, |selected, item| {
-        let Some(candidate_rank) = prepared_display_fact_rank(item, expected_id) else {
-            return selected;
-        };
-        let selected_rank = selected
-            .as_ref()
-            .and_then(|selected| prepared_display_fact_rank(selected, expected_id))
-            .unwrap_or(0);
-        if candidate_rank > selected_rank {
-            Some(item.clone())
-        } else {
-            selected
-        }
+        select_prepared_display_fact(selected, item.clone(), expected_id)
     })
+}
+
+fn select_prepared_display_fact(
+    selected: Option<RolloutItem>,
+    candidate: RolloutItem,
+    expected_id: &str,
+) -> Option<RolloutItem> {
+    let Some(candidate_rank) = prepared_display_fact_rank(&candidate, expected_id) else {
+        return selected;
+    };
+    let selected_rank = selected
+        .as_ref()
+        .and_then(|selected| prepared_display_fact_rank(selected, expected_id))
+        .unwrap_or(0);
+    if candidate_rank >= selected_rank {
+        Some(candidate)
+    } else {
+        selected
+    }
 }
 
 fn prepared_display_fact_rank(item: &RolloutItem, expected_id: &str) -> Option<u8> {
@@ -2298,26 +2323,24 @@ impl Session {
                 completed_at_ms: now_unix_timestamp_ms(),
             }))
         };
-        self.replace_compacted_history_with_boundary(
+        self.replace_compacted_history_with_context_fact(
             items,
             post_compact_response_items,
             reference_context_item,
             compacted_item,
-            None,
             boundary,
             user_instructions,
         )
         .await
     }
 
-    pub(crate) async fn replace_compacted_history_with_boundary(
+    pub(crate) async fn replace_compacted_history_with_context_fact(
         &self,
         items: Vec<ResponseItem>,
         post_compact_response_items: Vec<ResponseItem>,
         reference_context_item: Option<TurnContextItem>,
         compacted_item: CompactedItem,
-        initialization: Option<RolloutItem>,
-        compaction_boundary: RolloutItem,
+        context_fact: RolloutItem,
         user_instructions: Option<String>,
     ) -> CodexResult<()> {
         let compact_window_start = items.len();
@@ -2330,8 +2353,7 @@ impl Session {
         if let Some(turn_context_item) = reference_context_item.clone() {
             checkpoint_items.push(RolloutItem::TurnContext(turn_context_item));
         }
-        checkpoint_items.extend(initialization);
-        checkpoint_items.push(compaction_boundary);
+        checkpoint_items.push(context_fact);
         if let Some(live_thread) = self.live_thread() {
             live_thread
                 .append_items(&checkpoint_items)
@@ -2488,15 +2510,8 @@ impl Session {
                         ))
                     })?;
             if let Some(item) = prepared_display_fact(&items, expected_id) {
-                let candidate_rank =
-                    prepared_display_fact_rank(&item, expected_id).unwrap_or_default();
-                let selected_rank = durable_candidate
-                    .as_ref()
-                    .and_then(|selected| prepared_display_fact_rank(selected, expected_id))
-                    .unwrap_or_default();
-                if candidate_rank > selected_rank {
-                    durable_candidate = Some(item);
-                }
+                durable_candidate =
+                    select_prepared_display_fact(durable_candidate, item, expected_id);
             }
         }
         Ok(durable_candidate
@@ -3284,17 +3299,18 @@ impl Session {
                 agent_role_instructions.instructions.clone(),
             );
         }
-        let initialization_display_item = assembled.display_item;
-        let mut display_item = initialization_display_item.clone();
-        display_item.id = uuid::Uuid::new_v4().to_string();
-        display_item.kind = Some(InjectedContextKind::CompactionBoundary);
-        display_item.injection_reason = Some("compaction".to_string());
-        display_item.title = "Compaction Boundary".to_string();
-        for (order, section) in display_item.sections.iter_mut().enumerate() {
-            section.id = Some(format!("{}:{order}", display_item.id));
-            section.placement = Some("compactionBoundary".to_string());
+        let mut initialization_display_item = assembled.display_item;
+        initialization_display_item.injection_reason = Some("compaction".to_string());
+        initialization_display_item.preview = format!(
+            "{} context sections captured at compaction",
+            initialization_display_item.sections.len()
+        );
+        let mut snapshot = assembled.snapshot;
+        snapshot.prepared_display_item = Some(initialization_display_item.clone());
+        if let Some(assembly) = snapshot.assembly.as_mut() {
+            assembly.injection_reason = initialization_display_item.injection_reason.clone();
+            assembly.sections = initialization_display_item.sections.clone();
         }
-        let snapshot = assembled.snapshot.clone();
         if !snapshot.is_empty() {
             reference_context_item.init_context_snapshot = Some(snapshot);
         }
@@ -3302,7 +3318,6 @@ impl Session {
             user_instructions,
             response_items: assembled.response_items,
             initialization_display_item,
-            display_item,
             reference_context_item,
         })
     }
@@ -3427,13 +3442,28 @@ impl Session {
         let first_index = display_items
             .iter()
             .position(|existing| completed_injected_context_id(existing) == Some(expected_id));
+        let canonical_item = first_index
+            .and_then(|index| display_items.get(index))
+            .and_then(|existing| {
+                let mut preserved = existing.clone();
+                let (
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(preserved_event)),
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(replacement_event)),
+                ) = (&mut preserved, item)
+                else {
+                    return None;
+                };
+                preserved_event.item = replacement_event.item.clone();
+                Some(preserved)
+            })
+            .unwrap_or_else(|| item.clone());
         display_items
             .retain(|existing| completed_injected_context_id(existing) != Some(expected_id));
         if let Some(index) = first_index {
             let insert_index = index.min(display_items.len());
-            display_items.insert(insert_index, item.clone());
+            display_items.insert(insert_index, canonical_item);
         } else {
-            display_items.push(item.clone());
+            display_items.push(canonical_item);
         }
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::replace_live_fields_from_rollout_items(
@@ -3636,6 +3666,12 @@ impl Session {
         let assembled = self
             .build_initial_context_with_overrides(turn_context, None, None)
             .await;
+        let initialization_event = EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: self.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item: TurnItem::InjectedContext(assembled.display_item.clone()),
+            completed_at_ms: now_unix_timestamp_ms(),
+        });
         let mut turn_context_item = turn_context.to_turn_context_item();
         turn_context_item.user_instructions = assembled.user_instructions.clone();
         if let Some(role) = assembled.agent_role_instructions.as_ref()
@@ -3655,8 +3691,16 @@ impl Session {
             self.record_conversation_items(turn_context, &context_items)
                 .await;
         }
-        self.persist_rollout_items(&[RolloutItem::TurnContext(turn_context_item.clone())])
-            .await;
+        self.persist_rollout_items(&[
+            RolloutItem::TurnContext(turn_context_item.clone()),
+            RolloutItem::EventMsg(initialization_event.clone()),
+        ])
+        .await;
+        self.deliver_event_raw(Event {
+            id: turn_context.sub_id.clone(),
+            msg: initialization_event,
+        })
+        .await;
 
         let mut state = self.state.lock().await;
         state.set_reference_context_item(Some(turn_context_item));
@@ -3899,6 +3943,7 @@ impl Session {
             TurnItem::InjectedContext(context) => context.id.clone(),
             _ => unreachable!("prepared-context audit is always injected context"),
         };
+        let mut preserved_display_turn_id = None;
         if let Some(display_fact) = self.prepared_display_fact(&item_id).await? {
             let persisted_context = match &display_fact.item {
                 RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
@@ -3918,7 +3963,8 @@ impl Session {
                 .enumerate()
                 .filter(|(_, section)| section.kind == "tools")
                 .collect::<Vec<_>>();
-            match persisted_tool_sections.as_slice() {
+            let persisted_fact_requires_tools_upgrade =
+                match persisted_tool_sections.as_slice() {
                 [(persisted_index, persisted_tool_section)] => {
                     let expected_order = *persisted_index as u32;
                     let Some(order) = persisted_tool_section.order else {
@@ -3946,77 +3992,85 @@ impl Session {
                         ));
                     }
                     standalone_compaction_tools = None;
+                    false
                 }
                 [] if standalone_compaction_tools.is_some()
-                    || sibling_compaction_boundary.is_some() => {}
+                    || sibling_compaction_boundary.is_some() => false,
+                [] if persisted_context.kind == Some(InjectedContextKind::Initialization) => {
+                    let TurnItem::InjectedContext(expected_context) = &item else {
+                        unreachable!("prepared-context audit is always injected context");
+                    };
+                    let mut expected_baseline = expected_context.clone();
+                    expected_baseline
+                        .sections
+                        .retain(|section| section.kind != "tools");
+                    let mut preview_labels = Vec::new();
+                    for section in &expected_baseline.sections {
+                        if !preview_labels.contains(&section.label) {
+                            preview_labels.push(section.label.clone());
+                        }
+                        if preview_labels.len() == 3 {
+                            break;
+                        }
+                    }
+                    expected_baseline.preview = preview_labels.join(" • ");
+                    if persisted_context != expected_baseline {
+                        return Err(CodexErr::DurableCheckpointFailed(
+                            "matching initialization fact conflicts with its canonical pre-Tools baseline"
+                                .to_string(),
+                        ));
+                    }
+                    true
+                }
                 _ => {
                     return Err(CodexErr::DurableCheckpointFailed(
                         "matching prepared-context fact must contain exactly one Tools section"
                             .to_string(),
                     ));
                 }
-            }
-            if let Some(snapshot) = reference_context_item
-                .as_mut()
-                .and_then(|item| item.init_context_snapshot.as_mut())
-            {
-                snapshot.prepared_display_item = Some(persisted_context.clone());
-                if let Some(assembly) = snapshot.assembly.as_mut() {
-                    assembly.injection_reason = persisted_context.injection_reason.clone();
-                    assembly.sections = persisted_context.sections.clone();
-                }
-            }
-            let Some(live_thread) = self.live_thread() else {
-                return Err(CodexErr::DurableCheckpointFailed(
-                    "matching prepared-context fact has no live persistence backend to prove flush"
-                        .to_string(),
-                ));
             };
-            loop {
-                tokio::select! {
-                    _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
-                    result = live_thread.flush() => match result {
-                        Ok(()) => break,
-                        Err(err) => {
-                            warn!(
-                                item_id,
-                                "failed to prove matching prepared-context fact durable; retrying flush: {err}"
-                            );
-                            tokio::time::sleep(Duration::from_millis(100)).await;
+            if !persisted_fact_requires_tools_upgrade {
+                if let Some(snapshot) = reference_context_item
+                    .as_mut()
+                    .and_then(|item| item.init_context_snapshot.as_mut())
+                {
+                    snapshot.prepared_display_item = Some(persisted_context.clone());
+                    if let Some(assembly) = snapshot.assembly.as_mut() {
+                        assembly.injection_reason = persisted_context.injection_reason.clone();
+                        assembly.sections = persisted_context.sections.clone();
+                    }
+                }
+                let Some(live_thread) = self.live_thread() else {
+                    return Err(CodexErr::DurableCheckpointFailed(
+                        "matching prepared-context fact has no live persistence backend to prove flush"
+                            .to_string(),
+                    ));
+                };
+                loop {
+                    tokio::select! {
+                        _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+                        result = live_thread.flush() => match result {
+                            Ok(()) => break,
+                            Err(err) => {
+                                warn!(
+                                    item_id,
+                                    "failed to prove matching prepared-context fact durable; retrying flush: {err}"
+                                );
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                            }
                         }
                     }
                 }
-            }
-            if let Some(reference_context_item) = reference_context_item.clone() {
-                let mut state = self.state.lock().await;
-                state.set_reference_context_item(Some(reference_context_item));
-            }
-            let had_live_fact = self
-                .install_canonical_prepared_display_fact(&item_id, &display_fact.item)
-                .await;
-            if !had_live_fact
-                && let RolloutItem::EventMsg(completed @ EventMsg::ItemCompleted(_)) =
-                    display_fact.item
-            {
-                let EventMsg::ItemCompleted(completed_event) = &completed else {
-                    unreachable!("guarded by ItemCompleted pattern");
-                };
-                self.deliver_event_raw(Event {
-                    id: completed_event.turn_id.clone(),
-                    msg: completed,
-                })
-                .await;
-            }
-            if let Some(boundary_fact) = sibling_compaction_boundary_fact {
-                let boundary_id = completed_injected_context_id(&boundary_fact.item)
-                    .expect("sibling compaction fact is injected context")
-                    .to_string();
-                let had_live_boundary = self
-                    .install_canonical_prepared_display_fact(&boundary_id, &boundary_fact.item)
+                if let Some(reference_context_item) = reference_context_item.clone() {
+                    let mut state = self.state.lock().await;
+                    state.set_reference_context_item(Some(reference_context_item));
+                }
+                let had_live_fact = self
+                    .install_canonical_prepared_display_fact(&item_id, &display_fact.item)
                     .await;
-                if !had_live_boundary
+                if !had_live_fact
                     && let RolloutItem::EventMsg(completed @ EventMsg::ItemCompleted(_)) =
-                        boundary_fact.item
+                        display_fact.item
                 {
                     let EventMsg::ItemCompleted(completed_event) = &completed else {
                         unreachable!("guarded by ItemCompleted pattern");
@@ -4027,16 +4081,43 @@ impl Session {
                     })
                     .await;
                 }
+                if let Some(boundary_fact) = sibling_compaction_boundary_fact {
+                    let boundary_id = completed_injected_context_id(&boundary_fact.item)
+                        .expect("sibling compaction fact is injected context")
+                        .to_string();
+                    let had_live_boundary = self
+                        .install_canonical_prepared_display_fact(&boundary_id, &boundary_fact.item)
+                        .await;
+                    if !had_live_boundary
+                        && let RolloutItem::EventMsg(completed @ EventMsg::ItemCompleted(_)) =
+                            boundary_fact.item
+                    {
+                        let EventMsg::ItemCompleted(completed_event) = &completed else {
+                            unreachable!("guarded by ItemCompleted pattern");
+                        };
+                        self.deliver_event_raw(Event {
+                            id: completed_event.turn_id.clone(),
+                            msg: completed,
+                        })
+                        .await;
+                    }
+                }
+                if let Some(compaction_tools) = standalone_compaction_tools {
+                    self.persist_compaction_tools_for_boundary(
+                        turn_context,
+                        compaction_tools,
+                        cancellation_token,
+                    )
+                    .await?;
+                }
+                return Ok(());
             }
-            if let Some(compaction_tools) = standalone_compaction_tools {
-                self.persist_compaction_tools_for_boundary(
-                    turn_context,
-                    compaction_tools,
-                    cancellation_token,
-                )
-                .await?;
-            }
-            return Ok(());
+            preserved_display_turn_id = match &display_fact.item {
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => {
+                    Some(event.turn_id.clone())
+                }
+                _ => None,
+            };
         }
         if let Some(existing_tool_section) = existing_local_tool_section.as_ref() {
             let expected_structured = InitContextStructured::Tools {
@@ -4053,7 +4134,8 @@ impl Session {
         }
         let completed = EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: self.conversation_id,
-            turn_id: turn_context.sub_id.clone(),
+            turn_id: preserved_display_turn_id
+                .unwrap_or_else(|| turn_context.sub_id.clone()),
             item,
             completed_at_ms: now_unix_timestamp_ms(),
         });
@@ -4091,7 +4173,7 @@ impl Session {
                 }
             }
         }
-        self.append_display_rollout_items(std::slice::from_ref(&rollout_item))
+        self.install_canonical_prepared_display_fact(&item_id, &rollout_item)
             .await;
         if let Some(reference_context_item) = reference_context_item {
             let mut state = self.state.lock().await;

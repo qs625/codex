@@ -2200,6 +2200,9 @@ export const ContextRow = memo(function ContextRow({
       <button
         type="button"
         className="context-card"
+        data-context-item-id={entry.id}
+        aria-controls="context-inspector-panel"
+        aria-expanded={isSelected}
         aria-pressed={isSelected}
         onClick={onSelect}
       >

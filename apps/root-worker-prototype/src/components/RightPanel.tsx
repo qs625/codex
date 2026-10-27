@@ -279,9 +279,6 @@ export function RightPanel({
   previewRootId,
   skills,
   thread,
-  selectedInjectedContextItem = null,
-  selectedInjectedContextSectionIndex = null,
-  onSelectInjectedContextSection,
   modelContextWindowOverride,
   todoItems,
 }: {
@@ -350,9 +347,6 @@ export function RightPanel({
   previewRootId: string | null;
   skills: ThreadSkill[];
   thread: Thread | null;
-  selectedInjectedContextItem?: InjectedContextItem | null;
-  selectedInjectedContextSectionIndex?: number | null;
-  onSelectInjectedContextSection?: (sectionIndex: number | null) => void;
   modelContextWindowOverride?: number | null;
   todoItems: TodoCardItem[];
 }) {
@@ -682,13 +676,6 @@ export function RightPanel({
                 onResumeGoal={onResumeGoal}
                 planUpdate={planUpdate}
                 runtimeRestartProgress={runtimeRestartProgress}
-                selectedInjectedContextItem={selectedInjectedContextItem}
-                selectedInjectedContextSectionIndex={
-                  selectedInjectedContextSectionIndex
-                }
-                onSelectInjectedContextSection={
-                  onSelectInjectedContextSection
-                }
               />
             ) : effectiveActiveView === "git" ? (
               <GitPanel
@@ -1223,9 +1210,6 @@ function ThreadAnalysisPanel({
   onResumeGoal,
   planUpdate,
   runtimeRestartProgress,
-  selectedInjectedContextItem,
-  selectedInjectedContextSectionIndex,
-  onSelectInjectedContextSection,
 }: {
   analysis: ThreadAnalysis;
   goal: ThreadGoal | null;
@@ -1237,20 +1221,7 @@ function ThreadAnalysisPanel({
   onResumeGoal: () => void;
   planUpdate: ThreadPlanUpdate | null;
   runtimeRestartProgress: RuntimeRestartProgress | null;
-  selectedInjectedContextItem: InjectedContextItem | null;
-  selectedInjectedContextSectionIndex: number | null;
-  onSelectInjectedContextSection?: (sectionIndex: number | null) => void;
 }) {
-  if (selectedInjectedContextItem) {
-    return (
-      <ContextInspector
-        item={selectedInjectedContextItem}
-        selectedSectionIndex={selectedInjectedContextSectionIndex}
-        onSelectSection={onSelectInjectedContextSection}
-      />
-    );
-  }
-
   const { contextUsage, monitors, runtime } = analysis;
   const displayedMonitorSections = monitors.sections;
   const displayedMonitorCount = displayedMonitorSections.reduce(
@@ -1464,6 +1435,7 @@ export function ContextInspector({
   selectedSectionIndex: number | null;
   onSelectSection?: (sectionIndex: number | null) => void;
 }) {
+  const inspectorRef = useRef<HTMLDivElement | null>(null);
   const [uiState, dispatchUi] = useReducer(
     reduceContextInspectorUiState,
     item.id,
@@ -1483,13 +1455,21 @@ export function ContextInspector({
   const selectedPresentation = selectedSection
     ? buildContextSectionPresentation(selectedSection.structured)
     : null;
+  useEffect(() => {
+    if (selectedSectionIndex != null) {
+      inspectorRef.current
+        ?.querySelector<HTMLElement>(".context-inspector-back")
+        ?.focus();
+    }
+  }, [item.id, selectedSectionIndex]);
 
   return (
-    <div className="skills-panel context-inspector-panel">
+    <div ref={inspectorRef} className="skills-panel context-inspector-panel">
       <header className="panel-content-header context-inspector-header">
         <div className="panel-content-copy">
-          <span>Thread Analysis</span>
-          <h2>Context Inspector</h2>
+          <h2 id="context-inspector-title" tabIndex={-1}>
+            Context Inspector
+          </h2>
         </div>
         {selectedSection ? (
           <button
@@ -1541,6 +1521,62 @@ export function ContextInspector({
         )}
       </div>
     </div>
+  );
+}
+
+export function ContextInspectorPanel({
+  item,
+  selectedSectionIndex,
+  onClose,
+  onSelectSection,
+}: {
+  item: InjectedContextItem;
+  selectedSectionIndex: number | null;
+  onClose: () => void;
+  onSelectSection?: (sectionIndex: number | null) => void;
+}) {
+  const panelRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const panel = panelRef.current;
+    const firstAction = panel?.querySelector<HTMLElement>(
+      ".context-inspector-section-row, .context-inspector-back",
+    );
+    (firstAction ?? panel?.querySelector<HTMLElement>("h2"))?.focus();
+  }, [item.id]);
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <aside
+      ref={panelRef}
+      id="context-inspector-panel"
+      className="context-inspector-dock"
+      aria-labelledby="context-inspector-title"
+    >
+      <button
+        type="button"
+        className="context-inspector-close"
+        aria-label="Close Context Inspector"
+        onClick={onClose}
+      >
+        ×
+      </button>
+      <ContextInspector
+        item={item}
+        selectedSectionIndex={selectedSectionIndex}
+        onSelectSection={onSelectSection}
+      />
+    </aside>
   );
 }
 

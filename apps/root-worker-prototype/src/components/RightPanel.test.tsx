@@ -37,6 +37,7 @@ const {
   BrowserPanel,
   browserTabLabel,
   ContextInspector,
+  ContextInspectorPanel,
   buildGitGraphVisualModel,
   buildGitGraphMainlineAnchors,
   buildCwdTreeExpandedDirectoryLookup,
@@ -153,6 +154,76 @@ test("context inspector renders structured facts and exact model-visible text", 
   assert.match(detail, /# Skills/);
   assert.match(detail, /exact skill text/);
   assert.doesNotMatch(detail, /provenance|complete source/i);
+});
+
+test("context inspector panel keeps its own identity and close control", () => {
+  const markup = renderToStaticMarkup(
+    <ContextInspectorPanel
+      item={{
+        type: "injectedContext",
+        id: "context-panel",
+        kind: "initialization",
+        injectionReason: "compaction",
+        title: "Initialization Context",
+        preview: "Captured at compaction",
+        sections: [{ label: "Tools", text: "exact tools" }],
+      }}
+      selectedSectionIndex={null}
+      onClose={() => {}}
+      onSelectSection={() => {}}
+    />,
+  );
+
+  assert.match(markup, /id="context-inspector-panel"/);
+  assert.match(markup, /aria-labelledby="context-inspector-title"/);
+  assert.match(markup, /id="context-inspector-title"/);
+  assert.match(markup, /aria-label="Close Context Inspector"/);
+  assert.match(markup, /Initialization Context/);
+  assert.match(markup, /Tools/);
+  assert.doesNotMatch(markup, /Thread Analysis/);
+});
+
+test("context selection opens an independent panel without changing Thread Analysis", () => {
+  const { appSource, rightPanelSource, stylesSource } = readSources([
+    "app",
+    "rightPanel",
+    "styles",
+  ]);
+
+  assert.match(
+    appSource,
+    /function selectInjectedContext\(itemId: string\)[\s\S]*const selection = \{[\s\S]*itemId,[\s\S]*sectionIndex: null,[\s\S]*injectedContextSelectionsByThreadRef\.current\.set\([\s\S]*setInjectedContextSelection\(selection\)/,
+  );
+  const selectionHandler = sourceSlice(
+    appSource,
+    "function selectInjectedContext(itemId: string)",
+    "function selectInjectedContextSection",
+  );
+  assert.doesNotMatch(selectionHandler, /setRightPanelView|setIsRightPanelCollapsed/);
+  assert.match(
+    appSource,
+    /const showContextInspector =[\s\S]*activeWorkspaceTab\?\.kind === "conversation"[\s\S]*\{showContextInspector && selectedInjectedContextItem \? \([\s\S]*<ContextInspectorPanel[\s\S]*onClose=\{closeContextInspector\}[\s\S]*<RightPanel/,
+  );
+  assert.doesNotMatch(
+    rightPanelSource,
+    /if \(selectedInjectedContextItem\)[\s\S]*<ContextInspector/,
+  );
+  assert.match(
+    rightPanelSource,
+    /event\.key !== "Escape"[\s\S]*event\.preventDefault\(\)[\s\S]*event\.stopPropagation\(\)[\s\S]*onClose\(\)/,
+  );
+  assert.match(
+    appSource,
+    /function closeContextInspector\(\)[\s\S]*requestAnimationFrame[\s\S]*data-context-item-id[\s\S]*trigger\?\.focus\(\)/,
+  );
+  assert.match(
+    appSource,
+    /showContextInspector[\s\S]*"var\(--context-inspector-track, minmax\(360px, 420px\)\)"/,
+  );
+  assert.match(
+    stylesSource,
+    /@media \(max-width: 1360px\)[\s\S]*--context-inspector-track: 0px[\s\S]*\.context-inspector-dock[\s\S]*position: absolute[\s\S]*left: calc\(var\(--sidebar-width[\s\S]*right: calc\(var\(--right-panel-width/,
+  );
 });
 
 test("context inspector renders every structured variant without deriving Markdown cards", () => {
@@ -2931,7 +3002,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /<FilePreviewPanel/,
     /<BrowserPanel/,
     /<TerminalPanel/,
-    /gridTemplateColumns: `\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{PANEL_RESIZER_WIDTH\}px/,
+    /gridTemplateColumns: `\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{[\s\S]*showContextInspector[\s\S]*var\(--context-inspector-track, minmax\(360px, 420px\)\)[\s\S]*\} \$\{PANEL_RESIZER_WIDTH\}px/,
   ]);
   assertMatches(stylesSource, [
     /\.workspace-tab-panel > \.conversation-panel/,

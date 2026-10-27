@@ -2,6 +2,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type ComponentType,
+  type CSSProperties,
   type DragEvent,
   type PointerEvent,
   lazy,
@@ -279,6 +280,7 @@ const EMPTY_GIT_DIFF_PREVIEW: GitDiffPreviewState = {
 const PANEL_RESIZER_WIDTH = 4;
 
 type LazyRightPanelExport =
+  | "ContextInspectorPanel"
   | "FilePreviewPanel"
   | "GitDiffPreviewPanel"
   | "RightPanel";
@@ -294,6 +296,9 @@ function lazyRightPanelComponent(exportName: LazyRightPanelExport) {
 
 const FilePreviewPanel = lazyRightPanelComponent("FilePreviewPanel");
 const GitDiffPreviewPanel = lazyRightPanelComponent("GitDiffPreviewPanel");
+const ContextInspectorPanel = lazyRightPanelComponent(
+  "ContextInspectorPanel",
+);
 const RightPanel = lazyRightPanelComponent("RightPanel");
 const SettingsPanel = lazy(async () => {
   const module = await import("./components/SettingsPanel");
@@ -513,6 +518,9 @@ function App() {
   );
   const [injectedContextSelection, setInjectedContextSelection] =
     useState<InjectedContextSelection | null>(null);
+  const injectedContextSelectionsByThreadRef = useRef(
+    new Map<string, InjectedContextSelection>(),
+  );
   const [activeWorkspaceTabId, setActiveWorkspaceTabId] = useState<
     string | null
   >(null);
@@ -1350,6 +1358,15 @@ function App() {
     conversationStateRef.current = nextConversationState;
     return filterConversationCellsForDisplay(nextConversationState.cells);
   }, [selectedThread]);
+  useEffect(() => {
+    setInjectedContextSelection(
+      selectedThreadId
+        ? (injectedContextSelectionsByThreadRef.current.get(
+            selectedThreadId,
+          ) ?? null)
+        : null,
+    );
+  }, [selectedThreadId]);
   const selectedInjectedContextItem = useMemo(() => {
     if (
       !selectedThread ||
@@ -1373,6 +1390,9 @@ function App() {
       injectedContextSelection.threadId !== selectedThread.id ||
       !selectedInjectedContextItem
     ) {
+      injectedContextSelectionsByThreadRef.current.delete(
+        injectedContextSelection.threadId,
+      );
       setInjectedContextSelection(null);
       return;
     }
@@ -1382,10 +1402,15 @@ function App() {
         injectedContextSelection.sectionIndex
       ]
     ) {
-      setInjectedContextSelection({
+      const nextSelection = {
         ...injectedContextSelection,
         sectionIndex: null,
-      });
+      };
+      injectedContextSelectionsByThreadRef.current.set(
+        injectedContextSelection.threadId,
+        nextSelection,
+      );
+      setInjectedContextSelection(nextSelection);
     }
   }, [
     injectedContextSelection,
@@ -4257,19 +4282,44 @@ function App() {
     if (!selectedThread) {
       return;
     }
-    setInjectedContextSelection({
+    const selection = {
       threadId: selectedThread.id,
       itemId,
       sectionIndex: null,
-    });
-    handleSetRightPanelView("skills");
-    setIsRightPanelCollapsed(false);
+    };
+    injectedContextSelectionsByThreadRef.current.set(
+      selectedThread.id,
+      selection,
+    );
+    setInjectedContextSelection(selection);
   }
 
   function selectInjectedContextSection(sectionIndex: number | null) {
-    setInjectedContextSelection((current) =>
-      current ? { ...current, sectionIndex } : current,
-    );
+    setInjectedContextSelection((current) => {
+      if (!current) {
+        return current;
+      }
+      const next = { ...current, sectionIndex };
+      injectedContextSelectionsByThreadRef.current.set(current.threadId, next);
+      return next;
+    });
+  }
+
+  function closeContextInspector() {
+    const selection = injectedContextSelection;
+    if (!selection) {
+      return;
+    }
+    injectedContextSelectionsByThreadRef.current.delete(selection.threadId);
+    setInjectedContextSelection(null);
+    window.requestAnimationFrame(() => {
+      const trigger = [
+        ...document.querySelectorAll<HTMLElement>("[data-context-item-id]"),
+      ].find(
+        (element) => element.dataset.contextItemId === selection.itemId,
+      );
+      trigger?.focus();
+    });
   }
 
   function activateWorkspaceFallbackTab(tab: WorkspaceObjectTab | null) {
@@ -4592,6 +4642,9 @@ function App() {
   );
   const activeWorkspaceTab =
     workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
+  const showContextInspector =
+    selectedInjectedContextItem != null &&
+    activeWorkspaceTab?.kind === "conversation";
   const activeTerminalThread =
     activeWorkspaceTab?.kind === "terminal" && activeWorkspaceTab.threadId
       ? (threads.find((thread) => thread.id === activeWorkspaceTab.threadId) ??
@@ -4657,14 +4710,28 @@ function App() {
       {error ? <div className="error-banner">{error}</div> : null}
 
       <main
-        className="workspace"
-        style={{
-          gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${PANEL_RESIZER_WIDTH}px ${
-            isRightPanelCollapsed
-              ? RIGHT_PANEL_COLLAPSED_WIDTH
-              : rightPanelWidth
-          }px`,
-        }}
+        className={`workspace${
+          showContextInspector ? " has-context-inspector" : ""
+        }`}
+        style={
+          {
+            "--sidebar-width": `${sidebarWidth}px`,
+            "--right-panel-width": `${
+              isRightPanelCollapsed
+                ? RIGHT_PANEL_COLLAPSED_WIDTH
+                : rightPanelWidth
+            }px`,
+            gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${
+              showContextInspector
+                ? "var(--context-inspector-track, minmax(360px, 420px))"
+                : ""
+            } ${PANEL_RESIZER_WIDTH}px ${
+              isRightPanelCollapsed
+                ? RIGHT_PANEL_COLLAPSED_WIDTH
+                : rightPanelWidth
+            }px`,
+          } as CSSProperties
+        }
       >
         <SidebarPanel
           collapsedSet={collapsedSet}
@@ -5044,6 +5111,18 @@ function App() {
             </div>
           </div>
         </section>
+        {showContextInspector && selectedInjectedContextItem ? (
+          <Suspense fallback={null}>
+            <ContextInspectorPanel
+              item={selectedInjectedContextItem}
+              selectedSectionIndex={
+                injectedContextSelection?.sectionIndex ?? null
+              }
+              onClose={closeContextInspector}
+              onSelectSection={selectInjectedContextSection}
+            />
+          </Suspense>
+        ) : null}
         <div
           className="panel-resizer"
           role="separator"
@@ -5140,11 +5219,6 @@ function App() {
             runtimeRestartProgress={runtimeRestartProgress}
             skills={selectedThread?.skills ?? []}
             thread={selectedThread}
-            selectedInjectedContextItem={selectedInjectedContextItem}
-            selectedInjectedContextSectionIndex={
-              injectedContextSelection?.sectionIndex ?? null
-            }
-            onSelectInjectedContextSection={selectInjectedContextSection}
             modelContextWindowOverride={selectedModelContextWindow}
             todoItems={todoItems}
           />
