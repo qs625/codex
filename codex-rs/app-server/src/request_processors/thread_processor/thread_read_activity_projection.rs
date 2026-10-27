@@ -116,6 +116,7 @@ pub(crate) fn build_display_turns_from_rollout_items(rollout_items: &[RolloutIte
     let projection_items = compact_display_projection_rollout_items(rollout_items);
     let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
     merge_associated_compaction_tools(&mut turns);
+    place_compaction_initialization_after_summary(&mut turns);
     turns
 }
 
@@ -125,7 +126,117 @@ pub(crate) fn build_display_turns_from_owned_rollout_items(
     let projection_items = compact_display_projection_owned_rollout_items(rollout_items);
     let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
     merge_associated_compaction_tools(&mut turns);
+    place_compaction_initialization_after_summary(&mut turns);
     turns
+}
+
+fn place_compaction_initialization_after_summary(turns: &mut [Turn]) {
+    let mut ordinal = 0usize;
+    let mut markers = Vec::new();
+    let mut summaries = Vec::new();
+    let mut contexts = Vec::new();
+    for (turn_index, turn) in turns.iter().enumerate() {
+        for (item_index, item) in turn.items.iter().enumerate() {
+            match item {
+                ThreadItem::ContextCompaction { id, .. } => {
+                    markers.push((ordinal, id.clone()));
+                }
+                ThreadItem::AgentMessage { id, .. } if id.ends_with(":summary") => {
+                    summaries.push((ordinal, id.clone()));
+                }
+                ThreadItem::InjectedContext {
+                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    injection_reason: Some(reason),
+                    ..
+                } if reason == "compaction" => {
+                    contexts.push((ordinal, turn_index, item_index, item.clone()));
+                }
+                _ => {}
+            }
+            ordinal = ordinal.saturating_add(1);
+        }
+    }
+    let mut placements: Vec<(usize, String, Vec<ThreadItem>)> = Vec::new();
+    let mut moved_indexes: HashMap<usize, HashSet<usize>> = HashMap::new();
+    for (context_ordinal, turn_index, item_index, item) in contexts {
+        let prior_marker = markers
+            .iter()
+            .rev()
+            .find(|(marker_ordinal, _)| *marker_ordinal < context_ordinal);
+        let next_marker = markers
+            .iter()
+            .find(|(marker_ordinal, _)| *marker_ordinal > context_ordinal);
+        let prior_marker_has_summary = prior_marker.is_some_and(|(marker_ordinal, marker_id)| {
+            let summary_id = format!("{marker_id}:summary");
+            summaries.iter().any(|(summary_ordinal, id)| {
+                id == &summary_id
+                    && *summary_ordinal > *marker_ordinal
+                    && *summary_ordinal < context_ordinal
+            })
+        });
+        let target_marker =
+            if next_marker.is_some_and(|(marker_ordinal, _)| *marker_ordinal == context_ordinal + 1)
+            {
+                next_marker
+            } else if prior_marker_has_summary {
+                prior_marker
+            } else {
+                next_marker.or(prior_marker)
+            };
+        let Some((marker_ordinal, marker_id)) = target_marker else {
+            continue;
+        };
+        moved_indexes
+            .entry(turn_index)
+            .or_default()
+            .insert(item_index);
+        if let Some((_, _, placed_contexts)) = placements
+            .iter_mut()
+            .find(|(_, existing_id, _)| existing_id == marker_id)
+        {
+            placed_contexts.push(item);
+        } else {
+            placements.push((*marker_ordinal, marker_id.clone(), vec![item]));
+        }
+    }
+    for (turn_index, indexes) in moved_indexes {
+        turns[turn_index].items = turns[turn_index]
+            .items
+            .drain(..)
+            .enumerate()
+            .filter_map(|(index, item)| (!indexes.contains(&index)).then_some(item))
+            .collect();
+    }
+    placements.sort_by_key(|(marker_ordinal, _, _)| *marker_ordinal);
+    for (_, marker_id, placed_contexts) in placements {
+        let Some((turn_index, marker_index)) =
+            turns
+                .iter()
+                .enumerate()
+                .find_map(|(turn_index, turn)| {
+                    turn.items.iter().position(|item| {
+                        matches!(item, ThreadItem::ContextCompaction { id, .. } if id == &marker_id)
+                    })
+                    .map(|marker_index| (turn_index, marker_index))
+                })
+        else {
+            continue;
+        };
+        let summary_id = format!("{marker_id}:summary");
+        let insert_index = turns[turn_index]
+            .items
+            .iter()
+            .enumerate()
+            .skip(marker_index + 1)
+            .find_map(|(index, item)| match item {
+                ThreadItem::AgentMessage { id, .. } if id == &summary_id => Some(index + 1),
+                _ => None,
+            })
+            .unwrap_or(marker_index + 1);
+        turns[turn_index]
+            .items
+            .splice(insert_index..insert_index, placed_contexts);
+    }
 }
 
 pub(super) async fn recover_cold_read_initialization_fact(
@@ -1083,6 +1194,17 @@ mod restore_persisted_injected_context_turns_tests {
         }
     }
 
+    fn compact_initialization_item(id: &str) -> ThreadItem {
+        ThreadItem::InjectedContext {
+            id: id.to_string(),
+            kind: Some(protocol::items::InjectedContextKind::Initialization),
+            injection_reason: Some("compaction".to_string()),
+            title: "Initialization Context".to_string(),
+            preview: String::new(),
+            sections: Vec::new(),
+        }
+    }
+
     fn completed_context(
         id: &str,
         kind: protocol::items::InjectedContextKind,
@@ -1312,6 +1434,112 @@ mod restore_persisted_injected_context_turns_tests {
                     |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == "init-1"),
                 )
         }));
+    }
+
+    #[test]
+    fn projection_keeps_compact_initialization_after_matching_completed_marker() {
+        let mut ordinary_initialization = completed_context(
+            "init-a",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        );
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) =
+            &mut ordinary_initialization
+        {
+            event.turn_id = "turn-initialization".to_string();
+            if let protocol::items::TurnItem::InjectedContext(context) = &mut event.item {
+                context.injection_reason = Some("initialization".to_string());
+            }
+        }
+        let compact_initialization = completed_context(
+            "init-b",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        );
+        let completed_marker =
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: ThreadId::new(),
+                turn_id: "turn-compact".to_string(),
+                item: protocol::items::TurnItem::ContextCompaction(
+                    protocol::items::ContextCompactionItem {
+                        id: "compact-1".to_string(),
+                        summary: Some("summary".to_string()),
+                        replacement_history: Vec::new(),
+                    },
+                ),
+                completed_at_ms: 2,
+            }));
+        let rollout_items = vec![
+            ordinary_initialization,
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            compact_initialization,
+            completed_marker,
+        ];
+        let borrowed_turns = build_display_turns_from_rollout_items(&rollout_items);
+        let owned_turns = build_display_turns_from_owned_rollout_items(rollout_items.clone());
+        assert_eq!(
+            owned_turns, borrowed_turns,
+            "owned and borrowed projections must agree on compact initialization placement"
+        );
+        let mut thread = thread_with_turns(Vec::new());
+
+        populate_projected_display_turns_from_rollout_items(&mut thread, &rollout_items);
+
+        let active_items = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(active_items.as_slice(), [
+                ThreadItem::ContextCompaction { id: compact_id, .. },
+                ThreadItem::AgentMessage { id: summary_id, .. },
+                ThreadItem::InjectedContext { id: initialization_id, .. },
+            ] if summary_id == &format!("{compact_id}:summary")
+                && initialization_id == "init-b"),
+            "active compact segment must be marker, summary, then its initialization; normalized={borrowed_turns:?}; final={:?}",
+            thread.turns
+        );
+    }
+
+    #[test]
+    fn projection_keeps_only_latest_initialization_across_two_same_turn_compacts() {
+        let mut turns = vec![turn(
+            "turn-compact",
+            vec![
+                compact_initialization_item("init-b1"),
+                context_compaction_item("compact-1"),
+                agent_message_item("compact-1:summary", "summary one"),
+                agent_message_item("suffix-1", "continued one"),
+                compact_initialization_item("init-b2"),
+                context_compaction_item("compact-2"),
+                agent_message_item("compact-2:summary", "summary two"),
+                agent_message_item("suffix-2", "continued two"),
+            ],
+        )];
+
+        place_compaction_initialization_after_summary(&mut turns);
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        assert_eq!(
+            turns[0]
+                .items
+                .iter()
+                .map(ThreadItem::id)
+                .collect::<Vec<_>>(),
+            vec![
+                "compact-1",
+                "compact-1:summary",
+                "compact-2",
+                "compact-2:summary",
+                "init-b2",
+                "suffix-2",
+            ]
+        );
     }
 
     #[test]

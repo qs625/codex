@@ -4191,6 +4191,53 @@ test("primary conversation starts at the latest compact pair", () => {
   );
 });
 
+test("primary conversation keeps only the compact initialization after its summary", () => {
+  const thread = makeThreadWithTurns([
+    makeTurn(
+      [
+        {
+          ...makeInitContext("init-a"),
+          kind: "initialization",
+          injectionReason: "initialization",
+        },
+      ],
+      {
+        id: "turn-initialization",
+        startedAt: 1,
+        completedAt: 1,
+      },
+    ),
+    makeTurn(
+      [
+        { type: "contextCompaction", id: "compact-1" },
+        {
+          type: "agentMessage",
+          id: "compact-1:summary",
+          text: "summary",
+          phase: null,
+          memoryCitation: null,
+        },
+        {
+          ...makeInitContext("init-b"),
+          kind: "initialization",
+          injectionReason: "compaction",
+        },
+      ],
+      { id: "turn-compact", startedAt: 2, completedAt: 2 },
+    ),
+  ]);
+
+  const state = buildConversationState(
+    pruneThreadToLatestCommittedCompaction(normalizeThreadSnapshot(thread)),
+  );
+
+  assert.deepEqual(
+    state.entries.map((entry) => entry.id),
+    ["compact-1", "compact-1:summary", "init-b"],
+  );
+  assert.equal(state.entries.some((entry) => entry.id.startsWith("init-a")), false);
+});
+
 test("primary conversation anchors typed initialization tools after the latest Init Context", () => {
   const payload = '[{"type":"function","name":"exec"}]';
   const thread = makeThreadWithTurns([
