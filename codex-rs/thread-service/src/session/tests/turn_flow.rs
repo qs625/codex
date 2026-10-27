@@ -5721,10 +5721,7 @@ async fn recovered_matching_initialization_fact_installs_tools_updated_reference
         Some(protocol::protocol::InitContextStructured::Tools { .. })
     ));
     assert_eq!(
-        recovered
-            .assembly
-            .expect("recovered envelope")
-            .sections,
+        recovered.assembly.expect("recovered envelope").sections,
         prepared.sections
     );
 }
@@ -5740,8 +5737,7 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
         .expect("build compact context");
     let boundary = fresh.display_item.clone();
     let mut incorrect_initialization = boundary.clone();
-    incorrect_initialization.kind =
-        Some(protocol::items::InjectedContextKind::Initialization);
+    incorrect_initialization.kind = Some(protocol::items::InjectedContextKind::Initialization);
     incorrect_initialization.injection_reason = Some("initialization".to_string());
     let mut untyped_duplicate = boundary.clone();
     untyped_duplicate.kind = None;
@@ -5777,21 +5773,24 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
     let cancellation_token = tokio_util::sync::CancellationToken::new();
 
     session
-        .persist_initial_tools_before_dispatch(
-            &turn_context,
-            &prepared_tools,
-            &cancellation_token,
-        )
+        .persist_initial_tools_before_dispatch(&turn_context, &prepared_tools, &cancellation_token)
         .await
         .expect("persist compact tools without relabeling boundary");
     session
-        .persist_initial_tools_before_dispatch(
-            &turn_context,
-            &prepared_tools,
-            &cancellation_token,
-        )
+        .persist_initial_tools_before_dispatch(&turn_context, &prepared_tools, &cancellation_token)
         .await
-        .expect("reuse deterministic compact tools");
+        .expect("reuse canonical compact tools when the tool set is unchanged");
+    let later_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "later_dynamic_tool",
+        "description": "loaded after compaction",
+        "strict": false,
+        "parameters": {"type": "object", "properties": {"value": {"type": "string"}}}
+    })];
+    session
+        .persist_initial_tools_before_dispatch(&turn_context, &later_tools, &cancellation_token)
+        .await
+        .expect("reuse canonical compact tools after the dynamic tool set changes");
 
     let display_items = session.live_display_snapshot().await.items;
     let boundary_facts = display_items
@@ -5835,6 +5834,389 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
                 && context.sections[0].id.as_deref()
                     == Some(format!("{}:0", tools_id).as_str())
                 && context.sections[0].kind == "tools"
+    ));
+    assert!(matches!(
+        tools_facts[0],
+        TurnItem::InjectedContext(context)
+            if context.sections[0].text.contains("\"name\": \"exec\"")
+                && !context.sections[0].text.contains("later_dynamic_tool")
+    ));
+}
+
+#[tokio::test]
+async fn embedded_compaction_tools_remain_canonical_when_later_turn_tools_change() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let fresh = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("build compact context");
+    let compact_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "compact_tool",
+        "description": "present at compaction",
+        "strict": false,
+        "parameters": {"type": "object"}
+    })];
+    let mut boundary = fresh.display_item.clone();
+    let order = boundary.sections.len();
+    boundary
+        .sections
+        .push(protocol::items::InjectedContextSection {
+            id: Some(format!("{}:{order}", boundary.id)),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(order as u32),
+            label: "Tools".to_string(),
+            text: serde_json::to_string_pretty(&compact_tools).expect("serialize compact tools"),
+            structured: Some(protocol::protocol::InitContextStructured::Tools {
+                tools: crate::session::tool_facts(&compact_tools),
+            }),
+        });
+    let completed = |item| {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: session.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item: TurnItem::InjectedContext(item),
+            completed_at_ms: 1,
+        }))
+    };
+    session
+        .persist_rollout_items(&[
+            RolloutItem::TurnContext(fresh.reference_context_item.clone()),
+            completed(fresh.initialization_display_item.clone()),
+            completed(boundary.clone()),
+        ])
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(fresh.reference_context_item));
+    }
+    let later_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "later_tool",
+        "description": "present after compaction",
+        "strict": false,
+        "parameters": {"type": "object"}
+    })];
+
+    session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &later_tools,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect("persisted compaction tools should remain canonical");
+
+    let displayed_boundary = session
+        .live_display_snapshot()
+        .await
+        .items
+        .into_iter()
+        .find_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if event.item.id() == boundary.id =>
+            {
+                Some(event.item)
+            }
+            _ => None,
+        })
+        .expect("canonical boundary");
+    assert!(matches!(
+        displayed_boundary,
+        TurnItem::InjectedContext(context)
+            if context.sections.iter().any(|section|
+                section.kind == "tools"
+                    && section.text.contains("compact_tool")
+                    && !section.text.contains("later_tool"))
+    ));
+}
+
+#[tokio::test]
+async fn embedded_compaction_tools_fail_closed_when_sections_are_duplicated() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let fresh = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("build compact context");
+    let compact_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "compact_tool",
+        "description": "present at compaction",
+        "strict": false,
+        "parameters": {"type": "object"}
+    })];
+    let mut boundary = fresh.display_item.clone();
+    let order = boundary.sections.len();
+    let tool_section = protocol::items::InjectedContextSection {
+        id: Some(format!("{}:{order}", boundary.id)),
+        kind: "tools".to_string(),
+        channel: Some("developer".to_string()),
+        placement: Some("compactionBoundary".to_string()),
+        order: Some(order as u32),
+        label: "Tools".to_string(),
+        text: serde_json::to_string_pretty(&compact_tools).expect("serialize compact tools"),
+        structured: Some(protocol::protocol::InitContextStructured::Tools {
+            tools: crate::session::tool_facts(&compact_tools),
+        }),
+    };
+    boundary.sections.push(tool_section.clone());
+    let mut duplicate = tool_section;
+    let duplicate_order = boundary.sections.len();
+    duplicate.id = Some(format!("{}:{duplicate_order}", boundary.id));
+    duplicate.order = Some(duplicate_order as u32);
+    boundary.sections.push(duplicate);
+    let completed = |item| {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: session.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item: TurnItem::InjectedContext(item),
+            completed_at_ms: 1,
+        }))
+    };
+    session
+        .persist_rollout_items(&[
+            RolloutItem::TurnContext(fresh.reference_context_item.clone()),
+            completed(fresh.initialization_display_item.clone()),
+            completed(boundary),
+        ])
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(fresh.reference_context_item));
+    }
+
+    let error = session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &[serde_json::json!({
+                "type": "function",
+                "name": "later_tool",
+                "parameters": {"type": "object"}
+            })],
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect_err("duplicate persisted Tools sections must fail closed");
+
+    assert!(matches!(
+        error,
+        CodexErr::DurableCheckpointFailed(message)
+            if message.contains("duplicate Tools sections")
+    ));
+}
+
+#[tokio::test]
+async fn embedded_compaction_tools_fail_closed_when_boundary_reason_is_invalid() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let fresh = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("build compact context");
+    let compact_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "compact_tool",
+        "parameters": {"type": "object"}
+    })];
+    let mut boundary = fresh.display_item.clone();
+    boundary.injection_reason = Some("initialization".to_string());
+    let order = boundary.sections.len();
+    boundary
+        .sections
+        .push(protocol::items::InjectedContextSection {
+            id: Some(format!("{}:{order}", boundary.id)),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(order as u32),
+            label: "Tools".to_string(),
+            text: serde_json::to_string_pretty(&compact_tools).expect("serialize compact tools"),
+            structured: Some(protocol::protocol::InitContextStructured::Tools {
+                tools: crate::session::tool_facts(&compact_tools),
+            }),
+        });
+    let completed = |item| {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: session.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item: TurnItem::InjectedContext(item),
+            completed_at_ms: 1,
+        }))
+    };
+    session
+        .persist_rollout_items(&[
+            RolloutItem::TurnContext(fresh.reference_context_item.clone()),
+            completed(fresh.initialization_display_item.clone()),
+            completed(boundary),
+        ])
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(fresh.reference_context_item));
+    }
+
+    let error = session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &[serde_json::json!({
+                "type": "function",
+                "name": "later_tool",
+                "parameters": {"type": "object"}
+            })],
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect_err("invalid persisted compaction reason must fail closed");
+
+    assert!(matches!(
+        error,
+        CodexErr::DurableCheckpointFailed(message)
+            if message.contains("invalid canonical audit metadata")
+    ));
+}
+
+#[tokio::test]
+async fn prepared_compaction_boundary_tools_fail_closed_when_reason_is_invalid() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let mut fresh = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("build compact context");
+    let compact_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "compact_tool",
+        "parameters": {"type": "object"}
+    })];
+    let mut boundary = fresh.display_item;
+    boundary.injection_reason = None;
+    let order = boundary.sections.len();
+    boundary
+        .sections
+        .push(protocol::items::InjectedContextSection {
+            id: Some(format!("{}:{order}", boundary.id)),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(order as u32),
+            label: "Tools".to_string(),
+            text: serde_json::to_string_pretty(&compact_tools).expect("serialize compact tools"),
+            structured: Some(protocol::protocol::InitContextStructured::Tools {
+                tools: crate::session::tool_facts(&compact_tools),
+            }),
+        });
+    let snapshot = fresh
+        .reference_context_item
+        .init_context_snapshot
+        .as_mut()
+        .expect("compact reference snapshot");
+    snapshot.prepared_display_item = Some(boundary.clone());
+    if let Some(assembly) = snapshot.assembly.as_mut() {
+        assembly.injection_reason = boundary.injection_reason.clone();
+        assembly.sections = boundary.sections.clone();
+    }
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(fresh.reference_context_item));
+    }
+
+    let error = session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &[serde_json::json!({
+                "type": "function",
+                "name": "later_tool",
+                "parameters": {"type": "object"}
+            })],
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect_err("invalid prepared compaction reason must fail closed");
+
+    assert!(matches!(
+        error,
+        CodexErr::DurableCheckpointFailed(message)
+            if message.contains("invalid canonical audit metadata")
+    ));
+}
+
+#[tokio::test]
+async fn prepared_compaction_boundary_tools_fail_closed_when_matching_fact_is_malformed() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let mut fresh = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("build compact context");
+    let compact_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "compact_tool",
+        "parameters": {"type": "object"}
+    })];
+    let mut boundary = fresh.display_item;
+    let order = boundary.sections.len();
+    boundary
+        .sections
+        .push(protocol::items::InjectedContextSection {
+            id: Some(format!("{}:{order}", boundary.id)),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(order as u32),
+            label: "Tools".to_string(),
+            text: "[".to_string(),
+            structured: Some(protocol::protocol::InitContextStructured::Tools {
+                tools: crate::session::tool_facts(&compact_tools),
+            }),
+        });
+    let snapshot = fresh
+        .reference_context_item
+        .init_context_snapshot
+        .as_mut()
+        .expect("compact reference snapshot");
+    snapshot.prepared_display_item = Some(boundary.clone());
+    if let Some(assembly) = snapshot.assembly.as_mut() {
+        assembly.injection_reason = boundary.injection_reason.clone();
+        assembly.sections = boundary.sections.clone();
+    }
+    session
+        .persist_rollout_items(&[
+            RolloutItem::TurnContext(fresh.reference_context_item.clone()),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: session.conversation_id,
+                turn_id: turn_context.sub_id.clone(),
+                item: TurnItem::InjectedContext(boundary),
+                completed_at_ms: 1,
+            })),
+        ])
+        .await;
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(fresh.reference_context_item));
+    }
+
+    let error = session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &compact_tools,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect_err("matching malformed compaction Tools facts must fail closed");
+
+    assert!(matches!(
+        error,
+        CodexErr::DurableCheckpointFailed(message)
+            if message.contains("invalid canonical Tools audit data")
     ));
 }
 
@@ -5958,11 +6340,7 @@ async fn legacy_init_snapshot_establishes_stable_tool_audit_identity() {
     let cancellation_token = tokio_util::sync::CancellationToken::new();
 
     session
-        .persist_initial_tools_before_dispatch(
-            &turn_context,
-            &prepared_tools,
-            &cancellation_token,
-        )
+        .persist_initial_tools_before_dispatch(&turn_context, &prepared_tools, &cancellation_token)
         .await
         .expect("legacy snapshot should establish a stable tool audit identity");
     let first = session
@@ -6035,11 +6413,7 @@ async fn legacy_init_snapshot_establishes_stable_tool_audit_identity() {
     assert_eq!(first_matching_facts, 1);
 
     session
-        .persist_initial_tools_before_dispatch(
-            &turn_context,
-            &prepared_tools,
-            &cancellation_token,
-        )
+        .persist_initial_tools_before_dispatch(&turn_context, &prepared_tools, &cancellation_token)
         .await
         .expect("the persisted legacy migration fact should be reusable");
     let second = session
@@ -6199,7 +6573,9 @@ async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() 
     let [prepared_tool] = prepared_tools.as_slice() else {
         panic!("prepared display must contain exactly one Tools section");
     };
-    let assembly = snapshot.assembly.expect("canonical injected context envelope");
+    let assembly = snapshot
+        .assembly
+        .expect("canonical injected context envelope");
     let envelope_skills = assembly
         .sections
         .iter()

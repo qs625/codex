@@ -47,6 +47,31 @@ pub(crate) fn tool_facts(prepared_tools_json: &[serde_json::Value]) -> Vec<InitC
         .collect()
 }
 
+fn canonical_tools_section_is_self_consistent(
+    context_id: &str,
+    section_index: usize,
+    section: &InjectedContextSection,
+    expected_placement: &str,
+) -> bool {
+    let Ok(tools) = serde_json::from_str::<Vec<serde_json::Value>>(&section.text) else {
+        return false;
+    };
+    let Ok(canonical_text) = serde_json::to_string_pretty(&tools) else {
+        return false;
+    };
+    let expected_order = section_index as u32;
+    let expected_id = format!("{context_id}:{expected_order}");
+    let expected_structured = InitContextStructured::Tools {
+        tools: tool_facts(&tools),
+    };
+    section.kind == "tools"
+        && section.order == Some(expected_order)
+        && section.id.as_deref() == Some(expected_id.as_str())
+        && section.placement.as_deref() == Some(expected_placement)
+        && section.text == canonical_text
+        && section.structured.as_ref() == Some(&expected_structured)
+}
+
 #[cfg(test)]
 mod init_context_tool_fact_tests {
     use super::*;
@@ -200,6 +225,69 @@ mod init_context_tool_fact_tests {
             item.sections[0].placement.as_deref(),
             Some("compactionBoundary")
         );
+    }
+
+    #[test]
+    fn canonical_tools_section_rejects_corrupt_audit_fields() {
+        let tools = vec![json!({
+            "type": "function",
+            "name": "exec",
+            "parameters": {"type": "object"}
+        })];
+        let canonical_text = serde_json::to_string_pretty(&tools).expect("serialize tools");
+        let canonical = InjectedContextSection {
+            id: Some("boundary-1:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: canonical_text.clone(),
+            structured: Some(InitContextStructured::Tools {
+                tools: tool_facts(&tools),
+            }),
+        };
+        assert!(canonical_tools_section_is_self_consistent(
+            "boundary-1",
+            0,
+            &canonical,
+            "compactionBoundary",
+        ));
+
+        let mut corruptions = Vec::new();
+        let mut malformed_json = canonical.clone();
+        malformed_json.text = "[".to_string();
+        corruptions.push(malformed_json);
+        let mut noncanonical_text = canonical.clone();
+        noncanonical_text.text = serde_json::to_string(&tools).expect("serialize compact tools");
+        corruptions.push(noncanonical_text);
+        let mut structured_mismatch = canonical.clone();
+        structured_mismatch.structured = Some(InitContextStructured::Tools {
+            tools: tool_facts(&[json!({
+                "type": "function",
+                "name": "forged",
+                "parameters": {"type": "object"}
+            })]),
+        });
+        corruptions.push(structured_mismatch);
+        let mut id_mismatch = canonical.clone();
+        id_mismatch.id = Some("other:0".to_string());
+        corruptions.push(id_mismatch);
+        let mut order_mismatch = canonical.clone();
+        order_mismatch.order = Some(1);
+        corruptions.push(order_mismatch);
+        let mut placement_mismatch = canonical.clone();
+        placement_mismatch.placement = Some("initialContext".to_string());
+        corruptions.push(placement_mismatch);
+
+        for corrupted in corruptions {
+            assert!(!canonical_tools_section_is_self_consistent(
+                "boundary-1",
+                0,
+                &corrupted,
+                "compactionBoundary",
+            ));
+        }
     }
 
     #[test]
@@ -3671,6 +3759,13 @@ impl Session {
                     "prepared-context audit is missing its stable display identity".to_string(),
                 ));
             };
+            if context.kind == Some(InjectedContextKind::CompactionBoundary)
+                && context.injection_reason.as_deref() != Some("compaction")
+            {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "prepared compaction boundary has invalid canonical audit metadata".to_string(),
+                ));
+            }
             let tool_sections = context
                 .sections
                 .iter()
@@ -3684,6 +3779,19 @@ impl Session {
             }
             if let Some((index, section)) = tool_sections.first() {
                 let expected_order = *index as u32;
+                if context.kind == Some(InjectedContextKind::CompactionBoundary)
+                    && !canonical_tools_section_is_self_consistent(
+                        &context.id,
+                        *index,
+                        section,
+                        "compactionBoundary",
+                    )
+                {
+                    return Err(CodexErr::DurableCheckpointFailed(
+                        "prepared compaction boundary has invalid canonical Tools audit data"
+                            .to_string(),
+                    ));
+                }
                 let Some(order) = section.order else {
                     return Err(CodexErr::DurableCheckpointFailed(
                         "prepared-context Tools section is missing its stable order".to_string(),
@@ -3707,6 +3815,14 @@ impl Session {
                         })?,
                 );
             } else if let Some(boundary) = sibling_compaction_boundary.as_ref() {
+                if boundary.kind != Some(InjectedContextKind::CompactionBoundary)
+                    || boundary.injection_reason.as_deref() != Some("compaction")
+                {
+                    return Err(CodexErr::DurableCheckpointFailed(
+                        "latest compaction boundary has invalid canonical audit metadata"
+                            .to_string(),
+                    ));
+                }
                 let boundary_tool_sections = boundary
                     .sections
                     .iter()
@@ -3728,19 +3844,14 @@ impl Session {
                         );
                     }
                     [(index, section)] => {
-                        let expected_order = *index as u32;
-                        let expected_id = format!("{}:{expected_order}", boundary.id);
-                        let expected_structured = InitContextStructured::Tools {
-                            tools: tool_facts(prepared_tools_json),
-                        };
-                        if section.order != Some(expected_order)
-                            || section.id.as_deref() != Some(expected_id.as_str())
-                            || section.placement.as_deref() != Some("compactionBoundary")
-                            || section.text != tools_json
-                            || section.structured.as_ref() != Some(&expected_structured)
-                        {
+                        if !canonical_tools_section_is_self_consistent(
+                            &boundary.id,
+                            *index,
+                            section,
+                            "compactionBoundary",
+                        ) {
                             return Err(CodexErr::DurableCheckpointFailed(
-                                "latest compaction boundary has different canonical Tools audit data"
+                                "latest compaction boundary has invalid canonical Tools audit data"
                                     .to_string(),
                             ));
                         }
@@ -4024,9 +4135,23 @@ impl Session {
                     ));
                 }
             };
-            if persisted_context != expected_context {
+            let [persisted_tool_section] = persisted_context.sections.as_slice() else {
                 return Err(CodexErr::DurableCheckpointFailed(
-                    "matching compact Tools fact has different canonical audit data".to_string(),
+                    "matching compact Tools fact must contain exactly one Tools section"
+                        .to_string(),
+                ));
+            };
+            if persisted_context.kind != Some(InjectedContextKind::CompactionTools)
+                || persisted_context.injection_reason.as_deref() != Some("compaction")
+                || !canonical_tools_section_is_self_consistent(
+                    &persisted_context.id,
+                    0,
+                    persisted_tool_section,
+                    "compactionBoundary",
+                )
+            {
+                return Err(CodexErr::DurableCheckpointFailed(
+                    "matching compact Tools fact has invalid canonical audit data".to_string(),
                 ));
             }
             let Some(live_thread) = self.live_thread() else {
