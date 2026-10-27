@@ -149,7 +149,7 @@ test("buildCreateThreadStartParams preserves project thread sandbox behavior", (
   const params = buildCreateThreadStartParams({
     threadMode: "project",
     cwd: " /work/project ",
-    taskName: "owner_dev",
+    agentPath: "/owner_dev",
   });
 
   assert.equal(params.cwd, "/work/project");
@@ -157,7 +157,8 @@ test("buildCreateThreadStartParams preserves project thread sandbox behavior", (
   assert.equal(params.threadMode, "project");
   assert.equal(params.permissions, undefined);
   assert.equal(params.approvalPolicy, "never");
-  assert.equal(params.taskName, "owner_dev");
+  assert.equal(params.agentPath, "/owner_dev");
+  assert.equal(params.taskName, undefined);
   assert.equal(params.config.features.unified_exec, true);
 });
 

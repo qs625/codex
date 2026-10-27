@@ -66,15 +66,28 @@ pub(super) struct ThreadStartAgent {
 }
 
 pub(super) fn parse_thread_start_agent(
+    agent_path: Option<String>,
     task_name: Option<String>,
     agent_type: Option<String>,
 ) -> Result<Option<ThreadStartAgent>, JSONRPCErrorError> {
+    let agent_path = agent_path
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
     let task_name = task_name
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
     let agent_role = agent_type
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
+
+    if let Some(agent_path) = agent_path {
+        let agent_path = AgentPath::try_from(agent_path.as_str())
+            .map_err(|err| invalid_request(format!("invalid agentPath `{agent_path}`: {err}")))?;
+        return Ok(Some(ThreadStartAgent {
+            agent_path: Some(agent_path),
+            agent_role,
+        }));
+    }
 
     if let Some(task_name) = task_name {
         let agent_path = if task_name.starts_with('/') {
@@ -2174,6 +2187,7 @@ mod tests {
     #[test]
     fn parse_thread_start_agent_derives_path_from_task_name() {
         let agent = parse_thread_start_agent(
+            None,
             Some("owner_dev".to_string()),
             Some("feature-owner".to_string()),
         )
@@ -2190,6 +2204,7 @@ mod tests {
     #[test]
     fn parse_thread_start_agent_accepts_root_level_agent_path() {
         let agent = parse_thread_start_agent(
+            None,
             Some("/owner_dev".to_string()),
             Some("feature-owner".to_string()),
         )
@@ -2205,7 +2220,7 @@ mod tests {
 
     #[test]
     fn parse_thread_start_agent_rejects_invalid_task_name() {
-        let error = parse_thread_start_agent(Some("OwnerDev".to_string()), None)
+        let error = parse_thread_start_agent(None, Some("OwnerDev".to_string()), None)
             .expect_err("invalid task name should fail");
 
         assert!(error.message.contains("invalid taskName"));
@@ -2213,12 +2228,37 @@ mod tests {
 
     #[test]
     fn parse_thread_start_agent_role_only_does_not_create_root_metadata() {
-        let agent = parse_thread_start_agent(None, Some("feature-owner".to_string()))
+        let agent = parse_thread_start_agent(None, None, Some("feature-owner".to_string()))
             .expect("valid role")
             .expect("role should be preserved");
 
         assert!(agent.agent_path.is_none());
         assert_eq!(agent.agent_role.as_deref(), Some("feature-owner"));
+    }
+
+    #[test]
+    fn parse_thread_start_agent_prefers_canonical_agent_path() {
+        let agent = parse_thread_start_agent(
+            Some("/sia_agent_session_hub".to_string()),
+            Some("legacy_alias".to_string()),
+            Some("feature-owner".to_string()),
+        )
+        .expect("valid canonical path")
+        .expect("agent metadata");
+
+        assert_eq!(
+            agent.agent_path.as_ref().map(ToString::to_string),
+            Some("/sia_agent_session_hub".to_string())
+        );
+        assert_eq!(agent.agent_role.as_deref(), Some("feature-owner"));
+    }
+
+    #[test]
+    fn parse_thread_start_agent_rejects_invalid_canonical_agent_path() {
+        let error = parse_thread_start_agent(Some("relative".to_string()), None, None)
+            .expect_err("canonical path must be absolute");
+
+        assert!(error.message.contains("invalid agentPath"));
     }
 
     #[test]

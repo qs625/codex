@@ -16,6 +16,7 @@ import {
 import {
   buildBlankChatThreadDraft,
   ConversationPanel,
+  defaultNewThreadStartParams,
   SidebarPanel,
   TreeContextMenu,
 } from "./components/Panels";
@@ -2238,7 +2239,7 @@ function App() {
     const existingProject = findProjectByRootIdentity(
       projectSidebar.projects,
       projectCwd,
-      null,
+      defaultNewThreadStartParams(projectCwd).pathPreview,
     );
     if (existingProject) {
       expandProjectSection(existingProject.id);
@@ -2307,7 +2308,13 @@ function App() {
         ...(projectCwd ? { cwd: projectCwd } : {}),
         threadMode: draft?.mode === "chat" ? "chat" : "project",
         name,
-        taskName: draft?.taskName,
+        ...(draft?.mode === "chat"
+          ? {}
+          : {
+              agentPath:
+                rootAgentPathFromTaskName(draft?.taskName) ??
+                defaultNewThreadStartParams(projectCwd ?? "").pathPreview,
+            }),
         threadProvider: draft?.threadProvider,
         agentType: draft?.agentType,
         model: draft?.model,

@@ -806,7 +806,7 @@ test("buildBlankChatThreadDraft creates a cwd-free chat draft", () => {
   assert.deepEqual(buildBlankChatThreadDraft(), BLANK_THREAD_DRAFT);
 });
 
-test("Chat creation keeps taskName for the agent path instead of using it as the title", () => {
+test("Chat creation keeps its display title independent of the agent name field", () => {
   const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 
   assert.match(
@@ -819,6 +819,28 @@ test("Chat creation keeps taskName for the agent path instead of using it as the
   );
 });
 
+test("Project creation sends the previewed identity as canonical agentPath", () => {
+  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+
+  assert.match(
+    source,
+    /draft\?\.mode === "chat"[\s\S]*agentPath:[\s\S]*rootAgentPathFromTaskName\(draft\?\.taskName\)/,
+  );
+  assert.doesNotMatch(
+    source,
+    /threadMode: draft\?\.mode === "chat" \? "chat" : "project",\s*name,\s*taskName:/,
+  );
+});
+
+test("Workspace project lookup uses the same default identity as creation", () => {
+  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+
+  assert.match(
+    source,
+    /async function openWorkspaceProject\(\)[\s\S]*findProjectByRootIdentity\([\s\S]*projectCwd,[\s\S]*defaultNewThreadStartParams\(projectCwd\)\.pathPreview,[\s\S]*\)/,
+  );
+});
+
 test("NewThreadPopover renders thread/start parameter fields", () => {
   const markup = renderNewThreadPopover();
 
@@ -826,7 +848,7 @@ test("NewThreadPopover renders thread/start parameter fields", () => {
   assert.match(markup, /Project path/);
   assert.match(markup, /aria-label="Choose project folder"/);
   assert.doesNotMatch(markup, /<span>Title<\/span>/);
-  assert.match(markup, /taskName/);
+  assert.match(markup, /Agent name/);
   assert.match(markup, /Path preview/);
   assert.match(markup, /threadProvider/);
   assert.match(markup, /agentType/);
@@ -849,7 +871,7 @@ test("NewThreadDialog renders centered overlay around the existing form", () => 
   assert.match(markup, /aria-modal="true"/);
   assert.match(markup, /id="new-thread-popover"/);
   assert.match(markup, /Project path/);
-  assert.match(markup, /taskName/);
+  assert.match(markup, /Agent name/);
   assert.match(markup, /Path preview/);
 });
 
@@ -1061,12 +1083,17 @@ test("new thread agent path validation matches backend path rules", () => {
 test("new thread project defaults use sanitized cwd basename paths", () => {
   const alpha = defaultNewThreadStartParams("/work/alpha-project");
   const beta = defaultNewThreadStartParams("/work/beta-project");
+  const sessionHub = defaultNewThreadStartParams(
+    "/Users/bytedance/Projects/sia-agent-session-hub",
+  );
 
   assert.equal(alpha.taskName, "alpha_project");
   assert.equal(alpha.pathPreview, "/alpha_project");
   assert.equal(beta.taskName, "beta_project");
   assert.equal(beta.pathPreview, "/beta_project");
   assert.notEqual(alpha.taskName, beta.taskName);
+  assert.equal(sessionHub.taskName, "sia_agent_session_hub");
+  assert.equal(sessionHub.pathPreview, "/sia_agent_session_hub");
   assert.equal(
     defaultNewThreadStartParams("/work/alpha-project").taskName,
     alpha.taskName,

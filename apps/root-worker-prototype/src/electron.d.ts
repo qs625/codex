@@ -247,6 +247,7 @@ declare global {
         threadMode?: "chat" | "project";
         cwd?: string;
         name?: string;
+        agentPath?: string | null;
         taskName?: string | null;
         threadProvider?: string | null;
         agentType?: string | null;
