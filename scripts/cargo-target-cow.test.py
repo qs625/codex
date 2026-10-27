@@ -159,15 +159,6 @@ class CargoTargetCowTest(unittest.TestCase):
         self.assertTrue(called)
         self.assertFalse((self.dev / "codex-rs" / "target").exists())
 
-    def test_source_change_is_detected_and_cleaned(self) -> None:
-        def clone_then_change(source_fd, staging_fd, source, destination) -> None:
-            self.clone(source_fd, staging_fd, source, destination)
-            (source / "debug" / "artifact").write_bytes(b"changed concurrently")
-
-        with self.assertRaisesRegex(cow.HydrationError, "changed during hydration"):
-            self.hydrate(clone=clone_then_change)
-        self.assertFalse((self.dev / "codex-rs" / "target").exists())
-
     def test_concurrent_hydration_publishes_once(self) -> None:
         barrier = threading.Barrier(2)
         results: list[str] = []

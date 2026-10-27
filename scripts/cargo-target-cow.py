@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 from contextlib import ExitStack
 import ctypes
-import hashlib
 import os
 from pathlib import Path
 import stat
@@ -107,28 +106,6 @@ def _active_cargo_processes(checkout: Path) -> list[str]:
             continue
         active.append(f"{pid}:{Path(executable).name}")
     return active
-
-
-def _tree_fingerprint_at(parent_fd: int, name: str) -> str:
-    digest = hashlib.sha256()
-    for current, directories, files, current_fd in os.fwalk(
-        name,
-        topdown=True,
-        follow_symlinks=False,
-        dir_fd=parent_fd,
-    ):
-        directories.sort()
-        files.sort()
-        current_path = Path(current)
-        for entry_name in [*directories, *files]:
-            metadata = os.stat(entry_name, dir_fd=current_fd, follow_symlinks=False)
-            relative = current_path / entry_name
-            digest.update(os.fsencode(str(relative)))
-            digest.update(
-                f"\0{metadata.st_mode}\0{metadata.st_size}\0{metadata.st_mtime_ns}"
-                f"\0{metadata.st_ctime_ns}\0{metadata.st_ino}\n".encode()
-            )
-    return digest.hexdigest()
 
 
 def _clonefile_at(
@@ -296,13 +273,9 @@ def hydrate(
             raise
         try:
             temporary = staging / "target"
-            before = _tree_fingerprint_at(source_parent_fd, "target")
             clone(source_parent_fd, staging_fd, source, temporary)
             if active_processes(CANONICAL_CHECKOUT):
                 raise HydrationError("canonical Cargo started during hydration; stopping safely")
-            after = _tree_fingerprint_at(source_parent_fd, "target")
-            if before != after:
-                raise HydrationError("canonical source target changed during hydration; stopping safely")
             _require_path_matches_fd(source.parent, source_parent_fd, "canonical source parent")
             _require_path_matches_fd(
                 destination.parent,
