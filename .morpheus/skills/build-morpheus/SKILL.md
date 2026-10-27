@@ -61,6 +61,14 @@ Do not hydrate merely because Git commits were synchronized; let Cargo invalidat
 
 ## Synchronize Git worktrees
 
-Fast-forward only idle development worktrees that are clean and can fast-forward. Archiving assets does not make a dirty checkout eligible: first restore it to a clean state without reset or overwrite, then recheck it. If a worktree contains uncommitted or unarchived assets, mark it `pending_sync`, report the blocker, and leave it unchanged.
+Fast-forward only idle development worktrees that are clean and can fast-forward. When a worktree is dirty or contains unarchived assets, do not overwrite it. Immediately inventory each change's source, value, whether main already replaces it, and the cost to finish and validate it. Classify and resolve every change through one of these paths:
 
-Never reset or overwrite a worktree to synchronize it. Treat Git synchronization and target hydration as independent decisions and report their outcomes separately.
+1. Complete valuable finished work, test and review it, then merge it.
+2. Return valuable, bounded unfinished work to an owner to complete, test, review, and merge.
+3. Precisely discard duplicate, obsolete, or non-unique content only with evidence and authorization.
+
+After resolution, make the worktree clean without a broad reset or overwrite, verify that it can fast-forward, and synchronize it immediately.
+
+Use `pending_sync` only as a short-lived transition with an explicit `next_action` and owner. Enter a blocked state only when user authorization, an external condition, or safe attribution is missing; do not leave synchronization pending indefinitely.
+
+Never use a broad reset or overwrite to synchronize a worktree. Treat Git synchronization and target hydration as independent decisions and report their outcomes separately.
