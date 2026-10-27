@@ -379,10 +379,7 @@ impl ThreadRequestProcessor {
                             .unwrap_or(&ThreadLifecycleStatus::NotLoaded),
                     );
                     let lifecycle_overlay = self
-                        .live_thread_lifecycle_overlay(
-                            thread_id,
-                            thread.lifecycle_status.clone(),
-                        )
+                        .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
                         .await;
                     ListedThreadProjection {
                         thread_id,
@@ -432,10 +429,7 @@ impl ThreadRequestProcessor {
                 THREAD_LIST_READ_CONCURRENCY,
                 |(thread_id, thread, stored_lifecycle_status)| async move {
                     let lifecycle_overlay = self
-                        .live_thread_lifecycle_overlay(
-                            thread_id,
-                            thread.lifecycle_status.clone(),
-                        )
+                        .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
                         .await;
                     ListedThreadProjection {
                         thread_id,
@@ -806,7 +800,21 @@ impl ThreadRequestProcessor {
                     active_subscription_items_from_rollout_items(&subscriptions, &[]),
                 );
                 if include_turns && let Some(history) = history.as_ref() {
+                    let recovered_initialization = if let Some(path) = thread.path.as_deref() {
+                        recover_cold_read_initialization_fact(&history.items, path)
+                            .await
+                            .map_err(|err| {
+                                ThreadReadViewError::Internal(format!(
+                                    "failed to recover initialization context from rollout lineage for thread {thread_id}: {err}"
+                                ))
+                            })?
+                    } else {
+                        None
+                    };
                     populate_thread_turns_for_persisted_read(&mut thread, &history.items);
+                    if let Some(initialization) = recovered_initialization.as_ref() {
+                        restore_cold_read_initialization_fact(&mut thread, initialization);
+                    }
                 }
                 set_thread_status_and_interrupt_stale_turns(
                     &mut thread,
@@ -1189,11 +1197,7 @@ pub(crate) fn project_thread_from_runtime_snapshots(
         branch: info.branch,
         origin_url: info.repository_url,
     });
-    thread.skills = presentation
-        .skills
-        .into_iter()
-        .map(Into::into)
-        .collect();
+    thread.skills = presentation.skills.into_iter().map(Into::into).collect();
     apply_thread_stats_from_rollout_items(&mut thread, &items);
     thread.active_command_items = None;
     let active_subscriptions = active_subscription_events_start
@@ -1207,10 +1211,8 @@ pub(crate) fn project_thread_from_runtime_snapshots(
     let subscription_events = items
         .get(active_subscription_events_start..)
         .unwrap_or_default();
-    let active_subscription_items = active_subscription_items_from_rollout_items(
-        active_subscriptions,
-        subscription_events,
-    );
+    let active_subscription_items =
+        active_subscription_items_from_rollout_items(active_subscriptions, subscription_events);
     populate_projected_display_turns_from_owned_rollout_items(&mut thread, items);
     thread.active_subscription_items = Some(active_subscription_items);
     apply_active_command_items_from_projected_thread(&mut thread);

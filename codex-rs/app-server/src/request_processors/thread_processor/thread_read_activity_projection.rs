@@ -123,6 +123,89 @@ pub(crate) fn build_display_turns_from_owned_rollout_items(
     turns
 }
 
+pub(super) async fn recover_cold_read_initialization_fact(
+    head_items: &[RolloutItem],
+    rollout_path: &std::path::Path,
+) -> std::io::Result<Option<RolloutItem>> {
+    if head_items.iter().any(is_initialization_rollout_fact) {
+        return Ok(None);
+    }
+    let segment_paths = rollout::segment_paths_for_rollout(rollout_path)?;
+    if segment_paths.len() <= 1 {
+        return Ok(None);
+    }
+    let mut segment_items = Vec::with_capacity(segment_paths.len());
+    for segment_path in segment_paths {
+        let (items, _, _) = rollout::RolloutRecorder::load_rollout_items(&segment_path)
+            .await
+            .map_err(|err| {
+                std::io::Error::new(
+                    err.kind(),
+                    format!(
+                        "failed to read complete rollout lineage segment {}: {err}",
+                        segment_path.display()
+                    ),
+                )
+            })?;
+        segment_items.push(items);
+    }
+    Ok(segment_items
+        .into_iter()
+        .rev()
+        .flat_map(|items| items.into_iter().rev())
+        .find(is_initialization_rollout_fact))
+}
+
+pub(super) fn restore_cold_read_initialization_fact(
+    thread: &mut Thread,
+    initialization: &RolloutItem,
+) {
+    for (turn_id, item) in boundary_facts_from_rollout_items(std::slice::from_ref(initialization)) {
+        if thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .any(|candidate| candidate.id() == item.id())
+        {
+            continue;
+        }
+        thread.turns.insert(
+            0,
+            Turn {
+                id: turn_id,
+                items: vec![item],
+                items_view: TurnItemsView::Full,
+                status: TurnStatus::Completed,
+                error: None,
+                started_at: None,
+                completed_at: None,
+                duration_ms: None,
+            },
+        );
+    }
+    prune_turns_to_latest_compaction_boundary(&mut thread.turns);
+}
+
+fn is_initialization_rollout_fact(item: &RolloutItem) -> bool {
+    matches!(
+        item,
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(
+            protocol::protocol::ItemCompletedEvent {
+                item: protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem {
+                        kind: Some(
+                            protocol::items::InjectedContextKind::Initialization
+                                | protocol::items::InjectedContextKind::InitializationTools
+                        ),
+                        ..
+                    }
+                ),
+                ..
+            },
+        ))
+    )
+}
+
 fn merge_associated_compaction_tools(turns: &mut Vec<Turn>) {
     let boundary_ids = turns
         .iter()
@@ -197,12 +280,10 @@ fn merge_associated_compaction_tools(turns: &mut Vec<Turn>) {
                 id,
                 kind: Some(protocol::items::InjectedContextKind::CompactionTools),
                 ..
-            } => !id
-                .strip_suffix(":tools")
-                .is_some_and(|boundary_id| {
-                    associated_tools.contains_key(boundary_id)
-                        || embedded_tool_boundaries.contains(boundary_id)
-                }),
+            } => !id.strip_suffix(":tools").is_some_and(|boundary_id| {
+                associated_tools.contains_key(boundary_id)
+                    || embedded_tool_boundaries.contains(boundary_id)
+            }),
             _ => true,
         });
     }
@@ -957,6 +1038,151 @@ mod restore_persisted_injected_context_turns_tests {
         }))
     }
 
+    fn write_rollout_segment(path: &std::path::Path, items: &[RolloutItem]) {
+        let body = items
+            .iter()
+            .cloned()
+            .map(|item| {
+                serde_json::to_string(&protocol::protocol::RolloutLine {
+                    timestamp: "2026-10-27T00:00:00Z".to_string(),
+                    item,
+                })
+                .expect("serialize rollout line")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(path, format!("{body}\n")).expect("write rollout segment");
+    }
+
+    fn write_segment_manifest(head: &std::path::Path, segments: &[&std::path::Path]) {
+        let manifest_path = rollout::segment_manifest_path_for_rollout(head);
+        std::fs::write(
+            manifest_path,
+            serde_json::json!({
+                "version": 1,
+                "thread_id": "00000000-0000-0000-0000-000000000000",
+                "head": head.file_name().expect("head name").to_string_lossy(),
+                "segments": segments
+                    .iter()
+                    .map(|path| path.file_name().expect("segment name").to_string_lossy())
+                    .collect::<Vec<_>>(),
+                "updated_at": "2026-10-27T00:00:00Z"
+            })
+            .to_string(),
+        )
+        .expect("write segment manifest");
+    }
+
+    #[tokio::test]
+    async fn cold_read_recovers_nearest_lineage_initialization_once() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let base = temp.path().join("rollout.jsonl");
+        let middle = temp.path().join("rollout.compact-000001.jsonl");
+        let head = temp.path().join("rollout.compact-000002.jsonl");
+        write_rollout_segment(
+            &base,
+            &[completed_context(
+                "init-old",
+                protocol::items::InjectedContextKind::Initialization,
+                Vec::new(),
+            )],
+        );
+        write_rollout_segment(
+            &middle,
+            &[completed_context(
+                "init-nearest",
+                protocol::items::InjectedContextKind::Initialization,
+                Vec::new(),
+            )],
+        );
+        let head_items = vec![RolloutItem::Compacted(CompactedItem {
+            message: "summary".to_string(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        })];
+        write_rollout_segment(&head, &head_items);
+        write_segment_manifest(&head, &[&base, &middle, &head]);
+
+        let recovered = recover_cold_read_initialization_fact(&head_items, &head)
+            .await
+            .expect("recover lineage initialization")
+            .expect("nearest initialization");
+        let mut thread = thread_with_turns(build_display_turns_from_rollout_items(&head_items));
+        restore_cold_read_initialization_fact(&mut thread, &recovered);
+        let initialization_ids = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext {
+                    id,
+                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    ..
+                } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(initialization_ids, vec!["init-nearest"]);
+    }
+
+    #[tokio::test]
+    async fn cold_read_does_not_duplicate_initialization_already_in_head() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let missing_base = temp.path().join("missing-base.jsonl");
+        let head = temp.path().join("rollout.compact-000001.jsonl");
+        let head_items = vec![completed_context(
+            "init-head",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        )];
+        write_rollout_segment(&head, &head_items);
+        write_segment_manifest(&head, &[&missing_base, &head]);
+
+        assert!(
+            recover_cold_read_initialization_fact(&head_items, &head)
+                .await
+                .expect("head initialization avoids lineage injection")
+                .is_none()
+        );
+        let turns = build_display_turns_from_rollout_items(&head_items);
+        assert_eq!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .filter(|item| matches!(
+                    item,
+                    ThreadItem::InjectedContext {
+                        kind: Some(protocol::items::InjectedContextKind::Initialization),
+                        ..
+                    }
+                ))
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn cold_read_initialization_recovery_fails_closed_on_incomplete_lineage() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let missing_base = temp.path().join("missing-base.jsonl");
+        let head = temp.path().join("rollout.compact-000001.jsonl");
+        let head_items = vec![RolloutItem::Compacted(CompactedItem {
+            message: "summary".to_string(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        })];
+        write_rollout_segment(&head, &head_items);
+        write_segment_manifest(&head, &[&missing_base, &head]);
+
+        let error = recover_cold_read_initialization_fact(&head_items, &head)
+            .await
+            .expect_err("incomplete lineage must fail closed");
+        assert!(
+            error.to_string().contains("missing-base.jsonl"),
+            "unexpected error: {error}"
+        );
+    }
+
     #[test]
     fn projection_merges_deterministic_compaction_tools_into_real_boundary() {
         let tool_section = protocol::items::InjectedContextSection {
@@ -994,10 +1220,7 @@ mod restore_persisted_injected_context_turns_tests {
             .flat_map(|turn| turn.items.iter())
             .filter_map(|item| match item {
                 ThreadItem::InjectedContext {
-                    id,
-                    kind,
-                    sections,
-                    ..
+                    id, kind, sections, ..
                 } => Some((id, kind, sections)),
                 _ => None,
             })
@@ -1024,18 +1247,22 @@ mod restore_persisted_injected_context_turns_tests {
             .expect("compaction marker");
         let summary_index = flattened
             .iter()
-            .position(|item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "summary"))
+            .position(
+                |item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "summary"),
+            )
             .expect("compaction summary");
         let boundary_index = flattened
             .iter()
-            .position(|item| matches!(
-                item,
-                ThreadItem::InjectedContext {
-                    id,
-                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
-                    ..
-                } if id == "boundary-1"
-            ))
+            .position(|item| {
+                matches!(
+                    item,
+                    ThreadItem::InjectedContext {
+                        id,
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                        ..
+                    } if id == "boundary-1"
+                )
+            })
             .expect("compaction boundary");
         assert!(marker_index < summary_index);
         assert!(summary_index < boundary_index);
@@ -1078,10 +1305,7 @@ mod restore_persisted_injected_context_turns_tests {
             .flat_map(|turn| turn.items.iter())
             .filter_map(|item| match item {
                 ThreadItem::InjectedContext {
-                    id,
-                    kind,
-                    sections,
-                    ..
+                    id, kind, sections, ..
                 } => Some((id.as_str(), kind.clone(), sections)),
                 _ => None,
             })
@@ -1151,10 +1375,7 @@ mod restore_persisted_injected_context_turns_tests {
             .flat_map(|turn| turn.items.iter())
             .filter_map(|item| match item {
                 ThreadItem::InjectedContext {
-                    id,
-                    kind,
-                    sections,
-                    ..
+                    id, kind, sections, ..
                 } => Some((id, kind, sections)),
                 _ => None,
             })
@@ -1200,10 +1421,7 @@ mod restore_persisted_injected_context_turns_tests {
             .flat_map(|turn| turn.items.iter())
             .filter_map(|item| match item {
                 ThreadItem::InjectedContext {
-                    id,
-                    kind,
-                    sections,
-                    ..
+                    id, kind, sections, ..
                 } => Some((id, kind, sections)),
                 _ => None,
             })
@@ -1223,14 +1441,19 @@ mod restore_persisted_injected_context_turns_tests {
 
         let turns = build_display_turns_from_rollout_items(&rollout_items);
 
-        assert!(turns.iter().flat_map(|turn| &turn.items).any(|item| matches!(
-            item,
-            ThreadItem::InjectedContext {
-                id,
-                kind: Some(protocol::items::InjectedContextKind::CompactionTools),
-                ..
-            } if id == "legacy-tools"
-        )));
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| &turn.items)
+                .any(|item| matches!(
+                    item,
+                    ThreadItem::InjectedContext {
+                        id,
+                        kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+                        ..
+                    } if id == "legacy-tools"
+                ))
+        );
     }
 
     fn compaction_pair(id: &str, summary: &str) -> Vec<ThreadItem> {
