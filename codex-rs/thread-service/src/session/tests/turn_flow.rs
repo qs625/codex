@@ -5757,6 +5757,7 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
     session
         .persist_rollout_items(&[
             RolloutItem::TurnContext(fresh.reference_context_item.clone()),
+            completed(fresh.initialization_display_item.clone()),
             completed(boundary.clone()),
             completed(incorrect_initialization),
             completed(untyped_duplicate),

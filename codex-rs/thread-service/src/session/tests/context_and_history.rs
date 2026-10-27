@@ -429,7 +429,27 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
         .build_fresh_compact_initial_context(turn_context.as_ref())
         .await
         .expect("fresh compact initial context");
-    let injected_context = snapshot.display_item.clone();
+    let injected_context = snapshot.initialization_display_item.clone();
+    let compaction_boundary = snapshot.display_item.clone();
+
+    assert_ne!(
+        injected_context.id, compaction_boundary.id,
+        "initialization and compaction boundary must have independent identities"
+    );
+    assert_eq!(
+        injected_context.kind,
+        Some(protocol::items::InjectedContextKind::Initialization)
+    );
+    assert_eq!(
+        compaction_boundary.kind,
+        Some(protocol::items::InjectedContextKind::CompactionBoundary)
+    );
+    assert!(
+        compaction_boundary
+            .sections
+            .iter()
+            .all(|section| section.placement.as_deref() == Some("compactionBoundary"))
+    );
 
     assert!(
         injected_context
@@ -1133,6 +1153,111 @@ async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
     assert_eq!(
         session.clone_history().await.raw_items(),
         replacement_history
+    );
+}
+
+#[tokio::test]
+async fn compact_checkpoint_persists_distinct_initialization_and_boundary_facts_in_order() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let fresh = session
+        .build_fresh_compact_initial_context(&turn_context)
+        .await
+        .expect("build compact context");
+    let initialization = fresh.initialization_display_item;
+    let boundary = fresh.display_item;
+    let completed = |item| {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: session.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item: TurnItem::InjectedContext(item),
+            completed_at_ms: 1,
+        }))
+    };
+    let initialization_fact = completed(initialization.clone());
+    let boundary_fact = completed(boundary.clone());
+    let is_context = |item: &RolloutItem, id: &str, kind| {
+        matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                item: TurnItem::InjectedContext(context),
+                ..
+            })) if context.id == id && context.kind == Some(kind)
+        )
+    };
+
+    session
+        .replace_compacted_history_with_boundary(
+            Vec::new(),
+            Vec::new(),
+            Some(fresh.reference_context_item),
+            CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: Some(Vec::new()),
+                visible_replacement_history_len: None,
+            },
+            Some(initialization_fact.clone()),
+            boundary_fact.clone(),
+            fresh.user_instructions,
+        )
+        .await
+        .expect("persist dual compact display facts");
+
+    let persisted = current_segment_raw_items(session.as_ref()).await;
+    let initialization_index = persisted
+        .iter()
+        .position(|item| {
+            is_context(
+                item,
+                &initialization.id,
+                protocol::items::InjectedContextKind::Initialization,
+            )
+        })
+        .expect("persisted initialization fact");
+    let boundary_index = persisted
+        .iter()
+        .position(|item| {
+            is_context(
+                item,
+                &boundary.id,
+                protocol::items::InjectedContextKind::CompactionBoundary,
+            )
+        })
+        .expect("persisted boundary fact");
+    assert!(initialization_index < boundary_index);
+    assert_ne!(initialization.id, boundary.id);
+    assert!(boundary.sections.iter().enumerate().all(|(order, section)| {
+        section.id.as_deref() == Some(format!("{}:{order}", boundary.id).as_str())
+            && section.placement.as_deref() == Some("compactionBoundary")
+    }));
+
+    let live_items = session.live_display_snapshot().await.items;
+    assert_eq!(
+        live_items
+            .iter()
+            .filter(|item| {
+                is_context(
+                    item,
+                    &initialization.id,
+                    protocol::items::InjectedContextKind::Initialization,
+                )
+            })
+            .count(),
+        1
+    );
+    assert_eq!(
+        live_items
+            .iter()
+            .filter(|item| {
+                is_context(
+                    item,
+                    &boundary.id,
+                    protocol::items::InjectedContextKind::CompactionBoundary,
+                )
+            })
+            .count(),
+        1
     );
 }
 

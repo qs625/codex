@@ -5,16 +5,14 @@ use protocol::items::InjectedContextItem;
 use protocol::items::InjectedContextKind;
 use protocol::items::InjectedContextSection;
 use protocol::protocol::InitContextSnapshot;
-use protocol::protocol::InjectedContextEnvelope;
 use protocol::protocol::InitContextStructured;
 use protocol::protocol::InitContextToolFact;
 use protocol::protocol::InitContextToolInputSchema;
+use protocol::protocol::InjectedContextEnvelope;
 
 const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
 
-pub(crate) fn tool_facts(
-    prepared_tools_json: &[serde_json::Value],
-) -> Vec<InitContextToolFact> {
+pub(crate) fn tool_facts(prepared_tools_json: &[serde_json::Value]) -> Vec<InitContextToolFact> {
     prepared_tools_json
         .iter()
         .map(|tool| {
@@ -87,7 +85,10 @@ mod init_context_tool_fact_tests {
         ];
         let facts = tool_facts(&values);
         assert_eq!(
-            facts.iter().map(|fact| &fact.audit_json).collect::<Vec<_>>(),
+            facts
+                .iter()
+                .map(|fact| &fact.audit_json)
+                .collect::<Vec<_>>(),
             values.iter().collect::<Vec<_>>(),
             "audit JSON must remain full, uncapped, and order aligned"
         );
@@ -107,18 +108,11 @@ mod init_context_tool_fact_tests {
             } if captured_bytes == MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES + 1
         ));
         for fact in &facts[2..] {
-            assert_eq!(
-                fact.input_schema,
-                InitContextToolInputSchema::Unavailable
-            );
+            assert_eq!(fact.input_schema, InitContextToolInputSchema::Unavailable);
         }
     }
 
-    fn completed_context(
-        id: &str,
-        kind: InjectedContextKind,
-        title: &str,
-    ) -> RolloutItem {
+    fn completed_context(id: &str, kind: InjectedContextKind, title: &str) -> RolloutItem {
         RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn".to_string(),
@@ -173,8 +167,7 @@ mod init_context_tool_fact_tests {
                 ..
             }))) if context.title == "first boundary"
         ));
-        let selected =
-            prepared_display_fact(&[first_boundary, initialization], "context-1");
+        let selected = prepared_display_fact(&[first_boundary, initialization], "context-1");
         assert!(matches!(
             selected,
             Some(RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
@@ -203,13 +196,92 @@ mod init_context_tool_fact_tests {
         assert_eq!(item.sections.len(), 1);
         assert_eq!(item.sections[0].id.as_deref(), Some("boundary-1:tools:0"));
         assert_eq!(item.sections[0].order, Some(0));
-        assert_eq!(item.sections[0].placement.as_deref(), Some("compactionBoundary"));
+        assert_eq!(
+            item.sections[0].placement.as_deref(),
+            Some("compactionBoundary")
+        );
+    }
+
+    #[test]
+    fn sibling_boundary_is_selected_by_checkpoint_adjacency_not_latest_kind() {
+        let initialization = completed_context(
+            "init-1",
+            InjectedContextKind::Initialization,
+            "initialization",
+        );
+        let sibling = completed_context(
+            "boundary-1",
+            InjectedContextKind::CompactionBoundary,
+            "sibling",
+        );
+        let later = completed_context(
+            "boundary-2",
+            InjectedContextKind::CompactionBoundary,
+            "later",
+        );
+
+        let selected = sibling_compaction_display_fact(&[initialization, sibling, later], "init-1");
+
+        assert!(matches!(
+            selected,
+            Some(RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                item: TurnItem::InjectedContext(context),
+                ..
+            }))) if context.id == "boundary-1"
+        ));
+    }
+
+    #[test]
+    fn sibling_boundary_does_not_cross_a_new_initialization_or_checkpoint() {
+        let initialization_a = completed_context(
+            "init-a",
+            InjectedContextKind::Initialization,
+            "initialization a",
+        );
+        let initialization_b = completed_context(
+            "init-b",
+            InjectedContextKind::Initialization,
+            "initialization b",
+        );
+        let boundary_b = completed_context(
+            "boundary-b",
+            InjectedContextKind::CompactionBoundary,
+            "boundary b",
+        );
+        assert!(
+            sibling_compaction_display_fact(
+                &[
+                    initialization_a.clone(),
+                    initialization_b.clone(),
+                    boundary_b.clone(),
+                ],
+                "init-a",
+            )
+            .is_none()
+        );
+        assert!(
+            sibling_compaction_display_fact(
+                &[
+                    initialization_a,
+                    RolloutItem::Compacted(CompactedItem {
+                        message: "summary".to_string(),
+                        replacement_history: None,
+                        visible_replacement_history_len: None,
+                    }),
+                    initialization_b,
+                    boundary_b,
+                ],
+                "init-a",
+            )
+            .is_none()
+        );
     }
 }
 
 pub(crate) struct FreshCompactInitialContext {
     pub(crate) user_instructions: Option<String>,
     pub(crate) response_items: Vec<ResponseItem>,
+    pub(crate) initialization_display_item: InjectedContextItem,
     pub(crate) display_item: InjectedContextItem,
     pub(crate) reference_context_item: TurnContextItem,
 }
@@ -285,9 +357,9 @@ fn prepared_display_fact_rank(item: &RolloutItem, expected_id: &str) -> Option<u
         return None;
     }
     match &context.kind {
-        Some(
-            InjectedContextKind::CompactionBoundary | InjectedContextKind::CompactionTools,
-        ) => Some(2),
+        Some(InjectedContextKind::CompactionBoundary | InjectedContextKind::CompactionTools) => {
+            Some(2)
+        }
         Some(InjectedContextKind::Initialization | InjectedContextKind::InitializationTools) => {
             Some(1)
         }
@@ -323,6 +395,62 @@ fn compaction_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
         )
         .then(|| item.clone())
     })
+}
+
+fn sibling_compaction_display_fact(
+    items: &[RolloutItem],
+    initialization_id: &str,
+) -> Option<RolloutItem> {
+    let (initialization_index, turn_id) =
+        items
+            .iter()
+            .enumerate()
+            .find_map(|(index, item)| match item {
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(
+                        &event.item,
+                        TurnItem::InjectedContext(InjectedContextItem {
+                            id,
+                            kind: Some(InjectedContextKind::Initialization),
+                            ..
+                        }) if id == initialization_id
+                    ) =>
+                {
+                    Some((index, event.turn_id.as_str()))
+                }
+                _ => None,
+            })?;
+    items
+        .iter()
+        .skip(initialization_index + 1)
+        .find_map(|item| match item {
+            RolloutItem::Compacted(_) => Some(None),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(InjectedContextItem {
+                        kind: Some(InjectedContextKind::Initialization),
+                        ..
+                    })
+                ) =>
+            {
+                Some(None)
+            }
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if event.turn_id == turn_id
+                    && matches!(
+                        &event.item,
+                        TurnItem::InjectedContext(InjectedContextItem {
+                            kind: Some(InjectedContextKind::CompactionBoundary),
+                            ..
+                        })
+                    ) =>
+            {
+                Some(Some(item.clone()))
+            }
+            _ => None,
+        })
+        .flatten()
 }
 
 fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
@@ -680,20 +808,18 @@ impl Session {
                 .as_ref()
                 .and_then(|metadata| metadata.agent_role.clone())?
         };
-        let source = codex_agent_roles::resolve_role_config(
-            &turn_context.config.agent_roles,
-            &role_name,
-        )
-            .and_then(|role| match &role.source {
-                Some(codex_agent_roles::AgentRoleSource::Plugin { plugin_id }) => {
-                    Some(format!("plugin:{plugin_id}"))
-                }
-                None => role
-                    .source_path
-                    .as_ref()
-                    .or(role.config_file.as_ref())
-                    .map(|path| path.display().to_string()),
-            });
+        let source =
+            codex_agent_roles::resolve_role_config(&turn_context.config.agent_roles, &role_name)
+                .and_then(|role| match &role.source {
+                    Some(codex_agent_roles::AgentRoleSource::Plugin { plugin_id }) => {
+                        Some(format!("plugin:{plugin_id}"))
+                    }
+                    None => role
+                        .source_path
+                        .as_ref()
+                        .or(role.config_file.as_ref())
+                        .map(|path| path.display().to_string()),
+                });
         codex_agent_runtime::load_agent_role_layer(&turn_context.config, &role_name)
             .await
             .ok()??
@@ -2089,6 +2215,7 @@ impl Session {
             post_compact_response_items,
             reference_context_item,
             compacted_item,
+            None,
             boundary,
             user_instructions,
         )
@@ -2101,6 +2228,7 @@ impl Session {
         post_compact_response_items: Vec<ResponseItem>,
         reference_context_item: Option<TurnContextItem>,
         compacted_item: CompactedItem,
+        initialization: Option<RolloutItem>,
         compaction_boundary: RolloutItem,
         user_instructions: Option<String>,
     ) -> CodexResult<()> {
@@ -2114,6 +2242,7 @@ impl Session {
         if let Some(turn_context_item) = reference_context_item.clone() {
             checkpoint_items.push(RolloutItem::TurnContext(turn_context_item));
         }
+        checkpoint_items.extend(initialization);
         checkpoint_items.push(compaction_boundary);
         if let Some(live_thread) = self.live_thread() {
             live_thread
@@ -2159,9 +2288,7 @@ impl Session {
         if let Some(item) =
             compaction_display_fact(self.display_rollout_items.lock().await.as_slice())
         {
-            return Some(DisplayFact {
-                item,
-            });
+            return Some(DisplayFact { item });
         }
 
         let live_thread = self.live_thread()?;
@@ -2180,7 +2307,7 @@ impl Session {
                 return None;
             }
         };
-        for segment_path in segment_paths {
+        for segment_path in segment_paths.into_iter().rev() {
             let items = match rollout::RolloutRecorder::load_rollout_items(&segment_path).await {
                 Ok((items, _, _)) => items,
                 Err(err) => {
@@ -2192,9 +2319,7 @@ impl Session {
                 }
             };
             if let Some(item) = compaction_display_fact(&items) {
-                return Some(DisplayFact {
-                    item,
-                });
+                return Some(DisplayFact { item });
             }
         }
         None
@@ -2204,9 +2329,7 @@ impl Session {
         if let Some(item) =
             canonical_tools_display_fact(self.display_rollout_items.lock().await.as_slice())
         {
-            return Some(DisplayFact {
-                item,
-            });
+            return Some(DisplayFact { item });
         }
 
         let live_thread = self.live_thread()?;
@@ -2237,18 +2360,13 @@ impl Session {
                 }
             };
             if let Some(item) = canonical_tools_display_fact(&items) {
-                return Some(DisplayFact {
-                    item,
-                });
+                return Some(DisplayFact { item });
             }
         }
         None
     }
 
-    async fn prepared_display_fact(
-        &self,
-        expected_id: &str,
-    ) -> CodexResult<Option<DisplayFact>> {
+    async fn prepared_display_fact(&self, expected_id: &str) -> CodexResult<Option<DisplayFact>> {
         let live_items = self.display_rollout_items.lock().await.clone();
         let live_candidate = prepared_display_fact(live_items.as_slice(), expected_id);
         let Some(live_thread) = self.live_thread() else {
@@ -2265,12 +2383,11 @@ impl Session {
                 )));
             }
         };
-        let segment_paths =
-            rollout::segment_paths_for_rollout(&rollout_path).map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!(
-                    "failed to enumerate complete rollout lineage for prepared-context recovery: {err}"
-                ))
-            })?;
+        let segment_paths = rollout::segment_paths_for_rollout(&rollout_path).map_err(|err| {
+            CodexErr::DurableCheckpointFailed(format!(
+                "failed to enumerate complete rollout lineage for prepared-context recovery: {err}"
+            ))
+        })?;
         let mut durable_candidate = None;
         for segment_path in segment_paths {
             let (items, _, _) =
@@ -2297,6 +2414,50 @@ impl Session {
         Ok(durable_candidate
             .or(live_candidate)
             .map(|item| DisplayFact { item }))
+    }
+
+    async fn sibling_compaction_display_fact(
+        &self,
+        initialization_id: &str,
+    ) -> CodexResult<Option<DisplayFact>> {
+        let live_candidate = sibling_compaction_display_fact(
+            self.display_rollout_items.lock().await.as_slice(),
+            initialization_id,
+        );
+        let Some(live_thread) = self.live_thread() else {
+            return Ok(live_candidate.map(|item| DisplayFact { item }));
+        };
+        let Some(rollout_path) = live_thread.local_rollout_path().await.map_err(|err| {
+            CodexErr::DurableCheckpointFailed(format!(
+                "failed to locate rollout lineage for compact boundary recovery: {err}"
+            ))
+        })?
+        else {
+            return Ok(live_candidate.map(|item| DisplayFact { item }));
+        };
+        let segment_paths = rollout::segment_paths_for_rollout(&rollout_path).map_err(|err| {
+            CodexErr::DurableCheckpointFailed(format!(
+                "failed to enumerate rollout lineage for compact boundary recovery: {err}"
+            ))
+        })?;
+        let mut segment_items = Vec::with_capacity(segment_paths.len());
+        for segment_path in segment_paths {
+            let (items, _, _) = rollout::RolloutRecorder::load_rollout_items(&segment_path)
+                .await
+                .map_err(|err| {
+                    CodexErr::DurableCheckpointFailed(format!(
+                        "failed to read complete rollout lineage segment {} for compact boundary recovery: {err}",
+                        segment_path.display()
+                    ))
+                })?;
+            segment_items.push(items);
+        }
+        for items in segment_items.into_iter().rev() {
+            if let Some(item) = sibling_compaction_display_fact(&items, initialization_id) {
+                return Ok(Some(DisplayFact { item }));
+            }
+        }
+        Ok(live_candidate.map(|item| DisplayFact { item }))
     }
 
     async fn persist_rollout_response_items(&self, items: &[ResponseItem]) {
@@ -2455,19 +2616,19 @@ impl Session {
         }
         if turn_context.config.include_permissions_instructions {
             let permissions = PermissionsInstructions::from_permission_profile(
-                    &turn_context.permission_profile,
-                    turn_context.approval_policy.value(),
-                    turn_context.config.approvals_reviewer,
-                    self.services.exec_policy.current().as_ref(),
-                    #[allow(deprecated)]
-                    &turn_context.cwd,
-                    turn_context
-                        .features
-                        .enabled(Feature::ExecPermissionApprovals),
-                    turn_context
-                        .features
-                        .enabled(Feature::RequestPermissionsTool),
-                );
+                &turn_context.permission_profile,
+                turn_context.approval_policy.value(),
+                turn_context.config.approvals_reviewer,
+                self.services.exec_policy.current().as_ref(),
+                #[allow(deprecated)]
+                &turn_context.cwd,
+                turn_context
+                    .features
+                    .enabled(Feature::ExecPermissionApprovals),
+                turn_context
+                    .features
+                    .enabled(Feature::RequestPermissionsTool),
+            );
             let structured = permissions.structured_fact();
             push_init_context_section(
                 &mut developer_sections,
@@ -2556,14 +2717,28 @@ impl Session {
                 .build_memory_tool_developer_instructions(&turn_context.config.codex_home)
                 .await
         {
-            push_init_context_section(&mut developer_sections, &mut display_section_drafts, "developer", "other", memory_prompt, None);
+            push_init_context_section(
+                &mut developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "other",
+                memory_prompt,
+                None,
+            );
         }
         // Add developer instructions from collaboration_mode if they exist and are non-empty
         if turn_context.config.include_collaboration_mode_instructions
             && let Some(collab_instructions) =
                 CollaborationModeInstructions::from_collaboration_mode(&collaboration_mode)
         {
-            push_init_context_section(&mut developer_sections, &mut display_section_drafts, "developer", "other", collab_instructions.render(), None);
+            push_init_context_section(
+                &mut developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "other",
+                collab_instructions.render(),
+                None,
+            );
         }
         if let Some(realtime_update) = codex_context_manager::build_initial_realtime_item(
             reference_context_item.as_ref(),
@@ -2574,7 +2749,14 @@ impl Session {
                 .experimental_realtime_start_instructions
                 .as_deref(),
         ) {
-            push_init_context_section(&mut developer_sections, &mut display_section_drafts, "developer", "other", realtime_update, None);
+            push_init_context_section(
+                &mut developer_sections,
+                &mut display_section_drafts,
+                "developer",
+                "other",
+                realtime_update,
+                None,
+            );
         }
         if self.features.enabled(Feature::Personality)
             && let Some(personality) = turn_context.personality
@@ -2708,13 +2890,34 @@ impl Session {
             {
                 match fragment.slot() {
                     PromptSlot::DeveloperPolicy | PromptSlot::DeveloperCapabilities => {
-                        push_init_context_section(&mut developer_sections, &mut display_section_drafts, "developer", "other", fragment.text().to_string(), None);
+                        push_init_context_section(
+                            &mut developer_sections,
+                            &mut display_section_drafts,
+                            "developer",
+                            "other",
+                            fragment.text().to_string(),
+                            None,
+                        );
                     }
                     PromptSlot::ContextualUser => {
-                        push_init_context_section(&mut contextual_user_sections, &mut display_section_drafts, "user", "other", fragment.text().to_string(), None);
+                        push_init_context_section(
+                            &mut contextual_user_sections,
+                            &mut display_section_drafts,
+                            "user",
+                            "other",
+                            fragment.text().to_string(),
+                            None,
+                        );
                     }
                     PromptSlot::SeparateDeveloper => {
-                        push_init_context_section(&mut separate_developer_sections, &mut display_section_drafts, "developer", "separateOther", fragment.text().to_string(), None);
+                        push_init_context_section(
+                            &mut separate_developer_sections,
+                            &mut display_section_drafts,
+                            "developer",
+                            "separateOther",
+                            fragment.text().to_string(),
+                            None,
+                        );
                     }
                 }
             }
@@ -2730,7 +2933,14 @@ impl Session {
             }
             .render();
             snapshot_contextual_user_sections.push(section.clone());
-            push_init_context_section(&mut contextual_user_sections, &mut display_section_drafts, "user", "instructions", section, None);
+            push_init_context_section(
+                &mut contextual_user_sections,
+                &mut display_section_drafts,
+                "user",
+                "instructions",
+                section,
+                None,
+            );
         }
         if turn_context.config.include_environment_context {
             let shell = self.user_shell();
@@ -2853,9 +3063,9 @@ impl Session {
                     developer_instructions.to_string(),
                 ])
         {
-            let is_exact_agent_role = agent_role_instructions.as_ref().is_some_and(|role| {
-                developer_instructions.trim() == role.instructions.trim()
-            });
+            let is_exact_agent_role = agent_role_instructions
+                .as_ref()
+                .is_some_and(|role| developer_instructions.trim() == role.instructions.trim());
             display_section_drafts.push(InitContextSectionDraft {
                 role: "developer",
                 kind: if is_exact_agent_role {
@@ -2868,12 +3078,10 @@ impl Session {
                     let role = agent_role_instructions
                         .as_ref()
                         .expect("exact role match requires resolved role");
-                    InitContextStructured::AgentRole(
-                        protocol::protocol::InitContextAgentRoleFact {
-                            name: role.role_name.clone(),
-                            source: role.source.clone(),
-                        },
-                    )
+                    InitContextStructured::AgentRole(protocol::protocol::InitContextAgentRoleFact {
+                        name: role.role_name.clone(),
+                        source: role.source.clone(),
+                    })
                 }),
             });
             items.push(guardian_developer_message);
@@ -2900,11 +3108,8 @@ impl Session {
                 channel: Some(draft.role.to_string()),
                 placement: Some("initialContext".to_string()),
                 order: Some(order as u32),
-                label: codex_turn_items::injected_context_section_label(
-                    draft.role,
-                    &draft.text,
-                )
-                .to_string(),
+                label: codex_turn_items::injected_context_section_label(draft.role, &draft.text)
+                    .to_string(),
                 text: draft.text,
                 structured: draft.structured,
             })
@@ -2971,7 +3176,7 @@ impl Session {
         let agent_role_instructions = self
             .current_agent_role_developer_instructions(turn_context, &session_source)
             .await;
-        let mut assembled = self
+        let assembled = self
             .build_initial_context_with_overrides(
                 turn_context,
                 Some(&user_instructions),
@@ -2991,25 +3196,24 @@ impl Session {
                 agent_role_instructions.instructions.clone(),
             );
         }
-        assembled.display_item.kind = Some(InjectedContextKind::CompactionBoundary);
-        assembled.display_item.injection_reason = Some("compaction".to_string());
-        assembled.display_item.title = "Compaction Boundary".to_string();
-        for section in &mut assembled.display_item.sections {
+        let initialization_display_item = assembled.display_item;
+        let mut display_item = initialization_display_item.clone();
+        display_item.id = uuid::Uuid::new_v4().to_string();
+        display_item.kind = Some(InjectedContextKind::CompactionBoundary);
+        display_item.injection_reason = Some("compaction".to_string());
+        display_item.title = "Compaction Boundary".to_string();
+        for (order, section) in display_item.sections.iter_mut().enumerate() {
+            section.id = Some(format!("{}:{order}", display_item.id));
             section.placement = Some("compactionBoundary".to_string());
-        }
-        assembled.snapshot.prepared_display_item = Some(assembled.display_item.clone());
-        if let Some(assembly) = assembled.snapshot.assembly.as_mut() {
-            assembly.injection_reason = Some("compaction".to_string());
-            assembly.sections = assembled.display_item.sections.clone();
         }
         let snapshot = assembled.snapshot.clone();
         if !snapshot.is_empty() {
             reference_context_item.init_context_snapshot = Some(snapshot);
         }
-        let display_item = assembled.display_item;
         Ok(FreshCompactInitialContext {
             user_instructions,
             response_items: assembled.response_items,
+            initialization_display_item,
             display_item,
             reference_context_item,
         })
@@ -3379,12 +3583,36 @@ impl Session {
         cancellation_token: &CancellationToken,
     ) -> CodexResult<()> {
         let tools_json = serde_json::to_string_pretty(prepared_tools_json).map_err(|err| {
-            CodexErr::Fatal(format!("failed to serialize prepared-context tool audit: {err}"))
+            CodexErr::Fatal(format!(
+                "failed to serialize prepared-context tool audit: {err}"
+            ))
         })?;
         let mut reference_context_item = {
             let state = self.state.lock().await;
             state.reference_context_item()
         };
+        let prepared_display_id = reference_context_item
+            .as_ref()
+            .and_then(|item| item.init_context_snapshot.as_ref())
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .map(|context| context.id.clone());
+        let sibling_compaction_boundary_fact = if let Some(initialization_id) = prepared_display_id
+        {
+            self.sibling_compaction_display_fact(&initialization_id)
+                .await?
+        } else {
+            None
+        };
+        let sibling_compaction_boundary =
+            sibling_compaction_boundary_fact
+                .as_ref()
+                .and_then(|fact| match &fact.item {
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                        item: TurnItem::InjectedContext(context),
+                        ..
+                    })) => Some(context.clone()),
+                    _ => None,
+                });
         let mut existing_local_tool_section = None;
         let mut standalone_compaction_tools = None;
         let item = if let Some(snapshot) = reference_context_item
@@ -3440,8 +3668,7 @@ impl Session {
             }
             let Some(mut context) = snapshot.prepared_display_item.clone() else {
                 return Err(CodexErr::DurableCheckpointFailed(
-                    "prepared-context audit is missing its stable display identity"
-                        .to_string(),
+                    "prepared-context audit is missing its stable display identity".to_string(),
                 ));
             };
             let tool_sections = context
@@ -3465,22 +3692,66 @@ impl Session {
                 let expected_id = format!("{}:{expected_order}", context.id);
                 if order != expected_order || section.id.as_deref() != Some(expected_id.as_str()) {
                     return Err(CodexErr::DurableCheckpointFailed(
-                        "prepared-context Tools section has a mismatched stable identity".to_string(),
+                        "prepared-context Tools section has a mismatched stable identity"
+                            .to_string(),
                     ));
                 }
                 existing_local_tool_section = Some((**section).clone());
             } else if context.kind == Some(InjectedContextKind::CompactionBoundary) {
                 standalone_compaction_tools = Some(
-                    compaction_tools_display_item_for_boundary(
-                        &context.id,
-                        prepared_tools_json,
-                    )
-                    .map_err(|err| {
-                        CodexErr::Fatal(format!(
-                            "failed to serialize compact tool audit: {err}"
-                        ))
-                    })?,
+                    compaction_tools_display_item_for_boundary(&context.id, prepared_tools_json)
+                        .map_err(|err| {
+                            CodexErr::Fatal(format!(
+                                "failed to serialize compact tool audit: {err}"
+                            ))
+                        })?,
                 );
+            } else if let Some(boundary) = sibling_compaction_boundary.as_ref() {
+                let boundary_tool_sections = boundary
+                    .sections
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, section)| section.kind == "tools")
+                    .collect::<Vec<_>>();
+                match boundary_tool_sections.as_slice() {
+                    [] => {
+                        standalone_compaction_tools = Some(
+                            compaction_tools_display_item_for_boundary(
+                                &boundary.id,
+                                prepared_tools_json,
+                            )
+                            .map_err(|err| {
+                                CodexErr::Fatal(format!(
+                                    "failed to serialize compact tool audit: {err}"
+                                ))
+                            })?,
+                        );
+                    }
+                    [(index, section)] => {
+                        let expected_order = *index as u32;
+                        let expected_id = format!("{}:{expected_order}", boundary.id);
+                        let expected_structured = InitContextStructured::Tools {
+                            tools: tool_facts(prepared_tools_json),
+                        };
+                        if section.order != Some(expected_order)
+                            || section.id.as_deref() != Some(expected_id.as_str())
+                            || section.placement.as_deref() != Some("compactionBoundary")
+                            || section.text != tools_json
+                            || section.structured.as_ref() != Some(&expected_structured)
+                        {
+                            return Err(CodexErr::DurableCheckpointFailed(
+                                "latest compaction boundary has different canonical Tools audit data"
+                                    .to_string(),
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(CodexErr::DurableCheckpointFailed(
+                            "latest compaction boundary contains duplicate Tools sections"
+                                .to_string(),
+                        ));
+                    }
+                }
             } else {
                 let order = context.sections.len() as u32;
                 let tool_section = InjectedContextSection {
@@ -3510,8 +3781,7 @@ impl Session {
             TurnItem::InjectedContext(context)
         } else {
             return Err(CodexErr::DurableCheckpointFailed(
-                "prepared-context tool audit is missing its stable display identity"
-                    .to_string(),
+                "prepared-context tool audit is missing its stable display identity".to_string(),
             ));
         };
         let item_id = match &item {
@@ -3566,9 +3836,8 @@ impl Session {
                     }
                     standalone_compaction_tools = None;
                 }
-                [] if persisted_context.kind
-                    == Some(InjectedContextKind::CompactionBoundary)
-                    && standalone_compaction_tools.is_some() => {}
+                [] if standalone_compaction_tools.is_some()
+                    || sibling_compaction_boundary.is_some() => {}
                 _ => {
                     return Err(CodexErr::DurableCheckpointFailed(
                         "matching prepared-context fact must contain exactly one Tools section"
@@ -3627,6 +3896,27 @@ impl Session {
                 })
                 .await;
             }
+            if let Some(boundary_fact) = sibling_compaction_boundary_fact {
+                let boundary_id = completed_injected_context_id(&boundary_fact.item)
+                    .expect("sibling compaction fact is injected context")
+                    .to_string();
+                let had_live_boundary = self
+                    .install_canonical_prepared_display_fact(&boundary_id, &boundary_fact.item)
+                    .await;
+                if !had_live_boundary
+                    && let RolloutItem::EventMsg(completed @ EventMsg::ItemCompleted(_)) =
+                        boundary_fact.item
+                {
+                    let EventMsg::ItemCompleted(completed_event) = &completed else {
+                        unreachable!("guarded by ItemCompleted pattern");
+                    };
+                    self.deliver_event_raw(Event {
+                        id: completed_event.turn_id.clone(),
+                        msg: completed,
+                    })
+                    .await;
+                }
+            }
             if let Some(compaction_tools) = standalone_compaction_tools {
                 self.persist_compaction_tools_for_boundary(
                     turn_context,
@@ -3667,11 +3957,14 @@ impl Session {
             durable_items.push(RolloutItem::TurnContext(reference_context_item));
         }
         durable_items.push(rollout_item.clone());
-        live_thread.append_items(&durable_items).await.map_err(|err| {
-            CodexErr::DurableCheckpointFailed(format!(
-                "failed to append prepared-context tool audit before dispatch: {err}"
-            ))
-        })?;
+        live_thread
+            .append_items(&durable_items)
+            .await
+            .map_err(|err| {
+                CodexErr::DurableCheckpointFailed(format!(
+                    "failed to append prepared-context tool audit before dispatch: {err}"
+                ))
+            })?;
         loop {
             tokio::select! {
                 _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
