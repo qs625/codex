@@ -15,7 +15,10 @@ Run focused tests for the changed area, then use a debug build by default. For a
 cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server
 ```
 
-Add broader builds only when the changed surface requires them. Do not use a debug binary as Runtime Capsule payload.
+Add broader debug builds only when the changed surface requires them. Do not run
+`cargo build --release` in a development/owner checkout. Release app-server
+builds belong only to the canonical Runtime Capsule workflow below. Do not use a
+debug binary as Runtime Capsule payload.
 
 ## Build a Runtime Capsule
 
@@ -35,7 +38,11 @@ Complete the relevant tests and build before calling `request_runtime_restart`. 
 
 Use the separate cargo-cow project at `/Users/bytedance/Projects/cargo-cow` through the `cargo cow` command.
 
-Hydrate only after the canonical target contains the required debug and release artifacts. Target hydration must not overlay an existing target:
+Hydrate only after the source target contains the profile needed by the
+destination workflow. A development/owner checkout needs debug artifacts only;
+it does not require release artifacts in either the source or destination.
+Release artifacts are relevant only when preparing the canonical Runtime Capsule
+build. Target hydration must not overlay an existing target:
 
 1. In the destination checkout, run:
 
@@ -58,6 +65,11 @@ cargo cow hydrate \
 ```
 
 Do not hydrate merely because Git commits were synchronized; let Cargo invalidate stale artifacts normally.
+
+After hydration, build only the profile required by the destination workflow.
+For a development/owner checkout, run the debug command from **Build in an owner
+checkout** and do not build release merely to test or materialize the hydrated
+cache.
 
 ## Synchronize Git worktrees
 
