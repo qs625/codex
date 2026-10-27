@@ -458,7 +458,7 @@ async fn process_compacted_history_preserves_separate_guardian_developer_message
         .await
         .expect("guardian initial context");
     let guardian_section = assembled
-        .display_item
+        .initialization_display_item
         .sections
         .last()
         .expect("guardian section should be final");

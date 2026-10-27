@@ -61,6 +61,7 @@ svg {
 }
 
 .workspace {
+  position: relative;
   display: grid;
   grid-template-columns: 320px 1px minmax(0, 1fr) 1px 392px;
   height: 100vh;
@@ -4853,6 +4854,55 @@ body.macos-window-chrome
 .right-panel {
   min-width: 0;
   background: rgba(252, 251, 249, 0.62);
+}
+
+.context-inspector-dock {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid rgba(16, 24, 40, 0.08);
+  background: rgba(252, 251, 249, 0.78);
+}
+
+.context-inspector-dock > .context-inspector-panel {
+  flex: 1;
+  min-width: 0;
+}
+
+.context-inspector-dock .context-inspector-header {
+  padding-right: 52px;
+}
+
+.context-inspector-close {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(16, 24, 40, 0.08);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #475467;
+  cursor: pointer;
+}
+
+@media (max-width: 1360px) {
+  .workspace.has-context-inspector {
+    --context-inspector-track: 0px;
+  }
+
+  .workspace.has-context-inspector .context-inspector-dock {
+    position: absolute;
+    z-index: 8;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--sidebar-width, 280px) + 4px);
+    right: calc(var(--right-panel-width, 420px) + 4px);
+    width: auto;
+    box-shadow: -16px 0 36px rgba(15, 23, 42, 0.14);
+  }
 }
 
 .right-panel-body {

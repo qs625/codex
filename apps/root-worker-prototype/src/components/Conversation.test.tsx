@@ -62,6 +62,8 @@ test("context row is selectable and does not borrow tool execution status", () =
   );
 
   assert.match(markup, /data-conversation-row="context"/);
+  assert.match(markup, /aria-controls="context-inspector-panel"/);
+  assert.match(markup, /aria-expanded="true"/);
   assert.match(markup, /aria-pressed="true"/);
   assert.match(markup, /Init Context/);
   assert.match(markup, /2 sections/);
