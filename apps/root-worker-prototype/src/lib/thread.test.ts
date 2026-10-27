@@ -6132,6 +6132,7 @@ test("authoritative hydration discards queued stale compact event pairs", () => 
   } satisfies Thread;
 
   const accepted = acceptAuthoritativeThreadSnapshot(
+    null,
     authoritativeReload,
     pendingUpdates,
   );
@@ -6141,6 +6142,338 @@ test("authoritative hydration discards queued stale compact event pairs", () => 
   assert.deepEqual(
     accepted.turns.flatMap((turn) => turn.items.map((item) => item.id)),
     ["compact-b", "compact-b:summary", "after-b"],
+  );
+});
+
+test("authoritative compact hydration preserves a newer same-turn live suffix", () => {
+  const pendingUpdates = new Map<string, ThreadUpdate[]>();
+  const existing = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          {
+            ...makeCompactItem("compact-1"),
+            completedAtMs: 1_000,
+          },
+          makeAgentMessage("compact-1:summary", "summary"),
+          makeInitContextItem("initialization"),
+          {
+            ...makeInitContextItem("boundary"),
+            preview: "Compaction Boundary",
+          },
+          {
+            ...makeAgentMessage("commentary", "continuing"),
+            startedAtMs: 2_000,
+          },
+          {
+            ...makeCommandExecution({
+              id: "command",
+              command: "pnpm test",
+              status: "completed",
+            }),
+            startedAtMs: 3_000,
+            completedAtMs: 4_000,
+          },
+        ]),
+        status: "running" as const,
+        completedAt: null,
+        durationMs: null,
+      },
+    ],
+  } satisfies Thread;
+  const earlierRead = {
+    ...existing,
+    turns: [
+      {
+        ...existing.turns[0],
+        items: existing.turns[0]!.items.slice(0, 4),
+      },
+    ],
+  } satisfies Thread;
+
+  const accepted = acceptAuthoritativeThreadSnapshot(
+    existing,
+    earlierRead,
+    pendingUpdates,
+  );
+
+  assert.deepEqual(
+    accepted.turns[0]?.items.map((item) => item.id),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "initialization",
+      "boundary",
+      "commentary",
+      "command",
+    ],
+  );
+});
+
+test("authoritative compact hydration accepts a newer same-turn snapshot suffix", () => {
+  const pendingUpdates = new Map<string, ThreadUpdate[]>();
+  const snapshot = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    turns: [
+      {
+        ...makeTurn("turn-compact", [
+          {
+            ...makeCompactItem("compact-1"),
+            completedAtMs: 1_000,
+          },
+          makeAgentMessage("compact-1:summary", "summary"),
+          makeInitContextItem("initialization"),
+          {
+            ...makeInitContextItem("boundary"),
+            preview: "Compaction Boundary",
+          },
+          {
+            ...makeAgentMessage("commentary", "continuing"),
+            startedAtMs: 2_000,
+          },
+        ]),
+        status: "running" as const,
+        completedAt: null,
+        durationMs: null,
+      },
+    ],
+  } satisfies Thread;
+  const existing = {
+    ...snapshot,
+    turns: [
+      {
+        ...snapshot.turns[0],
+        items: snapshot.turns[0]!.items.slice(0, 3),
+      },
+    ],
+  } satisfies Thread;
+
+  const accepted = acceptAuthoritativeThreadSnapshot(
+    existing,
+    snapshot,
+    pendingUpdates,
+  );
+
+  assert.deepEqual(
+    accepted.turns[0]?.items.map((item) => item.id),
+    [
+      "compact-1",
+      "compact-1:summary",
+      "initialization",
+      "boundary",
+      "commentary",
+    ],
+  );
+});
+
+test("authoritative hydration does not roll back a newer compact lineage", () => {
+  for (const sameTurn of [true, false]) {
+    const pendingUpdates = new Map<string, ThreadUpdate[]>();
+    const existing = {
+      ...makeThread(),
+      stats: { compactionCount: 2 },
+      lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+      turns: [
+        {
+          ...makeTurn("turn-live", [
+            {
+              ...makeCompactItem("compact-2"),
+              completedAtMs: 2_000,
+            },
+            makeAgentMessage("compact-2:summary", "new summary"),
+            makeInitContextItem("initialization-2"),
+            makeAgentMessage("suffix-2", "new suffix"),
+          ]),
+          status: "running" as const,
+          completedAt: null,
+          durationMs: null,
+        },
+      ],
+    } satisfies Thread;
+    const staleRead = {
+      ...makeThread(),
+      stats: { compactionCount: 1 },
+      lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+      turns: [
+        {
+          ...makeTurn(sameTurn ? "turn-live" : "turn-stale", [
+            {
+              ...makeCompactItem("compact-1"),
+              completedAtMs: 1_000,
+            },
+            makeAgentMessage("compact-1:summary", "old summary"),
+            makeInitContextItem("initialization-1"),
+          ]),
+          status: "running" as const,
+          completedAt: null,
+          durationMs: null,
+        },
+      ],
+    } satisfies Thread;
+
+    const accepted = acceptAuthoritativeThreadSnapshot(
+      existing,
+      staleRead,
+      pendingUpdates,
+    );
+
+    assert.deepEqual(
+      accepted.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+      ["compact-2", "compact-2:summary", "initialization-2", "suffix-2"],
+      sameTurn ? "same turn" : "different turns",
+    );
+  }
+});
+
+test("authoritative hydration uses compact timestamps when one count is missing", () => {
+  const compactThread = (
+    compactId: string,
+    completedAtMs: number,
+    compactionCount?: number,
+  ) =>
+    ({
+      ...makeThread(),
+      ...(compactionCount === undefined
+        ? { stats: undefined }
+        : { stats: { compactionCount } }),
+      turns: [
+        makeTurn("turn-compact", [
+          { ...makeCompactItem(compactId), completedAtMs },
+          makeAgentMessage(`${compactId}:summary`, compactId),
+          makeInitContextItem(`initialization-${compactId}`),
+        ]),
+      ],
+    }) satisfies Thread;
+
+  const newerSnapshot = acceptAuthoritativeThreadSnapshot(
+    compactThread("compact-2", 2_000, 2),
+    compactThread("compact-3", 3_000),
+    new Map(),
+  );
+  const olderSnapshot = acceptAuthoritativeThreadSnapshot(
+    compactThread("compact-2", 2_000),
+    compactThread("compact-1", 1_000, 1),
+    new Map(),
+  );
+
+  assert.equal(newerSnapshot.turns[0]?.items[0]?.id, "compact-3");
+  assert.equal(olderSnapshot.turns[0]?.items[0]?.id, "compact-2");
+});
+
+test("authoritative hydration keeps newer live active command state", () => {
+  const liveCommand = makeCommandExecution({
+    id: "command",
+    aggregatedOutput: "first line\nsecond line\n",
+  });
+  const existing = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    activeCommandItems: [liveCommand],
+  } satisfies Thread;
+  const activeRead = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+  };
+  const omittedRead = { ...activeRead, activeCommandItems: undefined };
+  const emptyRead = { ...activeRead, activeCommandItems: [] };
+  const olderRead = {
+    ...activeRead,
+    activeCommandItems: [
+      {
+        ...liveCommand,
+        aggregatedOutput: "first line\n",
+      },
+    ],
+  };
+
+  for (const snapshot of [omittedRead, emptyRead, olderRead]) {
+    const accepted = acceptAuthoritativeThreadSnapshot(
+      existing,
+      snapshot,
+      new Map(),
+    );
+    assert.deepEqual(accepted.activeCommandItems, [liveCommand]);
+  }
+});
+
+test("authoritative hydration treats explicit active commands as a complete set", () => {
+  const existing = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    activeCommandItems: [
+      makeCommandExecution({ id: "existing-command" }),
+    ],
+  } satisfies Thread;
+  const snapshotCommand = makeCommandExecution({ id: "snapshot-command" });
+  const snapshot = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    activeCommandItems: [snapshotCommand],
+  } satisfies Thread;
+
+  const accepted = acceptAuthoritativeThreadSnapshot(
+    existing,
+    snapshot,
+    new Map(),
+  );
+
+  assert.deepEqual(accepted.activeCommandItems, [snapshotCommand]);
+});
+
+test("terminal authoritative hydration clears stale active commands", () => {
+  const staleCommand = makeCommandExecution({ id: "stale-command" });
+  const existing = {
+    ...makeThread(),
+    lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
+    activeCommandItems: [staleCommand],
+  } satisfies Thread;
+  const terminalSnapshot = {
+    ...makeThread(),
+    lifecycleStatus: {
+      type: "final" as const,
+      result: { type: "completed" as const },
+    },
+    activeCommandItems: [staleCommand],
+  } satisfies Thread;
+
+  const accepted = acceptAuthoritativeThreadSnapshot(
+    existing,
+    terminalSnapshot,
+    new Map(),
+  );
+
+  assert.deepEqual(accepted.activeCommandItems, []);
+});
+
+test("authoritative hydration clears queued updates without replaying them onto live state", () => {
+  const pendingUpdates = new Map<string, ThreadUpdate[]>();
+  queuePendingThreadUpdate(pendingUpdates, "thread-1", (thread) =>
+    updateThreadItem(
+      thread,
+      "turn-stale",
+      makeAgentMessage("stale-pending", "must not replay"),
+    ),
+  );
+  const existing = {
+    ...makeThread(),
+    turns: [makeTurn("turn-live", [makeAgentMessage("live", "live")])],
+  };
+
+  const accepted = acceptAuthoritativeThreadSnapshot(
+    existing,
+    makeThread(),
+    pendingUpdates,
+  );
+
+  assert.equal(pendingUpdates.has("thread-1"), false);
+  assert.equal(
+    accepted.turns.some((turn) =>
+      turn.items.some((item) => item.id === "stale-pending"),
+    ),
+    false,
   );
 });
 
@@ -10661,7 +10994,7 @@ test("mergeThreadSnapshot preserves running active commands across active stale 
   );
 });
 
-test("mergeThreadSnapshot applies explicit empty active command current-state", () => {
+test("mergeThreadSnapshot does not let an empty active read clear a running command", () => {
   const commandStart = makeCommandExecution();
   const existing = {
     ...markThreadCommandExecutionRunning(makeThread()),
@@ -10676,10 +11009,12 @@ test("mergeThreadSnapshot applies explicit empty active command current-state", 
 
   const merged = mergeThreadSnapshot(existing, next);
 
-  assert.deepEqual(merged.activeCommandItems, []);
+  assert.deepEqual(merged.activeCommandItems, [commandStart]);
   assert.deepEqual(
-    buildThreadAnalysis(merged, 0).monitors.sections[0]?.monitors,
-    [],
+    buildThreadAnalysis(merged, 0).monitors.sections[0]?.monitors.map(
+      (monitor) => monitor.label,
+    ),
+    ["rtk sleep 100"],
   );
 });
 
