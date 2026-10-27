@@ -1748,12 +1748,14 @@ function App() {
   }
 
   function replaceThreadWithPending(current: Thread[], thread: Thread) {
+    const existing =
+      current.find((candidate) => candidate.id === thread.id) ?? null;
     const nextThread = acceptAuthoritativeThreadSnapshot(
+      existing,
       thread,
       pendingThreadUpdatesRef.current,
     );
-    const foundThread = current.some((candidate) => candidate.id === thread.id);
-    return foundThread
+    return existing
       ? current.map((candidate) =>
           candidate.id === thread.id ? nextThread : candidate,
         )

@@ -254,11 +254,10 @@ test("read snapshot epochs track conversation updates instead of metadata update
   assert.match(conversationUpdateSource, /bumpThreadConversationEpoch/);
   assert.match(
     readReplaceSource,
-    /acceptAuthoritativeThreadSnapshot\(\s*thread,\s*pendingThreadUpdatesRef\.current,?\s*\)/,
+    /acceptAuthoritativeThreadSnapshot\(\s*existing,\s*thread,\s*pendingThreadUpdatesRef\.current,?\s*\)/,
   );
   assert.doesNotMatch(readReplaceSource, /upsertThread\(/);
-  assert.doesNotMatch(readReplaceSource, /mergeThreadSnapshot/);
-  assert.doesNotMatch(readReplaceSource, /candidate\.turns/);
+  assert.match(readReplaceSource, /current\.find/);
   assert.doesNotMatch(markThreadLiveSource, /bumpThreadConversationEpoch/);
 });
 

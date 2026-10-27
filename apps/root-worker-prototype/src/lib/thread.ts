@@ -1897,17 +1897,35 @@ function threadItemOrderTimestampMs(item: ThreadItem) {
 }
 
 export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
-  const normalizedNext = normalizeThreadSnapshot(next);
+  const nextSpecifiedActiveCommandItems =
+    next.activeCommandItems !== undefined;
+  let normalizedNext = normalizeThreadSnapshot(next);
   if (!existing || existing.id !== normalizedNext.id) {
     return normalizedNext;
   }
 
+  const existingCompactBoundary = findLatestCompactItemPosition(
+    existing.turns,
+  );
+  const snapshotCompactBoundary = findLatestCompactItemPosition(
+    normalizedNext.turns,
+  );
+  if (
+    shouldPreserveExistingCompactLineage(
+      existing,
+      normalizedNext,
+      existingCompactBoundary,
+      snapshotCompactBoundary,
+    )
+  ) {
+    normalizedNext = { ...normalizedNext, turns: existing.turns };
+  }
   const nextTurnIds = new Set(normalizedNext.turns.map((turn) => turn.id));
   const nextHasCommittedCompaction = threadHasCompactItem(normalizedNext);
   const nextCompactBoundary = findLatestCompactItemPosition(
     normalizedNext.turns,
   );
-  const existingCompactBoundary = nextCompactBoundary
+  const matchingExistingCompactBoundary = nextCompactBoundary
     ? findContextCompactionPosition(existing.turns, nextCompactBoundary.id)
     : null;
   const turns = normalizedNext.turns.map((turn) => {
@@ -1926,8 +1944,8 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
   for (const [existingTurnIndex, turn] of existing.turns.entries()) {
     if (nextTurnIds.has(turn.id)) {
       if (
-        existingCompactBoundary &&
-        existingTurnIndex > existingCompactBoundary.turnIndex
+        matchingExistingCompactBoundary &&
+        existingTurnIndex > matchingExistingCompactBoundary.turnIndex
       ) {
         const anchorIndex = turns.findIndex(
           (candidate) => candidate.id === turn.id,
@@ -1945,7 +1963,7 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
       ? unmatchedTurnAfterSnapshotCompactProof(
           existingTurnIndex,
           nextCompactBoundary,
-          existingCompactBoundary,
+          matchingExistingCompactBoundary,
         )
       : "none";
     if (!nextHasCommittedCompaction || compactProof !== null) {
@@ -1999,12 +2017,43 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
       activeCommandItems: mergeActiveCommandItemsForSnapshot(
         existing,
         normalizedNext,
+        nextSpecifiedActiveCommandItems,
       ),
     }),
   );
   return nextHasCommittedCompaction
     ? pruneThreadToLatestCommittedCompaction(merged)
     : merged;
+}
+
+function shouldPreserveExistingCompactLineage(
+  existing: Thread,
+  next: Thread,
+  existingBoundary: ReturnType<typeof findLatestCompactItemPosition>,
+  nextBoundary: ReturnType<typeof findLatestCompactItemPosition>,
+) {
+  if (!existingBoundary || existingBoundary.id === nextBoundary?.id) {
+    return false;
+  }
+  if (!nextBoundary) {
+    return true;
+  }
+  const existingCount = compactionCountEvidence(existing.stats);
+  const nextCount = compactionCountEvidence(next.stats);
+  if (
+    existingCount !== null &&
+    nextCount !== null &&
+    existingCount !== nextCount
+  ) {
+    return existingCount > nextCount;
+  }
+  if (
+    existingBoundary.timestampMs !== null &&
+    nextBoundary.timestampMs !== null
+  ) {
+    return existingBoundary.timestampMs >= nextBoundary.timestampMs;
+  }
+  return true;
 }
 
 function findContextCompactionPosition(turns: Turn[], compactionId: string) {
@@ -2039,28 +2088,24 @@ function unmatchedTurnAfterSnapshotCompactProof(
 function mergeActiveCommandItemsForSnapshot(
   existing: Thread,
   next: Thread,
+  nextSpecifiedActiveCommandItems: boolean,
 ): Thread["activeCommandItems"] {
-  if (next.activeCommandItems) {
-    return next.activeCommandItems;
+  const existingItems = existing.activeCommandItems ?? [];
+  const nextItems = next.activeCommandItems ?? [];
+  if (isTerminalThreadLifecycle(next.lifecycleStatus)) {
+    return [];
   }
-  if (next.activeCommandItems !== undefined) {
-    return shouldPreserveMissingActiveCommandItems(existing, next)
-      ? existing.activeCommandItems
-      : next.activeCommandItems;
+  if (existingItems.length === 0) {
+    return nextItems;
   }
-  return shouldPreserveMissingActiveCommandItems(existing, next)
-    ? existing.activeCommandItems
-    : [];
-}
-
-function shouldPreserveMissingActiveCommandItems(
-  existing: Thread,
-  next: Thread,
-) {
-  return (
-    hasRunningActiveCommandItem(existing) &&
-    !isTerminalThreadLifecycle(next.lifecycleStatus)
-  );
+  if (!nextSpecifiedActiveCommandItems || nextItems.length === 0) {
+    return hasRunningActiveCommandItem(existing) ? existingItems : nextItems;
+  }
+  const existingById = new Map(existingItems.map((item) => [item.id, item]));
+  return nextItems.map((item) => {
+    const existingItem = existingById.get(item.id);
+    return existingItem ? mergeThreadItem(existingItem, item) : item;
+  });
 }
 
 function hasRunningActiveCommandItem(thread: Thread) {
@@ -2092,6 +2137,17 @@ function mergeThreadStats(
 
 function validCompactionCount(value: number) {
   return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+}
+
+function compactionCountEvidence(
+  stats: Thread["stats"] | null | undefined,
+) {
+  const value = stats?.compactionCount;
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0
+    ? Math.floor(value)
+    : null;
 }
 
 function authoritativeLifecycleStatusFromSnapshot(
@@ -2821,11 +2877,12 @@ export function applyPendingThreadUpdates(
 }
 
 export function acceptAuthoritativeThreadSnapshot(
+  existing: Thread | null,
   thread: Thread,
   pendingUpdates: Map<string, ThreadUpdate[]>,
 ) {
   pendingUpdates.delete(thread.id);
-  return normalizeThreadSnapshot(thread);
+  return mergeThreadSnapshot(existing, thread);
 }
 
 export function applyInitializedThreadUpdate(
@@ -2957,12 +3014,16 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
     existing.type === "commandExecution" &&
     next.type === "commandExecution"
   ) {
+    const existingOutput = existing.aggregatedOutput;
+    const nextOutput = next.aggregatedOutput;
     return {
       ...existing,
       ...next,
       ...timestamps,
       aggregatedOutput:
-        next.aggregatedOutput ?? existing.aggregatedOutput ?? null,
+        existingOutput !== null && nextOutput !== null
+          ? preferMoreCompleteText(existingOutput, nextOutput)
+          : (nextOutput ?? existingOutput ?? null),
     };
   }
 
