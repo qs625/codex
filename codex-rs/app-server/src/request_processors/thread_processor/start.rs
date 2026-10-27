@@ -462,6 +462,7 @@ impl ThreadRequestProcessor {
             reasoning_effort,
             service_tier,
             cwd,
+            mut agent_path,
             mut task_name,
             agent_type,
             runtime_workspace_roots,
@@ -495,6 +496,7 @@ impl ThreadRequestProcessor {
             system_thread,
             Some(app_server_protocol::SystemThreadKind::SelfProject)
         );
+        let is_chat_thread = matches!(thread_mode, Some(app_server_protocol::ThreadMode::Chat));
         if is_self_project {
             if !matches!(thread_mode, Some(app_server_protocol::ThreadMode::Project)) {
                 return Err(invalid_request(
@@ -511,6 +513,16 @@ impl ThreadRequestProcessor {
                     "systemThread `selfProject` cannot be combined with taskName",
                 ));
             }
+            if agent_path.is_some() {
+                return Err(invalid_request(
+                    "systemThread `selfProject` cannot be combined with agentPath",
+                ));
+            }
+        }
+        if is_chat_thread && agent_path.is_some() {
+            return Err(invalid_request(
+                "threadMode `chat` cannot be combined with agentPath",
+            ));
         }
         if is_external_root_start {
             validate_external_root_start_params(
@@ -535,27 +547,20 @@ impl ThreadRequestProcessor {
                 .await;
         }
         let environment_selections = self.parse_environment_selections(environments)?;
-        let is_chat_thread = matches!(thread_mode, Some(app_server_protocol::ThreadMode::Chat));
-        let has_typed_root_identity = matches!(
-            thread_mode,
-            Some(app_server_protocol::ThreadMode::Chat | app_server_protocol::ThreadMode::Project)
-        );
         let mut thread_start_agent = if is_external_root_start {
             parse_thread_start_agent(
-                if has_typed_root_identity {
-                    None
-                } else {
+                agent_path.take(),
+                if thread_mode.is_none() {
                     task_name.take()
+                } else {
+                    None
                 },
                 None,
             )?
         } else {
             parse_thread_start_agent(
-                if has_typed_root_identity {
-                    None
-                } else {
-                    task_name
-                },
+                agent_path,
+                if is_chat_thread { None } else { task_name },
                 agent_type,
             )?
         };

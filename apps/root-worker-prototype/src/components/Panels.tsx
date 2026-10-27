@@ -475,7 +475,7 @@ export function NewThreadPopover({
     null;
   const taskNameError =
     trimmedTaskName && !isValidAgentPathSegment(trimmedTaskName)
-      ? "Task name must use lowercase letters, digits, and underscores, and cannot be root."
+      ? "Agent name must use lowercase letters, digits, and underscores, and cannot be root."
       : "";
   const canCreate =
     (mode === "chat" || trimmedProjectPath.length > 0) &&
@@ -724,7 +724,7 @@ export function NewThreadPopover({
       </label>
 
       <label className="sidebar-create-field">
-        <span>taskName</span>
+        <span>Agent name</span>
         <input
           onChange={(event) => {
             const nextTaskName = event.target.value;

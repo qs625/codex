@@ -1190,6 +1190,100 @@ async fn thread_start_external_root_accepts_common_params_and_persists_agent_pat
 }
 
 #[tokio::test]
+async fn thread_start_external_project_persists_canonical_agent_path() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+    let fake_bin = TempDir::new()?;
+    write_fake_codex_cli(fake_bin.path())?;
+    let test_path = prepend_path_env(fake_bin.path())?;
+
+    let mut mcp =
+        McpProcess::new_with_env(codex_home.path(), &[("PATH", Some(test_path.as_str()))]).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let request_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_provider: Some("codex_cli".to_string()),
+            thread_mode: Some(ThreadMode::Project),
+            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+            agent_path: Some("/typed_external_project".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+    assert_eq!(
+        thread.agent_path.as_deref(),
+        Some("/typed_external_project")
+    );
+
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let persisted = state_db
+        .get_thread(ThreadId::from_string(&thread.id)?)
+        .await?
+        .expect("typed external Project metadata should persist");
+    assert_eq!(
+        persisted.agent_path.as_deref(),
+        Some("/typed_external_project")
+    );
+
+    let duplicate_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_provider: Some("codex_cli".to_string()),
+            thread_mode: Some(ThreadMode::Project),
+            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+            agent_path: Some("/typed_external_project".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let duplicate_error = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(duplicate_id)),
+    )
+    .await??;
+    assert_eq!(duplicate_error.error.code, INVALID_REQUEST_ERROR_CODE);
+    assert!(
+        duplicate_error
+            .error
+            .message
+            .contains("agent path `/typed_external_project` already exists"),
+        "unexpected duplicate path error: {}",
+        duplicate_error.error.message
+    );
+    drop(mcp);
+
+    let mut restarted =
+        McpProcess::new_with_env(codex_home.path(), &[("PATH", Some(test_path.as_str()))]).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let resume_id = restarted
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread.id,
+            ..Default::default()
+        })
+        .await?;
+    let resume_response: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(resume_id)),
+    )
+    .await??;
+    let ThreadResumeResponse {
+        thread: resumed, ..
+    } = to_response::<ThreadResumeResponse>(resume_response)?;
+    assert_eq!(
+        resumed.agent_path.as_deref(),
+        Some("/typed_external_project")
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn thread_start_external_root_rejects_invalid_task_name() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
@@ -1212,6 +1306,34 @@ async fn thread_start_external_root_rejects_invalid_task_name() -> Result<()> {
     .await??;
     assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
     assert!(error.error.message.contains("invalid taskName"));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_start_project_rejects_malformed_agent_path() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let req_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Project),
+            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
+            agent_path: Some("relative_path".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let error = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(req_id)),
+    )
+    .await??;
+    assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
+    assert!(error.error.message.contains("invalid agentPath"));
 
     Ok(())
 }
@@ -1400,7 +1522,7 @@ async fn thread_start_creates_thread_and_emits_started() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_start_preserves_client_supplied_root_agent_path() -> Result<()> {
+async fn thread_start_project_accepts_legacy_task_name_agent_path_alias() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
 
     let codex_home = TempDir::new()?;
@@ -1411,6 +1533,8 @@ async fn thread_start_preserves_client_supplied_root_agent_path() -> Result<()> 
 
     let req_id = mcp
         .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Project),
+            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
             task_name: Some("/owner_dev".to_string()),
             ..Default::default()
         })
@@ -1890,8 +2014,7 @@ async fn concurrent_chat_turn_starts_keep_the_first_accepted_title() -> Result<(
 }
 
 #[tokio::test]
-async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_restart() -> Result<()>
-{
+async fn thread_start_project_persists_explicit_agent_path_after_restart() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
@@ -1905,7 +2028,7 @@ async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_res
         .send_thread_start_request(ThreadStartParams {
             thread_mode: Some(ThreadMode::Project),
             cwd: Some(project_dir.path().to_string_lossy().into_owned()),
-            task_name: Some("ignored_project_identity".to_string()),
+            agent_path: Some("/sia_agent_session_hub".to_string()),
             thread_source: Some(ThreadSource::User),
             ..Default::default()
         })
@@ -1916,11 +2039,8 @@ async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_res
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
-    let project_path = thread
-        .agent_path
-        .clone()
-        .expect("typed project should expose a cwd-derived virtual path");
-    assert!(!project_path.starts_with("/chat_"));
+    let project_path = "/sia_agent_session_hub";
+    assert_eq!(thread.agent_path.as_deref(), Some(project_path));
     let turn_id = mcp
         .send_turn_start_request(TurnStartParams {
             thread_id: thread.id.clone(),
@@ -1967,9 +2087,34 @@ async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_res
         Some(protocol::protocol::RootThreadMode::Project)
     );
     assert_eq!(
-        persisted.agent_path, None,
-        "cwd-derived project identity must remain virtual so duplicate basenames stay representable"
+        persisted.agent_path.as_deref(),
+        Some(project_path),
+        "explicit Project identity must be durable"
     );
+
+    let duplicate_id = mcp
+        .send_thread_start_request(ThreadStartParams {
+            thread_mode: Some(ThreadMode::Project),
+            cwd: Some(project_dir.path().to_string_lossy().into_owned()),
+            agent_path: Some(project_path.to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let duplicate_error = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(duplicate_id)),
+    )
+    .await??;
+    assert_eq!(duplicate_error.error.code, INVALID_REQUEST_ERROR_CODE);
+    assert!(
+        duplicate_error
+            .error
+            .message
+            .contains("agent path `/sia_agent_session_hub` already exists"),
+        "unexpected duplicate path error: {}",
+        duplicate_error.error.message
+    );
+
     drop(mcp);
     let thread_id = ThreadId::from_string(&thread.id)?;
     assert_eq!(state_db.delete_thread(thread_id).await?, 1);
@@ -1990,7 +2135,7 @@ async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_res
     let ThreadResumeResponse {
         thread: resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_response)?;
-    assert_eq!(resumed.agent_path.as_deref(), Some(project_path.as_str()));
+    assert_eq!(resumed.agent_path.as_deref(), Some(project_path));
     let persisted_after_resume = state_db
         .get_thread(thread_id)
         .await?
@@ -2001,8 +2146,9 @@ async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_res
         "resume must recover typed Project mode from the canonical rollout"
     );
     assert_eq!(
-        persisted_after_resume.agent_path, None,
-        "resume must not materialize or reserve the cwd-derived virtual path"
+        persisted_after_resume.agent_path.as_deref(),
+        Some(project_path),
+        "resume must retain the explicit reserved path"
     );
 
     let list_id = restarted
@@ -2018,7 +2164,7 @@ async fn thread_start_project_ignores_task_name_and_keeps_cwd_identity_after_res
         .into_iter()
         .find(|candidate| candidate.id == thread.id)
         .expect("typed project should remain listed after restart");
-    assert_eq!(listed.agent_path.as_deref(), Some(project_path.as_str()));
+    assert_eq!(listed.agent_path.as_deref(), Some(project_path));
 
     Ok(())
 }
@@ -2044,7 +2190,6 @@ async fn thread_start_projects_with_duplicate_cwd_basenames_remain_ambiguous_not
             .send_thread_start_request(ThreadStartParams {
                 thread_mode: Some(ThreadMode::Project),
                 cwd: Some(cwd.to_string_lossy().into_owned()),
-                task_name: Some("shared_explicit_identity".to_string()),
                 thread_source: Some(ThreadSource::User),
                 ..Default::default()
             })

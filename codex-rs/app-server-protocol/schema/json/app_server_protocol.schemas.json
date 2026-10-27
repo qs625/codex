@@ -21015,6 +21015,13 @@
     },
     "ThreadStartParams": {
       "properties": {
+        "agentPath": {
+          "description": "Canonical global identity for a newly created root thread. Typed Project clients should send this field instead of overloading `taskName`; omitted Project identities retain the cwd-derived virtual compatibility path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "agentType": {
           "type": [
             "string",
@@ -21146,9 +21153,10 @@
               "type": "null"
             }
           ],
-          "description": "Narrow system-owned root identity. This is not a general replacement for `taskName`; ordinary Project roots keep cwd-derived virtual paths."
+          "description": "Narrow system-owned root identity. This is separate from the client-supplied `agentPath` used by ordinary Project roots."
         },
         "taskName": {
+          "description": "Legacy root identity alias used only when `agentPath` is omitted. `agentPath` always takes precedence.",
           "type": [
             "string",
             "null"

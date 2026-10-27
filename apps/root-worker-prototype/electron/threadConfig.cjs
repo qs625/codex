@@ -51,6 +51,7 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
     ...(cwd ? { cwd } : {}),
     threadProvider: payloadObject.threadProvider || undefined,
     threadMode: isChatThread ? "chat" : "project",
+    agentPath: payloadObject.agentPath || undefined,
     taskName: payloadObject.taskName || undefined,
     agentType: payloadObject.agentType || undefined,
     model: payloadObject.model || undefined,
