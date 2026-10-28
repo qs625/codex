@@ -63,6 +63,7 @@ const {
   DEFAULT_BROWSER_SURFACE_ID,
   browserBoundsFromPayload,
   browserPanelBoundsForSurface,
+  browserSurfaceIdForVisibleAction,
   browserSurfaceIdFromPayload,
   browserTabIdFromPayload,
   browserTargetFromPayload,
@@ -1181,9 +1182,13 @@ ipcMain.handle("codex:browser:newTab", async (event, targetOrOptions) => {
   if (!normalized.ok) {
     throw new Error(normalized.reason);
   }
+  const surfaceId = browserSurfaceIdForVisibleAction(
+    options,
+    panel.visibleSurfaceIds,
+  );
   const tab = createBrowserPanelTab(panel, { activate });
   if (normalized.url) {
-    await loadBrowserPanelTabUrl(panel, tab, normalized.url);
+    await loadBrowserPanelTabUrl(panel, tab, normalized.url, { surfaceId });
   }
   return browserPanelState(panel);
 });

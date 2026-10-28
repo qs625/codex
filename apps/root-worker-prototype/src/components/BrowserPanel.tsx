@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1207,7 +1208,7 @@ export function BrowserPanel({
     );
   }, [active, activeTab?.id, isManagerVariant, state.activeTabId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const browserApi = currentBrowserPanelApi();
     if (!viewport || !browserApi) {

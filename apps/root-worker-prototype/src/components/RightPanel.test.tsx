@@ -1806,6 +1806,11 @@ test("browser native view hides under app overlays and restores with measured bo
   );
   assert.match(
     browserPanelSource,
+    /useLayoutEffect\(\(\) => \{[\s\S]*const viewport = viewportRef\.current;[\s\S]*\.showBrowserView\(bounds\)/,
+    "visible Browser surfaces must start their show handshake before paint",
+  );
+  assert.match(
+    browserPanelSource,
     /const passiveBoundsCorrectionRef = useRef<\(\(\) => void\) \| null>\(null\)/,
   );
   assert.match(
