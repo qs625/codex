@@ -6,7 +6,6 @@ use crate::agent::multi_agent;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::thread::ThreadService;
-use codex_agent_runtime::SpawnAgentForkMode;
 use codex_agent_runtime::SpawnAgentProvider;
 use protocol::error::Result as CodexResult;
 use protocol::models::ResponseItem;
@@ -52,7 +51,6 @@ use thread_service_api::ThreadProviderRuntimeKind;
 use thread_service_api::ThreadReadAgentResult;
 use thread_service_api::ThreadServiceFuture;
 use thread_service_api::ThreadShutdownReport;
-use thread_service_api::ThreadSpawnAgentForkMode;
 use thread_service_api::ThreadSpawnAgentRequest;
 use thread_service_api::ThreadSpawnAgentResult;
 use thread_service_api::ThreadSpawnExternalAgentRequest;
@@ -91,12 +89,6 @@ fn to_runtime_spawn_request(
         model: request.model,
         reasoning_effort: request.reasoning_effort,
         service_tier: request.service_tier,
-        fork_mode: request.fork_mode.map(|mode| match mode {
-            ThreadSpawnAgentForkMode::FullHistory => SpawnAgentForkMode::FullHistory,
-            ThreadSpawnAgentForkMode::LastNTurns { last_n_turns } => {
-                SpawnAgentForkMode::LastNTurns(last_n_turns)
-            }
-        }),
     }
 }
 

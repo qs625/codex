@@ -1,5 +1,4 @@
 mod control_plan;
-mod fork_history;
 mod goal_context;
 mod goal_lifecycle;
 mod goal_mutation;
@@ -48,8 +47,6 @@ pub use control_plan::thread_lifecycle_is_active;
 pub use control_plan::thread_spawn_depth;
 pub use control_plan::thread_spawn_descendants;
 pub use control_plan::thread_spawn_parent_thread_id;
-pub use fork_history::SpawnAgentForkMode;
-pub use fork_history::select_forked_rollout_items;
 pub use goal_context::goal_budget_limit_steering_item;
 pub use goal_context::goal_continuation_input_item;
 pub use goal_context::goal_objective_updated_steering_item;

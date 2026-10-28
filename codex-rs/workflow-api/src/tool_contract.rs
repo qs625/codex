@@ -101,6 +101,13 @@ pub fn workflow_spawn_agent_tool_call(
         .get("options")
         .cloned()
         .unwrap_or(Value::Null);
+    for removed_option in ["forkTurns", "fork_turns"] {
+        if options.get(removed_option).is_some() {
+            return Err(WorkflowRuntimeError::invalid_request(format!(
+                "workflow agent option `{removed_option}` is not supported"
+            )));
+        }
+    }
     let message = required_runtime_string(&options, "message")?;
     let mut arguments = json!({
         "message": message,
@@ -126,13 +133,6 @@ pub fn workflow_spawn_agent_tool_call(
         &options,
         &["serviceTier", "service_tier"],
     );
-    copy_option_string(
-        &mut arguments,
-        "fork_turns",
-        &options,
-        &["forkTurns", "fork_turns"],
-    );
-
     Ok(WorkflowSpawnAgentToolCall {
         agent_id,
         options,
@@ -316,8 +316,7 @@ mod tests {
                     "type": "code-review",
                     "cwd": "/tmp/project",
                     "reasoningEffort": "high",
-                    "serviceTier": "priority",
-                    "forkTurns": "none"
+                    "serviceTier": "priority"
                 }
             }),
         };
@@ -333,10 +332,32 @@ mod tests {
                 "agent_type": "code-review",
                 "cwd": "/tmp/project",
                 "reasoning_effort": "high",
-                "service_tier": "priority",
-                "fork_turns": "none"
+                "service_tier": "priority"
             })
         );
+    }
+
+    #[test]
+    fn workflow_spawn_agent_tool_call_rejects_removed_fork_options() {
+        for removed_option in ["forkTurns", "fork_turns"] {
+            let request = WorkflowRuntimeRequest {
+                run_id: "wf_1".to_string(),
+                workflow_id: "feature-dev".to_string(),
+                rpc_id: 7,
+                method: "agent.spawn".to_string(),
+                params: json!({
+                    "id": "owner",
+                    "options": {
+                        "message": "implement this",
+                        (removed_option): "none"
+                    }
+                }),
+            };
+
+            let error = workflow_spawn_agent_tool_call(&request)
+                .expect_err("removed fork option should be rejected");
+            assert!(error.message.contains(removed_option));
+        }
     }
 
     #[test]
