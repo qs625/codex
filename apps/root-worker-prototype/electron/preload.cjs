@@ -141,4 +141,13 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   subscribeTerminalState(listener) {
     return subscribeIpcState("codex:terminal:state", listener);
   },
+  startLocalDirectoryWatch(target) {
+    return ipcRenderer.invoke("codex:fileTree:watch", target);
+  },
+  stopLocalDirectoryWatch(watchId) {
+    return ipcRenderer.invoke("codex:fileTree:unwatch", watchId);
+  },
+  subscribeLocalDirectoryChanges(listener) {
+    return subscribeIpcState("codex:fileTree:change", listener);
+  },
 });

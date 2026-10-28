@@ -1,4 +1,5 @@
 const path = require("node:path");
+const nodeFs = require("node:fs");
 const fs = require("node:fs/promises");
 const http = require("node:http");
 const { randomUUID } = require("node:crypto");
@@ -98,6 +99,10 @@ const {
 } = require("./localFilePreview.cjs");
 const { readMarkdownImage } = require("./localMarkdownImage.cjs");
 const { writeLocalFileTarget } = require("./localFileWrite.cjs");
+const {
+  createLocalDirectoryWatch,
+  createLocalDirectoryWatchCoordinator,
+} = require("./localDirectoryWatch.cjs");
 const { languageForFilePath } = require("./filePreviewLanguages.cjs");
 const {
   readGitCommitFileDiff,
@@ -368,6 +373,8 @@ const DEBUG_BROWSER_PANEL = process.env.ROOT_WORKER_DEBUG_BROWSER_PANEL === "1";
 let browserPanelTabCounter = 0;
 const threadRuntimeById = new Map();
 const localFilePreviewTargetsByToken = new Map();
+const localDirectoryWatchCoordinator = createLocalDirectoryWatchCoordinator();
+const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
 let bootstrapRuntimeRecovery = null;
 let runtimeRestartController = null;
@@ -521,6 +528,7 @@ async function createWindow() {
   });
   rendererRecoveryByWindowId.set(window.id, rendererRecovery);
   windows.add(window);
+  const rendererWebContentsId = window.webContents.id;
   window.on("closed", () => {
     rendererRecovery.dispose();
     destroyBrowserPanel(window);
@@ -529,6 +537,7 @@ async function createWindow() {
     terminalPanelsByWindowId.delete(window.id);
     rendererRecoveryByWindowId.delete(window.id);
     rendererThreadContextByWindowId.delete(window.id);
+    stopLocalDirectoryWatch(rendererWebContentsId);
     windows.delete(window);
   });
   window.webContents.on("render-process-gone", (_event, details) => {
@@ -1539,6 +1548,55 @@ registerIpcHandler("codex:writeLocalFile", (target, content) =>
   writeLocalFileTarget(target, content, defaultWorkspace),
 );
 registerIpcHandler("codex:listLocalDirectory", listLocalDirectoryTarget);
+ipcMain.handle("codex:fileTree:watch", async (event, target) => {
+  const sender = event.sender;
+  const senderId = sender.id;
+  ensureLocalDirectoryWatchOwner(sender);
+  const result = await localDirectoryWatchCoordinator.start({
+    ownerId: senderId,
+    resolveRootPath: resolveLocalDirectoryPath,
+    target,
+    createWatch: (rootPath) => {
+      const watchId = randomUUID();
+      const watch = createLocalDirectoryWatch({
+        rootPath,
+        watchDirectory: nodeFs.watch,
+        onChange: (changedPaths) => {
+          if (
+            sender.isDestroyed() ||
+            !localDirectoryWatchCoordinator.isActive(senderId, watchId)
+          ) {
+            return;
+          }
+          sender.send("codex:fileTree:change", {
+            watchId,
+            rootPath,
+            changedPaths,
+          });
+        },
+        onError: () => {
+          if (!sender.isDestroyed()) {
+            sender.send("codex:fileTree:change", {
+              watchId,
+              rootPath,
+              changedPaths: [rootPath],
+            });
+          }
+          localDirectoryWatchCoordinator.stop(senderId, watchId);
+        },
+      });
+      return { watch, watchId };
+    },
+  });
+  if (!result) {
+    throw new Error("Directory watch request was superseded");
+  }
+  return result;
+});
+ipcMain.handle("codex:fileTree:unwatch", async (event, watchId) => {
+  localDirectoryWatchCoordinator.stop(event.sender.id, watchId);
+  return { ok: true };
+});
 registerIpcHandler("codex:readLocalImage", readLocalImageTarget);
 registerIpcHandler("codex:readMarkdownImage", readMarkdownImage);
 registerIpcHandler("codex:readGitSnapshot", readGitSnapshot);
@@ -4835,19 +4893,7 @@ async function readLocalImageTarget(target) {
 }
 
 async function listLocalDirectoryTarget(target) {
-  if (typeof target !== "string" || !target.trim()) {
-    throw new Error("Cannot browse an empty directory path");
-  }
-
-  const trimmed = target.trim();
-  const directoryPath = path.isAbsolute(trimmed)
-    ? trimmed
-    : path.resolve(defaultWorkspace, trimmed);
-  const stat = await fs.stat(directoryPath);
-  if (!stat.isDirectory()) {
-    throw new Error("Only directories can be browsed");
-  }
-
+  const directoryPath = await resolveLocalDirectoryPath(target);
   const entries = await fs.readdir(directoryPath, { withFileTypes: true });
   return {
     path: directoryPath,
@@ -4864,6 +4910,47 @@ async function listLocalDirectoryTarget(target) {
           left.name.localeCompare(right.name),
       ),
   };
+}
+
+async function resolveLocalDirectoryPath(target) {
+  if (typeof target !== "string" || !target.trim()) {
+    throw new Error("Cannot browse an empty directory path");
+  }
+
+  const trimmed = target.trim();
+  const directoryPath = path.isAbsolute(trimmed)
+    ? trimmed
+    : path.resolve(defaultWorkspace, trimmed);
+  const stat = await fs.stat(directoryPath);
+  if (!stat.isDirectory()) {
+    throw new Error("Only directories can be browsed");
+  }
+  return directoryPath;
+}
+
+function stopLocalDirectoryWatch(webContentsId) {
+  localDirectoryWatchCoordinator.dispose(webContentsId);
+  const owner = localDirectoryWatchOwnerByWebContentsId.get(webContentsId);
+  if (!owner) {
+    return;
+  }
+  localDirectoryWatchOwnerByWebContentsId.delete(webContentsId);
+  if (!owner.webContents.isDestroyed()) {
+    owner.webContents.removeListener("destroyed", owner.handleDestroyed);
+  }
+}
+
+function ensureLocalDirectoryWatchOwner(webContents) {
+  if (localDirectoryWatchOwnerByWebContentsId.has(webContents.id)) {
+    return;
+  }
+  const webContentsId = webContents.id;
+  const handleDestroyed = () => stopLocalDirectoryWatch(webContentsId);
+  localDirectoryWatchOwnerByWebContentsId.set(webContentsId, {
+    handleDestroyed,
+    webContents,
+  });
+  webContents.once("destroyed", handleDestroyed);
 }
 
 function imageMimeForExtension(extension) {
