@@ -31,6 +31,13 @@ description: "基于当前真实 UI baseline 和相关参考 App 设计 Morpheus
 
 Storyboard 是“用户动作 → 独立 UI 状态图 → 下一动作”的有序序列，不是把多步状态拼成一张大图。一张图片只能表现一个步骤完成后的一个 UI 状态。
 
+## 文档格式
+
+- 权威设计 spec、storyboard 索引、交互说明和实现 brief 必须输出为 Markdown 文档（`.md`）。
+- Markdown 中使用相对路径链接或嵌入 baseline、Morpheus 状态图和参考截图；图片继续作为独立文件保存。
+- 不得生成、维护或发布 HTML 设计文档、HTML gallery 或以 HTML artifact 作为设计交付。
+- 如果需要会随交互变化的状态，用多个按步骤编号的 Markdown 小节和独立状态图表达，不用 HTML、JavaScript 或内嵌交互原型替代。
+
 每一步交互都必须分别交付：
 
 - 用户执行的操作；
@@ -48,4 +55,4 @@ Storyboard 是“用户动作 → 独立 UI 状态图 → 下一动作”的有�
 
 验收时必须逐张把状态图与 baseline 对比；如果 Workspace shell、tabs、三栏比例、RightPanel 导航、composer 或视觉密度明显漂移，即使交互内容正确也不得通过。
 
-Spec 必须按顺序列出每一步的前置状态、用户动作、动作后状态图、独立参考图、状态变化和下一动作。Storyboard 及其简短交互说明就是实现 brief。实现后，在真实 UI 中重放完整流程，并逐步对比每个操作后的独立状态图。
+Markdown spec 必须按顺序列出每一步的前置状态、用户动作、动作后状态图、独立参考图、状态变化和下一动作。Storyboard 及其简短交互说明就是实现 brief。实现后，在真实 UI 中重放完整流程，并逐步对比每个操作后的独立状态图。

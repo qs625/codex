@@ -13,6 +13,7 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 - 不用 mockup 虚构产品能力；设计必须建立在当前真实 UI 和已确认的 runtime 行为上。
 - 如果由 PM 指定 owner，设计产物和结论必须通过 `followup_task` 交给该 owner；仓库落盘、提交和后续实现仍由 owner 负责。
 - 不覆盖用户已有图片或设计资产；新产物使用独立目录和可辨识名称。
+- 权威设计文档、storyboard 索引、交互说明和实现 brief 只输出 Markdown（`.md`）；图片作为独立文件并通过相对路径引用。不得生成、维护或发布 HTML 设计文档、HTML gallery 或 HTML artifact。
 
 ## 设计规则
 
@@ -30,6 +31,7 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 
 向 PM 和指定 owner 返回：
 
+- 一份权威 Markdown spec；
 - baseline 截图及观察；
 - 每一步的参考截图、来源与采用/拒绝结论；
 - 完整上下文主设计图；
