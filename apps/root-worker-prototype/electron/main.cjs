@@ -181,7 +181,10 @@ const {
   formatPayloadRuntimeRecoveryPrompt,
   formatRuntimeRestartRequesterPrompt,
 } = require("./restartRecoveryPrompts.cjs");
-const { createRuntimeLauncher } = require("./runtimeLauncher.cjs");
+const {
+  createLauncherCapabilityPreflight,
+  createRuntimeLauncher,
+} = require("./runtimeLauncher.cjs");
 const {
   recoverLauncherStateAtStartup,
   recoverPayloadRuntimeFailureIfPresent,
@@ -284,6 +287,10 @@ if (payloadLaunchClaim.ok) {
 }
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
+const ensureRuntimeLauncherCapabilities = createLauncherCapabilityPreflight({
+  managedGeneration: payloadLaunchClaim.generation,
+  readCapabilities: () => runtimeLauncher.capabilities(),
+});
 let rendererRecoveryBudget;
 function runtimeSupervisionStatus() {
   if (!runtimeLauncher.supported) {
@@ -1740,6 +1747,7 @@ if (payloadLaunchClaim.ok) {
   app
     .whenReady()
     .then(async () => {
+      ensureRuntimeLauncherCapabilities();
       registerLocalFilePreviewProtocol();
       startRemoteDebuggingCompatibilityProxy();
       configurePermissionHandlers(
@@ -3852,6 +3860,17 @@ async function handleStartupError(error) {
   await writePayloadFailureEvidence({
     fs,
     reason: error instanceof Error ? error.message : String(error),
+    details:
+      error?.details && typeof error.details === "object"
+        ? {
+            ...error.details,
+            ...(typeof error?.code === "string"
+              ? { failureType: error.code }
+              : {}),
+          }
+        : typeof error?.code === "string"
+          ? { failureType: error.code }
+          : {},
   }).catch((evidenceError) => {
     console.error(
       "[prototype] failed to write payload failure evidence",

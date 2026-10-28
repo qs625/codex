@@ -39,6 +39,23 @@ use std::path::PathBuf;
 
 pub type Result<T> = std::result::Result<T, LauncherError>;
 
+pub const LAUNCHER_PROTOCOL_VERSION: u32 = 1;
+pub const RENDERER_READINESS_CAPABILITY: &str = "renderer_readiness_candidate_commit_v1";
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherCapabilities {
+    pub protocol_version: u32,
+    pub capabilities: Vec<String>,
+}
+
+pub fn capabilities() -> LauncherCapabilities {
+    LauncherCapabilities {
+        protocol_version: LAUNCHER_PROTOCOL_VERSION,
+        capabilities: vec![RENDERER_READINESS_CAPABILITY.to_string()],
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum LauncherError {
     #[error("{context}: {source}")]
@@ -320,6 +337,17 @@ mod tests {
         assert_eq!(
             resolve_state_root(None, None, None, Some(PathBuf::from("/home"))).expect("user home"),
             PathBuf::from("/home/.morpheus/runtime-launcher")
+        );
+    }
+
+    #[test]
+    fn capabilities_advertise_renderer_readiness_commit_protocol() {
+        assert_eq!(
+            capabilities(),
+            LauncherCapabilities {
+                protocol_version: 1,
+                capabilities: vec!["renderer_readiness_candidate_commit_v1".to_string()],
+            }
         );
     }
 }

@@ -67,3 +67,15 @@ test("payload recovery formatter falls back to Launcher exit evidence", () => {
   assert.match(prompt, /exit code 9/);
   assert.match(prompt, /signal SIGTERM/);
 });
+
+test("payload recovery formatter identifies launcher protocol incompatibility", () => {
+  const prompt = formatPayloadRuntimeRecoveryPrompt({
+    failedReleaseId: "release-new",
+    failureType: "launcher_protocol_incompatible",
+    reason: "renderer readiness capability missing",
+  });
+
+  assert.match(prompt, /Desktop installer/);
+  assert.match(prompt, /Launcher/);
+  assert.match(prompt, /renderer-readiness/);
+});

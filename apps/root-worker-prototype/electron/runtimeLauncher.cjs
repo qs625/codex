@@ -5,6 +5,10 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
+const REQUIRED_LAUNCHER_PROTOCOL_VERSION = 1;
+const REQUIRED_RENDERER_READINESS_CAPABILITY =
+  "renderer_readiness_candidate_commit_v1";
+
 function createRuntimeLauncher({
   env = process.env,
   spawnSync: spawn = spawnSync,
@@ -16,6 +20,12 @@ function createRuntimeLauncher({
     supported: Boolean(launcherPath),
     launcherPath,
     stateRoot,
+    capabilities: () =>
+      readRequiredCapabilities({
+        launcherPath,
+        stateRoot,
+        invocationOptions,
+      }),
     selectCandidate: ({ activationId, reason, target }) => {
       const response = invokeLauncherRequest(
         launcherPath,
@@ -72,6 +82,85 @@ function createRuntimeLauncher({
         }),
       ),
   };
+}
+
+function createLauncherCapabilityPreflight({
+  managedGeneration,
+  readCapabilities,
+}) {
+  let outcome;
+  return function ensureLauncherCapabilities() {
+    if (!managedGeneration) {
+      return null;
+    }
+    if (!outcome) {
+      try {
+        outcome = { ok: true, result: readCapabilities() };
+      } catch (error) {
+        outcome = { ok: false, error };
+      }
+    }
+    if (!outcome.ok) {
+      throw outcome.error;
+    }
+    return outcome.result;
+  };
+}
+
+function readRequiredCapabilities({
+  launcherPath,
+  stateRoot,
+  invocationOptions,
+}) {
+  try {
+    return normalizeCapabilitiesResult(
+      invokeLauncher(launcherPath, ["--state-root", stateRoot, "capabilities"], {
+        ...invocationOptions,
+      }),
+    );
+  } catch (error) {
+    if (error?.code === "launcher_protocol_incompatible") {
+      throw error;
+    }
+    throw launcherIncompatibleError(
+      `Runtime Capsule launcher capability negotiation failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      { reason: "capability_negotiation_failed" },
+    );
+  }
+}
+
+function normalizeCapabilitiesResult(response) {
+  const result = response?.result ?? response;
+  if (
+    !result ||
+    typeof result !== "object" ||
+    result.protocolVersion !== REQUIRED_LAUNCHER_PROTOCOL_VERSION ||
+    !Array.isArray(result.capabilities) ||
+    !result.capabilities.includes(REQUIRED_RENDERER_READINESS_CAPABILITY)
+  ) {
+    throw launcherIncompatibleError(
+      "Runtime Capsule launcher does not support renderer readiness commit protocol",
+      {
+        requiredProtocolVersion: String(REQUIRED_LAUNCHER_PROTOCOL_VERSION),
+        requiredCapability: REQUIRED_RENDERER_READINESS_CAPABILITY,
+        observedProtocolVersion: String(result?.protocolVersion ?? "missing"),
+      },
+    );
+  }
+  return {
+    protocolVersion: result.protocolVersion,
+    capabilities: [...result.capabilities],
+  };
+}
+
+function launcherIncompatibleError(message, details = {}) {
+  const error = new Error(message);
+  error.name = "RuntimeLauncherIncompatibleError";
+  error.code = "launcher_protocol_incompatible";
+  error.details = details;
+  return error;
 }
 
 function normalizeSelectionResult(response, activationId) {
@@ -233,9 +322,13 @@ function normalizeString(value) {
 }
 
 module.exports = {
+  REQUIRED_LAUNCHER_PROTOCOL_VERSION,
+  REQUIRED_RENDERER_READINESS_CAPABILITY,
+  createLauncherCapabilityPreflight,
   createRuntimeLauncher,
   invokeLauncher,
   invokeLauncherRequest,
+  normalizeCapabilitiesResult,
   normalizeSelectionResult,
   normalizeStatusResult,
   resolveRuntimeLauncherPath,

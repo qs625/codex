@@ -3159,7 +3159,7 @@ mod tests {
     }
 
     #[test]
-    fn early_exiting_payload_reason_is_preserved_when_launcher_selects_fallback() {
+    fn old_launcher_preserves_typed_payload_subtype_when_selecting_seed_fallback() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3180,6 +3180,10 @@ mod tests {
                 fallback: None,
                 evidence_path: None,
                 details: BTreeMap::from([
+                    (
+                        "failureType".to_string(),
+                        "launcher_protocol_incompatible".to_string(),
+                    ),
                     ("payloadPid".to_string(), "123".to_string()),
                     ("source".to_string(), "payload".to_string()),
                 ]),
@@ -3201,6 +3205,10 @@ mod tests {
                 .expect("evidence");
         assert_eq!(evidence.code, "payload_reported_error");
         assert_eq!(evidence.message, "renderer initialization failed");
+        assert_eq!(
+            evidence.details.get("failureType").map(String::as_str),
+            Some("launcher_protocol_incompatible")
+        );
         assert_eq!(
             evidence.fallback_release_id.as_deref(),
             Some("release-seed")

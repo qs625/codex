@@ -28,6 +28,7 @@ async function writePayloadFailureEvidence({
   releaseId = process.env.RUNTIME_CAPSULE_RELEASE_ID,
   payloadPid = process.pid,
   reason,
+  details = {},
   now = Date.now,
   createId = randomUUID,
 }) {
@@ -48,6 +49,15 @@ async function writePayloadFailureEvidence({
     code: "payload_reported_error",
     message: resolvedReason,
     details: {
+      ...Object.fromEntries(
+        Object.entries(details).flatMap(([key, value]) => {
+          const normalizedKey = normalizeString(key);
+          const normalizedValue = normalizeString(value);
+          return normalizedKey && normalizedValue
+            ? [[normalizedKey, normalizedValue]]
+            : [];
+        }),
+      ),
       payloadPid: String(payloadPid),
       source: "payload",
     },
@@ -184,6 +194,7 @@ async function recoverPayloadRuntimeFailureIfPresent({
     const text = formatPayloadRuntimeRecoveryPrompt({
       failedReleaseId: evidence.releaseId,
       reason: normalizeString(evidence.message),
+      failureType: normalizeString(evidence.details?.failureType),
       exitCode: numericDetail(evidence.details?.exitCode),
       signal: normalizeString(evidence.details?.signal),
     });

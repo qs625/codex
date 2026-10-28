@@ -26,6 +26,7 @@ function formatRuntimeRestartRequesterPrompt({
 function formatPayloadRuntimeRecoveryPrompt({
   failedReleaseId,
   reason,
+  failureType,
   exitCode,
   signal,
 } = {}) {
@@ -42,7 +43,11 @@ function formatPayloadRuntimeRecoveryPrompt({
     : exitDetail
       ? `未找到 payload 写入的故障原因；Launcher 观察到 ${exitDetail}。`
       : "未找到 payload 写入的故障原因，也没有可用的退出信息。";
-  return `Morpheus 已从失败的 Runtime Capsule ${releaseId} 回退。${detail} 请检查持久化上下文与运行日志后继续处理。`;
+  const compatibility =
+    failureType === "launcher_protocol_incompatible"
+      ? "外层 Launcher 与该 Runtime 的 renderer-readiness 协议不兼容，必须先通过 Desktop installer 更新 Launcher。"
+      : "";
+  return `Morpheus 已从失败的 Runtime Capsule ${releaseId} 回退。${compatibility}${detail} 请检查持久化上下文与运行日志后继续处理。`;
 }
 
 function nonEmptyString(value) {
