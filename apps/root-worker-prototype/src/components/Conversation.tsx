@@ -13,6 +13,11 @@ import type {
 } from "../types";
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { ZoomableImage } from "./ZoomableImage";
+import { TerminalOutputView } from "./TerminalOutputView";
+export {
+  TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE,
+  planTerminalOutputPreviewWrite,
+} from "./TerminalOutputView";
 import {
   BranchIcon,
   CodeIcon,
@@ -41,6 +46,7 @@ type ToolRowProps = {
   onToggleOpen?: (open: boolean) => void;
   selectedEntryId?: string | null;
   onSelectEntry?: (entryId: string | null) => void;
+  onInspectEntry?: (entryId: string) => void;
   onOpenUserLink?: OpenUserLink;
 };
 
@@ -567,6 +573,7 @@ export const ToolRow = memo(function ToolRow({
   onToggleOpen,
   selectedEntryId,
   onSelectEntry,
+  onInspectEntry,
   onOpenUserLink,
 }: ToolRowProps) {
   const firstEntry = entries[0];
@@ -590,6 +597,7 @@ export const ToolRow = memo(function ToolRow({
         onToggleOpen={onToggleOpen}
         selectedEntryId={selectedEntryId}
         onSelectEntry={onSelectEntry}
+        onInspectEntry={onInspectEntry}
         onOpenUserLink={onOpenUserLink}
         toolCategory={toolCategory}
         icon={icon}
@@ -619,6 +627,11 @@ export const ToolRow = memo(function ToolRow({
       >
         <summary
           className={`tool-card-summary${isCommandTimeline ? " command-timeline-summary" : ""}`}
+          onClick={() => {
+            if (hasSingleEntry) {
+              onInspectEntry?.(firstEntry.id);
+            }
+          }}
         >
           <div className="tool-card-copy">
             <strong>
@@ -659,9 +672,10 @@ export const ToolRow = memo(function ToolRow({
                   <button
                     type="button"
                     className={`tool-card-item-head ${isSelected ? "selected" : ""}`}
-                    onClick={() =>
-                      onSelectEntry?.(isSelected ? null : entry.id)
-                    }
+                    onClick={() => {
+                      onSelectEntry?.(isSelected ? null : entry.id);
+                      onInspectEntry?.(entry.id);
+                    }}
                   >
                     <div className="tool-card-copy">
                       <strong>{entry.toolName ?? entry.author}</strong>
@@ -1937,146 +1951,11 @@ function JsonCollection({
   );
 }
 
-type TerminalOutputPreviewWritePlan =
-  | { kind: "append"; text: string }
-  | { kind: "reset"; text: string }
-  | { kind: "noop" };
-
-export const TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE = "\x1b[3J\x1b[H\x1b[2J";
-
-export function planTerminalOutputPreviewWrite(
-  previousText: string,
-  nextText: string,
-): TerminalOutputPreviewWritePlan {
-  if (nextText === previousText) {
-    return { kind: "noop" };
-  }
-  if (nextText.startsWith(previousText)) {
-    return { kind: "append", text: nextText.slice(previousText.length) };
-  }
-  return { kind: "reset", text: nextText };
-}
-
 function TerminalOutputPreview({ text }: { text: string }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const terminalRef = useRef<{
-    dispose: () => void;
-    write: (value: string) => void;
-  } | null>(null);
-  const fitAddonRef = useRef<{ fit: () => void } | null>(null);
-  const latestTextRef = useRef(text);
-  const writtenTextRef = useRef("");
-  const plainTextFallbackRef = useRef(false);
-
-  useEffect(() => {
-    latestTextRef.current = text;
-
-    if (plainTextFallbackRef.current) {
-      const container = containerRef.current;
-      if (container) {
-        container.textContent = text;
-      }
-      writtenTextRef.current = text;
-      return;
-    }
-
-    const terminal = terminalRef.current;
-    if (!terminal) {
-      return;
-    }
-
-    const plan = planTerminalOutputPreviewWrite(writtenTextRef.current, text);
-    if (plan.kind === "noop") {
-      return;
-    }
-
-    if (plan.kind === "reset") {
-      terminal.write(`${TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE}${plan.text}`);
-    } else {
-      terminal.write(plan.text);
-    }
-    writtenTextRef.current = text;
-  }, [text]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) {
-      return undefined;
-    }
-
-    let disposed = false;
-    let resizeObserver: ResizeObserver | null = null;
-
-    void Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")])
-      .then(([{ Terminal }, { FitAddon }]) => {
-        if (disposed) {
-          return;
-        }
-        const nextTerminal = new Terminal({
-          allowProposedApi: false,
-          convertEol: false,
-          cursorBlink: false,
-          cursorStyle: "block",
-          disableStdin: true,
-          fontFamily:
-            '"SFMono-Regular", "Consolas", "Liberation Mono", monospace',
-          fontSize: 12,
-          lineHeight: 1.45,
-          scrollback: 10_000,
-          theme: {
-            background: "#111827",
-            foreground: "#e7e5e4",
-            cursor: "#111827",
-            cursorAccent: "#111827",
-            selectionBackground: "#0f766e66",
-          },
-        });
-        const nextFitAddon = new FitAddon();
-        nextTerminal.loadAddon(nextFitAddon);
-        nextTerminal.open(container);
-        terminalRef.current = nextTerminal;
-        fitAddonRef.current = nextFitAddon;
-        const fit = () => {
-          try {
-            fitAddonRef.current?.fit();
-          } catch {
-            // Hidden or not-yet-laid-out details cannot be fitted until visible.
-          }
-        };
-        fit();
-        const initialText = latestTextRef.current;
-        nextTerminal.write(initialText);
-        writtenTextRef.current = initialText;
-        resizeObserver = new ResizeObserver(fit);
-        resizeObserver.observe(container);
-        queueMicrotask(fit);
-      })
-      .catch(() => {
-        if (!disposed) {
-          plainTextFallbackRef.current = true;
-          const latestText = latestTextRef.current;
-          container.textContent = latestText;
-          writtenTextRef.current = latestText;
-        }
-      });
-
-    return () => {
-      disposed = true;
-      resizeObserver?.disconnect();
-      terminalRef.current?.dispose();
-      terminalRef.current = null;
-      fitAddonRef.current = null;
-      plainTextFallbackRef.current = false;
-      writtenTextRef.current = "";
-    };
-  }, []);
-
   return (
-    <div
-      ref={containerRef}
-      className="tool-terminal-output-preview"
-      aria-label="Terminal-rendered command output"
-    />
+    <div className="tool-terminal-output-preview">
+      <TerminalOutputView text={text} />
+    </div>
   );
 }
 

@@ -1138,7 +1138,8 @@ export type RightPanelView =
   | "browser"
   | "terminal"
   | "workflow"
-  | "context-inspector";
+  | "context-inspector"
+  | "tool-inspector";
 
 export type FilePanelView = "preview" | "tree";
 

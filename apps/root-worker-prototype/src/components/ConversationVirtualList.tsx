@@ -42,6 +42,7 @@ type ConversationVirtualListProps = {
   searchMatchCellIds: Set<string>;
   selectedInjectedContextItemId?: string | null;
   onSelectInjectedContext?: (itemId: string) => void;
+  onSelectToolTransaction?: (itemId: string) => void;
 };
 
 type ViewportState = {
@@ -214,6 +215,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   searchMatchCellIds,
   selectedInjectedContextItemId = null,
   onSelectInjectedContext,
+  onSelectToolTransaction,
 }: ConversationVirtualListProps) {
   const measuredHeightsRef = useRef<Map<string, number>>(new Map());
   const measuredCellIdsRef = useRef<Set<string>>(new Set());
@@ -796,6 +798,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
                 onOpenArtifactUrl,
                 handleToolOpenChange,
                 handleToolEntrySelection,
+                onSelectToolTransaction,
                 selectedInjectedContextItemId,
                 onSelectInjectedContext,
               )}
@@ -832,6 +835,7 @@ function renderConversationCell(
   onOpenArtifactUrl: OpenUserLink,
   onToolOpenChange: (cellId: string, isOpen: boolean) => void,
   onToolEntrySelection: (cellId: string, entryId: string | null) => void,
+  onSelectToolTransaction: ((itemId: string) => void) | undefined,
   selectedInjectedContextItemId: string | null,
   onSelectInjectedContext?: (itemId: string) => void,
 ) {
@@ -862,6 +866,7 @@ function renderConversationCell(
         onToggleOpen={(open) => onToolOpenChange(cell.id, open)}
         selectedEntryId={selectedToolEntryId}
         onSelectEntry={(entryId) => onToolEntrySelection(cell.id, entryId)}
+        onInspectEntry={onSelectToolTransaction}
         onOpenUserLink={onOpenArtifactUrl}
       />
     );

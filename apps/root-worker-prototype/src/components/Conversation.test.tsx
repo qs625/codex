@@ -2080,14 +2080,11 @@ test("terminal output preview appends streaming growth without replaying full ou
 
 test("terminal output preview resets through the xterm write queue", () => {
   const source = readFileSync(
-    new URL("./Conversation.tsx", import.meta.url),
+    new URL("./TerminalOutputView.tsx", import.meta.url),
     "utf8",
   );
-  const previewStart = source.indexOf("function TerminalOutputPreview");
-  const previewEnd = source.indexOf(
-    "function toolOutputClassName",
-    previewStart,
-  );
+  const previewStart = source.indexOf("export function TerminalOutputView");
+  const previewEnd = source.length;
   const previewSource = source.slice(previewStart, previewEnd);
 
   assert.notEqual(previewStart, -1);

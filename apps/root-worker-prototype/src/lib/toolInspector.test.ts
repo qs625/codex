@@ -1,0 +1,233 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  buildToolInspectorViewModel,
+  boundedInspectorText,
+  findInspectableToolItem,
+  redactSensitiveValues,
+  shouldPruneToolInspectorSelection,
+} from "./toolInspector";
+import type { Thread, ThreadItem } from "../types";
+
+const builtin = (
+  overrides: Partial<Extract<ThreadItem, { type: "builtinToolCall" }>> = {},
+) =>
+  ({
+    type: "builtinToolCall",
+    id: "tool-1",
+    tool: "list_agents",
+    arguments: { path: "/root" },
+    status: "completed",
+    output: { agents: [{ path: "/root/worker" }] },
+    ...overrides,
+  }) satisfies Extract<ThreadItem, { type: "builtinToolCall" }>;
+
+test("ordinary tool inspector distinguishes pending, empty, value, and error", () => {
+  assert.deepEqual(
+    buildToolInspectorViewModel(
+      builtin({ status: "running", output: null }),
+    ).result,
+    { kind: "pending", partial: false },
+  );
+  assert.deepEqual(
+    buildToolInspectorViewModel(builtin({ output: null })).result,
+    { kind: "empty", emptyType: "null" },
+  );
+  assert.deepEqual(
+    buildToolInspectorViewModel(builtin({ output: [] })).result,
+    { kind: "empty", emptyType: "array" },
+  );
+  assert.deepEqual(
+    buildToolInspectorViewModel(builtin({ output: {} })).result,
+    { kind: "empty", emptyType: "object" },
+  );
+  assert.equal(
+    buildToolInspectorViewModel(builtin()).result.kind,
+    "value",
+  );
+
+  const failed = buildToolInspectorViewModel({
+    type: "mcpToolCall",
+    id: "mcp-1",
+    server: "docs",
+    tool: "read",
+    status: "failed",
+    arguments: { id: "doc-1" },
+    result: null,
+    error: { code: "NOT_FOUND", message: "Document missing" },
+    durationMs: 12,
+  }).result;
+  assert.deepEqual(failed, {
+    kind: "error",
+    code: "NOT_FOUND",
+    message: "Document missing",
+    details: { code: "NOT_FOUND", message: "Document missing" },
+  });
+});
+
+test("command inspector maps typed command facts without terminal ownership", () => {
+  const model = buildToolInspectorViewModel({
+    type: "commandExecution",
+    id: "command-1",
+    command: "pnpm test",
+    cwd: "/work/project",
+    status: "failed",
+    aggregatedOutput: "\u001b[31mfailed\u001b[0m\n",
+    exitCode: 1,
+    durationMs: 840,
+  });
+  assert.deepEqual(model.command, {
+    output: "\u001b[31mfailed\u001b[0m\n",
+    exitCode: 1,
+    durationMs: 840,
+    running: false,
+  });
+  assert.deepEqual(model.parameters, {
+    command: "pnpm test",
+    cwd: "/work/project",
+    initialWaitMs: null,
+    notifyOn: null,
+  });
+});
+
+test("selection resolves replayed typed items and live command items by id", () => {
+  const command = {
+    type: "commandExecution",
+    id: "live-command",
+    command: "tail -f output.log",
+    cwd: "/work",
+    status: "running",
+    aggregatedOutput: "line\n",
+    exitCode: null,
+    durationMs: null,
+  } satisfies Extract<ThreadItem, { type: "commandExecution" }>;
+  const thread = {
+    id: "thread-1",
+    turns: [{ items: [builtin()], id: "turn-1" }],
+    activeCommandItems: [command],
+  } as Thread;
+  assert.equal(findInspectableToolItem(thread, "tool-1")?.id, "tool-1");
+  assert.equal(
+    findInspectableToolItem(thread, "live-command")?.id,
+    "live-command",
+  );
+  assert.equal(findInspectableToolItem(thread, "missing"), null);
+});
+
+test("thread switching preserves the source selection and prunes only missing current items", () => {
+  assert.equal(
+    shouldPruneToolInspectorSelection({
+      itemExists: false,
+      selectedThreadId: "thread-b",
+      selectionThreadId: "thread-a",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPruneToolInspectorSelection({
+      itemExists: true,
+      selectedThreadId: "thread-a",
+      selectionThreadId: "thread-a",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPruneToolInspectorSelection({
+      itemExists: false,
+      selectedThreadId: "thread-a",
+      selectionThreadId: "thread-a",
+    }),
+    true,
+  );
+});
+
+test("unsupported typed values use the explicit unknown fallback", () => {
+  const cyclic: { self?: unknown } = {};
+  cyclic.self = cyclic;
+  assert.deepEqual(
+    buildToolInspectorViewModel(builtin({ output: cyclic })).result,
+    {
+      kind: "unknown",
+      value: "[Unserializable typed value]",
+    },
+  );
+});
+
+test("secret-shaped typed fields are redacted before display and copy", () => {
+  assert.deepEqual(
+    redactSensitiveValues({
+      api_key: "secret",
+      nested: { password: "hidden", visible: "ok" },
+      tokenCount: 4,
+    }),
+    {
+      api_key: "[REDACTED]",
+      nested: { password: "[REDACTED]", visible: "ok" },
+      tokenCount: 4,
+    },
+  );
+});
+
+test("cyclic parameters and errors remain bounded while secrets stay redacted", () => {
+  const parameters: Record<string, unknown> = { api_key: "secret" };
+  parameters.self = parameters;
+  const parameterModel = buildToolInspectorViewModel(
+    builtin({ arguments: parameters }),
+  );
+  assert.deepEqual(parameterModel.parameters, {
+    api_key: "[REDACTED]",
+    self: "[Circular]",
+  });
+
+  const error: Record<string, unknown> = {
+    message: "failed",
+    access_token: "secret",
+  };
+  error.self = error;
+  const errorResult = buildToolInspectorViewModel({
+    type: "mcpToolCall",
+    id: "mcp-cyclic",
+    server: "server",
+    tool: "tool",
+    status: "failed",
+    arguments: {},
+    result: null,
+    error,
+    durationMs: null,
+  }).result;
+  assert.deepEqual(errorResult, {
+    kind: "error",
+    code: null,
+    message: "failed",
+    details: {
+      message: "failed",
+      access_token: "[REDACTED]",
+      self: "[Circular]",
+    },
+  });
+});
+
+test("wide parameters retain complete redacted data while display is bounded", () => {
+  const wideArray = Array.from({ length: 20_000 }, (_, index) => index);
+  const redactedArray = redactSensitiveValues(wideArray) as unknown[];
+  assert.equal(redactedArray.length, 20_000);
+  assert.equal(redactedArray.at(-1), 19_999);
+
+  const wideObject: Record<string, number> = {};
+  for (let index = 0; index < 20_000; index += 1) {
+    wideObject[`field_${index}`] = index;
+  }
+  const redactedObject = redactSensitiveValues(wideObject) as Record<
+    string,
+    unknown
+  >;
+  assert.equal(Object.keys(redactedObject).length, 20_000);
+  assert.equal(redactedObject.field_19999, 19_999);
+
+  const fullText = JSON.stringify(redactedArray, null, 2);
+  const display = boundedInspectorText(fullText, 200, 20);
+  assert.equal(display.truncated, true);
+  assert.equal(display.visibleLines, 20);
+  assert.match(fullText, /19999/);
+});

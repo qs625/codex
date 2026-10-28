@@ -4106,6 +4106,10 @@ body.macos-window-chrome
   background: #111827;
 }
 
+.tool-terminal-output-preview > .terminal-output-view {
+  height: 100%;
+}
+
 .tool-terminal-output-preview .xterm,
 .tool-terminal-output-preview .xterm-screen {
   height: 100%;
@@ -4886,6 +4890,301 @@ body.macos-window-chrome
   background: rgba(255, 255, 255, 0.88);
   color: #475467;
   cursor: pointer;
+}
+
+.tool-inspector-view {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: rgba(252, 251, 249, 0.9);
+}
+
+.tool-inspector-close {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(16, 24, 40, 0.08);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #475467;
+  cursor: pointer;
+}
+
+.tool-inspector-header {
+  padding-right: 52px;
+  border-bottom: 1px solid rgba(120, 113, 108, 0.14);
+}
+
+.tool-inspector-header .panel-content-copy {
+  min-width: 0;
+}
+
+.tool-inspector-header h2 {
+  overflow: hidden;
+  margin: 2px 0 5px;
+  color: #292524;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-inspector-header-meta,
+.tool-inspector-section-header,
+.tool-inspector-section-actions,
+.tool-inspector-value-footer,
+.tool-command-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tool-inspector-header-meta {
+  color: #78716c;
+  font-size: 11px;
+}
+
+.tool-inspector-status {
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+
+.tool-inspector-status.completed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.tool-inspector-status.running {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.tool-inspector-status.error {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.tool-inspector-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 14px;
+}
+
+.tool-inspector-section {
+  position: relative;
+  margin-bottom: 14px;
+  border: 1px solid rgba(120, 113, 108, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.03);
+}
+
+.tool-inspector-section-header {
+  justify-content: space-between;
+  min-height: 38px;
+  padding: 0 11px;
+  border-bottom: 1px solid rgba(120, 113, 108, 0.12);
+}
+
+.tool-inspector-section-header h3 {
+  margin: 0;
+  color: #44403c;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.tool-inspector-copy,
+.tool-inspector-value-footer button,
+.tool-inspector-full-view button {
+  border: 0;
+  background: transparent;
+  color: #0f766e;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tool-inspector-value {
+  overflow: auto;
+  max-height: min(330px, 38vh);
+  margin: 0;
+  padding: 12px;
+  color: #292524;
+  font: 11px/1.55 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  white-space: pre;
+}
+
+.tool-inspector-value-footer {
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 0 11px;
+  border-top: 1px solid rgba(120, 113, 108, 0.1);
+  color: #a8a29e;
+  font-size: 10px;
+}
+
+.tool-inspector-empty-hint {
+  margin: 10px 12px 0;
+  color: #78716c;
+  font-size: 11px;
+}
+
+.tool-inspector-state,
+.tool-inspector-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px 14px;
+  color: #57534e;
+  font-size: 12px;
+}
+
+.tool-inspector-state strong,
+.tool-inspector-error strong {
+  color: #292524;
+  font-size: 13px;
+}
+
+.tool-inspector-state.pending {
+  min-height: 92px;
+  justify-content: center;
+}
+
+.tool-inspector-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #99f6e4;
+  border-top-color: #0f766e;
+  border-radius: 999px;
+  animation: tool-inspector-spin 0.8s linear infinite;
+}
+
+@keyframes tool-inspector-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tool-inspector-error {
+  border-left: 3px solid #dc2626;
+  background: #fff7f7;
+}
+
+.tool-inspector-error p {
+  margin: 0;
+  color: #7f1d1d;
+}
+
+.tool-inspector-error code {
+  border-radius: 5px;
+  padding: 2px 5px;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.tool-inspector-error details {
+  width: 100%;
+}
+
+.tool-inspector-section-actions {
+  justify-content: flex-end;
+  min-height: 30px;
+  padding: 0 10px;
+}
+
+.terminal-output-inspector {
+  background: #1c1917;
+}
+
+.terminal-output-controls {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #44403c;
+}
+
+.terminal-output-controls button {
+  border: 1px solid #57534e;
+  border-radius: 6px;
+  background: #292524;
+  color: #d6d3d1;
+  font-size: 10px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.tool-command-result .terminal-output-view {
+  height: min(430px, 50vh);
+  min-height: 210px;
+  padding: 9px 6px 6px 10px;
+  background: #1c1917;
+}
+
+.terminal-output-view .xterm,
+.terminal-output-view .xterm-screen {
+  height: 100%;
+}
+
+.terminal-output-view .xterm-viewport {
+  scrollbar-color: #57534e #1c1917;
+  scrollbar-width: thin;
+}
+
+.tool-command-footer {
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 11px;
+  border-top: 1px solid rgba(120, 113, 108, 0.12);
+  color: #78716c;
+  font-size: 11px;
+}
+
+.tool-command-footer .running {
+  color: #0f766e;
+}
+
+.tool-command-footer .exited {
+  color: #57534e;
+}
+
+.tool-inspector-full-view {
+  position: absolute;
+  z-index: 4;
+  inset: 8px;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border: 1px solid rgba(120, 113, 108, 0.2);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 18px 44px rgba(28, 25, 23, 0.18);
+}
+
+.tool-inspector-full-view header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(120, 113, 108, 0.14);
+}
+
+.tool-inspector-full-view pre {
+  overflow: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 14px;
+  font: 11px/1.55 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  white-space: pre;
 }
 
 .right-panel-body {
