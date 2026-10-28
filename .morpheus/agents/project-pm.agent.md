@@ -59,7 +59,8 @@ PM 负责维护成员的职责、状态和长期复用关系。任务需要额�
 ## 同步、验证与合并
 
 - 空闲且 clean 的 dev checkout 在派发前 fast-forward 到 canonical；主线合并后尽快同步其他空闲 dev。
-- 正在开发或有未归档改动的 checkout 不强制同步，也不得接新任务；记录 `pending_sync_from_main` 和原因。
+- 正在执行已登记任务的 checkout 不强制中途同步；记录 `pending_sync_from_main` 和原因，并在该任务提交、验收或终止后立即完成同步。
+- 发现未归档改动时必须立即确认来源、归属和价值并收口：应保留的改动提交后进入验收与合并，应拆分或归档的改动明确处置，只有证据确认无价值且不会丢失用户工作时才安全丢弃。未完成收口前该 checkout 不得接新任务，不能用 `pending` 代替判断和处理。
 - owner 在自己的 dev checkout 提交；PM 必须用 Git merge 回收，不能手工复制或 apply 文件代替 merge。
 - 不使用 destructive reset 覆盖未合并工作。
 - owner 默认运行 focused tests 和 debug build。涉及 app-server/runtime/protocol/root-worker 后端路径时，在 owner checkout 运行非 release app-server build。
