@@ -4205,14 +4205,14 @@ test("shows the Browser open action only for loaded HTML previews", () => {
     displayPath: "docs/share page.html",
     language: "html",
     content: "<main>Hello</main>",
-    browserUrl: "morpheus-file-preview://html/token-1/share%20page.html",
+    browserUrl: "file:///tmp/docs/share%20page.html",
   });
   const htmPreview = makePreview({
     path: "/tmp/docs/share.htm",
     displayPath: "docs/share.htm",
     language: "plaintext",
     content: "<main>Hello</main>",
-    browserUrl: "morpheus-file-preview://html/token-2/share.htm",
+    browserUrl: "file:///tmp/docs/share.htm",
   });
   const nonHtmlMarkup = renderPreviewPanel({
     preview: makePreview({
@@ -4257,7 +4257,7 @@ test("shows the Browser open action only for loaded HTML previews", () => {
   assert.equal(previewOpenInBrowserVisible(), false);
 });
 
-test("HTML Web action uses only the backend-issued safe preview URL", () => {
+test("HTML Web action uses only the backend-issued browser URL", () => {
   const { appSource } = readSources(["app"]);
   const openPreviewSource = sourceSlice(
     appSource,

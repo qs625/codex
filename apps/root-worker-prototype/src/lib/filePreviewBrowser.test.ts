@@ -28,7 +28,7 @@ function makePreview(overrides: Partial<FilePreview> = {}): FilePreview {
     },
     image: null,
     pdf: null,
-    browserUrl: "morpheus-file-preview://html/token-1/index.html",
+    browserUrl: "file:///tmp/index.html",
     ...overrides,
   };
 }
