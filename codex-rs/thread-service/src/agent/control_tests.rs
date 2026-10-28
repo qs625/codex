@@ -12,7 +12,6 @@ use crate::config::Config;
 use crate::config::ConfigBuilder;
 use crate::state_db_bridge::init_state_db;
 use assert_matches::assert_matches;
-use codex_agent_runtime::SpawnAgentForkMode;
 use codex_agent_runtime::ThreadIdleReason;
 use codex_agent_runtime::ThreadPostTurnState;
 use codex_context_manager::ContextualUserFragment;
@@ -883,7 +882,19 @@ fn has_subagent_notification(history_items: &[ResponseItem]) -> bool {
     })
 }
 
-/// Returns true when any message item contains `needle` in a text span.
+fn history_contains_inter_agent_communication(
+    history_items: &[ResponseItem],
+    expected: &InterAgentCommunication,
+) -> bool {
+    history_items.iter().any(|item| {
+        matches!(
+            item,
+            ResponseItem::InterAgentCommunication { communication, .. }
+                if communication == expected
+        )
+    })
+}
+
 fn history_contains_text(history_items: &[ResponseItem], needle: &str) -> bool {
     history_items.iter().any(|item| {
         let ResponseItem::Message { content, .. } = item else {
@@ -895,19 +906,6 @@ fn history_contains_text(history_items: &[ResponseItem], needle: &str) -> bool {
             }
             ContentItem::InputImage { .. } => false,
         })
-    })
-}
-
-fn history_contains_inter_agent_communication(
-    history_items: &[ResponseItem],
-    expected: &InterAgentCommunication,
-) -> bool {
-    history_items.iter().any(|item| {
-        matches!(
-            item,
-            ResponseItem::InterAgentCommunication { communication, .. }
-                if communication == expected
-        )
     })
 }
 
@@ -2559,8 +2557,6 @@ async fn spawn_external_agent_rejects_native_provider_before_registration() {
             "do work".to_string(),
             SessionSource::Exec,
             SpawnAgentOptions {
-                fork_parent_spawn_call_id: None,
-                fork_mode: None,
                 environments: None,
                 agent_mode: AgentMode::default(),
             },
@@ -2586,8 +2582,6 @@ async fn spawn_external_agent_accepts_codex_provider_before_session_source_check
             "do work".to_string(),
             SessionSource::Exec,
             SpawnAgentOptions {
-                fork_parent_spawn_call_id: None,
-                fork_mode: None,
                 environments: None,
                 agent_mode: AgentMode::default(),
             },
@@ -7059,7 +7053,7 @@ async fn spawn_agent_creates_thread_and_sends_prompt() {
 }
 
 #[tokio::test]
-async fn spawn_agent_can_fork_parent_thread_history_with_sanitized_items() {
+async fn spawn_agent_starts_with_independent_context() {
     let harness = AgentControlHarness::new().await;
     let mut parent_config = harness.config.clone();
     let _ = parent_config.features.enable(Feature::MultiAgentV2);
@@ -7157,14 +7151,10 @@ async fn spawn_agent_can_fork_parent_thread_history_with_sanitized_items() {
                 agent_nickname: None,
                 agent_role: None,
             })),
-            SpawnAgentOptions {
-                fork_parent_spawn_call_id: Some(parent_spawn_call_id.clone()),
-                fork_mode: Some(SpawnAgentForkMode::FullHistory),
-                ..Default::default()
-            },
+            SpawnAgentOptions::default(),
         )
         .await
-        .expect("forked spawn should succeed")
+        .expect("independent spawn should succeed")
         .thread_id;
 
     let child_thread = harness
@@ -7174,21 +7164,11 @@ async fn spawn_agent_can_fork_parent_thread_history_with_sanitized_items() {
         .expect("child thread should be registered");
     assert_ne!(child_thread_id, parent_thread_id);
     let history = child_thread.codex.session.clone_history().await;
-    let expected_history = [
-        ResponseItem::Message {
-            id: None,
-            role: "user".to_string(),
-            content: vec![ContentItem::InputText {
-                text: "parent seed context".to_string(),
-            }],
-            phase: None,
-        },
-        assistant_message("parent final answer", Some(MessagePhase::FinalAnswer)),
-    ];
-    assert_eq!(
-        history.raw_items(),
-        &expected_history,
-        "forked child history should keep only parent user messages and assistant final answers"
+    assert!(
+        !history_contains_text(history.raw_items(), "parent seed context")
+            && !history_contains_text(history.raw_items(), "parent final answer")
+            && !history_contains_text(history.raw_items(), "parent trigger message"),
+        "spawned child must not inherit parent rollout history"
     );
 
     let expected = (
@@ -7222,7 +7202,7 @@ async fn spawn_agent_can_fork_parent_thread_history_with_sanitized_items() {
 }
 
 #[tokio::test]
-async fn spawn_agent_fork_flushes_parent_rollout_before_loading_history() {
+async fn spawn_agent_does_not_inherit_unflushed_parent_rollout() {
     let harness = AgentControlHarness::new().await;
     let (parent_thread_id, parent_thread) = harness.start_thread().await;
     let turn_context = parent_thread.codex.session.new_default_turn().await;
@@ -7251,14 +7231,10 @@ async fn spawn_agent_fork_flushes_parent_rollout_before_loading_history() {
                 agent_nickname: None,
                 agent_role: None,
             })),
-            SpawnAgentOptions {
-                fork_parent_spawn_call_id: Some(parent_spawn_call_id.clone()),
-                fork_mode: Some(SpawnAgentForkMode::FullHistory),
-                ..Default::default()
-            },
+            SpawnAgentOptions::default(),
         )
         .await
-        .expect("forked spawn should flush parent rollout before loading history")
+        .expect("independent spawn should succeed")
         .thread_id;
 
     let child_thread = harness
@@ -7268,8 +7244,8 @@ async fn spawn_agent_fork_flushes_parent_rollout_before_loading_history() {
         .expect("child thread should be registered");
     let history = child_thread.codex.session.clone_history().await;
     assert!(
-        history_contains_text(history.raw_items(), "unflushed final answer"),
-        "forked child history should include unflushed assistant final answers after flushing the parent rollout"
+        !history_contains_text(history.raw_items(), "unflushed final answer"),
+        "spawned child must not inherit unflushed parent rollout"
     );
 
     let _ = harness
@@ -7284,7 +7260,7 @@ async fn spawn_agent_fork_flushes_parent_rollout_before_loading_history() {
 }
 
 #[tokio::test]
-async fn spawn_agent_fork_last_n_turns_keeps_only_recent_turns() {
+async fn spawn_agent_never_inherits_parent_turn_window() {
     let harness = AgentControlHarness::new().await;
     let (parent_thread_id, parent_thread) = harness.start_thread().await;
 
@@ -7372,14 +7348,10 @@ async fn spawn_agent_fork_last_n_turns_keeps_only_recent_turns() {
                 agent_nickname: None,
                 agent_role: None,
             })),
-            SpawnAgentOptions {
-                fork_parent_spawn_call_id: Some(parent_spawn_call_id.clone()),
-                fork_mode: Some(SpawnAgentForkMode::LastNTurns(2)),
-                ..Default::default()
-            },
+            SpawnAgentOptions::default(),
         )
         .await
-        .expect("forked spawn should keep only the last two turns")
+        .expect("independent spawn should succeed")
         .thread_id;
 
     let child_thread = harness
@@ -7391,19 +7363,19 @@ async fn spawn_agent_fork_last_n_turns_keeps_only_recent_turns() {
 
     assert!(
         !history_contains_text(history.raw_items(), "old parent context"),
-        "forked child history should drop parent context outside the requested last-N turn window"
+        "spawned child must not inherit old parent context"
     );
     assert!(
         !history_contains_text(history.raw_items(), "queued message"),
-        "forked child history should drop queued inter-agent messages outside the requested last-N turn window"
+        "spawned child must not inherit queued parent messages"
     );
     assert!(
         !history_contains_text(history.raw_items(), "triggered context"),
-        "forked child history should filter assistant inter-agent messages even when they fall inside the requested last-N turn window"
+        "spawned child must not inherit triggered parent messages"
     );
     assert!(
-        history_contains_text(history.raw_items(), "current parent task"),
-        "forked child history should keep the parent user message from the requested last-N turn window"
+        !history_contains_text(history.raw_items(), "current parent task"),
+        "spawned child must not inherit any parent turn window"
     );
 
     let _ = harness

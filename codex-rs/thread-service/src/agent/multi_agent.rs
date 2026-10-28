@@ -92,7 +92,6 @@ pub(crate) async fn spawn_external_agent_tool(
         model: None,
         reasoning_effort: None,
         service_tier: None,
-        fork_mode: None,
     };
     spawn_external_agent_request(session, turn, call_id, spawn_request).await
 }
@@ -657,29 +656,18 @@ async fn handle_spawn_agent_request(
             "spawn_agent is only for Morpheus native agents; use spawn_external_agent for external code agents".to_string(),
         ));
     }
-    if matches!(
-        request.fork_mode,
-        Some(codex_agent_runtime::SpawnAgentForkMode::FullHistory)
-    ) {
-        reject_full_fork_spawn_overrides(
-            role_name,
-            request.model.as_deref(),
-            request.reasoning_effort,
-        )?;
-    } else {
-        apply_requested_spawn_agent_model_overrides(
-            &session,
-            turn.as_ref(),
-            &mut config,
-            request.model.as_deref(),
-            request.reasoning_effort,
-        )
-        .await?;
-        refresh_spawn_cwd_agent_roles(&mut config).await?;
-        apply_role_to_config(&mut config, role_name)
-            .await
-            .map_err(FunctionCallError::RespondToModel)?;
-    }
+    apply_requested_spawn_agent_model_overrides(
+        &session,
+        turn.as_ref(),
+        &mut config,
+        request.model.as_deref(),
+        request.reasoning_effort,
+    )
+    .await?;
+    refresh_spawn_cwd_agent_roles(&mut config).await?;
+    apply_role_to_config(&mut config, role_name)
+        .await
+        .map_err(FunctionCallError::RespondToModel)?;
     apply_spawn_agent_service_tier(
         &session,
         &mut config,
@@ -724,10 +712,9 @@ async fn handle_spawn_agent_request(
             },
             Some(spawn_source),
             SpawnAgentOptions {
-                fork_parent_spawn_call_id: request.fork_mode.as_ref().map(|_| call_id.clone()),
-                fork_mode: request.fork_mode,
                 environments: Some(turn.spawn_agent_environment_selections(request.cwd.as_ref())),
                 agent_mode: Default::default(),
+                ..Default::default()
             },
         ))
         .await
@@ -868,8 +855,6 @@ async fn spawn_external_agent_request(
             request.message.clone(),
             spawn_source,
             SpawnAgentOptions {
-                fork_parent_spawn_call_id: None,
-                fork_mode: None,
                 environments: None,
                 agent_mode: Default::default(),
             },

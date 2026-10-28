@@ -30,7 +30,6 @@ use crate::runtime_shell_snapshot::ShellSnapshot;
 use crate::session::emit_subagent_session_started;
 use crate::session::session::ThreadWaitSource;
 use crate::thread::NewExternalRootThread;
-use crate::thread::NewThread;
 use crate::thread::ResumeThreadWithHistoryOptions;
 use crate::thread::ThreadConfigSnapshot;
 use crate::thread::ThreadServiceState;
@@ -68,7 +67,6 @@ use codex_agent_runtime::render_input_preview;
 use codex_agent_runtime::resolve_agent_reference_path;
 use codex_agent_runtime::root_last_task_message;
 use codex_agent_runtime::root_listed_agent;
-use codex_agent_runtime::select_forked_rollout_items;
 use codex_agent_runtime::should_ignore_descendant_shutdown_error;
 use codex_agent_runtime::should_release_agent_after_thread_request_error;
 use codex_agent_runtime::thread_lifecycle_is_active;
@@ -2486,19 +2484,8 @@ impl AgentControl {
         let notification_source = session_source.clone();
 
         // The same `AgentControl` is sent to spawn the thread.
-        let new_thread = match (session_source, options.fork_mode.as_ref()) {
-            (Some(session_source), Some(_)) => {
-                Box::pin(self.spawn_forked_thread(
-                    &state,
-                    config,
-                    session_source,
-                    &options,
-                    inherited_shell_snapshot,
-                    inherited_exec_policy,
-                ))
-                .await?
-            }
-            (Some(session_source), None) => {
+        let new_thread = match session_source {
+            Some(session_source) => {
                 Box::pin(state.spawn_new_thread_with_source(
                     config.clone(),
                     self.clone(),
@@ -2512,7 +2499,7 @@ impl AgentControl {
                 ))
                 .await?
             }
-            (None, _) => Box::pin(state.spawn_new_thread(config.clone(), self.clone())).await?,
+            None => Box::pin(state.spawn_new_thread(config.clone(), self.clone())).await?,
         };
         agent_metadata.agent_id = Some(new_thread.thread_id);
         let spawn_parent_thread_id = notification_source.as_ref().and_then(|source| {
@@ -2612,97 +2599,6 @@ impl AgentControl {
             metadata: agent_metadata,
             status: self.get_status(new_thread.thread_id).await,
         })
-    }
-
-    async fn spawn_forked_thread(
-        &self,
-        state: &Arc<ThreadServiceState>,
-        config: config_service::Config,
-        session_source: SessionSource,
-        options: &SpawnAgentOptions,
-        inherited_shell_snapshot: Option<Arc<ShellSnapshot>>,
-        inherited_exec_policy: Option<Arc<permissions_service::ExecPolicyManager>>,
-    ) -> CodexResult<NewThread> {
-        if options.fork_parent_spawn_call_id.is_none() {
-            return Err(CodexErr::Fatal(
-                "spawn_agent fork requires a parent spawn call id".to_string(),
-            ));
-        }
-        let Some(fork_mode) = options.fork_mode.as_ref() else {
-            return Err(CodexErr::Fatal(
-                "spawn_agent fork requires a fork mode".to_string(),
-            ));
-        };
-        let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id, ..
-        }) = &session_source
-        else {
-            return Err(CodexErr::Fatal(
-                "spawn_agent fork requires a thread-spawn session source".to_string(),
-            ));
-        };
-
-        let parent_thread_id = *parent_thread_id;
-        let parent_thread = state.get_thread(parent_thread_id).await.ok();
-        if let Some(parent_thread) = parent_thread.as_ref() {
-            // `record_conversation_items` only queues persistence writes asynchronously.
-            // Flush before snapshotting store history for a fork.
-            parent_thread.ensure_rollout_materialized().await;
-            parent_thread.flush_rollout().await?;
-        }
-
-        let parent_history = state
-            .read_stored_thread(ReadThreadParams {
-                thread_id: parent_thread_id,
-                include_archived: true,
-                include_history: true,
-            })
-            .await?
-            .history
-            .ok_or_else(|| {
-                CodexErr::Fatal(format!(
-                    "parent thread history unavailable for fork: {parent_thread_id}"
-                ))
-            })?;
-
-        // MultiAgentV2 root/subagent usage hints are injected as standalone developer
-        // messages at thread start. When forking history, drop hints from the parent
-        // so the child gets a fresh hint that matches its own session source/config.
-        let multi_agent_v2_usage_hint_texts_to_filter: Vec<String> =
-            if let Some(parent_thread) = parent_thread.as_ref() {
-                parent_thread
-                    .codex
-                    .session
-                    .configured_multi_agent_v2_usage_hint_texts()
-                    .await
-            } else {
-                [
-                    config.multi_agent_v2.root_agent_usage_hint_text.clone(),
-                    config.multi_agent_v2.subagent_usage_hint_text.clone(),
-                ]
-                .into_iter()
-                .flatten()
-                .collect()
-            };
-        let forked_rollout_items = select_forked_rollout_items(
-            parent_history.items,
-            fork_mode,
-            &multi_agent_v2_usage_hint_texts_to_filter,
-        );
-
-        state
-            .fork_thread_with_source(
-                config.clone(),
-                InitialHistory::Forked(forked_rollout_items),
-                self.clone(),
-                session_source,
-                /*thread_source*/ Some(ThreadSource::Subagent),
-                /*persist_extended_history*/ false,
-                inherited_shell_snapshot,
-                inherited_exec_policy,
-                options.environments.clone(),
-            )
-            .await
     }
 
     async fn resume_single_agent_from_rollout(
@@ -3758,8 +3654,6 @@ impl AgentControl {
                         args.message,
                         spawn_source,
                         SpawnAgentOptions {
-                            fork_parent_spawn_call_id: None,
-                            fork_mode: None,
                             environments: None,
                             agent_mode: AgentMode::default(),
                         },

@@ -136,7 +136,7 @@ fn spawn_agent_tool_v2_requires_task_name_and_lists_visible_models() {
     assert!(properties.contains_key("message"));
     assert!(properties.contains_key("cwd"));
     assert!(!properties.contains_key("provider"));
-    assert!(properties.contains_key("fork_turns"));
+    assert!(!properties.contains_key("fork_turns"));
     assert!(!properties.contains_key("agent_mode"));
     assert!(!properties.contains_key("items"));
     assert!(!properties.contains_key("fork_context"));
@@ -453,13 +453,7 @@ fn spawn_external_agent_shares_common_fields_but_excludes_native_only_options() 
         vec!["task_name".to_string(), "message".to_string()]
     );
     assert!(external_properties.contains_key("provider"));
-    for native_only_field in [
-        "agent_type",
-        "model",
-        "reasoning_effort",
-        "service_tier",
-        "fork_turns",
-    ] {
+    for native_only_field in ["agent_type", "model", "reasoning_effort", "service_tier"] {
         assert!(
             native_properties.contains_key(native_only_field),
             "native spawn should keep native-only field {native_only_field}"

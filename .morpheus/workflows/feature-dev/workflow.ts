@@ -82,7 +82,6 @@ export default defineWorkflow({
     const explorer = await wf.Agent("explorer", {
       parent: "research",
       type: "explorer",
-      fork_turns: "none",
       cwd: wf.inputs.cwd,
       message: `只读调研任务：${wf.inputs.objective}`
     });
@@ -92,7 +91,6 @@ export default defineWorkflow({
     const owner = await wf.Agent("owner", {
       parent: "implement",
       type: "feature-owner",
-      fork_turns: "none",
       cwd: wf.inputs.cwd,
       message: `根据调研结果实现任务：${wf.inputs.objective}\n\n调研结果：${research.text}`
     });
@@ -102,7 +100,6 @@ export default defineWorkflow({
     const reviewer = await wf.Agent("reviewer", {
       parent: "review_fix",
       type: "code-review",
-      fork_turns: "none",
       cwd: wf.inputs.cwd,
       message: `审查 owner 的实现，优先找阻塞问题、行为回归和测试缺口。只做代码评审，不执行命令，也不委派 tester。\n\n实现结果：${implementation.text}`
     });

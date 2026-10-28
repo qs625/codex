@@ -419,8 +419,6 @@ export interface WorkflowAgentOptions {
   reasoning_effort?: string;
   serviceTier?: string;
   service_tier?: string;
-  forkTurns?: string;
-  fork_turns?: string;
 }
 
 export interface WorkflowAgent {

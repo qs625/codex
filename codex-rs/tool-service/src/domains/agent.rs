@@ -21,7 +21,6 @@ use crate::planning::create_report_agent_job_result_tool;
 use crate::planning::create_spawn_agent_tool_v2;
 use crate::planning::create_spawn_agents_on_csv_tool;
 use crate::planning::create_spawn_external_agent_tool;
-use codex_agent_runtime::SpawnAgentForkMode;
 use codex_agent_runtime::SpawnAgentProvider;
 use codex_agent_runtime::SpawnAgentToolRequest;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -134,21 +133,13 @@ impl<'a> BuiltinToolDisplayLifecycle<'a> {
         self.emit(BuiltinToolCallStatus::Failed, Some(output)).await;
     }
 
-    async fn emit(
-        &self,
-        status: BuiltinToolCallStatus,
-        output: Option<serde_json::Value>,
-    ) {
+    async fn emit(&self, status: BuiltinToolCallStatus, output: Option<serde_json::Value>) {
         self.session
             .emit_event(self.turn, self.event(status, output))
             .await;
     }
 
-    fn event(
-        &self,
-        status: BuiltinToolCallStatus,
-        output: Option<serde_json::Value>,
-    ) -> EventMsg {
+    fn event(&self, status: BuiltinToolCallStatus, output: Option<serde_json::Value>) -> EventMsg {
         let event = BuiltinToolCallDisplayEvent {
             thread_id: self.session.conversation_id(),
             turn_id: self.turn.runtime_turn_id_str().to_string(),
@@ -892,14 +883,6 @@ fn from_runtime_spawn_request(
         model: request.model,
         reasoning_effort: request.reasoning_effort,
         service_tier: request.service_tier,
-        fork_mode: request.fork_mode.map(|mode| match mode {
-            SpawnAgentForkMode::FullHistory => {
-                thread_service_api::ThreadSpawnAgentForkMode::FullHistory
-            }
-            SpawnAgentForkMode::LastNTurns(last_n_turns) => {
-                thread_service_api::ThreadSpawnAgentForkMode::LastNTurns { last_n_turns }
-            }
-        }),
     }
 }
 
@@ -932,13 +915,10 @@ struct SpawnAgentArgs {
     model: Option<String>,
     reasoning_effort: Option<ReasoningEffort>,
     service_tier: Option<String>,
-    fork_turns: Option<String>,
-    fork_context: Option<bool>,
 }
 
 impl SpawnAgentArgs {
     fn into_request(self) -> Result<SpawnAgentToolRequest, FunctionCallError> {
-        let fork_mode = self.fork_mode()?;
         Ok(SpawnAgentToolRequest {
             message: self.message,
             task_name: self.task_name,
@@ -948,43 +928,7 @@ impl SpawnAgentArgs {
             model: self.model,
             reasoning_effort: self.reasoning_effort,
             service_tier: self.service_tier,
-            fork_mode,
         })
-    }
-
-    fn fork_mode(&self) -> Result<Option<SpawnAgentForkMode>, FunctionCallError> {
-        if self.fork_context.is_some() {
-            return Err(FunctionCallError::RespondToModel(
-                "fork_context is not supported in MultiAgentV2; use fork_turns instead".to_string(),
-            ));
-        }
-
-        let fork_turns = self
-            .fork_turns
-            .as_deref()
-            .map(str::trim)
-            .filter(|fork_turns| !fork_turns.is_empty())
-            .unwrap_or("all");
-
-        if fork_turns.eq_ignore_ascii_case("none") {
-            return Ok(None);
-        }
-        if fork_turns.eq_ignore_ascii_case("all") {
-            return Ok(Some(SpawnAgentForkMode::FullHistory));
-        }
-
-        let last_n_turns = fork_turns.parse::<usize>().map_err(|_| {
-            FunctionCallError::RespondToModel(
-                "fork_turns must be `none`, `all`, or a positive integer string".to_string(),
-            )
-        })?;
-        if last_n_turns == 0 {
-            return Err(FunctionCallError::RespondToModel(
-                "fork_turns must be `none`, `all`, or a positive integer string".to_string(),
-            ));
-        }
-
-        Ok(Some(SpawnAgentForkMode::LastNTurns(last_n_turns)))
     }
 }
 
@@ -1343,10 +1287,7 @@ mod tests {
             assert_eq!(completed.tool, tool);
             assert_eq!(failed.tool, tool);
             assert_eq!(started.arguments, json!({}));
-            assert_eq!(
-                started.output,
-                Some(json!({"currentTimeoutMs": 60_000}))
-            );
+            assert_eq!(started.output, Some(json!({"currentTimeoutMs": 60_000})));
             assert_eq!(
                 completed.output,
                 Some(json!({"timedOut": true, "sourceHint": "timeout"}))
@@ -1432,6 +1373,26 @@ mod tests {
         let error = output["error"].as_str().expect("error");
         assert_eq!(error.chars().count(), READ_AGENT_DISPLAY_TEXT_LIMIT + 3);
         assert!(error.ends_with("..."));
+    }
+
+    #[test]
+    fn spawn_agent_arguments_reject_removed_fork_fields() {
+        for removed_field in ["fork_turns", "forkTurns"] {
+            let arguments = json!({
+                "message": "implement this",
+                "task_name": "owner",
+                (removed_field): "none",
+            })
+            .to_string();
+
+            let error = spawn_agent_request_from_arguments(&arguments)
+                .expect_err("removed fork field should be rejected");
+            let FunctionCallError::RespondToModel(message) = error else {
+                panic!("expected model-visible parse error");
+            };
+            assert!(message.contains("unknown field"));
+            assert!(message.contains(removed_field));
+        }
     }
 
     #[tokio::test]

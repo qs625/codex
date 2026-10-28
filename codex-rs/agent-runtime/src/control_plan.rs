@@ -1,6 +1,5 @@
 use crate::AgentMetadata;
 use crate::AgentMode;
-use crate::SpawnAgentForkMode;
 use crate::SpawnReservation;
 use protocol::AgentPath;
 use protocol::ThreadId;
@@ -22,8 +21,6 @@ const ROOT_LAST_TASK_MESSAGE: &str = "Main thread";
 
 #[derive(Clone, Debug, Default)]
 pub struct SpawnAgentOptions {
-    pub fork_parent_spawn_call_id: Option<String>,
-    pub fork_mode: Option<SpawnAgentForkMode>,
     pub environments: Option<Vec<TurnEnvironmentSelection>>,
     pub agent_mode: AgentMode,
 }

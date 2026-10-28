@@ -25,7 +25,6 @@ use thread_service_api::ThreadPollEvent;
 use thread_service_api::ThreadPollEventRequest;
 use thread_service_api::ThreadPollEventResult;
 use thread_service_api::ThreadServiceFuture;
-use thread_service_api::ThreadSpawnAgentForkMode;
 use thread_service_api::ThreadSpawnAgentRequest;
 use thread_service_api::ThreadSpawnAgentResult;
 use thread_service_api::ThreadTurnCapability;
@@ -795,13 +794,10 @@ struct WorkflowSpawnAgentArgs {
     model: Option<String>,
     reasoning_effort: Option<protocol::openai_models::ReasoningEffort>,
     service_tier: Option<String>,
-    fork_turns: Option<String>,
-    fork_context: Option<bool>,
 }
 
 impl WorkflowSpawnAgentArgs {
     fn into_request(self) -> Result<ThreadSpawnAgentRequest, FunctionCallError> {
-        let fork_mode = self.fork_mode()?;
         Ok(ThreadSpawnAgentRequest {
             message: self.message,
             task_name: self.task_name,
@@ -811,43 +807,7 @@ impl WorkflowSpawnAgentArgs {
             model: self.model,
             reasoning_effort: self.reasoning_effort,
             service_tier: self.service_tier,
-            fork_mode,
         })
-    }
-
-    fn fork_mode(&self) -> Result<Option<ThreadSpawnAgentForkMode>, FunctionCallError> {
-        if self.fork_context.is_some() {
-            return Err(FunctionCallError::RespondToModel(
-                "fork_context is not supported in MultiAgentV2; use fork_turns instead".to_string(),
-            ));
-        }
-
-        let fork_turns = self
-            .fork_turns
-            .as_deref()
-            .map(str::trim)
-            .filter(|fork_turns| !fork_turns.is_empty())
-            .unwrap_or("all");
-
-        if fork_turns.eq_ignore_ascii_case("none") {
-            return Ok(None);
-        }
-        if fork_turns.eq_ignore_ascii_case("all") {
-            return Ok(Some(ThreadSpawnAgentForkMode::FullHistory));
-        }
-
-        let last_n_turns = fork_turns.parse::<usize>().map_err(|_| {
-            FunctionCallError::RespondToModel(
-                "fork_turns must be `none`, `all`, or a positive integer string".to_string(),
-            )
-        })?;
-        if last_n_turns == 0 {
-            return Err(FunctionCallError::RespondToModel(
-                "fork_turns must be `none`, `all`, or a positive integer string".to_string(),
-            ));
-        }
-
-        Ok(Some(ThreadSpawnAgentForkMode::LastNTurns { last_n_turns }))
     }
 }
 

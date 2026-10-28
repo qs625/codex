@@ -2620,12 +2620,9 @@ impl codex_extension_api::ContextContributor for CountingPromptContributor {
         Box<dyn std::future::Future<Output = Vec<codex_extension_api::PromptFragment>> + Send + 'a>,
     > {
         Box::pin(async move {
-            self.calls
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             vec![
-                codex_extension_api::PromptFragment::developer_policy(
-                    "counted developer fragment",
-                ),
+                codex_extension_api::PromptFragment::developer_policy("counted developer fragment"),
                 codex_extension_api::PromptFragment::new(
                     codex_extension_api::PromptSlot::ContextualUser,
                     "counted contextual fragment",
@@ -2823,21 +2820,6 @@ async fn build_initial_context_adds_multi_agent_v2_usage_hints_when_feature_disa
             .iter()
             .any(|message| message.as_slice() == ["Root guidance."]),
         "expected root usage hint even when legacy feature is disabled, got {developer_messages:?}"
-    );
-}
-
-#[tokio::test]
-async fn configured_multi_agent_v2_usage_hint_texts_returns_configured_texts() {
-    let (session, _turn_context) = make_multi_agent_v2_usage_hint_test_session().await;
-
-    let hint_texts = session.configured_multi_agent_v2_usage_hint_texts().await;
-
-    assert_eq!(
-        hint_texts,
-        vec![
-            "Root guidance.".to_string(),
-            "Subagent guidance.".to_string()
-        ]
     );
 }
 

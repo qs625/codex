@@ -1383,36 +1383,6 @@ impl ThreadService {
         Ok(new_thread)
     }
 
-    // TODO(jif) merge with fork_agent
-    /// Spawn a subagent by forking persisted history from `forked_from_thread_id`.
-    pub async fn spawn_subagent(
-        &self,
-        forked_from_thread_id: ThreadId,
-        mut options: StartThreadOptions,
-    ) -> CodexResult<NewThread> {
-        let fork_source = self.get_thread(forked_from_thread_id).await?;
-        // Persist queued rollout updates before reading the fork snapshot.
-        fork_source.ensure_rollout_materialized().await;
-        fork_source.flush_rollout().await?;
-        let stored_thread = fork_source
-            .read_thread(
-                /*include_archived*/ true, /*include_history*/ true,
-            )
-            .await
-            .map_err(|err| {
-                CodexErr::Fatal(format!(
-                    "failed to read subagent fork source {forked_from_thread_id}: {err}"
-                ))
-            })?;
-        let history = stored_thread_to_initial_history(stored_thread, fork_source.rollout_path())?;
-        options.initial_history = fork_history_from_snapshot(
-            ForkSnapshot::Interrupted,
-            history,
-            interrupted_turn_history_marker_from_config(&options.config),
-        );
-        self.start_thread_with_options(options).await
-    }
-
     /// Fork a loaded live thread after first materializing and flushing its latest rollout.
     pub async fn fork_live_thread_from_current_history<S>(
         &self,
@@ -2859,42 +2829,6 @@ impl ThreadServiceState {
             thread_source,
             Vec::new(),
             /*persist_extended_history*/ false,
-            /*metrics_service_name*/ None,
-            inherited_shell_snapshot,
-            inherited_exec_policy,
-            /*parent_trace*/ None,
-            environments,
-            /*user_shell_override*/ None,
-        ))
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn fork_thread_with_source(
-        &self,
-        config: Config,
-        initial_history: InitialHistory,
-        agent_control: AgentControl,
-        session_source: SessionSource,
-        thread_source: Option<ThreadSource>,
-        persist_extended_history: bool,
-        inherited_shell_snapshot: Option<Arc<ShellSnapshot>>,
-        inherited_exec_policy: Option<Arc<permissions_service::ExecPolicyManager>>,
-        environments: Option<Vec<TurnEnvironmentSelection>>,
-    ) -> CodexResult<NewThread> {
-        let environments = environments.unwrap_or_else(|| {
-            default_thread_environment_selections(self.environment_manager.as_ref(), &config.cwd)
-        });
-        Box::pin(self.spawn_thread_with_source(
-            config,
-            initial_history,
-            agent_control,
-            session_source,
-            /*root_agent_metadata*/ None,
-            /*root_thread_mode*/ None,
-            thread_source,
-            Vec::new(),
-            persist_extended_history,
             /*metrics_service_name*/ None,
             inherited_shell_snapshot,
             inherited_exec_policy,

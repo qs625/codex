@@ -52,7 +52,7 @@ PM 负责维护成员的职责、状态和长期复用关系。任务需要额�
 - 主 checkout 只用于 PM 集成、安装交付和确需 canonical 独占的任务。
 - 普通开发只在三个固定 dev checkout 中进行；每个 checkout 同时只能有一个 active owner 任务。
 - 固定 owner thread 和其 `<owner>/reviewer` 应长期复用；仅在不存在或不可用时重建。
-- 创建 subagent 一律使用 `fork_turns=none`。
+- 创建 subagent 默认使用独立上下文；通过明确 task message 传递所需信息。
 - 普通开发最多同时三个 in-progress owner；只要依赖、文件、共享 contract 和验证归因可隔离，就主动并行。
 - 派发前检查 active work、未合并 diff、目标文件、共享 schema/protocol/语义热点和 checkout 基线。
 

@@ -221,13 +221,6 @@ pub struct ThreadDiscoveryContext {
     pub project_roots: Vec<PathBuf>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ThreadSpawnAgentForkMode {
-    FullHistory,
-    LastNTurns { last_n_turns: usize },
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadSpawnAgentProvider {
@@ -249,7 +242,6 @@ pub struct ThreadSpawnAgentRequest {
     pub model: Option<String>,
     pub reasoning_effort: Option<ReasoningEffort>,
     pub service_tier: Option<String>,
-    pub fork_mode: Option<ThreadSpawnAgentForkMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

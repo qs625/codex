@@ -2100,7 +2100,6 @@ dependencies = [
  "pretty_assertions",
  "protocol",
  "rand 0.9.3",
- "rollout-api",
  "serde",
  "serde_json",
  "state-api",

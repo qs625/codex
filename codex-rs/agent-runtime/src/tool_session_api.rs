@@ -10,7 +10,6 @@ use serde::Serialize;
 use tool_service_api::FunctionCallError;
 
 use crate::ListedAgent;
-use crate::SpawnAgentForkMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -31,7 +30,6 @@ pub struct SpawnAgentToolRequest {
     pub model: Option<String>,
     pub reasoning_effort: Option<ReasoningEffort>,
     pub service_tier: Option<String>,
-    pub fork_mode: Option<SpawnAgentForkMode>,
 }
 
 #[derive(Debug, Clone)]
