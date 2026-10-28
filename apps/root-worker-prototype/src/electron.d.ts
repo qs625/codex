@@ -322,6 +322,20 @@ declare global {
           kind: "file" | "directory";
         }>;
       }>;
+      startLocalDirectoryWatch: (target: string) => Promise<{
+        watchId: string;
+        rootPath: string;
+      }>;
+      stopLocalDirectoryWatch: (
+        watchId: string,
+      ) => Promise<{ ok: true }>;
+      subscribeLocalDirectoryChanges: (
+        listener: (event: {
+          watchId: string;
+          rootPath: string;
+          changedPaths: string[];
+        }) => void,
+      ) => () => void;
       readLocalImage: (target: string) => Promise<{
         path: string;
         name: string;

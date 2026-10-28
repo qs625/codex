@@ -2695,11 +2695,11 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /kind: "terminal",[\s\S]*title: "Terminal"/,
     /filePanelView="preview"/,
     /\[target\]: payload\.entries/,
-    /\[payload\.path\]: payload\.entries/,
+    /reconcileFileTreeDirectory\([\s\S]*current,[\s\S]*payload\.path,[\s\S]*payload\.entries/,
     /setExpandedTreeDirectories\(\[\]\);[\s\S]*if \(rightPanelView === "preview" && selectedThread\?\.cwd\) \{[\s\S]*loadFileTreeDirectory\(selectedThread\.cwd\)/,
     /const previousRightPanelViewRef = useRef<RightPanelView>\(rightPanelView\)/,
     /useEffect\(\(\) => \{[\s\S]*const previousRightPanelView = previousRightPanelViewRef\.current;[\s\S]*previousRightPanelViewRef\.current = rightPanelView;[\s\S]*previousRightPanelView !== "preview"[\s\S]*rightPanelView === "preview"[\s\S]*ensureFileTreeDirectoryLoaded\(selectedThread\.cwd\)/,
-    /fileTreeEntriesByPath\[target\] \|\| fileTreeLoadingPath === target/,
+    /fileTreeEntriesByPath\[target\] \|\|[\s\S]*fileTreeLoadTrackerRef\.current\.loading\.has\(target\)/,
     /function handleOpenTreeFile\(target: string\) \{[\s\S]*openFilePathInWorkspace\(target\)/,
     /if \(rightPanelView === "preview"\) \{[\s\S]*setRightPanelView\("skills"\)/,
     /activeWorkspaceTab\?\.kind !== "file"/,
@@ -3754,6 +3754,26 @@ test("cwd tree file opens stay on normal file preview routing", () => {
   });
 
   assert.deepEqual(calls, ["clear-diff", "open:/repo/src/modified.ts"]);
+});
+
+test("cwd tree subscribes to live disk changes with session cleanup", () => {
+  const { appSource } = readSources(["app"]);
+  assert.match(
+    appSource,
+    /subscribeLocalDirectoryChanges\([\s\S]*fileTreeSessionTokenRef\.current !== sessionToken[\s\S]*fileTreeDirectoriesToRefresh\([\s\S]*refreshFileTreeDirectory\(directory\)/,
+  );
+  assert.match(
+    appSource,
+    /startLocalDirectoryWatch\(cwd\)[\s\S]*return \(\) => \{[\s\S]*unsubscribe\(\);[\s\S]*stopLocalDirectoryWatch\(watchId\)/,
+  );
+  assert.match(
+    appSource,
+    /reconcileFileTreeDirectory\([\s\S]*current,[\s\S]*payload\.path,[\s\S]*payload\.entries/,
+  );
+  assert.match(
+    appSource,
+    /requestFileTreeDirectoryRefresh\([\s\S]*fileTreeLoadTrackerRef\.current,[\s\S]*target[\s\S]*loadFileTreeDirectory\(target\)/,
+  );
 });
 
 test("cwd tree file routing does not keep changed-file diff status lookups", () => {

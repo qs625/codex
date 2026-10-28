@@ -66,6 +66,18 @@ import {
 } from "./lib/filePreviewMemory";
 import { isHtmlFilePreview } from "./lib/filePreviewBrowser";
 import {
+  beginFileTreeDirectoryLoad,
+  createFileTreeLoadTracker,
+  fileTreeDirectoriesToRefresh,
+  fileTreeDescendantPathsToRemove,
+  finishFileTreeDirectoryLoad,
+  invalidateFileTreeDirectoryLoads,
+  pruneFileTreeDescendants,
+  reconcileFileTreeDirectory,
+  requestFileTreeDirectoryRefresh,
+  resetFileTreeLoadTracker,
+} from "./lib/fileTreeLiveRefresh";
+import {
   readImageBlob,
   readImageFile,
   revokeComposerImage,
@@ -604,6 +616,8 @@ function App() {
   const selectedThreadIdRef = useRef<string | null>(null);
   const selectedThreadCwdRef = useRef<string | null>(null);
   const fileTreeSessionTokenRef = useRef(0);
+  const fileTreeEntriesByPathRef = useRef<Record<string, FileTreeEntry[]>>({});
+  const fileTreeLoadTrackerRef = useRef(createFileTreeLoadTracker());
   const previousRightPanelViewRef = useRef<RightPanelView>(rightPanelView);
   const previousContextInspectorViewRef = useRef<RightPanelView>("skills");
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
@@ -669,6 +683,7 @@ function App() {
 
   threadsRef.current = threads;
   workspaceTabsRef.current = workspaceTabs;
+  fileTreeEntriesByPathRef.current = fileTreeEntriesByPath;
 
   useEffect(() => {
     void loadBootstrap();
@@ -1162,7 +1177,9 @@ function App() {
 
   useEffect(() => {
     setFileTreeEntriesByPath({});
+    fileTreeEntriesByPathRef.current = {};
     setFileTreeLoadingPath(null);
+    resetFileTreeLoadTracker(fileTreeLoadTrackerRef.current);
     setFileTreeErrorsByPath({});
     setExpandedTreeDirectories([]);
     fileTreeSessionTokenRef.current += 1;
@@ -1170,6 +1187,78 @@ function App() {
       void loadFileTreeDirectory(selectedThread.cwd);
     }
   }, [selectedThread?.cwd, selectedThreadId]);
+
+  useEffect(() => {
+    const cwd = selectedThread?.cwd;
+    if (rightPanelView !== "preview" || isRightPanelCollapsed || !cwd) {
+      return undefined;
+    }
+    const sessionToken = fileTreeSessionTokenRef.current;
+    let disposed = false;
+    let watchId: string | null = null;
+    const unsubscribe = window.codexDesktop.subscribeLocalDirectoryChanges(
+      (event) => {
+        if (
+          disposed ||
+          event.watchId !== watchId ||
+          fileTreeSessionTokenRef.current !== sessionToken ||
+          selectedThreadCwdRef.current !== cwd
+        ) {
+          return;
+        }
+        for (const directory of fileTreeDirectoriesToRefresh({
+          changedPaths: event.changedPaths,
+          loadedDirectories: Object.keys(fileTreeEntriesByPathRef.current),
+          root: event.rootPath,
+        })) {
+          refreshFileTreeDirectory(directory);
+        }
+      },
+    );
+
+    void window.codexDesktop
+      .startLocalDirectoryWatch(cwd)
+      .then((watch) => {
+        if (disposed) {
+          void window.codexDesktop.stopLocalDirectoryWatch(watch.watchId);
+          return;
+        }
+        watchId = watch.watchId;
+        const loadedDirectories = Object.keys(
+          fileTreeEntriesByPathRef.current,
+        );
+        for (const directory of loadedDirectories.length
+          ? loadedDirectories
+          : [cwd]) {
+          refreshFileTreeDirectory(directory);
+        }
+      })
+      .catch((watchError) => {
+        if (
+          !disposed &&
+          fileTreeSessionTokenRef.current === sessionToken &&
+          selectedThreadCwdRef.current === cwd
+        ) {
+          setFileTreeErrorsByPath((current) => ({
+            ...current,
+            [cwd]: toErrorMessage(watchError),
+          }));
+        }
+      });
+
+    return () => {
+      disposed = true;
+      unsubscribe();
+      if (watchId) {
+        void window.codexDesktop.stopLocalDirectoryWatch(watchId);
+      }
+    };
+  }, [
+    isRightPanelCollapsed,
+    rightPanelView,
+    selectedThread?.cwd,
+    selectedThreadId,
+  ]);
 
   useEffect(() => {
     const previousRightPanelView = previousRightPanelViewRef.current;
@@ -3847,6 +3936,13 @@ function App() {
   }
 
   async function loadFileTreeDirectory(target: string) {
+    const requestGeneration = beginFileTreeDirectoryLoad(
+      fileTreeLoadTrackerRef.current,
+      target,
+    );
+    if (requestGeneration === null) {
+      return;
+    }
     const requestThreadId = selectedThreadIdRef.current;
     const requestCwd = selectedThreadCwdRef.current;
     const sessionToken = fileTreeSessionTokenRef.current;
@@ -3869,19 +3965,40 @@ function App() {
       };
       if (
         fileTreeSessionTokenRef.current !== sessionToken ||
+        fileTreeLoadTrackerRef.current.generations.get(target) !==
+          requestGeneration ||
         selectedThreadIdRef.current !== requestThreadId ||
         selectedThreadCwdRef.current !== requestCwd
       ) {
         return;
       }
-      setFileTreeEntriesByPath((current) => ({
-        ...current,
-        [target]: payload.entries,
-        [payload.path]: payload.entries,
-      }));
+      setFileTreeEntriesByPath((current) => {
+        const removedPaths = fileTreeDescendantPathsToRemove(
+          Object.keys(current),
+          payload.path,
+          payload.entries,
+        );
+        invalidateFileTreeDirectoryLoads(
+          fileTreeLoadTrackerRef.current,
+          removedPaths,
+        );
+        const reconciled = reconcileFileTreeDirectory(
+          current,
+          payload.path,
+          payload.entries,
+        );
+        return target === payload.path
+          ? reconciled
+          : { ...reconciled, [target]: payload.entries };
+      });
+      setFileTreeErrorsByPath((current) =>
+        pruneFileTreeDescendants(current, payload.path, payload.entries),
+      );
     } catch (treeLoadError) {
       if (
         fileTreeSessionTokenRef.current !== sessionToken ||
+        fileTreeLoadTrackerRef.current.generations.get(target) !==
+          requestGeneration ||
         selectedThreadIdRef.current !== requestThreadId ||
         selectedThreadCwdRef.current !== requestCwd
       ) {
@@ -3892,7 +4009,13 @@ function App() {
         [target]: toErrorMessage(treeLoadError),
       }));
     } finally {
+      const completion = finishFileTreeDirectoryLoad(
+        fileTreeLoadTrackerRef.current,
+        target,
+        requestGeneration,
+      );
       if (
+        completion.ownsLoad &&
         fileTreeSessionTokenRef.current === sessionToken &&
         selectedThreadIdRef.current === requestThreadId &&
         selectedThreadCwdRef.current === requestCwd
@@ -3900,12 +4023,29 @@ function App() {
         setFileTreeLoadingPath((current) =>
           current === target ? null : current,
         );
+        if (completion.refreshPending) {
+          void loadFileTreeDirectory(target);
+        }
       }
     }
   }
 
+  function refreshFileTreeDirectory(target: string) {
+    if (
+      requestFileTreeDirectoryRefresh(
+        fileTreeLoadTrackerRef.current,
+        target,
+      )
+    ) {
+      void loadFileTreeDirectory(target);
+    }
+  }
+
   function ensureFileTreeDirectoryLoaded(target: string) {
-    if (fileTreeEntriesByPath[target] || fileTreeLoadingPath === target) {
+    if (
+      fileTreeEntriesByPath[target] ||
+      fileTreeLoadTrackerRef.current.loading.has(target)
+    ) {
       return;
     }
     void loadFileTreeDirectory(target);
