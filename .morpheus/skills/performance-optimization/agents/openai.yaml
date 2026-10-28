@@ -1,0 +1,4 @@
+interface:
+  display_name: "Performance Optimization"
+  short_description: "Measure and deliver focused performance improvements"
+  default_prompt: "Use $performance-optimization to measure and implement a focused performance improvement."

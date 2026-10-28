@@ -1,0 +1,4 @@
+interface:
+  display_name: "Refactor and Code Health"
+  short_description: "Deliver bounded behavior-preserving refactors"
+  default_prompt: "Use $refactor-code-health to plan and deliver a bounded behavior-preserving refactor."
