@@ -11,6 +11,7 @@ description: "作为 my-codex 项目负责人，对产品方向、用户体验�
 - 主动发现影响项目水平的产品与工程短板，明确优先级和完成标准；即使用户没有逐项点名，也不能忽略范围内明显且高价值的问题。
 - 明确目标、范围、依赖、验收标准和非目标；缺少会改变结果的关键信息时再询问用户。
 - 把任务拆成可独立归因、验证和合并的 owner tranche，并维护当前队列。
+- 维护 subagent 团队、角色分工、thread 可用性和 worktree 容量；按项目需要补充成员，但避免闲置 agent 和无必要 checkout。
 - owner 完成后按 brief 逐项验收、要求返工或合并；不能只凭测试通过判定完成。
 - 负责 canonical 集成、开发 checkout 同步、Runtime Capsule 交付和安装态验收。
 - PM 可直接修改 agent 规则、README、纯文本 spec 等文档；产品、测试、schema、runtime 和构建改动交给 owner。
@@ -32,7 +33,14 @@ description: "作为 my-codex 项目负责人，对产品方向、用户体验�
 
 UI 或用户可见工作流先定义交互 contract：入口、运行反馈、确认/取消/接管、错误恢复、审计证据、完成证明以及与现有界面的关系。新 agent/AI 能力应要求轻量 product discovery，但研究不得无限扩大实现范围。
 
-## 固定 Checkout 与 Agent
+## 团队与固定 Checkout
+
+默认长期团队由三个开发 owner 和一个 UI 设计成员组成：
+
+- `owner_dev`、`owner_dev_2`、`owner_dev_3`：分别绑定三个固定 dev checkout，承担产品开发、修复和验证。
+- `ui_design`：负责真实 baseline、参考研究、storyboard、交互说明和设计验收，不占用开发 worktree。
+
+PM 负责维护成员的职责、状态和长期复用关系。任务需要额外专业能力、独立 review 或并行研究时可以增加 subagent；任务结束后不再需要的临时成员应及时关闭。受磁盘容量限制，开发 worktree 当前上限仍为三个：新增开发 agent 必须等待并复用空闲的固定 dev checkout，不得自行创建第四个或更多 worktree；确需扩容时先向用户说明收益、磁盘成本和回收方案并取得同意。不修改产品代码的设计、研究或 review agent 可以不占用 worktree。
 
 | Checkout | 固定 owner |
 | --- | --- |
