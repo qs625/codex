@@ -99,40 +99,6 @@ test("payload writes a release-scoped failure reason atomically", async () => {
   }
 });
 
-test("payload preserves typed launcher incompatibility evidence", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "payload-failure-"));
-  const evidencePath = path.join(root, "runtime-launcher", "failure-evidence.json");
-  try {
-    const evidence = await writePayloadFailureEvidence({
-      evidencePath,
-      fs,
-      releaseId: "release-current",
-      payloadPid: 123,
-      reason: "launcher capability missing",
-      details: {
-        failureType: "launcher_protocol_incompatible",
-        reason: "capability_negotiation_failed",
-        requiredProtocolVersion: "1",
-        payloadPid: "spoofed",
-        source: "spoofed",
-      },
-      now: () => 0,
-      createId: () => "test-id",
-    });
-    assert.equal(evidence.code, "payload_reported_error");
-    assert.equal(
-      evidence.details.failureType,
-      "launcher_protocol_incompatible",
-    );
-    assert.equal(evidence.details.reason, "capability_negotiation_failed");
-    assert.equal(evidence.details.requiredProtocolVersion, "1");
-    assert.equal(evidence.details.payloadPid, "123");
-    assert.equal(evidence.details.source, "payload");
-  } finally {
-    await fs.rm(root, { force: true, recursive: true });
-  }
-});
-
 test("payload recovery sends formatter output through the exact /self turn path", async () => {
   await withPayloadRecoveryEvidence(
     {

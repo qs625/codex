@@ -1,5 +1,4 @@
 use crate::ArmCandidateRequest;
-use crate::CandidateReadyRequest;
 use crate::LauncherError;
 use crate::Result;
 use crate::SelectCandidateRequest;
@@ -184,18 +183,14 @@ pub fn select_candidate(
     let current = load_unlocked(&paths.control)?.ok_or_else(|| {
         LauncherError::Conflict("control state disappeared during candidate import".to_string())
     })?;
-    let pending_is_identical = current.pending_selection.as_ref().is_some_and(|pending| {
-        pending.activation_id == request.activation_id && pending.candidate == candidate
-    });
-    let committed_is_identical = selection_is_already_current(&current, &candidate)
+    let control = if selection_is_already_current(&current, &candidate)
         && current.active_launch.is_none()
         && current.pending_selection.is_none()
         && current.committed_selection.as_ref().is_some_and(|receipt| {
             receipt.activation_id == request.activation_id
                 && receipt.candidate == candidate
                 && receipt.source_generation.is_none()
-        });
-    let control = if pending_is_identical || committed_is_identical {
+        }) {
         current
     } else {
         update_locked(&paths.control, |state| {
@@ -221,6 +216,9 @@ pub fn select_candidate(
                 source_generation,
                 handoff_ready: state.active_launch.is_none(),
             });
+            if state.active_launch.is_none() {
+                commit_pending_selection(state, None)?;
+            }
             Ok(())
         })?
     };
@@ -247,6 +245,11 @@ pub fn arm_candidate(
                 "pending Runtime Capsule activation does not match the handoff request".to_string(),
             ));
         }
+        if pending.source_generation.is_none() && state.active_launch.is_none() {
+            return Err(LauncherError::Conflict(
+                "a selection without a running source generation commits immediately".to_string(),
+            ));
+        }
         pending.handoff_ready = true;
         Ok(())
     })?;
@@ -258,56 +261,6 @@ pub fn arm_candidate(
     Ok(SelectCandidateResult {
         activation_id,
         release_id,
-        control,
-    })
-}
-
-pub fn candidate_ready(
-    paths: &LauncherPaths,
-    request: CandidateReadyRequest,
-) -> Result<SelectCandidateResult> {
-    if request.schema_version != 1
-        || request.activation_id.trim().is_empty()
-        || request.release_id.trim().is_empty()
-        || request.launch_instance_id.trim().is_empty()
-        || request.spawn_attempt_id.trim().is_empty()
-    {
-        return Err(LauncherError::InvalidRequest(
-            "candidate ready request requires schema version 1 and complete activation/generation identity"
-                .to_string(),
-        ));
-    }
-    let _lock = StateLock::acquire(&paths.control)?;
-    let control = update_locked(&paths.control, |state| {
-        let pending = state.pending_selection.as_ref().ok_or_else(|| {
-            LauncherError::Conflict("no Runtime Capsule candidate is pending".to_string())
-        })?;
-        if pending.activation_id != request.activation_id
-            || pending.candidate.release_id != request.release_id
-        {
-            return Err(LauncherError::Conflict(
-                "candidate ready acknowledgement does not match the pending activation".to_string(),
-            ));
-        }
-        let active = state.active_launch.as_ref().ok_or_else(|| {
-            LauncherError::Conflict(
-                "candidate ready acknowledgement has no active launch".to_string(),
-            )
-        })?;
-        if active.launch_instance_id != request.launch_instance_id
-            || active.spawn_attempt_id != request.spawn_attempt_id
-            || active.selected.capsule() != &pending.candidate
-        {
-            return Err(LauncherError::Conflict(
-                "candidate ready acknowledgement does not match the active generation".to_string(),
-            ));
-        }
-        let source_generation = pending.source_generation.clone();
-        commit_pending_selection(state, source_generation.as_ref())
-    })?;
-    Ok(SelectCandidateResult {
-        activation_id: request.activation_id,
-        release_id: request.release_id,
         control,
     })
 }
@@ -352,12 +305,9 @@ pub fn run(
     loop {
         let state = ControlState::load(&paths.control)?
             .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-        let (selected, provisional_activation) = match load_launch_target(&state, &target) {
-            Ok(target) => target,
-            Err(error)
-                if state.pending_selection.is_none()
-                    && matches!(state.selected, SelectedRuntime::External { .. }) =>
-            {
+        let selected = match load_selected(&state, &target) {
+            Ok(selected) => selected,
+            Err(error) if matches!(state.selected, SelectedRuntime::External { .. }) => {
                 let _ = restore_failed_external(
                     paths,
                     &state,
@@ -368,14 +318,7 @@ pub fn run(
             }
             Err(error) => return Err(error),
         };
-        let outcome = match launch_selected(
-            paths,
-            &state,
-            &selected,
-            provisional_activation.is_some(),
-            &target,
-            launcher_path,
-        ) {
+        let outcome = match launch_selected(paths, &state, &selected, &target, launcher_path) {
             Ok(outcome) => outcome,
             Err(error) => {
                 let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
@@ -383,30 +326,11 @@ pub fn run(
                 })?;
                 if latest.active_launch.is_none()
                     && latest.selected.capsule().release_id != selected.release_id
-                    && latest
-                        .pending_selection
-                        .as_ref()
-                        .is_none_or(|pending| pending.candidate.release_id != selected.release_id)
                 {
                     continue;
                 }
                 if latest.active_launch.is_some() {
                     return Err(error);
-                }
-                if let Some(activation_id) = &provisional_activation {
-                    if latest
-                        .pending_selection
-                        .as_ref()
-                        .is_some_and(|pending| pending.activation_id == *activation_id)
-                    {
-                        fail_pending_candidate(
-                            paths,
-                            &latest,
-                            RuntimeFailure::spawn_or_load(error.to_string()),
-                            None,
-                        )?;
-                    }
-                    continue;
                 }
                 if matches!(latest.selected, SelectedRuntime::External { .. }) {
                     let _ = restore_failed_external(
@@ -420,24 +344,6 @@ pub fn run(
                 return Err(error);
             }
         };
-        if let Some(provisional_activation) = &provisional_activation {
-            let latest = ControlState::load(&paths.control)?
-                .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-            if latest.pending_selection.as_ref().is_some_and(|pending| {
-                pending.activation_id == *provisional_activation
-                    && pending.candidate.release_id == selected.release_id
-            }) {
-                let failure =
-                    RuntimeFailure::from_exit_status(&outcome.status).unwrap_or_else(|| {
-                        RuntimeFailure::spawn_or_load_with_stage(
-                            "candidate exited before renderer readiness".to_string(),
-                            "renderer_bootstrap",
-                        )
-                    });
-                fail_pending_candidate(paths, &latest, failure, outcome.payload_pid)?;
-                continue;
-            }
-        }
         if should_restart_after_launch(&outcome) {
             continue;
         }
@@ -749,20 +655,12 @@ fn launch_selected(
     paths: &LauncherPaths,
     state: &ControlState,
     selected: &CapsuleRecord,
-    provisional: bool,
     target: &CapsuleTarget,
     launcher_path: &Path,
 ) -> Result<LaunchOutcome> {
     let verified = verify_record_for_spawn(selected, target)?;
     let (launch_instance_id, spawn_attempt_id) = launch_identity();
-    let _reserved = reserve_active_launch(
-        paths,
-        state,
-        selected,
-        provisional,
-        &launch_instance_id,
-        &spawn_attempt_id,
-    )?;
+    let _reserved = reserve_active_launch(paths, state, &launch_instance_id, &spawn_attempt_id)?;
     let mut command = std::process::Command::new(&verified.executable);
     command
         .args(&verified.manifest.launch.arguments)
@@ -1044,8 +942,6 @@ fn handle_direct_cleanup_failure(
 fn reserve_active_launch(
     paths: &LauncherPaths,
     state: &ControlState,
-    selected: &CapsuleRecord,
-    provisional: bool,
     launch_instance_id: &str,
     spawn_attempt_id: &str,
 ) -> Result<ControlState> {
@@ -1059,28 +955,13 @@ fn reserve_active_launch(
                     "an earlier payload launch is still recorded".to_string(),
                 ));
             }
-            if next.selected != state.selected {
+            if next.selected.capsule().release_id != state.selected.capsule().release_id {
                 return Err(LauncherError::Conflict(
                     "selected runtime changed before payload launch".to_string(),
                 ));
             }
-            let launch_selection = if provisional {
-                let pending = next.pending_selection.as_ref().ok_or_else(|| {
-                    LauncherError::Conflict(
-                        "provisional candidate disappeared before launch".to_string(),
-                    )
-                })?;
-                if !pending.handoff_ready || pending.candidate.release_id != selected.release_id {
-                    return Err(LauncherError::Conflict(
-                        "provisional launch does not match the armed candidate".to_string(),
-                    ));
-                }
-                SelectedRuntime::external(pending.candidate.clone())
-            } else {
-                next.selected.clone()
-            };
             next.active_launch = Some(ActiveLaunchRecord {
-                selected: launch_selection,
+                selected: next.selected.clone(),
                 launch_instance_id: launch_instance_id.to_string(),
                 spawn_attempt_id: spawn_attempt_id.to_string(),
                 phase: ActiveLaunchPhase::SpawnPlanned,
@@ -1114,14 +995,8 @@ fn persist_active_launch(
                     "payload launch reservation disappeared".to_string(),
                 ));
             }
-            let selected = next
-                .active_launch
-                .as_ref()
-                .expect("active launch was checked above")
-                .selected
-                .clone();
             next.active_launch = Some(ActiveLaunchRecord {
-                selected,
+                selected: next.selected.clone(),
                 launch_instance_id: launch_instance_id.to_string(),
                 spawn_attempt_id: spawn_attempt_id.to_string(),
                 phase: ActiveLaunchPhase::Running,
@@ -1364,13 +1239,8 @@ fn complete_generation_stop(
                     "active Runtime generation changed before observed-empty commit".to_string(),
                 ));
             }
-            let provisional_candidate = next.pending_selection.as_ref().is_some_and(|pending| {
-                active.selected.capsule() == &pending.candidate
-                    && pending.source_generation.as_ref() != Some(&generation)
-            });
             if let Some(pending) = &next.pending_selection {
-                if pending.source_generation.as_ref() != Some(&generation) && !provisional_candidate
-                {
+                if pending.source_generation.as_ref() != Some(&generation) {
                     return Err(LauncherError::Conflict(
                         "pending selection is not bound to the stopped Runtime generation"
                             .to_string(),
@@ -1378,25 +1248,22 @@ fn complete_generation_stop(
                 }
             }
             next.active_launch = None;
-            if !provisional_candidate
-                && !matches!(&next.supervision, SupervisionObservation::Degraded { .. })
-            {
+            if !matches!(&next.supervision, SupervisionObservation::Degraded { .. }) {
                 next.supervision = SupervisionObservation::CooperativeObservedEmpty {
                     generation: Some(generation.clone()),
                     observed_identities: observed_identities.iter().copied().collect(),
                     observed_at: rfc3339_now(),
                 };
             }
-            if !provisional_candidate
-                && next
-                    .pending_selection
-                    .as_ref()
-                    .is_some_and(|pending| !pending.handoff_ready)
+            if next
+                .pending_selection
+                .as_ref()
+                .is_some_and(|pending| !pending.handoff_ready)
             {
                 next.pending_selection = None;
                 return Ok(());
             }
-            Ok(())
+            commit_pending_selection(next, Some(&generation))
         },
     )
 }
@@ -1464,6 +1331,10 @@ fn complete_generation_degraded(
                     "active Runtime generation changed before degraded evidence commit".to_string(),
                 ));
             }
+            let handoff_ready = next
+                .pending_selection
+                .as_ref()
+                .is_some_and(|pending| pending.handoff_ready);
             next.active_launch = None;
             merge_degraded_supervision(
                 next,
@@ -1472,8 +1343,11 @@ fn complete_generation_degraded(
                 &observed_processes,
                 &warnings,
             );
-            next.pending_selection = None;
-            Ok(())
+            if !handoff_ready {
+                next.pending_selection = None;
+                return Ok(());
+            }
+            commit_pending_selection(next, generation.as_ref())
         },
     )
 }
@@ -1778,14 +1652,6 @@ fn handle_unexpected_payload_exit(
 ) -> Result<()> {
     let latest = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    if latest
-        .pending_selection
-        .as_ref()
-        .is_some_and(|pending| pending.candidate.release_id == launched_release_id)
-    {
-        fail_pending_candidate(paths, &latest, failure, payload_pid)?;
-        return Ok(());
-    }
     if latest.selected.capsule().release_id != launched_release_id {
         return Ok(());
     }
@@ -1794,53 +1660,6 @@ fn handle_unexpected_payload_exit(
     } else {
         write_runtime_failure(paths, &latest, failure, payload_pid)?;
     }
-    Ok(())
-}
-
-fn fail_pending_candidate(
-    paths: &LauncherPaths,
-    state: &ControlState,
-    failure: RuntimeFailure,
-    payload_pid: Option<i32>,
-) -> Result<()> {
-    let pending = state.pending_selection.as_ref().ok_or_else(|| {
-        LauncherError::Conflict(
-            "provisional candidate failure has no pending activation".to_string(),
-        )
-    })?;
-    let mut evidence =
-        runtime_failure_projection(paths, pending.candidate.clone(), failure, payload_pid, None)?;
-    evidence.activation_id.clone_from(&pending.activation_id);
-    evidence.source_generation = pending.source_generation.clone();
-    evidence.fallback_release_id = Some(state.selected.capsule().release_id.clone());
-    evidence.fallback = Some(state.selected.clone());
-    let activation_id = pending.activation_id.clone();
-    let release_id = pending.candidate.release_id.clone();
-    let restored = cas_update(
-        &paths.control,
-        state.revision,
-        state.executor_epoch,
-        |next| {
-            let current = next.pending_selection.as_ref().ok_or_else(|| {
-                LauncherError::Conflict(
-                    "provisional candidate changed before failure recovery".to_string(),
-                )
-            })?;
-            if current.activation_id != activation_id || current.candidate.release_id != release_id
-            {
-                return Err(LauncherError::Conflict(
-                    "provisional candidate changed before failure recovery".to_string(),
-                ));
-            }
-            next.pending_selection = None;
-            next.last_failure = Some(evidence.clone());
-            Ok(())
-        },
-    )?;
-    if let Some(evidence) = &restored.last_failure {
-        let _ = crate::control::write_json_atomic(&paths.failure_evidence, evidence);
-    }
-    gc_unreferenced_external_artifacts_at_safe_boundary(paths);
     Ok(())
 }
 
@@ -2012,28 +1831,6 @@ fn rebind_seed(
 fn load_selected(state: &ControlState, target: &CapsuleTarget) -> Result<CapsuleRecord> {
     let capsule = state.selected.capsule();
     load_and_verify_capsule(&capsule.root, target)
-}
-
-fn load_launch_target(
-    state: &ControlState,
-    target: &CapsuleTarget,
-) -> Result<(CapsuleRecord, Option<String>)> {
-    if let Some(pending) = state.pending_selection.as_ref().filter(|pending| {
-        pending.handoff_ready
-            && pending.source_generation.as_ref().is_none_or(|source| {
-                matches!(
-                    &state.supervision,
-                    SupervisionObservation::CooperativeObservedEmpty {
-                        generation: Some(observed),
-                        ..
-                    } if observed == source
-                )
-            })
-    }) {
-        return load_and_verify_capsule(&pending.candidate.root, target)
-            .map(|record| (record, Some(pending.activation_id.clone())));
-    }
-    load_selected(state, target).map(|record| (record, None))
 }
 
 fn capsule_ref(record: &CapsuleRecord) -> CapsuleRef {
@@ -2424,19 +2221,19 @@ mod tests {
         .expect("select candidate");
 
         assert!(selected.control.active_launch.is_none());
-        assert!(matches!(
-            selected.control.pending_selection,
-            Some(ref pending)
-                if pending.activation_id == activation_id
-                    && pending.candidate.release_id == selected.release_id
-                    && pending.source_generation.is_none()
-                    && pending.handoff_ready
-        ));
-        assert_ne!(
+        assert!(selected.control.pending_selection.is_none());
+        assert_eq!(
             selected.control.selected.capsule().release_id,
             selected.release_id
         );
-        assert!(matches!(selected.control.committed_selection, None));
+        assert!(matches!(
+            selected.control.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == activation_id
+                    && receipt.candidate.release_id == selected.release_id
+                    && receipt.source_generation.is_none()
+                    && receipt.control_revision == selected.control.revision
+        ));
         assert!(matches!(
             selected.control.supervision,
             SupervisionObservation::Degraded {
@@ -2459,7 +2256,8 @@ mod tests {
     }
 
     #[test]
-    fn same_release_selection_replaces_the_pending_activation_and_retries_idempotently() {
+    fn same_release_selection_overwrites_the_receipt_for_a_new_activation_and_retries_idempotently()
+    {
         let temp = tempfile::tempdir().expect("tempdir");
         let temp_root = temp.path().canonicalize().expect("canonical temp root");
         let paths = LauncherPaths::new(temp_root.join("state"));
@@ -2500,13 +2298,13 @@ mod tests {
             .expect("state");
         let second_revision = second.revision;
         assert!(matches!(
-            second.pending_selection,
-            Some(ref pending)
-                if pending.activation_id == "activation-b"
-                    && pending.source_generation.is_none()
-                    && pending.handoff_ready
+            second.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "activation-b"
+                    && &receipt.candidate == second.selected.capsule()
+                    && receipt.source_generation.is_none()
+                    && receipt.control_revision == second_revision
         ));
-        assert!(second.committed_selection.is_none());
 
         let retried = select_candidate(
             &paths,
@@ -2520,7 +2318,10 @@ mod tests {
         .expect("retry same activation");
 
         assert_eq!(retried.control.revision, second_revision);
-        assert_eq!(retried.control.pending_selection, second.pending_selection);
+        assert_eq!(
+            retried.control.committed_selection,
+            second.committed_selection
+        );
     }
 
     #[test]
@@ -3159,7 +2960,7 @@ mod tests {
     }
 
     #[test]
-    fn old_launcher_preserves_typed_payload_subtype_when_selecting_seed_fallback() {
+    fn early_exiting_payload_reason_is_preserved_when_launcher_selects_fallback() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3180,10 +2981,6 @@ mod tests {
                 fallback: None,
                 evidence_path: None,
                 details: BTreeMap::from([
-                    (
-                        "failureType".to_string(),
-                        "launcher_protocol_incompatible".to_string(),
-                    ),
                     ("payloadPid".to_string(), "123".to_string()),
                     ("source".to_string(), "payload".to_string()),
                 ]),
@@ -3205,10 +3002,6 @@ mod tests {
                 .expect("evidence");
         assert_eq!(evidence.code, "payload_reported_error");
         assert_eq!(evidence.message, "renderer initialization failed");
-        assert_eq!(
-            evidence.details.get("failureType").map(String::as_str),
-            Some("launcher_protocol_incompatible")
-        );
         assert_eq!(
             evidence.fallback_release_id.as_deref(),
             Some("release-seed")
@@ -3505,7 +3298,7 @@ mod tests {
     }
 
     #[test]
-    fn degraded_generation_cleanup_discards_an_armed_candidate_without_commit() {
+    fn degraded_generation_cleanup_still_commits_an_armed_candidate() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3534,12 +3327,18 @@ mod tests {
             Vec::new(),
             cleanup_warnings("cleanup timed out", &[], None),
         )
-        .expect("record degraded cleanup");
+        .expect("commit degraded cleanup");
 
         assert!(completed.active_launch.is_none());
         assert!(completed.pending_selection.is_none());
-        assert_eq!(completed.selected, state.selected);
-        assert!(completed.committed_selection.is_none());
+        assert_eq!(completed.selected, SelectedRuntime::external(candidate));
+        assert!(matches!(
+            completed.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "candidate-activation"
+                    && receipt.source_generation.as_ref() == Some(&generation)
+                    && receipt.control_revision == completed.revision
+        ));
         assert!(matches!(
             completed.supervision,
             SupervisionObservation::Degraded { .. }
@@ -3653,7 +3452,7 @@ mod tests {
     }
 
     #[test]
-    fn degraded_cleanup_discards_an_armed_same_release_restart_without_rotation() {
+    fn degraded_cleanup_commits_an_armed_same_release_restart_without_rotation() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3691,7 +3490,7 @@ mod tests {
             Vec::new(),
             cleanup_warnings("cleanup timed out", &[], None),
         )
-        .expect("record same-release degraded cleanup");
+        .expect("commit same-release degraded cleanup");
 
         assert!(completed.pending_selection.is_none());
         assert_eq!(
@@ -3700,11 +3499,17 @@ mod tests {
         );
         assert_eq!(completed.external_current, Some(current));
         assert_eq!(completed.external_previous, Some(previous));
-        assert!(completed.committed_selection.is_none());
+        assert!(matches!(
+            completed.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "same-release"
+                    && receipt.source_generation.as_ref() == Some(&generation)
+                    && receipt.control_revision == completed.revision
+        ));
     }
 
     #[test]
-    fn observed_empty_keeps_candidate_provisional_until_matching_ready() {
+    fn observed_empty_commit_rotates_selection_only_after_generation_stop() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3731,13 +3536,22 @@ mod tests {
             state.active_launch.as_ref().expect("active"),
             BTreeSet::from([payload]),
         )
-        .expect("complete observed empty");
+        .expect("commit observed empty");
 
         assert!(completed.active_launch.is_none());
-        assert!(completed.pending_selection.is_some());
-        assert_eq!(completed.selected, state.selected);
-        assert!(completed.external_current.is_none());
-        assert!(completed.committed_selection.is_none());
+        assert!(completed.pending_selection.is_none());
+        assert_eq!(
+            completed.selected,
+            SelectedRuntime::external(candidate.clone())
+        );
+        assert_eq!(completed.external_current, Some(candidate));
+        assert!(matches!(
+            completed.committed_selection,
+            Some(ref receipt)
+                if receipt.activation_id == "candidate-activation"
+                    && receipt.source_generation.as_ref() == Some(&generation)
+                    && receipt.control_revision == completed.revision
+        ));
         assert!(matches!(
             completed.supervision,
             SupervisionObservation::CooperativeObservedEmpty {
@@ -3745,120 +3559,10 @@ mod tests {
                 ..
             } if observed == &generation
         ));
-
-        let candidate_payload = ProcessIdentity {
-            pid: 999_998,
-            start_identity: 2,
-        };
-        let running = update_locked(&paths.control, |next| {
-            next.active_launch = Some(ActiveLaunchRecord {
-                selected: SelectedRuntime::external(candidate.clone()),
-                launch_instance_id: "candidate-launch".to_string(),
-                spawn_attempt_id: "candidate-spawn".to_string(),
-                phase: ActiveLaunchPhase::Running,
-                payload_registration: Some(PayloadRegistration {
-                    release_id: candidate.release_id.clone(),
-                    launch_instance_id: "candidate-launch".to_string(),
-                    spawn_attempt_id: "candidate-spawn".to_string(),
-                    payload: candidate_payload,
-                    process_group: ProcessGroupRecord {
-                        leader: candidate_payload,
-                        pgid: candidate_payload.pid,
-                    },
-                }),
-                known_descendants: Vec::new(),
-            });
-            Ok(())
-        })
-        .expect("record provisional candidate");
-        for request in [
-            CandidateReadyRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "stale-activation".to_string(),
-                release_id: candidate.release_id.clone(),
-                launch_instance_id: "candidate-launch".to_string(),
-                spawn_attempt_id: "candidate-spawn".to_string(),
-            },
-            CandidateReadyRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "candidate-activation".to_string(),
-                release_id: "stale-release".to_string(),
-                launch_instance_id: "candidate-launch".to_string(),
-                spawn_attempt_id: "candidate-spawn".to_string(),
-            },
-            CandidateReadyRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "candidate-activation".to_string(),
-                release_id: candidate.release_id.clone(),
-                launch_instance_id: "stale-launch".to_string(),
-                spawn_attempt_id: "candidate-spawn".to_string(),
-            },
-            CandidateReadyRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "candidate-activation".to_string(),
-                release_id: candidate.release_id.clone(),
-                launch_instance_id: "candidate-launch".to_string(),
-                spawn_attempt_id: "stale-spawn".to_string(),
-            },
-        ] {
-            assert!(candidate_ready(&paths, request).is_err());
-            assert_eq!(
-                ControlState::load(&paths.control)
-                    .expect("load after stale ready")
-                    .expect("state"),
-                running
-            );
-        }
-        let committed = candidate_ready(
-            &paths,
-            CandidateReadyRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "candidate-activation".to_string(),
-                release_id: candidate.release_id.clone(),
-                launch_instance_id: "candidate-launch".to_string(),
-                spawn_attempt_id: "candidate-spawn".to_string(),
-            },
-        )
-        .expect("commit matching candidate ready")
-        .control;
-        assert!(running.pending_selection.is_some());
-        assert!(committed.pending_selection.is_none());
-        assert_eq!(
-            committed.selected,
-            SelectedRuntime::external(candidate.clone())
-        );
-        assert_eq!(committed.external_current, Some(candidate.clone()));
-        assert!(matches!(
-            committed.committed_selection,
-            Some(ref receipt)
-                if receipt.activation_id == "candidate-activation"
-                    && receipt.source_generation.as_ref() == Some(&generation)
-        ));
-        let committed_revision = committed.revision;
-        assert!(
-            candidate_ready(
-                &paths,
-                CandidateReadyRequest {
-                    schema_version: REQUEST_SCHEMA_VERSION,
-                    activation_id: "candidate-activation".to_string(),
-                    release_id: candidate.release_id,
-                    launch_instance_id: "candidate-launch".to_string(),
-                    spawn_attempt_id: "candidate-spawn".to_string(),
-                },
-            )
-            .is_err()
-        );
-        assert_eq!(
-            ControlState::load(&paths.control)
-                .expect("load after duplicate ready")
-                .expect("state")
-                .revision,
-            committed_revision
-        );
     }
 
     #[test]
-    fn observed_empty_keeps_an_armed_same_release_handoff_provisional() {
+    fn observed_empty_commits_an_armed_same_release_handoff_without_rotating_history() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3914,13 +3618,10 @@ mod tests {
             state.active_launch.as_ref().expect("active"),
             BTreeSet::from([payload]),
         )
-        .expect("complete same-release source");
+        .expect("commit same-release handoff");
 
         assert!(completed.active_launch.is_none());
-        assert!(matches!(
-            completed.pending_selection,
-            Some(ref pending) if pending.activation_id == "same-release-restart"
-        ));
+        assert!(completed.pending_selection.is_none());
         assert_eq!(
             completed.selected,
             SelectedRuntime::external(current.clone())
@@ -3930,7 +3631,9 @@ mod tests {
         assert!(matches!(
             completed.committed_selection,
             Some(ref receipt)
-                if receipt.activation_id == "older-same-release"
+                if receipt.activation_id == "same-release-restart"
+                    && receipt.source_generation.as_ref() == Some(&generation)
+                    && receipt.control_revision == completed.revision
         ));
     }
 

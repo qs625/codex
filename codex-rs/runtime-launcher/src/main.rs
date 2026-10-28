@@ -36,11 +36,6 @@ mod supported {
             #[arg(long)]
             request: PathBuf,
         },
-        CandidateReady {
-            #[arg(long)]
-            request: PathBuf,
-        },
-        Capabilities,
         Status,
     }
 
@@ -111,14 +106,6 @@ mod supported {
             }
             Some(Command::ArmCandidate { request }) => {
                 print_success(runtime_launcher::arm_candidate(&paths, &request)?)?;
-                Ok(None)
-            }
-            Some(Command::CandidateReady { request }) => {
-                print_success(runtime_launcher::candidate_ready(&paths, &request)?)?;
-                Ok(None)
-            }
-            Some(Command::Capabilities) => {
-                print_success(runtime_launcher::capabilities())?;
                 Ok(None)
             }
             Some(Command::Status) => {

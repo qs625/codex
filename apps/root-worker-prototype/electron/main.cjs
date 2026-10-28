@@ -181,10 +181,7 @@ const {
   formatPayloadRuntimeRecoveryPrompt,
   formatRuntimeRestartRequesterPrompt,
 } = require("./restartRecoveryPrompts.cjs");
-const {
-  createLauncherCapabilityPreflight,
-  createRuntimeLauncher,
-} = require("./runtimeLauncher.cjs");
+const { createRuntimeLauncher } = require("./runtimeLauncher.cjs");
 const {
   recoverLauncherStateAtStartup,
   recoverPayloadRuntimeFailureIfPresent,
@@ -287,10 +284,6 @@ if (payloadLaunchClaim.ok) {
 }
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
-const ensureRuntimeLauncherCapabilities = createLauncherCapabilityPreflight({
-  managedGeneration: payloadLaunchClaim.generation,
-  readCapabilities: () => runtimeLauncher.capabilities(),
-});
 let rendererRecoveryBudget;
 function runtimeSupervisionStatus() {
   if (!runtimeLauncher.supported) {
@@ -469,9 +462,6 @@ function browserPanelEventTrace(event, tab, details = {}) {
   browserPanelTrace(`webContents:${event}`, tab, details);
 }
 
-process.on("uncaughtException", requestFatalPayloadExit);
-process.on("unhandledRejection", requestFatalPayloadExit);
-
 protocol.registerSchemesAsPrivileged([
   {
     scheme: FILE_PREVIEW_PROTOCOL,
@@ -544,13 +534,6 @@ async function createWindow() {
     if (quittingAfterAppServerStop || fatalPayloadExitRequested) {
       return;
     }
-    const provisional = currentProvisionalCandidateGeneration();
-    if (provisional) {
-      requestFatalPayloadExit(
-        new Error(`candidate renderer process gone: ${details?.reason ?? "unknown"}`),
-      );
-      return;
-    }
     void rendererRecovery
       .handleRenderProcessGone({
         reason: details?.reason,
@@ -579,12 +562,6 @@ async function createWindow() {
       ) {
         return;
       }
-      if (currentProvisionalCandidateGeneration()) {
-        requestFatalPayloadExit(
-          new Error(errorDescription || `candidate did-fail-load (${errorCode})`),
-        );
-        return;
-      }
       void rendererRecovery.handleFatal({
         reason: errorDescription || `did-fail-load (${errorCode})`,
         exitCode: errorCode,
@@ -594,18 +571,19 @@ async function createWindow() {
     },
   );
   window.webContents.on("preload-error", (_event, _preloadPath, error) => {
-    if (
-      quittingAfterAppServerStop ||
-      fatalPayloadExitRequested ||
-      !currentProvisionalCandidateGeneration()
-    ) {
+    if (quittingAfterAppServerStop || fatalPayloadExitRequested) {
       return;
     }
-    requestFatalPayloadExit(
-      error instanceof Error
-        ? error
-        : new Error(`candidate preload failed: ${String(error)}`),
-    );
+    void rendererRecovery.handleFatal({
+      reason:
+        error instanceof Error
+          ? error.message
+          : `renderer preload failed: ${String(error)}`,
+      threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
+      reportedGeneration: rendererGenerationFromUrl(
+        window.webContents.getURL(),
+      ),
+    });
   });
 
   try {
@@ -691,36 +669,8 @@ function currentPayloadLaunchGeneration() {
     return {
       releaseId: registration.releaseId,
       launchInstanceId: registration.launchInstanceId,
-      spawnAttemptId: registration.spawnAttemptId,
       payload: registration.payload,
       processGroup: registration.processGroup,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function currentProvisionalCandidateGeneration() {
-  try {
-    const status = runtimeLauncher.status();
-    const active = status?.control?.activeLaunch;
-    const registration = active?.payloadRegistration;
-    const pending = status?.control?.pendingSelection;
-    if (
-      typeof pending?.activationId !== "string" ||
-      pending?.candidate?.releaseId !== registration?.releaseId ||
-      active?.selected?.capsule?.releaseId !== registration?.releaseId ||
-      active?.launchInstanceId !== registration?.launchInstanceId ||
-      active?.spawnAttemptId !== registration?.spawnAttemptId ||
-      registration?.payload?.pid !== process.pid
-    ) {
-      return null;
-    }
-    return {
-      activationId: pending.activationId,
-      releaseId: registration.releaseId,
-      launchInstanceId: registration.launchInstanceId,
-      spawnAttemptId: registration.spawnAttemptId,
     };
   } catch {
     return null;
@@ -892,26 +842,7 @@ ipcMain.handle("codex:reportRendererHealthy", async (event, payload = {}) => {
   if (!controller || generation === null) {
     return { ok: false };
   }
-  const healthy = controller.reportHealthy(generation);
-  if (!healthy.ok) {
-    return healthy;
-  }
-  const provisional = currentProvisionalCandidateGeneration();
-  if (provisional) {
-    try {
-      runtimeLauncher.candidateReady(provisional);
-    } catch (error) {
-      requestFatalPayloadExit(
-        new Error(
-          `candidate renderer readiness acknowledgement failed: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        ),
-      );
-      return { ok: false };
-    }
-  }
-  return healthy;
+  return controller.reportHealthy(generation);
 });
 
 ipcMain.handle("codex:retryRendererCrash", async (event) => {
@@ -1747,7 +1678,6 @@ if (payloadLaunchClaim.ok) {
   app
     .whenReady()
     .then(async () => {
-      ensureRuntimeLauncherCapabilities();
       registerLocalFilePreviewProtocol();
       startRemoteDebuggingCompatibilityProxy();
       configurePermissionHandlers(
@@ -3860,17 +3790,6 @@ async function handleStartupError(error) {
   await writePayloadFailureEvidence({
     fs,
     reason: error instanceof Error ? error.message : String(error),
-    details:
-      error?.details && typeof error.details === "object"
-        ? {
-            ...error.details,
-            ...(typeof error?.code === "string"
-              ? { failureType: error.code }
-              : {}),
-          }
-        : typeof error?.code === "string"
-          ? { failureType: error.code }
-          : {},
   }).catch((evidenceError) => {
     console.error(
       "[prototype] failed to write payload failure evidence",

@@ -162,6 +162,27 @@ test("packaged preload exposes bootstrap without the legacy thread-list bridge",
   assert.doesNotMatch(mainSource, /["']codex:relaunchApp["']/);
 });
 
+test("Main scopes Runtime-fatal exits to the main renderer recovery path", () => {
+  const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
+
+  assert.match(
+    mainSource,
+    /window\.webContents\.on\("preload-error"[\s\S]*rendererRecovery\.handleFatal/,
+  );
+  assert.match(
+    mainSource,
+    /window\.webContents\.on\(\s*"did-fail-load"[\s\S]*!isMainFrame[\s\S]*rendererRecovery\.handleFatal/,
+  );
+  assert.match(
+    mainSource,
+    /window\.webContents\.on\("render-process-gone"[\s\S]*rendererRecovery[\s\S]*\.handleRenderProcessGone/,
+  );
+  assert.doesNotMatch(
+    mainSource,
+    /process\.on\("(?:uncaughtException|unhandledRejection)", requestFatalPayloadExit\)/,
+  );
+});
+
 test("packaged preload only exposes the used batch config write bridge", async () => {
   const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
   const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
