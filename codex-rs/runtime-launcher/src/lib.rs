@@ -98,6 +98,16 @@ pub struct ArmCandidateRequest {
     pub activation_id: String,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CandidateReadyRequest {
+    pub schema_version: u32,
+    pub activation_id: String,
+    pub release_id: String,
+    pub launch_instance_id: String,
+    pub spawn_attempt_id: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PayloadCapsuleIdentity {
     pub state_root: PathBuf,
@@ -226,6 +236,13 @@ pub fn select_candidate(
 
 pub fn arm_candidate(paths: &LauncherPaths, request_path: &Path) -> Result<SelectCandidateResult> {
     supervisor::arm_candidate(paths, read_request(request_path)?)
+}
+
+pub fn candidate_ready(
+    paths: &LauncherPaths,
+    request_path: &Path,
+) -> Result<SelectCandidateResult> {
+    supervisor::candidate_ready(paths, read_request(request_path)?)
 }
 
 pub fn status(paths: &LauncherPaths) -> Result<Status> {

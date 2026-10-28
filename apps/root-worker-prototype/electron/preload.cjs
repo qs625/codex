@@ -1,7 +1,20 @@
 const { contextBridge, ipcRenderer } = require("electron");
-const {
-  createBrowserPanelPreloadApi,
-} = require("./browserPanelPreloadApi.cjs");
+
+function createBrowserPanelPreloadApi() {
+  let pendingShow = Promise.resolve();
+
+  return {
+    showBrowserView(bounds) {
+      const show = ipcRenderer.invoke("codex:browser:show", bounds);
+      pendingShow = show.catch(() => undefined);
+      return show;
+    },
+    async createBrowserTab(options) {
+      await pendingShow;
+      return ipcRenderer.invoke("codex:browser:newTab", options);
+    },
+  };
+}
 
 function subscribeIpcState(channel, listener) {
   if (typeof listener !== "function") {
@@ -95,7 +108,7 @@ const invokeChannels = {
 
 contextBridge.exposeInMainWorld("codexDesktop", {
   ...createInvokeApi(invokeChannels),
-  ...createBrowserPanelPreloadApi(ipcRenderer),
+  ...createBrowserPanelPreloadApi(),
   readThread: (threadId, includeTurns = true) =>
     ipcRenderer.invoke("codex:readThread", threadId, includeTurns),
   subscribe(listener) {

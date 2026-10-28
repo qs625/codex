@@ -382,6 +382,23 @@ impl ControlState {
             match (&pending.source_generation, &self.active_launch) {
                 (Some(source), Some(active))
                     if RuntimeGeneration::from_active_launch(active).as_ref() == Some(source) => {}
+                (Some(source), Some(active))
+                    if active.selected.capsule() == &pending.candidate
+                        && matches!(
+                            &self.supervision,
+                            SupervisionObservation::CooperativeObservedEmpty {
+                                generation: Some(observed),
+                                ..
+                            } if observed == source
+                        ) => {}
+                (Some(source), None)
+                    if matches!(
+                        &self.supervision,
+                        SupervisionObservation::CooperativeObservedEmpty {
+                            generation: Some(observed),
+                            ..
+                        } if observed == source
+                    ) => {}
                 (Some(_), _) => {
                     return Err(LauncherError::Conflict(
                         "pending selection source generation does not match the active launch"
@@ -389,6 +406,7 @@ impl ControlState {
                     ));
                 }
                 (None, None) => {}
+                (None, Some(active)) if active.selected.capsule() == &pending.candidate => {}
                 (None, Some(_)) => {
                     return Err(LauncherError::Conflict(
                         "a pending selection with an active launch requires source generation identity"

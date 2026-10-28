@@ -44,6 +44,27 @@ function createRuntimeLauncher({
       );
       return normalizeSelectionResult(response, activationId);
     },
+    candidateReady: ({
+      activationId,
+      releaseId,
+      launchInstanceId,
+      spawnAttemptId,
+    }) => {
+      const response = invokeLauncherRequest(
+        launcherPath,
+        stateRoot,
+        "candidate-ready",
+        {
+          schemaVersion: 1,
+          activationId: requiredString(activationId),
+          releaseId: requiredString(releaseId),
+          launchInstanceId: requiredString(launchInstanceId),
+          spawnAttemptId: requiredString(spawnAttemptId),
+        },
+        invocationOptions,
+      );
+      return normalizeSelectionResult(response, activationId);
+    },
     status: () =>
       normalizeStatusResult(
         invokeLauncher(launcherPath, ["--state-root", stateRoot, "status"], {

@@ -44,6 +44,7 @@ test("subscribeIpcState delivers valid state and unsubscribes cleanly", () => {
 test("preload entry keeps subscription helper self-contained for sandbox", () => {
   const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
 
+  assert.doesNotMatch(preloadSource, /require\("\.\//);
   assert.doesNotMatch(
     preloadSource,
     /require\("\.\/preloadSubscriptions\.cjs"\)/,

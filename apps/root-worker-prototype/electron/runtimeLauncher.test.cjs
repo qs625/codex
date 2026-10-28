@@ -16,7 +16,11 @@ test("runtime launcher adapter selects a complete Capsule without status CAS", (
     },
     spawnSync(_command, args) {
       calls.push(args);
-      if (args.includes("select-candidate") || args.includes("arm-candidate")) {
+      if (
+        args.includes("select-candidate") ||
+        args.includes("arm-candidate") ||
+        args.includes("candidate-ready")
+      ) {
         const requestPath = args.at(-1);
         requests.push(
           JSON.parse(require("node:fs").readFileSync(requestPath, "utf8")),
@@ -44,10 +48,17 @@ test("runtime launcher adapter selects a complete Capsule without status CAS", (
     reason: "update",
   });
   const armed = launcher.armCandidate({ activationId: "candidate-1" });
+  const ready = launcher.candidateReady({
+    activationId: "candidate-1",
+    releaseId: `sha256:${"a".repeat(64)}`,
+    launchInstanceId: "launch-1",
+    spawnAttemptId: "attempt-1",
+  });
 
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.ok(calls[0].includes("select-candidate"));
   assert.ok(calls[1].includes("arm-candidate"));
+  assert.ok(calls[2].includes("candidate-ready"));
   assert.deepEqual(requests[0], {
     schemaVersion: 1,
     activationId: "candidate-1",
@@ -58,8 +69,16 @@ test("runtime launcher adapter selects a complete Capsule without status CAS", (
     schemaVersion: 1,
     activationId: "candidate-1",
   });
+  assert.deepEqual(requests[2], {
+    schemaVersion: 1,
+    activationId: "candidate-1",
+    releaseId: `sha256:${"a".repeat(64)}`,
+    launchInstanceId: "launch-1",
+    spawnAttemptId: "attempt-1",
+  });
   assert.equal(result.releaseId, `sha256:${"a".repeat(64)}`);
   assert.equal(armed.releaseId, `sha256:${"a".repeat(64)}`);
+  assert.equal(ready.releaseId, `sha256:${"a".repeat(64)}`);
 });
 
 test("runtime launcher adapter normalizes historical blocked supervision as degraded", () => {

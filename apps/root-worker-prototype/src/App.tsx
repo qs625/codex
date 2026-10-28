@@ -943,7 +943,7 @@ function App() {
       selectedThreadId,
     );
     void window.codexDesktop
-      .reportRendererContext({
+      ?.reportRendererContext({
         threadId: rendererThreadId,
       })
       .catch(() => {});
