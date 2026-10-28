@@ -1,15 +1,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 
 const {
-  buildHtmlPreview,
   buildPdfPreview,
-  createHtmlPreviewUrl,
   createPdfPreviewUrl,
-  htmlMimeForExtension,
   pdfMimeForExtension,
-  resolveHtmlPreviewPath,
 } = require("./localFilePreview.cjs");
 
 test("pdfMimeForExtension recognizes PDF extensions case-insensitively", () => {
@@ -38,62 +36,36 @@ test("buildPdfPreview returns bounded metadata and a preview protocol URL", () =
   );
 });
 
-test("HTML previews use a tokenized protocol URL without exposing the local path", () => {
-  assert.equal(htmlMimeForExtension(".HTML"), "text/html");
-  assert.equal(htmlMimeForExtension(".txt"), null);
-  assert.equal(
-    createHtmlPreviewUrl("token value", "index page.html"),
-    "morpheus-file-preview://html/token%20value/index%20page.html",
+test("HTML read targets use encoded file URLs with standard relative resource resolution", () => {
+  const mainSource = fs.readFileSync(
+    path.join(__dirname, "main.cjs"),
+    "utf8",
   );
-  assert.deepEqual(
-    buildHtmlPreview("/tmp/Private Project/index page.html", 512, "token-1"),
-    {
-      path: "/tmp/Private Project/index page.html",
-      mimeType: "text/html",
-      name: "index page.html",
-      byteSize: 512,
-      url: "morpheus-file-preview://html/token-1/index%20page.html",
-    },
+  assert.match(
+    mainSource,
+    /const extension = path\.extname\(filePath\)\.toLowerCase\(\);[\s\S]*browserUrl:[\s\S]*extension === "\.html" \|\| extension === "\.htm"[\s\S]*pathToFileURL\(filePath\)\.href[\s\S]*: null/,
+  );
+
+  const htmlPath = path.resolve("Project 空间", "index page.html");
+  const htmlUrl = pathToFileURL(htmlPath).href;
+  assert.match(htmlUrl, /Project%20%E7%A9%BA%E9%97%B4\/index%20page\.html$/);
+  assert.equal(
+    new URL("./assets/site image.png", htmlUrl).href,
+    pathToFileURL(
+      path.join(path.dirname(htmlPath), "assets", "site image.png"),
+    ).href,
   );
 });
 
-test("HTML preview paths stay inside the token root after realpath resolution", async () => {
-  const root = path.resolve("safe", "root");
-  const identityRealpath = async (candidate) => candidate;
-
-  assert.equal(
-    await resolveHtmlPreviewPath(
-      root,
-      ["assets", "site.css"],
-      identityRealpath,
-    ),
-    path.join(root, "assets", "site.css"),
+test("the custom preview protocol remains PDF-only", () => {
+  const mainSource = fs.readFileSync(
+    path.join(__dirname, "main.cjs"),
+    "utf8",
   );
-  for (const segments of [
-    ["..", "secret.txt"],
-    ["assets/secret.txt"],
-    ["assets\\secret.txt"],
-    [],
-  ]) {
-    assert.equal(
-      await resolveHtmlPreviewPath(root, segments, identityRealpath),
-      null,
-    );
-  }
-  assert.equal(
-    await resolveHtmlPreviewPath(
-      root,
-      ["linked.css"],
-      async () => path.resolve(root, "..", "outside", "linked.css"),
-    ),
-    null,
+  const resolverSource = mainSource.slice(
+    mainSource.indexOf("async function localFilePreviewTargetForUrl("),
+    mainSource.indexOf("async function readLocalImageTarget("),
   );
-  assert.equal(
-    await resolveHtmlPreviewPath(
-      root,
-      ["sibling.css"],
-      async () => path.join(`${root}-other`, "sibling.css"),
-    ),
-    null,
-  );
+  assert.match(resolverSource, /parsed\.hostname === "pdf"/);
+  assert.doesNotMatch(resolverSource, /html|resolveHtmlPreviewPath|rootPath/);
 });

@@ -25,19 +25,20 @@ test("normalizeBrowserUrl adds a default scheme to host-like targets", () => {
   });
 });
 
-test("normalizeBrowserUrl preserves explicit schemes", () => {
+test("normalizeBrowserUrl allows local file URLs", () => {
   assert.deepEqual(normalizeBrowserUrl("file:///tmp/index.html"), {
     ok: true,
     url: "file:///tmp/index.html",
   });
-  assert.deepEqual(normalizeBrowserUrl("custom-scheme:foo"), {
-    ok: true,
-    url: "custom-scheme:foo",
-  });
-  assert.deepEqual(normalizeBrowserUrl("data:text/html,hello"), {
-    ok: true,
-    url: "data:text/html,hello",
-  });
+});
+
+test("normalizeBrowserUrl rejects protocols outside the Browser allowlist", () => {
+  for (const target of ["custom-scheme:foo", "data:text/html,hello"]) {
+    assert.deepEqual(normalizeBrowserUrl(target), {
+      ok: false,
+      reason: "Only HTTP, HTTPS, and local file URLs can be opened.",
+    });
+  }
 });
 
 test("normalizeBrowserUrl rejects empty and invalid targets", () => {

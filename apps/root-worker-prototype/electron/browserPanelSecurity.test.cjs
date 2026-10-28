@@ -26,17 +26,23 @@ test("normalizeBrowserTarget keeps explicit URLs and local dev targets", () => {
     ok: true,
     url: "file:///tmp/index.html",
   });
-  assert.deepEqual(normalizeBrowserTarget("custom-scheme:foo"), {
-    ok: true,
-    url: "custom-scheme:foo",
-  });
 });
 
-test("browserNavigationDecision allows explicit schemes", () => {
-  for (const target of ["file:///tmp/secret.txt", "data:text/html,hello", "custom-scheme:foo"]) {
+test("browserNavigationDecision allows only HTTP, HTTPS, and file URLs", () => {
+  for (const target of [
+    "https://example.com/",
+    "http://127.0.0.1:3000/",
+    "file:///tmp/index.html",
+  ]) {
     const decision = browserNavigationDecision(target);
     assert.equal(decision.allow, true);
     assert.equal(decision.url, target);
+  }
+  for (const target of ["data:text/html,hello", "custom-scheme:foo"]) {
+    assert.deepEqual(browserNavigationDecision(target), {
+      allow: false,
+      reason: "Only HTTP, HTTPS, and local file URLs can be opened.",
+    });
   }
 });
 
@@ -70,7 +76,7 @@ test("browserNavigationEventTarget handles legacy and Electron 37 frame events",
   );
 });
 
-test("browserNavigationEventDecision allows Electron 37 frame explicit targets", () => {
+test("browserNavigationEventDecision applies the protocol allowlist", () => {
   assert.deepEqual(browserNavigationEventDecision({ url: "https://frame.example/" }), {
     allow: true,
     url: "https://frame.example/",
@@ -87,8 +93,8 @@ test("browserNavigationEventDecision allows Electron 37 frame explicit targets",
     url: "file:///tmp/secret.txt",
   });
   assert.deepEqual(browserNavigationEventDecision({ url: "custom-scheme:foo" }), {
-    allow: true,
-    url: "custom-scheme:foo",
+    allow: false,
+    reason: "Only HTTP, HTTPS, and local file URLs can be opened.",
   });
 });
 

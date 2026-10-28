@@ -93,10 +93,8 @@ const {
   parseLocalFileTarget,
 } = require("./fileTargets.cjs");
 const {
-  buildHtmlPreview,
   buildPdfPreview,
   FILE_PREVIEW_PROTOCOL,
-  resolveHtmlPreviewPath,
 } = require("./localFilePreview.cjs");
 const { readMarkdownImage } = require("./localMarkdownImage.cjs");
 const { writeLocalFileTarget } = require("./localFileWrite.cjs");
@@ -4745,14 +4743,7 @@ async function readLocalFileTarget(target) {
 
   const content = await fs.readFile(filePath, "utf8");
   const lsp = await lspManager.describeFile(filePath);
-  const htmlPreviewToken = randomUUID();
-  const html = buildHtmlPreview(filePath, stat.size, htmlPreviewToken);
-  if (html) {
-    localFilePreviewTargetsByToken.set(htmlPreviewToken, {
-      kind: "html",
-      rootPath: await fs.realpath(path.dirname(filePath)),
-    });
-  }
+  const extension = path.extname(filePath).toLowerCase();
 
   return {
     path: filePath,
@@ -4764,7 +4755,10 @@ async function readLocalFileTarget(target) {
     lsp,
     image: null,
     pdf: null,
-    browserUrl: html?.url ?? null,
+    browserUrl:
+      extension === ".html" || extension === ".htm"
+        ? pathToFileURL(filePath).href
+        : null,
   };
 }
 
@@ -4809,21 +4803,11 @@ async function localFilePreviewTargetForUrl(url) {
   }
   const token = segments.shift() ?? "";
   const target = localFilePreviewTargetsByToken.get(token);
-  if (parsed.hostname === "pdf" && target?.mimeType === "application/pdf") {
-    return target;
-  }
-  if (parsed.hostname !== "html" || target?.kind !== "html") {
-    return null;
-  }
-  const requestedPath = await resolveHtmlPreviewPath(
-    target.rootPath,
-    segments,
-    fs.realpath,
-  );
-  if (!requestedPath) {
-    return null;
-  }
-  return { path: requestedPath };
+  return parsed.hostname === "pdf" &&
+    segments.length === 1 &&
+    target?.mimeType === "application/pdf"
+    ? target
+    : null;
 }
 
 async function readLocalImageTarget(target) {
