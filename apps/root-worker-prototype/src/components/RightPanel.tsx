@@ -281,6 +281,10 @@ export function RightPanel({
   thread,
   modelContextWindowOverride,
   todoItems,
+  contextInspectorItem,
+  contextInspectorSelectedSectionIndex = null,
+  onCloseContextInspector,
+  onSelectContextInspectorSection,
 }: {
   activeView: RightPanelView;
   browserNativeOverlayActive?: boolean;
@@ -349,6 +353,10 @@ export function RightPanel({
   thread: Thread | null;
   modelContextWindowOverride?: number | null;
   todoItems: TodoCardItem[];
+  contextInspectorItem?: InjectedContextItem | null;
+  contextInspectorSelectedSectionIndex?: number | null;
+  onCloseContextInspector?: () => void;
+  onSelectContextInspectorSection?: (sectionIndex: number | null) => void;
 }) {
   const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
   const threadAnalysis = buildThreadAnalysis(
@@ -395,7 +403,10 @@ export function RightPanel({
     onSetActiveView("terminal");
     onSetCollapsed(false);
   };
-  const effectiveActiveView = activeView;
+  const effectiveActiveView =
+    activeView === "context-inspector" && !contextInspectorItem
+      ? "skills"
+      : activeView;
 
   function clearGitDiffPreview() {
     gitDiffRequestSequenceRef.current += 1;
@@ -664,7 +675,16 @@ export function RightPanel({
             }
             onDrop={(event) => handleWorkspaceObjectReturnDrop(event, null)}
           >
-            {effectiveActiveView === "skills" ? (
+            {effectiveActiveView === "context-inspector" &&
+            contextInspectorItem &&
+            onCloseContextInspector ? (
+              <ContextInspectorPanel
+                item={contextInspectorItem}
+                selectedSectionIndex={contextInspectorSelectedSectionIndex}
+                onClose={onCloseContextInspector}
+                onSelectSection={onSelectContextInspectorSection}
+              />
+            ) : effectiveActiveView === "skills" ? (
               <ThreadAnalysisPanel
                 analysis={threadAnalysis}
                 goal={goal}
@@ -767,6 +787,12 @@ export function RightPanel({
                         : "",
               },
               {
+                view: "context-inspector",
+                label: "Context Inspector",
+                icon: <DocumentIcon />,
+                badge: contextInspectorItem ? "1" : "",
+              },
+              {
                 view: "preview",
                 label: "File Preview",
                 icon: <DocumentIcon />,
@@ -814,11 +840,17 @@ export function RightPanel({
             <button
               key={item.label}
               type="button"
+              disabled={
+                item.view === "context-inspector" && !contextInspectorItem
+              }
               draggable={workspaceObjectKindForView(item.view) != null}
               className={`panel-rail-button ${
                 item.view === effectiveActiveView ? "active" : ""
               }`}
               aria-label={item.label}
+              aria-current={
+                item.view === effectiveActiveView ? "page" : undefined
+              }
               onDoubleClick={() => {
                 const kind = workspaceObjectKindForView(item.view);
                 if (kind) {
@@ -1560,7 +1592,7 @@ export function ContextInspectorPanel({
     <aside
       ref={panelRef}
       id="context-inspector-panel"
-      className="context-inspector-dock"
+      className="context-inspector-view"
       aria-labelledby="context-inspector-title"
     >
       <button

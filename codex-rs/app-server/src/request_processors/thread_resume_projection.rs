@@ -1,6 +1,8 @@
 use super::context_usage_replay;
 use super::thread_processor::build_display_turns_from_rollout_items;
+use super::thread_processor::build_display_turns_from_rollout_items_for_thread;
 use super::thread_processor::cold_thread_lifecycle_status;
+use super::thread_processor::place_compaction_initialization_after_summary;
 use super::token_usage_replay;
 use super::*;
 
@@ -85,11 +87,15 @@ pub(crate) fn populate_thread_turns_from_history(
     active_turn: Option<&Turn>,
 ) {
     apply_thread_stats_from_rollout_items(thread, items);
-    let mut turns = build_display_turns_from_rollout_items(items);
+    let mut turns = ThreadId::from_string(&thread.id)
+        .ok()
+        .map(|thread_id| build_display_turns_from_rollout_items_for_thread(items, thread_id))
+        .unwrap_or_else(|| build_display_turns_from_rollout_items(items));
     if let Some(active_turn) = active_turn {
         merge_turn_history_with_active_turn(&mut turns, active_turn.clone());
     }
     prune_turns_to_latest_compaction_boundary(&mut turns);
+    place_compaction_initialization_after_summary(&mut turns);
     thread.turns = turns;
 }
 

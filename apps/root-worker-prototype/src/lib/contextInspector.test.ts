@@ -10,7 +10,7 @@ import {
   initialContextInspectorUiState,
   reduceContextInspectorUiState,
 } from "./contextInspector";
-import type { ThreadItem } from "../types";
+import type { ConversationCell, ThreadItem } from "../types";
 
 test("uses only known structured discriminants for semantic presentation", () => {
   const skills = buildContextSectionPresentation({
@@ -185,7 +185,7 @@ test("resolves selection only from the active visible conversation projection", 
             attachments: [],
             injectedContext: {
               kind: "compactionBoundary",
-              injectionReason: "context compacted",
+              injectionReason: "compaction",
               title: "Init Context",
               preview: "Restored",
               sections: [
@@ -215,8 +215,42 @@ test("resolves selection only from the active visible conversation projection", 
 
   assert.equal(visible?.id, "context-visible");
   assert.equal(visible?.kind, "compactionBoundary");
-  assert.equal(visible?.injectionReason, "context compacted");
+  assert.equal(visible?.injectionReason, "compaction");
   assert.equal(visible?.sections[0]?.text, "exact");
   assert.equal(visible?.sections[0]?.structured?.type, "skills");
   assert.equal(findVisibleInjectedContextItem([], selection), null);
+});
+
+test("does not resolve ordinary initialization context as inspectable", () => {
+  const selection = {
+    threadId: "thread-1",
+    itemId: "ordinary-init",
+    sectionIndex: null,
+  };
+  const cells: ConversationCell[] = [
+    {
+      id: "ordinary-init",
+      kind: "context",
+      entries: [
+        {
+          id: "ordinary-init",
+          kind: "context",
+          author: "system",
+          role: "system",
+          text: "Initialization",
+          timestamp: "09:41",
+          attachments: [],
+          injectedContext: {
+            kind: "initialization",
+            injectionReason: "initialization",
+            title: "Init Context",
+            preview: "Ordinary startup context",
+            sections: [],
+          },
+        },
+      ],
+    },
+  ];
+
+  assert.equal(findVisibleInjectedContextItem(cells, selection), null);
 });

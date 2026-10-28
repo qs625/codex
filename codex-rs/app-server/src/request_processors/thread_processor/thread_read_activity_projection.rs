@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 pub(super) fn restore_persisted_display_turns(thread: &mut Thread, persisted_turns: &[Turn]) {
+    remove_ordinary_initialization_display_items(&mut thread.turns);
     restore_persisted_flat_compaction_display_turns(thread, persisted_turns);
     restore_persisted_injected_context_turns(thread, persisted_turns);
     reconcile_command_execution_exit_notifications(thread);
@@ -23,7 +24,10 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],
 ) {
-    let projection_items = compact_display_projection_rollout_items(rollout_items);
+    let projection_items = compact_display_projection_rollout_items(
+        rollout_items,
+        thread_id_for_display_projection(thread),
+    );
     apply_thread_stats_from_rollout_items(thread, &projection_items);
     let mut persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
     merge_associated_compaction_tools(&mut persisted_turns);
@@ -51,11 +55,10 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     restore_persisted_display_turns(thread, &persisted_turns);
     apply_runtime_activity_items_from_turns(thread, &persisted_turns);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
+    place_compaction_initialization_after_summary(&mut thread.turns);
 }
 
 fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(String, ThreadItem)> {
-    let mut initializations: Vec<(String, ThreadItem)> = Vec::new();
-    let mut initialization_indexes: HashMap<String, usize> = HashMap::new();
     let mut compaction_boundary = None;
     let mut legacy_compaction_tools = None;
     for rollout_item in rollout_items {
@@ -70,16 +73,6 @@ fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(Stri
         else {
             continue;
         };
-        let is_initialization = matches!(
-            &item,
-            ThreadItem::InjectedContext {
-                kind: Some(
-                    protocol::items::InjectedContextKind::Initialization
-                        | protocol::items::InjectedContextKind::InitializationTools
-                ),
-                ..
-            }
-        );
         let is_compaction_boundary = matches!(
             &item,
             ThreadItem::InjectedContext {
@@ -94,43 +87,149 @@ fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(Stri
                 ..
             }
         );
-        if is_initialization {
-            let item_id = item.id().to_string();
-            if let Some(index) = initialization_indexes.get(&item_id).copied() {
-                initializations[index].1 = item;
-            } else {
-                initialization_indexes.insert(item_id, initializations.len());
-                initializations.push((turn_id, item));
-            }
-        } else if is_compaction_boundary {
+        if is_compaction_boundary {
             compaction_boundary = Some((turn_id, item));
         } else if is_compaction_tools {
             legacy_compaction_tools = Some((turn_id, item));
         }
     }
-    initializations.extend(compaction_boundary.or(legacy_compaction_tools));
-    initializations
+    compaction_boundary
+        .or(legacy_compaction_tools)
+        .into_iter()
+        .collect()
 }
 
 pub(crate) fn build_display_turns_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<Turn> {
-    let projection_items = compact_display_projection_rollout_items(rollout_items);
+    let projection_items = compact_display_projection_rollout_items(rollout_items, None);
+    build_display_turns_from_projection_items(&projection_items)
+}
+
+pub(crate) fn build_display_turns_from_rollout_items_for_thread(
+    rollout_items: &[RolloutItem],
+    thread_id: ThreadId,
+) -> Vec<Turn> {
+    let projection_items = compact_display_projection_rollout_items(rollout_items, Some(thread_id));
+    build_display_turns_from_projection_items(&projection_items)
+}
+
+fn build_display_turns_from_projection_items(projection_items: &[RolloutItem]) -> Vec<Turn> {
     let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
     merge_associated_compaction_tools(&mut turns);
-    place_compaction_initialization_after_summary(&mut turns);
     turns
 }
 
 pub(crate) fn build_display_turns_from_owned_rollout_items(
     rollout_items: Vec<RolloutItem>,
 ) -> Vec<Turn> {
-    let projection_items = compact_display_projection_owned_rollout_items(rollout_items);
-    let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
-    merge_associated_compaction_tools(&mut turns);
-    place_compaction_initialization_after_summary(&mut turns);
-    turns
+    let projection_items = compact_display_projection_owned_rollout_items(rollout_items, None);
+    build_display_turns_from_projection_items(&projection_items)
 }
 
-fn place_compaction_initialization_after_summary(turns: &mut [Turn]) {
+pub(crate) fn build_display_turns_from_owned_rollout_items_for_thread(
+    rollout_items: Vec<RolloutItem>,
+    thread_id: ThreadId,
+) -> Vec<Turn> {
+    let projection_items =
+        compact_display_projection_owned_rollout_items(rollout_items, Some(thread_id));
+    build_display_turns_from_projection_items(&projection_items)
+}
+
+fn thread_id_for_display_projection(thread: &Thread) -> Option<ThreadId> {
+    ThreadId::from_string(&thread.id).ok()
+}
+
+fn remove_ordinary_initialization_display_items(turns: &mut Vec<Turn>) {
+    for turn in turns.iter_mut() {
+        turn.items.retain(|item| {
+            !matches!(
+                item,
+                ThreadItem::InjectedContext {
+                    kind: Some(
+                        protocol::items::InjectedContextKind::Initialization
+                            | protocol::items::InjectedContextKind::InitializationTools
+                    ),
+                    ..
+                }
+            )
+        });
+    }
+    turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
+}
+
+fn rollout_item_matches_requested_thread(
+    item: &RolloutItem,
+    requested_thread_id: Option<ThreadId>,
+) -> bool {
+    let Some(requested_thread_id) = requested_thread_id else {
+        return true;
+    };
+    match item {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => {
+            event.thread_id == requested_thread_id
+        }
+        _ => true,
+    }
+}
+
+fn normalize_injected_context_for_display(item: &mut RolloutItem) -> bool {
+    let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item else {
+        return true;
+    };
+    let protocol::items::TurnItem::InjectedContext(context) = &mut event.item else {
+        return true;
+    };
+    match context.kind {
+        Some(protocol::items::InjectedContextKind::Initialization)
+            if context.injection_reason.as_deref() == Some("compaction") =>
+        {
+            context.kind = Some(protocol::items::InjectedContextKind::CompactionBoundary);
+            true
+        }
+        Some(protocol::items::InjectedContextKind::InitializationTools)
+            if context.injection_reason.as_deref() == Some("compaction") =>
+        {
+            context.kind = Some(protocol::items::InjectedContextKind::CompactionTools);
+            true
+        }
+        Some(
+            protocol::items::InjectedContextKind::Initialization
+            | protocol::items::InjectedContextKind::InitializationTools,
+        ) => false,
+        _ => true,
+    }
+}
+
+fn compact_display_projection_rollout_items(
+    rollout_items: &[RolloutItem],
+    requested_thread_id: Option<ThreadId>,
+) -> Vec<RolloutItem> {
+    let mut limited_items = rollout_items
+        .iter()
+        .filter(|item| rollout_item_matches_requested_thread(item, requested_thread_id))
+        .filter(|item| is_persisted_rollout_item(item, EventPersistenceMode::Limited))
+        .cloned()
+        .collect::<Vec<_>>();
+    limited_items.retain_mut(normalize_injected_context_for_display);
+    collapse_updated_injected_context_facts(&mut limited_items);
+    insert_legacy_compact_summary_if_needed(&mut limited_items);
+    limited_items
+}
+
+fn compact_display_projection_owned_rollout_items(
+    mut rollout_items: Vec<RolloutItem>,
+    requested_thread_id: Option<ThreadId>,
+) -> Vec<RolloutItem> {
+    rollout_items.retain(|item| {
+        rollout_item_matches_requested_thread(item, requested_thread_id)
+            && is_persisted_rollout_item(item, EventPersistenceMode::Limited)
+    });
+    rollout_items.retain_mut(normalize_injected_context_for_display);
+    collapse_updated_injected_context_facts(&mut rollout_items);
+    insert_legacy_compact_summary_if_needed(&mut rollout_items);
+    rollout_items
+}
+
+pub(crate) fn place_compaction_initialization_after_summary(turns: &mut [Turn]) {
     let mut ordinal = 0usize;
     let mut markers = Vec::new();
     let mut summaries = Vec::new();
@@ -142,10 +241,10 @@ fn place_compaction_initialization_after_summary(turns: &mut [Turn]) {
                     markers.push((ordinal, id.clone()));
                 }
                 ThreadItem::AgentMessage { id, .. } if id.ends_with(":summary") => {
-                    summaries.push((ordinal, id.clone()));
+                    summaries.push((ordinal, turn_index, item_index, id.clone(), item.clone()));
                 }
                 ThreadItem::InjectedContext {
-                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
                     injection_reason: Some(reason),
                     ..
                 } if reason == "compaction" => {
@@ -159,6 +258,10 @@ fn place_compaction_initialization_after_summary(turns: &mut [Turn]) {
     let mut placements: Vec<(usize, String, Vec<ThreadItem>)> = Vec::new();
     let mut moved_indexes: HashMap<usize, HashSet<usize>> = HashMap::new();
     for (context_ordinal, turn_index, item_index, item) in contexts {
+        moved_indexes
+            .entry(turn_index)
+            .or_default()
+            .insert(item_index);
         let prior_marker = markers
             .iter()
             .rev()
@@ -168,36 +271,51 @@ fn place_compaction_initialization_after_summary(turns: &mut [Turn]) {
             .find(|(marker_ordinal, _)| *marker_ordinal > context_ordinal);
         let prior_marker_has_summary = prior_marker.is_some_and(|(marker_ordinal, marker_id)| {
             let summary_id = format!("{marker_id}:summary");
-            summaries.iter().any(|(summary_ordinal, id)| {
+            summaries.iter().any(|(summary_ordinal, _, _, id, _)| {
                 id == &summary_id
                     && *summary_ordinal > *marker_ordinal
                     && *summary_ordinal < context_ordinal
             })
         });
-        let target_marker =
-            if next_marker.is_some_and(|(marker_ordinal, _)| *marker_ordinal == context_ordinal + 1)
-            {
-                next_marker
-            } else if prior_marker_has_summary {
-                prior_marker
-            } else {
-                next_marker.or(prior_marker)
-            };
+        let target_marker = if next_marker
+            .is_some_and(|(marker_ordinal, _)| *marker_ordinal == context_ordinal + 1)
+        {
+            next_marker
+        } else if prior_marker_has_summary {
+            prior_marker
+        } else {
+            next_marker.or(prior_marker)
+        };
         let Some((marker_ordinal, marker_id)) = target_marker else {
             continue;
         };
-        moved_indexes
-            .entry(turn_index)
-            .or_default()
-            .insert(item_index);
+        let summary_id = format!("{marker_id}:summary");
+        if !summaries.iter().any(|(_, _, _, id, _)| id == &summary_id) {
+            continue;
+        }
         if let Some((_, _, placed_contexts)) = placements
             .iter_mut()
             .find(|(_, existing_id, _)| existing_id == marker_id)
         {
+            placed_contexts.clear();
             placed_contexts.push(item);
         } else {
             placements.push((*marker_ordinal, marker_id.clone(), vec![item]));
         }
+    }
+    for (_, marker_id, placed_contexts) in &mut placements {
+        let summary_id = format!("{marker_id}:summary");
+        let Some((_, turn_index, item_index, _, summary)) =
+            summaries.iter().find(|(_, _, _, id, _)| id == &summary_id)
+        else {
+            placed_contexts.clear();
+            continue;
+        };
+        moved_indexes
+            .entry(*turn_index)
+            .or_default()
+            .insert(*item_index);
+        placed_contexts.insert(0, summary.clone());
     }
     for (turn_index, indexes) in moved_indexes {
         turns[turn_index].items = turns[turn_index]
@@ -210,40 +328,33 @@ fn place_compaction_initialization_after_summary(turns: &mut [Turn]) {
     placements.sort_by_key(|(marker_ordinal, _, _)| *marker_ordinal);
     for (_, marker_id, placed_contexts) in placements {
         let Some((turn_index, marker_index)) =
-            turns
-                .iter()
-                .enumerate()
-                .find_map(|(turn_index, turn)| {
-                    turn.items.iter().position(|item| {
+            turns.iter().enumerate().find_map(|(turn_index, turn)| {
+                turn.items.iter().position(|item| {
                         matches!(item, ThreadItem::ContextCompaction { id, .. } if id == &marker_id)
                     })
                     .map(|marker_index| (turn_index, marker_index))
-                })
+            })
         else {
             continue;
         };
-        let summary_id = format!("{marker_id}:summary");
-        let insert_index = turns[turn_index]
-            .items
-            .iter()
-            .enumerate()
-            .skip(marker_index + 1)
-            .find_map(|(index, item)| match item {
-                ThreadItem::AgentMessage { id, .. } if id == &summary_id => Some(index + 1),
-                _ => None,
-            })
-            .unwrap_or(marker_index + 1);
+        if placed_contexts.len() != 2 {
+            continue;
+        }
         turns[turn_index]
             .items
-            .splice(insert_index..insert_index, placed_contexts);
+            .splice(marker_index + 1..marker_index + 1, placed_contexts);
     }
 }
 
-pub(super) async fn recover_cold_read_initialization_fact(
+pub(super) async fn recover_cold_read_compaction_fact(
     head_items: &[RolloutItem],
     rollout_path: &std::path::Path,
+    requested_thread_id: ThreadId,
 ) -> std::io::Result<Option<RolloutItem>> {
-    if head_items.iter().any(is_initialization_rollout_fact) {
+    if head_items.iter().any(|item| {
+        rollout_item_matches_requested_thread(item, Some(requested_thread_id))
+            && is_compaction_boundary_rollout_fact(item)
+    }) {
         return Ok(None);
     }
     let segment_paths = rollout::segment_paths_for_rollout(rollout_path)?;
@@ -269,14 +380,18 @@ pub(super) async fn recover_cold_read_initialization_fact(
         .into_iter()
         .rev()
         .flat_map(|items| items.into_iter().rev())
-        .find(is_initialization_rollout_fact))
+        .find(|item| {
+            rollout_item_matches_requested_thread(item, Some(requested_thread_id))
+                && is_compaction_boundary_rollout_fact(item)
+        }))
 }
 
-pub(super) fn restore_cold_read_initialization_fact(
-    thread: &mut Thread,
-    initialization: &RolloutItem,
-) {
-    for (turn_id, item) in boundary_facts_from_rollout_items(std::slice::from_ref(initialization)) {
+pub(super) fn restore_cold_read_compaction_fact(thread: &mut Thread, compaction: &RolloutItem) {
+    let mut normalized = compaction.clone();
+    if !normalize_injected_context_for_display(&mut normalized) {
+        return;
+    }
+    for (turn_id, item) in boundary_facts_from_rollout_items(std::slice::from_ref(&normalized)) {
         if thread
             .turns
             .iter()
@@ -299,26 +414,40 @@ pub(super) fn restore_cold_read_initialization_fact(
             },
         );
     }
+    merge_associated_compaction_tools(&mut thread.turns);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
+    place_compaction_initialization_after_summary(&mut thread.turns);
 }
 
-fn is_initialization_rollout_fact(item: &RolloutItem) -> bool {
+fn is_compaction_boundary_rollout_fact(item: &RolloutItem) -> bool {
     matches!(
         item,
         RolloutItem::EventMsg(EventMsg::ItemCompleted(
             protocol::protocol::ItemCompletedEvent {
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
-                        kind: Some(
-                            protocol::items::InjectedContextKind::Initialization
-                                | protocol::items::InjectedContextKind::InitializationTools
-                        ),
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
                         ..
                     }
                 ),
                 ..
             },
         ))
+    ) || matches!(
+        item,
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(
+            protocol::protocol::ItemCompletedEvent {
+                item: protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem {
+                        kind:
+                            Some(protocol::items::InjectedContextKind::Initialization),
+                        injection_reason: Some(reason),
+                        ..
+                    }
+                ),
+                ..
+            },
+        )) if reason == "compaction"
     )
 }
 
@@ -410,7 +539,12 @@ pub(crate) fn populate_projected_display_turns_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],
 ) {
-    let turns = build_display_turns_from_rollout_items(rollout_items);
+    let turns = match thread_id_for_display_projection(thread) {
+        Some(thread_id) => {
+            build_display_turns_from_rollout_items_for_thread(rollout_items, thread_id)
+        }
+        None => build_display_turns_from_rollout_items(rollout_items),
+    };
     apply_projected_display_turns(thread, turns);
 }
 
@@ -418,7 +552,12 @@ pub(crate) fn populate_projected_display_turns_from_owned_rollout_items(
     thread: &mut Thread,
     rollout_items: Vec<RolloutItem>,
 ) {
-    let turns = build_display_turns_from_owned_rollout_items(rollout_items);
+    let turns = match thread_id_for_display_projection(thread) {
+        Some(thread_id) => {
+            build_display_turns_from_owned_rollout_items_for_thread(rollout_items, thread_id)
+        }
+        None => build_display_turns_from_owned_rollout_items(rollout_items),
+    };
     apply_projected_display_turns(thread, turns);
 }
 
@@ -426,26 +565,7 @@ fn apply_projected_display_turns(thread: &mut Thread, turns: Vec<Turn>) {
     thread.turns = turns;
     apply_runtime_activity_items_from_projected_turns(thread);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
-}
-
-fn compact_display_projection_rollout_items(rollout_items: &[RolloutItem]) -> Vec<RolloutItem> {
-    let mut limited_items = rollout_items
-        .iter()
-        .filter(|item| is_persisted_rollout_item(item, EventPersistenceMode::Limited))
-        .cloned()
-        .collect::<Vec<_>>();
-    collapse_updated_injected_context_facts(&mut limited_items);
-    insert_legacy_compact_summary_if_needed(&mut limited_items);
-    limited_items
-}
-
-fn compact_display_projection_owned_rollout_items(
-    mut rollout_items: Vec<RolloutItem>,
-) -> Vec<RolloutItem> {
-    rollout_items.retain(|item| is_persisted_rollout_item(item, EventPersistenceMode::Limited));
-    collapse_updated_injected_context_facts(&mut rollout_items);
-    insert_legacy_compact_summary_if_needed(&mut rollout_items);
-    rollout_items
+    place_compaction_initialization_after_summary(&mut thread.turns);
 }
 
 fn collapse_updated_injected_context_facts(items: &mut Vec<RolloutItem>) {
@@ -457,7 +577,7 @@ fn collapse_updated_injected_context_facts(items: &mut Vec<RolloutItem>) {
                     &event.item,
                     protocol::items::TurnItem::InjectedContext(
                         protocol::items::InjectedContextItem {
-                            kind: Some(protocol::items::InjectedContextKind::Initialization),
+                            kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
                             ..
                         }
                     )
@@ -479,7 +599,7 @@ fn collapse_updated_injected_context_facts(items: &mut Vec<RolloutItem>) {
                         protocol::items::TurnItem::InjectedContext(
                             protocol::items::InjectedContextItem {
                                 kind: Some(
-                                    protocol::items::InjectedContextKind::Initialization
+                                    protocol::items::InjectedContextKind::CompactionBoundary
                                 ),
                                 ..
                             }
@@ -496,10 +616,8 @@ fn collapse_updated_injected_context_facts(items: &mut Vec<RolloutItem>) {
             if !emitted.insert(id.clone()) {
                 return None;
             }
-            if let (
-                RolloutItem::EventMsg(EventMsg::ItemCompleted(event)),
-                Some(latest_item),
-            ) = (&mut item, latest_item_by_id.get(&id))
+            if let (RolloutItem::EventMsg(EventMsg::ItemCompleted(event)), Some(latest_item)) =
+                (&mut item, latest_item_by_id.get(&id))
             {
                 event.item = latest_item.clone();
             }
@@ -1197,7 +1315,7 @@ mod restore_persisted_injected_context_turns_tests {
     fn compact_initialization_item(id: &str) -> ThreadItem {
         ThreadItem::InjectedContext {
             id: id.to_string(),
-            kind: Some(protocol::items::InjectedContextKind::Initialization),
+            kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
             injection_reason: Some("compaction".to_string()),
             title: "Initialization Context".to_string(),
             preview: String::new(),
@@ -1210,8 +1328,17 @@ mod restore_persisted_injected_context_turns_tests {
         kind: protocol::items::InjectedContextKind,
         sections: Vec<protocol::items::InjectedContextSection>,
     ) -> RolloutItem {
+        completed_context_for_thread(ThreadId::new(), id, kind, sections)
+    }
+
+    fn completed_context_for_thread(
+        thread_id: ThreadId,
+        id: &str,
+        kind: protocol::items::InjectedContextKind,
+        sections: Vec<protocol::items::InjectedContextSection>,
+    ) -> RolloutItem {
         RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
-            thread_id: ThreadId::new(),
+            thread_id,
             turn_id: "turn-compact".to_string(),
             item: protocol::items::TurnItem::InjectedContext(
                 protocol::items::InjectedContextItem {
@@ -1225,6 +1352,118 @@ mod restore_persisted_injected_context_turns_tests {
             ),
             completed_at_ms: 1,
         }))
+    }
+
+    fn completed_user_for_thread(thread_id: ThreadId, id: &str, text: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: "turn-message".to_string(),
+            item: protocol::items::TurnItem::UserMessage(protocol::items::UserMessageItem {
+                id: id.to_string(),
+                content: vec![protocol::user_input::UserInput::Text {
+                    text: text.to_string(),
+                    text_elements: Vec::new(),
+                }],
+            }),
+            completed_at_ms: 1,
+        }))
+    }
+
+    fn completed_agent_for_thread(thread_id: ThreadId, id: &str, text: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id,
+            turn_id: "turn-message".to_string(),
+            item: protocol::items::TurnItem::AgentMessage(protocol::items::AgentMessageItem {
+                id: id.to_string(),
+                content: vec![protocol::items::AgentMessageContent::Text {
+                    text: text.to_string(),
+                }],
+                phase: None,
+                memory_citation: None,
+            }),
+            completed_at_ms: 1,
+        }))
+    }
+
+    #[test]
+    fn requested_thread_projection_excludes_all_foreign_typed_items() {
+        let parent_thread_id = ThreadId::new();
+        let child_thread_id = ThreadId::new();
+        let rollout_items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "shared compact summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            completed_user_for_thread(parent_thread_id, "parent-user", "parent question"),
+            completed_agent_for_thread(parent_thread_id, "parent-agent", "parent answer"),
+            completed_user_for_thread(child_thread_id, "child-user", "child question"),
+            completed_agent_for_thread(child_thread_id, "child-agent", "child answer"),
+            completed_context_for_thread(
+                parent_thread_id,
+                "parent-context",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+            completed_context_for_thread(
+                child_thread_id,
+                "child-context",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+        ];
+
+        let parent_turns =
+            build_display_turns_from_rollout_items_for_thread(&rollout_items, parent_thread_id);
+        let child_turns =
+            build_display_turns_from_rollout_items_for_thread(&rollout_items, child_thread_id);
+        let item_ids = |turns: &[Turn]| {
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .map(|item| item.id().to_string())
+                .collect::<HashSet<_>>()
+        };
+
+        let parent_ids = item_ids(&parent_turns);
+        let child_ids = item_ids(&child_turns);
+        assert!(parent_ids.contains("parent-user"));
+        assert!(parent_ids.contains("parent-agent"));
+        assert!(parent_ids.contains("parent-context"));
+        assert!(!parent_ids.contains("child-user"));
+        assert!(!parent_ids.contains("child-agent"));
+        assert!(!parent_ids.contains("child-context"));
+        assert!(child_ids.contains("child-user"));
+        assert!(child_ids.contains("child-agent"));
+        assert!(child_ids.contains("child-context"));
+        assert!(!child_ids.contains("parent-user"));
+        assert!(!child_ids.contains("parent-agent"));
+        assert!(!child_ids.contains("parent-context"));
+    }
+
+    #[test]
+    fn display_projection_drops_ordinary_initialization_context() {
+        let thread_id = ThreadId::new();
+        let mut ordinary = completed_context_for_thread(
+            thread_id,
+            "ordinary-init",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        );
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut ordinary
+            && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
+        {
+            context.injection_reason = Some("initialization".to_string());
+        }
+        let rollout_items = vec![ordinary];
+
+        let turns = build_display_turns_from_rollout_items_for_thread(&rollout_items, thread_id);
+
+        assert!(turns.iter().all(|turn| {
+            turn.items
+                .iter()
+                .all(|item| !matches!(item, ThreadItem::InjectedContext { .. }))
+        }));
     }
 
     fn write_rollout_segment(path: &std::path::Path, items: &[RolloutItem]) {
@@ -1263,14 +1502,16 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[tokio::test]
-    async fn cold_read_recovers_nearest_lineage_initialization_once() {
+    async fn cold_read_recovers_nearest_lineage_compaction_once() {
+        let thread_id = ThreadId::new();
         let temp = tempfile::tempdir().expect("tempdir");
         let base = temp.path().join("rollout.jsonl");
         let middle = temp.path().join("rollout.compact-000001.jsonl");
         let head = temp.path().join("rollout.compact-000002.jsonl");
         write_rollout_segment(
             &base,
-            &[completed_context(
+            &[completed_context_for_thread(
+                thread_id,
                 "init-old",
                 protocol::items::InjectedContextKind::Initialization,
                 Vec::new(),
@@ -1278,11 +1519,20 @@ mod restore_persisted_injected_context_turns_tests {
         );
         write_rollout_segment(
             &middle,
-            &[completed_context(
-                "init-nearest",
-                protocol::items::InjectedContextKind::Initialization,
-                Vec::new(),
-            )],
+            &[
+                completed_context_for_thread(
+                    thread_id,
+                    "init-nearest",
+                    protocol::items::InjectedContextKind::Initialization,
+                    Vec::new(),
+                ),
+                completed_context_for_thread(
+                    thread_id,
+                    "init-nearest:tools",
+                    protocol::items::InjectedContextKind::InitializationTools,
+                    Vec::new(),
+                ),
+            ],
         );
         let head_items = vec![RolloutItem::Compacted(CompactedItem {
             message: "summary".to_string(),
@@ -1292,12 +1542,12 @@ mod restore_persisted_injected_context_turns_tests {
         write_rollout_segment(&head, &head_items);
         write_segment_manifest(&head, &[&base, &middle, &head]);
 
-        let recovered = recover_cold_read_initialization_fact(&head_items, &head)
+        let recovered = recover_cold_read_compaction_fact(&head_items, &head, thread_id)
             .await
             .expect("recover lineage initialization")
             .expect("nearest initialization");
         let mut thread = thread_with_turns(build_display_turns_from_rollout_items(&head_items));
-        restore_cold_read_initialization_fact(&mut thread, &recovered);
+        restore_cold_read_compaction_fact(&mut thread, &recovered);
         let initialization_ids = thread
             .turns
             .iter()
@@ -1305,7 +1555,7 @@ mod restore_persisted_injected_context_turns_tests {
             .filter_map(|item| match item {
                 ThreadItem::InjectedContext {
                     id,
-                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
                     ..
                 } => Some(id.as_str()),
                 _ => None,
@@ -1315,20 +1565,171 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[tokio::test]
-    async fn cold_read_does_not_duplicate_initialization_already_in_head() {
+    async fn cold_read_compaction_recovery_ignores_foreign_typed_boundaries() {
+        let requested_thread_id = ThreadId::new();
+        let foreign_thread_id = ThreadId::new();
+        let temp = tempfile::tempdir().expect("tempdir");
+        let base = temp.path().join("rollout.jsonl");
+        let middle = temp.path().join("rollout.compact-000001.jsonl");
+        let head = temp.path().join("rollout.compact-000002.jsonl");
+        write_rollout_segment(
+            &base,
+            &[completed_context_for_thread(
+                requested_thread_id,
+                "requested-context",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            )],
+        );
+        write_rollout_segment(
+            &middle,
+            &[completed_context_for_thread(
+                foreign_thread_id,
+                "foreign-context",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            )],
+        );
+        let head_items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            completed_context_for_thread(
+                foreign_thread_id,
+                "foreign-head-context",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+        ];
+        write_rollout_segment(&head, &head_items);
+        write_segment_manifest(&head, &[&base, &middle, &head]);
+
+        let recovered = recover_cold_read_compaction_fact(&head_items, &head, requested_thread_id)
+            .await
+            .expect("recover requested lineage context")
+            .expect("requested context");
+
+        assert!(matches!(
+            recovered,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id,
+                item: protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem { id, .. }
+                ),
+                ..
+            })) if thread_id == requested_thread_id && id == "requested-context"
+        ));
+    }
+
+    #[tokio::test]
+    async fn cold_read_compaction_recovery_does_not_treat_head_tools_as_boundary() {
+        let thread_id = ThreadId::new();
+        let temp = tempfile::tempdir().expect("tempdir");
+        let base = temp.path().join("rollout.jsonl");
+        let head = temp.path().join("rollout.compact-000001.jsonl");
+        write_rollout_segment(
+            &base,
+            &[completed_context_for_thread(
+                thread_id,
+                "lineage-boundary",
+                protocol::items::InjectedContextKind::Initialization,
+                Vec::new(),
+            )],
+        );
+        let tool_section = protocol::items::InjectedContextSection {
+            id: Some("lineage-boundary:tools:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "[{\"name\":\"exec\"}]".to_string(),
+            structured: None,
+        };
+        let head_items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            completed_context_for_thread(
+                thread_id,
+                "lineage-boundary:tools",
+                protocol::items::InjectedContextKind::InitializationTools,
+                vec![tool_section.clone()],
+            ),
+        ];
+        write_rollout_segment(&head, &head_items);
+        write_segment_manifest(&head, &[&base, &head]);
+
+        let recovered = recover_cold_read_compaction_fact(&head_items, &head, thread_id)
+            .await
+            .expect("recover lineage boundary")
+            .expect("boundary must not be shadowed by head tools");
+
+        assert!(matches!(
+            &recovered,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                item: protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem { id, .. }
+                ),
+                ..
+            })) if id == "lineage-boundary"
+        ));
+
+        let mut thread = thread_with_turns(Vec::new());
+        thread.id = thread_id.to_string();
+        populate_thread_turns_for_persisted_read(&mut thread, &head_items);
+        restore_cold_read_compaction_fact(&mut thread, &recovered);
+        let items = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .collect::<Vec<_>>();
+        assert!(matches!(
+            items.as_slice(),
+            [
+                ThreadItem::ContextCompaction { .. },
+                ThreadItem::AgentMessage { .. },
+                ThreadItem::InjectedContext {
+                    id,
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    sections,
+                    ..
+                },
+            ] if id == "lineage-boundary"
+                && sections.len() == 1
+                && sections[0].id == tool_section.id
+                && sections[0].text == tool_section.text
+        ));
+    }
+
+    #[tokio::test]
+    async fn cold_read_does_not_duplicate_compaction_already_in_head() {
+        let thread_id = ThreadId::new();
         let temp = tempfile::tempdir().expect("tempdir");
         let missing_base = temp.path().join("missing-base.jsonl");
         let head = temp.path().join("rollout.compact-000001.jsonl");
-        let head_items = vec![completed_context(
-            "init-head",
-            protocol::items::InjectedContextKind::Initialization,
-            Vec::new(),
-        )];
+        let head_items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            completed_context_for_thread(
+                thread_id,
+                "init-head",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+        ];
         write_rollout_segment(&head, &head_items);
         write_segment_manifest(&head, &[&missing_base, &head]);
 
         assert!(
-            recover_cold_read_initialization_fact(&head_items, &head)
+            recover_cold_read_compaction_fact(&head_items, &head, thread_id)
                 .await
                 .expect("head initialization avoids lineage injection")
                 .is_none()
@@ -1341,7 +1742,7 @@ mod restore_persisted_injected_context_turns_tests {
                 .filter(|item| matches!(
                     item,
                     ThreadItem::InjectedContext {
-                        kind: Some(protocol::items::InjectedContextKind::Initialization),
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
                         ..
                     }
                 ))
@@ -1351,7 +1752,8 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[tokio::test]
-    async fn cold_read_initialization_recovery_fails_closed_on_incomplete_lineage() {
+    async fn cold_read_compaction_recovery_fails_closed_on_incomplete_lineage() {
+        let thread_id = ThreadId::new();
         let temp = tempfile::tempdir().expect("tempdir");
         let missing_base = temp.path().join("missing-base.jsonl");
         let head = temp.path().join("rollout.compact-000001.jsonl");
@@ -1363,7 +1765,7 @@ mod restore_persisted_injected_context_turns_tests {
         write_rollout_segment(&head, &head_items);
         write_segment_manifest(&head, &[&missing_base, &head]);
 
-        let error = recover_cold_read_initialization_fact(&head_items, &head)
+        let error = recover_cold_read_compaction_fact(&head_items, &head, thread_id)
             .await
             .expect_err("incomplete lineage must fail closed");
         assert!(
@@ -1373,7 +1775,7 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn projection_keeps_latest_same_id_initialization_at_its_original_position() {
+    fn projection_keeps_latest_same_id_legacy_compaction_context() {
         let initial = completed_context(
             "init-1",
             protocol::items::InjectedContextKind::Initialization,
@@ -1406,8 +1808,26 @@ mod restore_persisted_injected_context_turns_tests {
                 text_elements: Vec::new(),
             },
         ));
+        let marker = RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::new(),
+            turn_id: "turn-compact".to_string(),
+            item: protocol::items::TurnItem::ContextCompaction(
+                protocol::items::ContextCompactionItem {
+                    id: "compact-1".to_string(),
+                    summary: Some("summary".to_string()),
+                    replacement_history: Vec::new(),
+                },
+            ),
+            completed_at_ms: 2,
+        }));
 
         let turns = build_display_turns_from_rollout_items(&[
+            marker,
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
             initial,
             user,
             upgraded,
@@ -1427,7 +1847,6 @@ mod restore_persisted_injected_context_turns_tests {
             .collect::<Vec<_>>();
         assert_eq!(initialization_items.len(), 1);
         assert_eq!(initialization_items[0][0].text, "exact tools");
-        assert!(matches!(items.first(), Some(ThreadItem::InjectedContext { .. })));
         assert!(turns.iter().any(|turn| {
             turn.id == "turn-compact"
                 && turn.items.iter().any(
@@ -1443,8 +1862,7 @@ mod restore_persisted_injected_context_turns_tests {
             protocol::items::InjectedContextKind::Initialization,
             Vec::new(),
         );
-        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) =
-            &mut ordinary_initialization
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut ordinary_initialization
         {
             event.turn_id = "turn-initialization".to_string();
             if let protocol::items::TurnItem::InjectedContext(context) = &mut event.item {
@@ -1456,19 +1874,6 @@ mod restore_persisted_injected_context_turns_tests {
             protocol::items::InjectedContextKind::Initialization,
             Vec::new(),
         );
-        let completed_marker =
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
-                thread_id: ThreadId::new(),
-                turn_id: "turn-compact".to_string(),
-                item: protocol::items::TurnItem::ContextCompaction(
-                    protocol::items::ContextCompactionItem {
-                        id: "compact-1".to_string(),
-                        summary: Some("summary".to_string()),
-                        replacement_history: Vec::new(),
-                    },
-                ),
-                completed_at_ms: 2,
-            }));
         let rollout_items = vec![
             ordinary_initialization,
             RolloutItem::Compacted(CompactedItem {
@@ -1477,7 +1882,6 @@ mod restore_persisted_injected_context_turns_tests {
                 visible_replacement_history_len: None,
             }),
             compact_initialization,
-            completed_marker,
         ];
         let borrowed_turns = build_display_turns_from_rollout_items(&rollout_items);
         let owned_turns = build_display_turns_from_owned_rollout_items(rollout_items.clone());
@@ -1507,7 +1911,7 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn projection_keeps_only_latest_initialization_across_two_same_turn_compacts() {
+    fn projection_places_each_initialization_across_two_same_turn_compacts() {
         let mut turns = vec![turn(
             "turn-compact",
             vec![
@@ -1523,7 +1927,6 @@ mod restore_persisted_injected_context_turns_tests {
         )];
 
         place_compaction_initialization_after_summary(&mut turns);
-        prune_turns_to_latest_compaction_boundary(&mut turns);
 
         assert_eq!(
             turns[0]
@@ -1534,10 +1937,42 @@ mod restore_persisted_injected_context_turns_tests {
             vec![
                 "compact-1",
                 "compact-1:summary",
+                "init-b1",
+                "suffix-1",
                 "compact-2",
                 "compact-2:summary",
                 "init-b2",
                 "suffix-2",
+            ]
+        );
+    }
+
+    #[test]
+    fn projection_rebuilds_strict_compaction_triples_and_keeps_latest_context_once() {
+        let mut turns = vec![turn(
+            "turn-compact",
+            vec![
+                context_compaction_item("compact-1"),
+                agent_message_item("interleaved", "ordinary"),
+                agent_message_item("compact-1:summary", "summary"),
+                compact_initialization_item("context-old"),
+                compact_initialization_item("context-latest"),
+            ],
+        )];
+
+        place_compaction_initialization_after_summary(&mut turns);
+
+        assert_eq!(
+            turns[0]
+                .items
+                .iter()
+                .map(ThreadItem::id)
+                .collect::<Vec<_>>(),
+            vec![
+                "compact-1",
+                "compact-1:summary",
+                "context-latest",
+                "interleaved",
             ]
         );
     }
@@ -1699,7 +2134,7 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn projection_prefers_embedded_boundary_tools_and_hides_associated_child() {
+    fn projection_hides_boundary_without_matching_compaction_triple() {
         let embedded_section = protocol::items::InjectedContextSection {
             id: Some("boundary-1:0".to_string()),
             kind: "tools".to_string(),
@@ -1728,7 +2163,9 @@ mod restore_persisted_injected_context_turns_tests {
             ),
         ];
 
-        let turns = build_display_turns_from_rollout_items(&rollout_items);
+        let mut turns = build_display_turns_from_rollout_items(&rollout_items);
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+        place_compaction_initialization_after_summary(&mut turns);
         let contexts = turns
             .iter()
             .flat_map(|turn| turn.items.iter())
@@ -1740,14 +2177,12 @@ mod restore_persisted_injected_context_turns_tests {
             })
             .collect::<Vec<_>>();
 
-        assert_eq!(contexts.len(), 1);
-        assert_eq!(contexts[0].0, "boundary-1");
-        assert_eq!(contexts[0].2.len(), 1);
-        assert_eq!(contexts[0].2[0].text, "embedded");
+        assert!(contexts.is_empty());
     }
 
     #[test]
     fn loaded_restore_merges_deterministic_compaction_tools_into_boundary() {
+        let thread_id = ThreadId::new();
         let tool_section = protocol::items::InjectedContextSection {
             id: Some("boundary-1:tools:0".to_string()),
             kind: "tools".to_string(),
@@ -1759,18 +2194,26 @@ mod restore_persisted_injected_context_turns_tests {
             structured: None,
         };
         let rollout_items = vec![
-            completed_context(
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            completed_context_for_thread(
+                thread_id,
                 "boundary-1",
                 protocol::items::InjectedContextKind::CompactionBoundary,
                 Vec::new(),
             ),
-            completed_context(
+            completed_context_for_thread(
+                thread_id,
                 "boundary-1:tools",
                 protocol::items::InjectedContextKind::CompactionTools,
                 vec![tool_section],
             ),
         ];
         let mut thread = thread_with_turns(Vec::new());
+        thread.id = thread_id.to_string();
 
         restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
 
@@ -1788,6 +2231,19 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(contexts.len(), 1);
         assert_eq!(contexts[0].0, "boundary-1");
         assert_eq!(contexts[0].2[0].text, "restored");
+        let items = thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .collect::<Vec<_>>();
+        assert!(matches!(
+            items.as_slice(),
+            [
+                ThreadItem::ContextCompaction { .. },
+                ThreadItem::AgentMessage { .. },
+                ThreadItem::InjectedContext { id, .. },
+            ] if id == "boundary-1"
+        ));
     }
 
     #[test]
@@ -2063,7 +2519,7 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn cold_restore_preserves_pre_compaction_initialization_tools_once() {
+    fn cold_restore_drops_pre_compaction_initialization_tools() {
         let payload = r#"[{"type":"custom","name":"shell"}]"#;
         let rollout_items = vec![
             RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
@@ -2114,11 +2570,6 @@ mod restore_persisted_injected_context_turns_tests {
 
         restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
 
-        assert_eq!(thread.turns[0].id, "initialization");
-        assert_eq!(
-            thread.turns[0].items,
-            vec![initialization_tools_item("tools-1", payload)]
-        );
         assert_eq!(
             thread
                 .turns
@@ -2126,7 +2577,7 @@ mod restore_persisted_injected_context_turns_tests {
                 .flat_map(|turn| turn.items.iter())
                 .filter(|item| item.id() == "tools-1")
                 .count(),
-            1
+            0
         );
     }
 
@@ -2175,6 +2626,8 @@ mod restore_persisted_injected_context_turns_tests {
     #[test]
     fn restore_persisted_display_turns_from_rollout_items_synthesizes_marker_summary() {
         let mut thread = thread_with_turns(Vec::new());
+        let thread_id = ThreadId::new();
+        thread.id = thread_id.to_string();
         let rollout_items = vec![
             RolloutItem::Compacted(CompactedItem {
                 message: "compact summary body".to_string(),
@@ -2183,13 +2636,13 @@ mod restore_persisted_injected_context_turns_tests {
             }),
             RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
             RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
-                thread_id: ThreadId::new(),
+                thread_id,
                 turn_id: "compact-turn".to_string(),
                 item: protocol::items::TurnItem::InjectedContext(
                     protocol::items::InjectedContextItem {
                         id: "ctx-1".to_string(),
-                        kind: None,
-                        injection_reason: None,
+                        kind: Some(protocol::items::InjectedContextKind::Initialization),
+                        injection_reason: Some("compaction".to_string()),
                         title: "Init Context".to_string(),
                         preview: "Init Context".to_string(),
                         sections: vec![protocol::items::InjectedContextSection {
@@ -2211,18 +2664,32 @@ mod restore_persisted_injected_context_turns_tests {
         restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
 
         assert_eq!(thread.turns.len(), 1);
-        assert_eq!(
-            thread.turns[0].items,
+        assert!(matches!(
+            thread.turns[0].items.as_slice(),
             [
-                compaction_pair("item-1", "compact summary body"),
-                vec![injected_context_item_with_label(
-                    "ctx-1",
-                    "User Preferences",
-                    "# User Preferences\n\nProject body"
-                ),],
-            ]
-            .concat()
-        );
+                ThreadItem::ContextCompaction { id: marker_id, .. },
+                ThreadItem::AgentMessage { id: summary_id, text, .. },
+                ThreadItem::InjectedContext {
+                    id,
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    injection_reason: Some(reason),
+                    sections,
+                    ..
+                },
+            ] if marker_id == "item-1"
+                && summary_id == "item-1:summary"
+                && text == "compact summary body"
+                && id == "ctx-1"
+                && reason == "compaction"
+                && sections.len() == 1
+                && sections[0].label == "User Preferences"
+                && sections[0].text == "# User Preferences\n\nProject body"
+        ));
+        let first_restore = thread.turns.clone();
+
+        restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
+
+        assert_eq!(thread.turns, first_restore);
     }
 
     #[test]

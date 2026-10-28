@@ -1137,7 +1137,8 @@ export type RightPanelView =
   | "git"
   | "browser"
   | "terminal"
-  | "workflow";
+  | "workflow"
+  | "context-inspector";
 
 export type FilePanelView = "preview" | "tree";
 

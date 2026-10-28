@@ -196,6 +196,13 @@ export function buildConversationState(
     for (const item of turnItems) {
       if (
         item.type === "injectedContext" &&
+        (item.kind !== "compactionBoundary" ||
+          item.injectionReason !== "compaction")
+      ) {
+        continue;
+      }
+      if (
+        item.type === "injectedContext" &&
         (item.kind === "initializationTools" ||
           item.kind === "compactionTools") &&
         item.id !== canonicalToolsItemId

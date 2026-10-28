@@ -188,6 +188,21 @@ pub(super) fn reconstruct_thread_turns_for_turns_list_owned(
     )
 }
 
+pub(super) fn reconstruct_thread_turns_for_turns_list_owned_for_thread(
+    items: Vec<RolloutItem>,
+    thread_id: ThreadId,
+    loaded_status: ThreadLifecycleStatus,
+    has_live_running_thread: bool,
+    active_turn: Option<Turn>,
+) -> Vec<Turn> {
+    finish_thread_turns_list_reconstruction(
+        build_display_turns_from_owned_rollout_items_for_thread(items, thread_id),
+        loaded_status,
+        has_live_running_thread,
+        active_turn,
+    )
+}
+
 fn finish_thread_turns_list_reconstruction(
     mut turns: Vec<Turn>,
     loaded_status: ThreadLifecycleStatus,
@@ -203,13 +218,18 @@ fn finish_thread_turns_list_reconstruction(
         merge_turn_history_with_active_turn(&mut turns, active_turn);
     }
     prune_turns_to_latest_compaction_boundary(&mut turns);
+    place_compaction_initialization_after_summary(&mut turns);
     turns
 }
 
 pub(super) fn populate_thread_turns_for_persisted_read(thread: &mut Thread, items: &[RolloutItem]) {
-    thread.turns = build_display_turns_from_rollout_items(items);
+    thread.turns = ThreadId::from_string(&thread.id)
+        .ok()
+        .map(|thread_id| build_display_turns_from_rollout_items_for_thread(items, thread_id))
+        .unwrap_or_else(|| build_display_turns_from_rollout_items(items));
     apply_runtime_activity_items_from_projected_turns(thread);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
+    place_compaction_initialization_after_summary(&mut thread.turns);
 }
 
 pub(super) async fn read_thread_history_items(
