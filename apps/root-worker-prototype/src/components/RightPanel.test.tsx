@@ -202,7 +202,17 @@ test("context selection opens an independent panel without changing Thread Analy
   assert.doesNotMatch(selectionHandler, /setRightPanelView|setIsRightPanelCollapsed/);
   assert.match(
     appSource,
-    /const showContextInspector =[\s\S]*activeWorkspaceTab\?\.kind === "conversation"[\s\S]*\{showContextInspector && selectedInjectedContextItem \? \([\s\S]*<ContextInspectorPanel[\s\S]*onClose=\{closeContextInspector\}[\s\S]*<RightPanel/,
+    /const showContextInspector =[\s\S]*activeWorkspaceTab\?\.kind === "conversation"[\s\S]*<RightPanel[\s\S]*\{showContextInspector && selectedInjectedContextItem \? \([\s\S]*<ContextInspectorPanel[\s\S]*onClose=\{closeContextInspector\}/,
+  );
+  const rightPanelOwner = sourceSlice(
+    appSource,
+    'aria-label="Resize right panel"',
+    "{showContextInspector && selectedInjectedContextItem ? (",
+  );
+  assert.match(rightPanelOwner, /<RightPanel/);
+  assert.doesNotMatch(
+    rightPanelOwner,
+    /showContextInspector|selectedInjectedContextItem/,
   );
   assert.doesNotMatch(
     rightPanelSource,
@@ -222,8 +232,9 @@ test("context selection opens an independent panel without changing Thread Analy
   );
   assert.match(
     stylesSource,
-    /@media \(max-width: 1360px\)[\s\S]*--context-inspector-track: 0px[\s\S]*\.context-inspector-dock[\s\S]*position: absolute[\s\S]*left: calc\(var\(--sidebar-width[\s\S]*right: calc\(var\(--right-panel-width/,
+    /@media \(max-width: 1360px\)[\s\S]*body \{[\s\S]*min-width: 0[\s\S]*--context-inspector-track: 0px[\s\S]*\.context-inspector-dock[\s\S]*position: absolute[\s\S]*right: 0[\s\S]*inset-inline-end: 0[\s\S]*width: min\([\s\S]*420px/,
   );
+  assert.equal(appSource.match(/<RightPanel\b/g)?.length, 1);
 });
 
 test("context inspector renders every structured variant without deriving Markdown cards", () => {
@@ -3002,7 +3013,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /<FilePreviewPanel/,
     /<BrowserPanel/,
     /<TerminalPanel/,
-    /gridTemplateColumns: `\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{[\s\S]*showContextInspector[\s\S]*var\(--context-inspector-track, minmax\(360px, 420px\)\)[\s\S]*\} \$\{PANEL_RESIZER_WIDTH\}px/,
+    /gridTemplateColumns: `\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{PANEL_RESIZER_WIDTH\}px \$\{[\s\S]*rightPanelWidth[\s\S]*\}px \$\{[\s\S]*showContextInspector[\s\S]*var\(--context-inspector-track, minmax\(360px, 420px\)\)/,
   ]);
   assertMatches(stylesSource, [
     /\.workspace-tab-panel > \.conversation-panel/,
