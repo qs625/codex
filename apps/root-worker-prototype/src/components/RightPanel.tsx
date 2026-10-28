@@ -33,6 +33,7 @@ import {
   type BrowserWorkspaceTabDescriptor,
 } from "./BrowserPanel";
 import { TerminalPanel } from "./TerminalPanel";
+import { ToolInspectorPanel } from "./ToolInspector";
 import { LocalImagePreview } from "./Conversation";
 import { countActiveCommandItemsWithProcess } from "../lib/activeCommands";
 import { isChatCompatCwd } from "../lib/chatCompat";
@@ -51,6 +52,7 @@ import {
 } from "../lib/workspaceObjectDrag";
 import type { RuntimeRestartProgress } from "../lib/runtimeRestartProgress";
 import type { TerminalCommandFocusRequest } from "../lib/terminalCommandFocus";
+import type { InspectableToolItem } from "../lib/toolInspector";
 import {
   resolveThreadAnalysisCommandFocus,
   type ThreadAnalysisCommandFocusTarget,
@@ -285,6 +287,8 @@ export function RightPanel({
   contextInspectorSelectedSectionIndex = null,
   onCloseContextInspector,
   onSelectContextInspectorSection,
+  toolInspectorItem,
+  onCloseToolInspector,
 }: {
   activeView: RightPanelView;
   browserNativeOverlayActive?: boolean;
@@ -357,6 +361,8 @@ export function RightPanel({
   contextInspectorSelectedSectionIndex?: number | null;
   onCloseContextInspector?: () => void;
   onSelectContextInspectorSection?: (sectionIndex: number | null) => void;
+  toolInspectorItem?: InspectableToolItem | null;
+  onCloseToolInspector?: () => void;
 }) {
   const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
   const threadAnalysis = buildThreadAnalysis(
@@ -406,6 +412,8 @@ export function RightPanel({
   const effectiveActiveView =
     activeView === "context-inspector" && !contextInspectorItem
       ? "skills"
+      : activeView === "tool-inspector" && !toolInspectorItem
+        ? "skills"
       : activeView;
 
   function clearGitDiffPreview() {
@@ -675,7 +683,14 @@ export function RightPanel({
             }
             onDrop={(event) => handleWorkspaceObjectReturnDrop(event, null)}
           >
-            {effectiveActiveView === "context-inspector" &&
+            {effectiveActiveView === "tool-inspector" &&
+            toolInspectorItem &&
+            onCloseToolInspector ? (
+              <ToolInspectorPanel
+                item={toolInspectorItem}
+                onClose={onCloseToolInspector}
+              />
+            ) : effectiveActiveView === "context-inspector" &&
             contextInspectorItem &&
             onCloseContextInspector ? (
               <ContextInspectorPanel

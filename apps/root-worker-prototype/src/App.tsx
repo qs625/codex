@@ -98,6 +98,10 @@ import {
   storeRightPanelView,
 } from "./lib/rightPanelView";
 import {
+  findInspectableToolItem,
+  shouldPruneToolInspectorSelection,
+} from "./lib/toolInspector";
+import {
   isSafeRendererRecoverySearch,
   pickRendererRetryThread,
   rendererContextThreadId,
@@ -526,6 +530,13 @@ function App() {
   const injectedContextSelectionsByThreadRef = useRef(
     new Map<string, InjectedContextSelection>(),
   );
+  const [toolInspectorSelection, setToolInspectorSelection] = useState<{
+    threadId: string;
+    itemId: string;
+  } | null>(null);
+  const toolInspectorSelectionsByThreadRef = useRef(
+    new Map<string, { threadId: string; itemId: string }>(),
+  );
   const [activeWorkspaceTabId, setActiveWorkspaceTabId] = useState<
     string | null
   >(null);
@@ -620,6 +631,7 @@ function App() {
   const fileTreeLoadTrackerRef = useRef(createFileTreeLoadTracker());
   const previousRightPanelViewRef = useRef<RightPanelView>(rightPanelView);
   const previousContextInspectorViewRef = useRef<RightPanelView>("skills");
+  const previousToolInspectorViewRef = useRef<RightPanelView>("skills");
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
   const conversationEpochsByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
@@ -1449,6 +1461,12 @@ function App() {
           ) ?? null)
         : null,
     );
+    setToolInspectorSelection(
+      selectedThreadId
+        ? (toolInspectorSelectionsByThreadRef.current.get(selectedThreadId) ??
+            null)
+        : null,
+    );
   }, [selectedThreadId]);
   const selectedInjectedContextItem = useMemo(() => {
     if (
@@ -1463,6 +1481,19 @@ function App() {
       injectedContextSelection,
     );
   }, [conversationCells, injectedContextSelection, selectedThread]);
+  const selectedToolInspectorItem = useMemo(() => {
+    if (
+      !selectedThread ||
+      !toolInspectorSelection ||
+      toolInspectorSelection.threadId !== selectedThread.id
+    ) {
+      return null;
+    }
+    return findInspectableToolItem(
+      selectedThread,
+      toolInspectorSelection.itemId,
+    );
+  }, [selectedThread, toolInspectorSelection]);
 
   useEffect(() => {
     if (!injectedContextSelection) {
@@ -1508,6 +1539,48 @@ function App() {
       setRightPanelView("skills");
     }
   }, [rightPanelView, selectedInjectedContextItem]);
+  useEffect(() => {
+    if (!toolInspectorSelection) {
+      return;
+    }
+    if (
+      !selectedThread ||
+      toolInspectorSelection.threadId !== selectedThread.id
+    ) {
+      return;
+    }
+    if (
+      shouldPruneToolInspectorSelection({
+        itemExists: Boolean(selectedToolInspectorItem),
+        selectedThreadId: selectedThread.id,
+        selectionThreadId: toolInspectorSelection.threadId,
+      })
+    ) {
+      toolInspectorSelectionsByThreadRef.current.delete(
+        toolInspectorSelection.threadId,
+      );
+      setToolInspectorSelection(null);
+    }
+  }, [
+    selectedThread,
+    selectedToolInspectorItem,
+    toolInspectorSelection,
+  ]);
+  useEffect(() => {
+    if (
+      rightPanelView === "tool-inspector" &&
+      !selectedToolInspectorItem &&
+      (!toolInspectorSelection ||
+        toolInspectorSelection.threadId === selectedThread?.id)
+    ) {
+      setRightPanelView("skills");
+    }
+  }, [
+    rightPanelView,
+    selectedThread?.id,
+    selectedToolInspectorItem,
+    toolInspectorSelection,
+  ]);
 
   useLayoutEffect(() => {
     const container = conversationScrollRef.current;
@@ -4424,6 +4497,9 @@ function App() {
     if (view === "context-inspector" && !selectedInjectedContextItem) {
       return;
     }
+    if (view === "tool-inspector" && !selectedToolInspectorItem) {
+      return;
+    }
     if (
       view === "context-inspector" &&
       rightPanelView !== "context-inspector"
@@ -4431,6 +4507,52 @@ function App() {
       previousContextInspectorViewRef.current = rightPanelView;
     }
     setRightPanelView(view);
+  }
+
+  function selectToolTransaction(itemId: string) {
+    if (!selectedThread) {
+      return;
+    }
+    const item = findInspectableToolItem(selectedThread, itemId);
+    if (!item) {
+      return;
+    }
+    const selection = { threadId: selectedThread.id, itemId };
+    toolInspectorSelectionsByThreadRef.current.set(
+      selectedThread.id,
+      selection,
+    );
+    if (rightPanelView !== "tool-inspector") {
+      previousToolInspectorViewRef.current = rightPanelView;
+    }
+    setToolInspectorSelection(selection);
+    setRightPanelView("tool-inspector");
+    setIsRightPanelCollapsed(false);
+  }
+
+  function closeToolInspector() {
+    const selection = toolInspectorSelection;
+    if (!selection) {
+      return;
+    }
+    const previousView = previousToolInspectorViewRef.current;
+    setRightPanelView(
+      previousView === "tool-inspector" ? "skills" : previousView,
+    );
+    window.requestAnimationFrame(() => {
+      const trigger = [
+        ...document.querySelectorAll<HTMLElement>(
+          "[data-conversation-entry-ids]",
+        ),
+      ].find((element) =>
+        element.dataset.conversationEntryIds
+          ?.split(/\s+/)
+          .includes(selection.itemId),
+      );
+      trigger
+        ?.querySelector<HTMLElement>("summary, button")
+        ?.focus();
+    });
   }
 
   function selectInjectedContext(itemId: string) {
@@ -5131,6 +5253,7 @@ function App() {
                 }
                 onSendMessage={() => void sendMessage()}
                 onSelectInjectedContext={selectInjectedContext}
+                onSelectToolTransaction={selectToolTransaction}
                 onStopTurn={() => void interruptCurrentTurn()}
                 onToggleVoiceCapture={toggleVoiceCapture}
                 selectedThread={selectedThread}
@@ -5370,6 +5493,8 @@ function App() {
             }
             onCloseContextInspector={closeContextInspector}
             onSelectContextInspectorSection={selectInjectedContextSection}
+            toolInspectorItem={selectedToolInspectorItem}
+            onCloseToolInspector={closeToolInspector}
           />
         </Suspense>
       </main>

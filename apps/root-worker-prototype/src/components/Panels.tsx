@@ -1336,6 +1336,7 @@ export function ConversationPanel({
   onUpdateRunConfig,
   onSendMessage,
   onSelectInjectedContext,
+  onSelectToolTransaction,
   onStopTurn,
   onToggleVoiceCapture,
   selectedThread,
@@ -1385,6 +1386,7 @@ export function ConversationPanel({
   onUpdateRunConfig: (selection: RunConfigSelection) => void;
   onSendMessage: () => void;
   onSelectInjectedContext: (itemId: string) => void;
+  onSelectToolTransaction: (itemId: string) => void;
   onStopTurn: () => void;
   onToggleVoiceCapture: () => void;
   selectedThread: Thread | null;
@@ -1752,6 +1754,7 @@ export function ConversationPanel({
                 searchMatchCellIds={conversationSearchMatchingCellIds}
                 selectedInjectedContextItemId={selectedInjectedContextItemId}
                 onSelectInjectedContext={onSelectInjectedContext}
+                onSelectToolTransaction={onSelectToolTransaction}
               />
             </MarkdownImageBasePathProvider>
           ) : (
