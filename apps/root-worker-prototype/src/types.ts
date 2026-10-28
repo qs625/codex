@@ -1183,6 +1183,7 @@ export type FilePreview = {
   };
   image?: FilePreviewImage | null;
   pdf?: FilePreviewPdf | null;
+  browserUrl?: string | null;
 };
 
 export type FileLocation = {

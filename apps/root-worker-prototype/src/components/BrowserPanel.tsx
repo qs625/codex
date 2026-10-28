@@ -693,7 +693,7 @@ export function BrowserPanel({
     tab: BrowserPanelTabState | null = activeTab,
   ) => {
     const viewport = viewportRef.current;
-    if (!viewport || !tab) {
+    if (!viewport) {
       return;
     }
     const bounds = {
@@ -702,7 +702,7 @@ export function BrowserPanel({
         nextBrowserBoundsSequence(boundsSequenceRef),
       ),
       surfaceId: browserSurfaceIdRef.current,
-      tabId: tab.id,
+      tabId: tab?.id ?? null,
     };
     const nextState = await browserApi.showBrowserView(bounds);
     applyBrowserState(nextState);
@@ -1219,7 +1219,7 @@ export function BrowserPanel({
     let lastSentBounds: BrowserViewBounds | null = null;
     const shouldHideNativeView =
       !active ||
-      !activeTab ||
+      workspaceSelectionMissing ||
       nativeOverlayActive ||
       resizing ||
       managerNativeViewBlocked;

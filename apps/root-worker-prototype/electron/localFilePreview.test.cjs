@@ -1,10 +1,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const path = require("node:path");
 
 const {
+  buildHtmlPreview,
   buildPdfPreview,
+  createHtmlPreviewUrl,
   createPdfPreviewUrl,
+  htmlMimeForExtension,
   pdfMimeForExtension,
+  resolveHtmlPreviewPath,
 } = require("./localFilePreview.cjs");
 
 test("pdfMimeForExtension recognizes PDF extensions case-insensitively", () => {
@@ -30,5 +35,65 @@ test("buildPdfPreview returns bounded metadata and a preview protocol URL", () =
       byteSize: 2048,
       url: "morpheus-file-preview://pdf/token-1/spec%20v1.PDF",
     },
+  );
+});
+
+test("HTML previews use a tokenized protocol URL without exposing the local path", () => {
+  assert.equal(htmlMimeForExtension(".HTML"), "text/html");
+  assert.equal(htmlMimeForExtension(".txt"), null);
+  assert.equal(
+    createHtmlPreviewUrl("token value", "index page.html"),
+    "morpheus-file-preview://html/token%20value/index%20page.html",
+  );
+  assert.deepEqual(
+    buildHtmlPreview("/tmp/Private Project/index page.html", 512, "token-1"),
+    {
+      path: "/tmp/Private Project/index page.html",
+      mimeType: "text/html",
+      name: "index page.html",
+      byteSize: 512,
+      url: "morpheus-file-preview://html/token-1/index%20page.html",
+    },
+  );
+});
+
+test("HTML preview paths stay inside the token root after realpath resolution", async () => {
+  const root = path.resolve("safe", "root");
+  const identityRealpath = async (candidate) => candidate;
+
+  assert.equal(
+    await resolveHtmlPreviewPath(
+      root,
+      ["assets", "site.css"],
+      identityRealpath,
+    ),
+    path.join(root, "assets", "site.css"),
+  );
+  for (const segments of [
+    ["..", "secret.txt"],
+    ["assets/secret.txt"],
+    ["assets\\secret.txt"],
+    [],
+  ]) {
+    assert.equal(
+      await resolveHtmlPreviewPath(root, segments, identityRealpath),
+      null,
+    );
+  }
+  assert.equal(
+    await resolveHtmlPreviewPath(
+      root,
+      ["linked.css"],
+      async () => path.resolve(root, "..", "outside", "linked.css"),
+    ),
+    null,
+  );
+  assert.equal(
+    await resolveHtmlPreviewPath(
+      root,
+      ["sibling.css"],
+      async () => path.join(`${root}-other`, "sibling.css"),
+    ),
+    null,
   );
 });

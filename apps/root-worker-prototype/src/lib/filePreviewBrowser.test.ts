@@ -5,7 +5,6 @@ import type { FilePreview } from "../types";
 import {
   filePreviewOpenInBrowserActionVisible,
   isHtmlFilePreview,
-  localPathToFileUrl,
 } from "./filePreviewBrowser";
 
 function makePreview(overrides: Partial<FilePreview> = {}): FilePreview {
@@ -29,6 +28,7 @@ function makePreview(overrides: Partial<FilePreview> = {}): FilePreview {
     },
     image: null,
     pdf: null,
+    browserUrl: "morpheus-file-preview://html/token-1/index.html",
     ...overrides,
   };
 }
@@ -98,17 +98,14 @@ test("shows the Browser action only for loaded preview-mode HTML files", () => {
   );
 });
 
-test("converts local paths to encoded file URLs", () => {
+test("hides the Browser action until a safe HTML preview URL is available", () => {
   assert.equal(
-    localPathToFileUrl("/tmp/share page #1?.html"),
-    "file:///tmp/share%20page%20%231%3F.html",
-  );
-  assert.equal(
-    localPathToFileUrl("C:\\Users\\Ada\\share page #1.html"),
-    "file:///C:/Users/Ada/share%20page%20%231.html",
-  );
-  assert.equal(
-    localPathToFileUrl("\\\\server\\share\\share page.html"),
-    "file://server/share/share%20page.html",
+    filePreviewOpenInBrowserActionVisible({
+      filePanelView: "preview",
+      preview: makePreview({ browserUrl: null }),
+      previewError: null,
+      previewLoading: false,
+    }),
+    false,
   );
 });

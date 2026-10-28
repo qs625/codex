@@ -92,8 +92,10 @@ const {
   parseLocalFileTarget,
 } = require("./fileTargets.cjs");
 const {
+  buildHtmlPreview,
   buildPdfPreview,
   FILE_PREVIEW_PROTOCOL,
+  resolveHtmlPreviewPath,
 } = require("./localFilePreview.cjs");
 const { readMarkdownImage } = require("./localMarkdownImage.cjs");
 const { writeLocalFileTarget } = require("./localFileWrite.cjs");
@@ -4726,6 +4728,14 @@ async function readLocalFileTarget(target) {
 
   const content = await fs.readFile(filePath, "utf8");
   const lsp = await lspManager.describeFile(filePath);
+  const htmlPreviewToken = randomUUID();
+  const html = buildHtmlPreview(filePath, stat.size, htmlPreviewToken);
+  if (html) {
+    localFilePreviewTargetsByToken.set(htmlPreviewToken, {
+      kind: "html",
+      rootPath: await fs.realpath(path.dirname(filePath)),
+    });
+  }
 
   return {
     path: filePath,
@@ -4737,17 +4747,17 @@ async function readLocalFileTarget(target) {
     lsp,
     image: null,
     pdf: null,
+    browserUrl: html?.url ?? null,
   };
 }
 
 function registerLocalFilePreviewProtocol() {
   protocol.handle(FILE_PREVIEW_PROTOCOL, async (request) => {
-    const target = localFilePreviewTargetForUrl(request.url);
-    if (!target) {
-      return new Response("Not found", { status: 404 });
-    }
-
     try {
+      const target = await localFilePreviewTargetForUrl(request.url);
+      if (!target) {
+        return new Response("Not found", { status: 404 });
+      }
       return await net.fetch(pathToFileURL(target.path).href);
     } catch (error) {
       console.error(
@@ -4761,27 +4771,42 @@ function registerLocalFilePreviewProtocol() {
   });
 }
 
-function localFilePreviewTargetForUrl(url) {
+async function localFilePreviewTargetForUrl(url) {
   let parsed;
   try {
     parsed = new URL(url);
   } catch {
     return null;
   }
-  if (
-    parsed.protocol !== `${FILE_PREVIEW_PROTOCOL}:` ||
-    parsed.hostname !== "pdf"
-  ) {
+  if (parsed.protocol !== `${FILE_PREVIEW_PROTOCOL}:`) {
     return null;
   }
-  const token = decodeURIComponent(
-    parsed.pathname.split("/").filter(Boolean)[0] ?? "",
-  );
+  let segments;
+  try {
+    segments = parsed.pathname
+      .split("/")
+      .filter(Boolean)
+      .map((segment) => decodeURIComponent(segment));
+  } catch {
+    return null;
+  }
+  const token = segments.shift() ?? "";
   const target = localFilePreviewTargetsByToken.get(token);
-  if (!target || target.mimeType !== "application/pdf") {
+  if (parsed.hostname === "pdf" && target?.mimeType === "application/pdf") {
+    return target;
+  }
+  if (parsed.hostname !== "html" || target?.kind !== "html") {
     return null;
   }
-  return target;
+  const requestedPath = await resolveHtmlPreviewPath(
+    target.rootPath,
+    segments,
+    fs.realpath,
+  );
+  if (!requestedPath) {
+    return null;
+  }
+  return { path: requestedPath };
 }
 
 async function readLocalImageTarget(target) {

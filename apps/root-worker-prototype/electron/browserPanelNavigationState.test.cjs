@@ -594,7 +594,7 @@ test("main browser navigation does not stop cold blank bootstrap before external
   );
   assert.match(
     loadUrlSource,
-    /if \(shouldStopBrowserPanelLoadBeforeNavigation\(\{ startUrl: navigationStartUrl \}\)\) \{[\s\S]*stopBrowserPanelWebContentsLoad\(tab\);[\s\S]*\}/,
+    /if \(\s*shouldStopBrowserPanelLoadBeforeNavigation\(\{ startUrl: navigationStartUrl \}\)\s*\) \{[\s\S]*stopBrowserPanelWebContentsLoad\(tab\);[\s\S]*\}/,
     "cold or replacement about:blank tabs must not unconditionally stop their bootstrap load before external navigation",
   );
 });
@@ -638,7 +638,7 @@ test("main browser debug target creation starts hidden tab navigation before tar
   );
   assert.match(
     createTargetSource,
-    /const targetId = await waitForBrowserPanelDevToolsTarget\(tab\.view\.webContents\);/,
+    /const targetId = await waitForBrowserPanelDevToolsTarget\(\s*tab\.view\.webContents,\s*\);/,
   );
 });
 
