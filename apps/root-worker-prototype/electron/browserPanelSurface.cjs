@@ -8,6 +8,20 @@ function browserSurfaceIdFromPayload(payload) {
   return surfaceId || DEFAULT_BROWSER_SURFACE_ID;
 }
 
+function browserSurfaceIdForVisibleAction(payload, visibleSurfaceIds) {
+  const explicitSurfaceId =
+    payload && typeof payload === "object" && typeof payload.surfaceId === "string"
+      ? payload.surfaceId.trim()
+      : "";
+  if (explicitSurfaceId) {
+    return explicitSurfaceId;
+  }
+  if (visibleSurfaceIds?.size === 1) {
+    return visibleSurfaceIds.values().next().value;
+  }
+  return DEFAULT_BROWSER_SURFACE_ID;
+}
+
 function browserTabIdFromPayload(payload) {
   return payload && typeof payload === "object" && typeof payload.tabId === "string"
     ? payload.tabId
@@ -117,6 +131,7 @@ module.exports = {
   DEFAULT_BROWSER_SURFACE_ID,
   browserBoundsFromPayload,
   browserPanelBoundsForSurface,
+  browserSurfaceIdForVisibleAction,
   browserSurfaceIdFromPayload,
   browserTabIdFromPayload,
   browserTargetFromPayload,

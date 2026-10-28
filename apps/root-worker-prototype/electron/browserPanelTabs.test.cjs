@@ -461,6 +461,11 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     mainSource,
+    /ipcMain\.handle\("codex:browser:newTab"[\s\S]*const surfaceId = browserSurfaceIdForVisibleAction\([\s\S]*options,[\s\S]*panel\.visibleSurfaceIds,[\s\S]*\);[\s\S]*createBrowserPanelTab\(panel, \{ activate \}\);[\s\S]*loadBrowserPanelTabUrl\(panel, tab, normalized\.url, \{ surfaceId \}\)/,
+    "targeted tab creation must navigate against the authoritative visible surface",
+  );
+  assert.match(
+    mainSource,
     /tab\.view\.webContents\.on\("did-stop-loading", \(\) => \{[\s\S]*void completeBrowserPanelNavigationWhenTargetReady\([\s\S]*tab\.pendingNavigationSequence,[\s\S]*\);[\s\S]*return;/,
   );
   assert.match(

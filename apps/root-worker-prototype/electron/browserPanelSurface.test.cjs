@@ -5,6 +5,7 @@ const {
   DEFAULT_BROWSER_SURFACE_ID,
   browserBoundsFromPayload,
   browserPanelBoundsForSurface,
+  browserSurfaceIdForVisibleAction,
   browserSurfaceIdFromPayload,
   browserTabIdFromPayload,
   browserTargetFromPayload,
@@ -27,6 +28,31 @@ test("payload helpers normalize surface, tab, target, and bounds", () => {
   assert.deepEqual(
     browserBoundsFromPayload({ x: 1, y: 2, width: 3, height: 4, sequence: 5, ignored: true }),
     { x: 1, y: 2, width: 3, height: 4, sequence: 5 },
+  );
+});
+
+test("visible actions infer only a sole authoritative surface", () => {
+  assert.equal(
+    browserSurfaceIdForVisibleAction(null, new Set()),
+    DEFAULT_BROWSER_SURFACE_ID,
+  );
+  assert.equal(
+    browserSurfaceIdForVisibleAction(null, new Set(["browser-surface-1"])),
+    "browser-surface-1",
+  );
+  assert.equal(
+    browserSurfaceIdForVisibleAction(
+      { surfaceId: " workspace " },
+      new Set(["browser-surface-1"]),
+    ),
+    "workspace",
+  );
+  assert.equal(
+    browserSurfaceIdForVisibleAction(
+      null,
+      new Set(["browser-surface-1", "workspace"]),
+    ),
+    DEFAULT_BROWSER_SURFACE_ID,
   );
 });
 

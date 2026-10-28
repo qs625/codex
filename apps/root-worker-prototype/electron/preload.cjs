@@ -1,4 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
+const {
+  createBrowserPanelPreloadApi,
+} = require("./browserPanelPreloadApi.cjs");
 
 function subscribeIpcState(channel, listener) {
   if (typeof listener !== "function") {
@@ -92,6 +95,7 @@ const invokeChannels = {
 
 contextBridge.exposeInMainWorld("codexDesktop", {
   ...createInvokeApi(invokeChannels),
+  ...createBrowserPanelPreloadApi(ipcRenderer),
   readThread: (threadId, includeTurns = true) =>
     ipcRenderer.invoke("codex:readThread", threadId, includeTurns),
   subscribe(listener) {
