@@ -4721,15 +4721,15 @@ function App() {
                 ? RIGHT_PANEL_COLLAPSED_WIDTH
                 : rightPanelWidth
             }px`,
-            gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${
-              showContextInspector
-                ? "var(--context-inspector-track, minmax(360px, 420px))"
-                : ""
-            } ${PANEL_RESIZER_WIDTH}px ${
+            gridTemplateColumns: `${sidebarWidth}px ${PANEL_RESIZER_WIDTH}px minmax(0, 1fr) ${PANEL_RESIZER_WIDTH}px ${
               isRightPanelCollapsed
                 ? RIGHT_PANEL_COLLAPSED_WIDTH
                 : rightPanelWidth
-            }px`,
+            }px ${
+              showContextInspector
+                ? "var(--context-inspector-track, minmax(360px, 420px))"
+                : ""
+            }`,
           } as CSSProperties
         }
       >
@@ -5111,18 +5111,6 @@ function App() {
             </div>
           </div>
         </section>
-        {showContextInspector && selectedInjectedContextItem ? (
-          <Suspense fallback={null}>
-            <ContextInspectorPanel
-              item={selectedInjectedContextItem}
-              selectedSectionIndex={
-                injectedContextSelection?.sectionIndex ?? null
-              }
-              onClose={closeContextInspector}
-              onSelectSection={selectInjectedContextSection}
-            />
-          </Suspense>
-        ) : null}
         <div
           className="panel-resizer"
           role="separator"
@@ -5223,6 +5211,18 @@ function App() {
             todoItems={todoItems}
           />
         </Suspense>
+        {showContextInspector && selectedInjectedContextItem ? (
+          <Suspense fallback={null}>
+            <ContextInspectorPanel
+              item={selectedInjectedContextItem}
+              selectedSectionIndex={
+                injectedContextSelection?.sectionIndex ?? null
+              }
+              onClose={closeContextInspector}
+              onSelectSection={selectInjectedContextSection}
+            />
+          </Suspense>
+        ) : null}
       </main>
 
       <TreeContextMenu
