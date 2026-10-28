@@ -1822,7 +1822,7 @@ test("browser native view hides under app overlays and restores with measured bo
   );
   assert.match(
     browserPanelSource,
-    /const showNativeBrowserView = async \([\s\S]*browserApi: BrowserPanelApi,[\s\S]*tab: BrowserPanelTabState \| null = activeTab,[\s\S]*\) => \{[\s\S]*tabId: tab\.id,[\s\S]*\.showBrowserView\(bounds\)/,
+    /const showNativeBrowserView = async \([\s\S]*browserApi: BrowserPanelApi,[\s\S]*tab: BrowserPanelTabState \| null = activeTab,[\s\S]*\) => \{[\s\S]*tabId: tab\?\.id \?\? null,[\s\S]*\.showBrowserView\(bounds\)/,
   );
   assert.match(
     browserPanelSource,
@@ -1866,7 +1866,7 @@ test("browser native view hides under app overlays and restores with measured bo
   );
   assert.match(
     browserPanelSource,
-    /const bounds = \{[\s\S]*browserBoundsFromElement\([\s\S]*surfaceId: browserSurfaceIdRef\.current,[\s\S]*tabId: tab\.id,[\s\S]*\};/,
+    /const bounds = \{[\s\S]*browserBoundsFromElement\([\s\S]*surfaceId: browserSurfaceIdRef\.current,[\s\S]*tabId: tab\?\.id \?\? null,[\s\S]*\};/,
   );
   assert.match(
     browserPanelSource,
@@ -2936,7 +2936,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /managerHasDetachedTabs && activeTab == null/,
     /if \(isManagerVariant && managerHasDetachedTabs && !activeTab\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const browserApi = currentBrowserPanelApi\(\);/,
     /const shouldHideNativeView =[\s\S]*managerNativeViewBlocked/,
-    /const shouldHideNativeView =[\s\S]*!activeTab[\s\S]*managerNativeViewBlocked/,
+    /const shouldHideNativeView =[\s\S]*workspaceSelectionMissing[\s\S]*managerNativeViewBlocked/,
     /const workspaceSelectionMissing = !isManagerVariant && activeTab == null/,
     /workspaceBrowserTabCreatePendingRef\.current/,
     /const existingTabIds = new Set\([\s\S]*stateRef\.current\.tabs\.map\(\(tab\) => tab\.id\)[\s\S]*\);/,
@@ -4200,12 +4200,14 @@ test("shows the Browser open action only for loaded HTML previews", () => {
     displayPath: "docs/share page.html",
     language: "html",
     content: "<main>Hello</main>",
+    browserUrl: "morpheus-file-preview://html/token-1/share%20page.html",
   });
   const htmPreview = makePreview({
     path: "/tmp/docs/share.htm",
     displayPath: "docs/share.htm",
     language: "plaintext",
     content: "<main>Hello</main>",
+    browserUrl: "morpheus-file-preview://html/token-2/share.htm",
   });
   const nonHtmlMarkup = renderPreviewPanel({
     preview: makePreview({
@@ -4248,6 +4250,25 @@ test("shows the Browser open action only for loaded HTML previews", () => {
   assert.doesNotMatch(errorMarkup, /Open preview in Browser/);
   assert.doesNotMatch(treeMarkup, /Open preview in Browser/);
   assert.equal(previewOpenInBrowserVisible(), false);
+});
+
+test("HTML Web action uses only the backend-issued safe preview URL", () => {
+  const { appSource } = readSources(["app"]);
+  const openPreviewSource = sourceSlice(
+    appSource,
+    "function openPreviewInBrowser()",
+    "function updateFilePreviewAfterSave(",
+  );
+
+  assert.match(
+    openPreviewSource,
+    /if \(!filePreview\.browserUrl\) \{[\s\S]*setError\("A safe browser preview is unavailable for this HTML file\."\)[\s\S]*return;/,
+  );
+  assert.match(
+    openPreviewSource,
+    /handleOpenArtifactUrl\(filePreview\.browserUrl\)/,
+  );
+  assert.doesNotMatch(openPreviewSource, /file:\/\//);
 });
 
 test("markdown previews keep rendered readonly mode until editing or saving", () => {

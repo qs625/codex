@@ -64,10 +64,7 @@ import {
   shouldRestoreProjectFilePreview,
   type FilePreviewMemoryByRootId,
 } from "./lib/filePreviewMemory";
-import {
-  isHtmlFilePreview,
-  localPathToFileUrl,
-} from "./lib/filePreviewBrowser";
+import { isHtmlFilePreview } from "./lib/filePreviewBrowser";
 import {
   readImageBlob,
   readImageFile,
@@ -3999,7 +3996,11 @@ function App() {
       return;
     }
 
-    handleOpenArtifactUrl(localPathToFileUrl(filePreview.path));
+    if (!filePreview.browserUrl) {
+      setError("A safe browser preview is unavailable for this HTML file.");
+      return;
+    }
+    handleOpenArtifactUrl(filePreview.browserUrl);
   }
 
   function updateFilePreviewAfterSave(

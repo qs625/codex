@@ -501,6 +501,7 @@ declare global {
           byteSize: number;
           url: string;
         } | null;
+        browserUrl?: string | null;
       }>;
       writeLocalFile: (
         target: string,
