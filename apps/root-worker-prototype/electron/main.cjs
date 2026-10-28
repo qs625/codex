@@ -489,6 +489,9 @@ async function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      // The desktop bridge is a self-contained CommonJS preload. Keep its
+      // Electron APIs available while the renderer remains isolated.
+      sandbox: false,
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
@@ -4743,7 +4746,6 @@ async function readLocalFileTarget(target) {
 
   const content = await fs.readFile(filePath, "utf8");
   const lsp = await lspManager.describeFile(filePath);
-  const extension = path.extname(filePath).toLowerCase();
 
   return {
     path: filePath,
