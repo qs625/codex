@@ -76,6 +76,8 @@ function makeInitContext(id: string): Thread["turns"][number]["items"][number] {
   return {
     type: "injectedContext",
     id,
+    kind: "compactionBoundary",
+    injectionReason: "compaction",
     title: "Init Context",
     preview: "Environment",
     sections: [],
@@ -395,7 +397,7 @@ test("large container budget checks stop before visiting all payload members", (
   );
 });
 
-test("initialization Tools context preserves the complete deferred schema payload", () => {
+test("standalone initialization Tools context stays hidden from Conversation", () => {
   const longDescription = "complete description ".repeat(3_000);
   const toolsJson = JSON.stringify(
     [
@@ -429,7 +431,7 @@ test("initialization Tools context preserves the complete deferred schema payloa
     2,
   );
 
-  const [entry] = buildConversationEntries(
+  const entries = buildConversationEntries(
     makeThread([
       {
         type: "injectedContext",
@@ -442,17 +444,7 @@ test("initialization Tools context preserves the complete deferred schema payloa
     ]),
   );
 
-  assert.equal(entry.toolName, "Initialization Tools · Tools");
-  assert.equal(entry.toolDetailsDeferred, true);
-  assert.equal(
-    entry.toolDetails,
-    "Large audit payload. Expand to format and view the exact content.",
-  );
-  assert.ok(!entry.toolDetails.includes(longDescription));
-  assert.equal(entry.toolDetailsFactory?.(), `Tools\n${toolsJson}`);
-  assert.match(entry.toolDetailsFactory?.() ?? "", /"required": \[/);
-  assert.match(entry.toolDetailsFactory?.() ?? "", /"nested": \{/);
-  assert.ok(entry.toolDetailsFactory?.().includes(longDescription));
+  assert.deepEqual(entries, []);
 });
 
 test("separates command, event subscriptions, event notifications, and multi-agent items into different tool cells", () => {
@@ -2320,6 +2312,8 @@ test("renders one selectable context entry for an injected context item", () => 
       {
         type: "injectedContext",
         id: "ctx-1",
+        kind: "compactionBoundary",
+        injectionReason: "compaction",
         title: "Init Context",
         preview: "Workspace • Instructions",
         sections: [
@@ -2346,6 +2340,8 @@ test("renders one selectable context entry for an injected context item", () => 
         role: "system",
         text: "Workspace • Instructions",
         injectedContext: {
+          kind: "compactionBoundary",
+          injectionReason: "compaction",
           title: "Init Context",
           preview: "Workspace • Instructions",
           sections: [
@@ -2372,6 +2368,8 @@ test("renders injected init context without sections as one fallback context ent
       {
         type: "injectedContext",
         id: "ctx-empty",
+        kind: "compactionBoundary",
+        injectionReason: "compaction",
         title: "Init Context",
         preview: "Initial context was injected.",
         sections: [],
@@ -2392,6 +2390,8 @@ test("renders injected init context without sections as one fallback context ent
         kind: "context",
         text: "Initial context was injected.",
         injectedContext: {
+          kind: "compactionBoundary",
+          injectionReason: "compaction",
           title: "Init Context",
           preview: "Initial context was injected.",
           sections: [],
@@ -2407,6 +2407,8 @@ test("preserves exact text in a single injected context entry", () => {
       {
         type: "injectedContext",
         id: "ctx-single",
+        kind: "compactionBoundary",
+        injectionReason: "compaction",
         title: "Init Context",
         preview: "Environment",
         sections: [{ label: "Environment", text: "<cwd>/workspace</cwd>" }],
@@ -2427,6 +2429,8 @@ test("preserves exact text in a single injected context entry", () => {
         "context",
         "Environment",
         {
+          kind: "compactionBoundary",
+          injectionReason: "compaction",
           title: "Init Context",
           preview: "Environment",
           sections: [
@@ -2445,7 +2449,7 @@ test("preserves rich injected context metadata through conversation mapping", ()
         type: "injectedContext",
         id: "ctx-rich",
         kind: "compactionBoundary",
-        injectionReason: "context compacted",
+        injectionReason: "compaction",
         title: "Compaction Context",
         preview: "Skills",
         sections: [
@@ -2474,7 +2478,7 @@ test("preserves rich injected context metadata through conversation mapping", ()
 
   assert.deepEqual(entry?.injectedContext, {
     kind: "compactionBoundary",
-    injectionReason: "context compacted",
+    injectionReason: "compaction",
     title: "Compaction Context",
     preview: "Skills",
     sections: [
@@ -2507,6 +2511,8 @@ test("a newer compact segment makes an older selected context unresolvable", () 
         {
           type: "injectedContext",
           id: "context-old",
+          kind: "compactionBoundary",
+          injectionReason: "compaction",
           title: "Init Context",
           preview: "Old",
           sections: [{ label: "Skills", text: "old skill" }],
@@ -2524,6 +2530,8 @@ test("a newer compact segment makes an older selected context unresolvable", () 
         {
           type: "injectedContext",
           id: "context-new",
+          kind: "compactionBoundary",
+          injectionReason: "compaction",
           title: "Init Context",
           preview: "New",
           sections: [{ label: "Skills", text: "new skill" }],
@@ -3833,6 +3841,8 @@ test("renders backend thread/read compact projection with summary and init conte
             {
               type: "injectedContext",
               id: "ctx-1",
+              kind: "compactionBoundary",
+              injectionReason: "compaction",
               title: "Init Context",
               preview: "Init Context",
               sections: [
@@ -4114,6 +4124,8 @@ test("primary conversation starts at the latest compact pair", () => {
         {
           type: "injectedContext",
           id: "ctx-3",
+          kind: "compactionBoundary",
+          injectionReason: "compaction",
           title: "Init Context",
           preview: "Project",
           sections: [{ label: "Project", text: "fresh context" }],
@@ -4219,7 +4231,7 @@ test("primary conversation keeps only the compact initialization after its summa
         },
         {
           ...makeInitContext("init-b"),
-          kind: "initialization",
+          kind: "compactionBoundary",
           injectionReason: "compaction",
         },
       ],
@@ -4238,7 +4250,7 @@ test("primary conversation keeps only the compact initialization after its summa
   assert.equal(state.entries.some((entry) => entry.id.startsWith("init-a")), false);
 });
 
-test("primary conversation anchors typed initialization tools after the latest Init Context", () => {
+test("primary conversation hides standalone initialization tools around Compact", () => {
   const payload = '[{"type":"function","name":"exec"}]';
   const thread = makeThreadWithTurns([
     makeTurn([makeInitializationTools("tools-1", payload)], {
@@ -4265,15 +4277,14 @@ test("primary conversation anchors typed initialization tools after the latest I
     entry.id.startsWith("tools-1"),
   );
 
-  assert.equal(toolsEntries.length, 1);
-  assert.equal(toolsEntries[0]?.initializationToolsJson, payload);
+  assert.equal(toolsEntries.length, 0);
   assert.deepEqual(
     state.entries.map((entry) => entry.id),
-    ["compact-2", "ctx-2", "tools-1:section:0"],
+    ["compact-2", "ctx-2"],
   );
   assert.deepEqual(
     state.cells.map((cell) => cell.id),
-    ["compact-2", "ctx-2", "tools-1:section:0"],
+    ["compact-2", "ctx-2"],
   );
   assert.equal(
     state.entries.some((entry) => entry.id.startsWith("ctx-2")),
@@ -4287,10 +4298,10 @@ test("primary conversation anchors typed initialization tools after the latest I
     reloadedState.entries.map((entry) => entry.id),
     state.entries.map((entry) => entry.id),
   );
-  assert.equal(reloadedState.entries.at(-1)?.initializationToolsJson, payload);
+  assert.equal(reloadedState.entries.at(-1)?.id, "ctx-2");
 });
 
-test("primary conversation leaves initialization tools in their original position without Compact", () => {
+test("primary conversation hides standalone initialization tools without Compact", () => {
   const state = buildConversationState(
     makeThreadWithTurns([
       makeTurn(
@@ -4312,11 +4323,11 @@ test("primary conversation leaves initialization tools in their original positio
 
   assert.deepEqual(
     state.entries.map((entry) => entry.id),
-    ["tools-original:section:0", "ctx-original", "after-context"],
+    ["ctx-original", "after-context"],
   );
 });
 
-test("primary conversation anchors restored tools into a cross-turn Compact recovery context", () => {
+test("primary conversation hides restored standalone tools across Compact recovery", () => {
   const state = buildConversationState(
     makeThreadWithTurns([
       makeTurn(
@@ -4358,13 +4369,12 @@ test("primary conversation anchors restored tools into a cross-turn Compact reco
       "compact-cross-turn",
       "compact-cross-turn:summary",
       "ctx-cross-turn",
-      "tools-restored:section:0",
       "after-cross-turn-context",
     ],
   );
 });
 
-test("primary conversation treats a completed recovery context as live Compact commit proof", () => {
+test("primary conversation hides standalone tools beside a completed recovery context", () => {
   const payload = '[{"type":"function","name":"exec"}]';
   const state = buildConversationState(
     makeThreadWithTurns([
@@ -4412,14 +4422,13 @@ test("primary conversation treats a completed recovery context as live Compact c
       "compact-live-recovery",
       "compact-live-recovery:summary",
       "ctx-live-recovery",
-      "tools-live-recovery:section:0",
       "after-live-recovery",
     ],
   );
-  assert.equal(state.entries.at(3)?.initializationToolsJson, payload);
+  assert.equal(state.entries.at(3)?.id, "after-live-recovery");
 });
 
-test("primary conversation preserves the first typed Compact-time tool capture", () => {
+test("primary conversation hides standalone Compact-time tool captures", () => {
   const payload = '[{"type":"function","name":"exec"}]';
   const thread = makeThreadWithTurns([
     makeTurn([{ type: "contextCompaction", id: "compact-1" }], {
@@ -4447,12 +4456,10 @@ test("primary conversation preserves the first typed Compact-time tool capture",
     entry.id.startsWith("compact-tools-1"),
   );
 
-  assert.equal(toolsEntries.length, 1);
-  assert.equal(toolsEntries[0]?.toolName, "Compact-time Tools · Tools");
-  assert.equal(toolsEntries[0]?.initializationToolsJson, payload);
+  assert.equal(toolsEntries.length, 0);
   assert.deepEqual(
     state.entries.map((entry) => entry.id),
-    ["compact-2", "ctx-2", "compact-tools-1:section:0"],
+    ["compact-2", "ctx-2"],
   );
   assert.equal(
     state.entries.some((entry) =>
@@ -4462,7 +4469,7 @@ test("primary conversation preserves the first typed Compact-time tool capture",
   );
 });
 
-test("primary conversation anchors a live Compact-time tool capture after Init Context", () => {
+test("primary conversation hides a live standalone Compact-time tool capture", () => {
   const payload = `[{"type":"function","description":"${"x".repeat(128 * 1024)}"}]`;
   const state = buildConversationState(
     makeThreadWithTurns([
@@ -4490,7 +4497,6 @@ test("primary conversation anchors a live Compact-time tool capture after Init C
       "compact-live",
       "compact-live:summary",
       "ctx-live",
-      "compact-tools-live:section:0",
     ],
   );
   assert.deepEqual(
@@ -4499,16 +4505,12 @@ test("primary conversation anchors a live Compact-time tool capture after Init C
       "compact-live",
       "compact-live:summary",
       "ctx-live",
-      "compact-tools-live:section:0",
     ],
   );
-  assert.equal(
-    state.entries.at(-1)?.initializationToolsJson,
-    payload,
-  );
+  assert.equal(state.entries.at(-1)?.id, "ctx-live");
 });
 
-test("restored checkpoint tools before the latest compact marker remain canonical and anchored", () => {
+test("restored checkpoint tools stay hidden from the primary Conversation projection", () => {
   const payload = `[{"type":"function","description":"${"x".repeat(512 * 1024)}"}]`;
   const tools = makeCompactionTools("checkpoint-tools", payload);
   const checkpoint = makeThreadWithTurns([
@@ -4536,17 +4538,13 @@ test("restored checkpoint tools before the latest compact marker remain canonica
       "compact-restored",
       "compact-restored:summary",
       "ctx-restored",
-      "checkpoint-tools:section:0",
     ],
   );
   assert.equal(
     liveState.flatItems.find((item) => item.id === "checkpoint-tools")?.item,
-    tools,
+    undefined,
   );
-  assert.equal(
-    liveState.entries.at(-1)?.initializationToolsJson,
-    payload,
-  );
+  assert.equal(liveState.entries.at(-1)?.id, "ctx-restored");
 
   const normalized = normalizeThreadSnapshot(checkpoint);
   const reloaded = mergeThreadSnapshot(normalized, checkpoint);
@@ -4559,12 +4557,9 @@ test("restored checkpoint tools before the latest compact marker remain canonica
     reloadState.entries.filter(
       (entry) => entry.toolName === "Compact-time Tools · Tools",
     ).length,
-    1,
+    0,
   );
-  assert.equal(
-    reloadState.entries.at(-1)?.initializationToolsJson,
-    payload,
-  );
+  assert.equal(reloadState.entries.at(-1)?.id, "ctx-restored");
 });
 
 test("rescued checkpoint tools do not open a provisional compact continuation", () => {
@@ -4630,7 +4625,6 @@ test("rescued checkpoint tools do not open a provisional compact continuation", 
   assert.deepEqual(
     state.entries.map((entry) => entry.id),
     [
-      "checkpoint-tools:section:0",
       "compact-provisional",
       "ctx-proven",
       "proven-message",
@@ -4642,7 +4636,7 @@ test("rescued checkpoint tools do not open a provisional compact continuation", 
   );
 });
 
-test("primary conversation keeps Compact-time tools reachable without Init Context", () => {
+test("primary conversation hides Compact-time tools without Init Context", () => {
   const payload = '[{"type":"function","name":"exec"}]';
   const state = buildConversationState(
     makeThreadWithTurns([
@@ -4667,17 +4661,13 @@ test("primary conversation keeps Compact-time tools reachable without Init Conte
     state.entries.map((entry) => entry.id),
     [
       "compact-no-context",
-      "compact-tools-no-context:section:0",
       "after-compact",
     ],
   );
-  assert.equal(
-    state.entries[1]?.initializationToolsJson,
-    payload,
-  );
+  assert.equal(state.entries[1]?.id, "after-compact");
 });
 
-test("selected thread normalization preserves null-timestamp auto compact initialization tools", () => {
+test("selected thread normalization hides null-timestamp initialization tools", () => {
   const tools = Array.from({ length: 57 }, (_, index) => ({
     type: "function",
     name: `tool_${index + 1}`,
@@ -4708,6 +4698,8 @@ test("selected thread normalization preserves null-timestamp auto compact initia
           {
             type: "injectedContext",
             id: "post-compact-context",
+            kind: "compactionBoundary",
+            injectionReason: "compaction",
             title: "Init Context",
             preview: "post compact",
             sections: Array.from({ length: 9 }, (_, index) => ({
@@ -4725,20 +4717,16 @@ test("selected thread normalization preserves null-timestamp auto compact initia
     (entry) => entry.id === "real-tools:section:0",
   );
 
-  assert.equal(toolsEntry?.initializationToolsJson, payload);
-  assert.equal(
-    JSON.parse(toolsEntry?.initializationToolsJson ?? "[]").length,
-    57,
-  );
+  assert.equal(toolsEntry, undefined);
   assert.equal(
     state.cells.some((cell) => cell.id === "real-tools:section:0"),
-    true,
+    false,
   );
   assert.equal(
     state.entries.filter(
       (entry) => entry.toolName === "Initialization Tools · Tools",
     ).length,
-    1,
+    0,
   );
   assert.deepEqual(
     state.entries.map((entry) => entry.id),
@@ -4746,7 +4734,6 @@ test("selected thread normalization preserves null-timestamp auto compact initia
       "real-compact",
       "real-compact:summary",
       "post-compact-context",
-      "real-tools:section:0",
     ],
   );
 });
@@ -4832,6 +4819,8 @@ test("provisional compact marker is the primary search and virtualization bounda
           {
             type: "injectedContext",
             id: "ctx-new",
+            kind: "compactionBoundary",
+            injectionReason: "compaction",
             title: "Init Context",
             preview: "Init Context",
             sections: [{ label: "Project", text: "fresh context" }],
@@ -4902,6 +4891,8 @@ test("live second compact atomically replaces the first primary pair and matches
           {
             type: "injectedContext",
             id: "ctx-1",
+            kind: "compactionBoundary",
+            injectionReason: "compaction",
             title: "Init Context",
             preview: "Project",
             sections: [{ label: "Project", text: "fresh context" }],
@@ -4939,6 +4930,8 @@ test("live second compact atomically replaces the first primary pair and matches
             {
               type: "injectedContext",
               id: "ctx-2",
+              kind: "compactionBoundary",
+              injectionReason: "compaction",
               title: "Init Context",
               preview: "Project",
               sections: [{ label: "Project", text: "fresh context" }],
@@ -5029,6 +5022,8 @@ test("compact marker keeps same-turn and later-turn entries after the boundary",
             {
               type: "injectedContext",
               id: "ctx-1",
+              kind: "compactionBoundary",
+              injectionReason: "compaction",
               title: "Init Context",
               preview: "Init Context",
               sections: [{ label: "Project", text: "project context" }],
@@ -5125,6 +5120,8 @@ test("live compact projection matches a fresh reload build", () => {
         {
           type: "injectedContext",
           id: "ctx-1",
+          kind: "compactionBoundary",
+          injectionReason: "compaction",
           title: "Init Context",
           preview: "Init Context",
           sections: [{ label: "Project", text: "project context" }],

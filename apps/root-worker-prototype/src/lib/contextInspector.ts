@@ -242,7 +242,8 @@ export function findVisibleInjectedContextItem(
       if (
         entry.kind === "context" &&
         entry.id === selection.itemId &&
-        entry.injectedContext
+        entry.injectedContext?.kind === "compactionBoundary" &&
+        entry.injectedContext.injectionReason === "compaction"
       ) {
         return {
           type: "injectedContext",

@@ -162,7 +162,7 @@ test("context inspector panel keeps its own identity and close control", () => {
       item={{
         type: "injectedContext",
         id: "context-panel",
-        kind: "initialization",
+        kind: "compactionBoundary",
         injectionReason: "compaction",
         title: "Initialization Context",
         preview: "Captured at compaction",
@@ -178,12 +178,12 @@ test("context inspector panel keeps its own identity and close control", () => {
   assert.match(markup, /aria-labelledby="context-inspector-title"/);
   assert.match(markup, /id="context-inspector-title"/);
   assert.match(markup, /aria-label="Close Context Inspector"/);
-  assert.match(markup, /Initialization Context/);
+  assert.match(markup, /Context after compaction/);
   assert.match(markup, /Tools/);
   assert.doesNotMatch(markup, /Thread Analysis/);
 });
 
-test("context selection opens an independent panel without changing Thread Analysis", () => {
+test("context selection opens the peer RightPanel view and restores the previous view", () => {
   const { appSource, rightPanelSource, stylesSource } = readSources([
     "app",
     "rightPanel",
@@ -199,42 +199,57 @@ test("context selection opens an independent panel without changing Thread Analy
     "function selectInjectedContext(itemId: string)",
     "function selectInjectedContextSection",
   );
-  assert.doesNotMatch(selectionHandler, /setRightPanelView|setIsRightPanelCollapsed/);
+  assert.match(
+    selectionHandler,
+    /previousContextInspectorViewRef\.current = rightPanelView[\s\S]*setInjectedContextSelection\(selection\)[\s\S]*setRightPanelView\("context-inspector"\)[\s\S]*setIsRightPanelCollapsed\(false\)/,
+  );
   assert.match(
     appSource,
-    /const showContextInspector =[\s\S]*activeWorkspaceTab\?\.kind === "conversation"[\s\S]*<RightPanel[\s\S]*\{showContextInspector && selectedInjectedContextItem \? \([\s\S]*<ContextInspectorPanel[\s\S]*onClose=\{closeContextInspector\}/,
+    /function closeContextInspector\(\)[\s\S]*previousContextInspectorViewRef\.current[\s\S]*previousView === "context-inspector" \? "skills" : previousView[\s\S]*requestAnimationFrame[\s\S]*trigger\?\.focus\(\)/,
   );
-  const rightPanelOwner = sourceSlice(
+  assert.match(
     appSource,
-    'aria-label="Resize right panel"',
-    "{showContextInspector && selectedInjectedContextItem ? (",
-  );
-  assert.match(rightPanelOwner, /<RightPanel/);
-  assert.doesNotMatch(
-    rightPanelOwner,
-    /showContextInspector|selectedInjectedContextItem/,
+    /function handleSetRightPanelView\(view: RightPanelView\)[\s\S]*view === "context-inspector"[\s\S]*rightPanelView !== "context-inspector"[\s\S]*previousContextInspectorViewRef\.current = rightPanelView[\s\S]*setRightPanelView\(view\)/,
   );
   assert.doesNotMatch(
+    appSource,
+    /has-context-inspector|context-inspector-track|<ContextInspectorPanel/,
+  );
+  assert.match(rightPanelSource, /view: "context-inspector"[\s\S]*label: "Context Inspector"/);
+  assert.match(
     rightPanelSource,
-    /if \(selectedInjectedContextItem\)[\s\S]*<ContextInspector/,
+    /effectiveActiveView === "context-inspector"[\s\S]*<ContextInspectorPanel/,
   );
   assert.match(
     rightPanelSource,
     /event\.key !== "Escape"[\s\S]*event\.preventDefault\(\)[\s\S]*event\.stopPropagation\(\)[\s\S]*onClose\(\)/,
   );
-  assert.match(
-    appSource,
-    /function closeContextInspector\(\)[\s\S]*requestAnimationFrame[\s\S]*data-context-item-id[\s\S]*trigger\?\.focus\(\)/,
-  );
-  assert.match(
-    appSource,
-    /showContextInspector[\s\S]*"var\(--context-inspector-track, minmax\(360px, 420px\)\)"/,
-  );
-  assert.match(
-    stylesSource,
-    /@media \(max-width: 1360px\)[\s\S]*body \{[\s\S]*min-width: 0[\s\S]*--context-inspector-track: 0px[\s\S]*\.context-inspector-dock[\s\S]*position: absolute[\s\S]*right: 0[\s\S]*inset-inline-end: 0[\s\S]*width: min\([\s\S]*420px/,
-  );
+  assert.match(stylesSource, /\.context-inspector-view \{[\s\S]*flex: 1;/);
+  assert.doesNotMatch(stylesSource, /context-inspector-dock|has-context-inspector/);
   assert.equal(appSource.match(/<RightPanel\b/g)?.length, 1);
+});
+
+test("context inspector is a selected RightPanel rail view", () => {
+  const markup = renderRightPanel(makeThread([]), "context-inspector", null, {
+    contextInspectorItem: {
+      type: "injectedContext",
+      id: "compact-context",
+      kind: "compactionBoundary",
+      injectionReason: "compaction",
+      title: "Init Context",
+      preview: "Captured after compaction",
+      sections: [{ label: "Instructions", text: "exact instructions" }],
+    },
+  });
+
+  assert.match(markup, /aria-label="Context Inspector"/);
+  assert.match(
+    markup,
+    /aria-label="Context Inspector"[^>]*aria-current="page"/,
+  );
+  assert.match(markup, /id="context-inspector-panel"/);
+  assert.match(markup, /Captured after compaction/);
+  assert.doesNotMatch(markup, /<h2>Thread Analysis<\/h2>/);
 });
 
 test("context inspector renders every structured variant without deriving Markdown cards", () => {
@@ -722,6 +737,9 @@ function renderRightPanel(
     runtimeRestartProgress?: RuntimeRestartProgress | null;
     todoItems?: React.ComponentProps<typeof RightPanel>["todoItems"];
     workspaceTabsEnabled?: boolean;
+    contextInspectorItem?: React.ComponentProps<
+      typeof RightPanel
+    >["contextInspectorItem"];
   },
 ) {
   if (
@@ -790,6 +808,9 @@ function renderRightPanel(
       thread={thread}
       modelContextWindowOverride={options?.modelContextWindowOverride}
       todoItems={options?.todoItems ?? []}
+      contextInspectorItem={options?.contextInspectorItem}
+      onCloseContextInspector={() => {}}
+      onSelectContextInspectorSection={() => {}}
     />,
   );
 }
@@ -2205,7 +2226,7 @@ test("browser DevTools keeps optional capability detection and one shared toolba
   );
   assert.match(
     stylesSource,
-    /\.browser-toolbar \{[\s\S]*grid-template-columns: 28px 28px 28px 28px minmax\(0, 1fr\) auto;/,
+    /\.browser-toolbar \{[\s\S]*grid-template-columns: 28px 28px 28px 28px auto minmax\(0, 1fr\) auto;/,
   );
 });
 
@@ -3013,7 +3034,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /<FilePreviewPanel/,
     /<BrowserPanel/,
     /<TerminalPanel/,
-    /gridTemplateColumns: `\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{PANEL_RESIZER_WIDTH\}px \$\{[\s\S]*rightPanelWidth[\s\S]*\}px \$\{[\s\S]*showContextInspector[\s\S]*var\(--context-inspector-track, minmax\(360px, 420px\)\)/,
+    /gridTemplateColumns: `\$\{sidebarWidth\}px \$\{PANEL_RESIZER_WIDTH\}px minmax\(0, 1fr\) \$\{PANEL_RESIZER_WIDTH\}px \$\{[\s\S]*rightPanelWidth[\s\S]*\}px`/,
   ]);
   assertMatches(stylesSource, [
     /\.workspace-tab-panel > \.conversation-panel/,

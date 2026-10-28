@@ -280,7 +280,6 @@ const EMPTY_GIT_DIFF_PREVIEW: GitDiffPreviewState = {
 const PANEL_RESIZER_WIDTH = 4;
 
 type LazyRightPanelExport =
-  | "ContextInspectorPanel"
   | "FilePreviewPanel"
   | "GitDiffPreviewPanel"
   | "RightPanel";
@@ -296,9 +295,6 @@ function lazyRightPanelComponent(exportName: LazyRightPanelExport) {
 
 const FilePreviewPanel = lazyRightPanelComponent("FilePreviewPanel");
 const GitDiffPreviewPanel = lazyRightPanelComponent("GitDiffPreviewPanel");
-const ContextInspectorPanel = lazyRightPanelComponent(
-  "ContextInspectorPanel",
-);
 const RightPanel = lazyRightPanelComponent("RightPanel");
 const SettingsPanel = lazy(async () => {
   const module = await import("./components/SettingsPanel");
@@ -612,6 +608,7 @@ function App() {
   const selectedThreadCwdRef = useRef<string | null>(null);
   const fileTreeSessionTokenRef = useRef(0);
   const previousRightPanelViewRef = useRef<RightPanelView>(rightPanelView);
+  const previousContextInspectorViewRef = useRef<RightPanelView>("skills");
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
   const conversationEpochsByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
@@ -1417,6 +1414,14 @@ function App() {
     selectedInjectedContextItem,
     selectedThread,
   ]);
+  useEffect(() => {
+    if (
+      rightPanelView === "context-inspector" &&
+      !selectedInjectedContextItem
+    ) {
+      setRightPanelView("skills");
+    }
+  }, [rightPanelView, selectedInjectedContextItem]);
 
   useLayoutEffect(() => {
     const container = conversationScrollRef.current;
@@ -4275,6 +4280,15 @@ function App() {
   }
 
   function handleSetRightPanelView(view: RightPanelView) {
+    if (view === "context-inspector" && !selectedInjectedContextItem) {
+      return;
+    }
+    if (
+      view === "context-inspector" &&
+      rightPanelView !== "context-inspector"
+    ) {
+      previousContextInspectorViewRef.current = rightPanelView;
+    }
     setRightPanelView(view);
   }
 
@@ -4291,7 +4305,12 @@ function App() {
       selectedThread.id,
       selection,
     );
+    if (rightPanelView !== "context-inspector") {
+      previousContextInspectorViewRef.current = rightPanelView;
+    }
     setInjectedContextSelection(selection);
+    setRightPanelView("context-inspector");
+    setIsRightPanelCollapsed(false);
   }
 
   function selectInjectedContextSection(sectionIndex: number | null) {
@@ -4310,8 +4329,10 @@ function App() {
     if (!selection) {
       return;
     }
-    injectedContextSelectionsByThreadRef.current.delete(selection.threadId);
-    setInjectedContextSelection(null);
+    const previousView = previousContextInspectorViewRef.current;
+    setRightPanelView(
+      previousView === "context-inspector" ? "skills" : previousView,
+    );
     window.requestAnimationFrame(() => {
       const trigger = [
         ...document.querySelectorAll<HTMLElement>("[data-context-item-id]"),
@@ -4642,9 +4663,6 @@ function App() {
   );
   const activeWorkspaceTab =
     workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
-  const showContextInspector =
-    selectedInjectedContextItem != null &&
-    activeWorkspaceTab?.kind === "conversation";
   const activeTerminalThread =
     activeWorkspaceTab?.kind === "terminal" && activeWorkspaceTab.threadId
       ? (threads.find((thread) => thread.id === activeWorkspaceTab.threadId) ??
@@ -4710,9 +4728,7 @@ function App() {
       {error ? <div className="error-banner">{error}</div> : null}
 
       <main
-        className={`workspace${
-          showContextInspector ? " has-context-inspector" : ""
-        }`}
+        className="workspace"
         style={
           {
             "--sidebar-width": `${sidebarWidth}px`,
@@ -4725,11 +4741,7 @@ function App() {
               isRightPanelCollapsed
                 ? RIGHT_PANEL_COLLAPSED_WIDTH
                 : rightPanelWidth
-            }px ${
-              showContextInspector
-                ? "var(--context-inspector-track, minmax(360px, 420px))"
-                : ""
-            }`,
+            }px`,
           } as CSSProperties
         }
       >
@@ -4983,7 +4995,9 @@ function App() {
                 selectedThread={selectedThread}
                 selectedThreadId={selectedThreadId}
                 selectedInjectedContextItemId={
-                  selectedInjectedContextItem?.id ?? null
+                  rightPanelView === "context-inspector"
+                    ? (selectedInjectedContextItem?.id ?? null)
+                    : null
                 }
                 voiceCaptureMessage={voiceCaptureMessage}
                 voiceCaptureStatus={voiceCaptureStatus}
@@ -5209,20 +5223,14 @@ function App() {
             thread={selectedThread}
             modelContextWindowOverride={selectedModelContextWindow}
             todoItems={todoItems}
+            contextInspectorItem={selectedInjectedContextItem}
+            contextInspectorSelectedSectionIndex={
+              injectedContextSelection?.sectionIndex ?? null
+            }
+            onCloseContextInspector={closeContextInspector}
+            onSelectContextInspectorSection={selectInjectedContextSection}
           />
         </Suspense>
-        {showContextInspector && selectedInjectedContextItem ? (
-          <Suspense fallback={null}>
-            <ContextInspectorPanel
-              item={selectedInjectedContextItem}
-              selectedSectionIndex={
-                injectedContextSelection?.sectionIndex ?? null
-              }
-              onClose={closeContextInspector}
-              onSelectSection={selectInjectedContextSection}
-            />
-          </Suspense>
-        ) : null}
       </main>
 
       <TreeContextMenu

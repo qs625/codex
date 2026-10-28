@@ -1845,10 +1845,7 @@ impl ThreadRequestProcessor {
             .await
             .map_err(|err| format!("failed to read live thread snapshot: {err}"))?;
         let config_snapshot = &live_snapshot.config_snapshot;
-        let session_id = live_snapshot
-            .info
-            .session_id
-            .to_string();
+        let session_id = live_snapshot.info.session_id.to_string();
         let thread = match thread_history {
             InitialHistory::Resumed(resumed) => {
                 let fallback_provider = config_snapshot.model_provider_id.as_str();

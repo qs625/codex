@@ -800,20 +800,20 @@ impl ThreadRequestProcessor {
                     active_subscription_items_from_rollout_items(&subscriptions, &[]),
                 );
                 if include_turns && let Some(history) = history.as_ref() {
-                    let recovered_initialization = if let Some(path) = thread.path.as_deref() {
-                        recover_cold_read_initialization_fact(&history.items, path)
+                    let recovered_compaction = if let Some(path) = thread.path.as_deref() {
+                        recover_cold_read_compaction_fact(&history.items, path, thread_id)
                             .await
                             .map_err(|err| {
                                 ThreadReadViewError::Internal(format!(
-                                    "failed to recover initialization context from rollout lineage for thread {thread_id}: {err}"
+                                    "failed to recover compaction context from rollout lineage for thread {thread_id}: {err}"
                                 ))
                             })?
                     } else {
                         None
                     };
                     populate_thread_turns_for_persisted_read(&mut thread, &history.items);
-                    if let Some(initialization) = recovered_initialization.as_ref() {
-                        restore_cold_read_initialization_fact(&mut thread, initialization);
+                    if let Some(compaction) = recovered_compaction.as_ref() {
+                        restore_cold_read_compaction_fact(&mut thread, compaction);
                     }
                 }
                 set_thread_status_and_interrupt_stale_turns(
@@ -937,8 +937,10 @@ impl ThreadRequestProcessor {
             .is_live_thread_loaded(thread_uuid)
             .await
         {
-            let mut turns = build_display_turns_from_owned_rollout_items(items);
+            let mut turns =
+                build_display_turns_from_owned_rollout_items_for_thread(items, thread_uuid);
             prune_turns_to_latest_compaction_boundary(&mut turns);
+            place_compaction_initialization_after_summary(&mut turns);
             turns
         } else {
             let live_agent_status = self
@@ -950,8 +952,9 @@ impl ThreadRequestProcessor {
                 .thread_watch_manager
                 .loaded_status_for_thread(&thread_uuid.to_string())
                 .await;
-            reconstruct_thread_turns_for_turns_list_owned(
+            reconstruct_thread_turns_for_turns_list_owned_for_thread(
                 items,
+                thread_uuid,
                 loaded_status,
                 matches!(live_agent_status, Some(AgentStatus::Running)),
                 None,
