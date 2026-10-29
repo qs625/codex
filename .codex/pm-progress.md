@@ -21,17 +21,17 @@ Keep only current delivery state and work with a concrete next action. Historica
   commit: rejected design revision `0bde405d5`; Revision 4 pending
 
 - id: feature-inter-agent-mentions
-  owner: unassigned
-  checkout: unassigned
-  branch: unassigned
+  owner: `/self/ui_design_2`
+  checkout: design thread; no development checkout
+  branch: main design-only revision
   task_type: frontend_typed_conversation_ui_feature
   depends_on: `docs/superpowers/specs/spawn-followup-collaboration-ui.md`
-  files: typed spawn/followup/child-notification conversation projection and navigation; exact scope to be assigned before implementation
+  files: `.morpheus/design/inter-agent-chat/review.html` and assets; typed message projection and lifecycle exclusion implementation remains unassigned
   base_commit: `c9cb0825d0b02cba03b70c0064aeeaab62355513`
-  status: design_complete_awaiting_user_approval
-  next_action: Present the authoritative review board and implementation scope to the user; do not assign an implementation owner until the user explicitly approves this design.
-  validation: Design commit `c9cb0825d` defines chat-native spawn/followup/lifecycle messages, ordered content parts, member navigation, independent Tool Inspector selection, long-message disclosure and durable replay across nine full-product states. HTML-only review board commit `cf54f218c` passed Playwright validation with 9 storyboard steps, 27 loaded images, responsive single-column layout and zero console errors/warnings. No product implementation is claimed.
-  commit: design `c9cb0825d0b02cba03b70c0064aeeaab62355513`; review board `cf54f218c8`
+  status: design_revision_in_progress
+  next_action: Second fixed designer replaces the prior lifecycle-in-conversation story with chat-style composer `@subagent` addressing and actual sent/received messages while excluding all child lifecycle/status rows from the parent conversation; fixed reviewer PASS and user approval are required before implementation.
+  validation: User rejected the prior design. Parent conversation must behave like chat: address an existing subagent directly with `@subagent` and show actual sent/received content. Starting/active/running/waiting/blocked/completed/error/cancelled facts must not appear as parent conversation messages; they remain available through agent/member surfaces and independent audit. No product implementation is authorized.
+  commit: prior design `c9cb0825d` and board `cf54f218c8` rejected; revision pending
 
 - id: feature-runtime-event-inputs
   owner: unassigned
