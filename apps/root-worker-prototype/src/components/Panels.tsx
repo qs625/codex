@@ -1337,11 +1337,14 @@ export function ConversationPanel({
   onSendMessage,
   onSelectInjectedContext,
   onSelectToolTransaction,
+  inspectableToolTransactionIds,
+  isToolInspectorOpen,
   onStopTurn,
   onToggleVoiceCapture,
   selectedThread,
   selectedThreadId,
   selectedInjectedContextItemId,
+  selectedToolTransactionId,
   voiceCaptureMessage,
   voiceCaptureStatus,
 }: {
@@ -1386,12 +1389,15 @@ export function ConversationPanel({
   onUpdateRunConfig: (selection: RunConfigSelection) => void;
   onSendMessage: () => void;
   onSelectInjectedContext: (itemId: string) => void;
-  onSelectToolTransaction: (itemId: string) => void;
+  onSelectToolTransaction: (itemId: string, trigger: HTMLElement) => void;
+  inspectableToolTransactionIds: ReadonlySet<string>;
+  isToolInspectorOpen: boolean;
   onStopTurn: () => void;
   onToggleVoiceCapture: () => void;
   selectedThread: Thread | null;
   selectedThreadId: string | null;
   selectedInjectedContextItemId: string | null;
+  selectedToolTransactionId: string | null;
   voiceCaptureMessage: string | null;
   voiceCaptureStatus: VoiceCaptureStatus;
 }) {
@@ -1753,6 +1759,9 @@ export function ConversationPanel({
                 searchCurrentCellId={activeSearchResult?.cellId ?? null}
                 searchMatchCellIds={conversationSearchMatchingCellIds}
                 selectedInjectedContextItemId={selectedInjectedContextItemId}
+                selectedToolTransactionId={selectedToolTransactionId}
+                inspectableToolTransactionIds={inspectableToolTransactionIds}
+                isToolInspectorOpen={isToolInspectorOpen}
                 onSelectInjectedContext={onSelectInjectedContext}
                 onSelectToolTransaction={onSelectToolTransaction}
               />

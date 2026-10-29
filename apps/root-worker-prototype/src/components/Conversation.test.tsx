@@ -90,7 +90,7 @@ function initializationToolsEntry(
   };
 }
 
-test("image generation tool row renders its generated image inside the expanded item", () => {
+test("image generation tool row keeps generated payload out of the v3 group", () => {
   const entry: ConversationEntry = {
     id: "image-call-1",
     kind: "tool",
@@ -117,8 +117,8 @@ test("image generation tool row renders its generated image inside the expanded 
 
   assert.match(markup, /data-conversation-row="tool"/);
   assert.match(markup, /Image generation/);
-  assert.match(markup, /prompt: a lighthouse/);
-  assert.match(markup, /src="data:image\/png;base64,cG5n"/);
+  assert.doesNotMatch(markup, /prompt: a lighthouse/);
+  assert.doesNotMatch(markup, /src="data:image\/png;base64,cG5n"/);
 });
 
 test("conversation messages give project-relative Markdown images the thread cwd", () => {
@@ -142,7 +142,7 @@ test("conversation messages give project-relative Markdown images the thread cwd
   assert.match(markup, /aria-label="Loading Build result"/);
 });
 
-test("initialization tools render 57 ordered, collapsed function and custom blocks", () => {
+test("initialization tools stay summarized in the v3 conversation row", () => {
   const tools = Array.from({ length: 57 }, (_, index) =>
     index === 1
       ? {
@@ -169,20 +169,9 @@ test("initialization tools render 57 ordered, collapsed function and custom bloc
     <ToolRow entries={[initializationToolsEntry(JSON.stringify(tools))]} isOpen />,
   );
 
-  assert.match(markup, /aria-label="57 initialization tools"/);
-  assert.equal(
-    [...markup.matchAll(/class="initialization-tool"/g)].length,
-    57,
-  );
-  assert.match(markup, /function_0/);
-  assert.match(markup, /custom_1/);
-  assert.match(markup, /namespace_2/);
-  assert.ok(
-    markup.indexOf("function_0") <
-      markup.indexOf("custom_1") &&
-      markup.indexOf("custom_1") < markup.indexOf("namespace_2"),
-  );
-  assert.equal([...markup.matchAll(/aria-expanded="false"/g)].length, 57);
+  assert.match(markup, /57 tool specifications/);
+  assert.match(markup, /tool-v3-row-ordinary/);
+  assert.doesNotMatch(markup, /function_0|custom_1|namespace_2/);
   assert.doesNotMatch(markup, /class="initialization-tool-json"/);
 });
 
@@ -273,13 +262,13 @@ test("malformed and non-array initialization tool JSON use the existing text fal
   }
 });
 
-test("ordinary context tool details remain plain preformatted text", () => {
+test("ordinary context tool details do not expand inline", () => {
   const entry = initializationToolsEntry('[{"type":"function"}]');
   delete entry.initializationToolsJson;
   entry.toolDetails = "User Preferences\nKeep replies concise.";
   const markup = renderToStaticMarkup(<ToolRow entries={[entry]} isOpen />);
 
-  assert.match(markup, /<pre>User Preferences/);
+  assert.doesNotMatch(markup, /User Preferences|Keep replies concise/);
   assert.doesNotMatch(markup, /class="initialization-tools"/);
 });
 
@@ -453,7 +442,7 @@ test("approval request panel disables actions while submitting", () => {
   assert.match(markup, /disabled=""/);
 });
 
-test("tool row renders command summary without command output payload", () => {
+test("tool row renders a command transaction in the v3 group grammar", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
       entries={[
@@ -467,6 +456,7 @@ test("tool row renders command summary without command output payload", () => {
           attachments: [],
           toolName: "npm test",
           toolStatus: "completed",
+          toolDurationMs: 10,
           toolDetails:
             "Command\nnpm test\n\nCwd\n/tmp/project\n\nStatus\ncompleted",
           toolCategory: "command",
@@ -476,11 +466,12 @@ test("tool row renders command summary without command output payload", () => {
     />,
   );
 
-  assert.match(markup, /command-timeline-row/);
-  assert.match(markup, /command-timeline-card/);
+  assert.match(markup, /class="tool-v3-header"/);
+  assert.match(markup, /class="tool-v3-row tool-v3-row-command done/);
   assert.match(markup, /npm test/);
   assert.match(markup, /tmp\/project/);
-  assert.match(markup, /Status/);
+  assert.match(markup, />completed</);
+  assert.match(markup, />10ms</);
   assert.doesNotMatch(markup, /SECRET_STDOUT/);
   assert.doesNotMatch(markup, /tool-output-block/);
 });
@@ -510,7 +501,6 @@ test("tool row renders an init context section entry", () => {
   assert.match(markup, /Init Context · AGENTS\.md/);
   assert.match(markup, /# AGENTS\.md instructions Use Chinese\./);
   assert.match(markup, /AGENTS\.md/);
-  assert.match(markup, /# AGENTS\.md instructions/);
   assert.doesNotMatch(markup, /tool-detail-sections/);
 });
 
@@ -587,14 +577,14 @@ const entries: ConversationEntry[] = [
   },
 ];
 
-test("tool rows show compact lists first and only reveal the selected detail body", () => {
+test("tool rows render a v3 group and selected transaction without inline audit", () => {
   const listMarkup = renderToStaticMarkup(
     <ToolRow entries={entries} isOpen selectedEntryId={null} />,
   );
 
-  assert.match(listMarkup, /tool-card-list/);
-  assert.match(listMarkup, /2\/2 done/);
-  assert.match(listMarkup, /tool-status-badge done/);
+  assert.match(listMarkup, /class="tool-v3-header"/);
+  assert.match(listMarkup, /2 completed/);
+  assert.match(listMarkup, /2 tools/);
   assert.doesNotMatch(listMarkup, /first details/);
   assert.doesNotMatch(listMarkup, /second details/);
 
@@ -602,13 +592,14 @@ test("tool rows show compact lists first and only reveal the selected detail bod
     <ToolRow entries={entries} isOpen selectedEntryId="tool-2" />,
   );
 
-  assert.match(detailMarkup, /second details/);
+  assert.doesNotMatch(detailMarkup, /second details/);
   assert.doesNotMatch(detailMarkup, /first details/);
-  assert.match(detailMarkup, /second summary[\s\S]*second details/);
-  assert.match(detailMarkup, /tool-card-item-head selected/);
+  assert.match(detailMarkup, /second summary/);
+  assert.match(detailMarkup, /tool-v3-row-ordinary done selected/);
+  assert.match(detailMarkup, /aria-pressed="true"/);
 });
 
-test("tool rows format deferred audit details only when expanded", () => {
+test("tool rows never format deferred audit details inline", () => {
   let formatCalls = 0;
   const entry: ConversationEntry = {
     id: "large-tool",
@@ -633,14 +624,13 @@ test("tool rows format deferred audit details only when expanded", () => {
     <ToolRow entries={[entry]} isOpen={false} />,
   );
   assert.equal(formatCalls, 0);
-  assert.match(collapsedMarkup, /expand for full audit/i);
   assert.doesNotMatch(collapsedMarkup, /Exact audit/);
 
   const expandedMarkup = renderToStaticMarkup(
     <ToolRow entries={[entry]} isOpen />,
   );
-  assert.equal(formatCalls, 1);
-  assert.match(expandedMarkup, /Exact audit/);
+  assert.equal(formatCalls, 0);
+  assert.doesNotMatch(expandedMarkup, /Exact audit/);
 });
 
 test("message rows expose role classes for chat alignment", () => {
@@ -763,9 +753,9 @@ test("tool rows expose semantic attributes for display diagnostics", () => {
   );
 
   assert.match(markup, /class="[^"]*\btool-row\b[^"]*"/);
-  assert.match(markup, /class="[^"]*\btool-row-command\b[^"]*"/);
+  assert.match(markup, /class="[^"]*\btool-v3-row-command\b[^"]*"/);
   assert.match(markup, /data-conversation-row="tool"/);
-  assert.match(markup, /data-tool-category="command"/);
+  assert.match(markup, /data-tool-category="group"/);
   assert.match(markup, /data-conversation-entry-ids="tool-1"/);
 });
 
@@ -1840,10 +1830,10 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   assert.match(messageMarkup, /class="message-bubble"/);
   assert.match(messageMarkup, /class="markdown-content"/);
   assert.match(messageMarkup, /class="attachment-chip"/);
-  assert.match(toolMarkup, /class="tool-card-copy"/);
+  assert.match(toolMarkup, /class="tool-v3-row-main"/);
   assert.match(toolMarkup, new RegExp(longMethod));
   assert.match(toolMarkup, /completed_with_extremely_long_status_identifier/);
-  assert.match(toolMarkup, /Session ID/);
+  assert.doesNotMatch(toolMarkup, /Session ID/);
   assert.match(artifactMarkup, /class="artifact-card-copy"/);
   assert.match(artifactMarkup, new RegExp(longMethod));
   assert.match(approvalMarkup, /class="approval-request-metadata"/);
@@ -1855,6 +1845,10 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
   );
   assert.match(styles, /\.tool-card \{[\s\S]*flex: 1 1 auto;/);
   assert.match(styles, /\.tool-card \{[\s\S]*max-width: 100%;/);
+  assert.match(
+    styles,
+    /\.tool-v3-row-main > strong,[\s\S]*text-overflow: ellipsis;/,
+  );
   assert.match(styles, /\.markdown-content p[\s\S]*overflow-wrap: anywhere;/);
   assert.match(styles, /\.markdown-content a[\s\S]*overflow-wrap: anywhere;/);
   assert.match(
@@ -1962,7 +1956,7 @@ test("message rows only combine bubbles when every entry is an agent message", (
   assert.doesNotMatch(markup, /message-bubble-combined/);
 });
 
-test("single tool rows render a single inline item and auto-expand details with the card", () => {
+test("single tool rows still use a real v3 group and never inline details", () => {
   const [singleEntry] = entries;
   assert.ok(singleEntry);
 
@@ -1970,20 +1964,21 @@ test("single tool rows render a single inline item and auto-expand details with 
     <ToolRow entries={[singleEntry]} selectedEntryId={null} />,
   );
 
-  assert.doesNotMatch(collapsedMarkup, /tool-card-list/);
-  assert.doesNotMatch(collapsedMarkup, /tool-card-item-single/);
+  assert.match(collapsedMarkup, /aria-expanded="false"/);
+  assert.match(collapsedMarkup, /hidden=""/);
   assert.doesNotMatch(collapsedMarkup, /first details/);
 
   const expandedMarkup = renderToStaticMarkup(
     <ToolRow entries={[singleEntry]} isOpen />,
   );
 
-  assert.match(expandedMarkup, /first summary[\s\S]*first details/);
-  assert.doesNotMatch(expandedMarkup, /tool-card-item-single/);
+  assert.match(expandedMarkup, /first summary/);
+  assert.doesNotMatch(expandedMarkup, /first details/);
+  assert.match(expandedMarkup, /tool-v3-row-ordinary/);
   assert.equal(expandedMarkup.match(/first summary/g)?.length ?? 0, 1);
 });
 
-test("command notification tool rows keep output collapsed inside expanded cards", () => {
+test("command notification tool rows keep output out of the v3 conversation group", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
       entries={[
@@ -2011,15 +2006,13 @@ test("command notification tool rows keep output collapsed inside expanded cards
     />,
   );
 
-  assert.match(markup, /tool-card-commandNotification/);
-  assert.match(markup, /Command notification[\s\S]*Exit Code[\s\S]*1/);
-  assert.match(markup, /<details class="tool-output-block">/);
-  assert.doesNotMatch(markup, /<details class="tool-output-block" open/);
-  assert.match(markup, /<summary>Output<\/summary>/);
-  assert.match(markup, /line one[\s\S]*line two/);
+  assert.match(markup, /tool-v3-row-command blocked/);
+  assert.match(markup, /Command notification/);
+  assert.doesNotMatch(markup, /Exit Code/);
+  assert.doesNotMatch(markup, /tool-output-block|line one|line two/);
 });
 
-test("terminal-emulated tool output renders in a terminal preview surface", () => {
+test("terminal-emulated output remains owned by the independent inspector", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
       entries={[
@@ -2047,10 +2040,9 @@ test("terminal-emulated tool output renders in a terminal preview surface", () =
     />,
   );
 
-  assert.match(markup, /<details class="tool-output-block" open="">/);
-  assert.match(markup, /<summary>Command output<\/summary>/);
-  assert.match(markup, /tool-terminal-output-preview/);
-  assert.match(markup, /Terminal-rendered command output/);
+  assert.match(markup, /tool-v3-row-command done/);
+  assert.doesNotMatch(markup, /tool-terminal-output-preview/);
+  assert.doesNotMatch(markup, /Terminal-rendered command output/);
   assert.doesNotMatch(markup, /<pre>Layer already exists/);
 });
 
@@ -2167,9 +2159,8 @@ test("command start, output, and exit notifications render in one command cell w
       selectedEntryId="cmd-1:notification:output"
     />,
   );
-  assert.match(outputMarkup, /<summary>Command output<\/summary>/);
-  assert.match(outputMarkup, /tool-terminal-output-preview/);
-  assert.doesNotMatch(outputMarkup, /<pre>stdout line<\/pre>/);
+  assert.match(outputMarkup, /tool-v3-row-command/);
+  assert.doesNotMatch(outputMarkup, /tool-terminal-output-preview|stdout line/);
 
   const exitMarkup = renderToStaticMarkup(
     <ToolRow
@@ -2178,12 +2169,11 @@ test("command start, output, and exit notifications render in one command cell w
       selectedEntryId="cmd-1:notification:exit"
     />,
   );
-  assert.match(exitMarkup, /<summary>Command exit output<\/summary>/);
-  assert.match(exitMarkup, /tool-terminal-output-preview/);
-  assert.doesNotMatch(exitMarkup, /<pre>stderr line<\/pre>/);
+  assert.match(exitMarkup, /tool-v3-row-command/);
+  assert.doesNotMatch(exitMarkup, /tool-terminal-output-preview|stderr line/);
 });
 
-test("expanded poll_event tool rows render current wait progress", () => {
+test("running poll_event rows render typed elapsed time in v3 metadata", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
       entries={[
@@ -2210,9 +2200,8 @@ test("expanded poll_event tool rows render current wait progress", () => {
   );
 
   assert.match(markup, /Elapsed/);
-  assert.match(markup, /Remaining/);
-  assert.match(markup, /role="progressbar"/);
-  assert.match(markup, /poll-event-progress-track/);
+  assert.match(markup, /tool-v3-row-ordinary doing/);
+  assert.doesNotMatch(markup, /Remaining|role="progressbar"/);
 });
 
 test("tool rows treat partially completed lists as in progress", () => {
@@ -2229,10 +2218,41 @@ test("tool rows treat partially completed lists as in progress", () => {
     <ToolRow entries={mixedEntries} isOpen selectedEntryId={null} />,
   );
 
-  assert.match(markup, /1\/2 done/);
-  assert.match(markup, /tool-status-badge doing/);
-  assert.match(markup, /tool-status-badge done[^>]*>completed/);
-  assert.match(markup, /tool-status-badge doing[^>]*>running/);
+  assert.match(markup, /1 running/);
+  assert.match(markup, /1 completed/);
+  assert.match(markup, /tool-v3-row-ordinary done/);
+  assert.match(markup, /tool-v3-row-ordinary doing/);
+});
+
+test("v3 tool rows distinguish active, retained, and unavailable transactions", () => {
+  const inspectableIds = new Set(["tool-1"]);
+  const activeMarkup = renderToStaticMarkup(
+    <ToolRow
+      entries={entries}
+      isOpen
+      selectedEntryId="tool-1"
+      inspectableEntryIds={inspectableIds}
+      isInspectorOpen
+    />,
+  );
+  const retainedMarkup = renderToStaticMarkup(
+    <ToolRow
+      entries={entries}
+      isOpen
+      selectedEntryId="tool-1"
+      inspectableEntryIds={inspectableIds}
+      isInspectorOpen={false}
+    />,
+  );
+
+  assert.match(activeMarkup, /tool-v3-row-ordinary done selected active/);
+  assert.match(retainedMarkup, /tool-v3-row-ordinary done selected"/);
+  assert.doesNotMatch(retainedMarkup, /selected active/);
+  assert.match(activeMarkup, /data-tool-inspectable="false"/);
+  assert.equal(
+    [...activeMarkup.matchAll(/<button[^>]*data-tool-transaction-id/g)].length,
+    1,
+  );
 });
 
 test("conversation virtual rows expose search match and current highlight classes", () => {

@@ -11,7 +11,6 @@ const RIGHT_PANEL_VIEWS = new Set<RightPanelView>([
   "terminal",
   "workflow",
   "context-inspector",
-  "tool-inspector",
 ]);
 
 type PanelViewStorage = Pick<Storage, "getItem" | "setItem">;

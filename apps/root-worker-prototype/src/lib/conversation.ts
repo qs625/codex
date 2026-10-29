@@ -719,6 +719,7 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: item.command,
         toolStatus: item.status,
+        toolDurationMs: item.durationMs,
         toolDetails: formatCommandExecutionDetails(item),
         toolCategory: "command",
       },
@@ -934,6 +935,8 @@ function buildConversationItemEntries(
         attachments: [],
         toolName: item.tool,
         toolStatus: item.status,
+        toolDurationMs:
+          item.type === "eventDrivenToolCall" ? null : item.durationMs,
         ...toolDetails(
           () => formatStructuredToolDetails(item.arguments, structuredOutput),
           [item.arguments, structuredOutput],

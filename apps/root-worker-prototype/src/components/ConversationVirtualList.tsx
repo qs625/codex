@@ -41,8 +41,11 @@ type ConversationVirtualListProps = {
   searchCurrentCellId: string | null;
   searchMatchCellIds: Set<string>;
   selectedInjectedContextItemId?: string | null;
+  selectedToolTransactionId?: string | null;
+  inspectableToolTransactionIds?: ReadonlySet<string>;
+  isToolInspectorOpen?: boolean;
   onSelectInjectedContext?: (itemId: string) => void;
-  onSelectToolTransaction?: (itemId: string) => void;
+  onSelectToolTransaction?: (itemId: string, trigger: HTMLElement) => void;
 };
 
 type ViewportState = {
@@ -214,6 +217,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   searchCurrentCellId,
   searchMatchCellIds,
   selectedInjectedContextItemId = null,
+  selectedToolTransactionId = null,
+  inspectableToolTransactionIds,
+  isToolInspectorOpen = false,
   onSelectInjectedContext,
   onSelectToolTransaction,
 }: ConversationVirtualListProps) {
@@ -227,12 +233,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     scrollTop: 0,
     viewportHeight: 0,
   });
-  const [openToolCellIds, setOpenToolCellIds] = useState<Set<string>>(
+  const [collapsedToolCellIds, setCollapsedToolCellIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [selectedToolEntryIds, setSelectedToolEntryIds] = useState<
-    Map<string, string>
-  >(() => new Map());
   const [highlightedCellId, setHighlightedCellId] = useState<string | null>(
     null,
   );
@@ -296,8 +299,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       );
       pendingMeasurementBottomStickFrameRef.current = 0;
     }
-    setOpenToolCellIds(new Set());
-    setSelectedToolEntryIds(new Map());
+    setCollapsedToolCellIds(new Set());
     setHighlightedCellId(null);
     setHeightVersion((version) => version + 1);
   }, [conversationKey]);
@@ -336,16 +338,12 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       setHeightVersion((version) => version + 1);
     }
 
-    setOpenToolCellIds((current) => {
+    setCollapsedToolCellIds((current) => {
       const next = new Set(
         Array.from(current).filter((cellId) => cellsById.has(cellId)),
       );
       return next.size === current.size ? current : next;
     });
-
-    setSelectedToolEntryIds((current) =>
-      retainLiveSelectedToolEntryIds(current, cellsById),
-    );
   }, [cells]);
 
   const layout = useMemo(
@@ -720,12 +718,12 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   handleCellMeasurementsRef.current = handleCellMeasurements;
 
   function handleToolOpenChange(cellId: string, isOpen: boolean) {
-    setOpenToolCellIds((current) => {
+    setCollapsedToolCellIds((current) => {
       const next = new Set(current);
       if (isOpen) {
-        next.add(cellId);
-      } else {
         next.delete(cellId);
+      } else {
+        next.add(cellId);
       }
       if (next.size === current.size) {
         let identical = true;
@@ -738,33 +736,6 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         if (identical) {
           return current;
         }
-      }
-      return next;
-    });
-
-    if (!isOpen) {
-      setSelectedToolEntryIds((current) => {
-        if (!current.has(cellId)) {
-          return current;
-        }
-        const next = new Map(current);
-        next.delete(cellId);
-        return next;
-      });
-    }
-  }
-
-  function handleToolEntrySelection(cellId: string, entryId: string | null) {
-    setSelectedToolEntryIds((current) => {
-      const existing = current.get(cellId) ?? null;
-      if (existing === entryId) {
-        return current;
-      }
-      const next = new Map(current);
-      if (entryId) {
-        next.set(cellId, entryId);
-      } else {
-        next.delete(cellId);
       }
       return next;
     });
@@ -792,12 +763,13 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
             >
               {renderConversationCell(
                 cell,
-                openToolCellIds.has(cell.id),
-                selectedToolEntryIds.get(cell.id) ?? null,
+                !collapsedToolCellIds.has(cell.id),
+                selectedToolTransactionId,
+                inspectableToolTransactionIds,
+                isToolInspectorOpen,
                 onOpenLocalFile,
                 onOpenArtifactUrl,
                 handleToolOpenChange,
-                handleToolEntrySelection,
                 onSelectToolTransaction,
                 selectedInjectedContextItemId,
                 onSelectInjectedContext,
@@ -831,11 +803,14 @@ function renderConversationCell(
   cell: ConversationCell,
   isToolOpen: boolean,
   selectedToolEntryId: string | null,
+  inspectableToolTransactionIds: ReadonlySet<string> | undefined,
+  isToolInspectorOpen: boolean,
   onOpenLocalFile: (target: string) => void,
   onOpenArtifactUrl: OpenUserLink,
   onToolOpenChange: (cellId: string, isOpen: boolean) => void,
-  onToolEntrySelection: (cellId: string, entryId: string | null) => void,
-  onSelectToolTransaction: ((itemId: string) => void) | undefined,
+  onSelectToolTransaction:
+    | ((itemId: string, trigger: HTMLElement) => void)
+    | undefined,
   selectedInjectedContextItemId: string | null,
   onSelectInjectedContext?: (itemId: string) => void,
 ) {
@@ -865,7 +840,8 @@ function renderConversationCell(
         isOpen={isToolOpen}
         onToggleOpen={(open) => onToolOpenChange(cell.id, open)}
         selectedEntryId={selectedToolEntryId}
-        onSelectEntry={(entryId) => onToolEntrySelection(cell.id, entryId)}
+        inspectableEntryIds={inspectableToolTransactionIds}
+        isInspectorOpen={isToolInspectorOpen}
         onInspectEntry={onSelectToolTransaction}
         onOpenUserLink={onOpenArtifactUrl}
       />

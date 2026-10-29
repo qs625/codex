@@ -1,9 +1,79 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ToolInspectorPanel } from "./ToolInspector";
 import type { ThreadItem } from "../types";
+
+test("tool inspector is an independent workspace surface", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const rightPanelSource = readFileSync(
+    new URL("./RightPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const rightPanelViewSource = readFileSync(
+    new URL("../lib/rightPanelView.ts", import.meta.url),
+    "utf8",
+  );
+  const typesSource = readFileSync(new URL("../types.ts", import.meta.url), "utf8");
+
+  assert.match(
+    appSource,
+    /isToolInspectorOpen && selectedToolInspectorItem \? \([\s\S]*className="tool-inspector-layer"[\s\S]*<ToolInspectorPanel/,
+  );
+  assert.match(
+    appSource,
+    /isCreatingChatThread \|\|[\s\S]*isToolInspectorOpen && selectedToolInspectorItem != null/,
+  );
+  const selectHandler = appSource.slice(
+    appSource.indexOf("function selectToolTransaction"),
+    appSource.indexOf("function closeToolInspector"),
+  );
+  assert.match(selectHandler, /toolInspectorTriggerRef\.current = trigger/);
+  assert.match(selectHandler, /setToolInspectorSelection\(selection\)/);
+  assert.match(selectHandler, /setIsToolInspectorOpen\(true\)/);
+  assert.doesNotMatch(
+    selectHandler,
+    /setRightPanelView|setIsRightPanelCollapsed|previousRightPanelView/,
+  );
+  const closeHandler = appSource.slice(
+    appSource.indexOf("function closeToolInspector"),
+    appSource.indexOf("function selectInjectedContext"),
+  );
+  assert.match(closeHandler, /setIsToolInspectorOpen\(false\)/);
+  assert.doesNotMatch(closeHandler, /setToolInspectorSelection\(null\)/);
+  assert.match(closeHandler, /data-tool-group-entry-ids/);
+  assert.doesNotMatch(closeHandler, /setRightPanelView|previousRightPanelView/);
+  assert.doesNotMatch(rightPanelSource, /ToolInspector|toolInspector/);
+  assert.match(
+    rightPanelSource,
+    /document\.getElementById\("tool-inspector-panel"\)[\s\S]*return;/,
+  );
+  assert.doesNotMatch(rightPanelViewSource, /tool-inspector/);
+  assert.doesNotMatch(
+    typesSource.slice(
+      typesSource.indexOf("export type RightPanelView"),
+      typesSource.indexOf("export type FilePanelView"),
+    ),
+    /tool-inspector/,
+  );
+});
+
+test("tool inspector Escape handlers yield to an already-consumed top overlay", () => {
+  const source = readFileSync(new URL("./ToolInspector.tsx", import.meta.url), "utf8");
+  assert.equal(
+    source.match(
+      /event\.key !== "Escape" \|\| event\.defaultPrevented/g,
+    )?.length,
+    2,
+  );
+  assert.match(
+    source,
+    /querySelector\("\.tool-inspector-full-view"\) != null[\s\S]*return;/,
+  );
+  assert.equal(source.match(/event\.stopImmediatePropagation\(\)/g)?.length, 2);
+});
 
 test("ordinary inspector has only Parameters and Result primary sections", () => {
   const item = {
