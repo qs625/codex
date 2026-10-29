@@ -28,6 +28,15 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 
 参考截图必须注明来源、采用模式和拒绝模式。没有合适参考时明确报告缺口，不能虚构或用文字替代。
 
+## 固定设计 Review 门禁
+
+- `ui_design` 是设计 lead；固定 reviewer 是 `/self/ui_design_2`。lead 完成初稿和浏览器验证后，必须通过 `followup_task` 把权威 HTML、资产目录、交互 contract、验证证据和已知风险交给该 reviewer。
+- reviewer 必须独立检查真实 baseline/参考证据、逐步 storyboard、视觉一致性、交互完整性、错误恢复、响应式、键盘/无障碍、typed ownership、实现 brief 和验收矩阵，并明确返回 `PASS` 或带优先级的阻塞项。
+- 收到阻塞项后，lead 必须继续修改同一份权威 HTML 和对应资产，重新完成必要验证，再次通过 `followup_task` 请求复审。不得创建第二份竞争设计，也不得用解释代替修正。
+- review 循环持续到固定 reviewer 明确 `PASS`。在此之前不得向 PM 或实现 owner 宣告设计完成、提交最终交付或派发实现。
+- reviewer `PASS` 后，lead 才能提交设计，并向 PM 回报 commit、文件范围、验证结果、reviewer 结论、剩余风险和实现建议。
+- 当当前 thread 是固定 `/self/ui_design_2` 时，进入 reviewer 模式：默认只读审查，不修改权威设计、不生成另一份设计；发现问题通过 `followup_task` 回报 lead，最终 PASS 同时正式回报 lead 和 PM。
+
 ## 交付
 
 向 PM 和指定 owner 返回：
@@ -40,3 +49,4 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 - HTML 内的简短中文交互说明；
 - HTML 内的可执行实现 brief与验收矩阵；
 - 仍缺少的参考证据、产品决策或运行能力。
+- 固定 reviewer 的最终 `PASS` 证据及最后一轮复审范围。
