@@ -107,7 +107,18 @@ export function AppAnnotation({
     };
     const resizeObserver = new ResizeObserver(refresh);
     resizeObserver.observe(target);
-    const mutationObserver = new MutationObserver(refresh);
+    const mutationObserver = new MutationObserver((records) => {
+      const onlyAnnotationOverlayChanged = records.every((record) => {
+        const mutationTarget =
+          record.target instanceof Element
+            ? record.target
+            : record.target.parentElement;
+        return Boolean(
+          mutationTarget?.closest(`[${APP_ANNOTATION_OWNER_ATTRIBUTE}]`),
+        );
+      });
+      if (!onlyAnnotationOverlayChanged) refresh();
+    });
     mutationObserver.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", refresh);
     document.addEventListener("scroll", refresh, true);
@@ -169,6 +180,9 @@ export function AppAnnotation({
   }
 
   const rect = target?.isConnected ? target.getBoundingClientRect() : null;
+  const editorWidth = rect
+    ? Math.min(320, Math.max(0, innerWidth - 24))
+    : 0;
   return (
     <div {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "app" }}>
       <button
@@ -210,7 +224,13 @@ export function AppAnnotation({
       {phase === "commenting" && rect ? (
         <div
           className="app-annotation-comment-editor"
-          style={{ left: Math.max(12, rect.left), top: Math.min(innerHeight - 180, rect.bottom + 8) }}
+          style={{
+            left: Math.min(
+              Math.max(12, rect.left),
+              Math.max(12, innerWidth - editorWidth - 12),
+            ),
+            top: Math.max(12, Math.min(innerHeight - 180, rect.bottom + 8)),
+          }}
         >
           <textarea
             autoFocus
