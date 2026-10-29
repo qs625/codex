@@ -1,391 +1,370 @@
-# Persistent Init Context RightPanel
+# 持久化 Init Context RightPanel
 
-Status: authoritative UI design
+状态：权威 UI 设计
 
-Scope: replace selection-driven `Context Inspector` with a thread-scoped,
-persistent `Init Context` RightPanel view. UI only; no product code changes.
+范围：将由选择项驱动的 `Context Inspector` 替换为线程级、持久化的
+`Init Context` RightPanel 视图。仅涉及 UI；不修改产品代码。
 
-## Authority and supersession
+## 权威性与取代关系
 
-This spec supersedes every prior clause that makes context inspection depend on
-a selected conversation item, disables the rail without selection, shows a
-Close X, or restores a previous RightPanel view when closed.
+本规格取代此前所有以下约定：上下文检查依赖选中的会话条目、未选择条目时禁用侧边栏、
+显示关闭 X，或关闭后恢复此前的 RightPanel 视图。
 
-The authoritative ownership is:
+权威归属如下：
 
-- `Init Context` is a stable, thread-scoped RightPanel route;
-- independent Tool Inspector remains a temporary workspace surface;
-- selecting a conversation init-context row deep-links the persistent view; it
-  does not create a temporary panel;
-- ordinary conversation selection never changes the RightPanel route;
-- “persistent” means accessible and stateful, not automatically foregrounded
-  whenever context changes.
+- `Init Context` 是稳定的线程级 RightPanel 路由；
+- 独立的 Tool Inspector 仍是临时工作区表面；
+- 选择会话中的初始化上下文行，会深链到持久化视图，而不会创建临时面板；
+- 普通会话选择绝不改变 RightPanel 路由；
+- “持久化”表示始终可访问且保留状态，不表示每当上下文变化时都自动置于前台。
 
-## Current baseline
+## 当前基线
 
-### Disabled rail, captured live
+### 已禁用的侧边栏，实时采集
 
-![Disabled rail baseline](persistent-init-context-panel/baseline-gray-rail-disabled.png)
+![已禁用的侧边栏基线](persistent-init-context-panel/baseline-gray-rail-disabled.png)
 
-Captured from installed release `sha256:50aa76…` through Electron CDP on
-2026-10-29. `Context Inspector` is disabled without selection while File
-Preview is active.
+该图于 2026-10-29 通过 Electron CDP 从已安装版本 `sha256:50aa76…`
+实时采集。File Preview 激活时，未选择条目的 `Context Inspector` 处于禁用状态。
 
-### Selection-driven open panel
+### 由选择项驱动的打开面板
 
-![Selection-driven open baseline](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
+![由选择项驱动的打开状态基线](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
 
-Same installed UI family, repository-verified prior capture. The current panel
-has selection identity and Close/previous-view semantics. The active thread in
-this live session had no typed injected-context row, so this task could not
-honestly replay the click; the prior real capture is used instead of a mock.
+该图来自同一已安装 UI 系列，是经仓库验证的既有采集结果。当前面板包含选择项标识，
+并采用关闭/恢复上一视图的语义。本次实时会话的活跃线程中没有 typed
+injected-context 行，因此无法如实复现该点击；这里使用此前的真实采集图，而非模拟图。
 
-Code evidence matches the UI:
+代码证据与 UI 一致：
 
-- missing `contextInspectorItem` falls back to Skills;
-- rail is disabled without an item;
-- conversation click creates selection and switches view;
-- Close restores `previousContextInspectorView`.
+- 缺少 `contextInspectorItem` 时回退至 Skills；
+- 没有条目时侧边栏被禁用；
+- 点击会话条目会创建选择项并切换视图；
+- 关闭后恢复 `previousContextInspectorView`。
 
-## References
+## 参考
 
-### Linear activity timeline
+### Linear 活动时间线
 
-![Linear timeline reference](persistent-init-context-panel/reference-linear-activity-timeline.png)
+![Linear 时间线参考](persistent-init-context-panel/reference-linear-activity-timeline.png)
 
-Adopt: clear current/terminal identity and chronological activity hierarchy.
-Reject: issue-specific workflow actions and merging events into one state.
+采用：清晰的当前/终态标识，以及按时间顺序组织的活动层级。
+不采用：议题专属的工作流操作，以及将多个事件合并为一个状态。
 
-### OpenAI Codex bounded disclosure
+### OpenAI Codex 有界展开
 
-![Codex disclosure reference](persistent-init-context-panel/reference-codex-disclosure.png)
+![Codex 展开参考](persistent-init-context-panel/reference-codex-disclosure.png)
 
-Adopt: compact expandable collections and restrained density. Reject: generic
-tool grouping, product shell, and hiding snapshot identity.
+采用：紧凑的可展开集合与克制的信息密度。
+不采用：通用工具分组、产品外壳，以及隐藏快照标识。
 
-### Anthropic running/status structure
+### Anthropic 运行/状态结构
 
-![Anthropic structure reference](persistent-init-context-panel/reference-devtool-running-structure.png)
+![Anthropic 结构参考](persistent-init-context-panel/reference-devtool-running-structure.png)
 
-Adopt: explicit loading/status language and structured facts. Reject: terminal
-chrome and transient-task ownership.
+采用：明确的加载/状态文案与结构化事实。
+不采用：终端外壳，以及由临时任务持有状态。
 
-## Interaction contract
+> 图片中的英文来自现有产品或参考 UI 证据，不代表本轮产品本地化范围或最终文案。
 
-### Stable route
+## 交互契约
 
-- Rail always exposes enabled `Init Context`.
-- Activating it selects a RightPanel route; there is no Close X.
-- Users leave it by choosing another rail view.
-- No typed snapshot produces a stable empty view, never a fallback to Skills.
-- Thread switch and reload preserve `Init Context` as the active route.
-- Route, per-thread selected snapshot, section, scroll, disclosures, and
-  Structured/Exact mode are held independently per thread when feasible.
-- An init update never steals focus or switches the current RightPanel view.
+### 稳定路由
 
-### Snapshot identity
+- 侧边栏始终展示可用的 `Init Context`。
+- 激活后选择一个 RightPanel 路由；不显示关闭 X。
+- 用户通过选择其他侧边栏视图离开。
+- 没有 typed snapshot 时展示稳定空状态，绝不回退至 Skills。
+- 切换线程和重新加载后，`Init Context` 仍保持为活跃路由。
+- 在可行情况下，每个线程独立保存路由、所选快照、分区、滚动位置、展开状态，以及
+  Structured/Exact 模式。
+- 初始化上下文更新绝不抢夺焦点，也不会切换当前 RightPanel 视图。
 
-- Snapshots remain separate persisted facts: Initial, post-compact, and
-  reinjection are never merged into a synthetic “current context.”
-- Default is the latest visible snapshot for the selected thread.
-- Selector labels kind, ordinal/reason, and timestamp.
-- Timeline order follows typed history; “Current” means latest visible
-  snapshot, not a recomputed merge.
-- When a newer snapshot arrives while an older one is open, keep selection,
-  section, and scroll. Show a bounded `New snapshot available` notice.
+### 快照标识
 
-### Content
+- 各快照保持为独立的持久化事实：Initial、post-compact 和 reinjection
+  绝不合并为合成的“当前上下文”。
+- 默认选择所选线程中最新的可见快照。
+- 选择器标签展示种类、序号/原因和时间戳。
+- 时间线顺序遵循 typed history；“当前”表示最新的可见快照，而非重新计算后的合并结果。
+- 查看旧快照时若新快照到达，保持当前选择、分区和滚动位置，并显示有界的
+  `New snapshot available` 提示。
 
-Retain current capabilities:
+### 内容
 
-- structured facts and exact model-visible text;
-- instructions, skills, tools, apps, workflows, permissions, schemas, and
-  other typed sections;
-- complete / omitted / unavailable schema states;
-- bounded large-collection disclosure;
-- copy section/value/exact text;
-- typed source, injection reason, timestamp, sizes, counts, and visibility.
+保留当前能力：
 
-Source is only typed `injectedContext`. Never infer from message text, tool
-summary, raw marker, assistant JSON, or visual proximity.
+- 结构化事实与模型实际可见的精确文本；
+- instructions、skills、tools、apps、workflows、permissions、schemas
+  及其他 typed sections；
+- complete / omitted / unavailable schema states；
+- 对大型集合进行有界展开；
+- 复制分区、值或精确文本；
+- typed source、injection reason、timestamp、sizes、counts 和 visibility。
 
-### Conversation deep-link
+数据源仅限 typed `injectedContext`。绝不从消息文本、工具摘要、raw marker、
+assistant JSON 或视觉邻近关系中推断。
 
-- Clicking an Initialization Context row opens `Init Context`, selects the
-  corresponding snapshot, and scrolls/focuses the requested section.
-- Clicking a section affordance deep-links that exact section.
-- Returning to the conversation does not close or reset the RightPanel view.
-- If the referenced snapshot is unavailable, panel shows a typed unavailable
-  state and a path to the latest snapshot; it never substitutes another
-  snapshot silently.
+### 会话深链
 
-## Storyboard
+- 点击 Initialization Context 行会打开 `Init Context`、选择对应快照，
+  并滚动至/聚焦所请求的分区。
+- 点击分区入口会深链至该精确分区。
+- 返回会话不会关闭或重置 RightPanel 视图。
+- 如果引用的快照不可用，面板会显示 typed unavailable 状态和前往最新快照的路径；
+  绝不静默替换为其他快照。
 
-### 1. Stable empty state
+## 分镜
 
-Precondition: thread has no typed snapshots. Action: choose `Init Context`.
+### 1. 稳定空状态
 
-Baseline:
+前置条件：线程没有 typed snapshots。操作：选择 `Init Context`。
 
-![Baseline for empty](persistent-init-context-panel/baseline-gray-rail-disabled.png)
+基线：
 
-Reference:
+![空状态基线](persistent-init-context-panel/baseline-gray-rail-disabled.png)
 
-![Status reference](persistent-init-context-panel/reference-devtool-running-structure.png)
+参考：
 
-Result:
+![状态参考](persistent-init-context-panel/reference-devtool-running-structure.png)
 
-![Empty state](persistent-init-context-panel/s1-empty.png)
+结果：
 
-Rail stays enabled and the panel explains the absence without Close or
-previous-view behavior. Next snapshot can populate this same route.
+![空状态](persistent-init-context-panel/s1-empty.png)
 
-### 2. Latest snapshot by default
+侧边栏保持可用；面板解释当前为何没有内容，且不存在关闭或恢复上一视图的行为。
+后续快照可直接填充同一路由。
 
-Precondition: thread has multiple snapshots. Action: open `Init Context`.
+### 2. 默认展示最新快照
 
-Baseline:
+前置条件：线程包含多个快照。操作：打开 `Init Context`。
 
-![Open baseline](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
+基线：
 
-Reference:
+![打开状态基线](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
 
-![Timeline reference](persistent-init-context-panel/reference-linear-activity-timeline.png)
+参考：
 
-Result:
+![时间线参考](persistent-init-context-panel/reference-linear-activity-timeline.png)
 
-![Default latest](persistent-init-context-panel/s2-default-latest.png)
+结果：
 
-The latest visible snapshot is explicit in the selector; structured facts,
-exact text, copy, and disclosures remain available.
+![默认最新快照](persistent-init-context-panel/s2-default-latest.png)
 
-### 3. Switch snapshot without merging
+选择器明确标出最新可见快照；结构化事实、精确文本、复制和展开能力均保持可用。
 
-Precondition: latest snapshot is visible. Action: open snapshot selector.
+### 3. 切换快照但不合并
 
-Baseline:
+前置条件：正在查看最新快照。操作：打开快照选择器。
 
-![Open baseline for selector](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
+基线：
 
-Reference:
+![选择器打开状态基线](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
 
-![Timeline reference](persistent-init-context-panel/reference-linear-activity-timeline.png)
+参考：
 
-Result:
+![时间线参考](persistent-init-context-panel/reference-linear-activity-timeline.png)
 
-![Snapshot selector](persistent-init-context-panel/s3-snapshot-selector.png)
+结果：
 
-Initial and post-compact snapshots are separate timeline entries. Choosing one
-replaces the panel facts atomically; it never merges sections across entries.
+![快照选择器](persistent-init-context-panel/s3-snapshot-selector.png)
 
-### 4. Conversation section deep-link
+Initial 和 post-compact 快照是彼此独立的时间线条目。选择其中一项会原子替换面板事实，
+绝不跨条目合并分区。
 
-Precondition: conversation contains typed Initialization Context row. Action:
-activate its Schemas section.
+### 4. 会话分区深链
 
-Baseline:
+前置条件：会话中包含 typed Initialization Context 行。操作：激活其中的 Schemas 分区。
 
-![Open baseline for deep-link](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
+基线：
 
-Reference:
+![深链打开状态基线](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
 
-![Disclosure reference](persistent-init-context-panel/reference-codex-disclosure.png)
+参考：
 
-Result:
+![展开参考](persistent-init-context-panel/reference-codex-disclosure.png)
 
-![Section deep-link](persistent-init-context-panel/s4-section-deeplink.png)
+结果：
 
-The persistent route selects that snapshot and focuses Schemas, preserving
-complete/omitted/unavailable states and bounded collection disclosure.
+![分区深链](persistent-init-context-panel/s4-section-deeplink.png)
 
-### 5. New snapshot while viewing an older section
+持久化路由会选择该快照并聚焦 Schemas，同时保留 complete/omitted/unavailable states
+与集合的有界展开。
 
-Precondition: user is deep-scrolled in post-compact #2. Action: runtime appends
-post-compact #3.
+### 5. 查看旧分区时出现新快照
 
-Baseline:
+前置条件：用户已在 post-compact #2 中滚动至较深位置。
+操作：runtime 追加 post-compact #3。
 
-![Open baseline for update](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
+基线：
 
-Reference:
+![更新时的打开状态基线](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
 
-![Timeline reference](persistent-init-context-panel/reference-linear-activity-timeline.png)
+参考：
 
-Result:
+![时间线参考](persistent-init-context-panel/reference-linear-activity-timeline.png)
 
-![New snapshot banner](persistent-init-context-panel/s5-new-snapshot-banner.png)
+结果：
 
-Selection and scroll do not jump. `View` explicitly opts into the new
-snapshot; dismiss only removes the notice.
+![新快照横幅](persistent-init-context-panel/s5-new-snapshot-banner.png)
 
-### 6. Reload and thread switch
+选择项和滚动位置都不会跳动。用户通过 `View` 明确选择进入新快照；
+关闭提示只会移除该提示。
 
-Precondition: `Init Context` is active. Action: reload, then select another
-thread.
+### 6. 重新加载与线程切换
 
-Baseline:
+前置条件：`Init Context` 处于活跃状态。操作：重新加载，然后选择另一个线程。
 
-![Persistent route baseline](persistent-init-context-panel/baseline-gray-rail-disabled.png)
+基线：
 
-Reference:
+![持久化路由基线](persistent-init-context-panel/baseline-gray-rail-disabled.png)
 
-![Timeline reference](persistent-init-context-panel/reference-linear-activity-timeline.png)
+参考：
 
-Result:
+![时间线参考](persistent-init-context-panel/reference-linear-activity-timeline.png)
 
-![Reload and thread switch](persistent-init-context-panel/s6-reload-thread-switch.png)
+结果：
 
-The route remains active and resolves the new thread's own latest/per-thread
-state. Switching back restores that thread's snapshot/section/scroll where
-persisted.
+![重新加载与线程切换](persistent-init-context-panel/s6-reload-thread-switch.png)
 
-### 7. Independent Tool Inspector coexists
+路由保持活跃，并解析新线程自身的最新状态/线程级状态。切换回来后，
+在已持久化的情况下恢复该线程的快照、分区和滚动位置。
 
-Precondition: Init Context is open at a section. Action: select a tool
-transaction in Conversation.
+### 7. 与独立 Tool Inspector 共存
 
-Baseline:
+前置条件：Init Context 已打开至某一分区。操作：在 Conversation 中选择一笔工具事务。
 
-![Open baseline for coexistence](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
+基线：
 
-Reference:
+![共存时的打开状态基线](persistent-init-context-panel/baseline-selection-driven-open-panel.png)
 
-![Disclosure reference](persistent-init-context-panel/reference-codex-disclosure.png)
+参考：
 
-Result:
+![展开参考](persistent-init-context-panel/reference-codex-disclosure.png)
 
-![Tool Inspector coexistence](persistent-init-context-panel/s7-tool-inspector-coexist.png)
+结果：
 
-Tool Inspector opens as a temporary workspace surface with Close X. Far-right
-Init Context retains route, snapshot, mode, scroll, and section; ordinary
-conversation selection never navigates RightPanel.
+![Tool Inspector 共存](persistent-init-context-panel/s7-tool-inspector-coexist.png)
 
-### 8. Narrow layout
+Tool Inspector 作为带关闭 X 的临时工作区表面打开。最右侧 Init Context 保留路由、
+快照、模式、滚动位置和分区；普通会话选择绝不导航 RightPanel。
 
-Precondition: app narrows to approximately 1100px. Action: keep Init Context
-active.
+### 8. 窄幅布局
 
-Baseline:
+前置条件：应用宽度缩窄至约 1100px。操作：保持 Init Context 活跃。
 
-![Narrow source baseline](persistent-init-context-panel/baseline-gray-rail-disabled.png)
+基线：
 
-Reference:
+![窄幅来源基线](persistent-init-context-panel/baseline-gray-rail-disabled.png)
 
-![Disclosure reference](persistent-init-context-panel/reference-codex-disclosure.png)
+参考：
 
-Result:
+![展开参考](persistent-init-context-panel/reference-codex-disclosure.png)
 
-![Narrow layout](persistent-init-context-panel/s8-narrow.png)
+结果：
 
-Init Context becomes a right-anchored, independently scrolling drawer. Rail
-switching hides it without destroying route state; composer remains usable.
+![窄幅布局](persistent-init-context-panel/s8-narrow.png)
 
-## Loading, malformed, partial, and recovery
+Init Context 变为右侧锚定、可独立滚动的抽屉。切换侧边栏视图会隐藏抽屉，
+但不会销毁路由状态；composer 仍可正常使用。
 
-- Loading: retain title/selector shell, use bounded skeleton rows and status
-  “Loading snapshot”; do not show prior thread data.
-- Malformed typed payload: show “Snapshot could not be decoded,” snapshot
-  identity, typed error facts, copy raw evidence where safe, and Retry reload.
-- Partial payload: render valid sections; invalid/missing sections display
-  `Unavailable`, never empty success.
-- Omitted schemas: label Omitted with typed reason; absence is not Complete.
-- Snapshot disappears after replay: retain requested identity as Unavailable
-  and offer `View latest`; never silently substitute.
-- Thread without data after switch: show stable empty state.
-- New snapshot while another rail view is active: badge/indicator may update,
-  but do not switch views or steal focus.
-- Closing independent Tool Inspector restores focus to its trigger and leaves
-  Init Context untouched.
+## 加载、异常、部分数据与恢复
 
-## Keyboard and accessibility
+- 加载中：保留标题/选择器外壳，使用有界骨架行，并显示“正在加载快照”状态；
+  不展示上一线程的数据。
+- typed payload 异常：显示“无法解码快照”、快照标识、typed error facts，
+  在安全时允许复制原始证据，并提供 Retry reload。
+- 部分 payload：渲染有效分区；无效或缺失的分区显示 `Unavailable`，
+  绝不显示为空的成功状态。
+- schemas 被省略：标为 Omitted 并显示 typed reason；内容缺失不等于 Complete。
+- 重放后快照消失：保留所请求的标识并显示为 Unavailable，同时提供 `View latest`；
+  绝不静默替换。
+- 切换后线程无数据：显示稳定空状态。
+- 其他侧边栏视图活跃时出现新快照：可更新徽标/指示器，但不切换视图或抢夺焦点。
+- 关闭独立 Tool Inspector 后，将焦点恢复至其触发项，同时保持 Init Context 不变。
 
-- Rail button is always enabled, named “Init Context,” and reports active page.
-- Snapshot selector uses a listbox/menu with checked current item and full kind
-  + timestamp accessible name.
-- Timeline is chronological in DOM and announces Current separately.
-- Deep-link focuses the section heading without trapping focus.
-- `Tab` order: selector → timeline → Structured/Exact → sections/disclosures →
-  copy controls.
-- Disclosure uses `aria-expanded`; counts and schema states include text, not
-  color alone.
-- New-snapshot notice uses polite live status; it never moves focus.
-- Loading uses `aria-busy`; malformed/partial states use status/alert
-  proportional to severity.
-- Copy announces success without replacing visible labels.
+## 键盘与无障碍
 
-## Responsive rules
+- 侧边栏按钮始终可用，名称为“Init Context”，并报告活跃页面。
+- 快照选择器使用 listbox/menu，当前项具有 checked 状态；无障碍名称包含完整的
+  kind + timestamp。
+- 时间线在 DOM 中按时间顺序排列，并单独播报 Current。
+- 深链会聚焦分区标题，但不会困住焦点。
+- `Tab` 顺序：选择器 → 时间线 → Structured/Exact → 分区/展开控件 → 复制控件。
+- 展开控件使用 `aria-expanded`；计数和 schema states 使用文本表达，
+  不仅依赖颜色。
+- 新快照提示使用 polite live status，绝不移动焦点。
+- 加载状态使用 `aria-busy`；异常/部分状态根据严重程度使用 status/alert。
+- 复制成功后通过播报反馈，但不替换可见标签。
 
-- ≥1440px: standard RightPanel width; Tool Inspector may coexist in workspace.
-- 1100–1439px: RightPanel is a 360px anchored drawer with internal scroll.
-- <1100px: one auxiliary surface visible at once; opening Tool Inspector may
-  overlay workspace, but Init Context state stays mounted/persisted.
-- Rail remains reachable; selector labels truncate with tooltip/accessibility
-  name, never timestamp-only.
-- Large exact text and collections wrap/scroll inside panel, never widen the
-  workspace or cover composer.
+## 响应式规则
 
-## Typed ownership
+- ≥1440px：使用标准 RightPanel 宽度；Tool Inspector 可在工作区中共存。
+- 1100–1439px：RightPanel 为 360px 的锚定抽屉，内部可滚动。
+- <1100px：同一时间只显示一个辅助表面；打开 Tool Inspector 时可覆盖工作区，
+  但 Init Context 状态仍保持挂载/持久化。
+- 侧边栏始终可达；选择器标签可截断，但须提供 tooltip/无障碍名称，
+  绝不能只显示时间戳。
+- 大段精确文本与集合在面板内部换行/滚动，绝不撑宽工作区或遮盖 composer。
 
-Authoritative key: thread ID + injected-context item/snapshot ID.
+## Typed 归属
 
-Typed facts own:
+权威键：thread ID + injected-context item/snapshot ID。
 
-- snapshot kind/reason/ordinal/timestamp;
-- exact model-visible text and structured sections;
-- complete/omitted/unavailable state and reason;
-- counts, sizes, source, visibility, and replay identity.
+Typed facts 持有：
 
-RightPanel owns view route and per-thread UI state. Conversation owns only its
-typed row/deep-link trigger. Independent Tool Inspector owns tool transaction
-audit. No layer reconstructs injected context from prose or tool output.
+- snapshot kind/reason/ordinal/timestamp；
+- 模型实际可见的精确文本与 structured sections；
+- complete/omitted/unavailable state and reason；
+- counts、sizes、source、visibility 和 replay identity。
 
-## Implementation brief
+RightPanel 持有视图路由和线程级 UI 状态。Conversation 只持有其 typed row/deep-link
+触发入口。独立 Tool Inspector 持有工具事务审计。任何层都不得从 prose 或 tool output
+重建 injected context。
 
-1. Rename RightPanel route/rail label to `Init Context`; remove selection gate,
-   disabled state, `effectiveActiveView` fallback, Close, and previous-view ref.
-2. Resolve snapshots for selected thread from typed injected-context history;
-   expose stable loading/empty/error/partial states.
-3. Add snapshot selector/timeline with atomic identity selection and latest
-   default.
-4. Store RightPanel route and per-thread snapshot/section/scroll/mode state
-   across thread switch/reload as supported.
-5. Change conversation clicks to route + snapshot/section deep-links.
-6. On appended snapshot, never auto-switch route or selected snapshot; show
-   bounded update notice only when Init Context is open.
-7. Preserve current structured/exact/schema/disclosure/copy renderers.
-8. Keep independent Tool Inspector lifecycle and focus restoration separate.
-9. Add responsive drawer behavior without resetting panel state.
+## 实现简报
 
-## Acceptance matrix
+1. 将 RightPanel 路由/侧边栏标签重命名为 `Init Context`；移除选择项 gate、
+   disabled state、`effectiveActiveView` fallback、关闭操作和 previous-view ref。
+2. 从 typed injected-context history 中解析所选线程的快照；提供稳定的
+   loading/empty/error/partial states。
+3. 增加快照选择器/时间线，支持原子标识选择，并默认选择最新快照。
+4. 在支持范围内，跨线程切换/重新加载保存 RightPanel 路由及线程级
+   snapshot/section/scroll/mode state。
+5. 将会话点击行为改为路由 + snapshot/section deep-links。
+6. 追加快照时，绝不自动切换路由或所选快照；仅当 Init Context 打开时显示有界更新提示。
+7. 保留当前 structured/exact/schema/disclosure/copy renderers。
+8. 独立维护 Tool Inspector 的生命周期与焦点恢复。
+9. 增加响应式抽屉行为，且不重置面板状态。
 
-| Requirement | Acceptance |
+## 验收矩阵
+
+| 要求 | 验收标准 |
 | --- | --- |
-| Rail always usable | Enabled with/without snapshots; S1 |
-| Stable empty | No Skills fallback or disabled button; S1 |
-| Persistent route | No Close/previous restoration; S1–S8 |
-| Latest default | Explicit latest snapshot; S2 |
-| No snapshot merging | Selector entries render atomic facts; S3 |
-| Section deep-link | Correct snapshot and section focused; S4 |
-| Existing capabilities | Structured/exact, schema states, disclosure, copy; S2/S4 |
-| Non-disruptive update | No focus/scroll/selection jump; S5 |
-| Reload/thread switch | Route persists; per-thread state resolves/restores; S6 |
-| No automatic takeover | Updates in other views only badge; test required |
-| Tool Inspector coexistence | Workspace Inspector + unchanged Init Context; S7 |
-| Narrow layout | Drawer/internal scroll/composer preserved; S8 |
-| Typed source only | `injectedContext` ID; no text/tool parsing |
-| Malformed/partial | Explicit error/unavailable, valid sections retained |
-| A11y | Enabled rail, checked selector, focusable deep-link, text+icon states |
+| 侧边栏始终可用 | 有无快照时均可用；S1 |
+| 稳定空状态 | 不回退 Skills，按钮不禁用；S1 |
+| 持久化路由 | 不提供关闭/恢复上一视图；S1–S8 |
+| 默认最新快照 | 明确展示最新快照；S2 |
+| 不合并快照 | 选择器条目渲染原子事实；S3 |
+| 分区深链 | 聚焦正确的快照与分区；S4 |
+| 既有能力 | Structured/exact、schema states、展开、复制；S2/S4 |
+| 非干扰式更新 | 焦点/滚动/选择项不跳动；S5 |
+| 重新加载/线程切换 | 路由保持；解析/恢复线程级状态；S6 |
+| 不自动接管 | 其他视图中更新时仅显示徽标；需要测试 |
+| Tool Inspector 共存 | 工作区 Inspector + 不变的 Init Context；S7 |
+| 窄幅布局 | 保持抽屉/内部滚动/composer；S8 |
+| 仅使用 typed source | `injectedContext` ID；不解析文本/工具输出 |
+| 异常/部分数据 | 明确显示 error/unavailable，并保留有效分区 |
+| 无障碍 | 可用的侧边栏、checked 选择器、可聚焦深链、文本+图标状态 |
 
-## Asset generation record
+## 素材生成记录
 
-Built-in ImageGen was used. Every state received a real Morpheus baseline and
-its corresponding verified reference as actual image inputs. S3–S8 also used a
-prior generated state as a local-edit target to preserve shell continuity.
-Images are independent complete states, not montages.
+使用了内置 ImageGen。每个状态都以真实 Morpheus 基线和对应的经验证参考图作为实际图像输入。
+S3–S8 还使用了此前生成的状态作为局部编辑目标，以保持外壳连续性。
+所有图片都是独立的完整状态，而非拼贴图。
 
-- S1: live disabled-rail baseline + Anthropic status reference.
-- S2/S3/S5/S6: open-panel baseline + Linear timeline reference.
-- S4/S7/S8: open/live baseline + Codex disclosure reference.
+- S1：实时禁用侧边栏基线 + Anthropic 状态参考。
+- S2/S3/S5/S6：打开面板基线 + Linear 时间线参考。
+- S4/S7/S8：打开/实时基线 + Codex 展开参考。
 
-Example snapshot names, times, and counts express information architecture;
-implementation must render persisted typed facts.
+示例快照名称、时间和计数用于表达信息架构；实现必须渲染持久化的 typed facts。
