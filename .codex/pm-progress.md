@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed shared composer annotation lifecycle and `.morpheus/design/annotate-self/review.html`
   files: `.morpheus/design/annotate-self/review.html` and its `assets/` only
   base_commit: `ae2324f6b`
-  status: design_complete_awaiting_user_approval
-  next_action: Wait for the user's explicit approval of Revision 3 before assigning any implementation owner.
-  validation: Installed-state testing confirmed the selected-element editor currently exposes only Back/Save. Revision 3 mirrors the production Browser popup's Cancel / Add to prompt / Send now actions; preserves existing composer drafts during immediate send; restores the same editor, selection, comment and focus after failure; and keeps typed DOM ownership, local HTML routing and App-specific delivery-state prohibitions intact. The fixed UI reviewer reported PASS with 0 P0/P1/P2. The board passed 14-step image/reference, 1440/400px overflow, keyboard/lightbox, accessibility and zero-console-error validation.
-  commit: design `0bde405d5`
+  status: design_revision_4_in_progress
+  next_action: Designer revises the same authoritative board to show numbered selection outlines, immediate selecting with no Start Annotation dialog, and the sole App Annotate entry at the top of the left panel; fixed reviewer PASS and renewed user approval are required before implementation.
+  validation: User rejected Revision 3 because selection outlines still lacked visible numbers, the no-Start-modal behavior was not sufficiently represented, and the Annotate entry remained in the workspace top strip instead of the left panel top. Revision 3's Browser-aligned Cancel / Add to prompt / Send now contract remains required, but is not approved for implementation.
+  commit: rejected design revision `0bde405d5`; Revision 4 pending
 
 - id: feature-inter-agent-mentions
   owner: unassigned
