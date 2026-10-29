@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed shared composer annotation lifecycle and `.morpheus/design/annotate-self/review.html`
   files: `.morpheus/design/annotate-self/review.html` and its `assets/` only
   base_commit: `ae2324f6b`
-  status: design_complete_awaiting_user_approval
-  next_action: Present Revision 4 to the user and wait for explicit approval before assigning any implementation owner.
-  validation: Revision 4 shows stable immutable ordinals directly on committed selection outlines and preserves the mapping through list, comments, composer and audit; deleting #2 leaves #1/#3 stable and the next selection becomes #4. The first visible frame after activating the sole left-panel entry is live selecting with zero modal/dialog/backdrop/confirmation. The workspace top-strip entry is removed; expanded, collapsed, 400×900 and 200% zoom states are covered. Browser-aligned Cancel / Add to prompt / Send now, composer preservation, failure restoration, typed app_dom ownership and local HTML non-goals remain explicit. Fixed reviewer PASS, 0 P0/P1/P2; 15-step board and responsive/a11y/console/resource checks passed.
-  commit: rejected Revision 3 `0bde405d5`; Revision 4 `0194956f6`
+  status: design_revision_5_in_progress
+  next_action: Designer moves the sole Annotate entry into the left-panel header's upper-right global action area, updates every affected full-product state, obtains fixed reviewer PASS, then PM presents Revision 5 for renewed user approval.
+  validation: User rejected Revision 4's placement because the entry appeared as a separate row near the project list. The required location is the upper-right of the left-panel header, sharing the Projects/count header action area and never appearing below or inside project rows. Stable numbered outlines, immediate selecting with zero modal, Browser-aligned dual actions and all typed/non-goal constraints remain required.
+  commit: rejected Revision 3 `0bde405d5`; rejected Revision 4 `0194956f6`; Revision 5 pending
 
 - id: feature-inter-agent-mentions
   owner: `/self/ui_design_2`
