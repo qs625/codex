@@ -8,17 +8,17 @@ Keep only current delivery state and work with a concrete next action. Historica
 ## Active Work
 
 - id: feature-app-annotate-to-self
-  owner: `/self/annotate_self_design` (design); implementation unassigned
-  checkout: design in canonical; implementation checkout unassigned
-  branch: `main` for design; implementation branch unassigned
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `feature/app-annotate-self`
   task_type: app_shell_annotation_workflow_feature
   depends_on: exact `/self` project/thread contract and a controlled annotation/review capability
-  files: App shell entry, renderer/preload/IPC annotation flow, exact `/self` delivery and focused tests; exact implementation scope follows design and code audit
-  base_commit: `cf54f218c8`
-  status: design_in_progress
-  next_action: Complete the HTML-only interaction contract, audit the existing self-command and Browser Annotation boundaries, then assign an available fixed owner.
-  validation: User fixed exact `/self` as the sole destination. The feature must not offer a thread picker, fall back to the current business thread, or conflate App annotation with BrowserPanel's current-thread browser annotation flow.
-  commit: none
+  files: App shell entry, renderer/preload/IPC annotation flow, exact `/self` delivery and focused tests; owner will finalize the narrow controlled-capability file set after audit
+  base_commit: `43c5b411ee`
+  status: implementation_in_progress
+  next_action: Owner audits the local annotate capability boundary, implements the A1-A9 contract, obtains fixed reviewer PASS and reports a commit for PM acceptance.
+  validation: HTML-only design commit `43c5b411e` contains 9 storyboard steps, 28 loaded images, responsive 760px layout and zero browser console errors/warnings. User fixed exact `/self` as the sole destination. The feature must not offer a thread picker, fall back to the current business thread, or conflate App annotation with BrowserPanel's current-thread browser annotation flow.
+  commit: design `43c5b411ee`; implementation none
 
 - id: feature-inter-agent-mentions
   owner: unassigned
