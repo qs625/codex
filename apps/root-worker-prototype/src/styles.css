@@ -3061,16 +3061,21 @@ body.macos-window-chrome
 }
 
 .message-avatar,
+.event-icon,
+.conversation-leading-column {
+  width: 42px;
+  flex: 0 0 auto;
+}
+
+.message-avatar,
 .event-icon {
   display: grid;
   place-items: center;
-  width: 42px;
   height: 42px;
   border: 1px solid rgba(16, 24, 40, 0.12);
   border-radius: 999px;
   background: linear-gradient(180deg, #ffffff 0%, #f8f8f8 100%);
   color: #44403c;
-  flex: 0 0 auto;
 }
 
 .message-avatar svg,
@@ -3807,13 +3812,8 @@ body.macos-window-chrome
   word-break: break-word;
 }
 
-.tool-v3-group {
-  display: block;
-}
-
 .tool-v3-cluster {
   overflow: hidden;
-  width: 100%;
   border: 1px solid #e3e6ea;
   border-radius: 9px;
   background: #ffffff;

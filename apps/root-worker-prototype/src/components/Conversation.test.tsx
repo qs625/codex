@@ -22,11 +22,15 @@ import {
   buildConversationRowClassName,
   conversationCellInstanceKey,
   createConversationCellMeasurementBatcher,
+  defaultToolCellOpen,
   hasPendingPriorityScrollRequest,
   planConversationCellMeasurement,
   planFocusedItemScrollAttempt,
+  resolveToolCellOpen,
+  retainLiveToolCellOpenOverrides,
   retainLiveSelectedToolEntryIds,
   shouldHandleFocusedItemRequest,
+  updateToolCellOpenOverrides,
 } from "./ConversationVirtualList";
 import {
   buildConversationEntries,
@@ -1538,6 +1542,139 @@ test("virtual list cell instance keys are scoped to their conversation", () => {
   assert.equal(conversationCellInstanceKey(null, "item-1"), "item-1");
 });
 
+test("ordinary tool groups default collapsed while inter-agent groups keep their existing default", () => {
+  const ordinaryCell = {
+    id: "ordinary-cell",
+    kind: "tool",
+    entries: [entries[0]],
+  } satisfies ConversationCell;
+  const interAgentCell = {
+    id: "inter-agent-cell",
+    kind: "tool",
+    entries: [
+      {
+        ...entries[0],
+        id: "inter-agent-entry",
+        interAgent: {
+          kind: "followup",
+          direction: "outgoing",
+          senderPath: "/root",
+          targetPaths: ["/root/worker"],
+          primaryPath: "/root/worker",
+          title: "You -> @/root/worker",
+          body: "please check this",
+          status: "completed",
+          chips: [],
+        },
+      },
+    ],
+  } satisfies ConversationCell;
+
+  assert.equal(defaultToolCellOpen(ordinaryCell), false);
+  assert.equal(defaultToolCellOpen(interAgentCell), true);
+  assert.equal(resolveToolCellOpen(ordinaryCell, new Map()), false);
+  assert.equal(resolveToolCellOpen(interAgentCell, new Map()), true);
+});
+
+test("tool group open overrides survive entry updates and new groups keep their defaults", () => {
+  const runningCell = {
+    id: "ordinary-cell",
+    kind: "tool",
+    entries: [{ ...entries[0], toolStatus: "running" }],
+  } satisfies ConversationCell;
+  const completedCell = {
+    ...runningCell,
+    entries: [{ ...entries[0], toolStatus: "completed" }],
+  } satisfies ConversationCell;
+  const newCell = {
+    id: "new-cell",
+    kind: "tool",
+    entries: [entries[1]],
+  } satisfies ConversationCell;
+
+  const expanded = updateToolCellOpenOverrides(
+    new Map(),
+    runningCell.id,
+    true,
+  );
+  assert.equal(resolveToolCellOpen(completedCell, expanded), true);
+  assert.equal(resolveToolCellOpen(newCell, expanded), false);
+
+  const collapsed = updateToolCellOpenOverrides(
+    expanded,
+    runningCell.id,
+    false,
+  );
+  assert.equal(resolveToolCellOpen(completedCell, collapsed), false);
+});
+
+test("tool group open overrides retain live cells without rewriting user choices", () => {
+  const current = new Map([
+    ["expanded-cell", true],
+    ["collapsed-cell", false],
+    ["removed-cell", true],
+  ]);
+  const liveCells = new Map<string, ConversationCell>([
+    [
+      "expanded-cell",
+      { id: "expanded-cell", kind: "tool", entries: [entries[0]] },
+    ],
+    [
+      "collapsed-cell",
+      { id: "collapsed-cell", kind: "tool", entries: [entries[1]] },
+    ],
+    ["new-cell", { id: "new-cell", kind: "tool", entries: [entries[0]] }],
+  ]);
+
+  const retained = retainLiveToolCellOpenOverrides(current, liveCells);
+
+  assert.deepEqual([...retained], [
+    ["expanded-cell", true],
+    ["collapsed-cell", false],
+  ]);
+  assert.equal(resolveToolCellOpen(liveCells.get("new-cell")!, retained), false);
+});
+
+test("conversation changes reset only local tool group open overrides", () => {
+  const source = readFileSync(
+    new URL("./ConversationVirtualList.tsx", import.meta.url),
+    "utf8",
+  );
+  const resetEffectStart = source.indexOf(
+    "useEffect(() => {",
+    source.indexOf("function markPendingInternalScrollTop"),
+  );
+  const resetEffectEnd =
+    source.indexOf("}, [conversationKey]);", resetEffectStart) +
+    "}, [conversationKey]);".length;
+  const resetEffect = source.slice(resetEffectStart, resetEffectEnd);
+
+  assert.notEqual(resetEffectStart, -1);
+  assert.match(resetEffect, /setToolCellOpenOverrides\(new Map\(\)\);/);
+  assert.doesNotMatch(resetEffect, /selectedTool|isToolInspectorOpen/);
+});
+
+test("virtual list initially renders ordinary tool groups collapsed", () => {
+  const markup = renderToStaticMarkup(
+    <ConversationVirtualList
+      conversationKey="thread-1"
+      cells={[{ id: "tool-cell", kind: "tool", entries }]}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+      selectedToolTransactionId="tool-1"
+      isToolInspectorOpen
+    />,
+  );
+
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /class="tool-v3-list"[^>]*hidden=""/);
+  assert.match(markup, /tool-v3-row-ordinary done selected active/);
+});
+
 test("tool selection cleanup does not inspect entries without a selection", () => {
   let entryReads = 0;
   const cell = {
@@ -1967,6 +2104,9 @@ test("single tool rows still use a real v3 group and never inline details", () =
   assert.match(collapsedMarkup, /aria-expanded="false"/);
   assert.match(collapsedMarkup, /hidden=""/);
   assert.doesNotMatch(collapsedMarkup, /first details/);
+  const controlsId = collapsedMarkup.match(/aria-controls="([^"]+)"/)?.[1];
+  assert.ok(controlsId);
+  assert.match(collapsedMarkup, new RegExp(`id="${controlsId}"`));
 
   const expandedMarkup = renderToStaticMarkup(
     <ToolRow entries={[singleEntry]} isOpen />,
@@ -1976,6 +2116,28 @@ test("single tool rows still use a real v3 group and never inline details", () =
   assert.doesNotMatch(expandedMarkup, /first details/);
   assert.match(expandedMarkup, /tool-v3-row-ordinary/);
   assert.equal(expandedMarkup.match(/first summary/g)?.length ?? 0, 1);
+});
+
+test("ordinary tool groups share the agent message content column contract", () => {
+  const toolMarkup = renderToStaticMarkup(
+    <ToolRow entries={entries} selectedEntryId={null} />,
+  );
+  const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+
+  assert.match(
+    toolMarkup,
+    /class="conversation-leading-column"[^>]*><\/div><div class="message-main tool-v3-cluster">/,
+  );
+  assert.match(
+    styles,
+    /\.message-avatar,\s*\.event-icon,\s*\.conversation-leading-column \{\s*width: 42px;\s*flex: 0 0 auto;/,
+  );
+  assert.match(
+    styles,
+    /\.message-row,[\s\S]*\.tool-row,[\s\S]*display: flex;[\s\S]*gap: 14px;/,
+  );
+  assert.doesNotMatch(styles, /\.tool-v3-group \{\s*display: block;/);
+  assert.doesNotMatch(styles, /\.tool-v3-(?:group|cluster)[^{]*\{[^}]*margin-left:/);
 });
 
 test("command notification tool rows keep output out of the v3 conversation group", () => {

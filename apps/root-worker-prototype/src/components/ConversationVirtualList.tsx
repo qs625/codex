@@ -61,6 +61,43 @@ type PendingFocusRequest = FocusedItemRequest & {
 
 export const MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS = 3;
 
+export function defaultToolCellOpen(cell: ConversationCell): boolean {
+  return (
+    cell.kind === "tool" &&
+    cell.entries.every((entry) => Boolean(entry.interAgent))
+  );
+}
+
+export function resolveToolCellOpen(
+  cell: ConversationCell,
+  overrides: ReadonlyMap<string, boolean>,
+): boolean {
+  return overrides.get(cell.id) ?? defaultToolCellOpen(cell);
+}
+
+export function updateToolCellOpenOverrides(
+  current: ReadonlyMap<string, boolean>,
+  cellId: string,
+  isOpen: boolean,
+): Map<string, boolean> {
+  if (current.get(cellId) === isOpen) {
+    return current as Map<string, boolean>;
+  }
+  const next = new Map(current);
+  next.set(cellId, isOpen);
+  return next;
+}
+
+export function retainLiveToolCellOpenOverrides(
+  current: ReadonlyMap<string, boolean>,
+  cellsById: ReadonlyMap<string, ConversationCell>,
+): Map<string, boolean> {
+  const next = new Map(
+    Array.from(current).filter(([cellId]) => cellsById.has(cellId)),
+  );
+  return next.size === current.size ? (current as Map<string, boolean>) : next;
+}
+
 export function shouldHandleFocusedItemRequest({
   focusedItem,
   lastHandledRequest,
@@ -233,9 +270,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     scrollTop: 0,
     viewportHeight: 0,
   });
-  const [collapsedToolCellIds, setCollapsedToolCellIds] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const [toolCellOpenOverrides, setToolCellOpenOverrides] = useState<
+    Map<string, boolean>
+  >(() => new Map());
   const [highlightedCellId, setHighlightedCellId] = useState<string | null>(
     null,
   );
@@ -299,7 +336,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       );
       pendingMeasurementBottomStickFrameRef.current = 0;
     }
-    setCollapsedToolCellIds(new Set());
+    setToolCellOpenOverrides(new Map());
     setHighlightedCellId(null);
     setHeightVersion((version) => version + 1);
   }, [conversationKey]);
@@ -338,12 +375,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       setHeightVersion((version) => version + 1);
     }
 
-    setCollapsedToolCellIds((current) => {
-      const next = new Set(
-        Array.from(current).filter((cellId) => cellsById.has(cellId)),
-      );
-      return next.size === current.size ? current : next;
-    });
+    setToolCellOpenOverrides((current) =>
+      retainLiveToolCellOpenOverrides(current, cellsById),
+    );
   }, [cells]);
 
   const layout = useMemo(
@@ -718,27 +752,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   handleCellMeasurementsRef.current = handleCellMeasurements;
 
   function handleToolOpenChange(cellId: string, isOpen: boolean) {
-    setCollapsedToolCellIds((current) => {
-      const next = new Set(current);
-      if (isOpen) {
-        next.delete(cellId);
-      } else {
-        next.add(cellId);
-      }
-      if (next.size === current.size) {
-        let identical = true;
-        for (const value of next) {
-          if (!current.has(value)) {
-            identical = false;
-            break;
-          }
-        }
-        if (identical) {
-          return current;
-        }
-      }
-      return next;
-    });
+    setToolCellOpenOverrides((current) =>
+      updateToolCellOpenOverrides(current, cellId, isOpen),
+    );
   }
 
   return (
@@ -763,7 +779,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
             >
               {renderConversationCell(
                 cell,
-                !collapsedToolCellIds.has(cell.id),
+                resolveToolCellOpen(cell, toolCellOpenOverrides),
                 selectedToolTransactionId,
                 inspectableToolTransactionIds,
                 isToolInspectorOpen,
