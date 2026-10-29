@@ -34,9 +34,21 @@ Storyboard 是“用户动作 → 独立 UI 状态图 → 下一动作”的有�
 ## 文档格式
 
 - 权威设计 spec、storyboard 索引、交互说明和实现 brief 必须输出为 Markdown 文档（`.md`）。
+- 同时必须输出一个配套 HTML review board（`.html`），用于在浏览器中通过 `playwright-cli show --annotate` 逐项批注。
 - Markdown 中使用相对路径链接或嵌入 baseline、Morpheus 状态图和参考截图；图片继续作为独立文件保存。
-- 不得生成、维护或发布 HTML 设计文档、HTML gallery 或以 HTML artifact 作为设计交付。
-- 如果需要会随交互变化的状态，用多个按步骤编号的 Markdown 小节和独立状态图表达，不用 HTML、JavaScript 或内嵌交互原型替代。
+- Markdown 是交互 contract 和实现 brief 的唯一权威文本；HTML 只作为同一内容与资产的 review/annotate 表面，不得产生与 Markdown 不一致的第二套设计事实。
+- 如果需要会随交互变化的状态，仍用多个按步骤编号的 Markdown 小节和独立状态图表达；HTML 可以提供导航、缩放和批注布局，但不能用 JavaScript 状态机或内嵌交互原型替代独立状态图。
+
+### HTML review board
+
+- 默认与 spec 同名，例如 `feature.md` 对应 `feature-review.html`。
+- 使用自包含 HTML/CSS；可以引用 spec 目录内的相对图片资产，不依赖构建服务、CDN 或外部脚本。
+- 顶部提供设计标题、spec 相对链接、baseline、参考来源和状态目录。
+- 每个 storyboard 步骤必须是独立 section，包含：前置状态、用户动作、动作后 Morpheus 状态图、对应 baseline、独立参考图、采用/拒绝说明和下一动作。
+- 状态图、baseline 和参考图必须保持为三个独立 `<img>`，不得合成为一张 montage；HTML 布局可并排展示以便比较。
+- 为每个步骤和关键决策使用稳定的 `id` 与 `data-review-*` 属性，方便 annotate 定位，例如 `id="step-3"`、`data-review-kind="storyboard-step"`。
+- 图片必须提供描述性 `alt`，状态/结论不能只依赖颜色。
+- 生成后通过浏览器打开 HTML，检查图片加载、滚动、窄屏和 console；需要用户批注时运行 `playwright-cli show --annotate`。
 
 每一步交互都必须分别交付：
 
@@ -56,3 +68,5 @@ Storyboard 是“用户动作 → 独立 UI 状态图 → 下一动作”的有�
 验收时必须逐张把状态图与 baseline 对比；如果 Workspace shell、tabs、三栏比例、RightPanel 导航、composer 或视觉密度明显漂移，即使交互内容正确也不得通过。
 
 Markdown spec 必须按顺序列出每一步的前置状态、用户动作、动作后状态图、独立参考图、状态变化和下一动作。Storyboard 及其简短交互说明就是实现 brief。实现后，在真实 UI 中重放完整流程，并逐步对比每个操作后的独立状态图。
+
+HTML review board 必须与 Markdown 的步骤数量、顺序、图片路径和关键决策一致。修改任一设计事实后同时更新两者，并在交付前检查所有 Markdown 图片引用与 HTML 图片引用均存在且非空。
