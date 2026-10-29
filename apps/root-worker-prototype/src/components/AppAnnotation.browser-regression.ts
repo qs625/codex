@@ -27,7 +27,7 @@ function browserExecutable() {
 }
 
 test(
-  "App annotation immediately selects live DOM, protects controls, and preserves stale drafts",
+  "Revision 5 keeps one sidebar entry, immutable ordinals, and atomic dual actions",
   { timeout: 90_000 },
   async () => {
     let server: ViteDevServer | null = null;
@@ -53,179 +53,250 @@ test(
       const trigger = page.getByRole("button", {
         name: "Annotate Morpheus UI",
       });
-      const triggerTokens = await trigger.evaluate((element) => {
-          const style = getComputedStyle(element);
-          return {
-            minHeight: style.minHeight,
-            paddingLeft: style.paddingLeft,
-            paddingRight: style.paddingRight,
-            borderRadius: style.borderRadius,
-            borderColor: style.borderColor,
-            borderStyle: style.borderStyle,
-            borderWidth: style.borderWidth,
-            backgroundColor: style.backgroundColor,
-            color: style.color,
-            fontSize: style.fontSize,
-            fontWeight: style.fontWeight,
-          };
-        });
-      const browserToggleTokens = await page
-        .getByTestId("browser-annotation-toggle-reference")
-        .evaluate((element) => {
-          const style = getComputedStyle(element);
-          return {
-            minHeight: style.minHeight,
-            paddingLeft: style.paddingLeft,
-            paddingRight: style.paddingRight,
-            borderRadius: style.borderRadius,
-            borderColor: style.borderColor,
-            borderStyle: style.borderStyle,
-            borderWidth: style.borderWidth,
-            backgroundColor: style.backgroundColor,
-            color: style.color,
-            fontSize: style.fontSize,
-            fontWeight: style.fontWeight,
-          };
-        });
-      assert.deepEqual(
-        triggerTokens,
-        browserToggleTokens,
+      const create = page.getByRole("button", {
+        name: "New project or chat",
+      });
+      assert.equal(await trigger.count(), 1);
+      assert.equal(
+        await trigger.evaluate(
+          (element) => element.closest(".sidebar-actions")?.className,
+        ),
+        "sidebar-actions",
       );
-      const header = page.getByTestId("app-header");
-      const conversation = page.getByTestId("conversation");
-      const stableRects = {
-        before: {
-          header: await header.boundingBox(),
-          conversation: await conversation.boundingBox(),
-        },
-        frames: [] as Array<{
-          header: Awaited<ReturnType<typeof header.boundingBox>>;
-          conversation: Awaited<ReturnType<typeof conversation.boundingBox>>;
-        }>,
-        mutations: 0,
-      };
-      await page.evaluate(`
-        window.__appAnnotationMutationCount = 0;
-        window.__appAnnotationMutationObserver = new MutationObserver(
-          records => { window.__appAnnotationMutationCount += records.length; }
-        );
-        window.__appAnnotationMutationObserver.observe(
-          document.body,
-          { childList: true, subtree: true }
-        );
-      `);
-      await trigger.click();
-      for (let index = 0; index < 30; index += 1) {
-        await page.evaluate("new Promise(resolve => requestAnimationFrame(resolve))");
-        stableRects.frames.push({
-          header: await header.boundingBox(),
-          conversation: await conversation.boundingBox(),
-        });
+      assert.equal(
+        await trigger.evaluate(
+          (element) =>
+            Boolean(
+              element.compareDocumentPosition(
+                document.querySelector(
+                  '[aria-label="New project or chat"]',
+                )!,
+              ) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+        ),
+        true,
+      );
+      for (const button of [trigger, create]) {
+        const box = await button.boundingBox();
+        assert.ok(box);
+        assert.equal(box.width, 24);
+        assert.equal(box.height, 24);
       }
-      stableRects.mutations = await page.evaluate(`
-        window.__appAnnotationMutationObserver.disconnect();
-        window.__appAnnotationMutationCount;
-      `);
-      assert.ok(
-        stableRects.frames.every(
-          (frame) =>
-            JSON.stringify(frame.header) ===
-              JSON.stringify(stableRects.before.header) &&
-            JSON.stringify(frame.conversation) ===
-              JSON.stringify(stableRects.before.conversation),
-        ),
-        "annotation overlays must not reflow app chrome or conversation",
-      );
-      assert.ok(
-        stableRects.mutations < 10,
-        `annotation overlay mutation count should settle, got ${stableRects.mutations}`,
-      );
-      await page
-        .getByTestId("browser-annotation-toggle-reference")
-        .evaluate((element) => element.classList.add("active"));
-      assert.deepEqual(
-        await trigger.evaluate((element) => {
-          const style = getComputedStyle(element);
-          return {
-            minHeight: style.minHeight,
-            paddingLeft: style.paddingLeft,
-            paddingRight: style.paddingRight,
-            borderRadius: style.borderRadius,
-            borderColor: style.borderColor,
-            borderStyle: style.borderStyle,
-            borderWidth: style.borderWidth,
-            backgroundColor: style.backgroundColor,
-            color: style.color,
-            fontSize: style.fontSize,
-            fontWeight: style.fontWeight,
-          };
-        }),
-        await page
-          .getByTestId("browser-annotation-toggle-reference")
-          .evaluate((element) => {
-            const style = getComputedStyle(element);
-            return {
-              minHeight: style.minHeight,
-              paddingLeft: style.paddingLeft,
-              paddingRight: style.paddingRight,
-              borderRadius: style.borderRadius,
-              borderColor: style.borderColor,
-              borderStyle: style.borderStyle,
-              borderWidth: style.borderWidth,
-              backgroundColor: style.backgroundColor,
-              color: style.color,
-              fontSize: style.fontSize,
-              fontWeight: style.fontWeight,
-            };
-          }),
-      );
-      await trigger.click();
-      assert.equal(await page.getByText("Selecting element").count(), 0);
 
-      await trigger.click();
-      await page.getByTestId("business-target").hover();
-      const highlight = page.locator(".app-annotation-highlight");
-      await highlight.waitFor();
+      await trigger.focus();
+      await page.keyboard.press("Tab");
       assert.equal(
-        await highlight.evaluate((element) => getComputedStyle(element).pointerEvents),
-        "none",
-      );
-      await page.getByTestId("business-target").click();
-      assert.equal(
-        await page.evaluate(() =>
-          window.appAnnotationHarness.pointerDownCount(),
+        await page.evaluate(
+          () => (document.activeElement as HTMLElement)?.getAttribute("aria-label"),
         ),
+        "New project or chat",
+      );
+      await trigger.click();
+      await page.getByText("Selecting element").waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      assert.equal(await page.locator(".modal, .backdrop").count(), 0);
+      assert.equal(await trigger.getAttribute("aria-pressed"), "true");
+
+      await page.getByTestId("business-target-1").hover();
+      await page.locator(".app-annotation-highlight.preview").waitFor();
+      assert.equal(await page.locator(".app-annotation-ordinal").count(), 0);
+      await page.getByTestId("business-target-1").click();
+      await page
+        .getByText("Comment for selection #1", { exact: true })
+        .waitFor();
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.pointerDownCount()),
         0,
       );
-      await page.getByPlaceholder("Describe what should change…").fill(
-        "Increase spacing.",
+      await page.getByPlaceholder("Describe what should change…").fill("One");
+
+      for (const [target, ordinal, comment] of [
+        [2, 2, "Two"],
+        [3, 3, "Three"],
+      ] as const) {
+        await page.getByRole("button", { name: "Select another element" }).click();
+        await page.getByTestId(`business-target-${target}`).click();
+        await page
+          .getByText(`Comment for selection #${ordinal}`, { exact: true })
+          .waitFor();
+        await page
+          .getByPlaceholder("Describe what should change…")
+          .fill(comment);
+      }
+      assert.deepEqual(
+        await page
+          .locator(".app-annotation-ordinal")
+          .allTextContents(),
+        ["1", "2", "3"],
       );
-      await page.getByRole("button", { name: "Save" }).click();
+
+      await page.getByRole("button", { name: "Select another element" }).click();
+      await page.getByTestId("business-target-1").click();
+      assert.equal(await page.locator(".app-annotation-ordinal").count(), 3);
       assert.equal(
-        await page.evaluate(() => window.appAnnotationHarness.saveCount()),
+        await page.getByPlaceholder("Describe what should change…").inputValue(),
+        "One",
+      );
+
+      await page.getByRole("button", { name: "Remove selection 2" }).click();
+      await page.getByRole("button", { name: "Select another element" }).click();
+      await page.getByTestId("business-target-4").click();
+      await page.getByPlaceholder("Describe what should change…").fill("Four");
+      assert.deepEqual(
+        await page
+          .locator(".app-annotation-ordinal")
+          .allTextContents(),
+        ["1", "3", "4"],
+      );
+
+      const composerBeforeAdd = await page.evaluate(
+        () => window.appAnnotationHarness.composerSnapshot(),
+      );
+      await page.getByRole("button", { name: "Add to prompt" }).click();
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.addCount()),
         1,
       );
       assert.equal(
-        await page.evaluate(() => window.appAnnotationHarness.savedThreadId()),
-        "thread-1",
+        await page.evaluate(() => window.appAnnotationHarness.sendCount()),
+        0,
       );
+      const added = await page.evaluate(
+        () => window.appAnnotationHarness.lastAdded(),
+      );
+      assert.deepEqual(
+        added?.selections.map(({ ordinal, comment }) => ({ ordinal, comment })),
+        [
+          { ordinal: 1, comment: "One" },
+          { ordinal: 3, comment: "Three" },
+          { ordinal: 4, comment: "Four" },
+        ],
+      );
+      const composerAfterAdd = JSON.parse(
+        await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()),
+      );
+      const composerBefore = JSON.parse(composerBeforeAdd);
+      assert.equal(composerAfterAdd.text, composerBefore.text);
+      assert.deepEqual(composerAfterAdd.images, composerBefore.images);
+      assert.deepEqual(composerAfterAdd.skills, composerBefore.skills);
       await page.getByTestId("composer-annotation-card").waitFor();
-      assert.equal(
-        await page.getByTestId("composer-annotation-card").textContent(),
-        "Increase spacing.",
+
+      await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
+      await page.getByRole("button", { name: "Remove selection 4" }).click();
+      await page.getByRole("button", { name: "Select another element" }).click();
+      await page.getByTestId("business-target-4").click();
+      await page.getByPlaceholder("Describe what should change…").fill("Five");
+      assert.deepEqual(
+        await page
+          .locator(".app-annotation-ordinal")
+          .allTextContents(),
+        ["1", "3", "5"],
       );
 
-      await trigger.click();
-      await page.getByTestId("business-target").click();
-      await page.evaluate(() => window.appAnnotationHarness.removeTarget());
-      await page.getByText("Target changed — select again").waitFor();
-      assert.equal(
-        await page.evaluate(() => window.appAnnotationHarness.saveCount()),
-        1,
+      await page.getByRole("button", { name: "Select another element" }).click();
+      await page.getByText("Selecting element").waitFor();
+      const pointerDownBeforeSend = await page.evaluate(
+        () => window.appAnnotationHarness.pointerDownCount(),
       );
+      await page.evaluate(() => window.appAnnotationHarness.deferNextSend());
+      const composerBeforeSend = await page.evaluate(
+        () => window.appAnnotationHarness.composerSnapshot(),
+      );
+      await page.getByRole("button", { name: "Send now" }).click();
+      await page.getByRole("button", { name: "Sending…" }).waitFor();
+      assert.equal(await trigger.isDisabled(), true);
+      assert.equal(
+        await page.getByRole("button", { name: "Cancel annotation" }).isDisabled(),
+        true,
+      );
+      assert.equal(
+        await page.getByRole("button", { name: "Remove selection 5" }).isDisabled(),
+        true,
+      );
+      assert.equal(
+        await page.getByPlaceholder("Describe what should change…").isDisabled(),
+        true,
+      );
+      assert.equal(
+        await page
+          .getByRole("button", { name: "Select another element" })
+          .isDisabled(),
+        true,
+      );
+      await page.keyboard.press("Delete");
       await page.keyboard.press("Escape");
-      assert.equal(await page.getByText("Selecting element").count(), 0);
+      await page.getByTestId("business-target-2").click();
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.pointerDownCount()),
+        pointerDownBeforeSend + 1,
+      );
+      assert.equal(await trigger.getAttribute("aria-pressed"), "true");
+      assert.deepEqual(
+        await page.locator(".app-annotation-ordinal").allTextContents(),
+        ["1", "3", "5"],
+      );
+      await page.evaluate(() => window.appAnnotationHarness.rejectDeferredSend());
+      await page.getByRole("alert").waitFor();
+      assert.match(
+        await page.getByRole("alert").textContent(),
+        /Synthetic deferred/,
+      );
+      assert.deepEqual(
+        await page
+          .locator(".app-annotation-ordinal")
+          .allTextContents(),
+        ["1", "3", "5"],
+      );
+      const rejectedDraft = await page.evaluate(
+        () => window.appAnnotationHarness.lastSent(),
+      );
+      assert.deepEqual(
+        rejectedDraft?.selections.map(({ ordinal, comment }) => ({
+          ordinal,
+          comment,
+        })),
+        [
+          { ordinal: 1, comment: "One" },
+          { ordinal: 3, comment: "Three" },
+          { ordinal: 5, comment: "Five" },
+        ],
+      );
+      assert.equal(
+        await page.getByPlaceholder("Describe what should change…").inputValue(),
+        "Five",
+      );
+      await page.waitForFunction(
+        () => document.activeElement?.textContent === "Send now",
+      );
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()),
+        composerBeforeSend,
+      );
 
+      await page.getByTestId("business-target-2").click();
+      await page
+        .getByText("Comment for selection #6", { exact: true })
+        .waitFor();
+      assert.deepEqual(
+        await page.locator(".app-annotation-ordinal").allTextContents(),
+        ["1", "3", "5", "6"],
+      );
+      await page.getByRole("button", { name: "Remove selection 6" }).click();
+      await page.getByRole("button", { name: "Send now" }).click();
+      assert.equal(await trigger.getAttribute("aria-pressed"), "false");
+      const sent = await page.evaluate(
+        () => window.appAnnotationHarness.lastSent(),
+      );
+      assert.deepEqual(
+        sent?.selections.map(({ ordinal }) => ordinal),
+        [1, 3, 5],
+      );
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()),
+        composerBeforeSend,
+      );
+
+      await page.evaluate(() => window.appAnnotationHarness.setCollapsed(true));
       await page.setViewportSize({ width: 400, height: 900 });
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -236,32 +307,24 @@ test(
         deviceScaleFactor: 2,
         mobile: false,
       });
-      await page.evaluate(() => {
-        window.appAnnotationHarness.restoreTarget();
-      });
-      const zoomedViewport = await page.evaluate(() => ({
-        width: innerWidth,
-        height: innerHeight,
-      }));
-      assert.deepEqual(zoomedViewport, { width: 200, height: 450 });
+      const actionsBox = await page.getByTestId("sidebar-actions").boundingBox();
+      assert.ok(actionsBox);
+      assert.ok(actionsBox.x >= 0);
+      assert.ok(actionsBox.x + actionsBox.width <= 200);
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        true,
+      );
+
       await trigger.click();
-      const modeBarRect = await page.locator(".app-annotation-mode-bar").boundingBox();
-      assert.ok(modeBarRect);
-      assert.ok(modeBarRect.x >= 0);
-      assert.ok(modeBarRect.y >= 0);
-      assert.ok(modeBarRect.x + modeBarRect.width <= zoomedViewport.width);
-      assert.ok(modeBarRect.y + modeBarRect.height <= zoomedViewport.height);
-      await page.getByTestId("business-target").hover();
-      await page.getByTestId("business-target").click();
-      const editor = page.locator(".app-annotation-comment-editor");
-      const editorRect = await editor.boundingBox();
-      assert.ok(editorRect);
-      assert.ok(editorRect.x >= 0);
-      assert.ok(editorRect.y >= 0);
-      assert.ok(editorRect.x + editorRect.width <= zoomedViewport.width);
-      assert.ok(editorRect.y + editorRect.height <= zoomedViewport.height);
       await page.keyboard.press("Escape");
-      assert.equal(await page.getByText("Add comment").count(), 0);
+      await page.waitForFunction(
+        () =>
+          (document.activeElement as HTMLElement)?.getAttribute("aria-label") ===
+          "Annotate Morpheus UI",
+      );
     } finally {
       await browser?.close();
       await server?.close();

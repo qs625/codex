@@ -1049,6 +1049,8 @@ export type ConversationEntry = {
       type: "browser_dom" | "app_dom";
       id: string;
       summary: string;
+      ordinal?: number;
+      comment?: string;
       selectorHint?: string;
       role?: string | null;
     }>;

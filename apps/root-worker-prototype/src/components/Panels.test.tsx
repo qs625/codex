@@ -159,6 +159,7 @@ function makeSidebar(
 function renderSidebar(
   sidebar: ProjectAgentSidebar,
   options?: {
+    annotationAction?: React.ReactNode;
     collapsedProjects?: string[];
     deletingThreadIds?: string[];
     isCreatingChatThread?: boolean;
@@ -169,6 +170,7 @@ function renderSidebar(
 ) {
   return renderToStaticMarkup(
     <SidebarPanel
+      annotationAction={options?.annotationAction}
       collapsedProjectSet={new Set(options?.collapsedProjects ?? [])}
       collapsedSet={new Set(options?.collapsedTreeNodes ?? [])}
       deletingThreadIds={new Set(options?.deletingThreadIds ?? [])}
@@ -505,6 +507,64 @@ test("ConversationPanel renders browser annotations above the composer", () => {
   assert.match(markup, /Remove annotation/);
 });
 
+test("ConversationPanel preserves App DOM ordinal gaps in the composer card", () => {
+  const markup = renderConversationPanel({
+    composerDraft: {
+      text: "existing text",
+      images: [],
+      skills: [],
+      annotations: [
+        {
+          version: 1,
+          revision: 2,
+          id: "app-annotation-1",
+          threadId: "thread-1",
+          source: { type: "app_dom", surface: "morpheus_app" },
+          comment: "#1 First\n#3 Third",
+          createdAtMs: 1_700_000_000_000,
+          selections: [
+            {
+              id: "selection-1",
+              ordinal: 1,
+              summary: "First target",
+              comment: "First",
+              descriptor: {
+                surface: "morpheus_app",
+                region: "conversation",
+                tag: "article",
+                role: null,
+                label: "First target",
+                textExcerpt: null,
+                ancestryHints: [],
+              },
+            },
+            {
+              id: "selection-3",
+              ordinal: 3,
+              summary: "Third target",
+              comment: "Third",
+              descriptor: {
+                surface: "morpheus_app",
+                region: "conversation",
+                tag: "button",
+                role: "button",
+                label: "Third target",
+                textExcerpt: null,
+                ancestryHints: [],
+              },
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  assert.match(markup, /#1 First target — First/);
+  assert.match(markup, /#3 Third target — Third/);
+  assert.doesNotMatch(markup, /#2/);
+  assert.match(markup, /existing text/);
+});
+
 test("ConversationPanel disables sending while a run config Apply is pending", () => {
   const markup = renderConversationPanel({
     composerDraft: {
@@ -739,12 +799,32 @@ test("SidebarPanel exposes project create and chat quick create", () => {
   assert.doesNotMatch(markup, /id="new-thread-popover"/);
 });
 
-test("SidebarPanel keeps project create visually quiet until hover or focus", () => {
+test("SidebarPanel composes Annotate before New in the Projects header", () => {
+  const markup = renderSidebar(makeSidebar(), {
+    annotationAction: (
+      <button type="button" aria-label="Annotate Morpheus UI">
+        Annotate
+      </button>
+    ),
+  });
+
+  const actions = markup.slice(
+    markup.indexOf('class="sidebar-actions"'),
+    markup.indexOf('class="tree-scroll"'),
+  );
+  assert.ok(
+    actions.indexOf('aria-label="Annotate Morpheus UI"') <
+      actions.indexOf('aria-label="New project or chat"'),
+  );
+  assert.equal(markup.match(/aria-label="Annotate Morpheus UI"/g)?.length, 1);
+});
+
+test("SidebarPanel keeps project header actions compact and visible", () => {
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
   assert.match(
     css,
-    /\.project-create-button \{[\s\S]*width: 24px;[\s\S]*height: 24px;[\s\S]*background: transparent;[\s\S]*color: #78716c;/,
+    /\.project-create-button,\s*\.app-annotation-trigger \{[\s\S]*width: 24px;[\s\S]*height: 24px;[\s\S]*background: transparent;[\s\S]*color: #78716c;/,
   );
   assert.match(
     css,
@@ -760,7 +840,7 @@ test("SidebarPanel keeps project create visually quiet until hover or focus", ()
   );
   assert.match(
     css,
-    /\.project-list-header:hover \.project-create-button,[\s\S]*\.project-list-header:focus-within \.project-create-button,[\s\S]*\.project-create-button\[aria-expanded="true"\] \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
+    /\.project-create-button,\s*\.app-annotation-trigger \{[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
   );
   assert.match(
     css,

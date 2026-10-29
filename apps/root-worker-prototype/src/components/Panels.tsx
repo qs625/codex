@@ -11,6 +11,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -96,6 +97,7 @@ type GoalActionKind = "set" | "pause" | "resume" | "clear";
 const EMPTY_MODEL_PROVIDERS: string[] = [];
 
 export function SidebarPanel({
+  annotationAction,
   collapsedSet,
   collapsedProjectSet,
   deletingThreadIds,
@@ -121,6 +123,7 @@ export function SidebarPanel({
   selectedThreadId,
   workspacePath,
 }: {
+  annotationAction?: ReactNode;
   collapsedSet: Set<string>;
   collapsedProjectSet: Set<string>;
   deletingThreadIds: Set<string>;
@@ -194,6 +197,7 @@ export function SidebarPanel({
           </span>
         </div>
         <div className="sidebar-actions">
+          {annotationAction}
           <button
             type="button"
             className="sidebar-action-button project-create-button"
@@ -1882,6 +1886,22 @@ export function ConversationPanel({
                     <span className="composer-annotation-comment">
                       {annotation.comment || "No draft comment"}
                     </span>
+                    {annotation.source.type === "app_dom" ? (
+                      <span className="composer-annotation-selections">
+                        {annotation.selections
+                          .slice()
+                          .sort(
+                            (left, right) => left.ordinal - right.ordinal,
+                          )
+                          .map(
+                            (selection) =>
+                              `#${selection.ordinal} ${selection.summary} — ${
+                                selection.comment || "No comment"
+                              }`,
+                          )
+                          .join(" · ")}
+                      </span>
+                    ) : null}
                   </button>
                   <button
                     type="button"
