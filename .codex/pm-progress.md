@@ -20,19 +20,6 @@ Keep only current delivery state and work with a concrete next action. Historica
   validation: Design commit `c9cb0825d` defines chat-native spawn/followup/lifecycle messages, ordered content parts, member navigation, independent Tool Inspector selection, long-message disclosure and durable replay across nine full-product states. No product implementation is claimed.
   commit: design `c9cb0825d0b02cba03b70c0064aeeaab62355513`
 
-- id: fix-persistent-init-context-panel
-  owner: owner_dev_3
-  checkout: `/Users/bytedance/.morpheus/source_workspace-dev-3`
-  branch: `bugfix/tool-inspector-independent-surface`
-  task_type: rightpanel_ui_bugfix
-  depends_on: `docs/superpowers/specs/persistent-init-context-panel.md`
-  files: `App.tsx`, `RightPanel.tsx`, context inspector projection/state/tests and styles as required
-  base_commit: `e18096785`
-  status: implementation_dispatch_pending
-  next_action: Implement the persistent thread-scoped route in the fixed dev-3 checkout, pass independent review, merge and perform installed-state delivery.
-  validation: Design commit `e18096785` defines eight full-product states. Installed code proves the current rail entry is disabled without selection, active view falls back to Thread Analysis, and only a conversation selection can instantiate the panel.
-  commit: design `e18096785`
-
 - id: feature-runtime-event-inputs
   owner: unassigned
   checkout: unassigned
@@ -61,12 +48,12 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Installed Runtime Slice
 
-- release: `sha256:50aa76df0ada119400a94240b0b1aa928b11f0633d46782022e203243bf8af3d`
-  source_commit: `6efc1788957e25208104b5613d4ea22e90b83b59`
+- release: `sha256:97af6566e5146275c8a956f1347e0ac9ef1eb484791a3a6ff88a465ab67e003b`
+  source_commit: `fe667fbafdbeaf5df5df4c6d619d45802d66adf5`
   status: installed_effective
-  committed_at: `2026-10-29T04:54:06.428Z`
-  included_changes: all prior installed changes; ordinary/mixed Conversation v3 Tools groups now default collapsed; explicit per-conversation open choices survive lifecycle updates and virtualization; ordinary Tools cards reuse the exact agent message content column; inter-agent projection and independent Inspector ownership remain unchanged.
-  validation: Design amendment commit `ab0b0f3b2`; owner commit `f74a46b4b`; canonical merge `6efc17889`; fixed reviewer final PASS. Canonical focused combination was 180/181 with all changed-area tests passing; the sole failure remains the pre-existing compact/context 300px virtualization fixture. Production and complete release Capsule builds passed with existing warnings only. Restart `call_501c28634ab140c98b7d5dee7bcf9836` completed `committed_active`; capsule metadata source commit is exact. Installed Electron 37.10.3 showed all ordinary groups initially `aria-expanded=false` with hidden bodies. Four measured Tools cards and agent messages matched exactly at `x=334,width=903,right=1237`; each used the shared 42px leading column and 14px row gap. Expand/select/collapse retained selection and the independent Inspector; Escape closed only Inspector, preserved weak selection and focused the collapsed header. Console reported zero errors/warnings.
+  committed_at: `2026-10-29T05:59:25.375Z`
+  included_changes: all prior installed changes; Context Inspector is now an always-enabled, thread-scoped persistent `Init Context` RightPanel route with atomic typed snapshot selection, latest default, conversation section deep-links, new-snapshot notice, per-thread preferences, copy/a11y, unavailable recovery and narrow drawer behavior.
+  validation: Design commit `e18096785`; owner commit `727037d3a`; canonical merge `fe667fbaf`; fixed reviewer final PASS after refresh-gate, timestamp conversion, copy and fixture corrections. Canonical focused tests passed 245/245; production and full release Capsule builds passed with existing warnings only. Restart `call_8a5a44b36ff9471c83a6ccc367d01688` completed `committed_active`; capsule metadata source commit is exact. Installed Electron 37.10.3 showed an enabled `Init Context` rail entry with no Close control, loaded the real post-compaction typed snapshot and selector, and preserved the active route and exact snapshot across reload. Selecting a tool transaction opened the independent Tool Inspector while Init Context remained active, mounted and unchanged; Escape closed only Tool Inspector and retained Init Context plus weak tool selection. Console reported zero errors/warnings.
   launcher: Candidate is committed active and running. `pendingSelection` and `lastFailure` are null. Supervision remains `degraded` because historical Computer Use process-group cleanup evidence contains untracked residual processes; do not describe supervision as fully healthy and do not kill those historical processes as part of this delivery.
 
 ## Operational Notes
