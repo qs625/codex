@@ -2284,8 +2284,16 @@ const externalProviderLabels: Record<string, string> = {
 };
 
 function formatAgentMention(path: string) {
-  const value = path.trim() || "unknown";
-  return value.startsWith("@") ? value : `@${value}`;
+  const value = path.trim();
+  if (!value) {
+    return "@unknown";
+  }
+  const normalizedPath =
+    value.startsWith("/") && value !== "/" ? value.replace(/\/+$/, "") : value;
+  const displayLabel = normalizedPath.startsWith("/")
+    ? normalizedPath.split("/").at(-1) || "/"
+    : normalizedPath.replace(/^@+/, "") || "unknown";
+  return `@${displayLabel}`;
 }
 
 function formatLifecycleStatus(status: ThreadLifecycleStatus) {

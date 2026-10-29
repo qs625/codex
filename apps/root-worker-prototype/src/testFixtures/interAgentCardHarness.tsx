@@ -115,6 +115,7 @@ function InterAgentCardHarness() {
   const [toggleCount, setToggleCount] = useState(0);
   const [inspectedEntryId, setInspectedEntryId] = useState("");
   const [navigatedThreadId, setNavigatedThreadId] = useState("");
+  const [navigatedAgentPath, setNavigatedAgentPath] = useState("");
   const [initializationToolsOpen, setInitializationToolsOpen] = useState(false);
   const realShapeScrollRef = useRef<HTMLDivElement>(null);
   const realShapeCells = useMemo(
@@ -157,9 +158,9 @@ function InterAgentCardHarness() {
               direction: "outgoing",
               senderPath: "/root",
               agentThreadId: "thread-worker",
-              targetPaths: ["/root/worker"],
-              primaryPath: "/root/worker",
-              title: "You -> @/root/worker",
+              targetPaths: ["/self/owner_dev_2"],
+              primaryPath: "/self/owner_dev_2",
+              title: "@owner_dev_2",
               body: null,
               contentParts: [
                 {
@@ -192,11 +193,15 @@ function InterAgentCardHarness() {
           setIsOpen(open);
         }}
         onInspectEntry={(entryId) => setInspectedEntryId(entryId)}
-        onNavigateToAgent={(threadId) => setNavigatedThreadId(threadId)}
+        onNavigateToAgent={(threadId, agentPath) => {
+          setNavigatedThreadId(threadId);
+          setNavigatedAgentPath(agentPath);
+        }}
       />
       <output data-testid="toggle-count">{toggleCount}</output>
       <output data-testid="inspected-entry">{inspectedEntryId}</output>
       <output data-testid="navigated-thread">{navigatedThreadId}</output>
+      <output data-testid="navigated-agent-path">{navigatedAgentPath}</output>
       <section id="initialization-tools-test-root">
         <ToolRow
           entries={[
