@@ -113,11 +113,8 @@ function makeRealShapeThread(): Thread {
 function InterAgentCardHarness() {
   const [isOpen, setIsOpen] = useState(false);
   const [toggleCount, setToggleCount] = useState(0);
-  const [isGroupOpen, setIsGroupOpen] = useState(false);
-  const [groupToggleCount, setGroupToggleCount] = useState(0);
-  const [selectedGroupEntryId, setSelectedGroupEntryId] = useState<
-    string | null
-  >(null);
+  const [inspectedEntryId, setInspectedEntryId] = useState("");
+  const [navigatedThreadId, setNavigatedThreadId] = useState("");
   const [initializationToolsOpen, setInitializationToolsOpen] = useState(false);
   const realShapeScrollRef = useRef<HTMLDivElement>(null);
   const realShapeCells = useMemo(
@@ -140,7 +137,7 @@ function InterAgentCardHarness() {
   ]);
 
   return (
-    <main style={{ width: 720, padding: 24 }}>
+    <main style={{ width: "100%", maxWidth: 720, padding: 24, boxSizing: "border-box" }}>
       <ToolRow
         entries={[
           {
@@ -159,6 +156,7 @@ function InterAgentCardHarness() {
               kind: "followup",
               direction: "outgoing",
               senderPath: "/root",
+              agentThreadId: "thread-worker",
               targetPaths: ["/root/worker"],
               primaryPath: "/root/worker",
               title: "You -> @/root/worker",
@@ -172,6 +170,11 @@ function InterAgentCardHarness() {
                   type: "image_ref",
                   attachmentId: "image-1",
                   imageUrl: TRANSPARENT_PNG,
+                },
+                {
+                  type: "image_ref",
+                  attachmentId: "missing-image",
+                  imageUrl: null,
                 },
                 {
                   type: "text",
@@ -188,72 +191,12 @@ function InterAgentCardHarness() {
           setToggleCount((count) => count + 1);
           setIsOpen(open);
         }}
+        onInspectEntry={(entryId) => setInspectedEntryId(entryId)}
+        onNavigateToAgent={(threadId) => setNavigatedThreadId(threadId)}
       />
       <output data-testid="toggle-count">{toggleCount}</output>
-      <ToolRow
-        entries={[
-          {
-            id: "browser-group-one",
-            kind: "tool",
-            author: "root",
-            role: "system",
-            text: "Sent follow-up.",
-            timestamp: "09:43",
-            attachments: [],
-            toolName: "followup task",
-            toolStatus: "completed",
-            toolDetails: "Tool\nfollowup_task",
-            toolCategory: "multiAgent",
-            interAgent: {
-              kind: "followup",
-              direction: "outgoing",
-              senderPath: "/root",
-              targetPaths: ["/root/worker-one"],
-              primaryPath: "/root/worker-one",
-              title: "You -> @/root/worker-one",
-              body: null,
-              contentParts: [{ type: "text", text: LONG_FOLLOW_UP }],
-              status: "completed",
-              chips: [],
-            },
-          },
-          {
-            id: "browser-group-two",
-            kind: "tool",
-            author: "root",
-            role: "system",
-            text: "Sent follow-up.",
-            timestamp: "09:44",
-            attachments: [],
-            toolName: "followup task",
-            toolStatus: "completed",
-            toolDetails: "Tool\nfollowup_task",
-            toolCategory: "multiAgent",
-            interAgent: {
-              kind: "followup",
-              direction: "outgoing",
-              senderPath: "/root",
-              targetPaths: ["/root/worker-two"],
-              primaryPath: "/root/worker-two",
-              title: "You -> @/root/worker-two",
-              body: null,
-              contentParts: [
-                { type: "text", text: "A short grouped follow-up." },
-              ],
-              status: "completed",
-              chips: [],
-            },
-          },
-        ]}
-        isOpen={isGroupOpen}
-        selectedEntryId={selectedGroupEntryId}
-        onSelectEntry={setSelectedGroupEntryId}
-        onToggleOpen={(open) => {
-          setGroupToggleCount((count) => count + 1);
-          setIsGroupOpen(open);
-        }}
-      />
-      <output data-testid="group-toggle-count">{groupToggleCount}</output>
+      <output data-testid="inspected-entry">{inspectedEntryId}</output>
+      <output data-testid="navigated-thread">{navigatedThreadId}</output>
       <section id="initialization-tools-test-root">
         <ToolRow
           entries={[

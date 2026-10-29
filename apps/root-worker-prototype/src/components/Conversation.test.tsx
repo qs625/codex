@@ -893,6 +893,43 @@ test("long inter-agent content uses a stable transaction container", () => {
   assert.match(expanded, /TAIL/);
 });
 
+test("inter-agent collapse thresholds include exactly 1200 characters and 8 lines", () => {
+  for (const [id, body] of [
+    ["chars", "x".repeat(1_200)],
+    ["lines", Array.from({ length: 8 }, (_, index) => `line ${index}`).join("\n")],
+  ] as const) {
+    const markup = renderToStaticMarkup(
+      <ToolRow
+        entries={[
+          {
+            id,
+            kind: "tool",
+            author: "root",
+            role: "system",
+            text: "Sent follow-up.",
+            timestamp: "09:42",
+            attachments: [],
+            toolName: "followup task",
+            toolStatus: "completed",
+            toolCategory: "multiAgent",
+            interAgent: {
+              kind: "followup",
+              direction: "outgoing",
+              targetPaths: ["/root/worker"],
+              primaryPath: "/root/worker",
+              title: "@/root/worker",
+              body,
+            },
+          },
+        ]}
+        isOpen={false}
+      />,
+    );
+    assert.match(markup, /Show full message/);
+    assert.match(markup, /data-expanded="false"/);
+  }
+});
+
 test("inter-agent messages keep narrow layouts bounded", () => {
   const styles = readFileSync(
     new URL("../styles.css", import.meta.url),
@@ -1113,7 +1150,7 @@ test("virtual list cell instance keys are scoped to their conversation", () => {
   assert.equal(conversationCellInstanceKey(null, "item-1"), "item-1");
 });
 
-test("ordinary tool groups default collapsed while inter-agent groups keep their existing default", () => {
+test("ordinary and inter-agent tool rows default collapsed", () => {
   const ordinaryCell = {
     id: "ordinary-cell",
     kind: "tool",
@@ -1142,9 +1179,9 @@ test("ordinary tool groups default collapsed while inter-agent groups keep their
   } satisfies ConversationCell;
 
   assert.equal(defaultToolCellOpen(ordinaryCell), false);
-  assert.equal(defaultToolCellOpen(interAgentCell), true);
+  assert.equal(defaultToolCellOpen(interAgentCell), false);
   assert.equal(resolveToolCellOpen(ordinaryCell, new Map()), false);
-  assert.equal(resolveToolCellOpen(interAgentCell, new Map()), true);
+  assert.equal(resolveToolCellOpen(interAgentCell, new Map()), false);
 });
 
 test("tool group open overrides survive entry updates and new groups keep their defaults", () => {

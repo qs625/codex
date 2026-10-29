@@ -5310,6 +5310,7 @@ function App() {
                 }
                 onOpenLocalFile={(target) => void handleOpenLocalFile(target)}
                 onOpenArtifactUrl={handleOpenArtifactUrl}
+                onNavigateToAgent={selectThread}
                 onPauseGoal={pauseCurrentThreadGoal}
                 onRemoveDraftAnnotation={
                   removeDraftAnnotation

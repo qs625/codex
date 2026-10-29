@@ -869,7 +869,7 @@ function isLongInterAgentContent(entry: ConversationEntry) {
       .join("\n") ??
     presentation.body ??
     "";
-  return text.length > 1_200 || text.split("\n").length > 8;
+  return text.length >= 1_200 || text.split("\n").length >= 8;
 }
 
 function InterAgentOrderedContent({

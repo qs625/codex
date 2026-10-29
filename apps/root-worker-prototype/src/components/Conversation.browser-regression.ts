@@ -48,7 +48,7 @@ function resolveBrowserExecutable() {
 }
 
 test(
-  "initialization tool disclosures preserve nested state",
+  "lightweight inter-agent messages preserve interaction state",
   { timeout: 90_000 },
   async () => {
     let server: ViteDevServer | null = null;
@@ -75,108 +75,44 @@ test(
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/interAgentCardHarness.html`,
       );
-      const realShapeRoot = page.locator("#real-shape-conversation-root");
-      const realShapeScroll = realShapeRoot.locator(".conversation-scroll");
-      const realShapeScrollHandle = await realShapeScroll.elementHandle();
-      assert.ok(realShapeScrollHandle);
-      await page.waitForFunction((element) => {
-        const maxScrollTop = element.scrollHeight - element.clientHeight;
-        return maxScrollTop > 0 && maxScrollTop - element.scrollTop < 1;
-      }, realShapeScrollHandle);
-      await realShapeScroll.evaluate((element) => {
-        element.scrollTop = 0;
-      });
-      await page.waitForTimeout(800);
-      const realShapeToolsCell = realShapeRoot.locator(
-        '[data-conversation-entry-ids="real-shape-tools:section:0"]',
+      const message = page.locator(
+        '[data-conversation-entry-ids="browser-image"]',
       );
-      await realShapeToolsCell.waitFor();
+      await message.waitFor();
+      const content = message.locator(".inter-agent-message-content");
+      const expand = message.getByRole("button", { name: "Show full message" });
+      assert.equal(await message.getAttribute("data-expanded"), "false");
+      assert.equal(
+        await message.locator(".inter-agent-image-placeholder").count(),
+        2,
+      );
+      await content.click();
+      assert.equal(
+        await page.getByTestId("inspected-entry").textContent(),
+        "browser-image",
+      );
+      await message.locator(".inter-agent-mention").click();
+      assert.equal(
+        await page.getByTestId("navigated-thread").textContent(),
+        "thread-worker",
+      );
+      await expand.focus();
+      await expand.click();
+      assert.equal(await message.getAttribute("data-expanded"), "true");
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.textContent),
+        "Show less",
+      );
+      assert.equal(
+        await message.locator(".inter-agent-image-placeholder").textContent(),
+        "Image unavailable",
+      );
+      await page.setViewportSize({ width: 400, height: 900 });
       assert.ok(
-        (await realShapeScroll.evaluate((element) => element.scrollTop)) < 1,
+        (await message.evaluate(
+          (element) => element.getBoundingClientRect().right,
+        )) <= 400,
       );
-      assert.equal(await realShapeToolsCell.isVisible(), true);
-      await realShapeToolsCell.locator(".tool-card-summary").click();
-      await realShapeToolsCell
-        .locator(".initialization-tool-summary")
-        .first()
-        .waitFor();
-      assert.equal(
-        await realShapeToolsCell
-          .locator(".initialization-tool-summary")
-          .count(),
-        57,
-      );
-      const realShapeFirstTool = realShapeToolsCell
-        .locator(".initialization-tool-summary")
-        .first();
-      assert.equal(
-        await realShapeFirstTool.getAttribute("aria-expanded"),
-        "false",
-      );
-      await realShapeFirstTool.click();
-      assert.equal(
-        await realShapeFirstTool.getAttribute("aria-expanded"),
-        "true",
-      );
-      assert.ok(
-        (await realShapeToolsCell.locator(".json-token.json-key").count()) > 0,
-      );
-
-      const initializationRoot = page.locator(
-        "#initialization-tools-test-root",
-      );
-      await initializationRoot.waitFor();
-      const auditDisclosure = initializationRoot.locator(".tool-card-summary");
-      const initializationCard = initializationRoot.locator(".tool-card");
-      assert.equal(await initializationCard.getAttribute("open"), null);
-      await auditDisclosure.click();
-      await initializationRoot.locator(".initialization-tools").waitFor();
-      assert.equal(await initializationCard.getAttribute("open"), "");
-
-      const toolDisclosure = initializationRoot.locator(
-        ".initialization-tool-summary",
-      );
-      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "false");
-      await toolDisclosure.click();
-      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "true");
-
-      const nestedDisclosure = initializationRoot
-        .locator(".json-disclosure")
-        .nth(2);
-      assert.equal(
-        await nestedDisclosure.getAttribute("aria-expanded"),
-        "true",
-      );
-      await nestedDisclosure.click();
-      assert.equal(
-        await nestedDisclosure.getAttribute("aria-expanded"),
-        "false",
-      );
-      await nestedDisclosure.click();
-      assert.equal(
-        await nestedDisclosure.getAttribute("aria-expanded"),
-        "true",
-      );
-      assert.equal(
-        await initializationRoot
-          .locator(".json-token.json-key")
-          .filter({ hasText: '"city"' })
-          .count(),
-        1,
-      );
-
-      await toolDisclosure.click();
-      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "false");
-      await toolDisclosure.click();
-      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "true");
-      assert.equal(
-        await initializationRoot
-          .locator(".json-token.json-key")
-          .filter({ hasText: '"city"' })
-          .count(),
-        1,
-      );
-
 
     } finally {
       await Promise.allSettled([

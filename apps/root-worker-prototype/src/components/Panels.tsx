@@ -1329,6 +1329,7 @@ export function ConversationPanel({
   onHandleImageSelection,
   onOpenLocalFile,
   onOpenArtifactUrl,
+  onNavigateToAgent,
   onPauseGoal,
   onRemoveDraftAnnotation,
   onRemoveDraftImage,
@@ -1379,6 +1380,7 @@ export function ConversationPanel({
   onHandleImageSelection: (event: ChangeEvent<HTMLInputElement>) => void;
   onOpenLocalFile: (target: string) => void;
   onOpenArtifactUrl: (url: string) => void;
+  onNavigateToAgent: (threadId: string, agentPath: string) => void;
   onPauseGoal: () => void;
   onRemoveDraftAnnotation: (annotation: ConversationAnnotationDraft) => void;
   onRemoveDraftImage: (imageId: string) => void;
@@ -1763,6 +1765,7 @@ export function ConversationPanel({
                 focusedItem={focusedConversationListItem}
                 onOpenLocalFile={openLocalFile}
                 onOpenArtifactUrl={openUserLink}
+                onNavigateToAgent={onNavigateToAgent}
                 searchCurrentCellId={activeSearchResult?.cellId ?? null}
                 searchMatchCellIds={conversationSearchMatchingCellIds}
                 selectedInjectedContextItemId={selectedInjectedContextItemId}
