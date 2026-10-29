@@ -13,12 +13,12 @@ Keep only current delivery state and work with a concrete next action. Historica
   branch: `feature/app-annotate-self`
   task_type: app_shell_annotation_workflow_feature
   depends_on: exact `/self` project/thread contract and a controlled annotation/review capability
-  files: App shell entry, renderer/preload/IPC annotation flow, exact `/self` delivery and focused tests; owner will finalize the narrow controlled-capability file set after audit
+  files: `electron/appAnnotation.cjs`, its tests and main/preload wiring; `src/components/AppAnnotation.tsx`, its tests, App entry, electron types and styles
   base_commit: `43c5b411ee`
-  status: implementation_in_progress
-  next_action: Owner audits the local annotate capability boundary, implements the A1-A9 contract, obtains fixed reviewer PASS and reports a commit for PM acceptance.
-  validation: HTML-only design commit `43c5b411e` contains 9 storyboard steps, 28 loaded images, responsive 760px layout and zero browser console errors/warnings. User fixed exact `/self` as the sole destination. The feature must not offer a thread picker, fall back to the current business thread, or conflate App annotation with BrowserPanel's current-thread browser annotation flow.
-  commit: design `43c5b411ee`; implementation none
+  status: implementation_complete_waiting_design_revalidation
+  next_action: UI design lead must repair the review-board blockers and obtain PASS from its own fixed child reviewer; PM then accepts/merges implementation and performs full Capsule/install-state validation.
+  validation: Implementation commit `f0027a8eda` has fixed code reviewer PASS, 141/141 focused tests, production build PASS and clean worktree. The earlier design `43c5b411e` is not yet an accepted final baseline: independent research found missing sending/cancel/retry-late-ack/reload/BrowserPanel-isolation states plus 400px review-board overflow and non-real narrow evidence. `/self/ui_design/reviewer` has not yet issued PASS.
+  commit: design `43c5b411ee` pending revision; implementation `f0027a8eda74f0ff5703483ac4ab60cd00f4e05b`
 
 - id: feature-inter-agent-mentions
   owner: unassigned
