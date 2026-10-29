@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: exact `/self` project/thread contract and a controlled annotation/review capability
   files: `electron/appAnnotation.cjs`, its tests and main/preload wiring; `src/components/AppAnnotation.tsx`, its tests, App entry, electron types and styles
   base_commit: `43c5b411ee`
-  status: implementation_complete_waiting_design_revalidation
-  next_action: UI design lead must resolve the fixed reviewer's two P1 blockers and obtain PASS; implementation owner must audit cancel-after-dispatch/late-ack behavior against the resulting contract before PM acceptance.
-  validation: Implementation commit `f0027a8eda` has fixed code reviewer PASS, 141/141 focused tests, production build PASS and clean worktree. Revised design now passes 14-step/43-image loading, 400x900 overflow, real narrow image, focus-ring and console checks, but its fixed reviewer remains BLOCKED on two P1s: cancel-after-dispatch can misstate “not sent”/drop draft without reconciliation, and reference provenance claims lack required source/version/SHA evidence.
-  commit: design `43c5b411ee` pending revision; implementation `f0027a8eda74f0ff5703483ac4ab60cd00f4e05b`
+  status: implementation_rework_in_progress
+  next_action: Designer clarifies the safe reduced contract and obtains its reviewer PASS; owner implements the dedicated durable delivery store plus typed AppAnnotation positive-history reconciliation, with post-dispatch absence remaining unresolved/blocked, then obtains fixed code reviewer PASS.
+  validation: Final design is `.morpheus/design/annotate-self/review.html` at `6aa6e88fa`; its own fixed child reviewer passed the third round with 0 P0/P1/P2. Implementation `f0027a8eda` previously passed 141/141 focused tests and code review, but read-only audit confirmed a P1: post-dispatch cancel can lose identity while `turn/start` succeeds. Architecture audit then proved native turn submission has no authority that can atomically persist clientRequestId with durable turn acceptance; a mapping table would permit false-positive/false-negative half states. PM rejected a new AppAnnotation admission inbox/drainer as disproportionate and selected the safe reduced contract: pre-dispatch can be confirmed unsubmitted; post-dispatch reconciliation is positive typed-history evidence or durable unresolved/blocked, never absence-as-negative or automatic retry.
+  commit: final design `6aa6e88fa`; implementation base `f0027a8eda74f0ff5703483ac4ab60cd00f4e05b` with canonical merge, rework pending
 
 - id: feature-inter-agent-mentions
   owner: unassigned
