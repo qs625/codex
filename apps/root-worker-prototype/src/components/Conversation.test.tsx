@@ -777,18 +777,18 @@ test("inter-agent messages render as lightweight content without route chrome", 
           text: "Received follow-up.",
           timestamp: "09:42",
           attachments: [],
-          toolName: "received from /root/worker",
+          toolName: "received from /self/owner_dev_2",
           toolStatus: "completed",
           toolDetails: "Operation\nfollowupTask",
           toolCategory: "multiAgent",
           interAgent: {
             kind: "incoming",
             direction: "incoming",
-            senderPath: "/root/worker",
+            senderPath: "/self/owner_dev_2",
             agentThreadId: "thread-worker",
             targetPaths: ["/root"],
-            primaryPath: "/root/worker",
-            title: "@/root/worker",
+            primaryPath: "/self/owner_dev_2",
+            title: "@owner_dev_2",
             body: "I found the issue",
             status: "received",
             chips: [],
@@ -801,9 +801,11 @@ test("inter-agent messages render as lightweight content without route chrome", 
   );
 
   assert.match(markup, /inter-agent-message-incoming/);
-  assert.match(markup, /data-agent-path="\/root\/worker"/);
+  assert.match(markup, /data-agent-path="\/self\/owner_dev_2"/);
+  assert.match(markup, /title="Open \/self\/owner_dev_2"/);
   assert.doesNotMatch(markup, /class="inter-agent-mention"[^>]*disabled/);
-  assert.match(markup, /@\/root\/worker/);
+  assert.match(markup, /@owner_dev_2/);
+  assert.doesNotMatch(markup, />@\/self\/owner_dev_2</);
   assert.match(markup, /I found the issue/);
   assert.match(markup, /aria-label="Inspect message transaction incoming-message"/);
   assert.doesNotMatch(markup, /You/);
@@ -832,7 +834,7 @@ test("ordered inter-agent parts preserve missing-image position", () => {
             direction: "outgoing",
             targetPaths: ["/root/worker"],
             primaryPath: "/root/worker",
-            title: "@/root/worker",
+            title: "@worker",
             contentParts: [
               { type: "text", text: "before" },
               {
@@ -874,7 +876,7 @@ test("long inter-agent content uses a stable transaction container", () => {
       direction: "outgoing",
       targetPaths: ["/root/worker"],
       primaryPath: "/root/worker",
-      title: "@/root/worker",
+      title: "@worker",
       body: `${"x".repeat(1_200)}TAIL`,
     },
   };
@@ -917,7 +919,7 @@ test("inter-agent collapse thresholds include exactly 1200 characters and 8 line
               direction: "outgoing",
               targetPaths: ["/root/worker"],
               primaryPath: "/root/worker",
-              title: "@/root/worker",
+              title: "@worker",
               body,
             },
           },
@@ -1169,7 +1171,7 @@ test("ordinary and inter-agent tool rows default collapsed", () => {
           senderPath: "/root",
           targetPaths: ["/root/worker"],
           primaryPath: "/root/worker",
-          title: "You -> @/root/worker",
+          title: "@worker",
           body: "please check this",
           status: "completed",
           chips: [],

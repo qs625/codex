@@ -79,6 +79,12 @@ test(
         '[data-conversation-entry-ids="browser-image"]',
       );
       await message.waitFor();
+      const mention = message.locator(".inter-agent-mention");
+      assert.equal(await mention.textContent(), "@owner_dev_2");
+      assert.equal(
+        await mention.getAttribute("data-agent-path"),
+        "/self/owner_dev_2",
+      );
       const content = message.locator(".inter-agent-message-content");
       const expand = message.getByRole("button", { name: "Show full message" });
       assert.equal(await message.getAttribute("data-expanded"), "false");
@@ -91,10 +97,14 @@ test(
         await page.getByTestId("inspected-entry").textContent(),
         "browser-image",
       );
-      await message.locator(".inter-agent-mention").click();
+      await mention.click();
       assert.equal(
         await page.getByTestId("navigated-thread").textContent(),
         "thread-worker",
+      );
+      assert.equal(
+        await page.getByTestId("navigated-agent-path").textContent(),
+        "/self/owner_dev_2",
       );
       await expand.focus();
       await expand.click();

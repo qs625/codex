@@ -805,7 +805,7 @@ function InterAgentMessageRow({
             }
           }}
         >
-          {formatAgentMention(presentation.primaryPath)}
+          {presentation.title}
         </button>
         <div
           className={`inter-agent-message-content ${
@@ -1037,11 +1037,6 @@ function InterAgentImagePart({
       />
     </figure>
   );
-}
-
-function formatAgentMention(path: string) {
-  const value = path.trim() || "unknown";
-  return value.startsWith("@") ? value : `@${value}`;
 }
 
 export const ArtifactRow = memo(function ArtifactRow({

@@ -2748,7 +2748,7 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
         senderThreadId: "thread-1",
         senderPath: "/root",
         receiverThreadIds: ["thread-2"],
-        receiverPaths: ["/root/worker"],
+        receiverPaths: ["/self/owner_dev_2"],
         prompt: "please review the change",
         model: "gpt-5.6",
         reasoningEffort: "medium",
@@ -2762,7 +2762,7 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
         senderThreadId: "thread-1",
         senderPath: "/root",
         receiverThreadIds: ["thread-2"],
-        receiverPaths: ["/root/worker"],
+        receiverPaths: ["/self/owner_dev_2"],
         prompt: "one more detail",
         model: null,
         reasoningEffort: null,
@@ -2779,9 +2779,9 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
         direction: "outgoing",
         senderPath: "/root",
         agentThreadId: "thread-2",
-        targetPaths: ["/root/worker"],
-        primaryPath: "/root/worker",
-        title: "@/root/worker",
+        targetPaths: ["/self/owner_dev_2"],
+        primaryPath: "/self/owner_dev_2",
+        title: "@owner_dev_2",
         body: "please review the change",
         status: "completed",
         chips: [],
@@ -2791,9 +2791,9 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
         direction: "outgoing",
         senderPath: "/root",
         agentThreadId: "thread-2",
-        targetPaths: ["/root/worker"],
-        primaryPath: "/root/worker",
-        title: "@/root/worker",
+        targetPaths: ["/self/owner_dev_2"],
+        primaryPath: "/self/owner_dev_2",
+        title: "@owner_dev_2",
         body: "one more detail",
         status: "completed",
         chips: [],
@@ -2887,7 +2887,7 @@ test("reload preserves inter-agent transaction identity and ordered parts", () =
       id: "typed-message-1",
       operation: "followupTask",
       senderThreadId: "thread-2",
-      senderPath: "/root/worker",
+      senderPath: "/self/owner_dev_2",
       recipientThreadId: "thread-1",
       recipientPath: "/root",
       otherRecipientPaths: [],
@@ -2910,13 +2910,25 @@ test("reload preserves inter-agent transaction identity and ordered parts", () =
   assert.deepEqual(
     reloaded.entries.map((entry) => ({
       id: entry.id,
+      title: entry.interAgent?.title,
+      primaryPath: entry.interAgent?.primaryPath,
+      agentThreadId: entry.interAgent?.agentThreadId,
       contentParts: entry.interAgent?.contentParts,
     })),
     live.entries.map((entry) => ({
       id: entry.id,
+      title: entry.interAgent?.title,
+      primaryPath: entry.interAgent?.primaryPath,
+      agentThreadId: entry.interAgent?.agentThreadId,
       contentParts: entry.interAgent?.contentParts,
     })),
   );
+  assert.equal(reloaded.entries[0]?.interAgent?.title, "@owner_dev_2");
+  assert.equal(
+    reloaded.entries[0]?.interAgent?.primaryPath,
+    "/self/owner_dev_2",
+  );
+  assert.equal(reloaded.entries[0]?.interAgent?.agentThreadId, "thread-2");
 });
 
 test("shows legacy sendMessage collab messages as follow-up messages", () => {
@@ -2958,7 +2970,7 @@ test("builds incoming messages while projecting lifecycle updates to zero rows",
         id: "msg-1",
         operation: "followupTask",
         senderThreadId: "thread-2",
-        senderPath: "/root/worker",
+        senderPath: "/self/owner_dev_2",
         recipientThreadId: "thread-1",
         recipientPath: "/root",
         otherRecipientPaths: [],
@@ -2969,11 +2981,11 @@ test("builds incoming messages while projecting lifecycle updates to zero rows",
         type: "collabAgentStatusUpdate",
         id: "status-1",
         senderThreadId: "thread-2",
-        senderPath: "/root/worker",
+        senderPath: "/self/owner_dev_2",
         recipientThreadId: "thread-1",
         recipientPath: "/root",
         lifecycleStatus: {
-          path: "/root/worker",
+          path: "/self/owner_dev_2",
           lifecycleStatus: {
             type: "final",
             result: { type: "completed", lastAgentMessage: "done" },
@@ -2990,15 +3002,49 @@ test("builds incoming messages while projecting lifecycle updates to zero rows",
       {
         kind: "incoming",
         direction: "incoming",
-        senderPath: "/root/worker",
+        senderPath: "/self/owner_dev_2",
         agentThreadId: "thread-2",
         targetPaths: ["/root"],
-        primaryPath: "/root/worker",
-        title: "@/root/worker",
+        primaryPath: "/self/owner_dev_2",
+        title: "@owner_dev_2",
         body: "I found the issue",
         status: "received",
         chips: [],
       },
+    ],
+  );
+});
+
+test("formats inter-agent mention labels without changing path identity", () => {
+  const entries = buildConversationEntries(
+    makeThread(
+      ["/self/reviewer/", "/", "@named", ""].map((receiverPath, index) => ({
+        type: "collabAgentToolCall" as const,
+        id: `send-${index}`,
+        tool: "sendInput" as const,
+        status: "completed" as const,
+        senderThreadId: "thread-1",
+        senderPath: "/self",
+        receiverThreadIds: [`thread-${index + 2}`],
+        receiverPaths: [receiverPath],
+        prompt: "check",
+        model: null,
+        reasoningEffort: null,
+        agentsStates: {},
+      })),
+    ),
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => [
+      entry.interAgent?.title,
+      entry.interAgent?.primaryPath,
+    ]),
+    [
+      ["@reviewer", "/self/reviewer/"],
+      ["@/", "/"],
+      ["@named", "@named"],
+      ["@unknown", "unknown"],
     ],
   );
 });
