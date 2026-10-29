@@ -5056,24 +5056,6 @@ body.macos-window-chrome
   min-width: 0;
 }
 
-.context-inspector-view .context-inspector-header {
-  padding-right: 52px;
-}
-
-.context-inspector-close {
-  position: absolute;
-  z-index: 1;
-  top: 12px;
-  right: 12px;
-  width: 28px;
-  height: 28px;
-  border: 1px solid rgba(16, 24, 40, 0.08);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.88);
-  color: #475467;
-  cursor: pointer;
-}
-
 .tool-inspector-view {
   position: relative;
   display: flex;
@@ -9230,6 +9212,19 @@ body.macos-window-chrome
   cursor: pointer;
 }
 
+.context-card-stack {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.context-card-stack .context-card {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
 .context-card:hover,
 .context-row.selected .context-card {
   border-color: rgba(37, 99, 235, 0.42);
@@ -9268,12 +9263,25 @@ body.macos-window-chrome
 }
 
 .context-card-labels span,
+.context-card-labels button,
 .context-inspector-metrics span {
   padding: 2px 7px;
+  border: 0;
   border-radius: 999px;
   background: rgba(37, 99, 235, 0.08);
   color: #475467;
+  font: inherit;
   font-size: 10px;
+}
+
+.context-card-labels button {
+  cursor: pointer;
+}
+
+.context-card-labels button:hover,
+.context-card-labels button:focus-visible {
+  background: rgba(37, 99, 235, 0.16);
+  color: #1d4ed8;
 }
 
 .context-card-meta {
@@ -9291,6 +9299,179 @@ body.macos-window-chrome
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.context-inspector-route {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.context-inspector-route-scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  padding: 12px;
+}
+
+.context-inspector-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.context-inspector-snapshot-selector {
+  display: grid;
+  gap: 5px;
+  color: #667085;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.context-inspector-snapshot-selector select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 28px 7px 9px;
+  border: 1px solid rgba(16, 24, 40, 0.12);
+  border-radius: 9px;
+  background: #fff;
+  color: #344054;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.35;
+  text-transform: none;
+}
+
+.context-inspector-timeline {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.context-inspector-timeline button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.54);
+  color: #475467;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-inspector-timeline button.selected {
+  border-color: rgba(37, 99, 235, 0.24);
+  background: rgba(239, 246, 255, 0.96);
+  color: #1d4ed8;
+}
+
+.context-inspector-timeline small {
+  flex: 0 0 auto;
+  color: #667085;
+  font-size: 9px;
+}
+
+.context-inspector-new-snapshot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  border-radius: 10px;
+  background: rgba(239, 246, 255, 0.9);
+}
+
+.context-inspector-new-snapshot div {
+  min-width: 0;
+}
+
+.context-inspector-new-snapshot strong,
+.context-inspector-new-snapshot span {
+  display: block;
+}
+
+.context-inspector-new-snapshot span {
+  margin-top: 2px;
+  color: #667085;
+  font-size: 10px;
+}
+
+.context-inspector-new-snapshot button,
+.context-inspector-unavailable button {
+  padding: 5px 7px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 7px;
+  background: #fff;
+  color: #344054;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.context-inspector-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.context-inspector-copy-control {
+  display: inline-flex;
+  align-items: center;
+}
+
+.context-inspector-copy-control > button {
+  padding: 5px 7px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 7px;
+  background: #fff;
+  color: #475467;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.context-inspector-copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 1439px) {
+  .right-panel.init-context-active:not(.collapsed) {
+    position: fixed;
+    z-index: 15;
+    top: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: min(360px, calc(100vw - 16px));
+    border: 1px solid rgba(120, 113, 108, 0.2);
+    border-radius: 12px;
+    overflow: hidden;
+    background: #ffffff;
+    box-shadow: -12px 0 40px rgba(28, 25, 23, 0.16);
+  }
 }
 
 .context-inspector-header .panel-content-copy > span {

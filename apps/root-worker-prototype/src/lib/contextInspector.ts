@@ -2,6 +2,7 @@ import type {
   ConversationCell,
   InitContextStructured,
   InjectedContextSelection,
+  Thread,
   ThreadItem,
 } from "../types";
 
@@ -17,6 +18,124 @@ export type InjectedContextItem = Extract<
   ThreadItem,
   { type: "injectedContext" }
 >;
+
+export type InitContextSnapshot = {
+  item: InjectedContextItem;
+  ordinal: number;
+  timestampMs: number | null;
+  turnId: string;
+};
+
+export type InitContextThreadPreference = {
+  snapshotId: string | null;
+  sectionId: string | null;
+  modes: Record<string, ContextInspectorMode>;
+};
+
+export type InitContextPreferencesByThread = Record<
+  string,
+  InitContextThreadPreference
+>;
+
+const INIT_CONTEXT_PREFERENCES_STORAGE_KEY =
+  "root-worker-prototype:init-context-preferences";
+
+type InitContextPreferenceStorage = Pick<Storage, "getItem" | "setItem">;
+
+export function collectInitContextSnapshots(
+  thread: Thread | null,
+): InitContextSnapshot[] {
+  if (!thread) {
+    return [];
+  }
+  const snapshots: InitContextSnapshot[] = [];
+  for (const turn of thread.turns) {
+    for (const item of turn.items) {
+      if (item.type !== "injectedContext") {
+        continue;
+      }
+      snapshots.push({
+        item,
+        ordinal: snapshots.length + 1,
+        timestampMs:
+          item.startedAtMs ??
+          item.completedAtMs ??
+          (turn.startedAt != null ? turn.startedAt * 1000 : null) ??
+          (turn.completedAt != null ? turn.completedAt * 1000 : null) ??
+          null,
+        turnId: turn.id,
+      });
+    }
+  }
+  return snapshots;
+}
+
+export function contextSectionPreferenceId(
+  item: InjectedContextItem,
+  sectionIndex: number,
+): string {
+  const section = item.sections[sectionIndex];
+  return section?.id?.trim() || `index:${sectionIndex}`;
+}
+
+export function resolveContextSectionIndex(
+  item: InjectedContextItem,
+  sectionId: string | null,
+): number | null {
+  if (sectionId === null) {
+    return null;
+  }
+  const index = item.sections.findIndex(
+    (section, sectionIndex) =>
+      contextSectionPreferenceId(item, sectionIndex) === sectionId,
+  );
+  return index >= 0 ? index : null;
+}
+
+export function readInitContextPreferences(
+  storage: InitContextPreferenceStorage | null | undefined = getLocalStorage(),
+): InitContextPreferencesByThread {
+  if (!storage) {
+    return {};
+  }
+  try {
+    const value = storage.getItem(INIT_CONTEXT_PREFERENCES_STORAGE_KEY);
+    if (!value) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(value);
+    if (!isRecord(parsed)) {
+      return {};
+    }
+    return Object.fromEntries(
+      Object.entries(parsed).flatMap(([threadId, preference]) => {
+        if (!isInitContextThreadPreference(preference)) {
+          return [];
+        }
+        return [[threadId, preference]];
+      }),
+    );
+  } catch {
+    return {};
+  }
+}
+
+export function storeInitContextPreferences(
+  preferences: InitContextPreferencesByThread,
+  storage: InitContextPreferenceStorage | null | undefined = getLocalStorage(),
+) {
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(
+      INIT_CONTEXT_PREFERENCES_STORAGE_KEY,
+      JSON.stringify(preferences),
+    );
+  } catch {
+    // Persistence is best-effort; live panel state remains authoritative.
+  }
+}
 
 export function buildContextSectionPresentation(
   structured: InitContextStructured | undefined,
@@ -267,6 +386,20 @@ function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isInitContextThreadPreference(
+  value: unknown,
+): value is InitContextThreadPreference {
+  return (
+    isRecord(value) &&
+    (value.snapshotId === null || isString(value.snapshotId)) &&
+    (value.sectionId === null || isString(value.sectionId)) &&
+    isRecord(value.modes) &&
+    Object.values(value.modes).every(
+      (mode) => mode === "structured" || mode === "exact",
+    )
+  );
+}
+
 function isString(value: unknown): value is string {
   return typeof value === "string";
 }
@@ -277,6 +410,17 @@ function isBoolean(value: unknown): value is boolean {
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
+}
+
+function getLocalStorage(): InitContextPreferenceStorage | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 function isArrayOf(value: unknown, guard: ValueGuard): value is unknown[] {

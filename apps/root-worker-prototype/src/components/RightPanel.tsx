@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -67,6 +68,8 @@ import {
   contextInspectorTitle,
   initialContextInspectorUiState,
   reduceContextInspectorUiState,
+  type ContextInspectorMode,
+  type InitContextSnapshot,
   type InjectedContextItem,
 } from "../lib/contextInspector";
 import {
@@ -281,10 +284,18 @@ export function RightPanel({
   thread,
   modelContextWindowOverride,
   todoItems,
+  contextInspectorSnapshots = [],
   contextInspectorItem,
+  contextInspectorRequestedItemId = null,
   contextInspectorSelectedSectionIndex = null,
-  onCloseContextInspector,
+  contextInspectorModes = {},
+  contextInspectorHasNewSnapshot = false,
+  contextInspectorLoading = false,
+  onDismissNewContextSnapshot,
+  onSelectContextInspectorSnapshot,
   onSelectContextInspectorSection,
+  onUpdateContextInspectorMode,
+  onViewLatestContextSnapshot,
 }: {
   activeView: RightPanelView;
   browserNativeOverlayActive?: boolean;
@@ -353,10 +364,21 @@ export function RightPanel({
   thread: Thread | null;
   modelContextWindowOverride?: number | null;
   todoItems: TodoCardItem[];
+  contextInspectorSnapshots?: InitContextSnapshot[];
   contextInspectorItem?: InjectedContextItem | null;
+  contextInspectorRequestedItemId?: string | null;
   contextInspectorSelectedSectionIndex?: number | null;
-  onCloseContextInspector?: () => void;
+  contextInspectorModes?: Record<string, ContextInspectorMode>;
+  contextInspectorHasNewSnapshot?: boolean;
+  contextInspectorLoading?: boolean;
+  onDismissNewContextSnapshot?: () => void;
+  onSelectContextInspectorSnapshot?: (snapshotId: string) => void;
   onSelectContextInspectorSection?: (sectionIndex: number | null) => void;
+  onUpdateContextInspectorMode?: (
+    sectionKey: string,
+    mode: ContextInspectorMode,
+  ) => void;
+  onViewLatestContextSnapshot?: () => void;
 }) {
   const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
   const threadAnalysis = buildThreadAnalysis(
@@ -381,6 +403,7 @@ export function RightPanel({
   const gitDiffRequestSequenceRef = useRef(0);
   const gitDiffRequestScopeByTargetRef = useRef<Map<string, number>>(new Map());
   const gitDiffBasePreviewKey = useRef<string | null>(null);
+  const initContextScrollByThreadRef = useRef<Map<string, number>>(new Map());
 
   function updateGitDiffPreview(state: GitDiffPreviewState) {
     setGitDiffPreview(state);
@@ -403,11 +426,6 @@ export function RightPanel({
     onSetActiveView("terminal");
     onSetCollapsed(false);
   };
-  const effectiveActiveView =
-    activeView === "context-inspector" && !contextInspectorItem
-      ? "skills"
-      : activeView;
-
   function clearGitDiffPreview() {
     gitDiffRequestSequenceRef.current += 1;
     if (!workspaceTabsEnabled) {
@@ -665,7 +683,9 @@ export function RightPanel({
       : "tree";
 
   return (
-    <aside className={`right-panel ${isCollapsed ? "collapsed" : ""}`}>
+    <aside
+      className={`right-panel ${isCollapsed ? "collapsed" : ""}${activeView === "context-inspector" ? " init-context-active" : ""}`}
+    >
       <div className="right-panel-body">
         {!isCollapsed ? (
           <div
@@ -675,16 +695,24 @@ export function RightPanel({
             }
             onDrop={(event) => handleWorkspaceObjectReturnDrop(event, null)}
           >
-            {effectiveActiveView === "context-inspector" &&
-            contextInspectorItem &&
-            onCloseContextInspector ? (
+            {activeView === "context-inspector" ? (
               <ContextInspectorPanel
+                threadId={thread?.id ?? null}
+                scrollMemory={initContextScrollByThreadRef.current}
+                snapshots={contextInspectorSnapshots}
                 item={contextInspectorItem}
+                requestedItemId={contextInspectorRequestedItemId}
                 selectedSectionIndex={contextInspectorSelectedSectionIndex}
-                onClose={onCloseContextInspector}
+                modes={contextInspectorModes}
+                hasNewSnapshot={contextInspectorHasNewSnapshot}
+                loading={contextInspectorLoading}
+                onDismissNewSnapshot={onDismissNewContextSnapshot}
+                onSelectSnapshot={onSelectContextInspectorSnapshot}
                 onSelectSection={onSelectContextInspectorSection}
+                onUpdateMode={onUpdateContextInspectorMode}
+                onViewLatest={onViewLatestContextSnapshot}
               />
-            ) : effectiveActiveView === "skills" ? (
+            ) : activeView === "skills" ? (
               <ThreadAnalysisPanel
                 analysis={threadAnalysis}
                 goal={goal}
@@ -697,14 +725,14 @@ export function RightPanel({
                 planUpdate={planUpdate}
                 runtimeRestartProgress={runtimeRestartProgress}
               />
-            ) : effectiveActiveView === "git" ? (
+            ) : activeView === "git" ? (
               <GitPanel
                 changedFiles={threadAnalysis.changedFiles}
                 onOpenCommitFileDiff={openGitCommitFileDiff}
                 onOpenDiff={openGitFileDiff}
                 thread={thread}
               />
-            ) : effectiveActiveView === "browser" ? (
+            ) : activeView === "browser" ? (
               <BrowserPanel
                 active
                 nativeOverlayActive={browserNativeOverlayActive}
@@ -726,7 +754,7 @@ export function RightPanel({
                 reopenAnnotationRequest={browserAnnotationReopenRequest}
                 draftBrowserAnnotations={draftBrowserAnnotations}
               />
-            ) : effectiveActiveView === "terminal" ? (
+            ) : activeView === "terminal" ? (
               <TerminalPanel
                 thread={thread}
                 focusCommandRequest={terminalCommandFocusRequest}
@@ -735,7 +763,7 @@ export function RightPanel({
                 focusTerminalTabRequest={terminalTabFocusRequest}
                 detachedTerminalTabIds={detachedTerminalTabIds}
               />
-            ) : effectiveActiveView === "workflow" ? (
+            ) : activeView === "workflow" ? (
               <WorkflowPanel model={workflowPanel} />
             ) : (
               <FilePreviewPanel
@@ -788,9 +816,12 @@ export function RightPanel({
               },
               {
                 view: "context-inspector",
-                label: "Context Inspector",
+                label: "Init Context",
                 icon: <DocumentIcon />,
-                badge: contextInspectorItem ? "1" : "",
+                badge:
+                  contextInspectorSnapshots.length > 0
+                    ? String(contextInspectorSnapshots.length)
+                    : "",
               },
               {
                 view: "preview",
@@ -840,16 +871,13 @@ export function RightPanel({
             <button
               key={item.label}
               type="button"
-              disabled={
-                item.view === "context-inspector" && !contextInspectorItem
-              }
               draggable={workspaceObjectKindForView(item.view) != null}
               className={`panel-rail-button ${
-                item.view === effectiveActiveView ? "active" : ""
+                item.view === activeView ? "active" : ""
               }`}
               aria-label={item.label}
               aria-current={
-                item.view === effectiveActiveView ? "page" : undefined
+                item.view === activeView ? "page" : undefined
               }
               onDoubleClick={() => {
                 const kind = workspaceObjectKindForView(item.view);
@@ -868,7 +896,7 @@ export function RightPanel({
               }
               onClick={() => {
                 const next = resolveRightPanelTabClick({
-                  activeView: effectiveActiveView,
+                  activeView,
                   clickedView: item.view,
                   isCollapsed,
                 });
@@ -1460,12 +1488,21 @@ function ThreadAnalysisPanel({
 
 export function ContextInspector({
   item,
+  modes = {},
   selectedSectionIndex,
+  showHeader = true,
   onSelectSection,
+  onUpdateMode,
 }: {
   item: InjectedContextItem;
+  modes?: Record<string, ContextInspectorMode>;
   selectedSectionIndex: number | null;
+  showHeader?: boolean;
   onSelectSection?: (sectionIndex: number | null) => void;
+  onUpdateMode?: (
+    sectionKey: string,
+    mode: ContextInspectorMode,
+  ) => void;
 }) {
   const inspectorRef = useRef<HTMLDivElement | null>(null);
   const [uiState, dispatchUi] = useReducer(
@@ -1478,7 +1515,7 @@ export function ContextInspector({
   }, [item.id]);
   const effectiveUiState =
     uiState.itemId === item.id
-      ? uiState
+      ? { ...uiState, modes: { ...uiState.modes, ...modes } }
       : initialContextInspectorUiState(item.id);
   const selectedSection =
     selectedSectionIndex == null
@@ -1490,31 +1527,39 @@ export function ContextInspector({
   useEffect(() => {
     if (selectedSectionIndex != null) {
       inspectorRef.current
-        ?.querySelector<HTMLElement>(".context-inspector-back")
+        ?.querySelector<HTMLElement>(".context-inspector-semantic h3")
         ?.focus();
     }
   }, [item.id, selectedSectionIndex]);
 
   return (
     <div ref={inspectorRef} className="skills-panel context-inspector-panel">
-      <header className="panel-content-header context-inspector-header">
-        <div className="panel-content-copy">
-          <h2 id="context-inspector-title" tabIndex={-1}>
-            Context Inspector
-          </h2>
-        </div>
-        {selectedSection ? (
-          <button
-            type="button"
-            className="context-inspector-back"
-            onClick={() => onSelectSection?.(null)}
-          >
-            Overview
-          </button>
-        ) : null}
-      </header>
+      {showHeader ? (
+        <header className="panel-content-header context-inspector-header">
+          <div className="panel-content-copy">
+            <h2 id="context-inspector-title" tabIndex={-1}>
+              Init Context
+            </h2>
+          </div>
+          {selectedSection ? (
+            <button
+              type="button"
+              className="context-inspector-back"
+              onClick={() => onSelectSection?.(null)}
+            >
+              Overview
+            </button>
+          ) : null}
+        </header>
+      ) : null}
 
-      <div className="skills-scroll context-inspector-scroll">
+      <div
+        className={
+          showHeader
+            ? "skills-scroll context-inspector-scroll"
+            : "context-inspector-content"
+        }
+      >
         <section className="context-inspector-identity">
           <span className="context-section-eyebrow">Captured context</span>
           <strong>{contextInspectorTitle(item)}</strong>
@@ -1537,13 +1582,14 @@ export function ContextInspector({
             label={selectedSection.label}
             text={selectedSection.text}
             presentation={selectedPresentation}
-            sectionKey={contextSectionStateKey(
+            sectionKey={`${item.id}:${contextSectionStateKey(
               selectedSection,
               selectedSectionIndex ?? 0,
               selectedPresentation.kind,
-            )}
+            )}`}
             uiState={effectiveUiState}
             dispatchUi={dispatchUi}
+            onUpdateMode={onUpdateMode}
           />
         ) : (
           <ContextInspectorOverview
@@ -1557,62 +1603,210 @@ export function ContextInspector({
 }
 
 export function ContextInspectorPanel({
+  threadId,
+  scrollMemory,
+  snapshots,
   item,
+  requestedItemId,
   selectedSectionIndex,
-  onClose,
+  modes = {},
+  hasNewSnapshot = false,
+  loading = false,
+  onDismissNewSnapshot,
+  onSelectSnapshot,
   onSelectSection,
+  onUpdateMode,
+  onViewLatest,
 }: {
-  item: InjectedContextItem;
+  threadId: string | null;
+  scrollMemory?: Map<string, number>;
+  snapshots: InitContextSnapshot[];
+  item: InjectedContextItem | null;
+  requestedItemId: string | null;
   selectedSectionIndex: number | null;
-  onClose: () => void;
+  modes?: Record<string, ContextInspectorMode>;
+  hasNewSnapshot?: boolean;
+  loading?: boolean;
+  onDismissNewSnapshot?: () => void;
+  onSelectSnapshot?: (snapshotId: string) => void;
   onSelectSection?: (sectionIndex: number | null) => void;
+  onUpdateMode?: (
+    sectionKey: string,
+    mode: ContextInspectorMode,
+  ) => void;
+  onViewLatest?: () => void;
 }) {
-  const panelRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    const panel = panelRef.current;
-    const firstAction = panel?.querySelector<HTMLElement>(
-      ".context-inspector-section-row, .context-inspector-back",
-    );
-    (firstAction ?? panel?.querySelector<HTMLElement>("h2"))?.focus();
-  }, [item.id]);
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") {
-        return;
-      }
-      if (document.getElementById("tool-inspector-panel")) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
+  const latestSnapshot = snapshots.at(-1) ?? null;
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (threadId && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollMemory?.get(threadId) ?? 0;
     }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [scrollMemory, threadId]);
 
   return (
     <aside
-      ref={panelRef}
       id="context-inspector-panel"
       className="context-inspector-view"
       aria-labelledby="context-inspector-title"
+      aria-busy={loading}
     >
-      <button
-        type="button"
-        className="context-inspector-close"
-        aria-label="Close Context Inspector"
-        onClick={onClose}
-      >
-        ×
-      </button>
-      <ContextInspector
-        item={item}
-        selectedSectionIndex={selectedSectionIndex}
-        onSelectSection={onSelectSection}
-      />
+      <div className="skills-panel context-inspector-route">
+        <header className="panel-content-header context-inspector-header">
+          <div className="panel-content-copy">
+            <h2 id="context-inspector-title" tabIndex={-1}>
+              Init Context
+            </h2>
+            <span>Thread snapshots</span>
+          </div>
+          {item && selectedSectionIndex !== null ? (
+            <button
+              type="button"
+              className="context-inspector-back"
+              onClick={() => onSelectSection?.(null)}
+            >
+              Overview
+            </button>
+          ) : null}
+        </header>
+        <div
+          ref={scrollRef}
+          className="skills-scroll context-inspector-route-scroll"
+          onScroll={(event) => {
+            if (threadId) {
+              scrollMemory?.set(threadId, event.currentTarget.scrollTop);
+            }
+          }}
+        >
+          {loading ? (
+            <section className="context-inspector-empty" role="status">
+              <strong>Loading snapshot</strong>
+              <span>Reading typed Init Context history for this thread.</span>
+            </section>
+          ) : snapshots.length === 0 && requestedItemId === null ? (
+            <section className="context-inspector-empty">
+              <strong>No Init Context snapshots</strong>
+              <span>
+                This thread has no typed injected context history yet.
+              </span>
+            </section>
+          ) : (
+            <>
+              <label className="context-inspector-snapshot-selector">
+                <span>Snapshot</span>
+                <select
+                  aria-label="Init Context snapshot"
+                  value={item?.id ?? requestedItemId ?? ""}
+                  onChange={(event) => onSelectSnapshot?.(event.target.value)}
+                >
+                  {!item && requestedItemId ? (
+                    <option value={requestedItemId}>
+                      Unavailable snapshot
+                    </option>
+                  ) : null}
+                  {[...snapshots].reverse().map((snapshot) => (
+                    <option
+                      key={snapshot.item.id}
+                      value={snapshot.item.id}
+                    >
+                      {contextInspectorSnapshotLabel(snapshot)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <ol
+                className="context-inspector-timeline"
+                aria-label="Init Context timeline"
+              >
+                {snapshots.map((snapshot) => {
+                  const selected = snapshot.item.id === item?.id;
+                  const current =
+                    snapshot.item.id === latestSnapshot?.item.id;
+                  return (
+                    <li key={snapshot.item.id}>
+                      <button
+                        type="button"
+                        className={selected ? "selected" : ""}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          onSelectSnapshot?.(snapshot.item.id)
+                        }
+                      >
+                        <span>{contextInspectorTitle(snapshot.item)}</span>
+                        <small>
+                          {formatInitContextSnapshotTime(
+                            snapshot.timestampMs,
+                          )}
+                          {current ? " · Current" : ""}
+                        </small>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+              {hasNewSnapshot ? (
+                <section
+                  className="context-inspector-new-snapshot"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div>
+                    <strong>New snapshot available</strong>
+                    <span>Your current snapshot and scroll are unchanged.</span>
+                  </div>
+                  <button type="button" onClick={onViewLatest}>
+                    View
+                  </button>
+                  <button type="button" onClick={onDismissNewSnapshot}>
+                    Dismiss
+                  </button>
+                </section>
+              ) : null}
+              {!item && requestedItemId ? (
+                <section className="context-inspector-unavailable" role="alert">
+                  <strong>Snapshot unavailable</strong>
+                  <span>
+                    The requested typed snapshot is no longer present in this
+                    thread replay.
+                  </span>
+                  {latestSnapshot ? (
+                    <button type="button" onClick={onViewLatest}>
+                      View latest snapshot
+                    </button>
+                  ) : null}
+                </section>
+              ) : item ? (
+                <ContextInspector
+                  item={item}
+                  modes={modes}
+                  selectedSectionIndex={selectedSectionIndex}
+                  showHeader={false}
+                  onSelectSection={onSelectSection}
+                  onUpdateMode={onUpdateMode}
+                />
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
     </aside>
   );
+}
+
+function contextInspectorSnapshotLabel(snapshot: InitContextSnapshot) {
+  return `${contextInspectorTitle(snapshot.item)} #${snapshot.ordinal} · ${formatInitContextSnapshotTime(snapshot.timestampMs)}`;
+}
+
+function formatInitContextSnapshotTime(timestampMs: number | null) {
+  if (timestampMs === null) {
+    return "Time unavailable";
+  }
+  return new Date(timestampMs).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function ContextInspectorOverview({
@@ -1676,6 +1870,7 @@ function ContextInspectorSection({
   sectionKey,
   uiState,
   dispatchUi,
+  onUpdateMode,
 }: {
   index: number;
   label: string;
@@ -1686,6 +1881,10 @@ function ContextInspectorSection({
   dispatchUi: React.Dispatch<
     Parameters<typeof reduceContextInspectorUiState>[1]
   >;
+  onUpdateMode?: (
+    sectionKey: string,
+    mode: ContextInspectorMode,
+  ) => void;
 }) {
   const mode =
     presentation.availability === "structured"
@@ -1706,17 +1905,26 @@ function ContextInspectorSection({
             <span className="context-section-eyebrow">
               {presentation.eyebrow}
             </span>
-            <h3>{label.trim() || `Section ${index + 1}`}</h3>
+            <h3 tabIndex={-1}>{label.trim() || `Section ${index + 1}`}</h3>
           </div>
-          {mode === "structured" && collapseAll ? (
-            <button
-              type="button"
-              className="context-inspector-collapse"
-              onClick={collapseAll}
-            >
-              Collapse all
-            </button>
-          ) : null}
+          <div className="context-inspector-header-actions">
+            <ContextCopyButton label="Copy section" text={text} />
+            {mode === "structured" && presentation.structured ? (
+              <ContextCopyButton
+                label="Copy structured values"
+                text={JSON.stringify(presentation.structured, null, 2)}
+              />
+            ) : null}
+            {mode === "structured" && collapseAll ? (
+              <button
+                type="button"
+                className="context-inspector-collapse"
+                onClick={collapseAll}
+              >
+                Collapse all
+              </button>
+            ) : null}
+          </div>
         </div>
         <span className="context-inspector-summary-label">
           {presentation.summaryLabel}
@@ -1731,9 +1939,10 @@ function ContextInspectorSection({
             className={mode === "structured" ? "selected" : ""}
             disabled={presentation.availability !== "structured"}
             aria-pressed={mode === "structured"}
-            onClick={() =>
-              dispatchUi({ type: "setMode", sectionKey, mode: "structured" })
-            }
+            onClick={() => {
+              dispatchUi({ type: "setMode", sectionKey, mode: "structured" });
+              onUpdateMode?.(sectionKey, "structured");
+            }}
           >
             Structured
           </button>
@@ -1741,9 +1950,10 @@ function ContextInspectorSection({
             type="button"
             className={mode === "exact" ? "selected" : ""}
             aria-pressed={mode === "exact"}
-            onClick={() =>
-              dispatchUi({ type: "setMode", sectionKey, mode: "exact" })
-            }
+            onClick={() => {
+              dispatchUi({ type: "setMode", sectionKey, mode: "exact" });
+              onUpdateMode?.(sectionKey, "exact");
+            }}
           >
             Exact
           </button>
@@ -1779,14 +1989,57 @@ function ContextInspectorSection({
             <span className="context-section-eyebrow">Audit view</span>
             <strong>Exact model-visible text</strong>
           </div>
-          <span className="context-inline-metric">
-            {formatByteSize(new TextEncoder().encode(text).byteLength)}
-          </span>
+          <div className="context-inspector-header-actions">
+            <span className="context-inline-metric">
+              {formatByteSize(new TextEncoder().encode(text).byteLength)}
+            </span>
+            <ContextCopyButton label="Copy exact text" text={text} />
+          </div>
         </div>
         <pre>{text}</pre>
       </section>
     </>
   );
+}
+
+function ContextCopyButton({
+  label,
+  text,
+}: {
+  label: string;
+  text: string;
+}) {
+  const [status, setStatus] = useState("");
+  return (
+    <span className="context-inspector-copy-control">
+      <button
+        type="button"
+        onClick={() => {
+          void copyContextText(text).then((copied) =>
+            setStatus(copied ? `${label} copied` : "Copy failed"),
+          );
+        }}
+      >
+        {label}
+      </button>
+      <span className="context-inspector-copy-status" aria-live="polite">
+        {status}
+      </span>
+    </span>
+  );
+}
+
+export async function copyContextText(
+  text: string,
+  writeText: (value: string) => Promise<void> = (value) =>
+    navigator.clipboard.writeText(value),
+): Promise<boolean> {
+  try {
+    await writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function StructuredContextFacts({

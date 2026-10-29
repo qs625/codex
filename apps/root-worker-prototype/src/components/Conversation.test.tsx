@@ -72,6 +72,8 @@ test("context row is selectable and does not borrow tool execution status", () =
   assert.match(markup, /Init Context/);
   assert.match(markup, /2 sections/);
   assert.match(markup, /13 B captured/);
+  assert.match(markup, /<button[^>]*>Skills<\/button>/);
+  assert.match(markup, /<button[^>]*>Apps<\/button>/);
   assert.doesNotMatch(markup, /completed/);
 });
 

@@ -38,6 +38,7 @@ const {
   browserTabLabel,
   ContextInspector,
   ContextInspectorPanel,
+  copyContextText,
   buildGitGraphVisualModel,
   buildGitGraphMainlineAnchors,
   buildCwdTreeExpandedDirectoryLookup,
@@ -137,7 +138,7 @@ test("context inspector renders structured facts and exact model-visible text", 
     />,
   );
 
-  assert.match(overview, /Context Inspector/);
+  assert.match(overview, /Init Context/);
   assert.match(overview, /Skill context UI summary/);
   assert.match(overview, /Permission context UI summary/);
   assert.match(detail, /imagegen/);
@@ -156,20 +157,30 @@ test("context inspector renders structured facts and exact model-visible text", 
   assert.doesNotMatch(detail, /provenance|complete source/i);
 });
 
-test("context inspector panel keeps its own identity and close control", () => {
+test("init context panel is a persistent route without a close control", () => {
+  const item = {
+    type: "injectedContext" as const,
+    id: "context-panel",
+    kind: "compactionBoundary" as const,
+    injectionReason: "compaction",
+    title: "Initialization Context",
+    preview: "Captured at compaction",
+    sections: [{ label: "Tools", text: "exact tools" }],
+  };
   const markup = renderToStaticMarkup(
     <ContextInspectorPanel
-      item={{
-        type: "injectedContext",
-        id: "context-panel",
-        kind: "compactionBoundary",
-        injectionReason: "compaction",
-        title: "Initialization Context",
-        preview: "Captured at compaction",
-        sections: [{ label: "Tools", text: "exact tools" }],
-      }}
+      threadId="thread-1"
+      snapshots={[
+        {
+          item,
+          ordinal: 1,
+          timestampMs: 1_785_737_385_000,
+          turnId: "turn-1",
+        },
+      ]}
+      item={item}
+      requestedItemId={item.id}
       selectedSectionIndex={null}
-      onClose={() => {}}
       onSelectSection={() => {}}
     />,
   );
@@ -177,13 +188,15 @@ test("context inspector panel keeps its own identity and close control", () => {
   assert.match(markup, /id="context-inspector-panel"/);
   assert.match(markup, /aria-labelledby="context-inspector-title"/);
   assert.match(markup, /id="context-inspector-title"/);
-  assert.match(markup, /aria-label="Close Context Inspector"/);
+  assert.match(markup, /Init Context/);
+  assert.match(markup, /aria-label="Init Context snapshot"/);
+  assert.doesNotMatch(markup, /Close Context Inspector/);
   assert.match(markup, /Context after compaction/);
   assert.match(markup, /Tools/);
   assert.doesNotMatch(markup, /Thread Analysis/);
 });
 
-test("context selection opens the peer RightPanel view and restores the previous view", () => {
+test("init context is a persistent typed RightPanel route", () => {
   const { appSource, rightPanelSource, stylesSource } = readSources([
     "app",
     "rightPanel",
@@ -192,46 +205,39 @@ test("context selection opens the peer RightPanel view and restores the previous
 
   assert.match(
     appSource,
-    /function selectInjectedContext\(itemId: string\)[\s\S]*const selection = \{[\s\S]*itemId,[\s\S]*sectionIndex: null,[\s\S]*injectedContextSelectionsByThreadRef\.current\.set\([\s\S]*setInjectedContextSelection\(selection\)/,
+    /const initContextSnapshots = useMemo\([\s\S]*collectInitContextSnapshots\(selectedThread\)/,
   );
   const selectionHandler = sourceSlice(
     appSource,
-    "function selectInjectedContext(itemId: string)",
+    "function selectInjectedContext(",
     "function selectInjectedContextSection",
   );
   assert.match(
     selectionHandler,
-    /previousContextInspectorViewRef\.current = rightPanelView[\s\S]*setInjectedContextSelection\(selection\)[\s\S]*setRightPanelView\("context-inspector"\)[\s\S]*setIsRightPanelCollapsed\(false\)/,
+    /updateInitContextPreference[\s\S]*snapshotId: itemId[\s\S]*setRightPanelView\("context-inspector"\)[\s\S]*setIsRightPanelCollapsed\(false\)/,
   );
-  assert.match(
-    appSource,
-    /function closeContextInspector\(\)[\s\S]*previousContextInspectorViewRef\.current[\s\S]*previousView === "context-inspector" \? "skills" : previousView[\s\S]*requestAnimationFrame[\s\S]*trigger\?\.focus\(\)/,
-  );
-  assert.match(
-    appSource,
-    /function handleSetRightPanelView\(view: RightPanelView\)[\s\S]*view === "context-inspector"[\s\S]*rightPanelView !== "context-inspector"[\s\S]*previousContextInspectorViewRef\.current = rightPanelView[\s\S]*setRightPanelView\(view\)/,
-  );
+  assert.doesNotMatch(appSource, /previousContextInspectorViewRef|closeContextInspector/);
   assert.doesNotMatch(
     appSource,
     /has-context-inspector|context-inspector-track|<ContextInspectorPanel/,
   );
-  assert.match(rightPanelSource, /view: "context-inspector"[\s\S]*label: "Context Inspector"/);
+  assert.match(rightPanelSource, /view: "context-inspector"[\s\S]*label: "Init Context"/);
   assert.match(
     rightPanelSource,
-    /effectiveActiveView === "context-inspector"[\s\S]*<ContextInspectorPanel/,
+    /activeView === "context-inspector"[\s\S]*<ContextInspectorPanel/,
   );
+  assert.doesNotMatch(rightPanelSource, /effectiveActiveView|context-inspector-close/);
   assert.match(
-    rightPanelSource,
-    /event\.key !== "Escape"[\s\S]*event\.preventDefault\(\)[\s\S]*event\.stopPropagation\(\)[\s\S]*onClose\(\)/,
+    appSource,
+    /useEffect\(\(\) => \{\s*if \(!selectedThreadId\) \{\s*return;\s*\}\s*void refreshThreadGoal\(selectedThreadId\);\s*\}, \[selectedThreadId\]\);/,
   );
   assert.match(stylesSource, /\.context-inspector-view \{[\s\S]*flex: 1;/);
   assert.doesNotMatch(stylesSource, /context-inspector-dock|has-context-inspector/);
   assert.equal(appSource.match(/<RightPanel\b/g)?.length, 1);
 });
 
-test("context inspector is a selected RightPanel rail view", () => {
-  const markup = renderRightPanel(makeThread([]), "context-inspector", null, {
-    contextInspectorItem: {
+test("init context is an always-enabled selected RightPanel rail view", () => {
+  const item = {
       type: "injectedContext",
       id: "compact-context",
       kind: "compactionBoundary",
@@ -239,17 +245,154 @@ test("context inspector is a selected RightPanel rail view", () => {
       title: "Init Context",
       preview: "Captured after compaction",
       sections: [{ label: "Instructions", text: "exact instructions" }],
-    },
+    } as const;
+  const markup = renderRightPanel(makeThread([]), "context-inspector", null, {
+    contextInspectorItem: item,
+    contextInspectorSnapshots: [
+      { item, ordinal: 1, timestampMs: null, turnId: "turn-1" },
+    ],
   });
 
-  assert.match(markup, /aria-label="Context Inspector"/);
+  assert.match(markup, /aria-label="Init Context"/);
   assert.match(
     markup,
-    /aria-label="Context Inspector"[^>]*aria-current="page"/,
+    /aria-label="Init Context"[^>]*aria-current="page"/,
   );
   assert.match(markup, /id="context-inspector-panel"/);
   assert.match(markup, /Captured after compaction/);
   assert.doesNotMatch(markup, /<h2>Thread Analysis<\/h2>/);
+});
+
+test("init context route stays active and enabled without snapshots", () => {
+  const markup = renderRightPanel(
+    makeThread([]),
+    "context-inspector",
+    null,
+    {
+      contextInspectorItem: null,
+      contextInspectorSnapshots: [],
+    },
+  );
+
+  assert.match(markup, /No Init Context snapshots/);
+  assert.match(markup, /aria-label="Init Context"[^>]*aria-current="page"/);
+  assert.doesNotMatch(markup, /aria-label="Init Context"[^>]*disabled/);
+  assert.doesNotMatch(markup, /<h2>Thread Analysis<\/h2>/);
+});
+
+test("init context keeps snapshot identity atomic and reports newer snapshots", () => {
+  const initial = {
+    type: "injectedContext" as const,
+    id: "context-initial",
+    kind: "initialization" as const,
+    title: "Initial",
+    preview: "Initial snapshot",
+    sections: [{ id: "skills", label: "Skills", text: "initial-only" }],
+  };
+  const compact = {
+    type: "injectedContext" as const,
+    id: "context-compact",
+    kind: "compactionBoundary" as const,
+    injectionReason: "compaction",
+    title: "Compact",
+    preview: "Latest snapshot",
+    sections: [{ id: "tools", label: "Tools", text: "latest-only" }],
+  };
+  const markup = renderToStaticMarkup(
+    <ContextInspectorPanel
+      threadId="thread-1"
+      snapshots={[
+        { item: initial, ordinal: 1, timestampMs: 100, turnId: "turn-1" },
+        { item: compact, ordinal: 2, timestampMs: 200, turnId: "turn-2" },
+      ]}
+      item={initial}
+      requestedItemId={initial.id}
+      selectedSectionIndex={null}
+      hasNewSnapshot
+    />,
+  );
+
+  assert.match(markup, /New snapshot available/);
+  assert.match(markup, /Initial snapshot/);
+  assert.doesNotMatch(markup, /latest-only/);
+  assert.match(markup, /Current/);
+  assert.match(markup, /aria-live="polite"/);
+});
+
+test("init context exposes stable copy labels and accessible copy status", async () => {
+  const item = {
+    type: "injectedContext" as const,
+    id: "context-copy",
+    title: "Copy",
+    preview: "Copy snapshot",
+    sections: [
+      {
+        label: "Skills",
+        text: "exact skill text",
+        structured: {
+          type: "skills" as const,
+          skills: [],
+          rootAliases: [],
+          totalCount: 0,
+          omittedCount: 0,
+          truncatedDescriptionChars: 0,
+          truncatedDescriptionCount: 0,
+        },
+      },
+    ],
+  };
+  const markup = renderToStaticMarkup(
+    <ContextInspector
+      item={item}
+      selectedSectionIndex={0}
+      onSelectSection={() => {}}
+    />,
+  );
+  const writes: string[] = [];
+
+  assert.match(markup, />Copy section<\/button>/);
+  assert.match(markup, />Copy structured values<\/button>/);
+  assert.match(markup, />Copy exact text<\/button>/);
+  assert.equal(markup.match(/aria-live="polite"/g)?.length, 3);
+  assert.equal(
+    await copyContextText("exact skill text", async (value) => {
+      writes.push(value);
+    }),
+    true,
+  );
+  assert.deepEqual(writes, ["exact skill text"]);
+  assert.equal(
+    await copyContextText("exact skill text", async () => {
+      throw new Error("denied");
+    }),
+    false,
+  );
+});
+
+test("init context preserves unavailable requested identity with a latest recovery path", () => {
+  const latest = {
+    type: "injectedContext" as const,
+    id: "context-latest",
+    title: "Latest",
+    preview: "Latest snapshot",
+    sections: [],
+  };
+  const markup = renderToStaticMarkup(
+    <ContextInspectorPanel
+      threadId="thread-1"
+      snapshots={[
+        { item: latest, ordinal: 1, timestampMs: null, turnId: "turn-1" },
+      ]}
+      item={null}
+      requestedItemId="context-missing"
+      selectedSectionIndex={null}
+    />,
+  );
+
+  assert.match(markup, /Snapshot unavailable/);
+  assert.match(markup, /Unavailable snapshot/);
+  assert.match(markup, /View latest snapshot/);
+  assert.doesNotMatch(markup, /Latest snapshot/);
 });
 
 test("context inspector renders every structured variant without deriving Markdown cards", () => {
@@ -740,6 +883,9 @@ function renderRightPanel(
     contextInspectorItem?: React.ComponentProps<
       typeof RightPanel
     >["contextInspectorItem"];
+    contextInspectorSnapshots?: React.ComponentProps<
+      typeof RightPanel
+    >["contextInspectorSnapshots"];
   },
 ) {
   if (
@@ -809,7 +955,8 @@ function renderRightPanel(
       modelContextWindowOverride={options?.modelContextWindowOverride}
       todoItems={options?.todoItems ?? []}
       contextInspectorItem={options?.contextInspectorItem}
-      onCloseContextInspector={() => {}}
+      contextInspectorSnapshots={options?.contextInspectorSnapshots}
+      contextInspectorRequestedItemId={options?.contextInspectorItem?.id ?? null}
       onSelectContextInspectorSection={() => {}}
     />,
   );

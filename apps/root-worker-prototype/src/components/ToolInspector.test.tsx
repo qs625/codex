@@ -46,7 +46,8 @@ test("tool inspector is an independent workspace surface", () => {
   assert.match(closeHandler, /data-tool-group-entry-ids/);
   assert.doesNotMatch(closeHandler, /setRightPanelView|previousRightPanelView/);
   assert.doesNotMatch(rightPanelSource, /ToolInspector|toolInspector/);
-  assert.match(
+  assert.doesNotMatch(rightPanelSource, /context-inspector-close/);
+  assert.doesNotMatch(
     rightPanelSource,
     /document\.getElementById\("tool-inspector-panel"\)[\s\S]*return;/,
   );

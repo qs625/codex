@@ -1388,7 +1388,10 @@ export function ConversationPanel({
   onRunSlashCommand: (commandId: ComposerSlashCommandId) => void;
   onUpdateRunConfig: (selection: RunConfigSelection) => void;
   onSendMessage: () => void;
-  onSelectInjectedContext: (itemId: string) => void;
+  onSelectInjectedContext: (
+    itemId: string,
+    sectionIndex?: number | null,
+  ) => void;
   onSelectToolTransaction: (itemId: string, trigger: HTMLElement) => void;
   inspectableToolTransactionIds: ReadonlySet<string>;
   isToolInspectorOpen: boolean;
