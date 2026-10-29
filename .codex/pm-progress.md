@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: exact `/self` project/thread contract and a controlled annotation/review capability
   files: `electron/appAnnotation.cjs`, its tests and main/preload wiring; `src/components/AppAnnotation.tsx`, its tests, App entry, electron types and styles
   base_commit: `43c5b411ee`
-  status: implementation_complete_waiting_design_revalidation
-  next_action: UI design lead must resolve the fixed reviewer's two P1 blockers and obtain PASS; implementation owner must audit cancel-after-dispatch/late-ack behavior against the resulting contract before PM acceptance.
-  validation: Implementation commit `f0027a8eda` has fixed code reviewer PASS, 141/141 focused tests, production build PASS and clean worktree. Revised design now passes 14-step/43-image loading, 400x900 overflow, real narrow image, focus-ring and console checks, but its fixed reviewer remains BLOCKED on two P1s: cancel-after-dispatch can misstate “not sent”/drop draft without reconciliation, and reference provenance claims lack required source/version/SHA evidence.
-  commit: design `43c5b411ee` pending revision; implementation `f0027a8eda74f0ff5703483ac4ab60cd00f4e05b`
+  status: implementation_rework_architecture_review
+  next_action: Owner syncs canonical design `6aa6e88fa`, proposes the minimal durable PendingAnnotationDelivery/request-id reconciliation architecture, then implements after PM GO and obtains fixed code reviewer PASS.
+  validation: Final design is `.morpheus/design/annotate-self/review.html` at `6aa6e88fa`; its own fixed child reviewer passed the third round with 0 P0/P1/P2. The board has 15 states and 46/46 loaded images, real 400x900 evidence with zero overflow, keyboard focus evidence and zero console errors/warnings. Implementation `f0027a8eda` previously passed 141/141 focused tests and code review, but read-only audit confirmed a P1: post-dispatch cancel clears renderer draft/request identity while `turn/start` may succeed, late ack is ignored, memory cache is not reload-durable, and ordinary retry can duplicate. It must not merge before durable barrier/reconciliation rework.
+  commit: final design `6aa6e88fa`; implementation base `f0027a8eda74f0ff5703483ac4ab60cd00f4e05b` pending rework
 
 - id: feature-inter-agent-mentions
   owner: unassigned
