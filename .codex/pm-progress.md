@@ -16,9 +16,9 @@ Keep only current delivery state and work with a concrete next action. Historica
   files: `electron/appAnnotation.cjs`, its tests and main/preload wiring; `src/components/AppAnnotation.tsx`, its tests, App entry, electron types and styles
   base_commit: `43c5b411ee`
   status: implementation_rework_in_progress
-  next_action: Designer clarifies the safe reduced contract and obtains its reviewer PASS; owner implements the dedicated durable delivery store plus typed AppAnnotation positive-history reconciliation, with post-dispatch absence remaining unresolved/blocked, then obtains fixed code reviewer PASS.
+  next_action: Owner merges design clarification `1017ab450`, completes durable delivery/typed AppAnnotation/positive-only reconciliation and UI wiring, then obtains fixed code reviewer PASS and runs A1-A11 plus app-server build.
   validation: Final design is `.morpheus/design/annotate-self/review.html` at `6aa6e88fa`; its own fixed child reviewer passed the third round with 0 P0/P1/P2. Implementation `f0027a8eda` previously passed 141/141 focused tests and code review, but read-only audit confirmed a P1: post-dispatch cancel can lose identity while `turn/start` succeeds. Architecture audit then proved native turn submission has no authority that can atomically persist clientRequestId with durable turn acceptance; a mapping table would permit false-positive/false-negative half states. PM rejected a new AppAnnotation admission inbox/drainer as disproportionate and selected the safe reduced contract: pre-dispatch can be confirmed unsubmitted; post-dispatch reconciliation is positive typed-history evidence or durable unresolved/blocked, never absence-as-negative or automatic retry.
-  commit: final design `6aa6e88fa`; implementation base `f0027a8eda74f0ff5703483ac4ab60cd00f4e05b` with canonical merge, rework pending
+  commit: final design `6aa6e88fa`; B-path clarification `1017ab450f54f431c5a55befe0f4297807f15c1f`; implementation base `f0027a8eda74f0ff5703483ac4ab60cd00f4e05b` with rework in progress
 
 - id: feature-inter-agent-mentions
   owner: unassigned
