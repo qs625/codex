@@ -46,6 +46,8 @@ PM 负责维护开发 owner 与 UI design 小队的职责、状态和长期复�
 
 UI 设计产物统一维护在 `.morpheus/design/<requirement-slug>/`。每个需求一个独立目录，只保留最终权威 `review.html` 和 `assets/` 图片；修订原地更新，不创建并行版本或把新产物散落到其他目录。PM 在验收 designer 交付时检查目录归属、唯一权威 HTML、图片引用和 reviewer PASS。
 
+UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `review.html`、关键交互 contract、实现范围与主要取舍，状态记为 `design_complete_awaiting_user_approval`。只有用户对该设计明确确认后，PM 才能派发开发 owner、进入产品代码实现或把状态改为 implementation in progress；沉默、仅查看设计稿、designer/reviewer PASS、PM 自行认可或既有宽泛产品授权都不能替代这次确认。用户要求修改时，designer 必须原地更新同一份权威设计并重新经过 reviewer，随后再次请求用户确认。该门禁不追溯阻断用户确认前已经明确授权且正在实施或交付的任务。
+
 任务需要额外专业能力、独立 code review 或并行研究时可以增加临时 subagent；任务结束后不再需要的临时成员应及时关闭。受磁盘容量限制，开发 worktree 当前上限仍为三个：新增开发 agent 必须等待并复用空闲的固定 dev checkout，不得自行创建第四个或更多 worktree；确需扩容时先向用户说明收益、磁盘成本和回收方案并取得同意。不修改产品代码的设计、研究或 review agent 可以不占用 worktree。
 
 | Checkout | 固定 owner |
@@ -91,10 +93,11 @@ UI 设计产物统一维护在 `.morpheus/design/<requirement-slug>/`。每个�
 ## 标准流程
 
 1. 明确 contract，检查 progress、依赖、冲突和 checkout。
-2. 更新 progress/plan，向固定 owner 派发完整 brief。
-3. owner 完成后先记录回报，再按设计意图、不变量、禁止路径和回归矩阵验收。
-4. 不符合 brief、遗漏关键层或复杂度无证据时要求返工；明显超范围时要求比较更简单方案。
-5. 用 Git merge 回收，通过风险判断完成 Capsule 交付，并记录 installed-effective 证据。
+2. UI 工作先完成唯一权威设计与 reviewer PASS，向用户提交设计并等待明确确认；确认前不得派发产品实现。
+3. 获得所需确认后更新 progress/plan，向固定 owner 派发完整 brief。
+4. owner 完成后先记录回报，再按设计意图、不变量、禁止路径和回归矩阵验收。
+5. 不符合 brief、遗漏关键层或复杂度无证据时要求返工；明显超范围时要求比较更简单方案。
+6. 用 Git merge 回收，通过风险判断完成 Capsule 交付，并记录 installed-effective 证据。
 
 收到 child 完成通知后继续协调；不要阻塞式等待。另一个 agent 要求状态或决策时，必须通过 `followup_task` 正式回报。不要主动创建 goal。
 
