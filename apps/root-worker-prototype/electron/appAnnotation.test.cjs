@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const {
-  createAppAnnotationController,
+  createAppAnnotationController: createAppAnnotationControllerImpl,
   formatAppAnnotationPrompt,
   normalizeSubmission,
   windowGeometryMatches,
@@ -35,7 +35,63 @@ function fakeCapture() {
   return {
     getSize: () => ({ width: 2400, height: 1600 }),
     isEmpty: () => false,
+    toPNG: () => Buffer.from("fake-png"),
   };
+}
+
+function createAppAnnotationController(options) {
+  const deliveries = new Map();
+  const completed = [];
+  const deliveryStore = {
+    async prepare(input) {
+      const existing = deliveries.get(input.requestId);
+      if (existing) {
+        return { record: structuredClone(existing), cleanupErrors: [] };
+      }
+      const record = {
+        ...structuredClone(input),
+        version: 1,
+        screenshot: { sha256: "a".repeat(64), mimeType: "image/png", size: 8 },
+        state: "prepared",
+        createdAt: "2026-10-29T08:00:00.000Z",
+        updatedAt: "2026-10-29T08:00:00.000Z",
+        lastError: null,
+      };
+      deliveries.set(input.requestId, record);
+      return { record: structuredClone(record), cleanupErrors: [] };
+    },
+    async update(requestId, state, fields = {}) {
+      const record = deliveries.get(requestId);
+      if (!record) {
+        const error = new Error("missing delivery");
+        error.code = "DELIVERY_NOT_FOUND";
+        throw error;
+      }
+      Object.assign(record, fields, { state });
+      return { record: structuredClone(record), cleanupErrors: [] };
+    },
+    async acknowledge(requestId, acknowledgement) {
+      deliveries.delete(requestId);
+      completed.push(structuredClone(acknowledgement));
+      return { acknowledgement, cleanupErrors: [] };
+    },
+    async destroy(requestId) {
+      return { destroyed: deliveries.delete(requestId), cleanupErrors: [] };
+    },
+    async snapshot() {
+      return {
+        deliveries: [...deliveries.values()].map((value) => structuredClone(value)),
+        completed: completed.map((value) => structuredClone(value)),
+        cleanupErrors: [],
+      };
+    },
+  };
+  return createAppAnnotationControllerImpl({
+    deliveryStore,
+    findAcknowledgement: async () => null,
+    resolveSelfThread: async () => ({ id: "self-thread" }),
+    ...options,
+  });
 }
 
 function flushAsyncWork() {
@@ -57,7 +113,7 @@ function createHarness(overrides = {}) {
       sends.push(payload);
       return {
         thread: { id: "self-thread" },
-        turn: { id: "turn-ack-1" },
+        turn: { id: "turn-ack-1", status: "completed" },
       };
     },
     ...overrides,
@@ -112,12 +168,15 @@ test("App annotation binds one exact window and acknowledges only /self", async 
     },
   });
   assert.equal(harness.getSendCount(), 1);
-  assert.equal(harness.sends[0].project.path, "/self");
-  assert.match(harness.sends[0].text, /Window identity: 7/);
-  assert.match(harness.sends[0].text, /Session generation: 1/);
-  assert.match(harness.sends[0].text, /Display scale factor: 2/);
-  assert.match(harness.sends[0].text, /Keep this action visible/);
-  assert.doesNotMatch(harness.sends[0].text, /screenshot attached/i);
+  assert.equal(harness.sends[0].thread.id, "self-thread");
+  assert.match(harness.sends[0].appAnnotation.prompt, /Window identity: 7/);
+  assert.match(harness.sends[0].appAnnotation.prompt, /Session generation: 1/);
+  assert.match(harness.sends[0].appAnnotation.prompt, /Display scale factor: 2/);
+  assert.match(harness.sends[0].appAnnotation.prompt, /Keep this action visible/);
+  assert.doesNotMatch(
+    harness.sends[0].appAnnotation.prompt,
+    /screenshot attached/i,
+  );
 });
 
 test("missing or invalid /self blocks before capture and send", async () => {
@@ -196,7 +255,7 @@ test("same window request id shares in-flight send and reconciles late ack", asy
     generation: 1,
     selections: [selection],
   });
-  const retry = controller.retry(window, {
+  const retry = controller.submit(window, {
     requestId: "request-1",
     generation: 1,
     selections: [selection],
@@ -205,11 +264,11 @@ test("same window request id shares in-flight send and reconciles late ack", asy
   assert.equal(sendCount, 1);
   resolveSend({
     thread: { id: "self-thread" },
-    turn: { id: "turn-late" },
+    turn: { id: "turn-late", status: "completed" },
   });
   const [firstResult, retryResult] = await Promise.all([first, retry]);
   assert.deepEqual(retryResult, firstResult);
-  const reconciled = await controller.retry(window, {
+  const reconciled = await controller.submit(window, {
     requestId: "request-1",
     generation: 1,
     selections: [selection],
@@ -218,7 +277,7 @@ test("same window request id shares in-flight send and reconciles late ack", asy
   assert.equal(sendCount, 1);
 });
 
-test("send failure keeps the session retryable with the same request id", async () => {
+test("send failure becomes durable unresolved and never retries ambiguously", async () => {
   let sendCount = 0;
   const controller = createAppAnnotationController({
     captureWindow: async () => fakeCapture(),
@@ -227,13 +286,7 @@ test("send failure keeps the session retryable with the same request id", async 
     resolveSelfProject: async () => project,
     sendToSelf: async () => {
       sendCount += 1;
-      if (sendCount === 1) {
-        throw new Error("temporary turn/start failure");
-      }
-      return {
-        thread: { id: "self-thread" },
-        turn: { id: "turn-retry" },
-      };
+      throw new Error("ambiguous turn/start transport failure");
     },
   });
   const window = fakeWindow();
@@ -247,17 +300,158 @@ test("send failure keeps the session retryable with the same request id", async 
     selections: [selection],
   });
   assert.equal(failed.ok, false);
-  assert.equal(failed.error.code, "SEND_TO_SELF_FAILED");
-  assert.equal(failed.error.retryable, true);
-  const retried = await controller.retry(window, {
-    requestId: "request-retry",
+  assert.equal(failed.error.code, "DELIVERY_UNCERTAIN");
+  assert.equal(failed.error.retryable, false);
+  const reconciled = await controller.reconcile();
+  assert.equal(reconciled.deliveries[0].requestId, "request-retry");
+  assert.equal(reconciled.deliveries[0].state, "delivery_uncertain");
+  assert.equal(sendCount, 1);
+});
+
+test("post-dispatch stop waiting retains payload and late ack settles the request", async () => {
+  let resolveSend;
+  const sendPromise = new Promise((resolve) => {
+    resolveSend = resolve;
+  });
+  const controller = createAppAnnotationController({
+    captureWindow: async () => fakeCapture(),
+    now: () => new Date("2026-10-29T08:00:00.000Z"),
+    readWindowGeometry: () => geometry,
+    resolveSelfProject: async () => project,
+    sendToSelf: async () => sendPromise,
+  });
+  const window = fakeWindow();
+  await controller.start(window, {
+    requestId: "request-stop",
+    generation: 1,
+  });
+  const submission = controller.submit(window, {
+    requestId: "request-stop",
     generation: 1,
     selections: [selection],
   });
-  assert.equal(retried.ok, true);
-  assert.equal(retried.acknowledgement.requestId, "request-retry");
-  assert.equal(retried.acknowledgement.ackId, "turn-retry");
-  assert.equal(sendCount, 2);
+  await flushAsyncWork();
+  const stopped = await controller.stopWaiting(window, {
+    requestId: "request-stop",
+    generation: 1,
+  });
+  assert.equal(stopped.ok, true);
+  assert.equal(stopped.delivery.state, "delivery_uncertain");
+  assert.equal(stopped.delivery.payload.selections.length, 1);
+  resolveSend({
+    thread: { id: "self-thread" },
+    turn: { id: "turn-late", status: "completed" },
+  });
+  const result = await submission;
+  assert.equal(result.ok, true);
+  const reconciled = await controller.reconcile();
+  assert.equal(reconciled.deliveries.length, 0);
+  assert.equal(reconciled.acknowledgements[0].ackId, "turn-late");
+});
+
+test("stop waiting before prepare prevents dispatch and confirms unsubmitted", async () => {
+  let resolveThread;
+  let sendCount = 0;
+  let currentGeometry = geometry;
+  const threadPromise = new Promise((resolve) => {
+    resolveThread = resolve;
+  });
+  const controller = createAppAnnotationController({
+    captureWindow: async () => fakeCapture(),
+    now: () => new Date("2026-10-29T08:00:00.000Z"),
+    readWindowGeometry: () => currentGeometry,
+    resolveSelfProject: async () => project,
+    resolveSelfThread: async () => threadPromise,
+    sendToSelf: async () => {
+      sendCount += 1;
+      throw new Error("must not dispatch");
+    },
+  });
+  const window = fakeWindow();
+  await controller.start(window, {
+    requestId: "request-stop-early",
+    generation: 1,
+  });
+  const submission = controller.submit(window, {
+    requestId: "request-stop-early",
+    generation: 1,
+    selections: [selection],
+  });
+  const stopped = controller.stopWaiting(window, {
+    requestId: "request-stop-early",
+    generation: 1,
+  });
+  currentGeometry = null;
+  controller.teardownWindow(window.id);
+  resolveThread({ id: "self-thread" });
+  const [submissionResult, stoppedResult] = await Promise.all([
+    submission,
+    stopped,
+  ]);
+  assert.equal(submissionResult.ok, false);
+  assert.equal(submissionResult.error.code, "SESSION_CANCELLED");
+  assert.equal(stoppedResult.ok, true);
+  assert.equal(stoppedResult.delivery.state, "confirmed_unsubmitted");
+  assert.equal(sendCount, 0);
+});
+
+test("completed acknowledgement wins a later stop-waiting race", async () => {
+  const { controller } = createHarness();
+  const window = fakeWindow();
+  await controller.start(window, {
+    requestId: "request-settled",
+    generation: 1,
+  });
+  const submitted = await controller.submit(window, {
+    requestId: "request-settled",
+    generation: 1,
+    selections: [selection],
+  });
+  const stopped = await controller.stopWaiting(window, {
+    requestId: "request-settled",
+    generation: 1,
+  });
+  assert.equal(submitted.ok, true);
+  assert.equal(stopped.ok, true);
+  assert.deepEqual(stopped.acknowledgement, submitted.acknowledgement);
+});
+
+test("typed history positive match settles while history absence remains unresolved", async () => {
+  let matched = false;
+  const controller = createAppAnnotationController({
+    captureWindow: async () => fakeCapture(),
+    now: () => new Date("2026-10-29T08:00:00.000Z"),
+    readWindowGeometry: () => geometry,
+    resolveSelfProject: async () => project,
+    findAcknowledgement: async (record) =>
+      matched
+        ? {
+            type: "SEND_ACKNOWLEDGED",
+            requestId: record.requestId,
+            destinationPath: "/self",
+            threadId: "self-thread",
+            ackId: "turn-from-history",
+            selectionCount: 1,
+            acknowledgedAt: "2026-10-29T08:01:00.000Z",
+          }
+        : null,
+    sendToSelf: async () => {
+      throw new Error("connection lost");
+    },
+  });
+  const window = fakeWindow();
+  await controller.start(window, { requestId: "request-history", generation: 1 });
+  await controller.submit(window, {
+    requestId: "request-history",
+    generation: 1,
+    selections: [selection],
+  });
+  const absent = await controller.reconcile();
+  assert.equal(absent.deliveries[0].state, "delivery_uncertain");
+  matched = true;
+  const accepted = await controller.reconcile();
+  assert.equal(accepted.deliveries.length, 0);
+  assert.equal(accepted.acknowledgements[0].ackId, "turn-from-history");
 });
 
 test("delivery revalidates geometry and session after deferred /self resolution", async () => {
@@ -279,7 +473,7 @@ test("delivery revalidates geometry and session after deferred /self resolution"
       sendCount += 1;
       return {
         thread: { id: "self-thread" },
-        turn: { id: "turn-1" },
+        turn: { id: "turn-1", status: "completed" },
       };
     },
   });
@@ -391,7 +585,7 @@ test("request id dedupe is window scoped and teardown releases completed state",
     resolveSelfProject: async () => project,
     sendToSelf: async () => ({
       thread: { id: `self-thread-${++sendCount}` },
-      turn: { id: `turn-${sendCount}` },
+      turn: { id: `turn-${sendCount}`, status: "completed" },
     }),
   });
   const firstWindow = fakeWindow(1);
@@ -411,7 +605,7 @@ test("request id dedupe is window scoped and teardown releases completed state",
   controller.teardownWindow(1);
   assert.equal(
     (
-      await controller.retry(firstWindow, {
+      await controller.submit(firstWindow, {
         requestId: "same-request",
         generation: 1,
         selections: [selection],

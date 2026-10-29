@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { AppAnnotation } from "./AppAnnotation";
+import {
+  AppAnnotation,
+  reconciliationContextMatches,
+  stopContextMatches,
+} from "./AppAnnotation";
 
 test("App annotation exposes one stable global entry", () => {
   const markup = renderToStaticMarkup(<AppAnnotation />);
@@ -22,11 +26,39 @@ test("App annotation keeps request generation and typed ack state local", () => 
   assert.match(source, /requestIdRef\.current !== activeRequestId/);
   assert.match(source, /setAcknowledgement\(result\.acknowledgement\)/);
   assert.match(source, /setSelections\(\[\]\);\s*setPhase\("success"\)/);
-  assert.match(source, /Retry send to \/self/);
+  assert.doesNotMatch(source, /Retry send to \/self/);
+  assert.match(source, /Stop waiting/);
+  assert.match(source, /Continue waiting/);
+  assert.match(source, /may already have been sent to \/self/);
+  assert.match(source, /Destroy local payload/);
   assert.match(source, /role="alert"/);
   assert.match(source, /role="status"/);
   assert.match(source, /event\.key === "Escape"/);
   assert.match(source, /event\.key !== "Tab"/);
+});
+
+test("a deferred mount reconciliation cannot replace a newer session", () => {
+  const mount = { epoch: 1, generation: 0, requestId: "" };
+  assert.equal(reconciliationContextMatches(mount, mount), true);
+  assert.equal(
+    reconciliationContextMatches(
+      { epoch: 2, generation: 1, requestId: "new-request" },
+      mount,
+    ),
+    false,
+  );
+});
+
+test("a deferred stop rejection cannot replace a newer delivery state", () => {
+  const stopped = { epoch: 1, generation: 3, requestId: "request-1" };
+  assert.equal(stopContextMatches(stopped, stopped), true);
+  assert.equal(
+    stopContextMatches(
+      { epoch: 2, generation: 4, requestId: "request-2" },
+      stopped,
+    ),
+    false,
+  );
 });
 
 test("App annotation IPC has no renderer-supplied destination", () => {
@@ -43,7 +75,8 @@ test("App annotation IPC has no renderer-supplied destination", () => {
     "utf8",
   );
   assert.match(preloadSource, /probeAppAnnotation:appAnnotation:probe/);
-  assert.match(preloadSource, /retryAppAnnotation:appAnnotation:retry/);
+  assert.doesNotMatch(preloadSource, /appAnnotation:retry/);
+  assert.match(preloadSource, /reconcileAppAnnotation:appAnnotation:reconcile/);
   assert.match(
     mainSource,
     /BrowserWindow\.fromWebContents\(event\.sender\)[\s\S]*appAnnotationController\.start\(window, payload\)/,

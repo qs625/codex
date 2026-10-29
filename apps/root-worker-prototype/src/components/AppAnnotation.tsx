@@ -17,6 +17,8 @@ type AnnotationPhase =
   | "annotating"
   | "review"
   | "sending"
+  | "reconciling"
+  | "blocked"
   | "success"
   | "error";
 
@@ -49,6 +51,8 @@ type AnnotationAcknowledgement = {
   acknowledgedAt: string;
 };
 
+type PendingDelivery = PendingAppAnnotationDelivery;
+
 type PendingRegion = {
   id: string;
   rect: AnnotationRect;
@@ -56,6 +60,7 @@ type PendingRegion = {
 };
 
 type DrawOrigin = { x: number; y: number; pointerId: number };
+const DISMISSED_ACKS_KEY = "morpheus.appAnnotation.dismissedAcks";
 
 export function AppAnnotation() {
   const [phase, setPhase] = useState<AnnotationPhase>("closed");
@@ -69,13 +74,22 @@ export function AppAnnotation() {
   const [error, setError] = useState<AnnotationError | null>(null);
   const [acknowledgement, setAcknowledgement] =
     useState<AnnotationAcknowledgement | null>(null);
+  const [pendingDelivery, setPendingDelivery] =
+    useState<PendingDelivery | null>(null);
+  const [showRetainedPayload, setShowRetainedPayload] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const generationRef = useRef(0);
   const requestIdRef = useRef("");
+  const reconciliationEpochRef = useRef(0);
+  const stopEpochRef = useRef(0);
 
   const isOpen = phase !== "closed";
   const sessionPayload = { requestId, generation };
+
+  useEffect(() => {
+    void reconcileRetainedDelivery(false);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -115,6 +129,7 @@ export function AppAnnotation() {
   }, [generation, phase, requestId]);
 
   async function openAnnotation() {
+    reconciliationEpochRef.current += 1;
     const nextGeneration = generationRef.current + 1;
     const nextRequestId = createAnnotationRequestId();
     generationRef.current = nextGeneration;
@@ -127,6 +142,8 @@ export function AppAnnotation() {
     setDrawRect(null);
     setError(null);
     setAcknowledgement(null);
+    setPendingDelivery(null);
+    setShowRetainedPayload(false);
     setPhase("probing");
     const result = await window.codexDesktop.probeAppAnnotation();
     if (
@@ -168,6 +185,16 @@ export function AppAnnotation() {
   }
 
   function closeAnnotation() {
+    if (phase === "sending") {
+      void stopWaiting();
+      return;
+    }
+    if (phase === "blocked") {
+      setPhase("closed");
+      setShowRetainedPayload(false);
+      window.setTimeout(() => triggerRef.current?.focus(), 0);
+      return;
+    }
     const activeRequestId = requestId;
     const activeGeneration = generation;
     generationRef.current += 1;
@@ -181,6 +208,8 @@ export function AppAnnotation() {
     setDrawRect(null);
     setError(null);
     setAcknowledgement(null);
+    setPendingDelivery(null);
+    setShowRetainedPayload(false);
     if (activeRequestId && activeGeneration > 0) {
       void window.codexDesktop.cancelAppAnnotation({
         requestId: activeRequestId,
@@ -194,7 +223,7 @@ export function AppAnnotation() {
     void openAnnotation();
   }
 
-  async function sendAnnotation(retry = false) {
+  async function sendAnnotation() {
     if (!selections.length) {
       return;
     }
@@ -207,9 +236,7 @@ export function AppAnnotation() {
       generation: activeGeneration,
       selections,
     };
-    const result = retry
-      ? await window.codexDesktop.retryAppAnnotation(payload)
-      : await window.codexDesktop.submitAppAnnotation(payload);
+    const result = await window.codexDesktop.submitAppAnnotation(payload);
     if (
       generationRef.current !== activeGeneration ||
       requestIdRef.current !== activeRequestId
@@ -217,6 +244,10 @@ export function AppAnnotation() {
       return;
     }
     if (!result.ok) {
+      if (result.error.code === "DELIVERY_UNCERTAIN") {
+        await reconcileRetainedDelivery(true, activeRequestId);
+        return;
+      }
       setError(result.error);
       setPhase("error");
       return;
@@ -224,6 +255,213 @@ export function AppAnnotation() {
     setAcknowledgement(result.acknowledgement);
     setSelections([]);
     setPhase("success");
+  }
+
+  async function reconcileRetainedDelivery(
+    showProgress: boolean,
+    preferredRequestId?: string,
+  ) {
+    const epoch = reconciliationEpochRef.current + 1;
+    reconciliationEpochRef.current = epoch;
+    const initialGeneration = generationRef.current;
+    const initialRequestId = requestIdRef.current;
+    if (showProgress) {
+      setPhase("reconciling");
+    }
+    try {
+      const result = await window.codexDesktop.reconcileAppAnnotation();
+      if (!reconciliationContextMatches(
+        {
+          epoch: reconciliationEpochRef.current,
+          generation: generationRef.current,
+          requestId: requestIdRef.current,
+        },
+        { epoch, generation: initialGeneration, requestId: initialRequestId },
+      )) {
+        return;
+      }
+      const delivery =
+        result.deliveries.find(
+          (candidate) => candidate.requestId === preferredRequestId,
+        ) ?? result.deliveries[0];
+      const ack =
+        result.acknowledgements.find(
+          (candidate) =>
+            candidate.requestId === preferredRequestId &&
+            !dismissedAcknowledgements().has(candidate.ackId),
+        ) ??
+        (preferredRequestId
+          ? undefined
+          : result.acknowledgements.find(
+              (candidate) =>
+                !dismissedAcknowledgements().has(candidate.ackId),
+            ));
+      if (ack) {
+        generationRef.current += 1;
+        requestIdRef.current = ack.requestId;
+        setGeneration(generationRef.current);
+        setRequestId(ack.requestId);
+        setAcknowledgement(ack);
+        setPendingDelivery(null);
+        setSelections([]);
+        setPhase("success");
+        return;
+      }
+      if (delivery) {
+        generationRef.current += 1;
+        requestIdRef.current = delivery.requestId;
+        setGeneration(generationRef.current);
+        setRequestId(delivery.requestId);
+        setPendingDelivery(delivery);
+        setAcknowledgement(null);
+        setSelections(delivery.payload.selections);
+        setPhase("blocked");
+        return;
+      }
+      if (showProgress) {
+        setError({
+          code: "DELIVERY_NOT_FOUND",
+          message: "No retained annotation delivery is available.",
+          retryable: false,
+        });
+        setPhase("error");
+      }
+    } catch {
+      if (!reconciliationContextMatches(
+        {
+          epoch: reconciliationEpochRef.current,
+          generation: generationRef.current,
+          requestId: requestIdRef.current,
+        },
+        { epoch, generation: initialGeneration, requestId: initialRequestId },
+      )) {
+        return;
+      }
+      setError({
+        code: "RECONCILIATION_UNAVAILABLE",
+        message:
+          "The retained annotation could not be checked. Its local recovery material was not removed.",
+        retryable: false,
+      });
+      setPhase("error");
+    }
+  }
+
+  async function stopWaiting() {
+    const activeRequestId = requestId;
+    const activeGeneration = generation;
+    const stopEpoch = stopEpochRef.current + 1;
+    stopEpochRef.current = stopEpoch;
+    let result;
+    try {
+      result = await window.codexDesktop.stopWaitingForAppAnnotation({
+        requestId: activeRequestId,
+        generation: activeGeneration,
+      });
+    } catch {
+      if (!stopContextMatches(
+        {
+          epoch: stopEpochRef.current,
+          generation: generationRef.current,
+          requestId: requestIdRef.current,
+        },
+        {
+          epoch: stopEpoch,
+          generation: activeGeneration,
+          requestId: activeRequestId,
+        },
+      )) {
+        return;
+      }
+      setError({
+        code: "STOP_WAITING_UNAVAILABLE",
+        message:
+          "Morpheus could not stop the local wait. The delivery will not be resent automatically.",
+        retryable: false,
+      });
+      setPhase("error");
+      return;
+    }
+    if (!stopContextMatches(
+      {
+        epoch: stopEpochRef.current,
+        generation: generationRef.current,
+        requestId: requestIdRef.current,
+      },
+      {
+        epoch: stopEpoch,
+        generation: activeGeneration,
+        requestId: activeRequestId,
+      },
+    )) {
+      return;
+    }
+    if (!result.ok) {
+      setError(result.error);
+      setPhase("error");
+      return;
+    }
+    if (result.acknowledgement) {
+      setAcknowledgement(result.acknowledgement);
+      setPendingDelivery(null);
+      setSelections([]);
+      setPhase("success");
+      return;
+    }
+    generationRef.current += 1;
+    setGeneration(generationRef.current);
+    setPendingDelivery(result.delivery);
+    setPhase("blocked");
+  }
+
+  async function destroyRetainedDelivery() {
+    if (!pendingDelivery) {
+      return;
+    }
+    const confirmed = window.confirm(
+      "This annotation may already have been sent to /self. Delete only its local recovery payload and screenshot evidence?",
+    );
+    if (!confirmed) {
+      return;
+    }
+    const result = await window.codexDesktop.destroyAppAnnotationDelivery({
+      requestId: pendingDelivery.requestId,
+    });
+    if (!result.ok) {
+      setError(result.error);
+      setPhase("error");
+      return;
+    }
+    generationRef.current += 1;
+    requestIdRef.current = "";
+    setGeneration(generationRef.current);
+    setRequestId("");
+    setPendingDelivery(null);
+    setSelections([]);
+    setShowRetainedPayload(false);
+    setPhase("closed");
+  }
+
+  function exportRetainedDelivery() {
+    if (!pendingDelivery) {
+      return;
+    }
+    const blob = new Blob([JSON.stringify(pendingDelivery, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `app-annotation-${pendingDelivery.requestId}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function dismissAcknowledgement() {
+    if (acknowledgement) {
+      rememberDismissedAcknowledgement(acknowledgement.ackId);
+    }
+    closeAnnotation();
   }
 
   function handleOverlayKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -236,6 +474,10 @@ export function AppAnnotation() {
       }
       if (phase === "review") {
         setPhase("annotating");
+        return;
+      }
+      if (phase === "sending") {
+        void stopWaiting();
         return;
       }
       closeAnnotation();
@@ -312,7 +554,11 @@ export function AppAnnotation() {
         className={`app-annotate-trigger ${isOpen ? "active" : ""}`}
         onClick={() => {
           if (!isOpen) {
-            void openAnnotation();
+            if (pendingDelivery) {
+              setPhase("blocked");
+            } else {
+              void openAnnotation();
+            }
           }
         }}
         ref={triggerRef}
@@ -504,9 +750,62 @@ export function AppAnnotation() {
                   } to exact /self…`}
                 />
                 <footer className="app-annotation-actions">
-                  <SecondaryButton onClick={closeAnnotation}>
-                    Cancel
+                  <SecondaryButton onClick={() => void stopWaiting()}>
+                    Stop waiting
                   </SecondaryButton>
+                </footer>
+              </>
+            ) : null}
+            {phase === "reconciling" ? (
+              <StatusBlock text="Checking /self for an exact typed completion acknowledgement…" />
+            ) : null}
+            {phase === "blocked" && pendingDelivery ? (
+              <>
+                <div className="app-annotation-blocked" role="status">
+                  <strong>Delivery outcome is not confirmed</strong>
+                  <span>
+                    {pendingDelivery.state === "confirmed_unsubmitted"
+                      ? "Delivery stopped before dispatch. Morpheus retained the local payload and will not send it automatically."
+                      : "This annotation may already have been sent to /self. Morpheus retained the local payload and will not resend it automatically."}
+                  </span>
+                  <dl>
+                    <dt>Request</dt>
+                    <dd>{pendingDelivery.requestId}</dd>
+                    <dt>State</dt>
+                    <dd>{pendingDelivery.state}</dd>
+                    <dt>Updated</dt>
+                    <dd>{pendingDelivery.updatedAt}</dd>
+                  </dl>
+                </div>
+                {showRetainedPayload ? (
+                  <ol className="app-annotation-review-list">
+                    {pendingDelivery.payload.selections.map((selection) => (
+                      <li key={selection.id}>{selection.comment}</li>
+                    ))}
+                  </ol>
+                ) : null}
+                <footer className="app-annotation-actions">
+                  <SecondaryButton
+                    onClick={() => setShowRetainedPayload((current) => !current)}
+                  >
+                    {showRetainedPayload ? "Hide payload" : "View payload"}
+                  </SecondaryButton>
+                  <SecondaryButton onClick={exportRetainedDelivery}>
+                    Export payload
+                  </SecondaryButton>
+                  <SecondaryButton onClick={() => void destroyRetainedDelivery()}>
+                    Destroy local payload
+                  </SecondaryButton>
+                  <PrimaryButton
+                    onClick={() =>
+                      void reconcileRetainedDelivery(
+                        true,
+                        pendingDelivery.requestId,
+                      )
+                    }
+                  >
+                    Continue waiting
+                  </PrimaryButton>
                 </footer>
               </>
             ) : null}
@@ -528,7 +827,9 @@ export function AppAnnotation() {
                   </dl>
                 </div>
                 <footer className="app-annotation-actions">
-                  <PrimaryButton onClick={closeAnnotation}>Done</PrimaryButton>
+                  <PrimaryButton onClick={dismissAcknowledgement}>
+                    Done
+                  </PrimaryButton>
                 </footer>
               </>
             ) : null}
@@ -551,8 +852,8 @@ export function AppAnnotation() {
                       <SecondaryButton onClick={() => setPhase("review")}>
                         Back to review
                       </SecondaryButton>
-                      <PrimaryButton onClick={() => void sendAnnotation(true)}>
-                        Retry send to /self
+                      <PrimaryButton onClick={() => void sendAnnotation()}>
+                        Send to /self
                       </PrimaryButton>
                     </>
                   ) : (
@@ -637,6 +938,10 @@ function phaseTitle(phase: AnnotationPhase) {
       return "Review annotations";
     case "sending":
       return "Sending to /self";
+    case "reconciling":
+      return "Checking delivery";
+    case "blocked":
+      return "Delivery needs attention";
     case "success":
       return "Annotation sent";
     case "error":
@@ -652,6 +957,41 @@ function createAnnotationRequestId() {
   }
   return `app-annotation-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
+
+function dismissedAcknowledgements() {
+  try {
+    const value = JSON.parse(localStorage.getItem(DISMISSED_ACKS_KEY) ?? "[]");
+    return new Set(Array.isArray(value) ? value.filter(isNonEmptyString) : []);
+  } catch {
+    return new Set<string>();
+  }
+}
+
+function rememberDismissedAcknowledgement(ackId: string) {
+  try {
+    const values = [ackId, ...dismissedAcknowledgements()].slice(0, 40);
+    localStorage.setItem(DISMISSED_ACKS_KEY, JSON.stringify(values));
+  } catch {
+    // A storage failure must not hide or invalidate a typed acknowledgement.
+  }
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && Boolean(value.trim());
+}
+
+export function reconciliationContextMatches(
+  current: { epoch: number; generation: number; requestId: string },
+  started: { epoch: number; generation: number; requestId: string },
+) {
+  return (
+    current.epoch === started.epoch &&
+    current.generation === started.generation &&
+    current.requestId === started.requestId
+  );
+}
+
+export const stopContextMatches = reconciliationContextMatches;
 
 function pointForEvent(event: PointerEvent<HTMLDivElement>) {
   const bounds = event.currentTarget.getBoundingClientRect();

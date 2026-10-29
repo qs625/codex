@@ -515,6 +515,20 @@ pub fn render_input_preview(initial_operation: &Op) -> String {
                     selections: selections.clone(),
                 }
                 .prompt_text(),
+                UserInput::AppAnnotation {
+                    request_id,
+                    destination_path,
+                    screenshot_sha256,
+                    selection_count,
+                    prompt,
+                } => protocol::user_input::AppAnnotationInput {
+                    request_id: request_id.clone(),
+                    destination_path: destination_path.clone(),
+                    screenshot_sha256: screenshot_sha256.clone(),
+                    selection_count: *selection_count,
+                    prompt: prompt.clone(),
+                }
+                .prompt_text(),
                 _ => "[input]".to_string(),
             })
             .collect::<Vec<_>>()

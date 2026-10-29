@@ -98,6 +98,37 @@ type AppAnnotationAcknowledgement = {
   acknowledgedAt: string;
 };
 
+type PendingAppAnnotationDelivery = {
+  version: 1;
+  requestId: string;
+  destinationPath: "/self";
+  selfThreadId: string | null;
+  payload: {
+    prompt: string;
+    selections: AppAnnotationSelection[];
+  };
+  screenshot: {
+    sha256: string;
+    mimeType: "image/png";
+    size: number;
+  };
+  state:
+    | "prepared"
+    | "dispatching"
+    | "delivery_uncertain"
+    | "confirmed_unsubmitted";
+  createdAt: string;
+  updatedAt: string;
+  lastError: string | null;
+};
+
+type AppAnnotationReconciliationResult = {
+  ok: true;
+  deliveries: PendingAppAnnotationDelivery[];
+  acknowledgements: AppAnnotationAcknowledgement[];
+  cleanupErrors: Array<{ path: string; message: string }>;
+};
+
 type TerminalPanelTabState = {
   id: string;
   sessionId: string;
@@ -346,13 +377,18 @@ declare global {
           acknowledgement: AppAnnotationAcknowledgement;
         }>
       >;
-      retryAppAnnotation: (
-        payload: AppAnnotationSubmissionPayload,
+      reconcileAppAnnotation: () => Promise<AppAnnotationReconciliationResult>;
+      stopWaitingForAppAnnotation: (
+        payload: AppAnnotationSessionPayload,
       ) => Promise<
-        AppAnnotationResult<{
-          acknowledgement: AppAnnotationAcknowledgement;
-        }>
+        AppAnnotationResult<
+          | { delivery: PendingAppAnnotationDelivery; acknowledgement?: never }
+          | { acknowledgement: AppAnnotationAcknowledgement; delivery?: never }
+        >
       >;
+      destroyAppAnnotationDelivery: (payload: {
+        requestId: string;
+      }) => Promise<AppAnnotationResult<{ destroyed: boolean }>>;
       archiveThread: (threadId: string) => Promise<{ ok: boolean }>;
       deleteAgent: (threadId: string) => Promise<{
         outcome: "deleted" | "alreadyDeleted";

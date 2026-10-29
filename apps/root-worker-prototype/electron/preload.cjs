@@ -75,7 +75,9 @@ const invokeChannels = {
       startAppAnnotation:appAnnotation:start
       cancelAppAnnotation:appAnnotation:cancel
       submitAppAnnotation:appAnnotation:submit
-      retryAppAnnotation:appAnnotation:retry
+      reconcileAppAnnotation:appAnnotation:reconcile
+      stopWaitingForAppAnnotation:appAnnotation:stopWaiting
+      destroyAppAnnotationDelivery:appAnnotation:destroyDelivery
       archiveThread deleteAgent setThreadRunConfig subscribeThread
       unsubscribeThread getThreadGoal setThreadGoal clearThreadGoal
       reportRendererContext reportRendererFatal reportRendererHealthy

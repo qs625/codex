@@ -77,6 +77,22 @@ pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInp
                     }
                     .prompt_text(),
                 }],
+                UserInput::AppAnnotation {
+                    request_id,
+                    destination_path,
+                    screenshot_sha256,
+                    selection_count,
+                    prompt,
+                } => vec![ContentItem::InputText {
+                    text: protocol::user_input::AppAnnotationInput {
+                        request_id,
+                        destination_path,
+                        screenshot_sha256,
+                        selection_count,
+                        prompt,
+                    }
+                    .prompt_text(),
+                }],
                 UserInput::Skill { .. } | UserInput::Mention { .. } => Vec::new(),
                 _ => Vec::new(),
             })
@@ -465,6 +481,24 @@ mod tests {
             destination_thread_id: input.destination_thread_id,
             comment: input.comment,
             selections: input.selections,
+        }]);
+
+        assert!(matches!(
+            item,
+            ResponseInputItem::Message { content, .. }
+                if matches!(content.as_slice(), [ContentItem::InputText { text }] if text == &expected)
+        ));
+    }
+
+    #[test]
+    fn app_annotation_is_typed_history_and_model_visible_text() {
+        let expected = "Morpheus App annotation\nReview the selected regions.".to_string();
+        let item = response_input_item_from_user_input(vec![UserInput::AppAnnotation {
+            request_id: "request-1".to_string(),
+            destination_path: "/self".to_string(),
+            screenshot_sha256: "a".repeat(64),
+            selection_count: 2,
+            prompt: expected.clone(),
         }]);
 
         assert!(matches!(

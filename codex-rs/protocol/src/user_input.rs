@@ -25,6 +25,15 @@ pub struct BrowserAnnotationInput {
     pub selections: Vec<BrowserAnnotationSelection>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
+pub struct AppAnnotationInput {
+    pub request_id: String,
+    pub destination_path: String,
+    pub screenshot_sha256: String,
+    pub selection_count: usize,
+    pub prompt: String,
+}
+
 /// User input
 #[non_exhaustive]
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
@@ -78,6 +87,17 @@ pub enum UserInput {
         comment: String,
         selections: Vec<BrowserAnnotationSelection>,
     },
+    /// An exact-window App annotation submitted to the system `/self` thread.
+    ///
+    /// The screenshot hash identifies local durable evidence. It does not imply
+    /// that screenshot bytes were attached to the model input.
+    AppAnnotation {
+        request_id: String,
+        destination_path: String,
+        screenshot_sha256: String,
+        selection_count: usize,
+        prompt: String,
+    },
 }
 
 impl BrowserAnnotationInput {
@@ -111,6 +131,12 @@ impl BrowserAnnotationInput {
             selections,
             self.comment
         )
+    }
+}
+
+impl AppAnnotationInput {
+    pub fn prompt_text(&self) -> String {
+        self.prompt.clone()
     }
 }
 

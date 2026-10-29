@@ -11,12 +11,16 @@ function createAppAnnotationController({
   now = () => new Date(),
   nowMs = () => Date.now(),
   readWindowGeometry,
+  deliveryStore,
+  findAcknowledgement,
   resolveSelfProject,
+  resolveSelfThread,
   sendToSelf,
 }) {
   const sessionsByWindowId = new Map();
   const pendingStartsByWindowId = new Map();
   const inFlightByScopedRequestId = new Map();
+  const stopIntentsByScopedRequestId = new Set();
   const acknowledgementsByWindowId = new Map();
   const closedWindowIds = new Set();
 
@@ -130,6 +134,8 @@ function createAppAnnotationController({
         geometry,
         destinationPath: APP_ANNOTATION_DESTINATION,
         project: projectResult.project,
+        screenshotBytes:
+          typeof capture.toPNG === "function" ? capture.toPNG() : Buffer.alloc(0),
         windowId,
       };
       sessionsByWindowId.set(windowId, session);
@@ -247,34 +253,152 @@ function createAppAnnotationController({
         windowIdentity(window) === windowId
           ? safeReadWindowGeometry(readWindowGeometry, window)
           : null;
+      const stoppedBeforeResolution =
+        stopIntentsByScopedRequestId.has(scopedRequestId);
       if (
-        currentSession !== session ||
-        !sendGeometry ||
-        !windowGeometryMatches(session.geometry, sendGeometry)
+        !stoppedBeforeResolution &&
+        (currentSession !== session ||
+          !sendGeometry ||
+          !windowGeometryMatches(session.geometry, sendGeometry))
       ) {
         if (sessionsByWindowId.get(windowId) === session) {
           sessionsByWindowId.delete(windowId);
         }
         return appAnnotationError(
-          currentSession === session ? "CAPTURE_STALE" : "SESSION_CANCELLED",
-          currentSession === session
+          currentSession === session || stoppedBeforeResolution
+            ? "CAPTURE_STALE"
+            : "SESSION_CANCELLED",
+          currentSession === session || stoppedBeforeResolution
             ? "The Morpheus window geometry changed. Start a new annotation session."
             : "The annotation session was cancelled before delivery.",
         );
       }
+      let selfThread;
+      try {
+        selfThread = await resolveSelfThread(projectResult.project);
+      } catch (error) {
+        return appAnnotationError(
+          "SELF_THREAD_UNAVAILABLE",
+          errorMessage(error, "The exact /self thread is unavailable."),
+        );
+      }
+      if (!selfThread?.id) {
+        return appAnnotationError(
+          "SELF_THREAD_UNAVAILABLE",
+          "The exact /self thread is unavailable.",
+        );
+      }
+      const barrierGeometry = safeReadWindowGeometry(readWindowGeometry, window);
+      const barrierSessionActive =
+        sessionsByWindowId.get(windowId) === session;
+      const stoppedBeforeDispatch =
+        stopIntentsByScopedRequestId.has(scopedRequestId);
+      if (
+        !stoppedBeforeDispatch &&
+        (!barrierSessionActive ||
+          !barrierGeometry ||
+          !windowGeometryMatches(session.geometry, barrierGeometry))
+      ) {
+        if (barrierSessionActive) {
+          sessionsByWindowId.delete(windowId);
+        }
+        return appAnnotationError(
+          barrierSessionActive || stoppedBeforeDispatch
+            ? "CAPTURE_STALE"
+            : "SESSION_CANCELLED",
+          barrierSessionActive || stoppedBeforeDispatch
+            ? "The Morpheus window geometry changed before delivery."
+            : "The annotation session was cancelled before delivery.",
+        );
+      }
+      const prompt = formatAppAnnotationPrompt({
+        captureSize: session.captureSize,
+        generation: session.generation,
+        geometry: session.geometry,
+        requestId: normalized.requestId,
+        selections: normalized.selections,
+        windowId,
+      });
+      let prepared;
+      try {
+        prepared = await deliveryStore.prepare(
+          {
+            requestId: normalized.requestId,
+            destinationPath: APP_ANNOTATION_DESTINATION,
+            selfThreadId: selfThread.id,
+            payload: {
+              prompt,
+              generation: session.generation,
+              geometry: session.geometry,
+              captureSize: session.captureSize,
+              selections: normalized.selections,
+            },
+          },
+          session.screenshotBytes,
+        );
+      } catch (error) {
+        return appAnnotationError(
+          error?.code ?? "DELIVERY_BARRIER_FAILED",
+          errorMessage(
+            error,
+            "The annotation could not be durably prepared before delivery.",
+          ),
+        );
+      }
+      if (prepared.cleanupErrors?.length) {
+        return appAnnotationError(
+          "DELIVERY_STORAGE_CLEANUP_FAILED",
+          "Pending annotation evidence was retained, but stale screenshot cleanup failed. Delivery was not dispatched.",
+        );
+      }
+      if (
+        sessionsByWindowId.get(windowId) !== session ||
+        stopIntentsByScopedRequestId.has(scopedRequestId)
+      ) {
+        await deliveryStore.update(
+          normalized.requestId,
+          "confirmed_unsubmitted",
+        );
+        return appAnnotationError(
+          "SESSION_CANCELLED",
+          "The annotation session was cancelled before delivery.",
+        );
+      }
+      try {
+        const dispatchMarker = await deliveryStore.update(
+          normalized.requestId,
+          "dispatching",
+          {
+          selfThreadId: selfThread.id,
+          },
+        );
+        if (dispatchMarker.cleanupErrors?.length) {
+          return appAnnotationError(
+            "DELIVERY_STORAGE_CLEANUP_FAILED",
+            "The dispatch marker was retained, but screenshot cleanup failed. Delivery was not dispatched.",
+          );
+        }
+      } catch (error) {
+        return appAnnotationError(
+          "DELIVERY_BARRIER_FAILED",
+          errorMessage(
+            error,
+            "The annotation dispatch marker could not be durably recorded.",
+          ),
+        );
+      }
       try {
         const result = await sendToSelf({
-          project: projectResult.project,
+          thread: selfThread,
           requestId: normalized.requestId,
           selections: normalized.selections,
-          text: formatAppAnnotationPrompt({
-            captureSize: session.captureSize,
-            generation: session.generation,
-            geometry: session.geometry,
+          appAnnotation: {
             requestId: normalized.requestId,
-            selections: normalized.selections,
-            windowId,
-          }),
+            destinationPath: APP_ANNOTATION_DESTINATION,
+            screenshotSha256: prepared.record.screenshot.sha256,
+            selectionCount: normalized.selections.length,
+            prompt,
+          },
         });
         const turnId =
           typeof result?.turn?.id === "string" && result.turn.id.trim()
@@ -285,9 +409,33 @@ function createAppAnnotationController({
             ? result.thread.id.trim()
             : null;
         if (!turnId || !threadId) {
+          await deliveryStore.update(
+            normalized.requestId,
+            "delivery_uncertain",
+            {
+              lastError:
+                "The /self turn/start response did not contain a valid typed turn.",
+            },
+          );
           return appAnnotationError(
-            "SEND_ACK_INVALID",
-            "The /self turn did not return a typed acknowledgement.",
+            "DELIVERY_UNCERTAIN",
+            "The annotation may have been sent to /self, but its typed turn response was invalid.",
+            false,
+          );
+        }
+        if (!turnIsCompleted(result.turn)) {
+          await deliveryStore.update(
+            normalized.requestId,
+            "delivery_uncertain",
+            {
+              lastError:
+                "The /self turn accepted the annotation and is still awaiting exact completion acknowledgement.",
+            },
+          );
+          return appAnnotationError(
+            "DELIVERY_UNCERTAIN",
+            "The annotation may have been sent to /self. Waiting for exact completion acknowledgement.",
+            false,
           );
         }
         const acknowledgement = {
@@ -307,13 +455,31 @@ function createAppAnnotationController({
             nowMs(),
           );
         }
+        const settlement = await deliveryStore.acknowledge(
+          normalized.requestId,
+          acknowledgement,
+        );
         sessionsByWindowId.delete(windowId);
-        return { ok: true, acknowledgement };
+        return {
+          ok: true,
+          acknowledgement,
+          ...(settlement.cleanupErrors?.length
+            ? { cleanupErrors: settlement.cleanupErrors }
+            : {}),
+        };
       } catch (error) {
+        await deliveryStore
+          .update(normalized.requestId, "delivery_uncertain", {
+            lastError: errorMessage(
+              error,
+              "The /self delivery outcome could not be confirmed.",
+            ),
+          })
+          .catch(() => {});
         return appAnnotationError(
-          "SEND_TO_SELF_FAILED",
-          errorMessage(error, "The annotation could not be sent to /self."),
-          true,
+          "DELIVERY_UNCERTAIN",
+          "The annotation may have been sent to /self. Its payload was retained for reconciliation.",
+          false,
         );
       }
     })();
@@ -335,11 +501,168 @@ function createAppAnnotationController({
     }
   }
 
+  async function reconcile() {
+    const snapshot = await deliveryStore.snapshot();
+    const acknowledgements = [...snapshot.completed];
+    const deliveries = [];
+    for (const record of snapshot.deliveries) {
+      if (record.state === "prepared") {
+        const result = await deliveryStore.update(
+          record.requestId,
+          "confirmed_unsubmitted",
+        );
+        deliveries.push(result.record);
+        continue;
+      }
+      if (record.state === "confirmed_unsubmitted") {
+        deliveries.push(record);
+        continue;
+      }
+      let acknowledgement = null;
+      if (record.selfThreadId) {
+        try {
+          acknowledgement = await findAcknowledgement(record);
+        } catch {
+          // A failed or incomplete history read is never negative evidence.
+        }
+      }
+      if (acknowledgement) {
+        await deliveryStore.acknowledge(record.requestId, acknowledgement);
+        acknowledgements.push(acknowledgement);
+        continue;
+      }
+      const result = await deliveryStore.update(
+        record.requestId,
+        "delivery_uncertain",
+        {
+          lastError:
+            record.lastError ??
+            "No typed /self acknowledgement is currently available.",
+        },
+      );
+      deliveries.push(result.record);
+    }
+    return {
+      ok: true,
+      deliveries,
+      acknowledgements,
+      cleanupErrors: snapshot.cleanupErrors,
+    };
+  }
+
+  async function stopWaiting(window, payload) {
+    const identity = normalizeSessionIdentity(payload);
+    if (!identity) {
+      return appAnnotationError(
+        "INVALID_REQUEST",
+        "Stopping delivery wait requires a valid request id and generation.",
+      );
+    }
+    const windowId = windowIdentity(window);
+    if (windowId === null) {
+      return appAnnotationError(
+        "WINDOW_UNAVAILABLE",
+        "The Morpheus window is unavailable for annotation.",
+      );
+    }
+    const scopedRequestId = `${windowId}:${identity.requestId}`;
+    const existingAck = readAcknowledgement(
+      acknowledgementsByWindowId,
+      windowId,
+      identity.requestId,
+      nowMs(),
+    );
+    if (existingAck) {
+      return { ok: true, acknowledgement: existingAck };
+    }
+    stopIntentsByScopedRequestId.add(scopedRequestId);
+    const session = sessionsByWindowId.get(windowId);
+    if (
+      session?.requestId === identity.requestId &&
+      session.generation === identity.generation
+    ) {
+      sessionsByWindowId.delete(windowId);
+    }
+    try {
+      let snapshot = await deliveryStore.snapshot();
+      let record = snapshot.deliveries.find(
+        (candidate) => candidate.requestId === identity.requestId,
+      );
+      if (!record || record.state === "prepared") {
+        const inFlight = inFlightByScopedRequestId.get(scopedRequestId);
+        if (inFlight) {
+          await inFlight;
+        }
+        snapshot = await deliveryStore.snapshot();
+        record = snapshot.deliveries.find(
+          (candidate) => candidate.requestId === identity.requestId,
+        );
+      }
+      const completed = snapshot.completed.find(
+        (candidate) => candidate.requestId === identity.requestId,
+      );
+      if (completed) {
+        return { ok: true, acknowledgement: completed };
+      }
+      if (!record) {
+        return appAnnotationError(
+          "DELIVERY_NOT_FOUND",
+          "No retained annotation delivery is available.",
+        );
+      }
+      const state =
+        record.state === "prepared" ||
+        record.state === "confirmed_unsubmitted"
+          ? "confirmed_unsubmitted"
+          : "delivery_uncertain";
+      try {
+        const result = await deliveryStore.update(identity.requestId, state, {
+          lastError:
+            state === "confirmed_unsubmitted"
+              ? "Delivery was stopped before dispatch."
+              : "The user stopped waiting for the delivery result.",
+        });
+        return { ok: true, delivery: result.record };
+      } catch (error) {
+        if (error?.code !== "DELIVERY_NOT_FOUND") {
+          throw error;
+        }
+        const settled = await deliveryStore.snapshot();
+        const acknowledgement = settled.completed.find(
+          (candidate) => candidate.requestId === identity.requestId,
+        );
+        return acknowledgement
+          ? { ok: true, acknowledgement }
+          : appAnnotationError(
+              "DELIVERY_NOT_FOUND",
+              "No retained annotation delivery is available.",
+            );
+      }
+    } finally {
+      stopIntentsByScopedRequestId.delete(scopedRequestId);
+    }
+  }
+
+  async function destroyDelivery(payload) {
+    const requestId =
+      typeof payload?.requestId === "string" ? payload.requestId.trim() : "";
+    if (!requestId) {
+      return appAnnotationError(
+        "INVALID_REQUEST",
+        "Destroying a retained delivery requires a request id.",
+      );
+    }
+    const result = await deliveryStore.destroy(requestId);
+    return { ok: true, destroyed: result.destroyed };
+  }
+
   return {
     cancel,
+    destroyDelivery,
     probe,
-    retry: submit,
+    reconcile,
     start,
+    stopWaiting,
     submit,
     teardownWindow,
   };
@@ -571,6 +894,10 @@ function appAnnotationError(code, message, retryable = false) {
 
 function errorMessage(error, fallback) {
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function turnIsCompleted(turn) {
+  return turn?.status === "completed" || turn?.status?.type === "completed";
 }
 
 function formatAppAnnotationPrompt({
