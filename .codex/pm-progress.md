@@ -7,19 +7,6 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: feature-app-annotate-to-self
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `feature/app-annotate-self`
-  task_type: app_shell_annotation_workflow_feature
-  depends_on: exact `/self` project/thread contract and a controlled annotation/review capability
-  files: `electron/appAnnotation.cjs`, its tests and main/preload wiring; `src/components/AppAnnotation.tsx`, its tests, App entry, electron types and styles
-  base_commit: `23b4b06e6`
-  status: dom_annotation_rework_in_progress
-  next_action: Owner removes the installed screenshot/canvas/PNG implementation and replaces it with immediate live-renderer DOM selection matching BrowserPanel Annotate, then obtains fixed code reviewer PASS.
-  validation: User rejected the installed screenshot interpretation and clarified that App Annotate must behave like BrowserPanel Annotate with no Start modal. Corrected authoritative design `23b4b06e6` passed its fixed UI reviewer with 0 P0/P1/P2: click enters live DOM selecting synchronously; only review confirms submission; cancel/Escape/reload before submit are 0-send; payload is structured DOM data with no screenshot, pixel rectangle, PNG/blob/hash, or media recovery. Owner read-only discovery identified the Browser DOM overlay/descriptor paths to reuse and the complete screenshot chain to delete.
-  commit: rejected installed screenshot implementation `ab02a4f629`; corrected design `23b4b06e6f`; replacement implementation pending
-
 - id: feature-inter-agent-mentions
   owner: unassigned
   checkout: unassigned
@@ -28,8 +15,8 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: `docs/superpowers/specs/spawn-followup-collaboration-ui.md`
   files: typed spawn/followup/child-notification conversation projection and navigation; exact scope to be assigned before implementation
   base_commit: `c9cb0825d0b02cba03b70c0064aeeaab62355513`
-  status: design_complete_implementation_not_started
-  next_action: Assign an available fixed owner with the authoritative nine-state story, independent Inspector ownership and typed-source constraint.
+  status: design_complete_awaiting_user_approval
+  next_action: Present the authoritative review board and implementation scope to the user; do not assign an implementation owner until the user explicitly approves this design.
   validation: Design commit `c9cb0825d` defines chat-native spawn/followup/lifecycle messages, ordered content parts, member navigation, independent Tool Inspector selection, long-message disclosure and durable replay across nine full-product states. HTML-only review board commit `cf54f218c` passed Playwright validation with 9 storyboard steps, 27 loaded images, responsive single-column layout and zero console errors/warnings. No product implementation is claimed.
   commit: design `c9cb0825d0b02cba03b70c0064aeeaab62355513`; review board `cf54f218c8`
 
@@ -41,8 +28,8 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: `docs/superpowers/specs/runtime-event-inputs.md`
   files: typed command/schedule input-side conversation projection and command event grouping; exact scope to be assigned before implementation
   base_commit: `185085031294fbd824630cccf9da1270de5c87c7`
-  status: design_complete_implementation_not_started
-  next_action: Assign an available fixed owner with the input-side source identity, command merge and audit-preservation contracts.
+  status: design_complete_awaiting_user_approval
+  next_action: Present the authoritative design and implementation scope to the user; do not assign an implementation owner until the user explicitly approves this design.
   validation: Design commit `185085031` places runtime-origin events on the input side, keeps typed audit items and merges command start/output/exit visually without hiding lifecycle facts. No product implementation is claimed.
   commit: design `185085031294fbd824630cccf9da1270de5c87c7`
 
@@ -61,13 +48,13 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Installed Runtime Slice
 
-- release: `sha256:97af6566e5146275c8a956f1347e0ac9ef1eb484791a3a6ff88a465ab67e003b`
-  source_commit: `fe667fbafdbeaf5df5df4c6d619d45802d66adf5`
+- release: `sha256:2fdd86d48552c6e02e5cb93029d004201c35b24abbae88844d2031e881c875ce`
+  source_commit: `0635fb6dc9d71fd83504ecd06beceabbac13aad8`
   status: installed_effective
-  committed_at: `2026-10-29T05:59:25.375Z`
-  included_changes: all prior installed changes; Context Inspector is now an always-enabled, thread-scoped persistent `Init Context` RightPanel route with atomic typed snapshot selection, latest default, conversation section deep-links, new-snapshot notice, per-thread preferences, copy/a11y, unavailable recovery and narrow drawer behavior.
-  validation: Design commit `e18096785`; owner commit `727037d3a`; canonical merge `fe667fbaf`; fixed reviewer final PASS after refresh-gate, timestamp conversion, copy and fixture corrections. Canonical focused tests passed 245/245; production and full release Capsule builds passed with existing warnings only. Restart `call_8a5a44b36ff9471c83a6ccc367d01688` completed `committed_active`; capsule metadata source commit is exact. Installed Electron 37.10.3 showed an enabled `Init Context` rail entry with no Close control, loaded the real post-compaction typed snapshot and selector, and preserved the active route and exact snapshot across reload. Selecting a tool transaction opened the independent Tool Inspector while Init Context remained active, mounted and unchanged; Escape closed only Tool Inspector and retained Init Context plus weak tool selection. Console reported zero errors/warnings.
-  launcher: Candidate is committed active and running. `pendingSelection` and `lastFailure` are null. Supervision remains `degraded` because historical Computer Use process-group cleanup evidence contains untracked residual processes; do not describe supervision as fully healthy and do not kill those historical processes as part of this delivery.
+  committed_at: `2026-10-29`
+  included_changes: all prior installed changes plus shared App/Browser composer annotation lifecycle, secure local HTML BrowserPanel routing and the App Annotate production stylesheet/overlay stabilization fix.
+  validation: Owner commit `fb2813a55` and canonical merge `96760dc3f`; fixed reviewer final PASS with 0 P0/P1/P2. Canonical tests passed 42/42 and real-Chrome production regression 1/1; frontend/release app-server Capsule build passed with existing warnings only. Restarts `call_d47ad0021e404122ad7cbe38ad4f8862` and recovery restart `call_eeba331e9ace43c78c2cddd4414985cc` completed `committed_active`; capsule metadata source commit is exact at `0635fb6dc`. Installed Electron 37.10.3 showed App Annotate normal tokens equal to Browser Annotate, fixed overlay z-index 122, 30-frame workspace header/conversation rect stability, pointer-transparent fixed highlight, fixed comment editor, successful save to one composer card and clean removal. Final non-invasive pass confirmed Escape closes selection and leaves zero cards. A CDP device-metrics installation test was explicitly abandoned after it left the renderer emulated; a full recovery restart restored the 1728×1085 renderer. The 400×900/200% evidence comes from the passing production-Chrome regression, not the installed Electron session.
+  launcher: Candidate is committed active and running at release `sha256:2fdd86d48552c6e02e5cb93029d004201c35b24abbae88844d2031e881c875ce`, PID 72911 before the recovery restart. Selected, externalCurrent and activeLaunch matched; the post-recovery renderer loaded from the same release. Historical supervision caveats remain outside this delivery.
 
 ## Operational Notes
 
