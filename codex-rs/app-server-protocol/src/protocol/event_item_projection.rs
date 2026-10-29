@@ -588,10 +588,15 @@ mod tests {
     fn app_annotation_survives_live_projection_and_reload_round_trip() {
         let annotation = protocol::user_input::UserInput::AppAnnotation {
             request_id: "request-1".to_string(),
-            destination_path: "/self".to_string(),
-            screenshot_sha256: "a".repeat(64),
-            selection_count: 2,
-            prompt: "Morpheus App annotation\nReview two regions.".to_string(),
+            annotation_id: "annotation-1".to_string(),
+            surface: "morpheus_app".to_string(),
+            region: "conversation".to_string(),
+            tag: "article".to_string(),
+            role: Some("article".to_string()),
+            label: Some("Assistant response".to_string()),
+            text_excerpt: None,
+            ancestry_hints: vec!["main[role=main".to_string()],
+            comment: "Review this element.".to_string(),
         };
         let projected = project_event_msg_item(&EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: ThreadId::new(),
@@ -616,9 +621,9 @@ mod tests {
             ThreadItem::UserMessage { content, .. }
                 if matches!(content.as_slice(), [UserInput::AppAnnotation {
                     request_id,
-                    destination_path,
+                    annotation_id,
                     ..
-                }] if request_id == "request-1" && destination_path == "/self")
+                }] if request_id == "request-1" && annotation_id == "annotation-1")
         ));
     }
 

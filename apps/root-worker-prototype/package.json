@@ -10,6 +10,7 @@
     "build": "pnpm run check:electron-entry && vite build",
     "test": "tsx --test",
     "test:context-inspector-browser": "tsx --test src/lib/contextInspector.browser-regression.ts",
+    "test:app-annotation-browser": "tsx --test src/components/AppAnnotation.browser-regression.ts",
     "test:inter-agent-card-browser": "tsx --test src/components/Conversation.browser-regression.ts",
     "test:markdown-image-browser": "tsx --test src/lib/markdown.browser-regression.ts",
     "package:mac": "pnpm run package:mac:app && pnpm run package:mac:dmg",

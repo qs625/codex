@@ -63,10 +63,14 @@ export type ThreadItem = ThreadItemTimestamps &
           pageTitle?: string;
           destinationThreadId?: string;
           requestId?: string;
-          destinationPath?: string;
-          screenshotSha256?: string;
-          selectionCount?: number;
-          prompt?: string;
+          annotationId?: string;
+          surface?: string;
+          region?: string;
+          tag?: string;
+          role?: string | null;
+          label?: string | null;
+          textExcerpt?: string | null;
+          ancestryHints?: string[];
           comment?: string;
           selections?: Array<{
             id: string;

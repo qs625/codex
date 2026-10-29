@@ -72,11 +72,8 @@ const invokeChannels = {
       cancelAccountLogin listAgentTypes listThreadProviders selectProjectDirectory
       listSkills listWorkflows createThread getSelfProject startSelfCommand
       probeAppAnnotation:appAnnotation:probe
-      startAppAnnotation:appAnnotation:start
-      cancelAppAnnotation:appAnnotation:cancel
       submitAppAnnotation:appAnnotation:submit
       reconcileAppAnnotation:appAnnotation:reconcile
-      stopWaitingForAppAnnotation:appAnnotation:stopWaiting
       destroyAppAnnotationDelivery:appAnnotation:destroyDelivery
       archiveThread deleteAgent setThreadRunConfig subscribeThread
       unsubscribeThread getThreadGoal setThreadGoal clearThreadGoal

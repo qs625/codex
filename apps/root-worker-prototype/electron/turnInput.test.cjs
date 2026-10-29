@@ -118,13 +118,18 @@ test("buildTurnInput emits typed App annotation instead of duplicate text", () =
   const input = buildTurnInput({
     threadId: "self-thread",
     text: "duplicate text must not be emitted",
-    appAnnotation: {
+    appAnnotations: [{
       requestId: "request-1",
-      destinationPath: "/self",
-      screenshotSha256: "a".repeat(64),
-      selectionCount: 2,
-      prompt: "Morpheus App annotation\nReview the selected regions.",
-    },
+      annotationId: "annotation-1",
+      surface: "morpheus_app",
+      region: "conversation",
+      tag: "ARTICLE",
+      role: "article",
+      label: "Assistant response",
+      textExcerpt: null,
+      ancestryHints: ["main[role=main"],
+      comment: "Increase the spacing.",
+    }],
     skills: [],
     images: [],
   });
@@ -133,10 +138,15 @@ test("buildTurnInput emits typed App annotation instead of duplicate text", () =
     {
       type: "appAnnotation",
       requestId: "request-1",
-      destinationPath: "/self",
-      screenshotSha256: "a".repeat(64),
-      selectionCount: 2,
-      prompt: "Morpheus App annotation\nReview the selected regions.",
+      annotationId: "annotation-1",
+      surface: "morpheus_app",
+      region: "conversation",
+      tag: "article",
+      role: "article",
+      label: "Assistant response",
+      textExcerpt: null,
+      ancestryHints: ["main[role=main"],
+      comment: "Increase the spacing.",
     },
   ]);
 });

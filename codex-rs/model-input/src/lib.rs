@@ -79,17 +79,27 @@ pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInp
                 }],
                 UserInput::AppAnnotation {
                     request_id,
-                    destination_path,
-                    screenshot_sha256,
-                    selection_count,
-                    prompt,
+                    annotation_id,
+                    surface,
+                    region,
+                    tag,
+                    role,
+                    label,
+                    text_excerpt,
+                    ancestry_hints,
+                    comment,
                 } => vec![ContentItem::InputText {
                     text: protocol::user_input::AppAnnotationInput {
                         request_id,
-                        destination_path,
-                        screenshot_sha256,
-                        selection_count,
-                        prompt,
+                        annotation_id,
+                        surface,
+                        region,
+                        tag,
+                        role,
+                        label,
+                        text_excerpt,
+                        ancestry_hints,
+                        comment,
                     }
                     .prompt_text(),
                 }],
@@ -492,19 +502,25 @@ mod tests {
 
     #[test]
     fn app_annotation_is_typed_history_and_model_visible_text() {
-        let expected = "Morpheus App annotation\nReview the selected regions.".to_string();
         let item = response_input_item_from_user_input(vec![UserInput::AppAnnotation {
             request_id: "request-1".to_string(),
-            destination_path: "/self".to_string(),
-            screenshot_sha256: "a".repeat(64),
-            selection_count: 2,
-            prompt: expected.clone(),
+            annotation_id: "annotation-1".to_string(),
+            surface: "morpheus_app".to_string(),
+            region: "conversation".to_string(),
+            tag: "article".to_string(),
+            role: Some("article".to_string()),
+            label: Some("Assistant response".to_string()),
+            text_excerpt: None,
+            ancestry_hints: vec!["main[role=main".to_string()],
+            comment: "Increase the spacing.".to_string(),
         }]);
 
         assert!(matches!(
             item,
             ResponseInputItem::Message { content, .. }
-                if matches!(content.as_slice(), [ContentItem::InputText { text }] if text == &expected)
+                if matches!(content.as_slice(), [ContentItem::InputText { text }]
+                    if text.contains("Morpheus App DOM annotation")
+                        && text.contains("Increase the spacing."))
         ));
     }
 }

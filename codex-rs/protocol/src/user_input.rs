@@ -28,10 +28,16 @@ pub struct BrowserAnnotationInput {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
 pub struct AppAnnotationInput {
     pub request_id: String,
-    pub destination_path: String,
-    pub screenshot_sha256: String,
-    pub selection_count: usize,
-    pub prompt: String,
+    pub annotation_id: String,
+    pub surface: String,
+    pub region: String,
+    pub tag: String,
+    pub role: Option<String>,
+    pub label: Option<String>,
+    pub text_excerpt: Option<String>,
+    #[serde(default)]
+    pub ancestry_hints: Vec<String>,
+    pub comment: String,
 }
 
 /// User input
@@ -87,16 +93,19 @@ pub enum UserInput {
         comment: String,
         selections: Vec<BrowserAnnotationSelection>,
     },
-    /// An exact-window App annotation submitted to the system `/self` thread.
-    ///
-    /// The screenshot hash identifies local durable evidence. It does not imply
-    /// that screenshot bytes were attached to the model input.
+    /// A structured live-DOM App annotation submitted to the system `/self` thread.
     AppAnnotation {
         request_id: String,
-        destination_path: String,
-        screenshot_sha256: String,
-        selection_count: usize,
-        prompt: String,
+        annotation_id: String,
+        surface: String,
+        region: String,
+        tag: String,
+        role: Option<String>,
+        label: Option<String>,
+        text_excerpt: Option<String>,
+        #[serde(default)]
+        ancestry_hints: Vec<String>,
+        comment: String,
     },
 }
 
@@ -136,7 +145,33 @@ impl BrowserAnnotationInput {
 
 impl AppAnnotationInput {
     pub fn prompt_text(&self) -> String {
-        self.prompt.clone()
+        let role = self
+            .role
+            .as_deref()
+            .map(|value| format!(" role={value}"))
+            .unwrap_or_default();
+        let label = self
+            .label
+            .as_deref()
+            .or(self.text_excerpt.as_deref())
+            .unwrap_or("(unlabelled)");
+        let ancestry = if self.ancestry_hints.is_empty() {
+            String::new()
+        } else {
+            format!("\nAncestry: {}", self.ancestry_hints.join(" > "))
+        };
+        format!(
+            "Morpheus App DOM annotation\nRequest: {}\nAnnotation: {}\nTarget: {}/{} <{}>{}\nLabel: {}{}\nComment: {}",
+            self.request_id,
+            self.annotation_id,
+            self.surface,
+            self.region,
+            self.tag,
+            role,
+            label,
+            ancestry,
+            self.comment
+        )
     }
 }
 

@@ -24,11 +24,11 @@ const {
   createAppAnnotationController,
 } = require("./appAnnotation.cjs");
 const {
-  createAppAnnotationDeliveryStore,
-} = require("./appAnnotationDeliveryStore.cjs");
+  createAppAnnotationStore,
+} = require("./appAnnotationStore.cjs");
 const {
   findAppAnnotationAcknowledgementInThread,
-} = require("./appAnnotationHistory.cjs");
+} = require("./appAnnotationAck.cjs");
 const { AppServerClient } = require("./appServerClient.cjs");
 const {
   browserNavigationDecision,
@@ -379,22 +379,12 @@ const rendererRecoveryByWindowId = new Map();
 const rendererThreadContextByWindowId = new Map();
 const browserPanelsByWindowId = new Map();
 const terminalPanelsByWindowId = new Map();
-const appAnnotationDeliveryStore = createAppAnnotationDeliveryStore(
-  path.join(app.getPath("userData"), "app-annotation-deliveries"),
-  { fs },
+const appAnnotationStore = createAppAnnotationStore(
+  path.join(app.getPath("userData"), "app-dom-annotation-deliveries"),
 );
 const appAnnotationController = createAppAnnotationController({
-  captureWindow: (window) => window.capturePage(),
-  deliveryStore: appAnnotationDeliveryStore,
+  store: appAnnotationStore,
   findAcknowledgement: findAppAnnotationAcknowledgement,
-  readWindowGeometry: (window) => {
-    const contentBounds = window.getContentBounds();
-    return {
-      contentBounds,
-      zoomFactor: window.webContents.getZoomFactor(),
-      displayScaleFactor: screen.getDisplayMatching(contentBounds).scaleFactor,
-    };
-  },
   resolveSelfProject: ensureSelfProjectForCurrentApp,
   resolveSelfThread: resolveAppAnnotationSelfThread,
   sendToSelf: sendAppAnnotationToSelf,
@@ -570,7 +560,6 @@ async function createWindow() {
     terminalPanelsByWindowId.delete(window.id);
     rendererRecoveryByWindowId.delete(window.id);
     rendererThreadContextByWindowId.delete(window.id);
-    appAnnotationController.teardownWindow(window.id);
     stopLocalDirectoryWatch(rendererWebContentsId);
     windows.delete(window);
   });
@@ -1068,16 +1057,6 @@ ipcMain.handle("codex:appAnnotation:probe", async (event) => {
   return appAnnotationController.probe(window);
 });
 
-ipcMain.handle("codex:appAnnotation:start", async (event, payload = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  return appAnnotationController.start(window, payload);
-});
-
-ipcMain.handle("codex:appAnnotation:cancel", async (event, payload = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  return appAnnotationController.cancel(window, payload);
-});
-
 ipcMain.handle("codex:appAnnotation:submit", async (event, payload = {}) => {
   const window = BrowserWindow.fromWebContents(event.sender);
   return appAnnotationController.submit(window, payload);
@@ -1085,13 +1064,6 @@ ipcMain.handle("codex:appAnnotation:submit", async (event, payload = {}) => {
 
 ipcMain.handle("codex:appAnnotation:reconcile", async () =>
   appAnnotationController.reconcile(),
-);
-
-ipcMain.handle("codex:appAnnotation:stopWaiting", async (event, payload = {}) =>
-  appAnnotationController.stopWaiting(
-    BrowserWindow.fromWebContents(event.sender),
-    payload,
-  ),
 );
 
 ipcMain.handle("codex:appAnnotation:destroyDelivery", async (_event, payload = {}) =>
@@ -4410,7 +4382,7 @@ async function resolveAppAnnotationSelfThread(project) {
   return loaded.thread;
 }
 
-async function sendAppAnnotationToSelf({ thread, appAnnotation }) {
+async function sendAppAnnotationToSelf({ thread, prompt, requestId, annotations }) {
   const payload = {
     threadId: thread.id,
     model: thread.model ?? null,
@@ -4419,8 +4391,19 @@ async function sendAppAnnotationToSelf({ thread, appAnnotation }) {
     ...(Object.prototype.hasOwnProperty.call(thread, "serviceTier")
       ? { serviceTier: thread.serviceTier ?? null }
       : {}),
-    text: appAnnotation.prompt,
-    appAnnotation,
+    text: prompt,
+    appAnnotations: annotations.map((annotation) => ({
+      requestId,
+      annotationId: annotation.id,
+      surface: annotation.surface,
+      region: annotation.region,
+      tag: annotation.tag,
+      role: annotation.role,
+      label: annotation.label,
+      textExcerpt: annotation.textExcerpt,
+      ancestryHints: annotation.ancestryHints,
+      comment: annotation.comment,
+    })),
     skills: [],
     images: [],
   };

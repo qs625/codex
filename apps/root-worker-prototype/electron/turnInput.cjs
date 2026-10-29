@@ -12,8 +12,8 @@ function buildTurnInput(payload) {
     });
   }
 
-  if (payload.appAnnotation) {
-    input.push(normalizeAppAnnotation(payload.appAnnotation));
+  if (payload.appAnnotations?.length) {
+    input.push(...payload.appAnnotations.map(normalizeAppAnnotation));
   } else if (payload.text.trim()) {
     input.push({
       type: "text",
@@ -43,23 +43,41 @@ function normalizeAppAnnotation(annotation) {
   if (
     !annotation ||
     typeof annotation.requestId !== "string" ||
-    annotation.destinationPath !== "/self" ||
-    typeof annotation.screenshotSha256 !== "string" ||
-    !Number.isSafeInteger(annotation.selectionCount) ||
-    annotation.selectionCount < 1 ||
-    annotation.selectionCount > 20 ||
-    typeof annotation.prompt !== "string" ||
-    !annotation.prompt.trim()
+    typeof annotation.annotationId !== "string" ||
+    annotation.surface !== "morpheus_app" ||
+    typeof annotation.region !== "string" ||
+    typeof annotation.tag !== "string" ||
+    typeof annotation.comment !== "string" ||
+    !annotation.comment.trim()
   ) {
     throw new TypeError("App annotation input is invalid");
   }
   return {
     type: "appAnnotation",
     requestId: boundedString(annotation.requestId.trim(), 128),
-    destinationPath: "/self",
-    screenshotSha256: boundedString(annotation.screenshotSha256.trim(), 64),
-    selectionCount: annotation.selectionCount,
-    prompt: annotation.prompt.trim(),
+    annotationId: boundedString(annotation.annotationId.trim(), 128),
+    surface: "morpheus_app",
+    region: boundedString(annotation.region.trim(), 100),
+    tag: boundedString(annotation.tag.trim().toLowerCase(), 64),
+    role:
+      typeof annotation.role === "string"
+        ? boundedString(annotation.role.trim(), 100) || null
+        : null,
+    label:
+      typeof annotation.label === "string"
+        ? boundedString(annotation.label.trim(), 256) || null
+        : null,
+    textExcerpt:
+      typeof annotation.textExcerpt === "string"
+        ? boundedString(annotation.textExcerpt.trim(), 512) || null
+        : null,
+    ancestryHints: Array.isArray(annotation.ancestryHints)
+      ? annotation.ancestryHints
+          .slice(0, 5)
+          .map((hint) => boundedString(hint, 160))
+          .filter(Boolean)
+      : [],
+    comment: boundedString(annotation.comment.trim(), 1_200),
   };
 }
 

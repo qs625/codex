@@ -56,17 +56,16 @@ type BrowserAnnotationEvent = {
       };
 };
 
-type AppAnnotationRect = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
-
-type AppAnnotationSelection = {
+type AppDomAnnotation = {
   id: string;
+  surface: "morpheus_app";
+  region: "conversation" | "projects" | "workspace" | "app_chrome";
+  tag: string;
+  role: string | null;
+  label: string | null;
+  textExcerpt: string | null;
+  ancestryHints: string[];
   comment: string;
-  rect: AppAnnotationRect;
 };
 
 type AppAnnotationError = {
@@ -85,7 +84,7 @@ type AppAnnotationSessionPayload = {
 };
 
 type AppAnnotationSubmissionPayload = AppAnnotationSessionPayload & {
-  selections: AppAnnotationSelection[];
+  annotations: AppDomAnnotation[];
 };
 
 type AppAnnotationAcknowledgement = {
@@ -94,7 +93,7 @@ type AppAnnotationAcknowledgement = {
   destinationPath: "/self";
   threadId: string;
   ackId: string;
-  selectionCount: number;
+  annotationCount: number;
   acknowledgedAt: string;
 };
 
@@ -105,12 +104,7 @@ type PendingAppAnnotationDelivery = {
   selfThreadId: string | null;
   payload: {
     prompt: string;
-    selections: AppAnnotationSelection[];
-  };
-  screenshot: {
-    sha256: string;
-    mimeType: "image/png";
-    size: number;
+    annotations: AppDomAnnotation[];
   };
   state:
     | "prepared"
@@ -126,7 +120,6 @@ type AppAnnotationReconciliationResult = {
   ok: true;
   deliveries: PendingAppAnnotationDelivery[];
   acknowledgements: AppAnnotationAcknowledgement[];
-  cleanupErrors: Array<{ path: string; message: string }>;
 };
 
 type TerminalPanelTabState = {
@@ -354,22 +347,8 @@ declare global {
         AppAnnotationResult<{
           destinationPath: "/self";
           workspace: string;
-          windowId: number;
         }>
       >;
-      startAppAnnotation: (
-        payload: AppAnnotationSessionPayload,
-      ) => Promise<
-        AppAnnotationResult<{
-          requestId: string;
-          generation: number;
-          destinationPath: "/self";
-          captureSize: { width: number; height: number };
-        }>
-      >;
-      cancelAppAnnotation: (
-        payload: AppAnnotationSessionPayload,
-      ) => Promise<{ ok: true; cancelled: boolean } | { ok: false; error: AppAnnotationError }>;
       submitAppAnnotation: (
         payload: AppAnnotationSubmissionPayload,
       ) => Promise<
@@ -378,14 +357,6 @@ declare global {
         }>
       >;
       reconcileAppAnnotation: () => Promise<AppAnnotationReconciliationResult>;
-      stopWaitingForAppAnnotation: (
-        payload: AppAnnotationSessionPayload,
-      ) => Promise<
-        AppAnnotationResult<
-          | { delivery: PendingAppAnnotationDelivery; acknowledgement?: never }
-          | { acknowledgement: AppAnnotationAcknowledgement; delivery?: never }
-        >
-      >;
       destroyAppAnnotationDelivery: (payload: {
         requestId: string;
       }) => Promise<AppAnnotationResult<{ destroyed: boolean }>>;
