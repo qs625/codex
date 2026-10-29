@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: exact `/self` project/thread contract and a controlled annotation/review capability
   files: `electron/appAnnotation.cjs`, its tests and main/preload wiring; `src/components/AppAnnotation.tsx`, its tests, App entry, electron types and styles
   base_commit: `43c5b411ee`
-  status: implementation_rework_in_progress
-  next_action: Owner merges design clarification `1017ab450`, completes durable delivery/typed AppAnnotation/positive-only reconciliation and UI wiring, then obtains fixed code reviewer PASS and runs A1-A11 plus app-server build.
-  validation: Final design is `.morpheus/design/annotate-self/review.html` at `6aa6e88fa`; its own fixed child reviewer passed the third round with 0 P0/P1/P2. Implementation `f0027a8eda` previously passed 141/141 focused tests and code review, but read-only audit confirmed a P1: post-dispatch cancel can lose identity while `turn/start` succeeds. Architecture audit then proved native turn submission has no authority that can atomically persist clientRequestId with durable turn acceptance; a mapping table would permit false-positive/false-negative half states. PM rejected a new AppAnnotation admission inbox/drainer as disproportionate and selected the safe reduced contract: pre-dispatch can be confirmed unsubmitted; post-dispatch reconciliation is positive typed-history evidence or durable unresolved/blocked, never absence-as-negative or automatic retry.
-  commit: final design `6aa6e88fa`; B-path clarification `1017ab450f54f431c5a55befe0f4297807f15c1f`; implementation base `f0027a8eda74f0ff5703483ac4ab60cd00f4e05b` with rework in progress
+  status: pm_accepted_merge_pending
+  next_action: Merge `ab02a4f62` into canonical main, rerun high-risk focused verification, build a complete Runtime Capsule, restart, and execute installed-state A1-A11.
+  validation: Final design is `.morpheus/design/annotate-self/review.html` at `6aa6e88fa`; its fixed reviewer passed with 0 P0/P1/P2. Durable rework `ab02a4f62` passed its fixed code reviewer with 0 P0/P1/P2 and owner verification: Electron 48/48, renderer 7/7, isolation 26/26, model-input typed test, app-server-protocol reload round-trip, app-server lib 67/67, production renderer build, and debug app-server build. PM additionally inspected the durable store, dispatch barrier, positive-only typed history reconciliation, exact `/self` wiring, and blocked/takeover UI; the B-path contract is preserved.
+  commit: final design `6aa6e88fa`; B-path clarification `1017ab450f54f431c5a55befe0f4297807f15c1f`; accepted implementation `ab02a4f629`
 
 - id: feature-inter-agent-mentions
   owner: unassigned
