@@ -4,6 +4,30 @@
 日期：2026-10-29
 范围：UI 设计与实现 contract；不修改 runtime、schema、协议或持久化语义
 
+## 2026-10-29 默认状态与内容列宽度修正
+
+本节是后续实现的权威 amendment；若下方旧 storyboard 的展开前置与本节冲突，以本节为准。
+
+![当前安装态 Tools group 宽度 baseline](tool-inspector-v3-contract/installed-tools-width-baseline-2026-10-29.png)
+
+通过同一 Electron renderer 的真实 DOM 测量：
+
+- `.tool-v3-cluster` 当前为 `x=278, width=959, right=1237`，占满整条 conversation row。
+- 普通 agent message 的 `.message-main` 为 `x=334, width=903, right=1237`。
+- 56px 差异恰好来自 message avatar 42px 与 row gap 14px。Tools group 因缺少等价的前导列而错误地向左多占一列。
+
+修正 contract：
+
+1. 每个新出现或首次加载的普通 Tools group 默认折叠；初次渲染不展示 transaction rows。
+2. 用户在当前 conversation 生命周期内显式展开或折叠后，该选择持续保留。running → completed/error、条目内容更新与虚拟化卸载/重挂载不得自动改变选择。
+3. 后续新增的 Tools group 默认折叠，但不得因此重置已有 group 的用户选择。切换 conversation 后，新 conversation 仍按默认折叠初始化。
+4. 折叠只影响 transaction row 的可见性与 tab order；不得清除 transaction selection、关闭独立 Inspector、改变 RightPanel、取消 command 或修改 runtime 状态。
+5. 普通 Tools group 的左右边界必须与普通 agent message 的内容列一致，即复用 message 的前导列/间距布局 contract；不得另写一个近似的固定像素宽度或独立 `max-width`。
+6. Header 仍可显示总数、running/error/completed 摘要，保持 `aria-expanded` / `aria-controls` 正确。用户点击或键盘激活 header 后才展开 rows。
+7. 全部为 inter-agent transaction 的既有专用投影不在本次视觉宽度修正范围内；不得为实现普通 Tools group 对齐而改变其交互语义。
+
+修正后的第一步顺序为：首次出现是 S2 折叠状态；用户激活 header 后进入 S1 展开状态。S1/S2 的既有 Morpheus 状态图与 Linear 独立参考继续有效，不需要生成新的视觉语言。
+
 ## 权威决策
 
 本文件取代 `tool-inspector-parameters-result.md` 中关于 Conversation 不变、Tool Inspector 属于 RightPanel view、切换 `activeRightPanelView`、previous-view restoration 和窄屏复用 RightPanel 的全部条款。

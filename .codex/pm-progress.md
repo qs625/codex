@@ -7,6 +7,19 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
+- id: fix-tool-group-default-collapse-width
+  owner: owner_dev_3
+  checkout: `/Users/bytedance/.morpheus/source_workspace-dev-3`
+  branch: `bugfix/tool-inspector-independent-surface`
+  task_type: frontend_conversation_ui_bugfix
+  depends_on: `docs/superpowers/specs/tool-item-v3-independent-inspector.md`
+  files: `apps/root-worker-prototype/src/components/ConversationVirtualList.tsx`; focused Conversation tests; `apps/root-worker-prototype/src/styles.css`
+  base_commit: `13e0f450d77dbcb756b05169ada1f4ab2df3c22f`
+  status: design_contract_ready_owner_dispatch_pending
+  next_action: Continue the same-area owner with default-collapse state ownership, message content-column alignment and the focused regression matrix; then independent review.
+  validation: Installed Electron DOM measured Tools at `x=278,width=959` and agent message content at `x=334,width=903`; the 56px mismatch equals the existing 42px avatar plus 14px row gap. Amendment requires new groups collapsed, explicit choice retained, lifecycle updates non-expanding, and no Inspector/RightPanel state changes.
+  commit: design amendment pending
+
 - id: feature-inter-agent-mentions
   owner: unassigned
   checkout: unassigned
