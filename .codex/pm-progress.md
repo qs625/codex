@@ -28,10 +28,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: `docs/superpowers/specs/spawn-followup-collaboration-ui.md`
   files: `.morpheus/design/inter-agent-chat/review.html` and assets; typed message projection and lifecycle exclusion implementation remains unassigned
   base_commit: `c9cb0825d0b02cba03b70c0064aeeaab62355513`
-  status: design_revision_in_progress
-  next_action: Second fixed designer replaces the prior lifecycle-in-conversation story with chat-style composer `@subagent` addressing and actual sent/received messages while excluding all child lifecycle/status rows from the parent conversation; fixed reviewer PASS and user approval are required before implementation.
-  validation: User rejected the prior design. Parent conversation must behave like chat: address an existing subagent directly with `@subagent` and show actual sent/received content. Starting/active/running/waiting/blocked/completed/error/cancelled facts must not appear as parent conversation messages; they remain available through agent/member surfaces and independent audit. No product implementation is authorized.
-  commit: prior design `c9cb0825d` and board `cf54f218c8` rejected; revision pending
+  status: design_complete_awaiting_user_approval
+  next_action: Present the authoritative Inter-agent Chat board to the user and wait for explicit approval before assigning any implementation owner.
+  validation: The revised design uses single-recipient typed `@subagent` addressing for existing open subagents, with display-name plus branch-path disambiguation. Only real typed ordered follow-up content appears as outgoing/incoming chat messages. All child lifecycle states are excluded from parent Conversation and remain in agent/member surfaces, child threads and independent Inspector. Missing/closed recipients preserve the draft and never auto-spawn or fabricate a message. The 11-step board covers suggestion, sent/incoming content, ordered attachments, disclosure, failure/unavailable recovery, independent Inspector, reload and explicit lifecycle no-row proof. Fixed reviewer PASS; 1440×900 and 400×900 overflow, image/alt/id and zero-console-error checks passed.
+  commit: prior design `c9cb0825d` and board `cf54f218c8` rejected; authoritative chat revision `58b925b7a`
 
 - id: feature-runtime-event-inputs
   owner: unassigned
