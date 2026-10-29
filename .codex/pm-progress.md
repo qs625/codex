@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed shared composer annotation lifecycle and `.morpheus/design/annotate-self/review.html`
   files: `.morpheus/design/annotate-self/review.html` and its `assets/` only
   base_commit: `ae2324f6b`
-  status: design_revision_in_progress
-  next_action: Designer adds explicit `Add to prompt` and `Send now` paths, obtains fixed reviewer PASS, then PM presents the revised authoritative design to the user for explicit approval before any implementation assignment.
-  validation: Installed-state testing confirmed the selected-element editor currently exposes only Back/Save. User explicitly reported that the required Add to prompt and Send now choices are absent. The revision must preserve typed DOM annotations, shared composer lifecycle and failure retention, and must not restore App-specific delivery state or modify local HTML routing.
-  commit: pending
+  status: design_complete_awaiting_user_approval
+  next_action: Wait for the user's explicit approval of Revision 3 before assigning any implementation owner.
+  validation: Installed-state testing confirmed the selected-element editor currently exposes only Back/Save. Revision 3 mirrors the production Browser popup's Cancel / Add to prompt / Send now actions; preserves existing composer drafts during immediate send; restores the same editor, selection, comment and focus after failure; and keeps typed DOM ownership, local HTML routing and App-specific delivery-state prohibitions intact. The fixed UI reviewer reported PASS with 0 P0/P1/P2. The board passed 14-step image/reference, 1440/400px overflow, keyboard/lightbox, accessibility and zero-console-error validation.
+  commit: design `0bde405d5`
 
 - id: feature-inter-agent-mentions
   owner: unassigned
