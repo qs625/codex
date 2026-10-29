@@ -56,6 +56,48 @@ type BrowserAnnotationEvent = {
       };
 };
 
+type AppAnnotationRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+type AppAnnotationSelection = {
+  id: string;
+  comment: string;
+  rect: AppAnnotationRect;
+};
+
+type AppAnnotationError = {
+  code: string;
+  message: string;
+  retryable: boolean;
+};
+
+type AppAnnotationResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; error: AppAnnotationError };
+
+type AppAnnotationSessionPayload = {
+  requestId: string;
+  generation: number;
+};
+
+type AppAnnotationSubmissionPayload = AppAnnotationSessionPayload & {
+  selections: AppAnnotationSelection[];
+};
+
+type AppAnnotationAcknowledgement = {
+  type: "SEND_ACKNOWLEDGED";
+  requestId: string;
+  destinationPath: "/self";
+  threadId: string;
+  ackId: string;
+  selectionCount: number;
+  acknowledgedAt: string;
+};
+
 type TerminalPanelTabState = {
   id: string;
   sessionId: string;
@@ -277,6 +319,40 @@ declare global {
         thread: unknown;
         turn: unknown;
       }>;
+      probeAppAnnotation: () => Promise<
+        AppAnnotationResult<{
+          destinationPath: "/self";
+          workspace: string;
+          windowId: number;
+        }>
+      >;
+      startAppAnnotation: (
+        payload: AppAnnotationSessionPayload,
+      ) => Promise<
+        AppAnnotationResult<{
+          requestId: string;
+          generation: number;
+          destinationPath: "/self";
+          captureSize: { width: number; height: number };
+        }>
+      >;
+      cancelAppAnnotation: (
+        payload: AppAnnotationSessionPayload,
+      ) => Promise<{ ok: true; cancelled: boolean } | { ok: false; error: AppAnnotationError }>;
+      submitAppAnnotation: (
+        payload: AppAnnotationSubmissionPayload,
+      ) => Promise<
+        AppAnnotationResult<{
+          acknowledgement: AppAnnotationAcknowledgement;
+        }>
+      >;
+      retryAppAnnotation: (
+        payload: AppAnnotationSubmissionPayload,
+      ) => Promise<
+        AppAnnotationResult<{
+          acknowledgement: AppAnnotationAcknowledgement;
+        }>
+      >;
       archiveThread: (threadId: string) => Promise<{ ok: boolean }>;
       deleteAgent: (threadId: string) => Promise<{
         outcome: "deleted" | "alreadyDeleted";

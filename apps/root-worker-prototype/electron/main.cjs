@@ -13,12 +13,16 @@ const {
   net,
   Notification,
   protocol,
+  screen,
   session,
   shell,
   systemPreferences,
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
+const {
+  createAppAnnotationController,
+} = require("./appAnnotation.cjs");
 const { AppServerClient } = require("./appServerClient.cjs");
 const {
   browserNavigationDecision,
@@ -366,6 +370,19 @@ const rendererRecoveryByWindowId = new Map();
 const rendererThreadContextByWindowId = new Map();
 const browserPanelsByWindowId = new Map();
 const terminalPanelsByWindowId = new Map();
+const appAnnotationController = createAppAnnotationController({
+  captureWindow: (window) => window.capturePage(),
+  readWindowGeometry: (window) => {
+    const contentBounds = window.getContentBounds();
+    return {
+      contentBounds,
+      zoomFactor: window.webContents.getZoomFactor(),
+      displayScaleFactor: screen.getDisplayMatching(contentBounds).scaleFactor,
+    };
+  },
+  resolveSelfProject: ensureSelfProjectForCurrentApp,
+  sendToSelf: sendAppAnnotationToSelf,
+});
 const commandOutputCache = new Map();
 const MAX_PENDING_TERMINAL_NOTIFICATIONS = 4096;
 const BROWSER_PANEL_NAVIGATION_TIMEOUT_MS = 15_000;
@@ -537,6 +554,7 @@ async function createWindow() {
     terminalPanelsByWindowId.delete(window.id);
     rendererRecoveryByWindowId.delete(window.id);
     rendererThreadContextByWindowId.delete(window.id);
+    appAnnotationController.teardownWindow(window.id);
     stopLocalDirectoryWatch(rendererWebContentsId);
     windows.delete(window);
   });
@@ -1027,6 +1045,31 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
     thread: result.thread,
     turn: result.turn,
   };
+});
+
+ipcMain.handle("codex:appAnnotation:probe", async (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.probe(window);
+});
+
+ipcMain.handle("codex:appAnnotation:start", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.start(window, payload);
+});
+
+ipcMain.handle("codex:appAnnotation:cancel", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.cancel(window, payload);
+});
+
+ipcMain.handle("codex:appAnnotation:submit", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.submit(window, payload);
+});
+
+ipcMain.handle("codex:appAnnotation:retry", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.retry(window, payload);
 });
 
 ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
@@ -4320,6 +4363,22 @@ async function ensureSelfProjectForCurrentApp() {
 
 function persistCurrentSystemSelfThreadId(threadId) {
   return recordSystemSelfThreadIdSync(process.env, threadId);
+}
+
+async function sendAppAnnotationToSelf({ project, text }) {
+  return sendSelfCommandToThread({
+    appServerClient,
+    buildTurnInput,
+    loadThreadForTurn: async (threadId) =>
+      (await subscribeThread(threadId)).thread ?? null,
+    normalizeThread,
+    persistSystemThreadId: persistCurrentSystemSelfThreadId,
+    project,
+    rememberThreadRuntime,
+    startThreadTurn,
+    text,
+    threads: await listAllThreads(appServerClient, normalizeThread),
+  });
 }
 
 async function startThreadTurn(payload, input = buildTurnInput(payload)) {

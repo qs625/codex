@@ -27,6 +27,7 @@ import {
   type BrowserWorkspaceTabDescriptor,
 } from "./components/BrowserPanel";
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
+import { AppAnnotation } from "./components/AppAnnotation";
 import {
   isSelfCommandShortcut,
   normalizeSelfCommandText,
@@ -5159,6 +5160,7 @@ function App() {
             >
               <PlusIcon />
             </button>
+            <AppAnnotation />
           </div>
           {workspaceAddMenuOpen && workspaceAddMenuPosition ? (
             <div
