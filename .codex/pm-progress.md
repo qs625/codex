@@ -7,6 +7,19 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
+- id: feature-app-annotate-to-self
+  owner: `/self/annotate_self_design` (design); implementation unassigned
+  checkout: design in canonical; implementation checkout unassigned
+  branch: `main` for design; implementation branch unassigned
+  task_type: app_shell_annotation_workflow_feature
+  depends_on: exact `/self` project/thread contract and a controlled annotation/review capability
+  files: App shell entry, renderer/preload/IPC annotation flow, exact `/self` delivery and focused tests; exact implementation scope follows design and code audit
+  base_commit: `cf54f218c8`
+  status: design_in_progress
+  next_action: Complete the HTML-only interaction contract, audit the existing self-command and Browser Annotation boundaries, then assign an available fixed owner.
+  validation: User fixed exact `/self` as the sole destination. The feature must not offer a thread picker, fall back to the current business thread, or conflate App annotation with BrowserPanel's current-thread browser annotation flow.
+  commit: none
+
 - id: feature-inter-agent-mentions
   owner: unassigned
   checkout: unassigned
@@ -17,8 +30,8 @@ Keep only current delivery state and work with a concrete next action. Historica
   base_commit: `c9cb0825d0b02cba03b70c0064aeeaab62355513`
   status: design_complete_implementation_not_started
   next_action: Assign an available fixed owner with the authoritative nine-state story, independent Inspector ownership and typed-source constraint.
-  validation: Design commit `c9cb0825d` defines chat-native spawn/followup/lifecycle messages, ordered content parts, member navigation, independent Tool Inspector selection, long-message disclosure and durable replay across nine full-product states. No product implementation is claimed.
-  commit: design `c9cb0825d0b02cba03b70c0064aeeaab62355513`
+  validation: Design commit `c9cb0825d` defines chat-native spawn/followup/lifecycle messages, ordered content parts, member navigation, independent Tool Inspector selection, long-message disclosure and durable replay across nine full-product states. HTML-only review board commit `cf54f218c` passed Playwright validation with 9 storyboard steps, 27 loaded images, responsive single-column layout and zero console errors/warnings. No product implementation is claimed.
+  commit: design `c9cb0825d0b02cba03b70c0064aeeaab62355513`; review board `cf54f218c8`
 
 - id: feature-runtime-event-inputs
   owner: unassigned
