@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed shared composer annotation lifecycle and `.morpheus/design/annotate-self/review.html`
   files: `.morpheus/design/annotate-self/review.html` and its `assets/` only
   base_commit: `ae2324f6b`
-  status: design_revision_5_in_progress
-  next_action: Designer moves the sole Annotate entry into the left-panel header's upper-right global action area, updates every affected full-product state, obtains fixed reviewer PASS, then PM presents Revision 5 for renewed user approval.
-  validation: User rejected Revision 4's placement because the entry appeared as a separate row near the project list. The required location is the upper-right of the left-panel header, sharing the Projects/count header action area and never appearing below or inside project rows. Stable numbered outlines, immediate selecting with zero modal, Browser-aligned dual actions and all typed/non-goal constraints remain required.
-  commit: rejected Revision 3 `0bde405d5`; rejected Revision 4 `0194956f6`; Revision 5 pending
+  status: design_complete_awaiting_user_approval
+  next_action: Present Revision 5 to the user and wait for explicit approval before assigning any implementation owner.
+  validation: Revision 5 places Annotate inside the existing Projects header `.sidebar-actions`, immediately left of New project/chat; both are 24×24 icon-only actions. Visual, DOM and focus order is Annotate → New → project list. The entry never becomes a separate header-bottom row or project item, the workspace top-strip count is zero, active state does not move it, and collapsed/400×900/200% states preserve the same global action group. Stable ordinals, synchronous selecting with zero modal, Browser-aligned dual actions, failure restoration, typed app_dom ownership and local HTML non-goals remain intact. Fixed reviewer PASS, 0 P0/P1/P2; all board resource, responsive, accessibility and console checks passed.
+  commit: rejected Revision 3 `0bde405d5`; rejected Revision 4 `0194956f6`; Revision 5 `1b0c0be48`
 
 - id: feature-inter-agent-mentions
   owner: `/self/ui_design_2`
@@ -28,10 +28,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: `docs/superpowers/specs/spawn-followup-collaboration-ui.md`
   files: `.morpheus/design/inter-agent-chat/review.html` and assets; typed message projection and lifecycle exclusion implementation remains unassigned
   base_commit: `c9cb0825d0b02cba03b70c0064aeeaab62355513`
-  status: design_revision_in_progress
-  next_action: Designer removes all composer @recipient interaction and reduces the parent Conversation presentation to real inter-agent messages with a simple `@subagent` identity, actual content and bounded full-message disclosure; fixed reviewer PASS and user approval are required before implementation.
-  validation: User rejected `58b925b7a`. This story is display-only: no parent composer changes, recipient suggestions or user-authored inter-agent send flow. Parent-to-child messages must not show `You -> @subagent`, `Parent ->`, arrows or mail-like direction labels. Only real typed sent/received content appears; lifecycle/status remains completely excluded from parent Conversation and available through agent/member surfaces and independent Inspector.
-  commit: prior designs `c9cb0825d`, `cf54f218c8` and `58b925b7a` rejected; display-only revision pending
+  status: design_complete_awaiting_user_approval
+  next_action: Present the display-only Inter-agent Chat board to the user and wait for explicit approval before assigning any implementation owner.
+  validation: The authority is display-only: the user composer gains no agent recipient interaction. Parent-to-child messages show only a clickable `@subagent` plus actual content; child-to-parent uses a minimal agent avatar, `@subagent` and ordinary body text. There are no You/Parent labels, direction arrows, from/to headers, default paths or heavy cards. Long messages expand/collapse with stable identity/focus/scroll; ordered text/images and missing replay placeholders preserve part order. Lifecycle/status projects zero parent Conversation rows; state remains in agent tree/thread and complete audit in independent Inspector. Fixed reviewer PASS; 1440×900 and 400×900 board validation, resources, IDs, alt text and console checks passed.
+  commit: prior designs `c9cb0825d`, `cf54f218c8` and `58b925b7a` rejected; authoritative display-only revision `19b789951`
 
 - id: feature-runtime-event-inputs
   owner: unassigned
