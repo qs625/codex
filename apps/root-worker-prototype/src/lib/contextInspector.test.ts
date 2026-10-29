@@ -3,14 +3,128 @@ import assert from "node:assert/strict";
 
 import {
   buildContextSectionPresentation,
+  collectInitContextSnapshots,
   contextCapturedBytes,
   contextInspectorTitle,
+  contextSectionPreferenceId,
   findInjectedContextItem,
   findVisibleInjectedContextItem,
   initialContextInspectorUiState,
+  readInitContextPreferences,
   reduceContextInspectorUiState,
+  resolveContextSectionIndex,
+  storeInitContextPreferences,
 } from "./contextInspector";
-import type { ConversationCell, ThreadItem } from "../types";
+import type { ConversationCell, Thread, ThreadItem } from "../types";
+
+test("collects atomic typed snapshots in thread history order", () => {
+  const initial = {
+    type: "injectedContext" as const,
+    id: "context-initial",
+    kind: "initialization" as const,
+    title: "Initial",
+    preview: "Initial context",
+    sections: [{ id: "skills", label: "Skills", text: "initial skills" }],
+  };
+  const compact = {
+    type: "injectedContext" as const,
+    id: "context-compact",
+    kind: "compactionBoundary" as const,
+    injectionReason: "compaction",
+    title: "Post compact",
+    preview: "Post compact context",
+    sections: [{ id: "skills", label: "Skills", text: "compact skills" }],
+  };
+  const thread = {
+    turns: [
+      {
+        id: "turn-1",
+        items: [initial],
+        startedAt: 1_785_737_385,
+        completedAt: 1_785_737_386,
+      },
+      {
+        id: "turn-2",
+        items: [compact],
+        startedAt: 1_785_737_485,
+        completedAt: 1_785_737_486,
+      },
+    ],
+  } as Thread;
+
+  const snapshots = collectInitContextSnapshots(thread);
+
+  assert.deepEqual(
+    snapshots.map((snapshot) => ({
+      id: snapshot.item.id,
+      ordinal: snapshot.ordinal,
+      timestampMs: snapshot.timestampMs,
+      text: snapshot.item.sections[0]?.text,
+    })),
+    [
+      {
+        id: "context-initial",
+        ordinal: 1,
+        timestampMs: 1_785_737_385_000,
+        text: "initial skills",
+      },
+      {
+        id: "context-compact",
+        ordinal: 2,
+        timestampMs: 1_785_737_485_000,
+        text: "compact skills",
+      },
+    ],
+  );
+});
+
+test("resolves persisted section identity without merging snapshots", () => {
+  const item = {
+    type: "injectedContext" as const,
+    id: "context-1",
+    title: "Context",
+    preview: "",
+    sections: [
+      { id: "skills", label: "Skills", text: "skills" },
+      { label: "Tools", text: "tools" },
+    ],
+  };
+
+  assert.equal(contextSectionPreferenceId(item, 0), "skills");
+  assert.equal(contextSectionPreferenceId(item, 1), "index:1");
+  assert.equal(resolveContextSectionIndex(item, "skills"), 0);
+  assert.equal(resolveContextSectionIndex(item, "index:1"), 1);
+  assert.equal(resolveContextSectionIndex(item, "missing"), null);
+});
+
+test("persists only validated thread-scoped init context preferences", () => {
+  let stored: string | null = null;
+  const storage = {
+    getItem: () => stored,
+    setItem: (_key: string, value: string) => {
+      stored = value;
+    },
+  };
+  const preferences = {
+    "thread-1": {
+      snapshotId: "context-1",
+      sectionId: "skills",
+      modes: { "context-1:skills": "exact" as const },
+    },
+  };
+
+  storeInitContextPreferences(preferences, storage);
+  assert.deepEqual(readInitContextPreferences(storage), preferences);
+
+  stored = JSON.stringify({
+    "thread-broken": {
+      snapshotId: 7,
+      sectionId: null,
+      modes: {},
+    },
+  });
+  assert.deepEqual(readInitContextPreferences(storage), {});
+});
 
 test("uses only known structured discriminants for semantic presentation", () => {
   const skills = buildContextSectionPresentation({

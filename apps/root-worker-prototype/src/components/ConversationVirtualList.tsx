@@ -44,7 +44,10 @@ type ConversationVirtualListProps = {
   selectedToolTransactionId?: string | null;
   inspectableToolTransactionIds?: ReadonlySet<string>;
   isToolInspectorOpen?: boolean;
-  onSelectInjectedContext?: (itemId: string) => void;
+  onSelectInjectedContext?: (
+    itemId: string,
+    sectionIndex?: number | null,
+  ) => void;
   onSelectToolTransaction?: (itemId: string, trigger: HTMLElement) => void;
 };
 
@@ -828,7 +831,10 @@ function renderConversationCell(
     | ((itemId: string, trigger: HTMLElement) => void)
     | undefined,
   selectedInjectedContextItemId: string | null,
-  onSelectInjectedContext?: (itemId: string) => void,
+  onSelectInjectedContext?: (
+    itemId: string,
+    sectionIndex?: number | null,
+  ) => void,
 ) {
   if (cell.kind === "event") {
     return <EventRow entry={cell.entries[0]} />;
@@ -844,7 +850,9 @@ function renderConversationCell(
       <ContextRow
         entry={entry}
         isSelected={entry.id === selectedInjectedContextItemId}
-        onSelect={() => onSelectInjectedContext?.(entry.id)}
+        onSelect={(sectionIndex) =>
+          onSelectInjectedContext?.(entry.id, sectionIndex ?? null)
+        }
       />
     );
   }

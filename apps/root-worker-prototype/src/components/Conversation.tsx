@@ -64,7 +64,7 @@ type CompactRowProps = {
 type ContextRowProps = {
   entry: ConversationEntry;
   isSelected: boolean;
-  onSelect?: () => void;
+  onSelect?: (sectionIndex?: number) => void;
 };
 
 type ApprovalRequestsPanelProps = {
@@ -2114,36 +2114,44 @@ export const ContextRow = memo(function ContextRow({
       <div className="event-icon context-icon">
         <ShareIcon />
       </div>
-      <button
-        type="button"
-        className="context-card"
-        data-context-item-id={entry.id}
-        aria-controls="context-inspector-panel"
-        aria-expanded={isSelected}
-        aria-pressed={isSelected}
-        onClick={onSelect}
-      >
-        <div className="context-card-copy">
-          <strong>{context?.title || "Context restored"}</strong>
-          <span>{context?.preview || "Model context was restored."}</span>
-          <div className="context-card-labels" aria-label="Context sections">
-            {labels.map((label, index) => (
-              <span key={`${label}:${index}`}>{label}</span>
-            ))}
-            {remainingLabelCount > 0 ? (
-              <span>+{remainingLabelCount} more</span>
-            ) : null}
-            {sections.length === 0 ? <span>No sections</span> : null}
+      <div className="context-card-stack">
+        <button
+          type="button"
+          className="context-card"
+          data-context-item-id={entry.id}
+          aria-controls="context-inspector-panel"
+          aria-expanded={isSelected}
+          aria-pressed={isSelected}
+          onClick={() => onSelect?.()}
+        >
+          <div className="context-card-copy">
+            <strong>{context?.title || "Context restored"}</strong>
+            <span>{context?.preview || "Model context was restored."}</span>
           </div>
+          <div className="context-card-meta">
+            <span>
+              {sections.length} section{sections.length === 1 ? "" : "s"}
+            </span>
+            <span>{formatCapturedBytes(byteCount)} captured</span>
+            <time>{entry.timestamp}</time>
+          </div>
+        </button>
+        <div className="context-card-labels" aria-label="Context sections">
+          {labels.map((label, index) => (
+            <button
+              key={`${label}:${index}`}
+              type="button"
+              onClick={() => onSelect?.(index)}
+            >
+              {label}
+            </button>
+          ))}
+          {remainingLabelCount > 0 ? (
+            <span>+{remainingLabelCount} more</span>
+          ) : null}
+          {sections.length === 0 ? <span>No sections</span> : null}
         </div>
-        <div className="context-card-meta">
-          <span>
-            {sections.length} section{sections.length === 1 ? "" : "s"}
-          </span>
-          <span>{formatCapturedBytes(byteCount)} captured</span>
-          <time>{entry.timestamp}</time>
-        </div>
-      </button>
+      </div>
     </article>
   );
 }, areContextRowPropsEqual);
