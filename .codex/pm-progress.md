@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed shared composer annotation lifecycle and `.morpheus/design/annotate-self/review.html`
   files: `.morpheus/design/annotate-self/review.html`; `apps/root-worker-prototype/src/components/AppAnnotation*`; sidebar header/action composition; composer/send integration in `App.tsx`; focused styles, fixtures and tests
   base_commit: `d46e7fc80`
-  status: user_approved_implementation_in_progress
-  next_action: Owner implements Revision 5, completes fixed independent review and focused/browser validation, then returns a clean commit for PM acceptance and Git merge.
+  status: merged_pending_capsule_delivery
+  next_action: Include canonical merge `d0b0f8822` in the combined Runtime Capsule after the Inter-agent tranche merges, then run installed-state storyboard acceptance.
   validation: Revision 5 places Annotate inside the existing Projects header `.sidebar-actions`, immediately left of New project/chat; both are 24×24 icon-only actions. Visual, DOM and focus order is Annotate → New → project list. The entry never becomes a separate header-bottom row or project item, the workspace top-strip count is zero, active state does not move it, and collapsed/400×900/200% states preserve the same global action group. Stable ordinals, synchronous selecting with zero modal, Browser-aligned dual actions, failure restoration, typed app_dom ownership and local HTML non-goals remain intact. Fixed reviewer PASS, 0 P0/P1/P2; all board resource, responsive, accessibility and console checks passed.
-  commit: rejected Revision 3 `0bde405d5`; rejected Revision 4 `0194956f6`; Revision 5 `1b0c0be48`
+  commit: design Revision 5 `1b0c0be48`; owner `8d9e29770`; canonical merge `d0b0f8822`
 
 - id: feature-inter-agent-mentions
   owner: `/self/owner_dev_2`
@@ -27,9 +27,9 @@ Keep only current delivery state and work with a concrete next action. Historica
   task_type: frontend_typed_conversation_ui_feature
   depends_on: `docs/superpowers/specs/spawn-followup-collaboration-ui.md`
   files: `.morpheus/design/inter-agent-chat/review.html`; typed `EventMsg -> ThreadItem` inter-agent message projection; Conversation rendering; focused styles and tests; Inspector/RightPanel ownership only where required to preserve existing behavior
-  base_commit: `d46e7fc80`
+  base_commit: `d0b0f8822` after the isolated tranche checkpoint and Git merge from canonical
   status: user_approved_implementation_in_progress
-  next_action: Owner implements display-only projection, completes fixed independent review and focused validation, then returns a clean commit for PM acceptance and Git merge. Coordinate before touching shared `App.tsx` or Conversation integration hotspots owned by the Annotate tranche.
+  next_action: Owner checkpoints the completed isolated projection/rendering tranche, Git-merges canonical `d0b0f8822`, adds the minimal selectThread navigation wiring and default collapsed behavior, then completes focused validation and fixed independent review before PM merge.
   validation: The authority is display-only: the user composer gains no agent recipient interaction. Parent-to-child messages show only a clickable `@subagent` plus actual content; child-to-parent uses a minimal agent avatar, `@subagent` and ordinary body text. There are no You/Parent labels, direction arrows, from/to headers, default paths or heavy cards. Long messages expand/collapse with stable identity/focus/scroll; ordered text/images and missing replay placeholders preserve part order. Lifecycle/status projects zero parent Conversation rows; state remains in agent tree/thread and complete audit in independent Inspector. Fixed reviewer PASS; 1440×900 and 400×900 board validation, resources, IDs, alt text and console checks passed.
   commit: prior designs `c9cb0825d`, `cf54f218c8` and `58b925b7a` rejected; authoritative display-only revision `19b789951`
 
