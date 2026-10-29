@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import {
   MarkdownContent,
@@ -45,8 +45,10 @@ type ToolRowProps = {
   isOpen?: boolean;
   onToggleOpen?: (open: boolean) => void;
   selectedEntryId?: string | null;
+  inspectableEntryIds?: ReadonlySet<string>;
+  isInspectorOpen?: boolean;
   onSelectEntry?: (entryId: string | null) => void;
-  onInspectEntry?: (entryId: string) => void;
+  onInspectEntry?: (entryId: string, trigger: HTMLElement) => void;
   onOpenUserLink?: OpenUserLink;
 };
 
@@ -572,20 +574,16 @@ export const ToolRow = memo(function ToolRow({
   isOpen,
   onToggleOpen,
   selectedEntryId,
+  inspectableEntryIds,
+  isInspectorOpen = false,
   onSelectEntry,
   onInspectEntry,
   onOpenUserLink,
 }: ToolRowProps) {
   const firstEntry = entries[0];
-  const isCommandTimeline = entries.every((entry) =>
-    isCommandTimelineEntry(entry),
-  );
-  const hasSingleEntry = entries.length === 1;
+  const groupBodyId = `tool-group-${useId()}`;
   const statusSummary = summarizeToolStatuses(entries);
-  const doneCount = statusSummary.doneCount;
-  const summaryStatusClass = hasSingleEntry
-    ? toolStatusClass(firstEntry.toolStatus)
-    : statusSummary.statusClass;
+  const summaryStatusClass = statusSummary.statusClass;
   const toolCategory = firstEntry.toolCategory ?? "external";
   const icon = getToolIcon(toolCategory);
 
@@ -602,113 +600,152 @@ export const ToolRow = memo(function ToolRow({
         toolCategory={toolCategory}
         icon={icon}
         summaryStatusClass={summaryStatusClass}
-        doneCount={doneCount}
+        doneCount={statusSummary.doneCount}
       />
     );
   }
 
+  const runningCount = entries.filter(
+    (entry) => toolStatusClass(entry.toolStatus) === "doing",
+  ).length;
+  const errorCount = entries.filter(
+    (entry) => toolStatusClass(entry.toolStatus) === "blocked",
+  ).length;
+
   return (
     <article
-      className={`tool-row tool-row-${toolCategory}${isCommandTimeline ? " command-timeline-row" : ""}`}
+      className="tool-row tool-v3-group"
       data-conversation-row="tool"
-      data-tool-category={toolCategory}
+      data-tool-category="group"
       data-conversation-entry-ids={boundedToolEntryIds(entries, isOpen)}
       data-conversation-entry-count={entries.length}
     >
-      <div className={`event-icon tool-icon tool-icon-${toolCategory}`}>
-        {icon}
-      </div>
-      <details
-        className={`tool-card tool-card-${toolCategory}${isCommandTimeline ? " command-timeline-card" : ""}`}
-        open={isOpen}
-        onToggle={(event) => {
-          onToggleOpen?.(event.currentTarget.open);
-        }}
-      >
-        <summary
-          className={`tool-card-summary${isCommandTimeline ? " command-timeline-summary" : ""}`}
-          onClick={() => {
-            if (hasSingleEntry) {
-              onInspectEntry?.(firstEntry.id);
-            }
-          }}
+      <div className="tool-v3-cluster">
+        <button
+          type="button"
+          className="tool-v3-header"
+          aria-controls={groupBodyId}
+          aria-expanded={Boolean(isOpen)}
+          data-tool-group-entry-ids={entries.map((entry) => entry.id).join(" ")}
+          onClick={() => onToggleOpen?.(!isOpen)}
         >
-          <div className="tool-card-copy">
-            <strong>
-              {hasSingleEntry
-                ? (firstEntry.toolName ?? firstEntry.author)
-                : `${entries.length} tool calls`}
-            </strong>
-            <span>
-              {hasSingleEntry
-                ? firstEntry.text
-                : `${firstEntry.toolName ?? firstEntry.author} and ${entries.length - 1} more`}
-              {hasSingleEntry && firstEntry.toolDetailsDeferred
-                ? " • expand for full audit"
-                : ""}
-            </span>
-          </div>
-          <div className="tool-card-meta">
-            <span className={`tool-status-badge ${summaryStatusClass}`}>
-              {hasSingleEntry
-                ? (firstEntry.toolStatus ?? "unknown")
-                : `${doneCount}/${entries.length} done`}
-            </span>
-            <time>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</time>
-          </div>
-        </summary>
-        {hasSingleEntry ? (
-          isOpen && hasToolBody(firstEntry) ? (
-            <div className="tool-card-body tool-card-item-body">
-              <ToolEntryBody entry={firstEntry} />
-            </div>
-          ) : null
-        ) : (
-          <div className="tool-card-list">
-            {entries.map((entry) => {
-              const isSelected = selectedEntryId === entry.id;
+          <span className="tool-v3-disclosure" aria-hidden="true">
+            {isOpen ? "⌄" : "›"}
+          </span>
+          <strong>Tools</strong>
+          <span className="tool-v3-header-copy">
+            {isOpen ? "continuous in this turn" : "rows hidden"}
+          </span>
+          <span className="tool-v3-summary">
+            {runningCount > 0 ? (
+              <span className="tool-v3-summary-badge doing">
+                {runningCount} running
+              </span>
+            ) : null}
+            {errorCount > 0 ? (
+              <span className="tool-v3-summary-badge blocked">
+                {errorCount} error
+              </span>
+            ) : null}
+            {statusSummary.doneCount > 0 ? (
+              <span className="tool-v3-summary-badge done">
+                {statusSummary.doneCount} completed
+              </span>
+            ) : null}
+            <span>{entries.length} tools</span>
+          </span>
+        </button>
+        <div
+          id={groupBodyId}
+          className="tool-v3-list"
+          role="group"
+          aria-label="Tool transactions"
+          hidden={!isOpen}
+        >
+          {entries.map((entry) => {
+            const isSelected = selectedEntryId === entry.id;
+            const statusClass = toolStatusClass(entry.toolStatus);
+            const isCommand = isCommandTimelineEntry(entry);
+            const isInspectable =
+              inspectableEntryIds === undefined ||
+              inspectableEntryIds.has(entry.id);
+            const rowClassName = `tool-v3-row tool-v3-row-${isCommand ? "command" : "ordinary"} ${statusClass}${isSelected ? " selected" : ""}${isSelected && isInspectorOpen ? " active" : ""}`;
+            const rowContent = (
+              <>
+                <span
+                  className={`tool-v3-status-dot ${statusClass}`}
+                  aria-hidden="true"
+                />
+                <span className="tool-v3-row-main">
+                  <strong>{entry.toolName ?? entry.author}</strong>
+                  <span>{entry.text}</span>
+                </span>
+                <span className="tool-v3-row-meta">
+                  <span>{entry.toolStatus ?? "unknown"}</span>
+                  <ToolRowTiming entry={entry} />
+                  <time>{entry.timestamp}</time>
+                </span>
+              </>
+            );
+            if (!isInspectable) {
               return (
-                <section key={entry.id} className="tool-card-item">
-                  <button
-                    type="button"
-                    className={`tool-card-item-head ${isSelected ? "selected" : ""}`}
-                    onClick={() => {
-                      onSelectEntry?.(isSelected ? null : entry.id);
-                      onInspectEntry?.(entry.id);
-                    }}
-                  >
-                    <div className="tool-card-copy">
-                      <strong>{entry.toolName ?? entry.author}</strong>
-                      <span>{entry.text}</span>
-                      {entry.toolDetailsDeferred ? (
-                        <span className="tool-detail-hint">
-                          Expand for full audit
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="tool-card-meta">
-                      <span
-                        className={`tool-status-badge ${toolStatusClass(entry.toolStatus)}`}
-                      >
-                        {entry.toolStatus ?? "unknown"}
-                      </span>
-                      <time>{entry.timestamp}</time>
-                    </div>
-                  </button>
-                  {isSelected && hasToolBody(entry) ? (
-                    <div className="tool-card-body tool-card-item-body">
-                      <ToolEntryBody entry={entry} />
-                    </div>
-                  ) : null}
-                </section>
+                <div
+                  key={entry.id}
+                  className={`${rowClassName} unavailable`}
+                  data-tool-transaction-id={entry.id}
+                  data-tool-inspectable="false"
+                >
+                  {rowContent}
+                </div>
               );
-            })}
-          </div>
-        )}
-      </details>
+            }
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                className={rowClassName}
+                data-tool-transaction-id={entry.id}
+                data-tool-inspectable="true"
+                aria-pressed={isSelected}
+                onClick={(event) =>
+                  onInspectEntry?.(entry.id, event.currentTarget)
+                }
+              >
+                {rowContent}
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </article>
   );
 }, areToolRowPropsEqual);
+
+function ToolRowTiming({ entry }: { entry: ConversationEntry }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!entry.pollEventProgress) {
+      return;
+    }
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [entry.pollEventProgress]);
+
+  if (entry.toolDurationMs != null) {
+    return <span>{formatProgressDuration(entry.toolDurationMs)}</span>;
+  }
+  if (entry.pollEventProgress) {
+    return (
+      <span>
+        Elapsed{" "}
+        {formatProgressDuration(
+          Math.max(0, nowMs - entry.pollEventProgress.startedAtMs),
+        )}
+      </span>
+    );
+  }
+  return null;
+}
 
 function InterAgentToolRow({
   entries,
@@ -2136,6 +2173,11 @@ function areToolRowPropsEqual(
     previous.entries === next.entries &&
     previous.isOpen === next.isOpen &&
     previous.selectedEntryId === next.selectedEntryId &&
+    previous.inspectableEntryIds === next.inspectableEntryIds &&
+    previous.isInspectorOpen === next.isInspectorOpen &&
+    previous.onToggleOpen === next.onToggleOpen &&
+    previous.onSelectEntry === next.onSelectEntry &&
+    previous.onInspectEntry === next.onInspectEntry &&
     previous.onOpenUserLink === next.onOpenUserLink
   );
 }

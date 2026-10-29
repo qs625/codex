@@ -20,15 +20,27 @@ export function ToolInspectorPanel({
   const model = useMemo(() => buildToolInspectorViewModel(item), [item]);
 
   useEffect(() => {
+    const scroll = panelRef.current?.querySelector<HTMLElement>(
+      ".tool-inspector-scroll",
+    );
+    if (scroll) {
+      scroll.scrollTop = 0;
+    }
     panelRef.current?.querySelector<HTMLElement>("h2")?.focus();
   }, [item.id]);
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") {
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+      if (
+        panelRef.current?.querySelector(".tool-inspector-full-view") != null
+      ) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
+      event.stopImmediatePropagation();
       onClose();
     }
     window.addEventListener("keydown", handleKeyDown);
@@ -235,6 +247,22 @@ function BoundedValue({
 }) {
   const [fullOpen, setFullOpen] = useState(false);
   const display = useMemo(() => boundedInspectorText(text), [text]);
+  useEffect(() => {
+    if (!fullOpen) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      setFullOpen(false);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [fullOpen]);
   return (
     <>
       <pre className="tool-inspector-value" tabIndex={0}>

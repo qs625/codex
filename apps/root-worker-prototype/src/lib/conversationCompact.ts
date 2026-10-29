@@ -129,7 +129,12 @@ function shouldMergeConversationEntry(
     ) {
       return false;
     }
-    return previousEntry.toolCategory === nextEntry.toolCategory;
+    if (Boolean(previousEntry.interAgent) !== Boolean(nextEntry.interAgent)) {
+      return false;
+    }
+    return previousEntry.interAgent
+      ? previousEntry.toolCategory === nextEntry.toolCategory
+      : true;
   }
 
   if (

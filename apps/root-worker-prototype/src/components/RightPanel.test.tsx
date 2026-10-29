@@ -1924,7 +1924,7 @@ test("browser native view hides under app overlays and restores with measured bo
   );
   assert.match(
     appSource,
-    /const browserNativeModalOverlayActive =[\s\S]*isSelfCommandOpen \|\| isSettingsOpen \|\| isCreatingChatThread/,
+    /const browserNativeModalOverlayActive =[\s\S]*isSelfCommandOpen \|\|[\s\S]*isSettingsOpen \|\|[\s\S]*isCreatingChatThread \|\|[\s\S]*\(isToolInspectorOpen && selectedToolInspectorItem != null\)/,
   );
   assert.match(
     appSource,

@@ -1039,6 +1039,7 @@ export type ConversationEntry = {
   };
   toolName?: string;
   toolStatus?: string;
+  toolDurationMs?: number | null;
   toolDetails?: string;
   toolDetailsFactory?: () => string;
   toolDetailsDeferred?: boolean;
@@ -1138,8 +1139,7 @@ export type RightPanelView =
   | "browser"
   | "terminal"
   | "workflow"
-  | "context-inspector"
-  | "tool-inspector";
+  | "context-inspector";
 
 export type FilePanelView = "preview" | "tree";
 

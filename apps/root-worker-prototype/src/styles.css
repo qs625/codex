@@ -3807,6 +3807,188 @@ body.macos-window-chrome
   word-break: break-word;
 }
 
+.tool-v3-group {
+  display: block;
+}
+
+.tool-v3-cluster {
+  overflow: hidden;
+  width: 100%;
+  border: 1px solid #e3e6ea;
+  border-radius: 9px;
+  background: #ffffff;
+}
+
+.tool-v3-header,
+.tool-v3-row {
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tool-v3-header {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  background: #fafbfc;
+  color: #656b73;
+  font-size: 11.5px;
+}
+
+.tool-v3-header[aria-expanded="true"] {
+  border-bottom: 1px solid #e7e9ec;
+}
+
+.tool-v3-header:focus-visible,
+.tool-v3-row:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
+.tool-v3-disclosure {
+  width: 12px;
+  color: #747980;
+  font-size: 14px;
+}
+
+.tool-v3-header > strong {
+  color: #454a51;
+  font-weight: 650;
+}
+
+.tool-v3-header-copy {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-v3-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.tool-v3-summary-badge {
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 680;
+}
+
+.tool-v3-summary-badge.doing {
+  background: #edf4ff;
+  color: #2563eb;
+}
+
+.tool-v3-summary-badge.blocked {
+  background: #fff0ee;
+  color: #dc2626;
+}
+
+.tool-v3-summary-badge.done {
+  background: #eaf7f0;
+  color: #15803d;
+}
+
+.tool-v3-list[hidden] {
+  display: none;
+}
+
+.tool-v3-row {
+  display: grid;
+  min-height: 38px;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  background: #ffffff;
+}
+
+.tool-v3-row + .tool-v3-row {
+  border-top: 1px solid #eceef1;
+}
+
+.tool-v3-row:hover {
+  background: #f8fafc;
+}
+
+.tool-v3-row.selected {
+  background: #f8fafc;
+  box-shadow: inset 2px 0 #93c5fd;
+}
+
+.tool-v3-row.selected.active {
+  background: #f3f7fe;
+  box-shadow: inset 2px 0 #2563eb;
+}
+
+.tool-v3-row.unavailable {
+  cursor: default;
+}
+
+.tool-v3-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #9aa0a6;
+}
+
+.tool-v3-status-dot.doing {
+  background: #2563eb;
+}
+
+.tool-v3-status-dot.done {
+  background: #16a34a;
+}
+
+.tool-v3-status-dot.blocked {
+  background: #dc2626;
+}
+
+.tool-v3-row-main {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tool-v3-row-main > strong,
+.tool-v3-row-main > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-v3-row-main > strong {
+  color: #30343a;
+  font-size: 12.5px;
+  font-weight: 620;
+}
+
+.tool-v3-row-main > span {
+  color: #747980;
+  font-size: 12px;
+}
+
+.tool-v3-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #737982;
+  font-size: 11.5px;
+  text-transform: capitalize;
+}
+
 .tool-card-copy span {
   display: block;
   margin-top: 4px;
@@ -4900,6 +5082,40 @@ body.macos-window-chrome
   min-height: 0;
   flex-direction: column;
   background: rgba(252, 251, 249, 0.9);
+}
+
+.tool-inspector-layer {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  right: calc(var(--right-panel-width) + 4px);
+  bottom: 0;
+  width: min(420px, calc(100vw - var(--right-panel-width) - var(--sidebar-width) - 32px));
+  min-width: 320px;
+  border-right: 1px solid rgba(120, 113, 108, 0.16);
+  border-left: 1px solid rgba(120, 113, 108, 0.16);
+  background: #ffffff;
+  box-shadow: -14px 0 32px rgba(28, 25, 23, 0.12);
+}
+
+.tool-inspector-layer > .tool-inspector-view {
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 1100px) {
+  .tool-inspector-layer {
+    position: fixed;
+    top: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: min(420px, calc(100vw - 16px));
+    min-width: 0;
+    border: 1px solid rgba(120, 113, 108, 0.2);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 20px 56px rgba(28, 25, 23, 0.22);
+  }
 }
 
 .tool-inspector-close {

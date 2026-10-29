@@ -34,6 +34,7 @@ import {
   type SelfCommandProject,
 } from "./components/SelfCommandDialog";
 import { TerminalPanel } from "./components/TerminalPanel";
+import { ToolInspectorPanel } from "./components/ToolInspector";
 import {
   BrowserIcon,
   PlusIcon,
@@ -534,9 +535,8 @@ function App() {
     threadId: string;
     itemId: string;
   } | null>(null);
-  const toolInspectorSelectionsByThreadRef = useRef(
-    new Map<string, { threadId: string; itemId: string }>(),
-  );
+  const [isToolInspectorOpen, setIsToolInspectorOpen] = useState(false);
+  const toolInspectorTriggerRef = useRef<HTMLElement | null>(null);
   const [activeWorkspaceTabId, setActiveWorkspaceTabId] = useState<
     string | null
   >(null);
@@ -631,7 +631,6 @@ function App() {
   const fileTreeLoadTrackerRef = useRef(createFileTreeLoadTracker());
   const previousRightPanelViewRef = useRef<RightPanelView>(rightPanelView);
   const previousContextInspectorViewRef = useRef<RightPanelView>("skills");
-  const previousToolInspectorViewRef = useRef<RightPanelView>("skills");
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
   const conversationEpochsByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
@@ -1461,12 +1460,9 @@ function App() {
           ) ?? null)
         : null,
     );
-    setToolInspectorSelection(
-      selectedThreadId
-        ? (toolInspectorSelectionsByThreadRef.current.get(selectedThreadId) ??
-            null)
-        : null,
-    );
+    setToolInspectorSelection(null);
+    setIsToolInspectorOpen(false);
+    toolInspectorTriggerRef.current = null;
   }, [selectedThreadId]);
   const selectedInjectedContextItem = useMemo(() => {
     if (
@@ -1494,6 +1490,20 @@ function App() {
       toolInspectorSelection.itemId,
     );
   }, [selectedThread, toolInspectorSelection]);
+  const inspectableToolTransactionIds = useMemo(
+    () =>
+      new Set(
+        conversationCells
+          .flatMap((cell) => cell.entries)
+          .filter(
+            (entry) =>
+              entry.kind === "tool" &&
+              findInspectableToolItem(selectedThread, entry.id) != null,
+          )
+          .map((entry) => entry.id),
+      ),
+    [conversationCells, selectedThread],
+  );
 
   useEffect(() => {
     if (!injectedContextSelection) {
@@ -1556,32 +1566,15 @@ function App() {
         selectionThreadId: toolInspectorSelection.threadId,
       })
     ) {
-      toolInspectorSelectionsByThreadRef.current.delete(
-        toolInspectorSelection.threadId,
-      );
       setToolInspectorSelection(null);
+      setIsToolInspectorOpen(false);
+      toolInspectorTriggerRef.current = null;
     }
   }, [
     selectedThread,
     selectedToolInspectorItem,
     toolInspectorSelection,
   ]);
-  useEffect(() => {
-    if (
-      rightPanelView === "tool-inspector" &&
-      !selectedToolInspectorItem &&
-      (!toolInspectorSelection ||
-        toolInspectorSelection.threadId === selectedThread?.id)
-    ) {
-      setRightPanelView("skills");
-    }
-  }, [
-    rightPanelView,
-    selectedThread?.id,
-    selectedToolInspectorItem,
-    toolInspectorSelection,
-  ]);
-
   useLayoutEffect(() => {
     const container = conversationScrollRef.current;
     if (!container || !shouldStickConversationToBottomRef.current) {
@@ -4450,7 +4443,10 @@ function App() {
   }
 
   const browserNativeModalOverlayActive =
-    isSelfCommandOpen || isSettingsOpen || isCreatingChatThread;
+    isSelfCommandOpen ||
+    isSettingsOpen ||
+    isCreatingChatThread ||
+    (isToolInspectorOpen && selectedToolInspectorItem != null);
 
   function handleGitDiffPreviewChange(state: GitDiffPreviewState) {
     setGitDiffPreview(state);
@@ -4497,9 +4493,6 @@ function App() {
     if (view === "context-inspector" && !selectedInjectedContextItem) {
       return;
     }
-    if (view === "tool-inspector" && !selectedToolInspectorItem) {
-      return;
-    }
     if (
       view === "context-inspector" &&
       rightPanelView !== "context-inspector"
@@ -4509,7 +4502,7 @@ function App() {
     setRightPanelView(view);
   }
 
-  function selectToolTransaction(itemId: string) {
+  function selectToolTransaction(itemId: string, trigger: HTMLElement) {
     if (!selectedThread) {
       return;
     }
@@ -4518,16 +4511,9 @@ function App() {
       return;
     }
     const selection = { threadId: selectedThread.id, itemId };
-    toolInspectorSelectionsByThreadRef.current.set(
-      selectedThread.id,
-      selection,
-    );
-    if (rightPanelView !== "tool-inspector") {
-      previousToolInspectorViewRef.current = rightPanelView;
-    }
+    toolInspectorTriggerRef.current = trigger;
     setToolInspectorSelection(selection);
-    setRightPanelView("tool-inspector");
-    setIsRightPanelCollapsed(false);
+    setIsToolInspectorOpen(true);
   }
 
   function closeToolInspector() {
@@ -4535,23 +4521,40 @@ function App() {
     if (!selection) {
       return;
     }
-    const previousView = previousToolInspectorViewRef.current;
-    setRightPanelView(
-      previousView === "tool-inspector" ? "skills" : previousView,
-    );
+    setIsToolInspectorOpen(false);
     window.requestAnimationFrame(() => {
-      const trigger = [
+      const isVisibleFocusTarget = (
+        element: HTMLElement | null | undefined,
+      ): element is HTMLElement =>
+        Boolean(
+          element?.isConnected &&
+            !element.closest("[hidden]") &&
+            element.getClientRects().length > 0,
+        );
+      const connectedTrigger = isVisibleFocusTarget(
+        toolInspectorTriggerRef.current,
+      )
+        ? toolInspectorTriggerRef.current
+        : null;
+      const mountedRow = document.querySelector<HTMLElement>(
+        `[data-tool-transaction-id="${CSS.escape(selection.itemId)}"]`,
+      );
+      const groupHeader = [
         ...document.querySelectorAll<HTMLElement>(
-          "[data-conversation-entry-ids]",
+          "[data-tool-group-entry-ids]",
         ),
       ].find((element) =>
-        element.dataset.conversationEntryIds
+        element.dataset.toolGroupEntryIds
           ?.split(/\s+/)
           .includes(selection.itemId),
       );
-      trigger
-        ?.querySelector<HTMLElement>("summary, button")
-        ?.focus();
+      (
+        connectedTrigger ??
+        (isVisibleFocusTarget(mountedRow) ? mountedRow : null) ??
+        groupHeader ??
+        conversationScrollRef.current
+      )?.focus();
+      toolInspectorTriggerRef.current = null;
     });
   }
 
@@ -5254,6 +5257,10 @@ function App() {
                 onSendMessage={() => void sendMessage()}
                 onSelectInjectedContext={selectInjectedContext}
                 onSelectToolTransaction={selectToolTransaction}
+                inspectableToolTransactionIds={
+                  inspectableToolTransactionIds
+                }
+                isToolInspectorOpen={isToolInspectorOpen}
                 onStopTurn={() => void interruptCurrentTurn()}
                 onToggleVoiceCapture={toggleVoiceCapture}
                 selectedThread={selectedThread}
@@ -5262,6 +5269,9 @@ function App() {
                   rightPanelView === "context-inspector"
                     ? (selectedInjectedContextItem?.id ?? null)
                     : null
+                }
+                selectedToolTransactionId={
+                  selectedToolInspectorItem?.id ?? null
                 }
                 voiceCaptureMessage={voiceCaptureMessage}
                 voiceCaptureStatus={voiceCaptureStatus}
@@ -5493,10 +5503,16 @@ function App() {
             }
             onCloseContextInspector={closeContextInspector}
             onSelectContextInspectorSection={selectInjectedContextSection}
-            toolInspectorItem={selectedToolInspectorItem}
-            onCloseToolInspector={closeToolInspector}
           />
         </Suspense>
+        {isToolInspectorOpen && selectedToolInspectorItem ? (
+          <div className="tool-inspector-layer">
+            <ToolInspectorPanel
+              item={selectedToolInspectorItem}
+              onClose={closeToolInspector}
+            />
+          </div>
+        ) : null}
       </main>
 
       <TreeContextMenu

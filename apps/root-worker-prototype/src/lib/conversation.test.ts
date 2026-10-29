@@ -447,7 +447,7 @@ test("standalone initialization Tools context stays hidden from Conversation", (
   assert.deepEqual(entries, []);
 });
 
-test("separates command, event subscriptions, event notifications, and multi-agent items into different tool cells", () => {
+test("groups continuous ordinary and command tools while preserving inter-agent presentation", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -511,7 +511,10 @@ test("separates command, event subscriptions, event notifications, and multi-age
   );
 
   const cells = buildConversationCells(entries);
-  assert.equal(cells.length, 4);
+  assert.deepEqual(
+    cells.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["cmd-1", "builtin-1", "builtin-2"], ["agent-1"]],
+  );
 });
 
 test("builds a conversation event for typed goal updates", () => {
@@ -1238,7 +1241,7 @@ test("keeps consecutive command notifications grouped in one visible tool cell",
   );
 });
 
-test("merges contiguous command notifications with their command while keeping event-driven notifications separate", () => {
+test("merges contiguous command and event-driven tool entries into one visual group", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -1297,9 +1300,9 @@ test("merges contiguous command notifications with their command while keeping e
           "cmd-1:notification:output:1",
           "cmd-1",
           "cmd-1:notification:exit",
+          "event-1",
         ],
       },
-      { id: "event-1", kind: "tool", entries: ["event-1"] },
     ],
   );
 });

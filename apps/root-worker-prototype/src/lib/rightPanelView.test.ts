@@ -34,6 +34,7 @@ test("readStoredRightPanelView restores a valid stored view", () => {
 test("readStoredRightPanelView falls back for invalid stored values", () => {
   assert.equal(readStoredRightPanelView(makeStorage("unknown")), "skills");
   assert.equal(readStoredRightPanelView(makeStorage("todo")), "skills");
+  assert.equal(readStoredRightPanelView(makeStorage("tool-inspector")), "skills");
   assert.equal(readStoredRightPanelView(makeStorage(null)), "skills");
 });
 
