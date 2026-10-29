@@ -545,11 +545,21 @@
         },
         {
           "properties": {
+            "comment": {
+              "default": "",
+              "type": "string"
+            },
             "descriptor": {
               "$ref": "#/definitions/AppDomAnnotationDescriptor"
             },
             "id": {
               "type": "string"
+            },
+            "ordinal": {
+              "default": 0,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
             },
             "summary": {
               "type": "string"

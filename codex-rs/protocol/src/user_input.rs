@@ -40,7 +40,11 @@ pub enum ConversationAnnotationSelection {
     },
     AppDom {
         id: String,
+        #[serde(default)]
+        ordinal: u32,
         summary: String,
+        #[serde(default)]
+        comment: String,
         descriptor: AppDomAnnotationDescriptor,
     },
 }
@@ -131,17 +135,27 @@ impl ConversationAnnotationInput {
                     format!("{}. {}{}; selector={}", index + 1, summary, role, selector_hint)
                 }
                 ConversationAnnotationSelection::AppDom {
+                    ordinal,
                     summary,
+                    comment,
                     descriptor,
                     ..
-                } => format!(
-                    "{}. {}; target={}/{} <{}>",
-                    index + 1,
-                    summary,
-                    descriptor.surface,
-                    descriptor.region,
-                    descriptor.tag
-                ),
+                } => {
+                    let ordinal = if *ordinal == 0 {
+                        u32::try_from(index + 1).unwrap_or(u32::MAX)
+                    } else {
+                        *ordinal
+                    };
+                    let comment = if comment.is_empty() {
+                        self.comment.as_str()
+                    } else {
+                        comment.as_str()
+                    };
+                    format!(
+                        "{ordinal}. {summary}; target={}/{} <{}>; comment={comment}",
+                        descriptor.surface, descriptor.region, descriptor.tag
+                    )
+                }
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -233,5 +247,40 @@ impl From<std::ops::Range<usize>> for ByteRange {
             start: range.start,
             end: range.end,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ConversationAnnotationSelection;
+
+    #[test]
+    fn legacy_app_dom_selection_defaults_new_identity_fields_safely() {
+        let selection: ConversationAnnotationSelection = serde_json::from_value(
+            serde_json::json!({
+                "type": "app_dom",
+                "id": "legacy-selection",
+                "summary": "Legacy target",
+                "descriptor": {
+                    "surface": "morpheus_app",
+                    "region": "conversation",
+                    "tag": "article",
+                    "role": null,
+                    "label": "Legacy target",
+                    "textExcerpt": null,
+                    "ancestryHints": []
+                }
+            }),
+        )
+        .expect("legacy selection should remain readable");
+
+        assert!(matches!(
+            selection,
+            ConversationAnnotationSelection::AppDom {
+                ordinal: 0,
+                comment,
+                ..
+            } if comment.is_empty()
+        ));
     }
 }

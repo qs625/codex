@@ -481,7 +481,9 @@ mod tests {
             },
             selections: vec![protocol::user_input::ConversationAnnotationSelection::AppDom {
                 id: "selection-1".to_string(),
+                ordinal: 3,
                 summary: "Assistant response".to_string(),
+                comment: "Increase the spacing.".to_string(),
                 descriptor: protocol::user_input::AppDomAnnotationDescriptor {
                     surface: "morpheus_app".to_string(),
                     region: "conversation".to_string(),
@@ -500,7 +502,8 @@ mod tests {
             ResponseInputItem::Message { content, .. }
                 if matches!(content.as_slice(), [ContentItem::InputText { text }]
                     if text.contains("App DOM")
-                        && text.contains("Increase the spacing."))
+                        && text.contains("3. Assistant response")
+                        && text.contains("comment=Increase the spacing."))
         ));
     }
 }

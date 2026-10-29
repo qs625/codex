@@ -32,7 +32,9 @@ export type AppDomAnnotationSource = {
 
 export type AppDomAnnotationSelection = {
   id: string;
+  ordinal: number;
   summary: string;
+  comment: string;
   descriptor: import("./appDomAnnotation").AppDomAnnotationDescriptor;
 };
 

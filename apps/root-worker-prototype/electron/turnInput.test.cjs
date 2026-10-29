@@ -137,7 +137,9 @@ test("buildTurnInput emits text and typed App DOM annotation together", () => {
       source: { type: "app_dom", surface: "morpheus_app" },
       selections: [{
         id: "selection-1",
+        ordinal: 3,
         summary: "Assistant response",
+        comment: "Increase the spacing.",
         descriptor: {
           surface: "morpheus_app",
           region: "conversation",
@@ -168,7 +170,9 @@ test("buildTurnInput emits text and typed App DOM annotation together", () => {
       selections: [{
         type: "app_dom",
         id: "selection-1",
+        ordinal: 3,
         summary: "Assistant response",
+        comment: "Increase the spacing.",
         descriptor: {
           surface: "morpheus_app",
           region: "conversation",
@@ -182,6 +186,39 @@ test("buildTurnInput emits text and typed App DOM annotation together", () => {
       comment: "Increase the spacing.",
     },
   ]);
+});
+
+test("buildTurnInput safely defaults legacy App DOM selection identity fields", () => {
+  const [annotation] = buildTurnInput({
+    threadId: "self-thread",
+    text: "",
+    annotations: [{
+      version: 1,
+      revision: 1,
+      id: "legacy-annotation",
+      threadId: "self-thread",
+      source: { type: "app_dom", surface: "morpheus_app" },
+      selections: [{
+        id: "legacy-selection",
+        summary: "Legacy target",
+        descriptor: {
+          surface: "morpheus_app",
+          region: "conversation",
+          tag: "article",
+          role: null,
+          label: "Legacy target",
+          textExcerpt: null,
+          ancestryHints: [],
+        },
+      }],
+      comment: "Legacy batch comment",
+    }],
+    skills: [],
+    images: [],
+  });
+
+  assert.equal(annotation.selections[0].ordinal, 0);
+  assert.equal(annotation.selections[0].comment, "");
 });
 
 test("readTurnStartResponse unwraps the real turn/start response shape", () => {
