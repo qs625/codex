@@ -541,14 +541,17 @@ mod tests {
 
     #[test]
     fn browser_annotation_survives_live_projection_and_reload_round_trip() {
-        let annotation = protocol::user_input::UserInput::BrowserAnnotation {
-            annotation_session_id: "session-1".to_string(),
-            browser_tab_id: "tab-1".to_string(),
-            page_url: "https://example.com/dashboard".to_string(),
-            page_title: "Dashboard".to_string(),
+        let annotation = protocol::user_input::UserInput::ConversationAnnotation {
+            id: "annotation-1".to_string(),
             destination_thread_id: "thread-1".to_string(),
+            source: protocol::user_input::ConversationAnnotationSource::BrowserDom {
+                annotation_session_id: "session-1".to_string(),
+                browser_tab_id: "tab-1".to_string(),
+                page_url: "https://example.com/dashboard".to_string(),
+                page_title: "Dashboard".to_string(),
+            },
             comment: "Make the range configurable.".to_string(),
-            selections: vec![protocol::user_input::BrowserAnnotationSelection {
+            selections: vec![protocol::user_input::ConversationAnnotationSelection::BrowserDom {
                 id: "selection-1".to_string(),
                 summary: "Conversion chart".to_string(),
                 selector_hint: "section#conversion.chart".to_string(),
@@ -576,22 +579,38 @@ mod tests {
         assert!(matches!(
             restored,
             ThreadItem::UserMessage { content, .. }
-                if matches!(content.as_slice(), [UserInput::BrowserAnnotation {
-                    page_title,
+                if matches!(content.as_slice(), [UserInput::ConversationAnnotation {
                     destination_thread_id,
+                    source: protocol::user_input::ConversationAnnotationSource::BrowserDom { page_title, .. },
                     ..
                 }] if page_title == "Dashboard" && destination_thread_id == "thread-1")
         ));
     }
 
     #[test]
-    fn app_annotation_survives_live_projection_and_reload_round_trip() {
-        let annotation = protocol::user_input::UserInput::AppAnnotation {
-            request_id: "request-1".to_string(),
-            destination_path: "/self".to_string(),
-            screenshot_sha256: "a".repeat(64),
-            selection_count: 2,
-            prompt: "Morpheus App annotation\nReview two regions.".to_string(),
+    fn app_dom_annotation_survives_live_projection_and_reload_round_trip() {
+        let annotation = protocol::user_input::UserInput::ConversationAnnotation {
+            id: "annotation-1".to_string(),
+            destination_thread_id: "thread-1".to_string(),
+            source: protocol::user_input::ConversationAnnotationSource::AppDom {
+                surface: "morpheus_app".to_string(),
+            },
+            selections: vec![
+                protocol::user_input::ConversationAnnotationSelection::AppDom {
+                    id: "selection-1".to_string(),
+                    summary: "Assistant response".to_string(),
+                    descriptor: protocol::user_input::AppDomAnnotationDescriptor {
+                        surface: "morpheus_app".to_string(),
+                        region: "conversation".to_string(),
+                        tag: "article".to_string(),
+                        role: Some("article".to_string()),
+                        label: Some("Assistant response".to_string()),
+                        text_excerpt: None,
+                        ancestry_hints: vec!["main[role=main".to_string()],
+                    },
+                },
+            ],
+            comment: "Review this element.".to_string(),
         };
         let projected = project_event_msg_item(&EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: ThreadId::new(),
@@ -614,11 +633,11 @@ mod tests {
         assert!(matches!(
             restored,
             ThreadItem::UserMessage { content, .. }
-                if matches!(content.as_slice(), [UserInput::AppAnnotation {
-                    request_id,
-                    destination_path,
+                if matches!(content.as_slice(), [UserInput::ConversationAnnotation {
+                    id,
+                    source: protocol::user_input::ConversationAnnotationSource::AppDom { .. },
                     ..
-                }] if request_id == "request-1" && destination_path == "/self")
+                }] if id == "annotation-1")
         ));
     }
 

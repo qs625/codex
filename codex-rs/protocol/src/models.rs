@@ -1482,39 +1482,19 @@ impl From<Vec<UserInput>> for ResponseInputItem {
                         }]
                     }
                     UserInput::Skill { .. } | UserInput::Mention { .. } => Vec::new(), // Tool bodies are injected later in core
-                    UserInput::BrowserAnnotation {
-                        annotation_session_id,
-                        browser_tab_id,
-                        page_url,
-                        page_title,
+                    UserInput::ConversationAnnotation {
+                        id,
                         destination_thread_id,
+                        source,
                         comment,
                         selections,
                     } => vec![ContentItem::InputText {
-                        text: crate::user_input::BrowserAnnotationInput {
-                            annotation_session_id,
-                            browser_tab_id,
-                            page_url,
-                            page_title,
+                        text: crate::user_input::ConversationAnnotationInput {
+                            id,
                             destination_thread_id,
+                            source,
                             comment,
                             selections,
-                        }
-                        .prompt_text(),
-                    }],
-                    UserInput::AppAnnotation {
-                        request_id,
-                        destination_path,
-                        screenshot_sha256,
-                        selection_count,
-                        prompt,
-                    } => vec![ContentItem::InputText {
-                        text: crate::user_input::AppAnnotationInput {
-                            request_id,
-                            destination_path,
-                            screenshot_sha256,
-                            selection_count,
-                            prompt,
                         }
                         .prompt_text(),
                     }],

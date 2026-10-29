@@ -5,9 +5,18 @@ const {
   browserNavigationDecision,
   browserNavigationEventDecision,
   browserNavigationEventTarget,
+  browserPopupTargetAllowed,
   normalizeBrowserDebugTarget,
   normalizeBrowserTarget,
 } = require("./browserPanelSecurity.cjs");
+
+test("web content popups cannot open local file tabs", () => {
+  assert.equal(browserPopupTargetAllowed("https://example.com").ok, true);
+  assert.deepEqual(browserPopupTargetAllowed("file:///etc/passwd"), {
+    ok: false,
+    reason: "Web content cannot open local files in a new Browser tab.",
+  });
+});
 
 test("normalizeBrowserTarget keeps explicit URLs and local dev targets", () => {
   assert.deepEqual(normalizeBrowserTarget("https://example.com/docs"), {
@@ -26,6 +35,15 @@ test("normalizeBrowserTarget keeps explicit URLs and local dev targets", () => {
     ok: true,
     url: "file:///tmp/index.html",
   });
+  assert.deepEqual(
+    normalizeBrowserTarget(
+      "morpheus-file-preview://document/opaque-token/docs/index.html",
+    ),
+    {
+      ok: true,
+      url: "morpheus-file-preview://document/opaque-token/docs/index.html",
+    },
+  );
 });
 
 test("browserNavigationDecision allows only HTTP, HTTPS, and file URLs", () => {
@@ -41,7 +59,7 @@ test("browserNavigationDecision allows only HTTP, HTTPS, and file URLs", () => {
   for (const target of ["data:text/html,hello", "custom-scheme:foo"]) {
     assert.deepEqual(browserNavigationDecision(target), {
       allow: false,
-      reason: "Only HTTP, HTTPS, and local file URLs can be opened.",
+      reason: "Only HTTP, HTTPS, and approved local documents can be opened.",
     });
   }
 });
@@ -94,7 +112,7 @@ test("browserNavigationEventDecision applies the protocol allowlist", () => {
   });
   assert.deepEqual(browserNavigationEventDecision({ url: "custom-scheme:foo" }), {
     allow: false,
-    reason: "Only HTTP, HTTPS, and local file URLs can be opened.",
+    reason: "Only HTTP, HTTPS, and approved local documents can be opened.",
   });
 });
 

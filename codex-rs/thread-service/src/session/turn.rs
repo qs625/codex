@@ -151,8 +151,7 @@ pub(super) fn can_reuse_initial_user_input_projection(input: &[UserInput]) -> bo
             | UserInput::Image { .. }
             | UserInput::Skill { .. }
             | UserInput::Mention { .. }
-            | UserInput::BrowserAnnotation { .. }
-            | UserInput::AppAnnotation { .. } => true,
+            | UserInput::ConversationAnnotation { .. } => true,
             UserInput::LocalImage { .. } => false,
             _ => false,
         })

@@ -5,11 +5,9 @@ export type ConversationUserInputContent = Array<{
   imageUrl?: string;
   name?: string;
   path?: string;
-  annotationSessionId?: string;
-  browserTabId?: string;
-  pageUrl?: string;
-  pageTitle?: string;
+  id?: string;
   destinationThreadId?: string;
+  source?: ConversationAnnotationUserInput["source"];
   comment?: string;
   selections?: Array<{
     id: string;
@@ -19,19 +17,26 @@ export type ConversationUserInputContent = Array<{
   }>;
 }>;
 
-export type BrowserAnnotationUserInput = {
-  type: "browserAnnotation";
-  annotationSessionId: string;
-  browserTabId: string;
-  pageUrl: string;
-  pageTitle: string;
+export type ConversationAnnotationUserInput = {
+  type: "conversationAnnotation";
+  id: string;
   destinationThreadId: string;
+  source:
+    | {
+        type: "browser_dom";
+        annotationSessionId: string;
+        browserTabId: string;
+        pageUrl: string;
+        pageTitle: string;
+      }
+    | { type: "app_dom"; surface: "morpheus_app" };
   comment: string;
   selections: Array<{
+    type: "browser_dom" | "app_dom";
     id: string;
     summary: string;
-    selectorHint: string;
-    role: string | null;
+    selectorHint?: string;
+    role?: string | null;
   }>;
 };
 
@@ -56,16 +61,15 @@ export function formatUserInputContent(
   );
 }
 
-export function browserAnnotationsFromUserInput(
+export function annotationsFromUserInput(
   content: ConversationUserInputContent,
-): BrowserAnnotationUserInput[] {
+): ConversationAnnotationUserInput[] {
   return content.filter(
-    (item): item is BrowserAnnotationUserInput =>
-      item.type === "browserAnnotation" &&
-      typeof item.annotationSessionId === "string" &&
-      typeof item.browserTabId === "string" &&
-      typeof item.pageUrl === "string" &&
-      typeof item.pageTitle === "string" &&
+    (item): item is ConversationAnnotationUserInput =>
+      item.type === "conversationAnnotation" &&
+      typeof item.id === "string" &&
+      (item.source?.type === "browser_dom" ||
+        item.source?.type === "app_dom") &&
       typeof item.destinationThreadId === "string" &&
       typeof item.comment === "string" &&
       Array.isArray(item.selections),

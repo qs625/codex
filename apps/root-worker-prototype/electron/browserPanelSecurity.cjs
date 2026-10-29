@@ -1,5 +1,11 @@
 const URL_SCHEME_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:/;
-const ALLOWED_BROWSER_PROTOCOLS = new Set(["file:", "http:", "https:"]);
+const INTERNAL_LOCAL_DOCUMENT_PROTOCOL = "morpheus-file-preview:";
+const ALLOWED_BROWSER_PROTOCOLS = new Set([
+  "file:",
+  "http:",
+  "https:",
+  INTERNAL_LOCAL_DOCUMENT_PROTOCOL,
+]);
 
 function normalizeBrowserTarget(target) {
   if (typeof target !== "string" || !target.trim()) {
@@ -16,7 +22,10 @@ function normalizeBrowserTarget(target) {
     return { ok: false, reason: "Enter a valid URL." };
   }
   if (!ALLOWED_BROWSER_PROTOCOLS.has(parsed.protocol)) {
-    return { ok: false, reason: "Only HTTP, HTTPS, and local file URLs can be opened." };
+    return {
+      ok: false,
+      reason: "Only HTTP, HTTPS, and approved local documents can be opened.",
+    };
   }
 
   return { ok: true, url: parsed.toString() };
@@ -34,6 +43,20 @@ function browserNavigationDecision(target) {
     allow: true,
     url: normalized.url,
   };
+}
+
+function browserPopupTargetAllowed(target) {
+  const normalized = normalizeBrowserTarget(target);
+  if (!normalized.ok) {
+    return normalized;
+  }
+  if (new URL(normalized.url).protocol === "file:") {
+    return {
+      ok: false,
+      reason: "Web content cannot open local files in a new Browser tab.",
+    };
+  }
+  return normalized;
 }
 
 function normalizeBrowserDebugTarget(target) {
@@ -97,6 +120,7 @@ module.exports = {
   browserNavigationDecision,
   browserNavigationEventDecision,
   browserNavigationEventTarget,
+  browserPopupTargetAllowed,
   normalizeBrowserDebugTarget,
   normalizeBrowserTarget,
 };

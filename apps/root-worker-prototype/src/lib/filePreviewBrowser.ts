@@ -35,6 +35,6 @@ export function filePreviewOpenInBrowserActionVisible({
     !previewLoading &&
     !previewError &&
     isHtmlFilePreview(preview) &&
-    Boolean(preview?.browserUrl)
+    Boolean(preview?.localDocument?.url)
   );
 }

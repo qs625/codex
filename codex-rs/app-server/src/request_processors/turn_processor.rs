@@ -491,10 +491,10 @@ impl TurnRequestProcessor {
                         "external root turn/start only supports text input; mention input is not supported",
                     ));
                 }
-                V2UserInput::BrowserAnnotation { .. } => {
+                V2UserInput::ConversationAnnotation { .. } => {
                     let text = item
                         .structured_annotation_prompt_text()
-                        .expect("matched BrowserAnnotation");
+                        .expect("matched ConversationAnnotation");
                     if text_part_count > 0 {
                         actual_chars += 1;
                     }
@@ -508,11 +508,6 @@ impl TurnRequestProcessor {
                     }
                     message.push_str(&text);
                     has_non_empty_text = true;
-                }
-                V2UserInput::AppAnnotation { .. } => {
-                    return Err(invalid_request(
-                        "external root turn/start does not support App annotation input",
-                    ));
                 }
             }
         }
@@ -1987,8 +1982,9 @@ fn xcode_26_4_mcp_elicitations_auto_deny(
 #[cfg(test)]
 mod tests {
     use super::TurnRequestProcessor;
-    use app_server_protocol::BrowserAnnotationSelection;
     use app_server_protocol::UserInput;
+    use protocol::user_input::ConversationAnnotationSelection;
+    use protocol::user_input::ConversationAnnotationSource;
 
     fn text(value: &str) -> UserInput {
         UserInput::Text {
@@ -2012,14 +2008,17 @@ mod tests {
 
     #[test]
     fn external_browser_annotation_uses_canonical_provider_text() {
-        let annotation = UserInput::BrowserAnnotation {
-            annotation_session_id: "tab-1:4".to_string(),
-            browser_tab_id: "tab-1".to_string(),
-            page_url: "https://example.com/settings".to_string(),
-            page_title: "Settings".to_string(),
+        let annotation = UserInput::ConversationAnnotation {
+            id: "annotation-1".to_string(),
             destination_thread_id: "thread-1".to_string(),
+            source: ConversationAnnotationSource::BrowserDom {
+                annotation_session_id: "tab-1:4".to_string(),
+                browser_tab_id: "tab-1".to_string(),
+                page_url: "https://example.com/settings".to_string(),
+                page_title: "Settings".to_string(),
+            },
             comment: "Clarify this action.".to_string(),
-            selections: vec![BrowserAnnotationSelection {
+            selections: vec![ConversationAnnotationSelection::BrowserDom {
                 id: "tab-1:4:1".to_string(),
                 summary: "Save changes".to_string(),
                 selector_hint: "button#save".to_string(),

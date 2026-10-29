@@ -30,13 +30,22 @@ test("normalizeBrowserUrl allows local file URLs", () => {
     ok: true,
     url: "file:///tmp/index.html",
   });
+  assert.deepEqual(
+    normalizeBrowserUrl(
+      "morpheus-file-preview://document/token/docs/index.html",
+    ),
+    {
+      ok: true,
+      url: "morpheus-file-preview://document/token/docs/index.html",
+    },
+  );
 });
 
 test("normalizeBrowserUrl rejects protocols outside the Browser allowlist", () => {
   for (const target of ["custom-scheme:foo", "data:text/html,hello"]) {
     assert.deepEqual(normalizeBrowserUrl(target), {
       ok: false,
-      reason: "Only HTTP, HTTPS, and local file URLs can be opened.",
+      reason: "Only HTTP, HTTPS, and approved local documents can be opened.",
     });
   }
 });

@@ -3193,7 +3193,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /width: 100%;/,
     /\.workspace-tab-panel > \.conversation-panel,[\s\S]*\.workspace-tab-panel > \.browser-panel \{[\s\S]*border-top: 0;[\s\S]*box-shadow: none;[\s\S]*background-image: none;/,
     /\.workspace-tab-strip \{[\s\S]*gap: 6px;[\s\S]*border-bottom: 0;[\s\S]*box-shadow: none;/,
-    /\.workspace-tab-list \{[\s\S]*max-width: calc\(100% - 34px\);[\s\S]*flex: 0 1 auto;[\s\S]*overflow-x: auto;/,
+    /\.workspace-tab-list \{[\s\S]*max-width: calc\(100% - 158px\);[\s\S]*flex: 0 1 auto;[\s\S]*overflow-x: auto;/,
     /\.workspace-tab \{[\s\S]*border: 0;[\s\S]*border-radius: 999px;[\s\S]*background: rgba\(28, 25, 23, 0\.045\);/,
     /\.workspace-tab\.active \{[\s\S]*background: rgba\(15, 118, 110, 0\.12\);[\s\S]*box-shadow: inset 0 0 0 1px/,
     /\.workspace-tab-add-button \{[\s\S]*width: 28px;[\s\S]*border-radius: 999px;[\s\S]*background: rgba\(28, 25, 23, 0\.045\);/,
@@ -4372,14 +4372,20 @@ test("shows the Browser open action only for loaded HTML previews", () => {
     displayPath: "docs/share page.html",
     language: "html",
     content: "<main>Hello</main>",
-    browserUrl: "file:///tmp/docs/share%20page.html",
+    localDocument: {
+      handle: "html-1",
+      url: "morpheus-file-preview://document/html-1/docs/share%20page.html",
+    },
   });
   const htmPreview = makePreview({
     path: "/tmp/docs/share.htm",
     displayPath: "docs/share.htm",
     language: "plaintext",
     content: "<main>Hello</main>",
-    browserUrl: "file:///tmp/docs/share.htm",
+    localDocument: {
+      handle: "html-2",
+      url: "morpheus-file-preview://document/html-2/docs/share.htm",
+    },
   });
   const nonHtmlMarkup = renderPreviewPanel({
     preview: makePreview({
@@ -4424,7 +4430,7 @@ test("shows the Browser open action only for loaded HTML previews", () => {
   assert.equal(previewOpenInBrowserVisible(), false);
 });
 
-test("HTML Web action uses only the backend-issued browser URL", () => {
+test("HTML Web action uses only the backend-issued local document handle", () => {
   const { appSource } = readSources(["app"]);
   const openPreviewSource = sourceSlice(
     appSource,
@@ -4434,11 +4440,11 @@ test("HTML Web action uses only the backend-issued browser URL", () => {
 
   assert.match(
     openPreviewSource,
-    /if \(!filePreview\.browserUrl\) \{[\s\S]*setError\("A safe browser preview is unavailable for this HTML file\."\)[\s\S]*return;/,
+    /if \(!filePreview\.localDocument\?\.url\) \{[\s\S]*setError\("A safe browser preview is unavailable for this HTML file\."\)[\s\S]*return;/,
   );
   assert.match(
     openPreviewSource,
-    /handleOpenArtifactUrl\(filePreview\.browserUrl\)/,
+    /handleOpenArtifactUrl\(filePreview\.localDocument\.url\)/,
   );
   assert.doesNotMatch(openPreviewSource, /file:\/\//);
 });

@@ -92,15 +92,20 @@ test("projects durable browser annotation input as a typed audit entry", () => {
         id: "user-browser-annotation",
         content: [
           {
-            type: "browserAnnotation",
-            annotationSessionId: "session-7",
-            browserTabId: "tab-3",
-            pageUrl: "https://example.com/dashboard",
-            pageTitle: "Dashboard",
+            type: "conversationAnnotation",
+            id: "annotation-1",
             destinationThreadId: "thread-1",
+            source: {
+              type: "browser_dom",
+              annotationSessionId: "session-7",
+              browserTabId: "tab-3",
+              pageUrl: "https://example.com/dashboard",
+              pageTitle: "Dashboard",
+            },
             comment: "Make the range configurable.",
             selections: [
               {
+                type: "browser_dom",
                 id: "selection-1",
                 summary: "Conversion chart",
                 selectorHint: "section#conversion.chart",
@@ -115,16 +120,21 @@ test("projects durable browser annotation input as a typed audit entry", () => {
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "message");
-  assert.deepEqual(entries[0]?.browserAnnotation, {
-    type: "browserAnnotation",
-    annotationSessionId: "session-7",
-    browserTabId: "tab-3",
-    pageUrl: "https://example.com/dashboard",
-    pageTitle: "Dashboard",
+  assert.deepEqual(entries[0]?.annotation, {
+    type: "conversationAnnotation",
+    id: "annotation-1",
     destinationThreadId: "thread-1",
+    source: {
+      type: "browser_dom",
+      annotationSessionId: "session-7",
+      browserTabId: "tab-3",
+      pageUrl: "https://example.com/dashboard",
+      pageTitle: "Dashboard",
+    },
     comment: "Make the range configurable.",
     selections: [
       {
+        type: "browser_dom",
         id: "selection-1",
         summary: "Conversion chart",
         selectorHint: "section#conversion.chart",

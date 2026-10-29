@@ -7,31 +7,55 @@ use ts_rs::TS;
 pub const MAX_USER_INPUT_TEXT_CHARS: usize = 1 << 20;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
-pub struct BrowserAnnotationSelection {
+pub struct ConversationAnnotationInput {
     pub id: String,
-    pub summary: String,
-    pub selector_hint: String,
-    pub role: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
-pub struct BrowserAnnotationInput {
-    pub annotation_session_id: String,
-    pub browser_tab_id: String,
-    pub page_url: String,
-    pub page_title: String,
     pub destination_thread_id: String,
+    pub source: ConversationAnnotationSource,
     pub comment: String,
-    pub selections: Vec<BrowserAnnotationSelection>,
+    pub selections: Vec<ConversationAnnotationSelection>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
-pub struct AppAnnotationInput {
-    pub request_id: String,
-    pub destination_path: String,
-    pub screenshot_sha256: String,
-    pub selection_count: usize,
-    pub prompt: String,
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum ConversationAnnotationSource {
+    BrowserDom {
+        annotation_session_id: String,
+        browser_tab_id: String,
+        page_url: String,
+        page_title: String,
+    },
+    AppDom {
+        surface: String,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum ConversationAnnotationSelection {
+    BrowserDom {
+        id: String,
+        summary: String,
+        selector_hint: String,
+        role: Option<String>,
+    },
+    AppDom {
+        id: String,
+        summary: String,
+        descriptor: AppDomAnnotationDescriptor,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppDomAnnotationDescriptor {
+    pub surface: String,
+    pub region: String,
+    pub tag: String,
+    pub role: Option<String>,
+    pub label: Option<String>,
+    pub text_excerpt: Option<String>,
+    #[serde(default)]
+    pub ancestry_hints: Vec<String>,
 }
 
 /// User input
@@ -77,66 +101,69 @@ pub enum UserInput {
     /// `path` identifies the exact mention target, for example
     /// `app://<connector-id>` or `plugin://<plugin-name>@<marketplace-name>`.
     Mention { name: String, path: String },
-    /// A browser-page annotation authored in the desktop client.
-    BrowserAnnotation {
-        annotation_session_id: String,
-        browser_tab_id: String,
-        page_url: String,
-        page_title: String,
+    /// A structured annotation authored against a live Browser or App DOM surface.
+    ConversationAnnotation {
+        id: String,
         destination_thread_id: String,
+        source: ConversationAnnotationSource,
         comment: String,
-        selections: Vec<BrowserAnnotationSelection>,
-    },
-    /// An exact-window App annotation submitted to the system `/self` thread.
-    ///
-    /// The screenshot hash identifies local durable evidence. It does not imply
-    /// that screenshot bytes were attached to the model input.
-    AppAnnotation {
-        request_id: String,
-        destination_path: String,
-        screenshot_sha256: String,
-        selection_count: usize,
-        prompt: String,
+        selections: Vec<ConversationAnnotationSelection>,
     },
 }
 
-impl BrowserAnnotationInput {
+impl ConversationAnnotationInput {
     pub fn prompt_text(&self) -> String {
         let selections = self
             .selections
             .iter()
             .enumerate()
-            .map(|(index, selection)| {
-                let role = selection
-                    .role
-                    .as_deref()
-                    .map(|role| format!("; role={role}"))
-                    .unwrap_or_default();
-                format!(
-                    "{}. {}{}; selector={}",
-                    index + 1,
-                    selection.summary,
+            .map(|(index, selection)| match selection {
+                ConversationAnnotationSelection::BrowserDom {
+                    summary,
+                    selector_hint,
                     role,
-                    selection.selector_hint
-                )
+                    ..
+                } => {
+                    let role = role
+                        .as_deref()
+                        .map(|role| format!("; role={role}"))
+                        .unwrap_or_default();
+                    format!("{}. {}{}; selector={}", index + 1, summary, role, selector_hint)
+                }
+                ConversationAnnotationSelection::AppDom {
+                    summary,
+                    descriptor,
+                    ..
+                } => format!(
+                    "{}. {}; target={}/{} <{}>",
+                    index + 1,
+                    summary,
+                    descriptor.surface,
+                    descriptor.region,
+                    descriptor.tag
+                ),
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let source = match &self.source {
+            ConversationAnnotationSource::BrowserDom {
+                browser_tab_id,
+                page_url,
+                page_title,
+                ..
+            } => format!("Browser DOM\nPage: {page_title} ({page_url})\nTab: {browser_tab_id}"),
+            ConversationAnnotationSource::AppDom { surface } => {
+                format!("App DOM\nSurface: {surface}")
+            }
+        };
         format!(
-            "Browser annotation\nPage: {} ({})\nTab: {}\nDestination: {}\nSelections:\n{}\nComment: {}",
-            self.page_title,
-            self.page_url,
-            self.browser_tab_id,
+            "Conversation annotation\nAnnotation: {}\n{}\nDestination: {}\nSelections:\n{}\nComment: {}",
+            self.id,
+            source,
             self.destination_thread_id,
             selections,
             self.comment
         )
-    }
-}
-
-impl AppAnnotationInput {
-    pub fn prompt_text(&self) -> String {
-        self.prompt.clone()
     }
 }
 

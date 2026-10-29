@@ -5,6 +5,50 @@
       "description": "A path that is guaranteed to be absolute and normalized (though it is not guaranteed to be canonicalized or exist on the filesystem).\n\nIMPORTANT: When deserializing an `AbsolutePathBuf`, a base path must be set using [AbsolutePathBufGuard::new]. If no base path is set, the deserialization will fail unless the path being deserialized is already absolute.",
       "type": "string"
     },
+    "AppDomAnnotationDescriptor": {
+      "properties": {
+        "ancestryHints": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surface": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "textExcerpt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "region",
+        "surface",
+        "tag"
+      ],
+      "type": "object"
+    },
     "ApprovalsReviewer": {
       "description": "Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.",
       "enum": [
@@ -64,31 +108,6 @@
         }
       ]
     },
-    "BrowserAnnotationSelection": {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "role": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "selectorHint": {
-          "type": "string"
-        },
-        "summary": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "selectorHint",
-        "summary"
-      ],
-      "type": "object"
-    },
     "ByteRange": {
       "properties": {
         "end": {
@@ -123,6 +142,128 @@
         "settings"
       ],
       "type": "object"
+    },
+    "ConversationAnnotationSelection": {
+      "oneOf": [
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "role": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "selector_hint": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "browser_dom"
+              ],
+              "title": "BrowserDomConversationAnnotationSelectionType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "selector_hint",
+            "summary",
+            "type"
+          ],
+          "title": "BrowserDomConversationAnnotationSelection",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "descriptor": {
+              "$ref": "#/definitions/AppDomAnnotationDescriptor"
+            },
+            "id": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "app_dom"
+              ],
+              "title": "AppDomConversationAnnotationSelectionType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "descriptor",
+            "id",
+            "summary",
+            "type"
+          ],
+          "title": "AppDomConversationAnnotationSelection",
+          "type": "object"
+        }
+      ]
+    },
+    "ConversationAnnotationSource": {
+      "oneOf": [
+        {
+          "properties": {
+            "annotation_session_id": {
+              "type": "string"
+            },
+            "browser_tab_id": {
+              "type": "string"
+            },
+            "page_title": {
+              "type": "string"
+            },
+            "page_url": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "browser_dom"
+              ],
+              "title": "BrowserDomConversationAnnotationSourceType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "annotation_session_id",
+            "browser_tab_id",
+            "page_title",
+            "page_url",
+            "type"
+          ],
+          "title": "BrowserDomConversationAnnotationSource",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "surface": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "app_dom"
+              ],
+              "title": "AppDomConversationAnnotationSourceType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "surface",
+            "type"
+          ],
+          "title": "AppDomConversationAnnotationSource",
+          "type": "object"
+        }
+      ]
     },
     "ModeKind": {
       "description": "Initial collaboration mode to use when the TUI starts.",
@@ -466,49 +607,41 @@
         },
         {
           "properties": {
-            "annotation_session_id": {
-              "type": "string"
-            },
-            "browser_tab_id": {
-              "type": "string"
-            },
             "comment": {
               "type": "string"
             },
             "destination_thread_id": {
               "type": "string"
             },
-            "page_title": {
-              "type": "string"
-            },
-            "page_url": {
+            "id": {
               "type": "string"
             },
             "selections": {
               "items": {
-                "$ref": "#/definitions/BrowserAnnotationSelection"
+                "$ref": "#/definitions/ConversationAnnotationSelection"
               },
               "type": "array"
             },
+            "source": {
+              "$ref": "#/definitions/ConversationAnnotationSource"
+            },
             "type": {
               "enum": [
-                "browserAnnotation"
+                "conversationAnnotation"
               ],
-              "title": "BrowserAnnotationUserInputType",
+              "title": "ConversationAnnotationUserInputType",
               "type": "string"
             }
           },
           "required": [
-            "annotation_session_id",
-            "browser_tab_id",
             "comment",
             "destination_thread_id",
-            "page_title",
-            "page_url",
+            "id",
             "selections",
+            "source",
             "type"
           ],
-          "title": "BrowserAnnotationUserInput",
+          "title": "ConversationAnnotationUserInput",
           "type": "object"
         }
       ]

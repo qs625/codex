@@ -15,25 +15,55 @@ export type BrowserAnnotationSelection = {
   bounds: BrowserAnnotationElement["rect"];
 };
 
-export type BrowserAnnotationDraft = {
-  version: 1;
-  id: string;
-  threadId: string;
+export type BrowserDomAnnotationSource = {
+  type: "browser_dom";
   browserTabId: string;
   annotationSessionId: string;
   page: {
     url: string;
     title: string;
   };
-  selections: BrowserAnnotationSelection[];
+};
+
+export type AppDomAnnotationSource = {
+  type: "app_dom";
+  surface: "morpheus_app";
+};
+
+export type AppDomAnnotationSelection = {
+  id: string;
+  summary: string;
+  descriptor: import("./appDomAnnotation").AppDomAnnotationDescriptor;
+};
+
+type ConversationAnnotationDraftBase = {
+  version: 1;
+  revision: number;
+  id: string;
+  threadId: string;
   comment: string;
   createdAtMs: number;
 };
 
-export type BrowserAnnotationKey = Pick<
-  BrowserAnnotationDraft,
-  "annotationSessionId" | "browserTabId" | "threadId"
->;
+export type BrowserAnnotationDraft = ConversationAnnotationDraftBase & {
+  source: BrowserDomAnnotationSource;
+  selections: BrowserAnnotationSelection[];
+};
+
+export type AppDomAnnotationDraft = ConversationAnnotationDraftBase & {
+  source: AppDomAnnotationSource;
+  selections: AppDomAnnotationSelection[];
+};
+
+export type ConversationAnnotationDraft =
+  | BrowserAnnotationDraft
+  | AppDomAnnotationDraft;
+
+export type BrowserAnnotationKey = {
+  annotationSessionId: string;
+  browserTabId: string;
+  threadId: string;
+};
 
 export function nextBrowserAnnotationMode({
   enabled,
@@ -106,9 +136,9 @@ export function browserAnnotationBatchId(
   ].join("\u001f");
 }
 
-export function upsertBrowserAnnotationDraft(
-  annotations: BrowserAnnotationDraft[],
-  annotation: BrowserAnnotationDraft,
+export function upsertConversationAnnotationDraft(
+  annotations: ConversationAnnotationDraft[],
+  annotation: ConversationAnnotationDraft,
 ) {
   const existingIndex = annotations.findIndex(
     (candidate) => candidate.id === annotation.id,
@@ -120,6 +150,8 @@ export function upsertBrowserAnnotationDraft(
   next[existingIndex] = annotation;
   return next;
 }
+
+export const upsertBrowserAnnotationDraft = upsertConversationAnnotationDraft;
 
 export function browserAnnotationSelectionFromEvent(
   event: BrowserAnnotationSelectedEvent,

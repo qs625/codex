@@ -497,36 +497,18 @@ pub fn render_input_preview(initial_operation: &Op) -> String {
                 }
                 UserInput::Skill { name, path } => format!("[skill:${name}]({})", path.display()),
                 UserInput::Mention { name, path } => format!("[mention:${name}]({path})"),
-                UserInput::BrowserAnnotation {
-                    annotation_session_id,
-                    browser_tab_id,
-                    page_url,
-                    page_title,
+                UserInput::ConversationAnnotation {
+                    id,
                     destination_thread_id,
+                    source,
                     comment,
                     selections,
-                } => protocol::user_input::BrowserAnnotationInput {
-                    annotation_session_id: annotation_session_id.clone(),
-                    browser_tab_id: browser_tab_id.clone(),
-                    page_url: page_url.clone(),
-                    page_title: page_title.clone(),
+                } => protocol::user_input::ConversationAnnotationInput {
+                    id: id.clone(),
                     destination_thread_id: destination_thread_id.clone(),
+                    source: source.clone(),
                     comment: comment.clone(),
                     selections: selections.clone(),
-                }
-                .prompt_text(),
-                UserInput::AppAnnotation {
-                    request_id,
-                    destination_path,
-                    screenshot_sha256,
-                    selection_count,
-                    prompt,
-                } => protocol::user_input::AppAnnotationInput {
-                    request_id: request_id.clone(),
-                    destination_path: destination_path.clone(),
-                    screenshot_sha256: screenshot_sha256.clone(),
-                    selection_count: *selection_count,
-                    prompt: prompt.clone(),
                 }
                 .prompt_text(),
                 _ => "[input]".to_string(),

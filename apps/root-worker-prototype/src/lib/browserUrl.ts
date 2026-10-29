@@ -9,7 +9,12 @@ export type BrowserUrlResult =
     };
 
 const URL_SCHEME_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:/;
-const ALLOWED_BROWSER_PROTOCOLS = new Set(["file:", "http:", "https:"]);
+const ALLOWED_BROWSER_PROTOCOLS = new Set([
+  "file:",
+  "http:",
+  "https:",
+  "morpheus-file-preview:",
+]);
 
 export function normalizeBrowserUrl(input: string): BrowserUrlResult {
   const trimmed = input.trim();
@@ -28,7 +33,7 @@ export function normalizeBrowserUrl(input: string): BrowserUrlResult {
   if (!ALLOWED_BROWSER_PROTOCOLS.has(parsed.protocol)) {
     return {
       ok: false,
-      reason: "Only HTTP, HTTPS, and local file URLs can be opened.",
+      reason: "Only HTTP, HTTPS, and approved local documents can be opened.",
     };
   }
 

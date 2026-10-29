@@ -12,9 +12,7 @@ function buildTurnInput(payload) {
     });
   }
 
-  if (payload.appAnnotation) {
-    input.push(normalizeAppAnnotation(payload.appAnnotation));
-  } else if (payload.text.trim()) {
+  if (payload.text.trim()) {
     input.push({
       type: "text",
       text: payload.text.trim(),
@@ -22,8 +20,8 @@ function buildTurnInput(payload) {
     });
   }
 
-  for (const annotation of payload.browserAnnotations ?? []) {
-    input.push(normalizeBrowserAnnotation(annotation, payload.threadId));
+  for (const annotation of payload.annotations ?? []) {
+    input.push(normalizeConversationAnnotation(annotation, payload.threadId));
   }
 
   for (const image of payload.images ?? []) {
@@ -39,68 +37,71 @@ function buildTurnInput(payload) {
   return input;
 }
 
-function normalizeAppAnnotation(annotation) {
-  if (
-    !annotation ||
-    typeof annotation.requestId !== "string" ||
-    annotation.destinationPath !== "/self" ||
-    typeof annotation.screenshotSha256 !== "string" ||
-    !Number.isSafeInteger(annotation.selectionCount) ||
-    annotation.selectionCount < 1 ||
-    annotation.selectionCount > 20 ||
-    typeof annotation.prompt !== "string" ||
-    !annotation.prompt.trim()
-  ) {
-    throw new TypeError("App annotation input is invalid");
-  }
-  return {
-    type: "appAnnotation",
-    requestId: boundedString(annotation.requestId.trim(), 128),
-    destinationPath: "/self",
-    screenshotSha256: boundedString(annotation.screenshotSha256.trim(), 64),
-    selectionCount: annotation.selectionCount,
-    prompt: annotation.prompt.trim(),
-  };
-}
-
-function normalizeBrowserAnnotation(annotation, threadId) {
+function normalizeConversationAnnotation(annotation, threadId) {
   if (
     !annotation ||
     annotation.version !== 1 ||
     annotation.threadId !== threadId ||
-    typeof annotation.browserTabId !== "string" ||
-    typeof annotation.annotationSessionId !== "string" ||
-    !annotation.page ||
+    !["browser_dom", "app_dom"].includes(annotation.source?.type) ||
     !Array.isArray(annotation.selections)
   ) {
-    throw new TypeError("Browser annotation does not match the destination thread");
+    throw new TypeError("Annotation does not match the destination thread");
   }
   const selections = annotation.selections
     .slice(0, 8)
-    .map((selection) => ({
-      id: boundedString(selection?.id, 256),
-      summary: boundedString(selection?.summary, 160),
-      selectorHint: boundedString(selection?.selectorHint, 300),
-      role:
-        typeof selection?.role === "string"
-          ? boundedString(selection.role, 100)
-          : null,
-    }))
+    .map((selection) =>
+      annotation.source.type === "browser_dom"
+        ? {
+            type: "browser_dom",
+            id: boundedString(selection?.id, 256),
+            summary: boundedString(selection?.summary, 160),
+            selectorHint: boundedString(selection?.selectorHint, 300),
+            role:
+              typeof selection?.role === "string"
+                ? boundedString(selection.role, 100)
+                : null,
+          }
+        : {
+            type: "app_dom",
+            id: boundedString(selection?.id, 256),
+            summary: boundedString(selection?.summary, 160),
+            descriptor: {
+              surface: "morpheus_app",
+              region: boundedString(selection?.descriptor?.region, 100),
+              tag: boundedString(selection?.descriptor?.tag, 64),
+              role: selection?.descriptor?.role ?? null,
+              label: selection?.descriptor?.label ?? null,
+              textExcerpt: selection?.descriptor?.textExcerpt ?? null,
+              ancestryHints: (selection?.descriptor?.ancestryHints ?? []).slice(0, 5),
+            },
+          },
+    )
     .filter((selection) => selection.id && selection.summary);
   if (
     !selections.length ||
-    !annotation.browserTabId ||
-    !annotation.annotationSessionId
+    (annotation.source.type === "browser_dom" &&
+      (!annotation.source.browserTabId ||
+        !annotation.source.annotationSessionId))
   ) {
-    throw new TypeError("Browser annotation must include a bounded selection");
+    throw new TypeError("Annotation must include a bounded selection");
   }
   return {
-    type: "browserAnnotation",
-    annotationSessionId: boundedString(annotation.annotationSessionId, 256),
-    browserTabId: boundedString(annotation.browserTabId, 256),
-    pageUrl: boundedString(annotation.page.url, 2_048),
-    pageTitle: boundedString(annotation.page.title, 256),
+    type: "conversationAnnotation",
+    id: boundedString(annotation.id, 256),
     destinationThreadId: boundedString(annotation.threadId, 256),
+    source:
+      annotation.source.type === "browser_dom"
+        ? {
+            type: "browser_dom",
+            annotationSessionId: boundedString(
+              annotation.source.annotationSessionId,
+              256,
+            ),
+            browserTabId: boundedString(annotation.source.browserTabId, 256),
+            pageUrl: boundedString(annotation.source.page.url, 2_048),
+            pageTitle: boundedString(annotation.source.page.title, 256),
+          }
+        : { type: "app_dom", surface: "morpheus_app" },
     comment: boundedString(annotation.comment, 1_200),
     selections,
   };

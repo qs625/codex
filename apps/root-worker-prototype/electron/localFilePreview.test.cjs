@@ -2,7 +2,6 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
 
 const {
   buildPdfPreview,
@@ -36,28 +35,18 @@ test("buildPdfPreview returns bounded metadata and a preview protocol URL", () =
   );
 });
 
-test("HTML read targets use encoded file URLs with standard relative resource resolution", () => {
+test("HTML read targets use host-issued opaque local document handles", () => {
   const mainSource = fs.readFileSync(
     path.join(__dirname, "main.cjs"),
     "utf8",
   );
   assert.match(
     mainSource,
-    /const extension = path\.extname\(filePath\)\.toLowerCase\(\);[\s\S]*browserUrl:[\s\S]*extension === "\.html" \|\| extension === "\.htm"[\s\S]*pathToFileURL\(filePath\)\.href[\s\S]*: null/,
-  );
-
-  const htmlPath = path.resolve("Project 空间", "index page.html");
-  const htmlUrl = pathToFileURL(htmlPath).href;
-  assert.match(htmlUrl, /Project%20%E7%A9%BA%E9%97%B4\/index%20page\.html$/);
-  assert.equal(
-    new URL("./assets/site image.png", htmlUrl).href,
-    pathToFileURL(
-      path.join(path.dirname(htmlPath), "assets", "site image.png"),
-    ).href,
+    /resolveLocalHtmlDocument[\s\S]*localHtmlDocumentRegistry\.register\(document\)[\s\S]*localDocument: registered/,
   );
 });
 
-test("the custom preview protocol remains PDF-only", () => {
+test("the custom preview protocol keeps PDF and local document authorities separate", () => {
   const mainSource = fs.readFileSync(
     path.join(__dirname, "main.cjs"),
     "utf8",
@@ -67,5 +56,5 @@ test("the custom preview protocol remains PDF-only", () => {
     mainSource.indexOf("async function readLocalImageTarget("),
   );
   assert.match(resolverSource, /parsed\.hostname === "pdf"/);
-  assert.doesNotMatch(resolverSource, /html|resolveHtmlPreviewPath|rootPath/);
+  assert.doesNotMatch(resolverSource, /document/);
 });

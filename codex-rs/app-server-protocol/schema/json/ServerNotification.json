@@ -185,6 +185,50 @@
       ],
       "type": "object"
     },
+    "AppDomAnnotationDescriptor": {
+      "properties": {
+        "ancestryHints": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surface": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "textExcerpt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "region",
+        "surface",
+        "tag"
+      ],
+      "type": "object"
+    },
     "AppInfo": {
       "description": "Connector app metadata returned by app-list APIs and used by connector domain code.",
       "properties": {
@@ -454,31 +498,6 @@
         "agent"
       ],
       "type": "string"
-    },
-    "BrowserAnnotationSelection": {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "role": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "selectorHint": {
-          "type": "string"
-        },
-        "summary": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "selectorHint",
-        "summary"
-      ],
-      "type": "object"
     },
     "ByteRange": {
       "properties": {
@@ -1054,6 +1073,128 @@
         "turnId"
       ],
       "type": "object"
+    },
+    "ConversationAnnotationSelection": {
+      "oneOf": [
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "role": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "selector_hint": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "browser_dom"
+              ],
+              "title": "BrowserDomConversationAnnotationSelectionType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "selector_hint",
+            "summary",
+            "type"
+          ],
+          "title": "BrowserDomConversationAnnotationSelection",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "descriptor": {
+              "$ref": "#/definitions/AppDomAnnotationDescriptor"
+            },
+            "id": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "app_dom"
+              ],
+              "title": "AppDomConversationAnnotationSelectionType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "descriptor",
+            "id",
+            "summary",
+            "type"
+          ],
+          "title": "AppDomConversationAnnotationSelection",
+          "type": "object"
+        }
+      ]
+    },
+    "ConversationAnnotationSource": {
+      "oneOf": [
+        {
+          "properties": {
+            "annotation_session_id": {
+              "type": "string"
+            },
+            "browser_tab_id": {
+              "type": "string"
+            },
+            "page_title": {
+              "type": "string"
+            },
+            "page_url": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "browser_dom"
+              ],
+              "title": "BrowserDomConversationAnnotationSourceType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "annotation_session_id",
+            "browser_tab_id",
+            "page_title",
+            "page_url",
+            "type"
+          ],
+          "title": "BrowserDomConversationAnnotationSource",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "surface": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "app_dom"
+              ],
+              "title": "AppDomConversationAnnotationSourceType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "surface",
+            "type"
+          ],
+          "title": "AppDomConversationAnnotationSource",
+          "type": "object"
+        }
+      ]
     },
     "ConversationArtifactSource": {
       "oneOf": [
@@ -6992,49 +7133,41 @@
         },
         {
           "properties": {
-            "annotation_session_id": {
-              "type": "string"
-            },
-            "browser_tab_id": {
-              "type": "string"
-            },
             "comment": {
               "type": "string"
             },
             "destination_thread_id": {
               "type": "string"
             },
-            "page_title": {
-              "type": "string"
-            },
-            "page_url": {
+            "id": {
               "type": "string"
             },
             "selections": {
               "items": {
-                "$ref": "#/definitions/BrowserAnnotationSelection"
+                "$ref": "#/definitions/ConversationAnnotationSelection"
               },
               "type": "array"
             },
+            "source": {
+              "$ref": "#/definitions/ConversationAnnotationSource"
+            },
             "type": {
               "enum": [
-                "browserAnnotation"
+                "conversationAnnotation"
               ],
-              "title": "BrowserAnnotationUserInputType",
+              "title": "ConversationAnnotationUserInputType",
               "type": "string"
             }
           },
           "required": [
-            "annotation_session_id",
-            "browser_tab_id",
             "comment",
             "destination_thread_id",
-            "page_title",
-            "page_url",
+            "id",
             "selections",
+            "source",
             "type"
           ],
-          "title": "BrowserAnnotationUserInput",
+          "title": "ConversationAnnotationUserInput",
           "type": "object"
         }
       ]

@@ -63,10 +63,14 @@ export type ThreadItem = ThreadItemTimestamps &
           pageTitle?: string;
           destinationThreadId?: string;
           requestId?: string;
-          destinationPath?: string;
-          screenshotSha256?: string;
-          selectionCount?: number;
-          prompt?: string;
+          annotationId?: string;
+          surface?: string;
+          region?: string;
+          tag?: string;
+          role?: string | null;
+          label?: string | null;
+          textExcerpt?: string | null;
+          ancestryHints?: string[];
           comment?: string;
           selections?: Array<{
             id: string;
@@ -1028,18 +1032,25 @@ export type ConversationEntry = {
     url?: string;
     path?: string;
   }>;
-  browserAnnotation?: {
-    annotationSessionId: string;
-    browserTabId: string;
-    pageUrl: string;
-    pageTitle: string;
+  annotation?: {
+    id: string;
     destinationThreadId: string;
+    source:
+      | {
+          type: "browser_dom";
+          annotationSessionId: string;
+          browserTabId: string;
+          pageUrl: string;
+          pageTitle: string;
+        }
+      | { type: "app_dom"; surface: "morpheus_app" };
     comment: string;
     selections: Array<{
+      type: "browser_dom" | "app_dom";
       id: string;
       summary: string;
-      selectorHint: string;
-      role: string | null;
+      selectorHint?: string;
+      role?: string | null;
     }>;
   };
   toolName?: string;
@@ -1189,7 +1200,10 @@ export type FilePreview = {
   };
   image?: FilePreviewImage | null;
   pdf?: FilePreviewPdf | null;
-  browserUrl?: string | null;
+  localDocument?: {
+    handle: string;
+    url: string;
+  } | null;
 };
 
 export type FileLocation = {

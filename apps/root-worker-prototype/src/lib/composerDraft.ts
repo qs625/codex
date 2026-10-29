@@ -1,12 +1,12 @@
 import type { ComposerImage, DraftSkill } from "../types";
 import type { ThreadGoalStatus } from "../types";
-import type { BrowserAnnotationDraft } from "./browserAnnotation";
+import type { ConversationAnnotationDraft } from "./browserAnnotation";
 
 export type ComposerDraft = {
   text: string;
   skills: DraftSkill[];
   images: ComposerImage[];
-  browserAnnotations?: BrowserAnnotationDraft[];
+  annotations?: ConversationAnnotationDraft[];
 };
 
 export type ComposerDraftsByThreadId = Record<string, ComposerDraft>;
@@ -43,7 +43,7 @@ export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   text: "",
   skills: [],
   images: [],
-  browserAnnotations: [],
+  annotations: [],
 };
 
 export function getComposerDraft(
@@ -71,7 +71,7 @@ export function updateComposerDraft(
       text: nextDraft.text,
       skills: nextDraft.skills,
       images: nextDraft.images,
-      browserAnnotations: nextDraft.browserAnnotations ?? [],
+      annotations: nextDraft.annotations ?? [],
     },
   };
 }
@@ -92,16 +92,13 @@ export function planSubmittedComposerDraftConsumption(
   currentDraft: ComposerDraft,
   submittedDraft: ComposerDraft,
 ): SubmittedComposerDraftConsumption {
-  const currentBrowserAnnotations = currentDraft.browserAnnotations ?? [];
-  const submittedBrowserAnnotations = submittedDraft.browserAnnotations ?? [];
+  const currentAnnotations = currentDraft.annotations ?? [];
+  const submittedAnnotations = submittedDraft.annotations ?? [];
   if (
     !currentDraft.text.startsWith(submittedDraft.text) ||
     !hasSkillPrefix(currentDraft.skills, submittedDraft.skills) ||
     !hasImagePrefix(currentDraft.images, submittedDraft.images) ||
-    !hasBrowserAnnotationPrefix(
-      currentBrowserAnnotations,
-      submittedBrowserAnnotations,
-    )
+    !hasAnnotationPrefix(currentAnnotations, submittedAnnotations)
   ) {
     return {
       remainingDraft: currentDraft,
@@ -113,11 +110,9 @@ export function planSubmittedComposerDraftConsumption(
     text: currentDraft.text.slice(submittedDraft.text.length),
     skills: currentDraft.skills.slice(submittedDraft.skills.length),
     images: currentDraft.images.slice(submittedDraft.images.length),
-    ...(currentDraft.browserAnnotations || submittedDraft.browserAnnotations
+    ...(currentDraft.annotations || submittedDraft.annotations
       ? {
-          browserAnnotations: currentBrowserAnnotations.slice(
-            submittedBrowserAnnotations.length,
-          ),
+          annotations: currentAnnotations.slice(submittedAnnotations.length),
         }
       : {}),
   };
@@ -131,22 +126,22 @@ export function planSubmittedComposerDraftConsumption(
       remainingDraft.text.length === 0 &&
       remainingDraft.skills.length === 0 &&
       remainingDraft.images.length === 0 &&
-      (remainingDraft.browserAnnotations?.length ?? 0) === 0
+      (remainingDraft.annotations?.length ?? 0) === 0
         ? null
         : remainingDraft,
     consumedImages,
   };
 }
 
-function hasBrowserAnnotationPrefix(
-  current: BrowserAnnotationDraft[],
-  submitted: BrowserAnnotationDraft[],
+function hasAnnotationPrefix(
+  current: ConversationAnnotationDraft[],
+  submitted: ConversationAnnotationDraft[],
 ) {
   return submitted.every(
     (annotation, index) =>
-      current[index]?.version === annotation.version &&
       current[index]?.id === annotation.id &&
-      current[index]?.threadId === annotation.threadId,
+      current[index]?.threadId === annotation.threadId &&
+      current[index]?.revision === annotation.revision,
   );
 }
 
@@ -204,7 +199,7 @@ export function isClearComposerCommand(draft: ComposerDraft) {
     draft.text.trim() === "/clear" &&
     draft.skills.length === 0 &&
     draft.images.length === 0 &&
-    (draft.browserAnnotations?.length ?? 0) === 0
+    (draft.annotations?.length ?? 0) === 0
   );
 }
 
@@ -218,7 +213,7 @@ export function parseGoalComposerCommand(
   if (
     draft.skills.length > 0 ||
     draft.images.length > 0 ||
-    (draft.browserAnnotations?.length ?? 0) > 0
+    (draft.annotations?.length ?? 0) > 0
   ) {
     return null;
   }

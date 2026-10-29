@@ -20,20 +20,12 @@ const {
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
-const {
-  createAppAnnotationController,
-} = require("./appAnnotation.cjs");
-const {
-  createAppAnnotationDeliveryStore,
-} = require("./appAnnotationDeliveryStore.cjs");
-const {
-  findAppAnnotationAcknowledgementInThread,
-} = require("./appAnnotationHistory.cjs");
 const { AppServerClient } = require("./appServerClient.cjs");
 const {
   browserNavigationDecision,
   browserNavigationEventDecision,
   browserNavigationEventTarget,
+  browserPopupTargetAllowed,
   normalizeBrowserDebugTarget,
   normalizeBrowserTarget,
 } = require("./browserPanelSecurity.cjs");
@@ -107,6 +99,11 @@ const {
   buildPdfPreview,
   FILE_PREVIEW_PROTOCOL,
 } = require("./localFilePreview.cjs");
+const {
+  createLocalHtmlDocumentRegistry,
+  persistedProjectRoot,
+  resolveLocalHtmlDocument,
+} = require("./localHtmlDocument.cjs");
 const { readMarkdownImage } = require("./localMarkdownImage.cjs");
 const { writeLocalFileTarget } = require("./localFileWrite.cjs");
 const {
@@ -379,26 +376,6 @@ const rendererRecoveryByWindowId = new Map();
 const rendererThreadContextByWindowId = new Map();
 const browserPanelsByWindowId = new Map();
 const terminalPanelsByWindowId = new Map();
-const appAnnotationDeliveryStore = createAppAnnotationDeliveryStore(
-  path.join(app.getPath("userData"), "app-annotation-deliveries"),
-  { fs },
-);
-const appAnnotationController = createAppAnnotationController({
-  captureWindow: (window) => window.capturePage(),
-  deliveryStore: appAnnotationDeliveryStore,
-  findAcknowledgement: findAppAnnotationAcknowledgement,
-  readWindowGeometry: (window) => {
-    const contentBounds = window.getContentBounds();
-    return {
-      contentBounds,
-      zoomFactor: window.webContents.getZoomFactor(),
-      displayScaleFactor: screen.getDisplayMatching(contentBounds).scaleFactor,
-    };
-  },
-  resolveSelfProject: ensureSelfProjectForCurrentApp,
-  resolveSelfThread: resolveAppAnnotationSelfThread,
-  sendToSelf: sendAppAnnotationToSelf,
-});
 const commandOutputCache = new Map();
 const MAX_PENDING_TERMINAL_NOTIFICATIONS = 4096;
 const BROWSER_PANEL_NAVIGATION_TIMEOUT_MS = 15_000;
@@ -406,6 +383,9 @@ const DEBUG_BROWSER_PANEL = process.env.ROOT_WORKER_DEBUG_BROWSER_PANEL === "1";
 let browserPanelTabCounter = 0;
 const threadRuntimeById = new Map();
 const localFilePreviewTargetsByToken = new Map();
+const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
+  protocolName: FILE_PREVIEW_PROTOCOL,
+});
 const localDirectoryWatchCoordinator = createLocalDirectoryWatchCoordinator();
 const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
@@ -570,7 +550,6 @@ async function createWindow() {
     terminalPanelsByWindowId.delete(window.id);
     rendererRecoveryByWindowId.delete(window.id);
     rendererThreadContextByWindowId.delete(window.id);
-    appAnnotationController.teardownWindow(window.id);
     stopLocalDirectoryWatch(rendererWebContentsId);
     windows.delete(window);
   });
@@ -1062,41 +1041,6 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
     turn: result.turn,
   };
 });
-
-ipcMain.handle("codex:appAnnotation:probe", async (event) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  return appAnnotationController.probe(window);
-});
-
-ipcMain.handle("codex:appAnnotation:start", async (event, payload = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  return appAnnotationController.start(window, payload);
-});
-
-ipcMain.handle("codex:appAnnotation:cancel", async (event, payload = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  return appAnnotationController.cancel(window, payload);
-});
-
-ipcMain.handle("codex:appAnnotation:submit", async (event, payload = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  return appAnnotationController.submit(window, payload);
-});
-
-ipcMain.handle("codex:appAnnotation:reconcile", async () =>
-  appAnnotationController.reconcile(),
-);
-
-ipcMain.handle("codex:appAnnotation:stopWaiting", async (event, payload = {}) =>
-  appAnnotationController.stopWaiting(
-    BrowserWindow.fromWebContents(event.sender),
-    payload,
-  ),
-);
-
-ipcMain.handle("codex:appAnnotation:destroyDelivery", async (_event, payload = {}) =>
-  appAnnotationController.destroyDelivery(payload),
-);
 
 ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await appServerClient.request("thread/archive", { threadId });
@@ -1612,7 +1556,25 @@ ipcMain.handle("codex:terminal:terminate", async (event, tabId) => {
   return { ok: true };
 });
 
-registerIpcHandler("codex:readLocalFile", readLocalFileTarget);
+ipcMain.handle("codex:readLocalFile", async (event, target, options = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const selectedThreadId = window
+    ? rendererThreadContextByWindowId.get(window.id) ?? null
+    : null;
+  const requestedThreadId =
+    typeof options?.threadId === "string" ? options.threadId : null;
+  if (
+    options?.preferLocalHtml === true &&
+    (!selectedThreadId || requestedThreadId !== selectedThreadId)
+  ) {
+    throw new Error("Local document thread context is unavailable");
+  }
+  const localHtmlContext =
+    options?.preferLocalHtml === true
+      ? await persistedLocalHtmlContext(selectedThreadId)
+      : null;
+  return readLocalFileTarget(target, { localHtmlContext });
+});
 registerIpcHandler("codex:writeLocalFile", (target, content) =>
   writeLocalFileTarget(target, content, defaultWorkspace),
 );
@@ -1806,7 +1768,10 @@ if (payloadLaunchClaim.ok) {
   app
     .whenReady()
     .then(async () => {
-      registerLocalFilePreviewProtocol();
+      registerLocalFilePreviewProtocol(protocol);
+      registerLocalFilePreviewProtocol(
+        session.fromPartition(browserSessionPartition).protocol,
+      );
       startRemoteDebuggingCompatibilityProxy();
       configurePermissionHandlers(
         session.defaultSession,
@@ -2663,6 +2628,7 @@ function createBrowserPanelTab(panel, { url = null, activate = true } = {}) {
     pendingNavigationTarget: null,
     pendingNavigationTimeout: null,
     pendingDeferredFailure: null,
+    localDocumentToken: null,
     annotationEnabled: false,
     annotationGeneration: 1,
   };
@@ -2698,6 +2664,8 @@ async function loadBrowserPanelTabUrl(
     sendBrowserPanelState(panel);
     throw new Error(normalized.reason);
   }
+  tab.localDocumentToken =
+    localHtmlDocumentRegistry.tokenForUrl(normalized.url);
   if (requireVisiblePanel === false) {
     await ensureBrowserPanelTabInitialNavigationBootstrap(panel, tab);
   }
@@ -2831,8 +2799,11 @@ async function loadBrowserPanelTabUrl(
 
 function bindBrowserPanelTab(panel, tab) {
   tab.view.webContents.setWindowOpenHandler(({ url }) => {
-    const normalized = normalizeBrowserTarget(url);
-    if (normalized.ok) {
+    const normalized = browserPopupTargetAllowed(url);
+    if (
+      normalized.ok &&
+      browserTargetAllowedFromLocalDocument(tab, normalized.url)
+    ) {
       createBrowserPanelTab(panel, { url: normalized.url, activate: true });
       sendBrowserPanelState(panel);
     }
@@ -3026,6 +2997,24 @@ function bindBrowserPanelTab(panel, tab) {
     browserPanelEventTrace("destroyed", tab);
     removeDestroyedBrowserPanelTab(panel, tab);
   });
+}
+
+function browserTargetAllowedFromLocalDocument(tab, target) {
+  if (!tab.localDocumentToken) {
+    return true;
+  }
+  const targetToken = localHtmlDocumentRegistry.tokenForUrl(target);
+  let targetProtocol = null;
+  try {
+    targetProtocol = new URL(target).protocol;
+  } catch {
+    return false;
+  }
+  return (
+    targetProtocol === "http:" ||
+    targetProtocol === "https:" ||
+    targetToken === tab.localDocumentToken
+  );
 }
 
 function observeBrowserPanelTargetNavigation(tab, navigationSequence) {
@@ -3887,6 +3876,17 @@ function guardBrowserPanelNavigation(panel, tab, event, target) {
     return;
   }
   const decision = browserNavigationEventDecision(event, target);
+  if (
+    decision.allow &&
+    !browserTargetAllowedFromLocalDocument(tab, decision.url)
+  ) {
+      event.preventDefault();
+      tab.state.error =
+        "Local document navigation is restricted to its project root.";
+      tab.state.loading = false;
+      sendBrowserPanelState(panel);
+      return;
+  }
   if (decision.allow) {
     return;
   }
@@ -4391,64 +4391,6 @@ function persistCurrentSystemSelfThreadId(threadId) {
   return recordSystemSelfThreadIdSync(process.env, threadId);
 }
 
-async function resolveAppAnnotationSelfThread(project) {
-  const result = await ensureSelfProjectThread(
-    appServerClient,
-    normalizeThread,
-    persistCurrentSystemSelfThreadId,
-    project,
-    await listAllThreads(appServerClient, normalizeThread),
-  );
-  if (result.created) {
-    rememberThreadRuntime(result.thread.id, result.runtime);
-    return result.thread;
-  }
-  const loaded = await subscribeThread(result.thread.id);
-  if (!loaded.thread) {
-    throw new Error("The exact /self thread is unavailable.");
-  }
-  return loaded.thread;
-}
-
-async function sendAppAnnotationToSelf({ thread, appAnnotation }) {
-  const payload = {
-    threadId: thread.id,
-    model: thread.model ?? null,
-    modelProvider: thread.modelProvider ?? null,
-    effort: thread.reasoningEffort ?? null,
-    ...(Object.prototype.hasOwnProperty.call(thread, "serviceTier")
-      ? { serviceTier: thread.serviceTier ?? null }
-      : {}),
-    text: appAnnotation.prompt,
-    appAnnotation,
-    skills: [],
-    images: [],
-  };
-  const response = await startThreadTurn(payload, buildTurnInput(payload));
-  const turn = readTurnStartResponse(response);
-  return { thread, turn };
-}
-
-async function findAppAnnotationAcknowledgement(record) {
-  const project = await ensureSelfProjectForCurrentApp();
-  if (!project) {
-    return null;
-  }
-  const thread = await resolveAppAnnotationSelfThread(project);
-  if (thread.id !== record.selfThreadId) {
-    throw new Error("Pending annotation delivery is not bound to exact /self.");
-  }
-  const response = await appServerClient.request("thread/read", {
-    threadId: thread.id,
-    includeTurns: true,
-  });
-  return findAppAnnotationAcknowledgementInThread(
-    record,
-    response?.thread,
-    new Date().toISOString(),
-  );
-}
-
 async function startThreadTurn(payload, input = buildTurnInput(payload)) {
   const response = await appServerClient.request(
     "turn/start",
@@ -4854,13 +4796,62 @@ function openLocalPath(filePath) {
   });
 }
 
-async function readLocalFileTarget(target) {
+async function readLocalFileTarget(target, options = {}) {
   if (typeof target !== "string" || !target.trim()) {
     throw new Error("Cannot preview empty link target");
   }
 
   if (!isLocalLinkTarget(target.trim())) {
     throw new Error("Only local file links can be previewed");
+  }
+
+  if (
+    options?.localHtmlContext &&
+    typeof options.localHtmlContext.threadCwd === "string" &&
+    typeof options.localHtmlContext.projectRoot === "string"
+  ) {
+    const { threadCwd, projectRoot } = options.localHtmlContext;
+    const threadTarget = parseLocalFileTarget(
+      target.trim(),
+      threadCwd,
+    ).path;
+    const requestedExtension = path.extname(threadTarget).toLowerCase();
+    let document;
+    try {
+      document = await resolveLocalHtmlDocument({
+        targetPath: threadTarget,
+        threadCwd,
+        projectRoot,
+      });
+    } catch (error) {
+      if (
+        requestedExtension !== ".html" &&
+        requestedExtension !== ".htm"
+      ) {
+        document = null;
+      } else {
+        throw error;
+      }
+    }
+    if (document) {
+      const registered = localHtmlDocumentRegistry.register(document);
+      const content = await fs.readFile(document.canonicalTarget, "utf8");
+      const lsp = await lspManager.describeFile(document.canonicalTarget);
+      return {
+        path: document.canonicalTarget,
+        displayPath:
+          path.relative(document.canonicalRoot, document.canonicalTarget) ||
+          document.canonicalTarget,
+        content,
+        language: "html",
+        line: null,
+        column: null,
+        lsp,
+        image: null,
+        pdf: null,
+        localDocument: registered,
+      };
+    }
   }
 
   const {
@@ -4942,16 +4933,22 @@ async function readLocalFileTarget(target) {
     lsp,
     image: null,
     pdf: null,
-    browserUrl:
-      extension === ".html" || extension === ".htm"
-        ? pathToFileURL(filePath).href
-        : null,
   };
 }
 
-function registerLocalFilePreviewProtocol() {
-  protocol.handle(FILE_PREVIEW_PROTOCOL, async (request) => {
+async function persistedLocalHtmlContext(threadId) {
+  const threads = await listAllThreads(appServerClient, normalizeThread);
+  return persistedProjectRoot(threads, threadId);
+}
+
+function registerLocalFilePreviewProtocol(protocolAuthority = protocol) {
+  protocolAuthority.handle(FILE_PREVIEW_PROTOCOL, async (request) => {
     try {
+      const documentTarget =
+        await localHtmlDocumentRegistry.targetForUrl(request.url);
+      if (documentTarget) {
+        return await net.fetch(documentTarget.url);
+      }
       const target = await localFilePreviewTargetForUrl(request.url);
       if (!target) {
         return new Response("Not found", { status: 404 });

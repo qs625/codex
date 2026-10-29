@@ -12,6 +12,8 @@ use protocol::openai_models::ReasoningEffort;
 use protocol::plan_tool::PlanItemArg as CorePlanItemArg;
 use protocol::plan_tool::StepStatus as CorePlanStepStatus;
 use protocol::user_input::ByteRange as CoreByteRange;
+use protocol::user_input::ConversationAnnotationSelection;
+use protocol::user_input::ConversationAnnotationSource;
 use protocol::user_input::TextElement as CoreTextElement;
 use protocol::user_input::UserInput as CoreUserInput;
 #[cfg(feature = "schema-export")]
@@ -276,72 +278,32 @@ pub enum UserInput {
         name: String,
         path: String,
     },
-    BrowserAnnotation {
-        annotation_session_id: String,
-        browser_tab_id: String,
-        page_url: String,
-        page_title: String,
+    ConversationAnnotation {
+        id: String,
         destination_thread_id: String,
+        source: ConversationAnnotationSource,
         comment: String,
-        selections: Vec<BrowserAnnotationSelection>,
+        selections: Vec<ConversationAnnotationSelection>,
     },
-    AppAnnotation {
-        request_id: String,
-        destination_path: String,
-        screenshot_sha256: String,
-        selection_count: usize,
-        prompt: String,
-    },
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct BrowserAnnotationSelection {
-    pub id: String,
-    pub summary: String,
-    pub selector_hint: String,
-    pub role: Option<String>,
 }
 
 impl UserInput {
     pub fn structured_annotation_prompt_text(&self) -> Option<String> {
         let core = self.clone().into_core();
         match core {
-            CoreUserInput::BrowserAnnotation {
-                annotation_session_id,
-                browser_tab_id,
-                page_url,
-                page_title,
+            CoreUserInput::ConversationAnnotation {
+                id,
                 destination_thread_id,
+                source,
                 comment,
                 selections,
             } => Some(
-                protocol::user_input::BrowserAnnotationInput {
-                    annotation_session_id,
-                    browser_tab_id,
-                    page_url,
-                    page_title,
+                protocol::user_input::ConversationAnnotationInput {
+                    id,
                     destination_thread_id,
+                    source,
                     comment,
                     selections,
-                }
-                .prompt_text(),
-            ),
-            CoreUserInput::AppAnnotation {
-                request_id,
-                destination_path,
-                screenshot_sha256,
-                selection_count,
-                prompt,
-            } => Some(
-                protocol::user_input::AppAnnotationInput {
-                    request_id,
-                    destination_path,
-                    screenshot_sha256,
-                    selection_count,
-                    prompt,
                 }
                 .prompt_text(),
             ),
@@ -368,45 +330,18 @@ impl UserInput {
             },
             UserInput::Skill { name, path } => CoreUserInput::Skill { name, path },
             UserInput::Mention { name, path } => CoreUserInput::Mention { name, path },
-            UserInput::BrowserAnnotation {
-                annotation_session_id,
-                browser_tab_id,
-                page_url,
-                page_title,
+            UserInput::ConversationAnnotation {
+                id,
                 destination_thread_id,
+                source,
                 comment,
                 selections,
-            } => CoreUserInput::BrowserAnnotation {
-                annotation_session_id,
-                browser_tab_id,
-                page_url,
-                page_title,
+            } => CoreUserInput::ConversationAnnotation {
+                id,
                 destination_thread_id,
+                source,
                 comment,
-                selections: selections
-                    .into_iter()
-                    .map(
-                        |selection| protocol::user_input::BrowserAnnotationSelection {
-                            id: selection.id,
-                            summary: selection.summary,
-                            selector_hint: selection.selector_hint,
-                            role: selection.role,
-                        },
-                    )
-                    .collect(),
-            },
-            UserInput::AppAnnotation {
-                request_id,
-                destination_path,
-                screenshot_sha256,
-                selection_count,
-                prompt,
-            } => CoreUserInput::AppAnnotation {
-                request_id,
-                destination_path,
-                screenshot_sha256,
-                selection_count,
-                prompt,
+                selections,
             },
         }
     }
@@ -426,43 +361,18 @@ impl From<CoreUserInput> for UserInput {
             CoreUserInput::LocalImage { path, .. } => UserInput::LocalImage { path },
             CoreUserInput::Skill { name, path } => UserInput::Skill { name, path },
             CoreUserInput::Mention { name, path } => UserInput::Mention { name, path },
-            CoreUserInput::BrowserAnnotation {
-                annotation_session_id,
-                browser_tab_id,
-                page_url,
-                page_title,
+            CoreUserInput::ConversationAnnotation {
+                id,
                 destination_thread_id,
+                source,
                 comment,
                 selections,
-            } => UserInput::BrowserAnnotation {
-                annotation_session_id,
-                browser_tab_id,
-                page_url,
-                page_title,
+            } => UserInput::ConversationAnnotation {
+                id,
                 destination_thread_id,
+                source,
                 comment,
-                selections: selections
-                    .into_iter()
-                    .map(|selection| BrowserAnnotationSelection {
-                        id: selection.id,
-                        summary: selection.summary,
-                        selector_hint: selection.selector_hint,
-                        role: selection.role,
-                    })
-                    .collect(),
-            },
-            CoreUserInput::AppAnnotation {
-                request_id,
-                destination_path,
-                screenshot_sha256,
-                selection_count,
-                prompt,
-            } => UserInput::AppAnnotation {
-                request_id,
-                destination_path,
-                screenshot_sha256,
-                selection_count,
-                prompt,
+                selections,
             },
             _ => unreachable!("unsupported user input variant"),
         }
@@ -477,49 +387,18 @@ impl UserInput {
             | UserInput::LocalImage { .. }
             | UserInput::Skill { .. }
             | UserInput::Mention { .. } => 0,
-            UserInput::BrowserAnnotation {
-                annotation_session_id,
-                browser_tab_id,
-                page_url,
-                page_title,
+            UserInput::ConversationAnnotation {
+                id,
                 destination_thread_id,
+                source,
                 comment,
                 selections,
-            } => protocol::user_input::BrowserAnnotationInput {
-                annotation_session_id: annotation_session_id.clone(),
-                browser_tab_id: browser_tab_id.clone(),
-                page_url: page_url.clone(),
-                page_title: page_title.clone(),
+            } => protocol::user_input::ConversationAnnotationInput {
+                id: id.clone(),
                 destination_thread_id: destination_thread_id.clone(),
+                source: source.clone(),
                 comment: comment.clone(),
-                selections: selections
-                    .iter()
-                    .cloned()
-                    .map(
-                        |selection| protocol::user_input::BrowserAnnotationSelection {
-                            id: selection.id,
-                            summary: selection.summary,
-                            selector_hint: selection.selector_hint,
-                            role: selection.role,
-                        },
-                    )
-                    .collect(),
-            }
-            .prompt_text()
-            .chars()
-            .count(),
-            UserInput::AppAnnotation {
-                request_id,
-                destination_path,
-                screenshot_sha256,
-                selection_count,
-                prompt,
-            } => protocol::user_input::AppAnnotationInput {
-                request_id: request_id.clone(),
-                destination_path: destination_path.clone(),
-                screenshot_sha256: screenshot_sha256.clone(),
-                selection_count: *selection_count,
-                prompt: prompt.clone(),
+                selections: selections.clone(),
             }
             .prompt_text()
             .chars()

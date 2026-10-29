@@ -241,7 +241,7 @@ function renderConversationPanel(
       conversationScrollRef={React.createRef<HTMLDivElement>()}
       composerDraft={{
         text: "",
-        browserAnnotations: [],
+        annotations: [],
         images: [],
         skills: [],
       }}
@@ -466,16 +466,20 @@ test("ConversationPanel renders browser annotations above the composer", () => {
       text: "",
       images: [],
       skills: [],
-      browserAnnotations: [
+      annotations: [
         {
           version: 1,
+          revision: 1,
           id: "draft-annotation-1",
           threadId: "thread-1",
-          annotationSessionId: "annotation-1",
-          browserTabId: "browser-tab-1",
-          page: {
-            url: "https://example.com/settings",
-            title: "Settings",
+          source: {
+            type: "browser_dom",
+            annotationSessionId: "annotation-1",
+            browserTabId: "browser-tab-1",
+            page: {
+              url: "https://example.com/settings",
+              title: "Settings",
+            },
           },
           comment: "Tighten this copy",
           createdAtMs: 1_700_000_000_000,
@@ -493,19 +497,19 @@ test("ConversationPanel renders browser annotations above the composer", () => {
     },
   });
 
-  assert.match(markup, /Browser annotations/);
+  assert.match(markup, /Conversation annotations/);
   assert.match(markup, /Settings/);
   assert.match(markup, /Tab browser-tab-1 · 1 selection/);
   assert.match(markup, /Tighten this copy/);
-  assert.match(markup, /Reopen browser annotation for Settings/);
-  assert.match(markup, /Remove browser annotation for Settings/);
+  assert.match(markup, /Reopen annotation/);
+  assert.match(markup, /Remove annotation/);
 });
 
 test("ConversationPanel disables sending while a run config Apply is pending", () => {
   const markup = renderConversationPanel({
     composerDraft: {
       text: "send after apply",
-      browserAnnotations: [],
+      annotations: [],
       images: [],
       skills: [],
     },

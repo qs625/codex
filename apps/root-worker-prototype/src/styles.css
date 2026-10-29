@@ -776,21 +776,42 @@ body.macos-window-chrome
   padding: min(12vh, 104px) 18px 18px;
   background: rgba(28, 25, 23, 0.22);
   color: #292524;
+  pointer-events: none;
   -webkit-app-region: no-drag;
 }
 
-.app-annotation-layer.phase-annotating {
+.app-annotation-layer.phase-selecting,
+.app-annotation-layer.phase-commenting {
   display: block;
   padding: 0;
-  background: rgba(27, 24, 45, 0.08);
+  background: transparent;
 }
 
-.app-annotation-canvas {
+.app-annotation-modebar {
   position: absolute;
-  inset: 0;
-  cursor: crosshair;
-  touch-action: none;
-  user-select: none;
+  top: 48px;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid rgba(98, 70, 234, 0.25);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 12px 32px rgba(28, 25, 23, 0.18);
+  pointer-events: auto;
+  transform: translateX(-50%);
+}
+
+.app-annotation-modebar > div {
+  display: grid;
+}
+
+.app-annotation-modebar span {
+  color: #6b7280;
+  font-size: 10px;
 }
 
 .app-annotation-shell {
@@ -808,15 +829,6 @@ body.macos-window-chrome
   background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 24px 64px rgba(28, 25, 23, 0.2);
   backdrop-filter: blur(18px);
-}
-
-.app-annotation-shell.compact {
-  position: absolute;
-  top: 48px;
-  right: 18px;
-  width: min(390px, calc(100vw - 36px));
-  max-height: calc(100vh - 66px);
-  padding: 14px;
   pointer-events: auto;
 }
 
@@ -856,39 +868,7 @@ body.macos-window-chrome
   cursor: pointer;
 }
 
-.app-annotation-target {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 10px;
-  padding: 11px 12px;
-  border: 1px solid rgba(98, 70, 234, 0.14);
-  border-radius: 10px;
-  background: #f8f7ff;
-}
-
-.app-annotation-target span {
-  color: #6b7280;
-  font-size: 11px;
-}
-
-.app-annotation-target strong {
-  color: #4f3bc4;
-  text-align: right;
-}
-
-.app-annotation-target small {
-  grid-column: 1 / -1;
-  min-width: 0;
-  overflow: hidden;
-  color: #57534e;
-  font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.app-annotation-status,
-.app-annotation-live-status {
+.app-annotation-status {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -913,21 +893,20 @@ body.macos-window-chrome
   }
 }
 
-.app-annotation-region {
+.app-annotation-element-outline {
   position: absolute;
   z-index: 1;
   border: 2px solid #6246ea;
   border-radius: 5px;
   background: rgba(98, 70, 234, 0.12);
-  box-shadow: 0 0 0 9999px rgba(20, 18, 30, 0.03);
   pointer-events: none;
 }
 
-.app-annotation-region.drawing {
+.app-annotation-element-outline.hovered {
   border-style: dashed;
 }
 
-.app-annotation-region > span {
+.app-annotation-element-outline > span {
   position: absolute;
   top: -13px;
   left: -13px;
@@ -944,12 +923,17 @@ body.macos-window-chrome
 }
 
 .app-annotation-comment-card {
+  position: absolute;
+  z-index: 5;
   display: grid;
+  width: min(320px, calc(100vw - 24px));
   gap: 8px;
   padding: 11px;
   border: 1px solid rgba(98, 70, 234, 0.16);
   border-radius: 10px;
   background: #f8f7ff;
+  box-shadow: 0 16px 40px rgba(28, 25, 23, 0.2);
+  pointer-events: auto;
 }
 
 .app-annotation-comment-card label {
@@ -990,6 +974,16 @@ body.macos-window-chrome
   background: #fafafa;
   font-size: 12px;
   counter-increment: annotation-review;
+}
+
+.app-annotation-review-list li strong,
+.app-annotation-review-list li span {
+  display: block;
+}
+
+.app-annotation-review-list li span {
+  margin-top: 3px;
+  color: #57534e;
 }
 
 .app-annotation-review-list li::before {
@@ -1123,13 +1117,12 @@ body.macos-window-chrome
     max-width: calc(100% - 94px);
   }
 
-  .app-annotation-layer:not(.phase-annotating) {
+  .app-annotation-layer:not(.phase-selecting):not(.phase-commenting) {
     place-items: end stretch;
     padding: 0;
   }
 
-  .app-annotation-shell,
-  .app-annotation-shell.compact {
+  .app-annotation-shell {
     position: absolute;
     top: auto;
     right: 0;
@@ -1142,6 +1135,15 @@ body.macos-window-chrome
     border-bottom: 0;
     border-left: 0;
     border-radius: 16px 16px 0 0;
+  }
+
+  .app-annotation-modebar {
+    top: auto;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    justify-content: space-between;
+    transform: none;
   }
 }
 
@@ -5164,13 +5166,13 @@ body.macos-window-chrome
   padding: 2px 2px 10px;
 }
 
-.composer-browser-annotation-strip {
+.composer-annotation-strip {
   display: grid;
   gap: 8px;
   padding: 2px 2px 10px;
 }
 
-.composer-browser-annotation-card {
+.composer-annotation-card {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -5181,7 +5183,7 @@ body.macos-window-chrome
   background: rgba(239, 246, 255, 0.82);
 }
 
-.composer-browser-annotation-open {
+.composer-annotation-open {
   display: grid;
   flex: 1 1 auto;
   gap: 2px;
@@ -5194,27 +5196,27 @@ body.macos-window-chrome
   cursor: pointer;
 }
 
-.composer-browser-annotation-title,
-.composer-browser-annotation-meta,
-.composer-browser-annotation-comment {
+.composer-annotation-title,
+.composer-annotation-meta,
+.composer-annotation-comment {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.composer-browser-annotation-title {
+.composer-annotation-title {
   color: #1e3a8a;
   font-size: 12px;
   font-weight: 650;
 }
 
-.composer-browser-annotation-meta,
-.composer-browser-annotation-comment {
+.composer-annotation-meta,
+.composer-annotation-comment {
   color: #64748b;
   font-size: 11px;
 }
 
-.composer-browser-annotation-remove {
+.composer-annotation-remove {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
@@ -7576,7 +7578,7 @@ body.macos-window-chrome
   flex: 1;
 }
 
-.browser-annotation-audit {
+.conversation-annotation-audit {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -7586,28 +7588,28 @@ body.macos-window-chrome
   background: #fff;
 }
 
-.browser-annotation-audit-head,
-.browser-annotation-audit footer {
+.conversation-annotation-audit-head,
+.conversation-annotation-audit footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.browser-annotation-audit-head > div {
+.conversation-annotation-audit-head > div {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 2px;
 }
 
-.browser-annotation-audit-head span,
-.browser-annotation-audit footer {
+.conversation-annotation-audit-head span,
+.conversation-annotation-audit footer {
   color: #78716c;
   font-size: 10px;
 }
 
-.browser-annotation-audit-head button {
+.conversation-annotation-audit-head button {
   min-height: 26px;
   padding: 0 8px;
   border: 1px solid rgba(15, 23, 42, 0.12);
@@ -7617,7 +7619,7 @@ body.macos-window-chrome
   cursor: pointer;
 }
 
-.browser-annotation-audit > a {
+.conversation-annotation-audit > a {
   overflow: hidden;
   color: #2563eb;
   font-size: 11px;
@@ -7625,13 +7627,13 @@ body.macos-window-chrome
   white-space: nowrap;
 }
 
-.browser-annotation-audit-selections {
+.conversation-annotation-audit-selections {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
 }
 
-.browser-annotation-audit-selections span {
+.conversation-annotation-audit-selections span {
   padding: 3px 7px;
   border-radius: 999px;
   background: rgba(37, 99, 235, 0.07);
@@ -7639,18 +7641,18 @@ body.macos-window-chrome
   font-size: 10px;
 }
 
-.browser-annotation-audit p {
+.conversation-annotation-audit p {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
 }
 
-.browser-annotation-audit footer {
+.conversation-annotation-audit footer {
   justify-content: flex-start;
   flex-wrap: wrap;
 }
 
-.browser-annotation-audit footer .success {
+.conversation-annotation-audit footer .success {
   color: #047857;
 }
 

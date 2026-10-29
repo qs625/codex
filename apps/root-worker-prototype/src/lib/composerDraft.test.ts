@@ -36,13 +36,17 @@ function makeSubmittedDraft(): ComposerDraft {
 function makeBrowserAnnotation(annotationSessionId: string) {
   return {
     version: 1 as const,
+    revision: 1,
     id: `draft-${annotationSessionId}`,
     threadId: "thread-a",
-    annotationSessionId,
-    browserTabId: "browser-tab-1",
-    page: {
-      url: "https://example.com/settings",
-      title: "Settings",
+    source: {
+      type: "browser_dom" as const,
+      annotationSessionId,
+      browserTabId: "browser-tab-1",
+      page: {
+        url: "https://example.com/settings",
+        title: "Settings",
+      },
     },
     comment: "Tighten this copy",
     createdAtMs: 1_700_000_000_000,
@@ -161,17 +165,17 @@ test("consumes only submitted browser annotations while preserving later ones", 
     text: "",
     skills: [],
     images: [],
-    browserAnnotations: [submittedAnnotation],
+    annotations: [submittedAnnotation],
   };
   const consumption = planSubmittedComposerDraftConsumption(
     {
       ...submitted,
-      browserAnnotations: [submittedAnnotation, addedAnnotation],
+      annotations: [submittedAnnotation, addedAnnotation],
     },
     submitted,
   );
 
-  assert.deepEqual(consumption.remainingDraft?.browserAnnotations, [
+  assert.deepEqual(consumption.remainingDraft?.annotations, [
     addedAnnotation,
   ]);
 });
@@ -183,11 +187,11 @@ test("preserves browser annotations when the submitted prefix no longer matches"
     text: "",
     skills: [],
     images: [],
-    browserAnnotations: [submittedAnnotation],
+    annotations: [submittedAnnotation],
   };
   const current: ComposerDraft = {
     ...submitted,
-    browserAnnotations: [replacementAnnotation],
+    annotations: [replacementAnnotation],
   };
 
   assert.equal(
@@ -202,12 +206,12 @@ test("consumes only the submitted prefix added before a send completes", () => {
   const addedSkill = { name: "test", path: "skills/test.md" };
   const submittedAnnotation = makeBrowserAnnotation("annotation-1");
   const addedAnnotation = makeBrowserAnnotation("annotation-2");
-  submitted.browserAnnotations = [submittedAnnotation];
+  submitted.annotations = [submittedAnnotation];
   const current = {
     text: `${submitted.text} and keep this`,
     skills: [...submitted.skills, addedSkill],
     images: [...submitted.images, addedImage],
-    browserAnnotations: [submittedAnnotation, addedAnnotation],
+    annotations: [submittedAnnotation, addedAnnotation],
   };
 
   const consumption = planSubmittedComposerDraftConsumption(
@@ -219,7 +223,7 @@ test("consumes only the submitted prefix added before a send completes", () => {
     text: " and keep this",
     skills: [addedSkill],
     images: [addedImage],
-    browserAnnotations: [addedAnnotation],
+    annotations: [addedAnnotation],
   });
   assert.deepEqual(consumption.consumedImages, [submitted.images[0]]);
   assert.equal(consumption.remainingDraft?.skills[0], addedSkill);
