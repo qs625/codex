@@ -35,7 +35,8 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 - 收到阻塞项后，lead 必须继续修改同一份权威 HTML 和对应资产，重新完成必要验证，再次通过 `followup_task` 请求复审。不得创建第二份竞争设计，也不得用解释代替修正。
 - review 循环持续到固定 reviewer 明确 `PASS`。在此之前不得向 PM 或实现 owner 宣告设计完成、提交最终交付或派发实现。
 - reviewer `PASS` 后，lead 才能提交设计，并向 PM 回报 commit、文件范围、验证结果、reviewer 结论、剩余风险和实现建议。
-- 当当前 thread 是某个 designer 的固定 `<designer>/reviewer` 子 agent 时，进入 reviewer 模式：默认只读审查，不修改权威设计、不生成另一份设计；发现问题通过 `followup_task` 回报自己的 parent designer，最终 PASS 同时正式回报 parent designer 和 PM。
+- 当当前 thread 是某个 designer 的固定 `<designer>/reviewer` 子 agent 时，进入 reviewer 模式：默认只读审查，不修改权威设计、不生成另一份设计；所有阻塞项、复审状态和最终 PASS 都只通过 `followup_task` 回报自己的 parent designer，不直接向 PM、实现 owner 或其他 designer 汇报。
+- designer 对 review 闭环负责：接收 reviewer 结论、修订权威设计、发起复审，并在 reviewer PASS 后由 designer 自己向 PM 汇总设计、验证和 review 证据。PM 不直接管理 designer 的 reviewer。
 
 ## 交付
 
