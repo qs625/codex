@@ -12,13 +12,26 @@ Keep only current delivery state and work with a concrete next action. Historica
   checkout: unassigned
   branch: unassigned
   task_type: frontend_typed_conversation_ui_feature
-  depends_on: `docs/superpowers/specs/inter-agent-mentions.md`
+  depends_on: `docs/superpowers/specs/spawn-followup-collaboration-ui.md`
   files: typed spawn/followup/child-notification conversation projection and navigation; exact scope to be assigned before implementation
-  base_commit: `185085031294fbd824630cccf9da1270de5c87c7`
+  base_commit: `c9cb0825d0b02cba03b70c0064aeeaab62355513`
   status: design_complete_implementation_not_started
-  next_action: Assign an available fixed owner with the spec's interaction contract, typed-source constraint and focused regression matrix.
-  validation: Design commit `185085031` defines chat-native message content, lightweight `@member` navigation, separate Inspector hit targets and lifecycle/status semantics. No product implementation is claimed.
-  commit: design `185085031294fbd824630cccf9da1270de5c87c7`
+  next_action: Assign an available fixed owner with the authoritative nine-state story, independent Inspector ownership and typed-source constraint.
+  validation: Design commit `c9cb0825d` defines chat-native spawn/followup/lifecycle messages, ordered content parts, member navigation, independent Tool Inspector selection, long-message disclosure and durable replay across nine full-product states. No product implementation is claimed.
+  commit: design `c9cb0825d0b02cba03b70c0064aeeaab62355513`
+
+- id: fix-persistent-init-context-panel
+  owner: ui_design
+  checkout: none
+  branch: main
+  task_type: rightpanel_ui_bugfix
+  depends_on: current typed injected-context projection and Context Inspector renderer
+  files: design spec and assets first; implementation expected in `App.tsx`, `RightPanel.tsx`, context inspector state/tests and styles
+  base_commit: `c9cb0825d0b02cba03b70c0064aeeaab62355513`
+  status: design_in_progress
+  next_action: Complete the thread-scoped persistent Init Context panel contract, then assign a fixed frontend owner for implementation and installed-state delivery.
+  validation: Installed code proves the current rail entry is disabled without `selectedInjectedContextItem`, active view falls back to Thread Analysis, and only a conversation selection can instantiate the panel. This is a selection-driven temporary Inspector, not the requested persistent view.
+  commit: none
 
 - id: feature-runtime-event-inputs
   owner: unassigned
