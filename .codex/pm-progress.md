@@ -7,6 +7,19 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
+- id: design-app-annotate-action-choice
+  owner: `/self/ui_design`
+  checkout: design thread; no development checkout
+  branch: main design-only revision
+  task_type: ui_workflow_design_correction
+  depends_on: installed shared composer annotation lifecycle and `.morpheus/design/annotate-self/review.html`
+  files: `.morpheus/design/annotate-self/review.html` and its `assets/` only
+  base_commit: `ae2324f6b`
+  status: design_revision_in_progress
+  next_action: Designer adds explicit `Add to prompt` and `Send now` paths, obtains fixed reviewer PASS, then PM presents the revised authoritative design to the user for explicit approval before any implementation assignment.
+  validation: Installed-state testing confirmed the selected-element editor currently exposes only Back/Save. User explicitly reported that the required Add to prompt and Send now choices are absent. The revision must preserve typed DOM annotations, shared composer lifecycle and failure retention, and must not restore App-specific delivery state or modify local HTML routing.
+  commit: pending
+
 - id: feature-inter-agent-mentions
   owner: unassigned
   checkout: unassigned
@@ -50,7 +63,7 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 - release: `sha256:2fdd86d48552c6e02e5cb93029d004201c35b24abbae88844d2031e881c875ce`
   source_commit: `0635fb6dc9d71fd83504ecd06beceabbac13aad8`
-  status: installed_effective
+  status: installed_effective_with_known_action_choice_gap
   committed_at: `2026-10-29`
   included_changes: all prior installed changes plus shared App/Browser composer annotation lifecycle, secure local HTML BrowserPanel routing and the App Annotate production stylesheet/overlay stabilization fix.
   validation: Owner commit `fb2813a55` and canonical merge `96760dc3f`; fixed reviewer final PASS with 0 P0/P1/P2. Canonical tests passed 42/42 and real-Chrome production regression 1/1; frontend/release app-server Capsule build passed with existing warnings only. Restarts `call_d47ad0021e404122ad7cbe38ad4f8862` and recovery restart `call_eeba331e9ace43c78c2cddd4414985cc` completed `committed_active`; capsule metadata source commit is exact at `0635fb6dc`. Installed Electron 37.10.3 showed App Annotate normal tokens equal to Browser Annotate, fixed overlay z-index 122, 30-frame workspace header/conversation rect stability, pointer-transparent fixed highlight, fixed comment editor, successful save to one composer card and clean removal. Final non-invasive pass confirmed Escape closes selection and leaves zero cards. A CDP device-metrics installation test was explicitly abandoned after it left the renderer emulated; a full recovery restart restored the 1728×1085 renderer. The 400×900/200% evidence comes from the passing production-Chrome regression, not the installed Electron session.
