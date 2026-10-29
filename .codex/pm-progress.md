@@ -7,19 +7,6 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: fix-tool-group-default-collapse-width
-  owner: owner_dev_3
-  checkout: `/Users/bytedance/.morpheus/source_workspace-dev-3`
-  branch: `bugfix/tool-inspector-independent-surface`
-  task_type: frontend_conversation_ui_bugfix
-  depends_on: `docs/superpowers/specs/tool-item-v3-independent-inspector.md`
-  files: `apps/root-worker-prototype/src/components/ConversationVirtualList.tsx`; focused Conversation tests; `apps/root-worker-prototype/src/styles.css`
-  base_commit: `13e0f450d77dbcb756b05169ada1f4ab2df3c22f`
-  status: design_contract_ready_owner_dispatch_pending
-  next_action: Continue the same-area owner with default-collapse state ownership, message content-column alignment and the focused regression matrix; then independent review.
-  validation: Installed Electron DOM measured Tools at `x=278,width=959` and agent message content at `x=334,width=903`; the 56px mismatch equals the existing 42px avatar plus 14px row gap. Amendment requires new groups collapsed, explicit choice retained, lifecycle updates non-expanding, and no Inspector/RightPanel state changes.
-  commit: design amendment pending
-
 - id: feature-inter-agent-mentions
   owner: unassigned
   checkout: unassigned
@@ -61,12 +48,12 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Installed Runtime Slice
 
-- release: `sha256:c77416cb12d9a03778ad79bd3b5645e812ec7dc792a53102ca398363a7b154ad`
-  source_commit: `78abf3004cbf89195b6c092563b09d3f11b16822`
+- release: `sha256:50aa76df0ada119400a94240b0b1aa928b11f0633d46782022e203243bf8af3d`
+  source_commit: `6efc1788957e25208104b5613d4ea22e90b83b59`
   status: installed_effective
-  committed_at: `2026-10-29T04:09:18.281Z`
-  included_changes: all prior installed changes; corrected Tool Inspector ownership; real Conversation v3 Tools group/header/ordinary and command transaction rows; independent Inspector workspace surface; Browser native overlay coordination; typed selection, focus recovery and narrow-screen presentation.
-  validation: Design contract commit `90167728a`; owner commit `4ef174031`; canonical merge `78abf3004`. Fixed reviewer passed after Browser overlay, focus/Escape, grouping, selection and memo-boundary fixes. Canonical focused tests passed 234/234 and production build passed. Complete schema-v2 Capsule was cold-built after cache cleanup, signed and copied with exact source commit. Restart `call_a21e23a67ac044f9a9fad4f7e401de26` completed `committed_active`. Installed Electron 37.10.3 ran from the exact release URL and showed real v3 Tools groups/rows. With File Preview active, opening and switching Tool Inspector transactions kept the cwd tree mounted and visible; one selected row remained, command output used one Inspector-local xterm, Escape closed only the Inspector and restored row focus, and console reported zero errors/warnings.
+  committed_at: `2026-10-29T04:54:06.428Z`
+  included_changes: all prior installed changes; ordinary/mixed Conversation v3 Tools groups now default collapsed; explicit per-conversation open choices survive lifecycle updates and virtualization; ordinary Tools cards reuse the exact agent message content column; inter-agent projection and independent Inspector ownership remain unchanged.
+  validation: Design amendment commit `ab0b0f3b2`; owner commit `f74a46b4b`; canonical merge `6efc17889`; fixed reviewer final PASS. Canonical focused combination was 180/181 with all changed-area tests passing; the sole failure remains the pre-existing compact/context 300px virtualization fixture. Production and complete release Capsule builds passed with existing warnings only. Restart `call_501c28634ab140c98b7d5dee7bcf9836` completed `committed_active`; capsule metadata source commit is exact. Installed Electron 37.10.3 showed all ordinary groups initially `aria-expanded=false` with hidden bodies. Four measured Tools cards and agent messages matched exactly at `x=334,width=903,right=1237`; each used the shared 42px leading column and 14px row gap. Expand/select/collapse retained selection and the independent Inspector; Escape closed only Inspector, preserved weak selection and focused the collapsed header. Console reported zero errors/warnings.
   launcher: Candidate is committed active and running. `pendingSelection` and `lastFailure` are null. Supervision remains `degraded` because historical Computer Use process-group cleanup evidence contains untracked residual processes; do not describe supervision as fully healthy and do not kill those historical processes as part of this delivery.
 
 ## Operational Notes
