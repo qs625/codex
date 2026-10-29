@@ -2671,23 +2671,13 @@ test("groups consecutive agent messages without crossing semantic boundaries", (
       {
         id: "agent-4",
         kind: "message",
-        entries: ["agent-4"],
-      },
-      {
-        id: "child-1",
-        kind: "tool",
-        entries: ["child-1"],
-      },
-      {
-        id: "agent-5",
-        kind: "message",
-        entries: ["agent-5"],
+        entries: ["agent-4", "agent-5"],
       },
     ],
   );
 });
 
-test("keeps ordinary multi-agent tool entries grouped in one visible cell", () => {
+test("keeps inter-agent message transactions in distinct visible cells", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -2736,10 +2726,12 @@ test("keeps ordinary multi-agent tool entries grouped in one visible cell", () =
       {
         id: "spawn-1",
         kind: "tool",
-        entries: [
-          ["multiAgent", "spawn agent"],
-          ["multiAgent", "followup task"],
-        ],
+        entries: [["multiAgent", "spawn agent"]],
+      },
+      {
+        id: "send-1",
+        kind: "tool",
+        entries: [["multiAgent", "followup task"]],
       },
     ],
   );
@@ -2786,20 +2778,22 @@ test("builds chat-native presentation for outgoing inter-agent collaboration", (
         kind: "spawn",
         direction: "outgoing",
         senderPath: "/root",
+        agentThreadId: "thread-2",
         targetPaths: ["/root/worker"],
         primaryPath: "/root/worker",
-        title: "Created @/root/worker",
+        title: "@/root/worker",
         body: "please review the change",
         status: "completed",
-        chips: ["gpt-5.6", "medium"],
+        chips: [],
       },
       {
         kind: "followup",
         direction: "outgoing",
         senderPath: "/root",
+        agentThreadId: "thread-2",
         targetPaths: ["/root/worker"],
         primaryPath: "/root/worker",
-        title: "You -> @/root/worker",
+        title: "@/root/worker",
         body: "one more detail",
         status: "completed",
         chips: [],
@@ -2886,6 +2880,45 @@ test("shows structured follow-up text and image refs in outgoing inter-agent ite
   );
 });
 
+test("reload preserves inter-agent transaction identity and ordered parts", () => {
+  const thread = makeThread([
+    {
+      type: "collabAgentMessage",
+      id: "typed-message-1",
+      operation: "followupTask",
+      senderThreadId: "thread-2",
+      senderPath: "/root/worker",
+      recipientThreadId: "thread-1",
+      recipientPath: "/root",
+      otherRecipientPaths: [],
+      content: "before\n[image:missing]\nafter",
+      contentParts: [
+        { type: "text", text: "before" },
+        {
+          type: "image_ref",
+          attachmentId: "missing",
+          imageUrl: null,
+        },
+        { type: "text", text: "after" },
+      ],
+      triggerTurn: true,
+    },
+  ]);
+
+  const live = buildConversationState(thread);
+  const reloaded = buildConversationState(structuredClone(thread));
+  assert.deepEqual(
+    reloaded.entries.map((entry) => ({
+      id: entry.id,
+      contentParts: entry.interAgent?.contentParts,
+    })),
+    live.entries.map((entry) => ({
+      id: entry.id,
+      contentParts: entry.interAgent?.contentParts,
+    })),
+  );
+});
+
 test("shows legacy sendMessage collab messages as follow-up messages", () => {
   const entries = buildConversationEntries(
     makeThread([
@@ -2917,7 +2950,7 @@ test("shows legacy sendMessage collab messages as follow-up messages", () => {
   assert.match(entries[0]?.toolDetails ?? "", /Operation\nfollowupTask/);
 });
 
-test("builds chat-native presentation for incoming inter-agent messages and completions", () => {
+test("builds incoming messages while projecting lifecycle updates to zero rows", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -2958,26 +2991,51 @@ test("builds chat-native presentation for incoming inter-agent messages and comp
         kind: "incoming",
         direction: "incoming",
         senderPath: "/root/worker",
+        agentThreadId: "thread-2",
         targetPaths: ["/root"],
         primaryPath: "/root/worker",
-        title: "@/root/worker -> You",
+        title: "@/root/worker",
         body: "I found the issue",
         status: "received",
-        chips: ["triggered turn"],
-      },
-      {
-        kind: "completion",
-        direction: "event",
-        senderPath: "/root/worker",
-        targetPaths: ["/root"],
-        primaryPath: "/root/worker",
-        title: "@/root/worker completed",
-        body: "done",
-        status: "completed",
         chips: [],
       },
     ],
   );
+});
+
+test("projects every typed lifecycle state to zero conversation rows", () => {
+  const lifecycleStatuses = [
+    { type: "initializing" },
+    { type: "active", activeFlags: ["running"] },
+    { type: "waiting", reason: "child" },
+    { type: "systemError", message: "retrying" },
+    {
+      type: "final",
+      result: { type: "completed", lastAgentMessage: "done" },
+    },
+    { type: "final", result: { type: "errored", message: "failed" } },
+    { type: "final", result: { type: "interrupted" } },
+    { type: "final", result: { type: "shutdown" } },
+  ] as const;
+  const entries = buildConversationEntries(
+    makeThread(
+      lifecycleStatuses.map((lifecycleStatus, index) => ({
+        type: "collabAgentStatusUpdate" as const,
+        id: `status-${index}`,
+        senderThreadId: "thread-2",
+        senderPath: "/root/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        lifecycleStatus: {
+          path: "/root/worker",
+          lifecycleStatus,
+          message: "lifecycle only",
+        },
+      })),
+    ),
+  );
+
+  assert.deepEqual(entries, []);
 });
 
 test("shows typed list_agents collab tool calls", () => {
@@ -3166,7 +3224,7 @@ test("summarizes mixed native and external list_agents provider states", () => {
   );
 });
 
-test("labels external code agent completion status updates", () => {
+test("projects external code agent completion status updates to zero rows", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3190,20 +3248,10 @@ test("labels external code agent completion status updates", () => {
     ]),
   );
 
-  assert.deepEqual(
-    entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
-    [
-      [
-        "subagentNotification",
-        "Claude Code /root/claude subagent completion",
-        "Claude Code /root/claude • completed • done",
-      ],
-    ],
-  );
-  assert.match(entries[0]?.toolDetails ?? "", /Provider\nClaude Code/);
+  assert.deepEqual(entries, []);
 });
 
-test("keeps child completions and subagent notifications as visible cells", () => {
+test("projects child completions and subagent notifications to zero cells", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3239,28 +3287,7 @@ test("keeps child completions and subagent notifications as visible cells", () =
 
   const cells = buildConversationCells(entries);
 
-  assert.deepEqual(
-    cells.map((cell) => ({
-      id: cell.id,
-      kind: cell.kind,
-      entries: cell.entries.map((entry) => [
-        entry.toolCategory,
-        entry.toolName,
-      ]),
-    })),
-    [
-      {
-        id: "child-1",
-        kind: "tool",
-        entries: [["childCompletion", "/root/worker subagent completion"]],
-      },
-      {
-        id: "status-1",
-        kind: "tool",
-        entries: [["subagentNotification", "/root/worker subagent completion"]],
-      },
-    ],
-  );
+  assert.deepEqual(cells, []);
 });
 
 test("keeps ordinary agent JSON messages visible", () => {
@@ -3286,7 +3313,7 @@ test("keeps ordinary agent JSON messages visible", () => {
   );
 });
 
-test("keeps child completion order inside the parent turn", () => {
+test("keeps surrounding message order when lifecycle rows are omitted", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3324,13 +3351,12 @@ test("keeps child completion order inside the parent turn", () => {
     entries.map((entry) => [entry.id, entry.kind, entry.text]),
     [
       ["user-1", "message", "wait for worker"],
-      ["status-1", "tool", "/root/worker • completed • worker finished"],
       ["agent-1", "message", "The worker is done."],
     ],
   );
 });
 
-test("uses short previews for long child completion details", () => {
+test("does not surface long child completion lifecycle details", () => {
   const longMessage = [
     "first line",
     "second line",
@@ -3380,14 +3406,7 @@ test("uses short previews for long child completion details", () => {
     ]),
   );
 
-  assert.equal(entries[0]?.text.includes("\n"), false);
-  assert.equal(entries[0]?.text.endsWith("…"), true);
-  assert.equal(entries[0]?.text.includes("fourteenth line"), false);
-  assert.equal(entries[0]?.toolDetails?.includes(longMessage), true);
-  assert.equal(entries[1]?.text.includes("\n"), false);
-  assert.equal(entries[1]?.text.endsWith("…"), true);
-  assert.equal(entries[1]?.text.includes("fourteenth line"), false);
-  assert.equal(entries[1]?.toolDetails?.includes(longMessage), true);
+  assert.deepEqual(entries, []);
 });
 
 test("uses event-driven item timestamps instead of the parent turn timestamp", () => {
@@ -3469,7 +3488,7 @@ test("previews captured process exit output without putting it in the collapsed 
   );
 });
 
-test("uses meaningful multi-agent titles for received work and child completion", () => {
+test("uses meaningful multi-agent titles only for received message work", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3505,7 +3524,7 @@ test("uses meaningful multi-agent titles for received work and child completion"
 
   assert.deepEqual(
     entries.map((entry) => entry.toolName),
-    ["received from /root", "/root/worker subagent completion"],
+    ["received from /root"],
   );
 });
 
@@ -3542,7 +3561,7 @@ test("summarizes wait_agent with receiver path and timeout", () => {
   );
 });
 
-test("tolerates non-string multi-agent history fields without crashing", () => {
+test("omits non-string lifecycle history fields without crashing", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3576,26 +3595,7 @@ test("tolerates non-string multi-agent history fields without crashing", () => {
     ]),
   );
 
-  assert.deepEqual(
-    entries.map((entry) => ({
-      toolName: entry.toolName,
-      text: entry.text,
-      toolDetails: entry.toolDetails,
-    })),
-    [
-      {
-        toolName: "unknown subagent completion",
-        text: "Received child completion from unknown.",
-        toolDetails:
-          "Operation\nchildCompletion\n\nFrom\nunknown\n\nTo\nunknown\n\nMessage\n…\n\nTrigger Turn\ntrue\n\nOther Recipients\nunknown",
-      },
-      {
-        toolName: "unknown subagent completion",
-        text: "unknown • completed",
-        toolDetails: "From\nunknown\n\nTo\n/root\n\nStatus\ncompleted",
-      },
-    ],
-  );
+  assert.deepEqual(entries, []);
 });
 
 test("does not render child completion envelopes in event-driven tools as multi-agent tools", () => {
@@ -5646,7 +5646,7 @@ test("preserves marker-like agent messages as visible message entries", () => {
   assert.equal(entries[0]?.text, markerText);
 });
 
-test("keeps repeated standalone notifications as distinct cell entries", () => {
+test("omits repeated standalone lifecycle notifications", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -5685,10 +5685,7 @@ test("keeps repeated standalone notifications as distinct cell entries", () => {
   );
   const cells = buildConversationCells(entries);
 
-  assert.deepEqual(
-    cells.map((cell) => cell.entries.map((entry) => entry.id)),
-    [["status-1"], ["status-2"]],
-  );
+  assert.deepEqual(cells, []);
 });
 
 test("renders completed image generation inline before the following assistant message", () => {

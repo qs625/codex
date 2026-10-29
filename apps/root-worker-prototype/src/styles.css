@@ -4332,6 +4332,129 @@ body.macos-window-chrome
   background: rgba(248, 250, 252, 0.9);
 }
 
+.inter-agent-message {
+  display: flex;
+  width: min(100%, 760px);
+  min-width: 0;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 2px;
+}
+
+.inter-agent-message-outgoing {
+  padding-left: 31px;
+}
+
+.inter-agent-avatar {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  place-items: center;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #667085;
+}
+
+.inter-agent-avatar svg {
+  width: 13px;
+  height: 13px;
+}
+
+.inter-agent-message-main {
+  display: grid;
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+}
+
+.inter-agent-mention,
+.inter-agent-expand {
+  width: fit-content;
+  border: 0;
+  background: transparent;
+  color: #2563eb;
+  font: inherit;
+  cursor: pointer;
+}
+
+.inter-agent-mention {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  font-family: "SF Mono", "Menlo", monospace;
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inter-agent-message-content {
+  min-width: 0;
+  padding: 2px 0;
+  border-radius: 5px;
+  color: #292524;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.inter-agent-message[data-expanded="false"] .inter-agent-message-content {
+  max-height: 12em;
+  overflow: hidden;
+}
+
+.inter-agent-message[data-expanded="true"] .inter-agent-message-content {
+  max-height: none;
+  overflow: visible;
+}
+
+.inter-agent-message-content:hover,
+.inter-agent-message-content.selected {
+  background: rgba(148, 163, 184, 0.1);
+  box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.1);
+}
+
+.inter-agent-message-content:focus-visible,
+.inter-agent-mention:focus-visible,
+.inter-agent-expand:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.inter-agent-message .inter-agent-content {
+  gap: 8px;
+}
+
+.inter-agent-message .inter-agent-content-text {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.inter-agent-expand {
+  padding: 1px 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .inter-agent-message {
+    width: 100%;
+  }
+
+  .inter-agent-message-outgoing {
+    padding-left: 0;
+  }
+
+  .inter-agent-message-main {
+    width: 100%;
+  }
+
+  .inter-agent-image {
+    max-width: 100%;
+  }
+}
+
 .inter-agent-card[open],
 .inter-agent-card[data-open="true"] {
   background: linear-gradient(
