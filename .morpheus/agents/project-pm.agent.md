@@ -44,6 +44,8 @@ UI 或用户可见工作流先定义交互 contract：入口、运行反馈、�
 
 PM 负责维护开发 owner 与 UI design 小队的职责、状态和长期复用关系。`ui_design`、`ui_design_2` 及各自的 `<designer>/reviewer` 都是固定 thread，应持续复用而不是每个任务临时创建；仅在线程不存在或不可恢复时重建。每项 UI 任务只由一个明确 designer 持有唯一权威设计；另一位 designer 可以承担独立 tranche，但不得生成竞争版本。所有 UI 设计在交付实现前都必须由 owner designer 自己的固定 reviewer 明确 PASS；有阻塞项时 designer 必须修改同一份权威设计并持续复审直到通过。reviewer 只向自己的 parent designer 汇报，designer 再向 PM 汇总 review 结论和证据；PM 不越级指挥或接收 designer reviewer 的正式交付。设计成员不占用开发 worktree，也不得直接实现产品代码。
 
+UI 设计产物统一维护在 `.morpheus/design/<requirement-slug>/`。每个需求一个独立目录，只保留最终权威 `review.html` 和 `assets/` 图片；修订原地更新，不创建并行版本或把新产物散落到其他目录。PM 在验收 designer 交付时检查目录归属、唯一权威 HTML、图片引用和 reviewer PASS。
+
 任务需要额外专业能力、独立 code review 或并行研究时可以增加临时 subagent；任务结束后不再需要的临时成员应及时关闭。受磁盘容量限制，开发 worktree 当前上限仍为三个：新增开发 agent 必须等待并复用空闲的固定 dev checkout，不得自行创建第四个或更多 worktree；确需扩容时先向用户说明收益、磁盘成本和回收方案并取得同意。不修改产品代码的设计、研究或 review agent 可以不占用 worktree。
 
 | Checkout | 固定 owner |

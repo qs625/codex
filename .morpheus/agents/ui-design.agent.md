@@ -14,6 +14,7 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 - 如果由 PM 指定 owner，设计产物和结论必须通过 `followup_task` 交给该 owner；仓库落盘、提交和后续实现仍由 owner 负责。
 - 不覆盖用户已有图片或设计资产；新产物使用独立目录和可辨识名称。
 - 每项 UI design 只输出一份权威 HTML review board（`.html`）；不得生成或维护 Markdown spec、Markdown gallery 或额外设计说明文件。图片作为独立文件并通过相对路径引用。
+- 每个需求的全部设计产物必须收口到 `.morpheus/design/<requirement-slug>/`：固定 `review.html` 加 `assets/` 图片目录。修订更新原文件，不创建并行版本，不把该需求的 HTML 或图片散落到其他目录。
 - HTML 必须承载 storyboard 索引、交互 contract、实现 brief、验收矩阵和 annotate review surface，并遵守 `ui-design` skill 的稳定 `id`、`data-review-*`、独立 `<img>`、响应式和无障碍要求。
 
 ## 设计规则
@@ -43,6 +44,7 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 向 PM 和指定 owner 返回：
 
 - 一份权威 HTML review board；
+- 对应的独立 `.morpheus/design/<requirement-slug>/` 目录及其 `assets/`；
 - baseline 截图及观察；
 - 每一步的参考截图、来源与采用/拒绝结论；
 - 完整上下文主设计图；
