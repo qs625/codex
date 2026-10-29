@@ -1502,6 +1502,22 @@ impl From<Vec<UserInput>> for ResponseInputItem {
                         }
                         .prompt_text(),
                     }],
+                    UserInput::AppAnnotation {
+                        request_id,
+                        destination_path,
+                        screenshot_sha256,
+                        selection_count,
+                        prompt,
+                    } => vec![ContentItem::InputText {
+                        text: crate::user_input::AppAnnotationInput {
+                            request_id,
+                            destination_path,
+                            screenshot_sha256,
+                            selection_count,
+                            prompt,
+                        }
+                        .prompt_text(),
+                    }],
                 })
                 .collect::<Vec<ContentItem>>(),
             phase: None,

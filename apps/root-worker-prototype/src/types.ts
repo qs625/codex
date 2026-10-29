@@ -62,6 +62,11 @@ export type ThreadItem = ThreadItemTimestamps &
           pageUrl?: string;
           pageTitle?: string;
           destinationThreadId?: string;
+          requestId?: string;
+          destinationPath?: string;
+          screenshotSha256?: string;
+          selectionCount?: number;
+          prompt?: string;
           comment?: string;
           selections?: Array<{
             id: string;

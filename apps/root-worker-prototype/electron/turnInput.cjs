@@ -12,7 +12,9 @@ function buildTurnInput(payload) {
     });
   }
 
-  if (payload.text.trim()) {
+  if (payload.appAnnotation) {
+    input.push(normalizeAppAnnotation(payload.appAnnotation));
+  } else if (payload.text.trim()) {
     input.push({
       type: "text",
       text: payload.text.trim(),
@@ -35,6 +37,30 @@ function buildTurnInput(payload) {
   }
 
   return input;
+}
+
+function normalizeAppAnnotation(annotation) {
+  if (
+    !annotation ||
+    typeof annotation.requestId !== "string" ||
+    annotation.destinationPath !== "/self" ||
+    typeof annotation.screenshotSha256 !== "string" ||
+    !Number.isSafeInteger(annotation.selectionCount) ||
+    annotation.selectionCount < 1 ||
+    annotation.selectionCount > 20 ||
+    typeof annotation.prompt !== "string" ||
+    !annotation.prompt.trim()
+  ) {
+    throw new TypeError("App annotation input is invalid");
+  }
+  return {
+    type: "appAnnotation",
+    requestId: boundedString(annotation.requestId.trim(), 128),
+    destinationPath: "/self",
+    screenshotSha256: boundedString(annotation.screenshotSha256.trim(), 64),
+    selectionCount: annotation.selectionCount,
+    prompt: annotation.prompt.trim(),
+  };
 }
 
 function normalizeBrowserAnnotation(annotation, threadId) {
@@ -84,6 +110,15 @@ function boundedString(value, maxLength) {
   return typeof value === "string" ? value.slice(0, maxLength) : "";
 }
 
+function readTurnStartResponse(response) {
+  const turn = response?.turn;
+  if (!turn || typeof turn !== "object") {
+    throw new TypeError("turn/start response must include a turn");
+  }
+  return turn;
+}
+
 module.exports = {
   buildTurnInput,
+  readTurnStartResponse,
 };

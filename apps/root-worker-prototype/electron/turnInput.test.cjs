@@ -1,7 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { buildTurnInput } = require("./turnInput.cjs");
+const {
+  buildTurnInput,
+  readTurnStartResponse,
+} = require("./turnInput.cjs");
 
 test("buildTurnInput uses app-server image url field", () => {
   const input = buildTurnInput({
@@ -108,5 +111,41 @@ test("buildTurnInput rejects annotations for another thread", () => {
         ],
       }),
     /does not match the destination thread/,
+  );
+});
+
+test("buildTurnInput emits typed App annotation instead of duplicate text", () => {
+  const input = buildTurnInput({
+    threadId: "self-thread",
+    text: "duplicate text must not be emitted",
+    appAnnotation: {
+      requestId: "request-1",
+      destinationPath: "/self",
+      screenshotSha256: "a".repeat(64),
+      selectionCount: 2,
+      prompt: "Morpheus App annotation\nReview the selected regions.",
+    },
+    skills: [],
+    images: [],
+  });
+
+  assert.deepEqual(input, [
+    {
+      type: "appAnnotation",
+      requestId: "request-1",
+      destinationPath: "/self",
+      screenshotSha256: "a".repeat(64),
+      selectionCount: 2,
+      prompt: "Morpheus App annotation\nReview the selected regions.",
+    },
+  ]);
+});
+
+test("readTurnStartResponse unwraps the real turn/start response shape", () => {
+  const turn = { id: "turn-1", status: "completed" };
+  assert.equal(readTurnStartResponse({ turn }), turn);
+  assert.throws(
+    () => readTurnStartResponse(turn),
+    /turn\/start response must include a turn/,
   );
 });

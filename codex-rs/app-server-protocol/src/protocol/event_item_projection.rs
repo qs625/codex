@@ -585,6 +585,44 @@ mod tests {
     }
 
     #[test]
+    fn app_annotation_survives_live_projection_and_reload_round_trip() {
+        let annotation = protocol::user_input::UserInput::AppAnnotation {
+            request_id: "request-1".to_string(),
+            destination_path: "/self".to_string(),
+            screenshot_sha256: "a".repeat(64),
+            selection_count: 2,
+            prompt: "Morpheus App annotation\nReview two regions.".to_string(),
+        };
+        let projected = project_event_msg_item(&EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::new(),
+            turn_id: "turn-1".to_string(),
+            item: TurnItem::UserMessage(UserMessageItem {
+                id: "user-1".to_string(),
+                content: vec![annotation],
+            }),
+            completed_at_ms: 10,
+        }))
+        .expect("App annotation should project");
+        let item = match projected {
+            ProjectedEventItem::Completed { item, .. } => item,
+            other => panic!("unexpected projection: {other:?}"),
+        };
+        let encoded = serde_json::to_value(&item).expect("serialize projected item");
+        let restored: ThreadItem = serde_json::from_value(encoded).expect("restore projected item");
+
+        assert_eq!(restored, item);
+        assert!(matches!(
+            restored,
+            ThreadItem::UserMessage { content, .. }
+                if matches!(content.as_slice(), [UserInput::AppAnnotation {
+                    request_id,
+                    destination_path,
+                    ..
+                }] if request_id == "request-1" && destination_path == "/self")
+        ));
+    }
+
+    #[test]
     fn legacy_user_message_projection_preserves_payload() {
         let event = UserMessageEvent {
             message: "hello".to_string(),

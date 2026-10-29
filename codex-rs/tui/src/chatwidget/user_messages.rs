@@ -557,8 +557,8 @@ impl ChatWidget {
             match item {
                 UserInput::Text { text, .. } => message.push_str(text),
                 UserInput::Image { .. } | UserInput::LocalImage { .. } => image_count += 1,
-                UserInput::BrowserAnnotation { .. } => {
-                    if let Some(text) = item.browser_annotation_prompt_text() {
+                UserInput::BrowserAnnotation { .. } | UserInput::AppAnnotation { .. } => {
+                    if let Some(text) = item.structured_annotation_prompt_text() {
                         message.push_str(&text);
                     }
                 }
@@ -600,8 +600,8 @@ impl ChatWidget {
                 ),
                 UserInput::Image { url } => remote_image_urls.push(url.clone()),
                 UserInput::LocalImage { path } => local_images.push(path.clone()),
-                UserInput::BrowserAnnotation { .. } => {
-                    if let Some(text) = item.browser_annotation_prompt_text() {
+                UserInput::BrowserAnnotation { .. } | UserInput::AppAnnotation { .. } => {
+                    if let Some(text) = item.structured_annotation_prompt_text() {
                         message.push_str(&text);
                     }
                 }

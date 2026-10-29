@@ -13,12 +13,22 @@ const {
   net,
   Notification,
   protocol,
+  screen,
   session,
   shell,
   systemPreferences,
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
+const {
+  createAppAnnotationController,
+} = require("./appAnnotation.cjs");
+const {
+  createAppAnnotationDeliveryStore,
+} = require("./appAnnotationDeliveryStore.cjs");
+const {
+  findAppAnnotationAcknowledgementInThread,
+} = require("./appAnnotationHistory.cjs");
 const { AppServerClient } = require("./appServerClient.cjs");
 const {
   browserNavigationDecision,
@@ -131,7 +141,10 @@ const {
   ensureSelfProjectThread,
   sendSelfCommandToThread,
 } = require("./selfProjectThread.cjs");
-const { buildTurnInput } = require("./turnInput.cjs");
+const {
+  buildTurnInput,
+  readTurnStartResponse,
+} = require("./turnInput.cjs");
 const {
   applyThreadRuntimeOverlay,
   buildTurnStartParams,
@@ -366,6 +379,26 @@ const rendererRecoveryByWindowId = new Map();
 const rendererThreadContextByWindowId = new Map();
 const browserPanelsByWindowId = new Map();
 const terminalPanelsByWindowId = new Map();
+const appAnnotationDeliveryStore = createAppAnnotationDeliveryStore(
+  path.join(app.getPath("userData"), "app-annotation-deliveries"),
+  { fs },
+);
+const appAnnotationController = createAppAnnotationController({
+  captureWindow: (window) => window.capturePage(),
+  deliveryStore: appAnnotationDeliveryStore,
+  findAcknowledgement: findAppAnnotationAcknowledgement,
+  readWindowGeometry: (window) => {
+    const contentBounds = window.getContentBounds();
+    return {
+      contentBounds,
+      zoomFactor: window.webContents.getZoomFactor(),
+      displayScaleFactor: screen.getDisplayMatching(contentBounds).scaleFactor,
+    };
+  },
+  resolveSelfProject: ensureSelfProjectForCurrentApp,
+  resolveSelfThread: resolveAppAnnotationSelfThread,
+  sendToSelf: sendAppAnnotationToSelf,
+});
 const commandOutputCache = new Map();
 const MAX_PENDING_TERMINAL_NOTIFICATIONS = 4096;
 const BROWSER_PANEL_NAVIGATION_TIMEOUT_MS = 15_000;
@@ -537,6 +570,7 @@ async function createWindow() {
     terminalPanelsByWindowId.delete(window.id);
     rendererRecoveryByWindowId.delete(window.id);
     rendererThreadContextByWindowId.delete(window.id);
+    appAnnotationController.teardownWindow(window.id);
     stopLocalDirectoryWatch(rendererWebContentsId);
     windows.delete(window);
   });
@@ -1028,6 +1062,41 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
     turn: result.turn,
   };
 });
+
+ipcMain.handle("codex:appAnnotation:probe", async (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.probe(window);
+});
+
+ipcMain.handle("codex:appAnnotation:start", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.start(window, payload);
+});
+
+ipcMain.handle("codex:appAnnotation:cancel", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.cancel(window, payload);
+});
+
+ipcMain.handle("codex:appAnnotation:submit", async (event, payload = {}) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return appAnnotationController.submit(window, payload);
+});
+
+ipcMain.handle("codex:appAnnotation:reconcile", async () =>
+  appAnnotationController.reconcile(),
+);
+
+ipcMain.handle("codex:appAnnotation:stopWaiting", async (event, payload = {}) =>
+  appAnnotationController.stopWaiting(
+    BrowserWindow.fromWebContents(event.sender),
+    payload,
+  ),
+);
+
+ipcMain.handle("codex:appAnnotation:destroyDelivery", async (_event, payload = {}) =>
+  appAnnotationController.destroyDelivery(payload),
+);
 
 ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await appServerClient.request("thread/archive", { threadId });
@@ -4320,6 +4389,64 @@ async function ensureSelfProjectForCurrentApp() {
 
 function persistCurrentSystemSelfThreadId(threadId) {
   return recordSystemSelfThreadIdSync(process.env, threadId);
+}
+
+async function resolveAppAnnotationSelfThread(project) {
+  const result = await ensureSelfProjectThread(
+    appServerClient,
+    normalizeThread,
+    persistCurrentSystemSelfThreadId,
+    project,
+    await listAllThreads(appServerClient, normalizeThread),
+  );
+  if (result.created) {
+    rememberThreadRuntime(result.thread.id, result.runtime);
+    return result.thread;
+  }
+  const loaded = await subscribeThread(result.thread.id);
+  if (!loaded.thread) {
+    throw new Error("The exact /self thread is unavailable.");
+  }
+  return loaded.thread;
+}
+
+async function sendAppAnnotationToSelf({ thread, appAnnotation }) {
+  const payload = {
+    threadId: thread.id,
+    model: thread.model ?? null,
+    modelProvider: thread.modelProvider ?? null,
+    effort: thread.reasoningEffort ?? null,
+    ...(Object.prototype.hasOwnProperty.call(thread, "serviceTier")
+      ? { serviceTier: thread.serviceTier ?? null }
+      : {}),
+    text: appAnnotation.prompt,
+    appAnnotation,
+    skills: [],
+    images: [],
+  };
+  const response = await startThreadTurn(payload, buildTurnInput(payload));
+  const turn = readTurnStartResponse(response);
+  return { thread, turn };
+}
+
+async function findAppAnnotationAcknowledgement(record) {
+  const project = await ensureSelfProjectForCurrentApp();
+  if (!project) {
+    return null;
+  }
+  const thread = await resolveAppAnnotationSelfThread(project);
+  if (thread.id !== record.selfThreadId) {
+    throw new Error("Pending annotation delivery is not bound to exact /self.");
+  }
+  const response = await appServerClient.request("thread/read", {
+    threadId: thread.id,
+    includeTurns: true,
+  });
+  return findAppAnnotationAcknowledgementInThread(
+    record,
+    response?.thread,
+    new Date().toISOString(),
+  );
 }
 
 async function startThreadTurn(payload, input = buildTurnInput(payload)) {

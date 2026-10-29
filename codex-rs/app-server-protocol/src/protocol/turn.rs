@@ -285,6 +285,13 @@ pub enum UserInput {
         comment: String,
         selections: Vec<BrowserAnnotationSelection>,
     },
+    AppAnnotation {
+        request_id: String,
+        destination_path: String,
+        screenshot_sha256: String,
+        selection_count: usize,
+        prompt: String,
+    },
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -299,7 +306,7 @@ pub struct BrowserAnnotationSelection {
 }
 
 impl UserInput {
-    pub fn browser_annotation_prompt_text(&self) -> Option<String> {
+    pub fn structured_annotation_prompt_text(&self) -> Option<String> {
         let core = self.clone().into_core();
         match core {
             CoreUserInput::BrowserAnnotation {
@@ -319,6 +326,22 @@ impl UserInput {
                     destination_thread_id,
                     comment,
                     selections,
+                }
+                .prompt_text(),
+            ),
+            CoreUserInput::AppAnnotation {
+                request_id,
+                destination_path,
+                screenshot_sha256,
+                selection_count,
+                prompt,
+            } => Some(
+                protocol::user_input::AppAnnotationInput {
+                    request_id,
+                    destination_path,
+                    screenshot_sha256,
+                    selection_count,
+                    prompt,
                 }
                 .prompt_text(),
             ),
@@ -372,6 +395,19 @@ impl UserInput {
                     )
                     .collect(),
             },
+            UserInput::AppAnnotation {
+                request_id,
+                destination_path,
+                screenshot_sha256,
+                selection_count,
+                prompt,
+            } => CoreUserInput::AppAnnotation {
+                request_id,
+                destination_path,
+                screenshot_sha256,
+                selection_count,
+                prompt,
+            },
         }
     }
 }
@@ -415,6 +451,19 @@ impl From<CoreUserInput> for UserInput {
                     })
                     .collect(),
             },
+            CoreUserInput::AppAnnotation {
+                request_id,
+                destination_path,
+                screenshot_sha256,
+                selection_count,
+                prompt,
+            } => UserInput::AppAnnotation {
+                request_id,
+                destination_path,
+                screenshot_sha256,
+                selection_count,
+                prompt,
+            },
             _ => unreachable!("unsupported user input variant"),
         }
     }
@@ -455,6 +504,22 @@ impl UserInput {
                         },
                     )
                     .collect(),
+            }
+            .prompt_text()
+            .chars()
+            .count(),
+            UserInput::AppAnnotation {
+                request_id,
+                destination_path,
+                screenshot_sha256,
+                selection_count,
+                prompt,
+            } => protocol::user_input::AppAnnotationInput {
+                request_id: request_id.clone(),
+                destination_path: destination_path.clone(),
+                screenshot_sha256: screenshot_sha256.clone(),
+                selection_count: *selection_count,
+                prompt: prompt.clone(),
             }
             .prompt_text()
             .chars()

@@ -493,7 +493,7 @@ impl TurnRequestProcessor {
                 }
                 V2UserInput::BrowserAnnotation { .. } => {
                     let text = item
-                        .browser_annotation_prompt_text()
+                        .structured_annotation_prompt_text()
                         .expect("matched BrowserAnnotation");
                     if text_part_count > 0 {
                         actual_chars += 1;
@@ -508,6 +508,11 @@ impl TurnRequestProcessor {
                     }
                     message.push_str(&text);
                     has_non_empty_text = true;
+                }
+                V2UserInput::AppAnnotation { .. } => {
+                    return Err(invalid_request(
+                        "external root turn/start does not support App annotation input",
+                    ));
                 }
             }
         }
@@ -2022,7 +2027,7 @@ mod tests {
             }],
         };
         let expected = annotation
-            .browser_annotation_prompt_text()
+            .structured_annotation_prompt_text()
             .expect("browser annotation prompt text");
 
         assert_eq!(

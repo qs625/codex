@@ -4210,7 +4210,8 @@ fn turn_user_texts(turns: &[app_server_protocol::Turn]) -> Vec<&str> {
                 | UserInput::LocalImage { .. }
                 | UserInput::Skill { .. }
                 | UserInput::Mention { .. }
-                | UserInput::BrowserAnnotation { .. } => None,
+                | UserInput::BrowserAnnotation { .. }
+                | UserInput::AppAnnotation { .. } => None,
             },
             _ => None,
         })

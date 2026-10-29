@@ -56,6 +56,79 @@ type BrowserAnnotationEvent = {
       };
 };
 
+type AppAnnotationRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+type AppAnnotationSelection = {
+  id: string;
+  comment: string;
+  rect: AppAnnotationRect;
+};
+
+type AppAnnotationError = {
+  code: string;
+  message: string;
+  retryable: boolean;
+};
+
+type AppAnnotationResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; error: AppAnnotationError };
+
+type AppAnnotationSessionPayload = {
+  requestId: string;
+  generation: number;
+};
+
+type AppAnnotationSubmissionPayload = AppAnnotationSessionPayload & {
+  selections: AppAnnotationSelection[];
+};
+
+type AppAnnotationAcknowledgement = {
+  type: "SEND_ACKNOWLEDGED";
+  requestId: string;
+  destinationPath: "/self";
+  threadId: string;
+  ackId: string;
+  selectionCount: number;
+  acknowledgedAt: string;
+};
+
+type PendingAppAnnotationDelivery = {
+  version: 1;
+  requestId: string;
+  destinationPath: "/self";
+  selfThreadId: string | null;
+  payload: {
+    prompt: string;
+    selections: AppAnnotationSelection[];
+  };
+  screenshot: {
+    sha256: string;
+    mimeType: "image/png";
+    size: number;
+  };
+  state:
+    | "prepared"
+    | "dispatching"
+    | "delivery_uncertain"
+    | "confirmed_unsubmitted";
+  createdAt: string;
+  updatedAt: string;
+  lastError: string | null;
+};
+
+type AppAnnotationReconciliationResult = {
+  ok: true;
+  deliveries: PendingAppAnnotationDelivery[];
+  acknowledgements: AppAnnotationAcknowledgement[];
+  cleanupErrors: Array<{ path: string; message: string }>;
+};
+
 type TerminalPanelTabState = {
   id: string;
   sessionId: string;
@@ -277,6 +350,45 @@ declare global {
         thread: unknown;
         turn: unknown;
       }>;
+      probeAppAnnotation: () => Promise<
+        AppAnnotationResult<{
+          destinationPath: "/self";
+          workspace: string;
+          windowId: number;
+        }>
+      >;
+      startAppAnnotation: (
+        payload: AppAnnotationSessionPayload,
+      ) => Promise<
+        AppAnnotationResult<{
+          requestId: string;
+          generation: number;
+          destinationPath: "/self";
+          captureSize: { width: number; height: number };
+        }>
+      >;
+      cancelAppAnnotation: (
+        payload: AppAnnotationSessionPayload,
+      ) => Promise<{ ok: true; cancelled: boolean } | { ok: false; error: AppAnnotationError }>;
+      submitAppAnnotation: (
+        payload: AppAnnotationSubmissionPayload,
+      ) => Promise<
+        AppAnnotationResult<{
+          acknowledgement: AppAnnotationAcknowledgement;
+        }>
+      >;
+      reconcileAppAnnotation: () => Promise<AppAnnotationReconciliationResult>;
+      stopWaitingForAppAnnotation: (
+        payload: AppAnnotationSessionPayload,
+      ) => Promise<
+        AppAnnotationResult<
+          | { delivery: PendingAppAnnotationDelivery; acknowledgement?: never }
+          | { acknowledgement: AppAnnotationAcknowledgement; delivery?: never }
+        >
+      >;
+      destroyAppAnnotationDelivery: (payload: {
+        requestId: string;
+      }) => Promise<AppAnnotationResult<{ destroyed: boolean }>>;
       archiveThread: (threadId: string) => Promise<{ ok: boolean }>;
       deleteAgent: (threadId: string) => Promise<{
         outcome: "deleted" | "alreadyDeleted";

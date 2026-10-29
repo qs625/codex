@@ -150,9 +150,45 @@ a,
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: calc(100% - 34px);
+  max-width: calc(100% - 158px);
   flex: 0 1 auto;
   overflow-x: auto;
+}
+
+.app-annotate-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 104px;
+  min-height: 30px;
+  margin-left: auto;
+  padding: 0 12px;
+  border: 1px solid rgba(98, 70, 234, 0.2);
+  border-radius: 8px;
+  background: rgba(98, 70, 234, 0.08);
+  color: #4f3bc4;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.app-annotate-trigger:hover,
+.app-annotate-trigger:focus-visible,
+.app-annotate-trigger.active {
+  border-color: rgba(98, 70, 234, 0.42);
+  background: rgba(98, 70, 234, 0.14);
+  outline: none;
+}
+
+.app-annotate-trigger:focus-visible {
+  box-shadow: 0 0 0 3px rgba(124, 105, 255, 0.24);
+}
+
+.app-annotate-trigger svg {
+  width: 15px;
+  height: 15px;
 }
 
 .workspace-tab {
@@ -729,6 +765,390 @@ body.macos-window-chrome
 .self-command-secondary:disabled {
   cursor: default;
   opacity: 0.62;
+}
+
+.app-annotation-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: start center;
+  padding: min(12vh, 104px) 18px 18px;
+  background: rgba(28, 25, 23, 0.22);
+  color: #292524;
+  -webkit-app-region: no-drag;
+}
+
+.app-annotation-layer.phase-annotating {
+  display: block;
+  padding: 0;
+  background: rgba(27, 24, 45, 0.08);
+}
+
+.app-annotation-canvas {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.app-annotation-shell {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: min(560px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid rgba(98, 70, 234, 0.2);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 24px 64px rgba(28, 25, 23, 0.2);
+  backdrop-filter: blur(18px);
+}
+
+.app-annotation-shell.compact {
+  position: absolute;
+  top: 48px;
+  right: 18px;
+  width: min(390px, calc(100vw - 36px));
+  max-height: calc(100vh - 66px);
+  padding: 14px;
+  pointer-events: auto;
+}
+
+.app-annotation-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.app-annotation-header h2 {
+  margin: 3px 0 0;
+  color: #201f24;
+  font-size: 19px;
+  line-height: 1.2;
+}
+
+.app-annotation-eyebrow {
+  color: #6246ea;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.app-annotation-icon-button {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 10px;
+  background: #fff;
+  color: #57534e;
+  cursor: pointer;
+}
+
+.app-annotation-target {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  padding: 11px 12px;
+  border: 1px solid rgba(98, 70, 234, 0.14);
+  border-radius: 10px;
+  background: #f8f7ff;
+}
+
+.app-annotation-target span {
+  color: #6b7280;
+  font-size: 11px;
+}
+
+.app-annotation-target strong {
+  color: #4f3bc4;
+  text-align: right;
+}
+
+.app-annotation-target small {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  color: #57534e;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-annotation-status,
+.app-annotation-live-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  color: #57534e;
+  font-size: 12px;
+}
+
+.app-annotation-spinner {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border: 2px solid rgba(98, 70, 234, 0.18);
+  border-top-color: #6246ea;
+  border-radius: 999px;
+  animation: app-annotation-spin 800ms linear infinite;
+}
+
+@keyframes app-annotation-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.app-annotation-region {
+  position: absolute;
+  z-index: 1;
+  border: 2px solid #6246ea;
+  border-radius: 5px;
+  background: rgba(98, 70, 234, 0.12);
+  box-shadow: 0 0 0 9999px rgba(20, 18, 30, 0.03);
+  pointer-events: none;
+}
+
+.app-annotation-region.drawing {
+  border-style: dashed;
+}
+
+.app-annotation-region > span {
+  position: absolute;
+  top: -13px;
+  left: -13px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #6246ea;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.app-annotation-comment-card {
+  display: grid;
+  gap: 8px;
+  padding: 11px;
+  border: 1px solid rgba(98, 70, 234, 0.16);
+  border-radius: 10px;
+  background: #f8f7ff;
+}
+
+.app-annotation-comment-card label {
+  color: #3f3b4a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.app-annotation-comment-card textarea {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  padding: 9px;
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  border-radius: 8px;
+  background: #fff;
+  color: #292524;
+  font-size: 12px;
+}
+
+.app-annotation-review-list {
+  display: grid;
+  gap: 7px;
+  max-height: min(340px, 46vh);
+  margin: 0;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+  counter-reset: annotation-review;
+}
+
+.app-annotation-review-list li {
+  position: relative;
+  min-height: 40px;
+  padding: 10px 10px 10px 42px;
+  border: 1px solid rgba(16, 24, 40, 0.08);
+  border-radius: 9px;
+  background: #fafafa;
+  font-size: 12px;
+  counter-increment: annotation-review;
+}
+
+.app-annotation-review-list li::before {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  display: grid;
+  width: 23px;
+  height: 23px;
+  place-items: center;
+  border-radius: 999px;
+  background: #6246ea;
+  color: #fff;
+  content: counter(annotation-review);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.app-annotation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.app-annotation-primary,
+.app-annotation-secondary {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.app-annotation-primary {
+  border: 1px solid #6246ea;
+  background: #6246ea;
+  color: #fff;
+}
+
+.app-annotation-secondary {
+  border: 1px solid rgba(16, 24, 40, 0.14);
+  background: #fff;
+  color: #44403c;
+}
+
+.app-annotation-primary:disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+
+.app-annotation-primary:focus-visible,
+.app-annotation-secondary:focus-visible,
+.app-annotation-icon-button:focus-visible,
+.app-annotation-comment-card textarea:focus-visible {
+  outline: 3px solid rgba(124, 105, 255, 0.42);
+  outline-offset: 2px;
+}
+
+.app-annotation-error,
+.app-annotation-success,
+.app-annotation-blocked {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.app-annotation-error {
+  border: 1px solid rgba(180, 35, 24, 0.2);
+  background: #fff7f6;
+  color: #912018;
+}
+
+.app-annotation-success {
+  border: 1px solid rgba(22, 121, 74, 0.2);
+  background: #f2fbf6;
+  color: #11633c;
+}
+
+.app-annotation-blocked {
+  border: 1px solid rgba(180, 83, 9, 0.22);
+  background: #fffbeb;
+  color: #854d0e;
+}
+
+.app-annotation-success dl,
+.app-annotation-blocked dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.app-annotation-success dt,
+.app-annotation-blocked dt {
+  color: #527060;
+}
+
+.app-annotation-success dd,
+.app-annotation-blocked dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+}
+
+@media (max-width: 900px) {
+  body {
+    min-width: 0;
+  }
+
+  .app-annotate-trigger {
+    min-width: 40px;
+    width: 40px;
+    padding: 0;
+  }
+
+  .app-annotate-trigger > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .workspace-tab-list {
+    max-width: calc(100% - 94px);
+  }
+
+  .app-annotation-layer:not(.phase-annotating) {
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .app-annotation-shell,
+  .app-annotation-shell.compact {
+    position: absolute;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    min-width: 0;
+    max-height: min(78vh, 680px);
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 16px 16px 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-annotation-spinner {
+    animation: none;
+  }
 }
 
 .sidebar-create-popover {
