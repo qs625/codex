@@ -7,32 +7,6 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: feature-app-annotate-revision-5
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `feature/app-annotate-self`
-  task_type: frontend_typed_annotation_ui_feature
-  depends_on: installed shared composer annotation lifecycle and `.morpheus/design/annotate-self/review.html`
-  files: `.morpheus/design/annotate-self/review.html`; `apps/root-worker-prototype/src/components/AppAnnotation*`; sidebar header/action composition; composer/send integration in `App.tsx`; focused styles, fixtures and tests
-  base_commit: `d46e7fc80`
-  status: merged_pending_capsule_delivery
-  next_action: Include canonical merge `d0b0f8822` in the combined Runtime Capsule after the Inter-agent tranche merges, then run installed-state storyboard acceptance.
-  validation: Revision 5 places Annotate inside the existing Projects header `.sidebar-actions`, immediately left of New project/chat; both are 24×24 icon-only actions. Visual, DOM and focus order is Annotate → New → project list. The entry never becomes a separate header-bottom row or project item, the workspace top-strip count is zero, active state does not move it, and collapsed/400×900/200% states preserve the same global action group. Stable ordinals, synchronous selecting with zero modal, Browser-aligned dual actions, failure restoration, typed app_dom ownership and local HTML non-goals remain intact. Fixed reviewer PASS, 0 P0/P1/P2; all board resource, responsive, accessibility and console checks passed.
-  commit: design Revision 5 `1b0c0be48`; owner `8d9e29770`; canonical merge `d0b0f8822`
-
-- id: feature-inter-agent-mentions
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `feature/inter-agent-display-only`
-  task_type: frontend_typed_conversation_ui_feature
-  depends_on: `docs/superpowers/specs/spawn-followup-collaboration-ui.md`
-  files: `.morpheus/design/inter-agent-chat/review.html`; typed `EventMsg -> ThreadItem` inter-agent message projection; Conversation rendering; focused styles and tests; Inspector/RightPanel ownership only where required to preserve existing behavior
-  base_commit: `d0b0f8822` after the isolated tranche checkpoint and Git merge from canonical
-  status: user_approved_implementation_in_progress
-  next_action: Owner checkpoints the completed isolated projection/rendering tranche, Git-merges canonical `d0b0f8822`, adds the minimal selectThread navigation wiring and default collapsed behavior, then completes focused validation and fixed independent review before PM merge.
-  validation: The authority is display-only: the user composer gains no agent recipient interaction. Parent-to-child messages show only a clickable `@subagent` plus actual content; child-to-parent uses a minimal agent avatar, `@subagent` and ordinary body text. There are no You/Parent labels, direction arrows, from/to headers, default paths or heavy cards. Long messages expand/collapse with stable identity/focus/scroll; ordered text/images and missing replay placeholders preserve part order. Lifecycle/status projects zero parent Conversation rows; state remains in agent tree/thread and complete audit in independent Inspector. Fixed reviewer PASS; 1440×900 and 400×900 board validation, resources, IDs, alt text and console checks passed.
-  commit: prior designs `c9cb0825d`, `cf54f218c8` and `58b925b7a` rejected; authoritative display-only revision `19b789951`
-
 - id: feature-runtime-event-inputs
   owner: unassigned
   checkout: unassigned
@@ -61,13 +35,13 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Installed Runtime Slice
 
-- release: `sha256:2fdd86d48552c6e02e5cb93029d004201c35b24abbae88844d2031e881c875ce`
-  source_commit: `0635fb6dc9d71fd83504ecd06beceabbac13aad8`
-  status: installed_effective_with_known_action_choice_gap
+- release: `sha256:8a0af5800fc8317e503e66e5c6dc207a3d6b9d04681771cab8ae44c79640c15d`
+  source_commit: `c0f06baa32d629070f294142cd894eccf7ba820c`
+  status: installed_effective
   committed_at: `2026-10-29`
-  included_changes: all prior installed changes plus shared App/Browser composer annotation lifecycle, secure local HTML BrowserPanel routing and the App Annotate production stylesheet/overlay stabilization fix.
-  validation: Owner commit `fb2813a55` and canonical merge `96760dc3f`; fixed reviewer final PASS with 0 P0/P1/P2. Canonical tests passed 42/42 and real-Chrome production regression 1/1; frontend/release app-server Capsule build passed with existing warnings only. Restarts `call_d47ad0021e404122ad7cbe38ad4f8862` and recovery restart `call_eeba331e9ace43c78c2cddd4414985cc` completed `committed_active`; capsule metadata source commit is exact at `0635fb6dc`. Installed Electron 37.10.3 showed App Annotate normal tokens equal to Browser Annotate, fixed overlay z-index 122, 30-frame workspace header/conversation rect stability, pointer-transparent fixed highlight, fixed comment editor, successful save to one composer card and clean removal. Final non-invasive pass confirmed Escape closes selection and leaves zero cards. A CDP device-metrics installation test was explicitly abandoned after it left the renderer emulated; a full recovery restart restored the 1728×1085 renderer. The 400×900/200% evidence comes from the passing production-Chrome regression, not the installed Electron session.
-  launcher: Candidate is committed active and running at release `sha256:2fdd86d48552c6e02e5cb93029d004201c35b24abbae88844d2031e881c875ce`, PID 72911 before the recovery restart. Selected, externalCurrent and activeLaunch matched; the post-recovery renderer loaded from the same release. Historical supervision caveats remain outside this delivery.
+  included_changes: App Annotate Revision 5 and display-only typed inter-agent Conversation messages, including the installed short-mention correction.
+  validation: Annotate owner `8d9e29770` and Inter-agent owners `e7ba0f0823`/`152507c88` plus short-mention follow-up `c5831f9af`; both fixed reviewers final PASS with 0 P0/P1/P2. Canonical focused tests passed Annotate 57/57, Electron 6/6, Inter-agent 32/32 and Rust protocol/model-input/app-server-protocol 1/1 each; both real-Chromium regressions passed 1/1; frontend production and release app-server builds passed with the existing chunk-size warning only. Installed Electron 37.10.3 verified the unique Annotate-before-New sidebar entry, synchronous selecting with zero modal, fixed ordinal `1`, Cancel/Add to prompt/Send now editor, and zero overlay/editor residue after cancel. Real typed outgoing and incoming inter-agent messages rendered as lightweight rows with `@owner_dev_2`; DOM/title/navigation retained full `/self/owner_dev_2`; lifecycle completion produced no extra Conversation message and renderer console had 0 errors/warnings.
+  launcher: Restarts `call_355d7c18fafb4cee93c86325494fa2bf` and short-mention correction `call_151885530af841ae875fb1202bd0aa05` completed `committed_active`. Selected, externalCurrent, activeLaunch and committed candidate all match release `sha256:8a0af5800fc8317e503e66e5c6dc207a3d6b9d04681771cab8ae44c79640c15d`; capsule metadata source commit is exact at `c0f06baa32d629070f294142cd894eccf7ba820c`, active PID 99138 at final verification. Historical degraded-supervision residual evidence remains outside this delivery.
 
 ## Operational Notes
 
