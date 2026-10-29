@@ -14,11 +14,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   task_type: app_shell_annotation_workflow_feature
   depends_on: exact `/self` project/thread contract and a controlled annotation/review capability
   files: `electron/appAnnotation.cjs`, its tests and main/preload wiring; `src/components/AppAnnotation.tsx`, its tests, App entry, electron types and styles
-  base_commit: `43c5b411ee`
-  status: pm_accepted_merge_pending
-  next_action: Merge `ab02a4f62` into canonical main, rerun high-risk focused verification, build a complete Runtime Capsule, restart, and execute installed-state A1-A11.
-  validation: Final design is `.morpheus/design/annotate-self/review.html` at `6aa6e88fa`; its fixed reviewer passed with 0 P0/P1/P2. Durable rework `ab02a4f62` passed its fixed code reviewer with 0 P0/P1/P2 and owner verification: Electron 48/48, renderer 7/7, isolation 26/26, model-input typed test, app-server-protocol reload round-trip, app-server lib 67/67, production renderer build, and debug app-server build. PM additionally inspected the durable store, dispatch barrier, positive-only typed history reconciliation, exact `/self` wiring, and blocked/takeover UI; the B-path contract is preserved.
-  commit: final design `6aa6e88fa`; B-path clarification `1017ab450f54f431c5a55befe0f4297807f15c1f`; accepted implementation `ab02a4f629`
+  base_commit: `23b4b06e6`
+  status: dom_annotation_rework_in_progress
+  next_action: Owner removes the installed screenshot/canvas/PNG implementation and replaces it with immediate live-renderer DOM selection matching BrowserPanel Annotate, then obtains fixed code reviewer PASS.
+  validation: User rejected the installed screenshot interpretation and clarified that App Annotate must behave like BrowserPanel Annotate with no Start modal. Corrected authoritative design `23b4b06e6` passed its fixed UI reviewer with 0 P0/P1/P2: click enters live DOM selecting synchronously; only review confirms submission; cancel/Escape/reload before submit are 0-send; payload is structured DOM data with no screenshot, pixel rectangle, PNG/blob/hash, or media recovery. Owner read-only discovery identified the Browser DOM overlay/descriptor paths to reuse and the complete screenshot chain to delete.
+  commit: rejected installed screenshot implementation `ab02a4f629`; corrected design `23b4b06e6f`; replacement implementation pending
 
 - id: feature-inter-agent-mentions
   owner: unassigned
