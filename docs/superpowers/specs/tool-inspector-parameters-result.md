@@ -1,8 +1,10 @@
 # Tool Inspector：Parameters + Result
 
-状态：Ready for implementation  
+状态：Superseded
 日期：2026-10-28  
 范围：UI 设计与实现 contract；不修改产品代码
+
+> 本文关于 Conversation 保持不变、Tool Inspector 切换/占用 RightPanel view、previous-view restoration 与窄屏 ownership 的条款已废止。权威替代 contract 见 [Conversation Tool Item V3 + 独立 Tool Inspector](tool-item-v3-independent-inspector.md)。本文仅保留 `Parameters + Result` 内容 renderer、typed result 状态与 ownership-free command xterm 的历史设计证据。
 
 ## 决策
 
