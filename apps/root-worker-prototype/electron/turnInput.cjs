@@ -64,7 +64,14 @@ function normalizeConversationAnnotation(annotation, threadId) {
         : {
             type: "app_dom",
             id: boundedString(selection?.id, 256),
+            ordinal:
+              Number.isSafeInteger(selection?.ordinal) &&
+              selection.ordinal > 0 &&
+              selection.ordinal <= 0xffff_ffff
+                ? selection.ordinal
+                : 0,
             summary: boundedString(selection?.summary, 160),
+            comment: boundedString(selection?.comment, 1_200),
             descriptor: {
               surface: "morpheus_app",
               region: boundedString(selection?.descriptor?.region, 100),

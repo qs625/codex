@@ -2790,7 +2790,9 @@ function App() {
     }));
   }
 
-  async function sendBrowserAnnotation(annotation: BrowserAnnotationDraft) {
+  async function sendConversationAnnotation(
+    annotation: ConversationAnnotationDraft,
+  ) {
     const threadId = annotation.threadId;
     const targetThread =
       threadsRef.current.find((thread) => thread.id === threadId) ?? null;
@@ -5075,6 +5077,14 @@ function App() {
         }
       >
         <SidebarPanel
+          annotationAction={
+            <AppAnnotation
+              threadId={selectedThreadId}
+              onAddToPrompt={addAnnotationToPrompt}
+              onSendNow={sendConversationAnnotation}
+              reopenRequest={appAnnotationReopenRequest}
+            />
+          }
           collapsedSet={collapsedSet}
           collapsedProjectSet={collapsedProjectSet}
           deletingThreadIds={deletingThreadIds}
@@ -5197,11 +5207,6 @@ function App() {
             >
               <PlusIcon />
             </button>
-            <AppAnnotation
-              threadId={selectedThreadId}
-              onSave={addAnnotationToPrompt}
-              reopenRequest={appAnnotationReopenRequest}
-            />
           </div>
           {workspaceAddMenuOpen && workspaceAddMenuPosition ? (
             <div
@@ -5433,7 +5438,7 @@ function App() {
                   onAddBrowserAnnotationToPrompt={
                     (annotation) => addAnnotationToPrompt(annotation)
                   }
-                  onSendBrowserAnnotation={sendBrowserAnnotation}
+                  onSendBrowserAnnotation={sendConversationAnnotation}
                   reopenAnnotationRequest={browserAnnotationReopenRequest}
                   draftBrowserAnnotations={
                     getComposerDraft(
@@ -5534,7 +5539,7 @@ function App() {
             onAddBrowserAnnotationToPrompt={(annotation) =>
               addAnnotationToPrompt(annotation)
             }
-            onSendBrowserAnnotation={sendBrowserAnnotation}
+            onSendBrowserAnnotation={sendConversationAnnotation}
             browserAnnotationReopenRequest={browserAnnotationReopenRequest}
             draftBrowserAnnotations={
               selectedComposerDraft.annotations?.filter(

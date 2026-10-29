@@ -57,10 +57,10 @@ test("composer UI policy starts only after the submission gate accepts", () => {
   );
 });
 
-test("browser annotation policy also checks the shared gate before awaiting", () => {
+test("annotation-only Send now uses the shared gate without consuming composer state", () => {
   const browserSubmissionSource = sourceSlice(
     appSource,
-    "  async function sendBrowserAnnotation(",
+    "  async function sendConversationAnnotation(",
     "  function runComposerSlashCommand(",
   );
   const targetIndex = sourceIndex(
@@ -94,5 +94,14 @@ test("browser annotation policy also checks the shared gate before awaiting", ()
       subscriptionIndex < submissionIndex &&
       submissionIndex < acceptedIndex &&
       acceptedIndex < completionIndex,
+  );
+  assert.match(browserSubmissionSource, /text: ""/);
+  assert.match(browserSubmissionSource, /skills: \[\]/);
+  assert.match(browserSubmissionSource, /images: \[\]/);
+  assert.match(browserSubmissionSource, /annotations: \[annotation\]/);
+  assert.match(browserSubmissionSource, /consumeDraft: \(\) => \{\}/);
+  assert.doesNotMatch(
+    browserSubmissionSource,
+    /composerDraftsRef|getComposerDraft|consumeSubmittedComposerDraft/,
   );
 });

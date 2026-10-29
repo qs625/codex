@@ -2,70 +2,177 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { AppAnnotation } from "../components/AppAnnotation";
-import type { ConversationAnnotationDraft } from "../lib/browserAnnotation";
+import { PlusIcon } from "../components/icons";
+import {
+  upsertConversationAnnotationDraft,
+  type AppDomAnnotationDraft,
+  type ConversationAnnotationDraft,
+} from "../lib/browserAnnotation";
 import "../styles.css";
 
 declare global {
   interface Window {
     appAnnotationHarness: {
+      addCount: () => number;
+      composerSnapshot: () => string;
+      deferNextSend: () => void;
+      failNextSend: () => void;
+      lastAdded: () => AppDomAnnotationDraft | null;
+      lastSent: () => AppDomAnnotationDraft | null;
       pointerDownCount: () => number;
-      removeTarget: () => void;
-      restoreTarget: () => void;
-      saveCount: () => number;
-      savedThreadId: () => string | null;
+      reopenLatest: () => void;
+      rejectDeferredSend: () => void;
+      sendCount: () => number;
+      setCollapsed: (collapsed: boolean) => void;
     };
   }
 }
 
 let pointerDownCount = 0;
-const saved: ConversationAnnotationDraft[] = [];
+let addCount = 0;
+let sendCount = 0;
+let rejectNextSend = false;
+let deferredSend:
+  | {
+      promise: Promise<void>;
+      reject: (error: Error) => void;
+    }
+  | null = null;
+let deferNextSend = false;
+let lastSent: AppDomAnnotationDraft | null = null;
+const composer = {
+  text: "Keep this composer text",
+  images: [{ id: "image-1" }],
+  skills: [{ name: "review", path: "/skills/review" }],
+  annotations: [] as ConversationAnnotationDraft[],
+};
 
 function Harness() {
-  const [targetVisible, setTargetVisible] = useState(true);
-  const [, setSavedRevision] = useState(0);
+  const [reopenRequest, setReopenRequest] = useState<{
+    annotation: ConversationAnnotationDraft;
+    token: number;
+  } | null>(null);
+  const [, rerender] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
+
+  const latestAppAnnotation =
+    [...composer.annotations]
+      .reverse()
+      .find(
+        (annotation): annotation is AppDomAnnotationDraft =>
+          annotation.source.type === "app_dom",
+      ) ?? null;
+
   window.appAnnotationHarness = {
+    addCount: () => addCount,
+    composerSnapshot: () => JSON.stringify(composer),
+    deferNextSend: () => {
+      deferNextSend = true;
+    },
+    failNextSend: () => {
+      rejectNextSend = true;
+    },
+    lastAdded: () => latestAppAnnotation,
+    lastSent: () => lastSent,
     pointerDownCount: () => pointerDownCount,
-    removeTarget: () => setTargetVisible(false),
-    restoreTarget: () => setTargetVisible(true),
-    saveCount: () => saved.length,
-    savedThreadId: () => saved.at(-1)?.threadId ?? null,
+    reopenLatest: () => {
+      if (!latestAppAnnotation) return;
+      setReopenRequest((current) => ({
+        annotation: latestAppAnnotation,
+        token: (current?.token ?? 0) + 1,
+      }));
+    },
+    rejectDeferredSend: () => {
+      deferredSend?.reject(new Error("Synthetic deferred send failure"));
+      deferredSend = null;
+    },
+    sendCount: () => sendCount,
+    setCollapsed,
   };
+
   return (
     <main>
-      <header data-testid="app-header">
-        <AppAnnotation
-          threadId="thread-1"
-          onSave={(draft) => {
-            saved.push(draft);
-            setSavedRevision((value) => value + 1);
-          }}
-          reopenRequest={null}
-        />
-        <button
-          className="browser-annotation-toggle"
-          data-testid="browser-annotation-toggle-reference"
-          type="button"
+      <aside className={`sidebar ${collapsed ? "test-collapsed" : ""}`}>
+        <div
+          className="sidebar-section-header project-list-header"
+          data-testid="projects-header"
         >
-          Browser Annotate
+          <div className="section-heading">
+            <h2>Projects</h2>
+            <span>1 project</span>
+          </div>
+          <div className="sidebar-actions" data-testid="sidebar-actions">
+            <AppAnnotation
+              threadId="thread-1"
+              onAddToPrompt={(draft) => {
+                addCount += 1;
+                composer.annotations = upsertConversationAnnotationDraft(
+                  composer.annotations,
+                  draft,
+                );
+                rerender((value) => value + 1);
+              }}
+              onSendNow={async (draft) => {
+                sendCount += 1;
+                lastSent = draft;
+                if (deferNextSend) {
+                  deferNextSend = false;
+                  let reject!: (error: Error) => void;
+                  const promise = new Promise<void>((_resolve, rejectPromise) => {
+                    reject = rejectPromise;
+                  });
+                  deferredSend = { promise, reject };
+                  await promise;
+                  return;
+                }
+                if (rejectNextSend) {
+                  rejectNextSend = false;
+                  throw new Error("Synthetic send failure");
+                }
+              }}
+              reopenRequest={reopenRequest}
+            />
+            <button
+              type="button"
+              className="sidebar-action-button project-create-button"
+              aria-label="New project or chat"
+              title="New project or chat"
+            >
+              <PlusIcon />
+            </button>
+          </div>
+        </div>
+        <button type="button" data-testid="first-project">
+          First project
         </button>
-      </header>
+      </aside>
       <section data-testid="conversation">
-        {targetVisible ? (
+        {[1, 2, 3, 4].map((target) => (
           <button
-            data-testid="business-target"
+            key={target}
+            data-testid={`business-target-${target}`}
             onPointerDown={() => {
               pointerDownCount += 1;
             }}
             type="button"
           >
-            Business action
+            Business target {target}
           </button>
-        ) : null}
-        {saved.length > 0 ? (
-          <div data-testid="composer-annotation-card">
-            {saved.at(-1)?.comment}
+        ))}
+        {composer.annotations.map((annotation) => (
+          <div key={annotation.id} data-testid="composer-annotation-card">
+            {annotation.source.type === "app_dom"
+              ? annotation.selections
+                  .map(
+                    (selection) =>
+                      `#${selection.ordinal} ${selection.comment}`,
+                  )
+                  .join(" · ")
+              : annotation.selections
+                  .map((selection) => selection.summary)
+                  .join(" · ")}
           </div>
-        ) : null}
+        ))}
       </section>
     </main>
   );

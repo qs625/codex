@@ -12,8 +12,10 @@ export type ConversationUserInputContent = Array<{
   selections?: Array<{
     id: string;
     summary: string;
-    selectorHint: string;
-    role: string | null;
+    ordinal?: number;
+    comment?: string;
+    selectorHint?: string;
+    role?: string | null;
   }>;
 }>;
 
@@ -35,6 +37,8 @@ export type ConversationAnnotationUserInput = {
     type: "browser_dom" | "app_dom";
     id: string;
     summary: string;
+    ordinal?: number;
+    comment?: string;
     selectorHint?: string;
     role?: string | null;
   }>;
@@ -64,8 +68,9 @@ export function formatUserInputContent(
 export function annotationsFromUserInput(
   content: ConversationUserInputContent,
 ): ConversationAnnotationUserInput[] {
-  return content.filter(
-    (item): item is ConversationAnnotationUserInput =>
+  return content
+    .filter(
+      (item): item is ConversationAnnotationUserInput =>
       item.type === "conversationAnnotation" &&
       typeof item.id === "string" &&
       (item.source?.type === "browser_dom" ||
@@ -73,7 +78,30 @@ export function annotationsFromUserInput(
       typeof item.destinationThreadId === "string" &&
       typeof item.comment === "string" &&
       Array.isArray(item.selections),
-  );
+    )
+    .map((annotation) =>
+      annotation.source.type === "app_dom"
+        ? {
+            ...annotation,
+            selections: annotation.selections.map((selection, index) => {
+              const ordinal =
+                typeof selection.ordinal === "number" &&
+                selection.ordinal > 0
+                  ? selection.ordinal
+                  : index + 1;
+              const comment = selection.comment || annotation.comment;
+              return {
+                ...selection,
+                ordinal,
+                comment,
+                summary: `#${ordinal} ${selection.summary}${
+                  comment ? ` — ${comment}` : ""
+                }`,
+              };
+            }),
+          }
+        : annotation,
+    );
 }
 
 export function attachmentsFromUserInput(content: ConversationUserInputContent) {

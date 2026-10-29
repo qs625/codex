@@ -598,19 +598,51 @@ mod tests {
             selections: vec![
                 protocol::user_input::ConversationAnnotationSelection::AppDom {
                     id: "selection-1".to_string(),
-                    summary: "Assistant response".to_string(),
+                    ordinal: 1,
+                    summary: "First target".to_string(),
+                    comment: "First comment.".to_string(),
                     descriptor: protocol::user_input::AppDomAnnotationDescriptor {
                         surface: "morpheus_app".to_string(),
                         region: "conversation".to_string(),
                         tag: "article".to_string(),
                         role: Some("article".to_string()),
-                        label: Some("Assistant response".to_string()),
+                        label: Some("First target".to_string()),
+                        text_excerpt: None,
+                        ancestry_hints: vec!["main[role=main".to_string()],
+                    },
+                },
+                protocol::user_input::ConversationAnnotationSelection::AppDom {
+                    id: "selection-3".to_string(),
+                    ordinal: 3,
+                    summary: "Third target".to_string(),
+                    comment: "Third comment.".to_string(),
+                    descriptor: protocol::user_input::AppDomAnnotationDescriptor {
+                        surface: "morpheus_app".to_string(),
+                        region: "conversation".to_string(),
+                        tag: "article".to_string(),
+                        role: Some("article".to_string()),
+                        label: Some("Third target".to_string()),
+                        text_excerpt: None,
+                        ancestry_hints: vec!["main[role=main".to_string()],
+                    },
+                },
+                protocol::user_input::ConversationAnnotationSelection::AppDom {
+                    id: "selection-4".to_string(),
+                    ordinal: 4,
+                    summary: "Fourth target".to_string(),
+                    comment: "Fourth comment.".to_string(),
+                    descriptor: protocol::user_input::AppDomAnnotationDescriptor {
+                        surface: "morpheus_app".to_string(),
+                        region: "conversation".to_string(),
+                        tag: "article".to_string(),
+                        role: Some("article".to_string()),
+                        label: Some("Fourth target".to_string()),
                         text_excerpt: None,
                         ancestry_hints: vec!["main[role=main".to_string()],
                     },
                 },
             ],
-            comment: "Review this element.".to_string(),
+            comment: "App annotation comments.".to_string(),
         };
         let projected = project_event_msg_item(&EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: ThreadId::new(),
@@ -636,8 +668,28 @@ mod tests {
                 if matches!(content.as_slice(), [UserInput::ConversationAnnotation {
                     id,
                     source: protocol::user_input::ConversationAnnotationSource::AppDom { .. },
+                    selections,
                     ..
-                }] if id == "annotation-1")
+                }] if id == "annotation-1"
+                    && matches!(selections.as_slice(), [
+                        protocol::user_input::ConversationAnnotationSelection::AppDom {
+                            ordinal: 1,
+                            comment: first_comment,
+                            ..
+                        },
+                        protocol::user_input::ConversationAnnotationSelection::AppDom {
+                            ordinal: 3,
+                            comment: third_comment,
+                            ..
+                        },
+                        protocol::user_input::ConversationAnnotationSelection::AppDom {
+                            ordinal: 4,
+                            comment: fourth_comment,
+                            ..
+                        }
+                    ] if first_comment == "First comment."
+                        && third_comment == "Third comment."
+                        && fourth_comment == "Fourth comment."))
         ));
     }
 
