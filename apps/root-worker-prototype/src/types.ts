@@ -1076,6 +1076,7 @@ export type ConversationEntry = {
     kind: "followup" | "spawn" | "incoming" | "status" | "completion";
     direction: "outgoing" | "incoming" | "event";
     senderPath?: string | null;
+    agentThreadId?: string | null;
     targetPaths: string[];
     primaryPath: string;
     title: string;

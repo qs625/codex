@@ -765,54 +765,59 @@ test("tool rows expose semantic attributes for display diagnostics", () => {
   assert.match(markup, /data-conversation-entry-ids="tool-1"/);
 });
 
-test("inter-agent tool rows render chat-native sender and target presentation", () => {
+test("inter-agent messages render as lightweight content without route chrome", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
       entries={[
         {
-          id: "send-1",
+          id: "incoming-message",
           kind: "tool",
-          author: "root",
+          author: "worker",
           role: "system",
-          text: "/root -> /root/worker",
+          text: "Received follow-up.",
           timestamp: "09:42",
           attachments: [],
-          toolName: "followup task",
+          toolName: "received from /root/worker",
           toolStatus: "completed",
-          toolDetails:
-            "Tool\nfollowup_task\n\nSender\n/root\n\nReceivers\n/root/worker\n\nPrompt\nplease check this",
+          toolDetails: "Operation\nfollowupTask",
           toolCategory: "multiAgent",
           interAgent: {
-            kind: "followup",
-            direction: "outgoing",
-            senderPath: "/root",
-            targetPaths: ["/root/worker"],
+            kind: "incoming",
+            direction: "incoming",
+            senderPath: "/root/worker",
+            agentThreadId: "thread-worker",
+            targetPaths: ["/root"],
             primaryPath: "/root/worker",
-            title: "You -> @/root/worker",
-            body: "please check this",
-            status: "completed",
+            title: "@/root/worker",
+            body: "I found the issue",
+            status: "received",
             chips: [],
           },
         },
       ]}
-      isOpen
+      isOpen={false}
+      onNavigateToAgent={() => {}}
     />,
   );
 
-  assert.match(markup, /inter-agent-row/);
-  assert.match(markup, /inter-agent-card/);
-  assert.match(markup, /You/);
+  assert.match(markup, /inter-agent-message-incoming/);
+  assert.match(markup, /data-agent-path="\/root\/worker"/);
+  assert.doesNotMatch(markup, /class="inter-agent-mention"[^>]*disabled/);
   assert.match(markup, /@\/root\/worker/);
-  assert.match(markup, /please check this/);
-  assert.match(markup, /Tool[\s\S]*followup_task/);
+  assert.match(markup, /I found the issue/);
+  assert.match(markup, /aria-label="Inspect message transaction incoming-message"/);
+  assert.doesNotMatch(markup, /You/);
+  assert.doesNotMatch(markup, /-&gt;/);
+  assert.doesNotMatch(markup, /inter-agent-card/);
+  assert.doesNotMatch(markup, /Operation[\s\S]*followupTask/);
 });
 
-test("inter-agent typed ordered content stays inside one card while audit details are collapsed", () => {
+test("ordered inter-agent parts preserve missing-image position", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
       entries={[
         {
-          id: "send-image",
+          id: "ordered-message",
           kind: "tool",
           author: "root",
           role: "system",
@@ -821,27 +826,22 @@ test("inter-agent typed ordered content stays inside one card while audit detail
           attachments: [],
           toolName: "followup task",
           toolStatus: "completed",
-          toolDetails: "content\nImage 1\nimage-1",
           toolCategory: "multiAgent",
           interAgent: {
             kind: "followup",
             direction: "outgoing",
-            senderPath: "/root",
             targetPaths: ["/root/worker"],
             primaryPath: "/root/worker",
-            title: "You -> @/root/worker",
-            body: null,
+            title: "@/root/worker",
             contentParts: [
               { type: "text", text: "before" },
               {
                 type: "image_ref",
-                attachmentId: "image-1",
-                imageUrl: "data:image/png;base64,cG5n",
+                attachmentId: "missing-image",
+                imageUrl: null,
               },
               { type: "text", text: "after" },
             ],
-            status: "completed",
-            chips: [],
           },
         },
       ]}
@@ -849,74 +849,17 @@ test("inter-agent typed ordered content stays inside one card while audit detail
     />,
   );
 
-  assert.match(markup, /inter-agent-content/);
-  assert.doesNotMatch(markup, /inter-agent-card-stack/);
-  const cardStart = markup.indexOf("inter-agent-card");
-  const contentStart = markup.indexOf("inter-agent-content");
-  const disclosureEnd = markup.indexOf("</button>");
-  const cardEnd = markup.indexOf("</article>");
-  assert.ok(cardStart >= 0);
-  assert.ok(contentStart > cardStart);
-  assert.ok(contentStart > disclosureEnd);
-  assert.ok(cardEnd > contentStart);
-  const beforeIndex = markup.indexOf("before");
-  const imageIndex = markup.indexOf("Image attachment · expand to view");
-  const afterIndex = markup.indexOf("after");
-  assert.ok(beforeIndex > contentStart);
-  assert.ok(imageIndex > beforeIndex);
-  assert.ok(afterIndex > imageIndex);
-  assert.match(markup, /Image attachment · expand to view/);
-  assert.doesNotMatch(markup, /content\nImage 1/);
+  const before = markup.indexOf("before");
+  const placeholder = markup.indexOf("Image unavailable");
+  const after = markup.indexOf("after");
+  assert.ok(before >= 0);
+  assert.ok(placeholder > before);
+  assert.ok(after > placeholder);
 });
 
-test("inter-agent preview interactions leave the tab order until expanded", () => {
+test("long inter-agent content uses a stable transaction container", () => {
   const entry: ConversationEntry = {
-    id: "preview-focus",
-    kind: "tool",
-    author: "root",
-    role: "system",
-    text: "Sent follow-up.",
-    timestamp: "09:42",
-    attachments: [],
-    toolName: "followup task",
-    toolStatus: "completed",
-    toolCategory: "multiAgent",
-    interAgent: {
-      kind: "followup",
-      direction: "outgoing",
-      senderPath: "/root",
-      targetPaths: ["/root/worker"],
-      primaryPath: "/root/worker",
-      title: "You -> @/root/worker",
-      body: null,
-      contentParts: [
-        { type: "text", text: "[reference](https://example.com)" },
-        {
-          type: "image_ref",
-          attachmentId: "image-1",
-          imageUrl: "data:image/png;base64,cG5n",
-        },
-      ],
-      status: "completed",
-      chips: [],
-    },
-  };
-  const collapsedMarkup = renderToStaticMarkup(
-    <ToolRow entries={[entry]} isOpen={false} />,
-  );
-  const expandedMarkup = renderToStaticMarkup(
-    <ToolRow entries={[entry]} isOpen />,
-  );
-
-  assert.match(collapsedMarkup, /href="https:\/\/example.com" tabindex="-1"/);
-  assert.match(collapsedMarkup, /Image attachment · expand to view/);
-  assert.match(expandedMarkup, /href="https:\/\/example.com" tabindex="0"/);
-  assert.match(expandedMarkup, /alt="Follow-up image"[^>]*tabindex="0"/);
-});
-
-test("collapsed inter-agent cards share one bounded content budget", () => {
-  const entry: ConversationEntry = {
-    id: "bounded-followup",
+    id: "long-message",
     kind: "tool",
     author: "root",
     role: "system",
@@ -931,96 +874,63 @@ test("collapsed inter-agent cards share one bounded content budget", () => {
       direction: "outgoing",
       targetPaths: ["/root/worker"],
       primaryPath: "/root/worker",
-      title: "You -> @/root/worker",
-      contentParts: Array.from({ length: 40 }, (_, index) => ({
-        type: "text" as const,
-        text:
-          index === 39
-            ? `FAR_INTER_AGENT_SENTINEL${"z".repeat(500)}`
-            : `${index}:${"x".repeat(500)}`,
-      })),
+      title: "@/root/worker",
+      body: `${"x".repeat(1_200)}TAIL`,
     },
   };
-
-  const collapsedMarkup = renderToStaticMarkup(
+  const collapsed = renderToStaticMarkup(
     <ToolRow entries={[entry]} isOpen={false} />,
   );
-  const expandedMarkup = renderToStaticMarkup(
-    <ToolRow entries={[entry]} isOpen />,
-  );
+  const expanded = renderToStaticMarkup(<ToolRow entries={[entry]} isOpen />);
 
-  assert.ok(collapsedMarkup.length < 20_000);
-  assert.doesNotMatch(collapsedMarkup, /FAR_INTER_AGENT_SENTINEL/);
-  assert.match(expandedMarkup, /FAR_INTER_AGENT_SENTINEL/);
+  for (const markup of [collapsed, expanded]) {
+    assert.match(markup, /data-conversation-entry-ids="long-message"/);
+    assert.match(markup, /Inspect message transaction long-message/);
+  }
+  assert.match(collapsed, /Show full message/);
+  assert.doesNotMatch(collapsed, /TAIL/);
+  assert.match(expanded, /Show less/);
+  assert.match(expanded, /TAIL/);
 });
 
-test("collapsed legacy inter-agent bodies are bounded until expanded", () => {
-  const entry: ConversationEntry = {
-    id: "legacy-bounded-followup",
-    kind: "tool",
-    author: "root",
-    role: "system",
-    text: "Sent follow-up.",
-    timestamp: "09:42",
-    attachments: [],
-    toolName: "followup task",
-    toolStatus: "completed",
-    toolCategory: "multiAgent",
-    interAgent: {
-      kind: "followup",
-      direction: "outgoing",
-      targetPaths: ["/root/worker"],
-      primaryPath: "/root/worker",
-      title: "You -> @/root/worker",
-      body: `${"x".repeat(8_000)}FAR_LEGACY_BODY_SENTINEL`,
-    },
-  };
-
-  const collapsedMarkup = renderToStaticMarkup(
-    <ToolRow entries={[entry]} isOpen={false} />,
-  );
-  const expandedMarkup = renderToStaticMarkup(
-    <ToolRow entries={[entry]} isOpen />,
-  );
-
-  assert.ok(collapsedMarkup.length < 20_000);
-  assert.doesNotMatch(collapsedMarkup, /FAR_LEGACY_BODY_SENTINEL/);
-  assert.match(expandedMarkup, /FAR_LEGACY_BODY_SENTINEL/);
+test("inter-agent collapse thresholds include exactly 1200 characters and 8 lines", () => {
+  for (const [id, body] of [
+    ["chars", "x".repeat(1_200)],
+    ["lines", Array.from({ length: 8 }, (_, index) => `line ${index}`).join("\n")],
+  ] as const) {
+    const markup = renderToStaticMarkup(
+      <ToolRow
+        entries={[
+          {
+            id,
+            kind: "tool",
+            author: "root",
+            role: "system",
+            text: "Sent follow-up.",
+            timestamp: "09:42",
+            attachments: [],
+            toolName: "followup task",
+            toolStatus: "completed",
+            toolCategory: "multiAgent",
+            interAgent: {
+              kind: "followup",
+              direction: "outgoing",
+              targetPaths: ["/root/worker"],
+              primaryPath: "/root/worker",
+              title: "@/root/worker",
+              body,
+            },
+          },
+        ]}
+        isOpen={false}
+      />,
+    );
+    assert.match(markup, /Show full message/);
+    assert.match(markup, /data-expanded="false"/);
+  }
 });
 
-test("collapsed inter-agent metadata stays bounded for large grouped cards", () => {
-  const hugeTitle = `Visible title ${"t".repeat(8_000)}TITLE_TAIL_SENTINEL`;
-  const groupedEntries = Array.from({ length: 2_000 }, (_, index) => ({
-    id: `entry-${index}-${"i".repeat(500)}`,
-    kind: "tool" as const,
-    author: "root",
-    role: "system" as const,
-    text: `update ${index}`,
-    timestamp: "09:42",
-    attachments: [],
-    toolName: "followup task",
-    toolStatus: "completed",
-    toolCategory: "multiAgent" as const,
-    interAgent: {
-      kind: "followup" as const,
-      direction: "outgoing" as const,
-      targetPaths: ["/root/worker"],
-      primaryPath: "/root/worker",
-      title: index === 0 ? hugeTitle : `Update ${index}`,
-    },
-  }));
-
-  const markup = renderToStaticMarkup(
-    <ToolRow entries={groupedEntries} isOpen={false} />,
-  );
-
-  assert.ok(markup.length < 50_000);
-  assert.doesNotMatch(markup, /TITLE_TAIL_SENTINEL/);
-  assert.doesNotMatch(markup, /entry-1999/);
-  assert.match(markup, /data-conversation-entry-count="2000"/);
-});
-
-test("inter-agent cards bound closed previews and release full content when open", () => {
+test("inter-agent messages keep narrow layouts bounded", () => {
   const styles = readFileSync(
     new URL("../styles.css", import.meta.url),
     "utf8",
@@ -1028,316 +938,12 @@ test("inter-agent cards bound closed previews and release full content when open
 
   assert.match(
     styles,
-    /\.inter-agent-card:not\(\[open\]\):not\(\[data-open="true"\]\) \.inter-agent-content,[\s\S]*\.inter-agent-card\[data-open="false"\] \.inter-agent-content \{[\s\S]*max-height: 112px;[\s\S]*overflow: hidden;/,
+    /\.inter-agent-message \{[\s\S]*width: min\(100%, 760px\);[\s\S]*min-width: 0;/,
   );
   assert.match(
     styles,
-    /\.inter-agent-card\[open\] \.inter-agent-content,[\s\S]*\.inter-agent-card\[data-open="true"\] \.inter-agent-content \{[\s\S]*max-height: none;[\s\S]*overflow: visible;/,
+    /@media \(max-width: 520px\) \{[\s\S]*\.inter-agent-message \{[\s\S]*width: 100%;[\s\S]*\.inter-agent-message-outgoing \{[\s\S]*padding-left: 0;/,
   );
-  assert.match(
-    styles,
-    /\.inter-agent-card\[open\] \.inter-agent-main \.inter-agent-body,[\s\S]*\.inter-agent-card\[data-open="true"\] \.inter-agent-main \.inter-agent-body \{[\s\S]*display: block;[\s\S]*-webkit-line-clamp: unset;/,
-  );
-  assert.match(
-    styles,
-    /\.inter-agent-card\[data-open="false"\] \.inter-agent-list \{[\s\S]*display: flex;[\s\S]*max-height: 112px;[\s\S]*overflow: hidden;/,
-  );
-  assert.doesNotMatch(
-    styles,
-    /\.inter-agent-content \{[^}]*\n\s*height:\s*112px;/,
-  );
-});
-
-test("legacy and typed text-only inter-agent events converge on one card", () => {
-  const baseEntry: ConversationEntry = {
-    id: "send-text",
-    kind: "tool",
-    author: "root",
-    role: "system",
-    text: "Sent follow-up.",
-    timestamp: "09:42",
-    attachments: [],
-    toolName: "followup task",
-    toolStatus: "completed",
-    toolCategory: "multiAgent",
-    interAgent: {
-      kind: "followup",
-      direction: "outgoing",
-      senderPath: "/root",
-      targetPaths: ["/root/worker"],
-      primaryPath: "/root/worker",
-      title: "You -> @/root/worker",
-      body: null,
-      status: "completed",
-      chips: [],
-    },
-  };
-  const legacyMarkup = renderToStaticMarkup(
-    <ToolRow
-      entries={[
-        {
-          ...baseEntry,
-          interAgent: {
-            ...baseEntry.interAgent!,
-            body: "continue here",
-          },
-        },
-      ]}
-      isOpen={false}
-    />,
-  );
-  const typedMarkup = renderToStaticMarkup(
-    <ToolRow
-      entries={[
-        {
-          ...baseEntry,
-          interAgent: {
-            ...baseEntry.interAgent!,
-            contentParts: [{ type: "text", text: "continue here" }],
-          },
-        },
-      ]}
-      isOpen={false}
-    />,
-  );
-
-  for (const markup of [legacyMarkup, typedMarkup]) {
-    assert.match(markup, /inter-agent-card/);
-    assert.match(markup, /continue here/);
-    assert.doesNotMatch(markup, /inter-agent-card-stack/);
-  }
-  assert.equal((typedMarkup.match(/continue here/g) ?? []).length, 1);
-  assert.match(typedMarkup, /aria-label="Follow-up content"/);
-});
-
-test("incoming and child completion typed content remain inside their event card", () => {
-  const entries: ConversationEntry[] = [
-    {
-      id: "incoming-1",
-      kind: "tool",
-      author: "worker",
-      role: "system",
-      text: "Received follow-up.",
-      timestamp: "09:43",
-      attachments: [],
-      toolName: "followup task",
-      toolStatus: "completed",
-      toolCategory: "multiAgent",
-      interAgent: {
-        kind: "followup",
-        direction: "incoming",
-        senderPath: "/root/worker",
-        targetPaths: ["/root"],
-        primaryPath: "/root/worker",
-        title: "@/root/worker -> You",
-        body: null,
-        contentParts: [{ type: "text", text: "incoming body" }],
-        status: "completed",
-        chips: [],
-      },
-    },
-    {
-      id: "completion-1",
-      kind: "tool",
-      author: "worker",
-      role: "system",
-      text: "Child completed.",
-      timestamp: "09:44",
-      attachments: [],
-      toolName: "child completion",
-      toolStatus: "completed",
-      toolCategory: "childCompletion",
-      interAgent: {
-        kind: "completion",
-        direction: "incoming",
-        senderPath: "/root/worker",
-        targetPaths: ["/root"],
-        primaryPath: "/root/worker",
-        title: "@/root/worker completed",
-        body: null,
-        contentParts: [{ type: "text", text: "completion body" }],
-        status: "completed",
-        chips: [],
-      },
-    },
-  ];
-
-  for (const entry of entries) {
-    const markup = renderToStaticMarkup(
-      <ToolRow entries={[entry]} isOpen={false} />,
-    );
-    const contentStart = markup.indexOf("inter-agent-content");
-    assert.ok(contentStart > markup.indexOf("</button>"));
-    assert.ok(markup.indexOf("</article>") > contentStart);
-    assert.doesNotMatch(markup, /inter-agent-card-stack/);
-  }
-});
-
-test("grouped inter-agent typed content stays within the group card", () => {
-  const entries: ConversationEntry[] = [
-    {
-      id: "group-text",
-      kind: "tool",
-      author: "root",
-      role: "system",
-      text: "Sent follow-up.",
-      timestamp: "09:42",
-      attachments: [],
-      toolName: "followup task",
-      toolStatus: "completed",
-      toolCategory: "multiAgent",
-      interAgent: {
-        kind: "followup",
-        direction: "outgoing",
-        senderPath: "/root",
-        targetPaths: ["/root/worker"],
-        primaryPath: "/root/worker",
-        title: "You -> @/root/worker",
-        body: null,
-        contentParts: [{ type: "text", text: "grouped text" }],
-        status: "completed",
-        chips: [],
-      },
-    },
-    {
-      id: "group-image",
-      kind: "tool",
-      author: "worker",
-      role: "system",
-      text: "Received follow-up.",
-      timestamp: "09:43",
-      attachments: [],
-      toolName: "followup task",
-      toolStatus: "completed",
-      toolDetails: "Tool\nfollowup_task\n\nAudit\nimage audit",
-      toolCategory: "multiAgent",
-      interAgent: {
-        kind: "followup",
-        direction: "incoming",
-        senderPath: "/root/worker",
-        targetPaths: ["/root"],
-        primaryPath: "/root/worker",
-        title: "@/root/worker -> You",
-        body: null,
-        contentParts: [
-          {
-            type: "image_ref",
-            attachmentId: "image-1",
-            imageUrl: null,
-          },
-        ],
-        status: "completed",
-        chips: [],
-      },
-    },
-  ];
-  const markup = renderToStaticMarkup(
-    <ToolRow entries={entries} isOpen selectedEntryId="group-image" />,
-  );
-
-  assert.doesNotMatch(markup, /inter-agent-card-stack/);
-  assert.match(markup, /grouped text/);
-  assert.match(markup, /Image unavailable/);
-  assert.match(markup, /image audit/);
-  const firstButton = markup.indexOf(
-    'class="tool-card-item-head inter-agent-list-item ',
-  );
-  const firstButtonEnd = markup.indexOf("</button>", firstButton);
-  const groupedText = markup.indexOf("grouped text");
-  const secondButton = markup.indexOf(
-    'class="tool-card-item-head inter-agent-list-item ',
-    firstButton + 1,
-  );
-  const secondButtonEnd = markup.indexOf("</button>", secondButton);
-  const unavailableImage = markup.indexOf("Image unavailable");
-  const audit = markup.indexOf("image audit");
-  const articleEnd = markup.indexOf("</article>");
-  assert.ok(firstButton >= 0);
-  assert.ok(firstButtonEnd >= 0);
-  assert.ok(groupedText > firstButtonEnd);
-  assert.ok(secondButton > groupedText);
-  assert.ok(secondButtonEnd > groupedText);
-  assert.ok(unavailableImage > secondButtonEnd);
-  assert.ok(audit > unavailableImage);
-  assert.ok(articleEnd > audit);
-
-  const collapsedMarkup = renderToStaticMarkup(
-    <ToolRow entries={entries} isOpen={false} selectedEntryId="group-image" />,
-  );
-  assert.match(collapsedMarkup, /grouped text/);
-  assert.match(collapsedMarkup, /Image attachment · expand to view/);
-  assert.match(
-    collapsedMarkup,
-    /class="tool-card-item-head inter-agent-list-item "[^>]*tabindex="-1"/,
-  );
-  assert.doesNotMatch(collapsedMarkup, /image audit/);
-});
-
-test("grouped inter-agent rows keep each chat item selectable with audit details", () => {
-  const entries: ConversationEntry[] = [
-    {
-      id: "spawn-1",
-      kind: "tool",
-      author: "root",
-      role: "system",
-      text: "/root -> /root/worker",
-      timestamp: "09:41",
-      attachments: [],
-      toolName: "spawn agent",
-      toolStatus: "completed",
-      toolDetails: "Tool\nspawn_agent",
-      toolCategory: "multiAgent",
-      interAgent: {
-        kind: "spawn",
-        direction: "outgoing",
-        senderPath: "/root",
-        targetPaths: ["/root/worker"],
-        primaryPath: "/root/worker",
-        title: "Created @/root/worker",
-        body: "start here",
-        status: "completed",
-        chips: ["gpt-5.6"],
-      },
-    },
-    {
-      id: "send-1",
-      kind: "tool",
-      author: "root",
-      role: "system",
-      text: "/root -> /root/worker",
-      timestamp: "09:42",
-      attachments: [],
-      toolName: "followup task",
-      toolStatus: "completed",
-      toolDetails: "Tool\nfollowup_task",
-      toolCategory: "multiAgent",
-      interAgent: {
-        kind: "followup",
-        direction: "outgoing",
-        senderPath: "/root",
-        targetPaths: ["/root/worker"],
-        primaryPath: "/root/worker",
-        title: "You -> @/root/worker",
-        body: "continue here",
-        status: "completed",
-        chips: [],
-      },
-    },
-  ];
-
-  const collapsedMarkup = renderToStaticMarkup(
-    <ToolRow entries={entries} isOpen selectedEntryId={null} />,
-  );
-  assert.match(collapsedMarkup, /2 inter-agent updates/);
-  assert.match(collapsedMarkup, /Created @\/root\/worker/);
-  assert.match(collapsedMarkup, /You -&gt; @\/root\/worker/);
-  assert.doesNotMatch(collapsedMarkup, /Tool[\s\S]*followup_task/);
-
-  const selectedMarkup = renderToStaticMarkup(
-    <ToolRow entries={entries} isOpen selectedEntryId="send-1" />,
-  );
-  assert.match(selectedMarkup, /Tool[\s\S]*followup_task/);
-  assert.doesNotMatch(selectedMarkup, /Tool[\s\S]*spawn_agent/);
 });
 
 test("artifact row renders html preview in a sandboxed iframe", () => {
@@ -1544,7 +1150,7 @@ test("virtual list cell instance keys are scoped to their conversation", () => {
   assert.equal(conversationCellInstanceKey(null, "item-1"), "item-1");
 });
 
-test("ordinary tool groups default collapsed while inter-agent groups keep their existing default", () => {
+test("ordinary and inter-agent tool rows default collapsed", () => {
   const ordinaryCell = {
     id: "ordinary-cell",
     kind: "tool",
@@ -1573,9 +1179,9 @@ test("ordinary tool groups default collapsed while inter-agent groups keep their
   } satisfies ConversationCell;
 
   assert.equal(defaultToolCellOpen(ordinaryCell), false);
-  assert.equal(defaultToolCellOpen(interAgentCell), true);
+  assert.equal(defaultToolCellOpen(interAgentCell), false);
   assert.equal(resolveToolCellOpen(ordinaryCell, new Map()), false);
-  assert.equal(resolveToolCellOpen(interAgentCell, new Map()), true);
+  assert.equal(resolveToolCellOpen(interAgentCell, new Map()), false);
 });
 
 test("tool group open overrides survive entry updates and new groups keep their defaults", () => {

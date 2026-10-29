@@ -821,6 +821,9 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "collabAgentMessage") {
+    if (item.operation === "childCompletion") {
+      return [];
+    }
     return [
       buildCollabAgentMessageEntry(item, {
         id: item.id,
@@ -831,7 +834,7 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "collabAgentStatusUpdate") {
-    return [buildCollabAgentStatusUpdateEntry(item, { author, timestamp })];
+    return [];
   }
 
   if (item.type === "conversationArtifact") {
@@ -1617,13 +1620,10 @@ function summarizeCollabAgentToolCall(
 function buildCollabAgentToolPresentation(
   item: Extract<ThreadItem, { type: "collabAgentToolCall" }>,
 ): ConversationEntry["interAgent"] {
-  const stateByPath = collabAgentStatesByPath(item);
   const targetPaths = item.receiverPaths.map((path) =>
     stringOrFallback(path, "unknown"),
   );
   const primaryPath = targetPaths[0] ?? "unknown";
-  const primaryState = stateByPath.get(primaryPath);
-  const providerLabel = collabExternalProviderLabel(primaryState);
   const status = isToolStatusInProgress(item.status) ? "sending" : item.status;
   const contentParts =
     item.contentParts && item.contentParts.length > 0
@@ -1638,18 +1638,14 @@ function buildCollabAgentToolPresentation(
         kind: "spawn",
         direction: "outgoing",
         senderPath: stringOrNull(item.senderPath),
+        agentThreadId: item.receiverThreadIds[0] ?? null,
         targetPaths,
         primaryPath,
-        title: `Created ${formatAgentMention(primaryPath)}`,
+        title: formatAgentMention(primaryPath),
         body: legacyBody,
         ...(contentParts ? { contentParts } : {}),
         status,
-        chips: [
-          providerLabel,
-          item.model,
-          item.reasoningEffort,
-          targetPaths.length > 1 ? `${targetPaths.length} agents` : null,
-        ].filter((value): value is string => Boolean(value)),
+        chips: [],
       };
     case "sendInput":
     case "resumeAgent":
@@ -1657,16 +1653,14 @@ function buildCollabAgentToolPresentation(
         kind: "followup",
         direction: "outgoing",
         senderPath: stringOrNull(item.senderPath),
+        agentThreadId: item.receiverThreadIds[0] ?? null,
         targetPaths,
         primaryPath,
-        title: `You -> ${formatAgentMention(primaryPath)}`,
+        title: formatAgentMention(primaryPath),
         body: legacyBody,
         ...(contentParts ? { contentParts } : {}),
         status,
-        chips: [
-          providerLabel,
-          targetPaths.length > 1 ? `${targetPaths.length} recipients` : null,
-        ].filter((value): value is string => Boolean(value)),
+        chips: [],
       };
     default:
       return undefined;
@@ -2156,18 +2150,7 @@ function buildCollabAgentMessagePresentation(
   const legacyBody = contentParts === undefined ? content : null;
 
   if (item.operation === "childCompletion") {
-    return {
-      kind: "completion",
-      direction: "event",
-      senderPath,
-      targetPaths: [recipientPath, ...otherRecipients],
-      primaryPath: senderPath,
-      title: `${formatAgentMention(senderPath)} completed`,
-      body: legacyBody,
-      ...(contentParts ? { contentParts } : {}),
-      status: "completed",
-      chips: item.triggerTurn ? ["triggered turn"] : [],
-    };
+    return undefined;
   }
 
   const operation = formatCollabAgentMessageOperation(item.operation);
@@ -2175,16 +2158,14 @@ function buildCollabAgentMessagePresentation(
     kind: operation === "spawnAgent" ? "spawn" : "incoming",
     direction: "incoming",
     senderPath,
+    agentThreadId: item.senderThreadId,
     targetPaths: [recipientPath, ...otherRecipients],
     primaryPath: senderPath,
-    title:
-      operation === "spawnAgent"
-        ? `${formatAgentMention(senderPath)} invited this agent`
-        : `${formatAgentMention(senderPath)} -> You`,
+    title: formatAgentMention(senderPath),
     body: legacyBody,
     ...(contentParts ? { contentParts } : {}),
     status: "received",
-    chips: item.triggerTurn ? ["triggered turn"] : [],
+    chips: [],
   };
 }
 
@@ -2249,125 +2230,10 @@ function formatInterAgentContentPartsForAudit(
     .join("\n\n");
 }
 
-function buildCollabAgentStatusUpdateEntry(
-  item: Extract<ThreadItem, { type: "collabAgentStatusUpdate" }>,
-  {
-    author,
-    timestamp,
-  }: {
-    author: string;
-    timestamp: string;
-  },
-): ConversationEntry {
-  return {
-    id: item.id,
-    kind: "tool" as const,
-    author,
-    role: "system" as const,
-    text: summarizeCollabAgentStatusUpdate(item),
-    timestamp,
-    attachments: [],
-    toolName: formatCollabAgentStatusUpdateTitle(item),
-    toolStatus: "completed",
-    ...toolDetails(() => formatCollabAgentStatusUpdateDetails(item), [item]),
-    toolCategory: "subagentNotification",
-    interAgent: buildCollabAgentStatusPresentation(item),
-  };
-}
-
 function formatCollabAgentMessageOperation(operation: string) {
   return operation === "sendMessage" || operation === "send_message"
     ? "followupTask"
     : operation;
-}
-
-function summarizeCollabAgentStatusUpdate(
-  item: Extract<ThreadItem, { type: "collabAgentStatusUpdate" }>,
-) {
-  const agentPath =
-    stringOrNull(item.lifecycleStatus.path) ??
-    stringOrNull(item.senderPath) ??
-    "unknown";
-  const agentLabel = formatCollabAgentLabel(agentPath, item.lifecycleStatus);
-  const message = previewInlineText(
-    item.lifecycleStatus.message,
-    AGENT_STATUS_PREVIEW_MAX_CHARS,
-  );
-  return [
-    agentLabel,
-    formatLifecycleStatus(item.lifecycleStatus.lifecycleStatus),
-    message,
-  ]
-    .filter((value) => value && value.length > 0)
-    .join(" • ");
-}
-
-function buildCollabAgentStatusPresentation(
-  item: Extract<ThreadItem, { type: "collabAgentStatusUpdate" }>,
-): ConversationEntry["interAgent"] {
-  const agentPath = stringOrFallback(
-    item.lifecycleStatus.path ?? item.senderPath,
-    "unknown",
-  );
-  const recipientPath = stringOrFallback(item.recipientPath, "unknown");
-  const status = formatLifecycleStatus(item.lifecycleStatus.lifecycleStatus);
-  const providerLabel = collabExternalProviderLabel(item.lifecycleStatus);
-  const isFinal = item.lifecycleStatus.lifecycleStatus.type === "final";
-  return {
-    kind: isFinal ? "completion" : "status",
-    direction: "event",
-    senderPath: stringOrNull(item.senderPath),
-    targetPaths: [recipientPath],
-    primaryPath: agentPath,
-    title: isFinal
-      ? `${formatAgentMention(agentPath)} completed`
-      : `${formatAgentMention(agentPath)} status`,
-    body: stringOrNull(item.lifecycleStatus.message),
-    status,
-    chips: [providerLabel].filter((value): value is string => Boolean(value)),
-  };
-}
-
-function formatCollabAgentStatusUpdateTitle(
-  item: Extract<ThreadItem, { type: "collabAgentStatusUpdate" }>,
-) {
-  const agentPath = resolveAgentPath(
-    item.lifecycleStatus.path,
-    item.senderPath,
-  );
-  const agentLabel = formatCollabAgentLabel(agentPath, item.lifecycleStatus);
-  return item.lifecycleStatus.lifecycleStatus.type === "final"
-    ? `${agentLabel} subagent completion`
-    : `status from ${agentLabel}`;
-}
-
-function formatCollabAgentStatusUpdateDetails(
-  item: Extract<ThreadItem, { type: "collabAgentStatusUpdate" }>,
-) {
-  const sections = [
-    `From\n${stringOrFallback(item.senderPath, "unknown")}`,
-    `To\n${stringOrFallback(item.recipientPath, "unknown")}`,
-    `Status\n${formatLifecycleStatus(item.lifecycleStatus.lifecycleStatus)}`,
-  ];
-
-  const statusPath = stringOrNull(item.lifecycleStatus.path);
-  if (statusPath) {
-    sections.push(
-      `Agent\n${formatCollabAgentLabel(statusPath, item.lifecycleStatus)}`,
-    );
-  }
-
-  const providerLabel = collabExternalProviderLabel(item.lifecycleStatus);
-  if (providerLabel) {
-    sections.push(`Provider\n${providerLabel}`);
-  }
-
-  const statusMessage = stringOrNull(item.lifecycleStatus.message);
-  if (statusMessage) {
-    sections.push(`Message\n${statusMessage}`);
-  }
-
-  return sections.join("\n\n");
 }
 
 function collabAgentStatesByPath(

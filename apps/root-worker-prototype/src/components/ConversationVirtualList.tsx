@@ -38,6 +38,7 @@ type ConversationVirtualListProps = {
   focusedItem: { itemId: string; token: number } | null;
   onOpenLocalFile: (target: string) => void;
   onOpenArtifactUrl: OpenUserLink;
+  onNavigateToAgent?: (threadId: string, agentPath: string) => void;
   searchCurrentCellId: string | null;
   searchMatchCellIds: Set<string>;
   selectedInjectedContextItemId?: string | null;
@@ -65,10 +66,7 @@ type PendingFocusRequest = FocusedItemRequest & {
 export const MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS = 3;
 
 export function defaultToolCellOpen(cell: ConversationCell): boolean {
-  return (
-    cell.kind === "tool" &&
-    cell.entries.every((entry) => Boolean(entry.interAgent))
-  );
+  return false;
 }
 
 export function resolveToolCellOpen(
@@ -254,6 +252,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   focusedItem,
   onOpenLocalFile,
   onOpenArtifactUrl,
+  onNavigateToAgent,
   searchCurrentCellId,
   searchMatchCellIds,
   selectedInjectedContextItemId = null,
@@ -788,6 +787,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
                 isToolInspectorOpen,
                 onOpenLocalFile,
                 onOpenArtifactUrl,
+                onNavigateToAgent,
                 handleToolOpenChange,
                 onSelectToolTransaction,
                 selectedInjectedContextItemId,
@@ -826,6 +826,9 @@ function renderConversationCell(
   isToolInspectorOpen: boolean,
   onOpenLocalFile: (target: string) => void,
   onOpenArtifactUrl: OpenUserLink,
+  onNavigateToAgent:
+    | ((threadId: string, agentPath: string) => void)
+    | undefined,
   onToolOpenChange: (cellId: string, isOpen: boolean) => void,
   onSelectToolTransaction:
     | ((itemId: string, trigger: HTMLElement) => void)
@@ -867,6 +870,7 @@ function renderConversationCell(
         inspectableEntryIds={inspectableToolTransactionIds}
         isInspectorOpen={isToolInspectorOpen}
         onInspectEntry={onSelectToolTransaction}
+        onNavigateToAgent={onNavigateToAgent}
         onOpenUserLink={onOpenArtifactUrl}
       />
     );

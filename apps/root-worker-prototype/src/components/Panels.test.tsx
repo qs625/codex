@@ -268,6 +268,7 @@ function renderConversationPanel(
       onHandleImageSelection={() => {}}
       onOpenArtifactUrl={() => {}}
       onOpenLocalFile={() => {}}
+      onNavigateToAgent={() => {}}
       onPauseGoal={() => {}}
       onRemoveDraftBrowserAnnotation={() => {}}
       onRemoveDraftImage={() => {}}

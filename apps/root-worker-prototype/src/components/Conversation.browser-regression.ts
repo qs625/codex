@@ -48,7 +48,7 @@ function resolveBrowserExecutable() {
 }
 
 test(
-  "inter-agent cards collapse content height and preserve image zoom disclosure state",
+  "lightweight inter-agent messages preserve interaction state",
   { timeout: 90_000 },
   async () => {
     let server: ViteDevServer | null = null;
@@ -75,275 +75,45 @@ test(
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/interAgentCardHarness.html`,
       );
-      const realShapeRoot = page.locator("#real-shape-conversation-root");
-      const realShapeScroll = realShapeRoot.locator(".conversation-scroll");
-      const realShapeScrollHandle = await realShapeScroll.elementHandle();
-      assert.ok(realShapeScrollHandle);
-      await page.waitForFunction((element) => {
-        const maxScrollTop = element.scrollHeight - element.clientHeight;
-        return maxScrollTop > 0 && maxScrollTop - element.scrollTop < 1;
-      }, realShapeScrollHandle);
-      await realShapeScroll.evaluate((element) => {
-        element.scrollTop = 0;
-      });
-      await page.waitForTimeout(800);
-      const realShapeToolsCell = realShapeRoot.locator(
-        '[data-conversation-entry-ids="real-shape-tools:section:0"]',
+      const message = page.locator(
+        '[data-conversation-entry-ids="browser-image"]',
       );
-      await realShapeToolsCell.waitFor();
+      await message.waitFor();
+      const content = message.locator(".inter-agent-message-content");
+      const expand = message.getByRole("button", { name: "Show full message" });
+      assert.equal(await message.getAttribute("data-expanded"), "false");
+      assert.equal(
+        await message.locator(".inter-agent-image-placeholder").count(),
+        2,
+      );
+      await content.click();
+      assert.equal(
+        await page.getByTestId("inspected-entry").textContent(),
+        "browser-image",
+      );
+      await message.locator(".inter-agent-mention").click();
+      assert.equal(
+        await page.getByTestId("navigated-thread").textContent(),
+        "thread-worker",
+      );
+      await expand.focus();
+      await expand.click();
+      assert.equal(await message.getAttribute("data-expanded"), "true");
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.textContent),
+        "Show less",
+      );
+      assert.equal(
+        await message.locator(".inter-agent-image-placeholder").textContent(),
+        "Image unavailable",
+      );
+      await page.setViewportSize({ width: 400, height: 900 });
       assert.ok(
-        (await realShapeScroll.evaluate((element) => element.scrollTop)) < 1,
-      );
-      assert.equal(await realShapeToolsCell.isVisible(), true);
-      await realShapeToolsCell.locator(".tool-card-summary").click();
-      await realShapeToolsCell
-        .locator(".initialization-tool-summary")
-        .first()
-        .waitFor();
-      assert.equal(
-        await realShapeToolsCell
-          .locator(".initialization-tool-summary")
-          .count(),
-        57,
-      );
-      const realShapeFirstTool = realShapeToolsCell
-        .locator(".initialization-tool-summary")
-        .first();
-      assert.equal(
-        await realShapeFirstTool.getAttribute("aria-expanded"),
-        "false",
-      );
-      await realShapeFirstTool.click();
-      assert.equal(
-        await realShapeFirstTool.getAttribute("aria-expanded"),
-        "true",
-      );
-      assert.ok(
-        (await realShapeToolsCell.locator(".json-token.json-key").count()) > 0,
+        (await message.evaluate(
+          (element) => element.getBoundingClientRect().right,
+        )) <= 400,
       );
 
-      const initializationRoot = page.locator(
-        "#initialization-tools-test-root",
-      );
-      await initializationRoot.waitFor();
-      const auditDisclosure = initializationRoot.locator(".tool-card-summary");
-      const initializationCard = initializationRoot.locator(".tool-card");
-      assert.equal(await initializationCard.getAttribute("open"), null);
-      await auditDisclosure.click();
-      await initializationRoot.locator(".initialization-tools").waitFor();
-      assert.equal(await initializationCard.getAttribute("open"), "");
-
-      const toolDisclosure = initializationRoot.locator(
-        ".initialization-tool-summary",
-      );
-      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "false");
-      await toolDisclosure.click();
-      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "true");
-
-      const nestedDisclosure = initializationRoot
-        .locator(".json-disclosure")
-        .nth(2);
-      assert.equal(
-        await nestedDisclosure.getAttribute("aria-expanded"),
-        "true",
-      );
-      await nestedDisclosure.click();
-      assert.equal(
-        await nestedDisclosure.getAttribute("aria-expanded"),
-        "false",
-      );
-      await nestedDisclosure.click();
-      assert.equal(
-        await nestedDisclosure.getAttribute("aria-expanded"),
-        "true",
-      );
-      assert.equal(
-        await initializationRoot
-          .locator(".json-token.json-key")
-          .filter({ hasText: '"city"' })
-          .count(),
-        1,
-      );
-
-      await toolDisclosure.click();
-      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "false");
-      await toolDisclosure.click();
-      assert.equal(await toolDisclosure.getAttribute("aria-expanded"), "true");
-      assert.equal(
-        await initializationRoot
-          .locator(".json-token.json-key")
-          .filter({ hasText: '"city"' })
-          .count(),
-        1,
-      );
-
-      const card = page
-        .locator(
-          '[data-conversation-entry-ids="browser-image"] .inter-agent-card',
-        )
-        .first();
-      const content = card.locator(".inter-agent-content");
-      await card.waitFor();
-      const cardHandle = await card.elementHandle();
-      assert.ok(cardHandle);
-      assert.equal(await card.getAttribute("data-open"), "false");
-      assert.equal(
-        await page.locator('[data-testid="toggle-count"]').textContent(),
-        "0",
-      );
-
-      const collapsedHeight = await content.evaluate(
-        (element) => element.getBoundingClientRect().height,
-      );
-      const collapsedScrollHeight = await content.evaluate(
-        (element) => element.scrollHeight,
-      );
-      assert.ok(collapsedHeight <= 112);
-      assert.ok(collapsedScrollHeight > collapsedHeight * 2);
-
-      const summary = card.locator(".inter-agent-disclosure");
-      await summary.focus();
-      await page.keyboard.press("Tab");
-      assert.equal(
-        await page.evaluate(
-          () =>
-            document.activeElement ===
-            document.querySelector(
-              '[data-conversation-entry-ids="browser-group-one browser-group-two"] .inter-agent-disclosure',
-            ),
-        ),
-        true,
-      );
-
-      await content.locator(".inter-agent-content-text").first().click();
-      await page.waitForFunction(
-        (element) => element.getAttribute("data-open") === "true",
-        cardHandle,
-      );
-      await summary.click();
-      await page.waitForFunction(
-        (element) => element.getAttribute("data-open") === "false",
-        cardHandle,
-      );
-
-      await summary.locator("strong").click();
-      await page.waitForFunction(
-        (element) => element.getAttribute("data-open") === "true",
-        cardHandle,
-      );
-      const expandedHeight = await content.evaluate(
-        (element) => element.getBoundingClientRect().height,
-      );
-      assert.ok(expandedHeight > collapsedHeight * 2);
-      assert.ok(
-        Math.abs(
-          expandedHeight -
-            (await content.evaluate((element) => element.scrollHeight)),
-        ) < 2,
-      );
-
-      await summary.focus();
-      await page.keyboard.press("Tab");
-      assert.equal(
-        await page.evaluate(
-          () => document.activeElement?.getAttribute("alt") ?? "",
-        ),
-        "Follow-up image",
-      );
-      await page.keyboard.press("Enter");
-      await page.locator(".image-lightbox").waitFor({ state: "visible" });
-      assert.equal(await card.getAttribute("data-open"), "true");
-      assert.equal(
-        await page.locator('[data-testid="toggle-count"]').textContent(),
-        "3",
-      );
-      await page.getByRole("button", { name: "Close image preview" }).click();
-      await page.locator(".image-lightbox").waitFor({ state: "hidden" });
-      await summary.focus();
-      await summary.press("Enter");
-      await page.waitForFunction(
-        (element) => element.getAttribute("data-open") === "false",
-        cardHandle,
-      );
-      assert.equal(
-        await page.locator('[data-testid="toggle-count"]').textContent(),
-        "4",
-      );
-
-      const groupCard = page
-        .locator(
-          '[data-conversation-entry-ids="browser-group-one browser-group-two"] .inter-agent-card',
-        )
-        .first();
-      const groupList = groupCard.locator(".inter-agent-list");
-      await groupCard.waitFor();
-      const groupCardHandle = await groupCard.elementHandle();
-      assert.ok(groupCardHandle);
-      assert.equal(await groupCard.getAttribute("data-open"), "false");
-      const collapsedGroupHeight = await groupList.evaluate(
-        (element) => element.getBoundingClientRect().height,
-      );
-      assert.ok(collapsedGroupHeight > 0);
-      assert.ok(collapsedGroupHeight <= 112);
-      assert.ok(
-        (await groupList.evaluate((element) => element.scrollHeight)) >
-          collapsedGroupHeight,
-      );
-      assert.deepEqual(
-        await groupCard
-          .locator(".inter-agent-list-item")
-          .evaluateAll((elements) =>
-            elements.map((element) => element.getAttribute("tabindex")),
-          ),
-        ["-1", "-1"],
-      );
-      await groupCard.locator(".inter-agent-list-item").first().click();
-      await page.waitForFunction(
-        (element) => element.getAttribute("data-open") === "true",
-        groupCardHandle,
-      );
-      assert.equal(await groupCard.locator(".inter-agent-audit").count(), 0);
-      assert.ok(
-        (await groupList.evaluate(
-          (element) => element.getBoundingClientRect().height,
-        )) >
-          collapsedGroupHeight * 2,
-      );
-      assert.deepEqual(
-        await groupCard
-          .locator(".inter-agent-list-item")
-          .evaluateAll((elements) =>
-            elements.map((element) => element.getAttribute("tabindex")),
-          ),
-        ["0", "0"],
-      );
-      await groupCard.locator(".inter-agent-list-item").first().click();
-      const groupAudit = groupCard.locator(".inter-agent-audit");
-      await groupAudit.waitFor({ state: "visible" });
-      await groupAudit.locator("pre").click();
-      assert.equal(await groupCard.getAttribute("data-open"), "true");
-      await groupCard.locator(".inter-agent-content-text").first().click();
-      assert.equal(await groupCard.getAttribute("data-open"), "true");
-
-      await summary.click();
-      await page.waitForFunction(
-        (element) => element.getAttribute("data-open") === "true",
-        cardHandle,
-      );
-      await page.getByRole("button", { name: "Follow-up image" }).click();
-      await page.locator(".image-lightbox").waitFor({ state: "visible" });
-      await page.getByRole("button", { name: "Close image preview" }).click();
-      await summary.click();
-      await page.waitForFunction(
-        (element) => element.getAttribute("data-open") === "false",
-        cardHandle,
-      );
-
-      assert.equal(await card.getAttribute("data-open"), "false");
-      assert.equal(
-        await page.locator('[data-testid="toggle-count"]').textContent(),
-        "6",
-      );
     } finally {
       await Promise.allSettled([
         ...(browser ? [browser.close()] : []),

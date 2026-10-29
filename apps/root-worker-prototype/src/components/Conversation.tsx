@@ -49,6 +49,7 @@ type ToolRowProps = {
   isInspectorOpen?: boolean;
   onSelectEntry?: (entryId: string | null) => void;
   onInspectEntry?: (entryId: string, trigger: HTMLElement) => void;
+  onNavigateToAgent?: (threadId: string, agentPath: string) => void;
   onOpenUserLink?: OpenUserLink;
 };
 
@@ -588,6 +589,7 @@ export const ToolRow = memo(function ToolRow({
   isInspectorOpen = false,
   onSelectEntry,
   onInspectEntry,
+  onNavigateToAgent,
   onOpenUserLink,
 }: ToolRowProps) {
   const firstEntry = entries[0];
@@ -599,18 +601,15 @@ export const ToolRow = memo(function ToolRow({
 
   if (entries.every((entry) => entry.interAgent)) {
     return (
-      <InterAgentToolRow
+      <InterAgentMessageRow
         entries={entries}
         isOpen={isOpen}
         onToggleOpen={onToggleOpen}
         selectedEntryId={selectedEntryId}
         onSelectEntry={onSelectEntry}
         onInspectEntry={onInspectEntry}
+        onNavigateToAgent={onNavigateToAgent}
         onOpenUserLink={onOpenUserLink}
-        toolCategory={toolCategory}
-        icon={icon}
-        summaryStatusClass={summaryStatusClass}
-        doneCount={statusSummary.doneCount}
       />
     );
   }
@@ -758,277 +757,119 @@ function ToolRowTiming({ entry }: { entry: ConversationEntry }) {
   return null;
 }
 
-function InterAgentToolRow({
+function InterAgentMessageRow({
   entries,
-  isOpen,
+  isOpen = false,
   onToggleOpen,
   selectedEntryId,
-  onSelectEntry,
+  onInspectEntry,
+  onNavigateToAgent,
   onOpenUserLink,
-  toolCategory,
-  icon,
-  summaryStatusClass,
-  doneCount,
-}: ToolRowProps & {
-  toolCategory: NonNullable<ConversationEntry["toolCategory"]>;
-  icon: React.ReactNode;
-  summaryStatusClass: string;
-  doneCount: number;
-}) {
-  const firstEntry = entries[0];
-  const hasSingleEntry = entries.length === 1;
-  const firstPresentation = firstEntry.interAgent;
-  const direction = firstPresentation?.direction ?? "event";
-  const cardClassName = `tool-card tool-card-${toolCategory} inter-agent-card inter-agent-card-${direction}`;
-  const rowClassName = `tool-row tool-row-${toolCategory} inter-agent-row inter-agent-row-${direction}`;
-  const entryIds = boundedToolEntryIds(entries, isOpen);
-
-  if (!hasSingleEntry) {
-    const visibleEntries = isOpen
-      ? entries
-      : entries.slice(0, COLLAPSED_INTER_AGENT_MAX_ENTRIES);
-    const collapsedContentBudgets = isOpen
-      ? []
-      : allocateCollapsedInterAgentBudgets(visibleEntries);
-    return (
-      <article
-        className={rowClassName}
-        data-conversation-row="tool"
-        data-tool-category={toolCategory}
-        data-conversation-entry-ids={entryIds}
-        data-conversation-entry-count={entries.length}
-      >
-        <div className={`event-icon tool-icon tool-icon-${toolCategory}`}>
-          {icon}
-        </div>
-        <div className={cardClassName} data-open={isOpen}>
-          <button
-            type="button"
-            className="tool-card-summary inter-agent-summary inter-agent-disclosure"
-            aria-expanded={isOpen}
-            aria-label={`${entries.length} inter-agent updates`}
-            onClick={() => onToggleOpen?.(!isOpen)}
-          >
-            <div className="inter-agent-main">
-              <strong>{entries.length} inter-agent updates</strong>
-              <span>
-                {boundedInterAgentMetadata(
-                  firstPresentation?.title ??
-                    firstEntry.toolName ??
-                    firstEntry.author,
-                  isOpen,
-                )}{" "}
-                and {entries.length - 1} more
-              </span>
-            </div>
-            <div className="tool-card-meta inter-agent-meta">
-              <span className={`tool-status-badge ${summaryStatusClass}`}>
-                {doneCount}/{entries.length} done
-              </span>
-              <time>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</time>
-            </div>
-          </button>
-          <div
-            className="tool-card-list inter-agent-list"
-            onClick={(event) => {
-              const target = event.target;
-              if (
-                !isOpen &&
-                (!(target instanceof Element) ||
-                  !target.closest(
-                    "a, button, details, summary, input, select, textarea, [role='button']",
-                  ))
-              ) {
-                onToggleOpen?.(true);
-              }
-            }}
-          >
-            {visibleEntries.map((entry, index) => {
-              const isSelected = selectedEntryId === entry.id;
-              const collapsedContentBudget =
-                collapsedContentBudgets[index] ??
-                COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS;
-              return (
-                <section key={entry.id} className="tool-card-item">
-                  <button
-                    type="button"
-                    className={`tool-card-item-head inter-agent-list-item ${isSelected ? "selected" : ""}`}
-                    tabIndex={isOpen ? 0 : -1}
-                    onClick={() => {
-                      if (!isOpen) {
-                        onToggleOpen?.(true);
-                        return;
-                      }
-                      onSelectEntry?.(isSelected ? null : entry.id);
-                    }}
-                  >
-                    <InterAgentSummaryContent
-                      entry={entry}
-                      compact
-                      isExpanded={isOpen}
-                      maxCollapsedChars={collapsedContentBudget}
-                    />
-                    <div className="tool-card-meta inter-agent-meta">
-                      <span
-                        className={`tool-status-badge ${toolStatusClass(entry.toolStatus)}`}
-                      >
-                        {entry.interAgent?.status ??
-                          entry.toolStatus ??
-                          "unknown"}
-                      </span>
-                      <time>{entry.timestamp}</time>
-                    </div>
-                  </button>
-                  <InterAgentOrderedContent
-                    entry={entry}
-                    className="inter-agent-list-content"
-                    isExpanded={isOpen}
-                    maxCollapsedChars={collapsedContentBudget}
-                    onOpenUserLink={onOpenUserLink}
-                  />
-                  {isOpen && isSelected && hasToolBody(entry) ? (
-                    <div className="tool-card-body tool-card-item-body inter-agent-audit">
-                      <ToolEntryBody entry={entry} />
-                    </div>
-                  ) : null}
-                </section>
-              );
-            })}
-          </div>
-        </div>
-      </article>
-    );
+}: ToolRowProps) {
+  const entry = entries[0];
+  const presentation = entry?.interAgent;
+  if (!entry || !presentation) {
+    return null;
   }
-
+  const isIncoming = presentation.direction === "incoming";
+  const hasLongContent = isLongInterAgentContent(entry);
+  const isExpanded = hasLongContent && isOpen;
+  const displaysFullContent = !hasLongContent || isExpanded;
   return (
     <article
-      className={rowClassName}
+      className={`inter-agent-message inter-agent-message-${presentation.direction}`}
+      data-expanded={displaysFullContent}
       data-conversation-row="tool"
-      data-tool-category={toolCategory}
-      data-conversation-entry-ids={entryIds}
-      data-conversation-entry-count={entries.length}
+      data-tool-category="multiAgent"
+      data-conversation-entry-ids={entry.id}
+      data-conversation-entry-count="1"
     >
-      <div className={`event-icon tool-icon tool-icon-${toolCategory}`}>
-        {icon}
-      </div>
-      <div className={cardClassName} data-open={isOpen}>
+      {isIncoming ? (
+        <span className="inter-agent-avatar" aria-hidden="true">
+          <RobotIcon />
+        </span>
+      ) : null}
+      <div className="inter-agent-message-main">
         <button
           type="button"
-          className="tool-card-summary inter-agent-summary inter-agent-disclosure"
-          aria-expanded={isOpen}
-          aria-label={
-            firstPresentation
-              ? boundedInterAgentMetadata(firstPresentation.title, isOpen)
-              : undefined
-          }
-          onClick={() => onToggleOpen?.(!isOpen)}
-        >
-          <InterAgentSummaryContent
-            entry={firstEntry}
-            isExpanded={isOpen}
-            maxCollapsedChars={COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS}
-          />
-          <div className="tool-card-meta inter-agent-meta">
-            <span className={`tool-status-badge ${summaryStatusClass}`}>
-              {firstPresentation?.status ?? firstEntry.toolStatus ?? "unknown"}
-            </span>
-            <time>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</time>
-          </div>
-        </button>
-        <div
-          onClick={(event) => {
-            const target = event.target;
-            if (
-              !isOpen &&
-              (!(target instanceof Element) ||
-                !target.closest(
-                  "a, button, details, summary, input, select, textarea, [role='button']",
-                ))
-            ) {
-              onToggleOpen?.(true);
+          className="inter-agent-mention"
+          data-agent-path={presentation.primaryPath}
+          title={`Open ${presentation.primaryPath}`}
+          disabled={!presentation.agentThreadId || !onNavigateToAgent}
+          onClick={() => {
+            if (presentation.agentThreadId) {
+              onNavigateToAgent?.(
+                presentation.agentThreadId,
+                presentation.primaryPath,
+              );
             }
           }}
         >
-          <InterAgentOrderedContent
-            entry={firstEntry}
-            className="inter-agent-single-content"
-            isExpanded={isOpen}
-            maxCollapsedChars={COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS}
-            onOpenUserLink={onOpenUserLink}
-          />
+          {formatAgentMention(presentation.primaryPath)}
+        </button>
+        <div
+          className={`inter-agent-message-content ${
+            selectedEntryId === entry.id ? "selected" : ""
+          }`}
+          role="button"
+          tabIndex={0}
+          aria-label={`Inspect message transaction ${entry.id}`}
+          onClick={(event) => onInspectEntry?.(entry.id, event.currentTarget)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onInspectEntry?.(entry.id, event.currentTarget);
+            }
+          }}
+        >
+          {presentation.contentParts?.length ? (
+            <InterAgentOrderedContent
+              entry={entry}
+              isExpanded={displaysFullContent}
+              maxCollapsedChars={1_200}
+              onOpenUserLink={onOpenUserLink}
+            />
+          ) : (
+            <div className="inter-agent-content-text">
+              <MarkdownContent
+                text={interAgentContentText(
+                  presentation.body ?? "",
+                  displaysFullContent,
+                  1_200,
+                )}
+                linkTabIndex={0}
+                onOpenUserLink={onOpenUserLink}
+              />
+            </div>
+          )}
         </div>
-        {isOpen && hasToolBody(firstEntry) ? (
-          <div className="tool-card-body tool-card-item-body inter-agent-audit">
-            <ToolEntryBody entry={firstEntry} />
-          </div>
+        {hasLongContent ? (
+          <button
+            type="button"
+            className="inter-agent-expand"
+            aria-expanded={isExpanded}
+            onClick={() => onToggleOpen?.(!isExpanded)}
+          >
+            {isExpanded ? "Show less" : "Show full message"}
+          </button>
         ) : null}
       </div>
     </article>
   );
 }
 
-function InterAgentSummaryContent({
-  entry,
-  compact = false,
-  isExpanded = false,
-  maxCollapsedChars = COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS,
-}: {
-  entry: ConversationEntry;
-  compact?: boolean;
-  isExpanded?: boolean;
-  maxCollapsedChars?: number;
-}) {
+function isLongInterAgentContent(entry: ConversationEntry) {
   const presentation = entry.interAgent;
   if (!presentation) {
-    return (
-      <div className="inter-agent-main">
-        <strong>
-          {boundedInterAgentMetadata(
-            entry.toolName ?? entry.author,
-            isExpanded,
-          )}
-        </strong>
-        <span>
-          {interAgentContentText(entry.text, isExpanded, maxCollapsedChars)}
-        </span>
-      </div>
-    );
+    return false;
   }
-  const hasTypedContent = (presentation.contentParts?.length ?? 0) > 0;
-  const body = hasTypedContent ? "" : (presentation.body ?? entry.text);
-  const visibleBody = interAgentContentText(
-    body,
-    isExpanded,
-    maxCollapsedChars,
-  ).trim();
-  return (
-    <div className={`inter-agent-main${compact ? " compact" : ""}`}>
-      <div className="inter-agent-route">
-        {renderInterAgentRoute(presentation, isExpanded)}
-      </div>
-      <strong>
-        {boundedInterAgentMetadata(presentation.title, isExpanded)}
-      </strong>
-      {visibleBody ? (
-        <span className="inter-agent-body">{visibleBody}</span>
-      ) : null}
-      {entry.toolDetailsDeferred ? (
-        <span className="tool-detail-hint">Expand for full audit</span>
-      ) : null}
-      {presentation.chips && presentation.chips.length > 0 ? (
-        <div className="inter-agent-chips">
-          {(isExpanded
-            ? presentation.chips
-            : presentation.chips.slice(0, COLLAPSED_INTER_AGENT_MAX_CHIPS)
-          ).map((chip, index) => (
-            <span key={`${chip}:${index}`} className="inter-agent-chip">
-              {boundedInterAgentMetadata(chip, isExpanded)}
-            </span>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
+  const text =
+    presentation.contentParts
+      ?.map((part) => (part.type === "text" ? part.text : ""))
+      .join("\n") ??
+    presentation.body ??
+    "";
+  return text.length >= 1_200 || text.split("\n").length >= 8;
 }
 
 function InterAgentOrderedContent({
@@ -1057,7 +898,7 @@ function InterAgentOrderedContent({
   return (
     <div
       className={`inter-agent-content${className ? ` ${className}` : ""}`}
-      aria-label="Follow-up content"
+      aria-label="Inter-agent message content"
     >
       {parts.map((part, index) =>
         part.type === "text" ? (
@@ -1088,7 +929,6 @@ function InterAgentOrderedContent({
 const COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS = 4_000;
 const COLLAPSED_INTER_AGENT_MAX_PARTS = 32;
 const COLLAPSED_INTER_AGENT_MAX_ENTRIES = 8;
-const COLLAPSED_INTER_AGENT_MAX_CHIPS = 8;
 const COLLAPSED_INTER_AGENT_IMAGE_BUDGET = 128;
 const COLLAPSED_INTER_AGENT_METADATA_MAX_CHARS = 240;
 
@@ -1119,22 +959,6 @@ function boundedToolEntryIds(
   return visibleEntries
     .map((entry) => boundedInterAgentMetadata(entry.id, isExpanded))
     .join(" ");
-}
-
-function allocateCollapsedInterAgentBudgets(entries: ConversationEntry[]) {
-  if (entries.length === 0) {
-    return [];
-  }
-  const baseBudget = Math.floor(
-    COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS / entries.length,
-  );
-  let remainder =
-    COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS - baseBudget * entries.length;
-  return entries.map(() => {
-    const budget = baseBudget + (remainder > 0 ? 1 : 0);
-    remainder = Math.max(0, remainder - 1);
-    return budget;
-  });
 }
 
 function visibleInterAgentContentParts(
@@ -1206,76 +1030,12 @@ function InterAgentImagePart({
     >
       <ZoomableImage
         src={supportedImageUrl}
-        alt="Follow-up image"
+        alt="Inter-agent message image"
         className="inter-agent-image"
         onError={() => setUnavailable(true)}
         tabIndex={tabIndex}
       />
     </figure>
-  );
-}
-
-function renderInterAgentRoute(
-  presentation: NonNullable<ConversationEntry["interAgent"]>,
-  isExpanded: boolean,
-) {
-  const targetPathSource =
-    presentation.targetPaths.length > 0
-      ? presentation.targetPaths
-      : [presentation.primaryPath];
-  const targetPaths = isExpanded
-    ? targetPathSource
-    : targetPathSource.slice(0, COLLAPSED_INTER_AGENT_MAX_CHIPS);
-  if (presentation.direction === "outgoing") {
-    return (
-      <>
-        <span className="inter-agent-self">You</span>
-        <span className="inter-agent-route-arrow">-&gt;</span>
-        {targetPaths.map((path) => (
-          <InterAgentPathChip key={path} path={path} isExpanded={isExpanded} />
-        ))}
-      </>
-    );
-  }
-  if (presentation.direction === "incoming") {
-    return (
-      <>
-        <InterAgentPathChip
-          path={presentation.primaryPath}
-          isExpanded={isExpanded}
-        />
-        <span className="inter-agent-route-arrow">-&gt;</span>
-        <span className="inter-agent-self">You</span>
-      </>
-    );
-  }
-  return (
-    <>
-      <InterAgentPathChip
-        path={presentation.primaryPath}
-        isExpanded={isExpanded}
-      />
-      <span className="inter-agent-route-arrow">-&gt;</span>
-      {targetPaths.map((path) => (
-        <InterAgentPathChip key={path} path={path} isExpanded={isExpanded} />
-      ))}
-    </>
-  );
-}
-
-function InterAgentPathChip({
-  path,
-  isExpanded,
-}: {
-  path: string;
-  isExpanded: boolean;
-}) {
-  const visiblePath = boundedInterAgentMetadata(path, isExpanded);
-  const label = formatAgentMention(visiblePath);
-  return (
-    <span className="inter-agent-path-chip" title={visiblePath}>
-      {label}
-    </span>
   );
 }
 
@@ -2197,6 +1957,7 @@ function areToolRowPropsEqual(
     previous.onToggleOpen === next.onToggleOpen &&
     previous.onSelectEntry === next.onSelectEntry &&
     previous.onInspectEntry === next.onInspectEntry &&
+    previous.onNavigateToAgent === next.onNavigateToAgent &&
     previous.onOpenUserLink === next.onOpenUserLink
   );
 }
