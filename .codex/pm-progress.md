@@ -2,7 +2,7 @@
 
 ## Current Goal
 
-Keep only current delivery state and work with a concrete next action. Historical detail through the 2026-10-28 Tool Inspector delivery is archived in
+Keep only current delivery state and work with a concrete next action. Historical detail through the initial 2026-10-28 Tool Inspector delivery is archived in
 [`pm-progress-archive/2026-10-28-pre-tool-inspector-delivery.md`](pm-progress-archive/2026-10-28-pre-tool-inspector-delivery.md).
 
 ## Active Work
@@ -48,12 +48,12 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Installed Runtime Slice
 
-- release: `sha256:19e880001cb6bf16b1f602b8306fa32452de3d109e0fb146f86443dec7c3ae73`
-  source_commit: `185085031294fbd824630cccf9da1270de5c87c7`
+- release: `sha256:c77416cb12d9a03778ad79bd3b5645e812ec7dc792a53102ca398363a7b154ad`
+  source_commit: `78abf3004cbf89195b6c092563b09d3f11b16822`
   status: installed_effective
-  committed_at: `2026-10-28T10:43:54.834Z`
-  included_changes: cwd file-tree filesystem watch refresh; removal of model-visible `spawn_agent.fork_turns` and workflow `wf.Agent.forkTurns` with independent subagent context; Tool Inspector `Parameters + Result` with command output rendered by ownership-free xterm view; inter-agent/runtime-event design documents only.
-  validation: Capsule schema v2 and exact source commit verified; selected and external current point to the exact release; Electron 37.10.3 runs from its exact artifact URL. Installed UI acceptance selected a completed command transaction and showed only Parameters and Result; Result contained one Inspector-local xterm renderer while the Terminal badge remained `1`. File Preview showed a uniquely named root test file without panel switching and removed it after precise cleanup. Frontend focused tests/build, watcher Electron/helper tests, native multi-agent/workflow/agent-runtime focused tests, release app-server build and deep strict signature verification passed before activation.
+  committed_at: `2026-10-29T04:09:18.281Z`
+  included_changes: all prior installed changes; corrected Tool Inspector ownership; real Conversation v3 Tools group/header/ordinary and command transaction rows; independent Inspector workspace surface; Browser native overlay coordination; typed selection, focus recovery and narrow-screen presentation.
+  validation: Design contract commit `90167728a`; owner commit `4ef174031`; canonical merge `78abf3004`. Fixed reviewer passed after Browser overlay, focus/Escape, grouping, selection and memo-boundary fixes. Canonical focused tests passed 234/234 and production build passed. Complete schema-v2 Capsule was cold-built after cache cleanup, signed and copied with exact source commit. Restart `call_a21e23a67ac044f9a9fad4f7e401de26` completed `committed_active`. Installed Electron 37.10.3 ran from the exact release URL and showed real v3 Tools groups/rows. With File Preview active, opening and switching Tool Inspector transactions kept the cwd tree mounted and visible; one selected row remained, command output used one Inspector-local xterm, Escape closed only the Inspector and restored row focus, and console reported zero errors/warnings.
   launcher: Candidate is committed active and running. `pendingSelection` and `lastFailure` are null. Supervision remains `degraded` because historical Computer Use process-group cleanup evidence contains untracked residual processes; do not describe supervision as fully healthy and do not kill those historical processes as part of this delivery.
 
 ## Operational Notes
