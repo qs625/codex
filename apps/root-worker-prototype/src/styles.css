@@ -787,31 +787,171 @@ body.macos-window-chrome
   background: transparent;
 }
 
-.app-annotation-modebar {
-  position: absolute;
+.app-annotation-trigger {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid rgba(37, 99, 235, 0.24);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.app-annotation-trigger svg {
+  width: 12px;
+  height: 12px;
+}
+
+.app-annotation-trigger.active {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.app-annotation-trigger:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.app-annotation-mode-bar {
+  box-sizing: border-box;
+  position: fixed;
   top: 48px;
   left: 50%;
-  z-index: 4;
+  z-index: 122;
   display: flex;
+  width: max-content;
+  max-width: calc(100vw - 24px);
   align-items: center;
   gap: 12px;
-  min-height: 48px;
+  min-height: 42px;
   padding: 6px 8px 6px 14px;
   border: 1px solid rgba(98, 70, 234, 0.25);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.98);
   box-shadow: 0 12px 32px rgba(28, 25, 23, 0.18);
+  color: #292524;
   pointer-events: auto;
   transform: translateX(-50%);
+  -webkit-app-region: no-drag;
 }
 
-.app-annotation-modebar > div {
-  display: grid;
+.app-annotation-mode-bar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.app-annotation-modebar span {
+.app-annotation-mode-bar > span:first-child {
+  color: #292524;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.app-annotation-mode-bar > span:nth-child(2) {
   color: #6b7280;
   font-size: 10px;
+}
+
+.app-annotation-mode-bar button,
+.app-annotation-comment-actions button {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  border: 1px solid rgba(16, 24, 40, 0.14);
+  border-radius: 7px;
+  background: #ffffff;
+  color: #44403c;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.app-annotation-mode-bar button {
+  width: 28px;
+  flex: 0 0 28px;
+  padding: 0;
+}
+
+.app-annotation-mode-bar button svg {
+  width: 13px;
+  height: 13px;
+}
+
+.app-annotation-highlight {
+  position: fixed;
+  z-index: 120;
+  border: 2px solid #2563eb;
+  border-radius: 4px;
+  background: rgba(37, 99, 235, 0.08);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+.app-annotation-comment-editor {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 121;
+  display: grid;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  gap: 8px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid rgba(37, 99, 235, 0.24);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 12px 32px rgba(28, 25, 23, 0.18);
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.app-annotation-comment-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  padding: 8px 9px;
+  border: 1px solid rgba(16, 24, 40, 0.14);
+  border-radius: 7px;
+  background: #ffffff;
+  color: #292524;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.app-annotation-comment-editor textarea:focus {
+  border-color: rgba(37, 99, 235, 0.48);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.app-annotation-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.app-annotation-comment-actions button:last-child {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.app-annotation-comment-actions button:disabled {
+  cursor: default;
+  opacity: 0.48;
 }
 
 .app-annotation-shell {
@@ -1137,13 +1277,19 @@ body.macos-window-chrome
     border-radius: 16px 16px 0 0;
   }
 
-  .app-annotation-modebar {
+  .app-annotation-mode-bar {
     top: auto;
     right: 8px;
     bottom: 8px;
     left: 8px;
+    width: auto;
+    max-width: none;
     justify-content: space-between;
     transform: none;
+  }
+
+  .app-annotation-mode-bar > span:nth-child(2) {
+    display: none;
   }
 }
 

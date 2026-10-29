@@ -32,6 +32,27 @@ test("App annotation uses live DOM targets and saves into the composer", () => {
   );
 });
 
+test("production styles keep annotation UI out of document flow", () => {
+  const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(
+    styles,
+    /\.app-annotation-mode-bar\s*\{[^}]*position:\s*fixed/s,
+  );
+  assert.match(
+    styles,
+    /\.app-annotation-highlight\s*\{[^}]*position:\s*fixed/s,
+  );
+  assert.match(
+    styles,
+    /\.app-annotation-highlight\s*\{[^}]*pointer-events:\s*none/s,
+  );
+  assert.match(
+    styles,
+    /\.app-annotation-comment-editor\s*\{[^}]*position:\s*fixed/s,
+  );
+  assert.doesNotMatch(styles, /\.app-annotation-modebar\b/);
+});
+
 test("App and BrowserPanel selection controllers keep distinct ownership", () => {
   const appSource = readFileSync(
     new URL("./AppAnnotation.tsx", import.meta.url),
