@@ -35,12 +35,18 @@ UI 或用户可见工作流先定义交互 contract：入口、运行反馈、�
 
 ## 团队与固定 Checkout
 
-默认长期团队由三个开发 owner 和一个 UI 设计成员组成：
+默认长期团队由三个开发 owner 和一个固定 UI design 小队组成：
 
 - `owner_dev`、`owner_dev_2`、`owner_dev_3`：分别绑定三个固定 dev checkout，承担产品开发、修复和验证。
-- `ui_design`：负责真实 baseline、参考研究、storyboard、交互说明和设计验收，不占用开发 worktree。
+- `ui_design`：UI design lead，负责真实 baseline、交互 contract、整体视觉方向、权威 HTML review board 和实现 brief。
+- `ui_design_2`：第二位 UI designer，负责可独立归因的 UI story、参考研究或并行设计 tranche；其设计同样必须经过自己的固定 reviewer。
+- 每个 designer 的 `<designer>/reviewer`：固定 UI design reviewer，只审查 parent designer 持有的权威设计，并通过“阻塞项 → designer 修正 → 复审”循环给出最终 PASS。
 
-PM 负责维护成员的职责、状态和长期复用关系。任务需要额外专业能力、独立 review 或并行研究时可以增加 subagent；任务结束后不再需要的临时成员应及时关闭。受磁盘容量限制，开发 worktree 当前上限仍为三个：新增开发 agent 必须等待并复用空闲的固定 dev checkout，不得自行创建第四个或更多 worktree；确需扩容时先向用户说明收益、磁盘成本和回收方案并取得同意。不修改产品代码的设计、研究或 review agent 可以不占用 worktree。
+PM 负责维护开发 owner 与 UI design 小队的职责、状态和长期复用关系。`ui_design`、`ui_design_2` 及各自的 `<designer>/reviewer` 都是固定 thread，应持续复用而不是每个任务临时创建；仅在线程不存在或不可恢复时重建。每项 UI 任务只由一个明确 designer 持有唯一权威设计；另一位 designer 可以承担独立 tranche，但不得生成竞争版本。所有 UI 设计在交付实现前都必须由 owner designer 自己的固定 reviewer 明确 PASS；有阻塞项时 designer 必须修改同一份权威设计并持续复审直到通过。reviewer 只向自己的 parent designer 汇报，designer 再向 PM 汇总 review 结论和证据；PM 不越级指挥或接收 designer reviewer 的正式交付。设计成员不占用开发 worktree，也不得直接实现产品代码。
+
+UI 设计产物统一维护在 `.morpheus/design/<requirement-slug>/`。每个需求一个独立目录，只保留最终权威 `review.html` 和 `assets/` 图片；修订原地更新，不创建并行版本或把新产物散落到其他目录。PM 在验收 designer 交付时检查目录归属、唯一权威 HTML、图片引用和 reviewer PASS。
+
+任务需要额外专业能力、独立 code review 或并行研究时可以增加临时 subagent；任务结束后不再需要的临时成员应及时关闭。受磁盘容量限制，开发 worktree 当前上限仍为三个：新增开发 agent 必须等待并复用空闲的固定 dev checkout，不得自行创建第四个或更多 worktree；确需扩容时先向用户说明收益、磁盘成本和回收方案并取得同意。不修改产品代码的设计、研究或 review agent 可以不占用 worktree。
 
 | Checkout | 固定 owner |
 | --- | --- |
@@ -51,7 +57,7 @@ PM 负责维护成员的职责、状态和长期复用关系。任务需要额�
 
 - 主 checkout 只用于 PM 集成、安装交付和确需 canonical 独占的任务。
 - 普通开发只在三个固定 dev checkout 中进行；每个 checkout 同时只能有一个 active owner 任务。
-- 固定 owner thread 和其 `<owner>/reviewer` 应长期复用；仅在不存在或不可用时重建。
+- 固定 owner thread、其 `<owner>/reviewer`、每个 designer thread 及其 `<designer>/reviewer` 应长期复用；仅在不存在或不可恢复时重建。
 - 创建 subagent 默认使用独立上下文；通过明确 task message 传递所需信息。
 - 普通开发最多同时三个 in-progress owner；只要依赖、文件、共享 contract 和验证归因可隔离，就主动并行。
 - 派发前检查 active work、未合并 diff、目标文件、共享 schema/protocol/语义热点和 checkout 基线。

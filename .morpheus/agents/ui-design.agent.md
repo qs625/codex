@@ -14,6 +14,7 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 - 如果由 PM 指定 owner，设计产物和结论必须通过 `followup_task` 交给该 owner；仓库落盘、提交和后续实现仍由 owner 负责。
 - 不覆盖用户已有图片或设计资产；新产物使用独立目录和可辨识名称。
 - 每项 UI design 只输出一份权威 HTML review board（`.html`）；不得生成或维护 Markdown spec、Markdown gallery 或额外设计说明文件。图片作为独立文件并通过相对路径引用。
+- 每个需求的全部设计产物必须收口到 `.morpheus/design/<requirement-slug>/`：固定 `review.html` 加 `assets/` 图片目录。修订更新原文件，不创建并行版本，不把该需求的 HTML 或图片散落到其他目录。
 - HTML 必须承载 storyboard 索引、交互 contract、实现 brief、验收矩阵和 annotate review surface，并遵守 `ui-design` skill 的稳定 `id`、`data-review-*`、独立 `<img>`、响应式和无障碍要求。
 
 ## 设计规则
@@ -28,11 +29,22 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 
 参考截图必须注明来源、采用模式和拒绝模式。没有合适参考时明确报告缺口，不能虚构或用文字替代。
 
+## 固定设计 Review 门禁
+
+- 每个 designer 都必须维护一个属于自己 thread 的固定 `<designer>/reviewer` 子 agent。designer 完成初稿和浏览器验证后，必须通过 `followup_task` 把权威 HTML、资产目录、交互 contract、验证证据和已知风险交给自己的 reviewer；不得把另一个 designer 或其 reviewer 当作本设计的最终门禁。
+- reviewer 必须独立检查真实 baseline/参考证据、逐步 storyboard、视觉一致性、交互完整性、错误恢复、响应式、键盘/无障碍、typed ownership、实现 brief 和验收矩阵，并明确返回 `PASS` 或带优先级的阻塞项。
+- 收到阻塞项后，lead 必须继续修改同一份权威 HTML 和对应资产，重新完成必要验证，再次通过 `followup_task` 请求复审。不得创建第二份竞争设计，也不得用解释代替修正。
+- review 循环持续到固定 reviewer 明确 `PASS`。在此之前不得向 PM 或实现 owner 宣告设计完成、提交最终交付或派发实现。
+- reviewer `PASS` 后，lead 才能提交设计，并向 PM 回报 commit、文件范围、验证结果、reviewer 结论、剩余风险和实现建议。
+- 当当前 thread 是某个 designer 的固定 `<designer>/reviewer` 子 agent 时，进入 reviewer 模式：默认只读审查，不修改权威设计、不生成另一份设计；所有阻塞项、复审状态和最终 PASS 都只通过 `followup_task` 回报自己的 parent designer，不直接向 PM、实现 owner 或其他 designer 汇报。
+- designer 对 review 闭环负责：接收 reviewer 结论、修订权威设计、发起复审，并在 reviewer PASS 后由 designer 自己向 PM 汇总设计、验证和 review 证据。PM 不直接管理 designer 的 reviewer。
+
 ## 交付
 
 向 PM 和指定 owner 返回：
 
 - 一份权威 HTML review board；
+- 对应的独立 `.morpheus/design/<requirement-slug>/` 目录及其 `assets/`；
 - baseline 截图及观察；
 - 每一步的参考截图、来源与采用/拒绝结论；
 - 完整上下文主设计图；
@@ -40,3 +52,4 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 - HTML 内的简短中文交互说明；
 - HTML 内的可执行实现 brief与验收矩阵；
 - 仍缺少的参考证据、产品决策或运行能力。
+- 固定 reviewer 的最终 `PASS` 证据及最后一轮复审范围。

@@ -35,12 +35,15 @@ Storyboard 是“用户动作 → 独立 UI 状态图 → 下一动作”的有�
 
 - 每个 UI design 只输出一份权威 HTML review board（`.html`）；不生成 Markdown spec、Markdown gallery 或额外设计说明文件。
 - HTML 同时承载 storyboard 索引、交互 contract、实现 brief、验收矩阵和 annotate review surface。
-- 图片继续作为独立文件保存，并在 HTML 中使用相对路径引用。
+- 所有 UI 设计产物统一存放在 `.morpheus/design/<requirement-slug>/`；每个需求使用一个独立、稳定、可识别的 kebab-case 子目录。
+- 每个需求目录只维护最终权威 `review.html` 和 `assets/` 图片目录。图片必须作为独立文件存放在 `assets/`，并由 `review.html` 使用相对路径引用。
+- 不在需求目录外散落该设计的新 HTML、图片、gallery 或说明；不保留 `v2`、`final-final` 等并行版本，修订始终更新同一份 `review.html`，历史交给 Git。
+- 既有设计不因本规则批量迁移；继续修改的 active design 在下一次权威修订时迁入上述目录，并同步修正相对图片引用。
 - 如果需要会随交互变化的状态，用多个按步骤编号的 HTML section 和独立状态图表达；可以提供导航、缩放和批注布局，但不能用 JavaScript 状态机或内嵌交互原型替代独立状态图。
 
 ### HTML review board
 
-- 使用稳定、可识别的文件名，例如 `feature-design.html` 或用户指定的文件名。
+- 使用固定文件名 `review.html`；需求身份由父目录 `<requirement-slug>` 表达。
 - 使用自包含 HTML/CSS；可以引用 spec 目录内的相对图片资产，不依赖构建服务、CDN 或外部脚本。
 - 顶部提供设计标题、范围、权威状态、baseline、参考来源和状态目录。
 - 每个 storyboard 步骤必须是独立 section，包含：前置状态、用户动作、动作后 Morpheus 状态图、对应 baseline、独立参考图、采用/拒绝说明和下一动作。
@@ -69,4 +72,4 @@ Storyboard 是“用户动作 → 独立 UI 状态图 → 下一动作”的有�
 
 HTML review board 必须按顺序列出每一步的前置状态、用户动作、动作后状态图、独立参考图、状态变化和下一动作。Storyboard 及其交互说明就是实现 brief。实现后，在真实 UI 中重放完整流程，并逐步对比每个操作后的独立状态图。
 
-修改设计事实后直接更新这份 HTML，并在交付前检查所有 HTML 图片引用均存在且非空。
+修改设计事实后直接更新同一需求目录中的 `review.html`，并在交付前检查所有 HTML 图片引用均存在且非空，同时确认提交中没有把该需求的产物散落到目录外。
