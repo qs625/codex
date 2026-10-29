@@ -21,17 +21,17 @@ Keep only current delivery state and work with a concrete next action. Historica
   commit: design `c9cb0825d0b02cba03b70c0064aeeaab62355513`
 
 - id: fix-persistent-init-context-panel
-  owner: ui_design
-  checkout: none
-  branch: main
+  owner: owner_dev_3
+  checkout: `/Users/bytedance/.morpheus/source_workspace-dev-3`
+  branch: `bugfix/tool-inspector-independent-surface`
   task_type: rightpanel_ui_bugfix
-  depends_on: current typed injected-context projection and Context Inspector renderer
-  files: design spec and assets first; implementation expected in `App.tsx`, `RightPanel.tsx`, context inspector state/tests and styles
-  base_commit: `c9cb0825d0b02cba03b70c0064aeeaab62355513`
-  status: design_in_progress
-  next_action: Complete the thread-scoped persistent Init Context panel contract, then assign a fixed frontend owner for implementation and installed-state delivery.
-  validation: Installed code proves the current rail entry is disabled without `selectedInjectedContextItem`, active view falls back to Thread Analysis, and only a conversation selection can instantiate the panel. This is a selection-driven temporary Inspector, not the requested persistent view.
-  commit: none
+  depends_on: `docs/superpowers/specs/persistent-init-context-panel.md`
+  files: `App.tsx`, `RightPanel.tsx`, context inspector projection/state/tests and styles as required
+  base_commit: `e18096785`
+  status: implementation_dispatch_pending
+  next_action: Implement the persistent thread-scoped route in the fixed dev-3 checkout, pass independent review, merge and perform installed-state delivery.
+  validation: Design commit `e18096785` defines eight full-product states. Installed code proves the current rail entry is disabled without selection, active view falls back to Thread Analysis, and only a conversation selection can instantiate the panel.
+  commit: design `e18096785`
 
 - id: feature-runtime-event-inputs
   owner: unassigned
