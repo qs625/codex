@@ -71,10 +71,6 @@ const invokeChannels = {
       getAndroidConnectionInfo:androidConnectionInfo startAccountLogin
       cancelAccountLogin listAgentTypes listThreadProviders selectProjectDirectory
       listSkills listWorkflows createThread getSelfProject startSelfCommand
-      probeAppAnnotation:appAnnotation:probe
-      submitAppAnnotation:appAnnotation:submit
-      reconcileAppAnnotation:appAnnotation:reconcile
-      destroyAppAnnotationDelivery:appAnnotation:destroyDelivery
       archiveThread deleteAgent setThreadRunConfig subscribeThread
       unsubscribeThread getThreadGoal setThreadGoal clearThreadGoal
       reportRendererContext reportRendererFatal reportRendererHealthy

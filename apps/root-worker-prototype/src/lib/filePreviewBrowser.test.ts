@@ -28,7 +28,10 @@ function makePreview(overrides: Partial<FilePreview> = {}): FilePreview {
     },
     image: null,
     pdf: null,
-    browserUrl: "file:///tmp/index.html",
+    localDocument: {
+      handle: "opaque-token",
+      url: "morpheus-file-preview://document/opaque-token/index.html",
+    },
     ...overrides,
   };
 }
@@ -98,11 +101,11 @@ test("shows the Browser action only for loaded preview-mode HTML files", () => {
   );
 });
 
-test("hides the Browser action until a safe HTML preview URL is available", () => {
+test("hides the Browser action until a host-issued local document is available", () => {
   assert.equal(
     filePreviewOpenInBrowserActionVisible({
       filePanelView: "preview",
-      preview: makePreview({ browserUrl: null }),
+      preview: makePreview({ localDocument: null }),
       previewError: null,
       previewLoading: false,
     }),

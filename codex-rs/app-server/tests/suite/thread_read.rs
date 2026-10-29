@@ -1,7 +1,6 @@
 use anyhow::Result;
 use app_server::in_process;
 use app_server::in_process::InProcessStartArgs;
-use app_server_protocol::BrowserAnnotationSelection;
 use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::InitializeCapabilities;
@@ -49,6 +48,8 @@ use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartResponse;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
+use protocol::user_input::ConversationAnnotationSelection;
+use protocol::user_input::ConversationAnnotationSource;
 use app_test_support::McpProcess;
 use app_test_support::create_fake_rollout_with_source;
 use app_test_support::create_fake_rollout_with_text_elements;
@@ -1253,14 +1254,17 @@ async fn thread_read_hidden_external_root_restores_browser_annotation_after_rest
     let mut mcp = start_external_root_read_mcp(codex_home.path(), fake_bin.path()).await?;
     let thread_id =
         start_named_external_root_thread(&mut mcp, codex_home.path(), "annotation_root").await?;
-    let annotation = UserInput::BrowserAnnotation {
-        annotation_session_id: "tab-1:7".to_string(),
-        browser_tab_id: "tab-1".to_string(),
-        page_url: "https://example.com/settings".to_string(),
-        page_title: "Settings".to_string(),
+    let annotation = UserInput::ConversationAnnotation {
+        id: "annotation-1".to_string(),
         destination_thread_id: thread_id.clone(),
+        source: ConversationAnnotationSource::BrowserDom {
+            annotation_session_id: "tab-1:7".to_string(),
+            browser_tab_id: "tab-1".to_string(),
+            page_url: "https://example.com/settings".to_string(),
+            page_title: "Settings".to_string(),
+        },
         comment: "Clarify this action.".to_string(),
-        selections: vec![BrowserAnnotationSelection {
+        selections: vec![ConversationAnnotationSelection::BrowserDom {
             id: "tab-1:7:1".to_string(),
             summary: "Save changes".to_string(),
             selector_hint: "button#save".to_string(),
@@ -4210,8 +4214,7 @@ fn turn_user_texts(turns: &[app_server_protocol::Turn]) -> Vec<&str> {
                 | UserInput::LocalImage { .. }
                 | UserInput::Skill { .. }
                 | UserInput::Mention { .. }
-                | UserInput::BrowserAnnotation { .. }
-                | UserInput::AppAnnotation { .. } => None,
+                | UserInput::ConversationAnnotation { .. } => None,
             },
             _ => None,
         })

@@ -86,13 +86,13 @@ function recentMessageFromItem(item: ThreadItem): string | null {
 
   const annotation = item.content.find(
     (part) =>
-      part.type === "browserAnnotation" &&
+      part.type === "conversationAnnotation" &&
       Array.isArray(part.selections) &&
       part.selections.length > 0,
   );
   if (annotation?.selections?.[0]?.summary) {
     return truncateText(
-      `You: Sent browser annotation “${singleLine(
+      `You: Sent annotation “${singleLine(
         annotation.selections[0].summary,
       )}”`,
       RELATED_THREAD_ACTIVITY_TEXT_LIMIT + "You: ".length,

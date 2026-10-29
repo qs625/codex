@@ -27,7 +27,7 @@ function browserExecutable() {
 }
 
 test(
-  "App annotation protects owned controls, suppresses business pointerdown, and rejects review-stale targets",
+  "App annotation immediately selects live DOM, protects controls, and preserves stale drafts",
   { timeout: 90_000 },
   async () => {
     let server: ViteDevServer | null = null;
@@ -50,9 +50,12 @@ test(
         `http://127.0.0.1:${address.port}/src/testFixtures/appAnnotationHarness.html`,
       );
 
-      const trigger = page.getByRole("button", { name: "Annotate" });
+      const trigger = page.getByRole("button", {
+        name: "Annotate Morpheus UI",
+      });
       await trigger.click();
       await page.getByText("Selecting element").waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 0);
       await trigger.click();
       assert.equal(await page.getByText("Selecting element").count(), 0);
 
@@ -64,17 +67,29 @@ test(
         ),
         0,
       );
-      await page.getByLabel(/Comment for/).fill("Increase spacing.");
-      await page.getByRole("button", { name: "Save note" }).click();
-      await page.getByRole("button", { name: "Complete annotations" }).click();
-      await page.getByText("Review annotations").waitFor();
-
-      await page.evaluate(() => window.appAnnotationHarness.removeTarget());
-      await page.getByText("Selecting element").waitFor();
-      assert.equal(
-        await page.evaluate(() => window.appAnnotationHarness.submitCount()),
-        0,
+      await page.getByPlaceholder("Describe what should change…").fill(
+        "Increase spacing.",
       );
+      await page.getByRole("button", { name: "Save" }).click();
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.saveCount()),
+        1,
+      );
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.savedThreadId()),
+        "thread-1",
+      );
+
+      await trigger.click();
+      await page.getByTestId("business-target").click();
+      await page.evaluate(() => window.appAnnotationHarness.removeTarget());
+      await page.getByText("Target changed — select again").waitFor();
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.saveCount()),
+        1,
+      );
+      await page.keyboard.press("Escape");
+      assert.equal(await page.getByText("Selecting element").count(), 0);
     } finally {
       await browser?.close();
       await server?.close();

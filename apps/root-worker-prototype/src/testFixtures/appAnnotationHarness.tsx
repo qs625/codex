@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { AppAnnotation } from "../components/AppAnnotation";
+import type { ConversationAnnotationDraft } from "../lib/browserAnnotation";
 import "../styles.css";
 
 declare global {
@@ -9,58 +10,30 @@ declare global {
     appAnnotationHarness: {
       pointerDownCount: () => number;
       removeTarget: () => void;
-      submitCount: () => number;
+      saveCount: () => number;
+      savedThreadId: () => string | null;
     };
   }
 }
 
 let pointerDownCount = 0;
-let submitCount = 0;
-
-Object.defineProperty(window, "codexDesktop", {
-  value: {
-    probeAppAnnotation: async () => ({
-      ok: true,
-      destinationPath: "/self",
-      workspace: "/workspace",
-    }),
-    reconcileAppAnnotation: async () => ({
-      ok: true,
-      deliveries: [],
-      acknowledgements: [],
-    }),
-    submitAppAnnotation: async () => {
-      submitCount += 1;
-      return {
-        ok: true,
-        acknowledgement: {
-          type: "SEND_ACKNOWLEDGED",
-          requestId: "request-1",
-          destinationPath: "/self",
-          threadId: "self-thread",
-          ackId: "turn-1",
-          annotationCount: 1,
-          acknowledgedAt: new Date().toISOString(),
-        },
-      };
-    },
-    destroyAppAnnotationDelivery: async () => ({
-      ok: true,
-      destroyed: true,
-    }),
-  },
-});
+const saved: ConversationAnnotationDraft[] = [];
 
 function Harness() {
   const [targetVisible, setTargetVisible] = useState(true);
   window.appAnnotationHarness = {
     pointerDownCount: () => pointerDownCount,
     removeTarget: () => setTargetVisible(false),
-    submitCount: () => submitCount,
+    saveCount: () => saved.length,
+    savedThreadId: () => saved.at(-1)?.threadId ?? null,
   };
   return (
     <main>
-      <AppAnnotation />
+      <AppAnnotation
+        threadId="thread-1"
+        onSave={(draft) => saved.push(draft)}
+        reopenRequest={null}
+      />
       {targetVisible ? (
         <button
           data-testid="business-target"

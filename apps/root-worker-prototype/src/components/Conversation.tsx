@@ -474,7 +474,7 @@ export const MessageRow = memo(function MessageRow({
               <div
                 key={entry.id}
                 className={
-                  entry.browserAnnotation
+                  entry.annotation
                     ? "browser-annotation-entry"
                     : "message-bubble"
                 }
@@ -498,35 +498,43 @@ function renderMessageEntryContent(
   onOpenLocalFile?: (path: string) => void,
   onOpenUserLink?: OpenUserLink,
 ) {
-  if (entry.browserAnnotation) {
-    const annotation = entry.browserAnnotation;
+  if (entry.annotation) {
+    const annotation = entry.annotation;
+    const browserSource =
+      annotation.source.type === "browser_dom" ? annotation.source : null;
     return (
-      <section className="browser-annotation-audit">
-        <div className="browser-annotation-audit-head">
+      <section className="conversation-annotation-audit">
+        <div className="conversation-annotation-audit-head">
           <div>
-            <strong>Browser Annotation</strong>
-            <span>{annotation.pageTitle || annotation.pageUrl}</span>
+            <strong>
+              {browserSource ? "Browser DOM Annotation" : "App DOM Annotation"}
+            </strong>
+            <span>
+              {browserSource
+                ? browserSource.pageTitle || browserSource.pageUrl
+                : "Morpheus UI"}
+            </span>
           </div>
-          <button
+          {browserSource ? <button
             type="button"
-            onClick={() => onOpenUserLink?.(annotation.pageUrl, "internal")}
+            onClick={() => onOpenUserLink?.(browserSource.pageUrl, "internal")}
           >
             Open in browser
-          </button>
+          </button> : null}
         </div>
-        <a
-          href={annotation.pageUrl}
+        {browserSource ? <a
+          href={browserSource.pageUrl}
           onClick={(event) => {
             event.preventDefault();
             onOpenUserLink?.(
-              annotation.pageUrl,
+              browserSource.pageUrl,
               userLinkDispositionForActivation(event),
             );
           }}
         >
-          {annotation.pageUrl}
-        </a>
-        <div className="browser-annotation-audit-selections">
+          {browserSource.pageUrl}
+        </a> : null}
+        <div className="conversation-annotation-audit-selections">
           {annotation.selections.map((selection) => (
             <span key={selection.id} title={selection.selectorHint}>
               {selection.summary}
@@ -536,7 +544,9 @@ function renderMessageEntryContent(
         </div>
         {annotation.comment ? <p>{annotation.comment}</p> : null}
         <footer>
-          <span>Tab {annotation.browserTabId}</span>
+          <span>
+            {browserSource ? `Tab ${browserSource.browserTabId}` : "Morpheus App"}
+          </span>
           <span>Sent to {annotation.destinationThreadId}</span>
           <span className="success">Delivered</span>
         </footer>

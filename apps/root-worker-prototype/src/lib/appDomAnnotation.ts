@@ -63,6 +63,33 @@ export function describeAppAnnotationElement(
   };
 }
 
+export function resolveAppAnnotationElement(
+  descriptor: AppDomAnnotationDescriptor,
+  documentRef: Document = document,
+): HTMLElement | null {
+  const candidates = Array.from(
+    documentRef.querySelectorAll<HTMLElement>(descriptor.tag),
+  ).filter((element) => {
+    if (!isAnnotatableElement(element)) {
+      return false;
+    }
+    const candidate = describeAppAnnotationElement(element);
+    return (
+      candidate.surface === descriptor.surface &&
+      candidate.region === descriptor.region &&
+      candidate.tag === descriptor.tag &&
+      candidate.role === descriptor.role &&
+      candidate.label === descriptor.label &&
+      candidate.textExcerpt === descriptor.textExcerpt &&
+      candidate.ancestryHints.length === descriptor.ancestryHints.length &&
+      candidate.ancestryHints.every(
+        (hint, index) => hint === descriptor.ancestryHints[index],
+      )
+    );
+  });
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
 export function isProtectedAnnotationNode(value: EventTarget | null): boolean {
   if (!(value instanceof Element)) {
     return false;

@@ -343,6 +343,7 @@ export function BrowserPanel({
   onAddBrowserAnnotationToPrompt,
   onSendBrowserAnnotation,
   reopenAnnotationRequest,
+  draftBrowserAnnotations = [],
 }: {
   active?: boolean;
   variant?: "manager" | "workspace";
@@ -802,13 +803,20 @@ export function BrowserPanel({
         }
         const draft: BrowserAnnotationDraft = {
           version: 1,
+          revision:
+            (draftBrowserAnnotations.find(
+              (annotation) => annotation.id === draftId,
+            )?.revision ?? 0) + 1,
           id: draftId,
           threadId,
-          browserTabId: payload.tabId,
-          annotationSessionId,
-          page: {
+          source: {
+            type: "browser_dom",
+            browserTabId: payload.tabId,
+            annotationSessionId,
+            page: {
             url: (activeTab.url ?? "").slice(0, 2_048),
             title: (activeTab.title ?? "").slice(0, 256),
+            },
           },
           selections: [selection],
           comment: payload.event.comment.trim().slice(0, 1_200),
@@ -912,6 +920,7 @@ export function BrowserPanel({
       clearAnnotationModeRequest,
       onAddBrowserAnnotationToPrompt,
       onSendBrowserAnnotation,
+      draftBrowserAnnotations,
       removeAnnotationEnabledTab,
       restoreAnnotationEditor,
       setAnnotationMode,
@@ -992,16 +1001,16 @@ export function BrowserPanel({
     if (
       !annotation ||
       !activeTab ||
-      annotation.browserTabId !== activeTab.id ||
+      annotation.source.browserTabId !== activeTab.id ||
       annotation.threadId !== activeRelatedThreadId
     ) {
       return;
     }
     setAnnotationSession({
-      key: `${annotation.threadId}\u001f${annotation.browserTabId}\u001f${annotation.annotationSessionId}`,
+      key: `${annotation.threadId}\u001f${annotation.source.browserTabId}\u001f${annotation.source.annotationSessionId}`,
       threadId: annotation.threadId,
-      browserTabId: annotation.browserTabId,
-      annotationSessionId: annotation.annotationSessionId,
+      browserTabId: annotation.source.browserTabId,
+      annotationSessionId: annotation.source.annotationSessionId,
       draftId: annotation.id,
       selections: annotation.selections,
       lastDelivery: "prompt",

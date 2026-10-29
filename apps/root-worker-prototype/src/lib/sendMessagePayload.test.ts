@@ -83,13 +83,17 @@ test("buildSendMessagePayload includes the selected thread run config", () => {
 test("buildSendMessagePayload includes browser annotation input", () => {
   const browserAnnotation = {
     version: 1 as const,
+    revision: 1,
     id: "draft-annotation-1",
     threadId: "thread-1",
-    annotationSessionId: "annotation-1",
-    browserTabId: "browser-tab-1",
-    page: {
-      url: "https://example.com/settings",
-      title: "Settings",
+    source: {
+      type: "browser_dom" as const,
+      annotationSessionId: "annotation-1",
+      browserTabId: "browser-tab-1",
+      page: {
+        url: "https://example.com/settings",
+        title: "Settings",
+      },
     },
     comment: "Tighten this copy",
     createdAtMs: 1_700_000_000_000,
@@ -110,11 +114,11 @@ test("buildSendMessagePayload includes browser annotation input", () => {
         text: "",
         skills: [],
         images: [],
-        browserAnnotations: [browserAnnotation],
+        annotations: [browserAnnotation],
       },
       thread: makeThread(),
       threadId: "thread-1",
-    }).browserAnnotations,
+    }).annotations,
     [browserAnnotation],
   );
 });

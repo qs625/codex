@@ -61,7 +61,7 @@ import {
   type ConversationSearchResponse,
 } from "../lib/conversationSearch";
 import { isVoiceCaptureToggleDisabled } from "../lib/voiceCaptureState";
-import type { BrowserAnnotationDraft } from "../lib/browserAnnotation";
+import type { ConversationAnnotationDraft } from "../lib/browserAnnotation";
 import type { ComposerDraft } from "../lib/composerDraft";
 import {
   buildComposerSlashSuggestions,
@@ -1326,10 +1326,10 @@ export function ConversationPanel({
   onOpenLocalFile,
   onOpenArtifactUrl,
   onPauseGoal,
-  onRemoveDraftBrowserAnnotation,
+  onRemoveDraftAnnotation,
   onRemoveDraftImage,
   onRemoveDraftSkill,
-  onReopenDraftBrowserAnnotation,
+  onReopenDraftAnnotation,
   onRespondApproval,
   onResumeGoal,
   onRunSlashCommand,
@@ -1376,10 +1376,10 @@ export function ConversationPanel({
   onOpenLocalFile: (target: string) => void;
   onOpenArtifactUrl: (url: string) => void;
   onPauseGoal: () => void;
-  onRemoveDraftBrowserAnnotation: (annotation: BrowserAnnotationDraft) => void;
+  onRemoveDraftAnnotation: (annotation: ConversationAnnotationDraft) => void;
   onRemoveDraftImage: (imageId: string) => void;
   onRemoveDraftSkill: (path: string) => void;
-  onReopenDraftBrowserAnnotation: (annotation: BrowserAnnotationDraft) => void;
+  onReopenDraftAnnotation: (annotation: ConversationAnnotationDraft) => void;
   onRespondApproval: (
     request: ApprovalRequest,
     decision: ApprovalDecision,
@@ -1408,7 +1408,7 @@ export function ConversationPanel({
     text: draft,
     images: draftImages,
     skills: draftSkills,
-    browserAnnotations: draftBrowserAnnotations = [],
+    annotations: draftAnnotations = [],
   } = composerDraft;
   const activeTurnId = getInterruptibleTurn(selectedThread)?.id ?? null;
   const isThinking = isThreadThinking(selectedThread, {
@@ -1847,45 +1847,47 @@ export function ConversationPanel({
             className="composer-file-input"
             onChange={onHandleImageSelection}
           />
-          {draftBrowserAnnotations.length > 0 ? (
+          {draftAnnotations.length > 0 ? (
             <div
-              className="composer-browser-annotation-strip"
-              aria-label="Browser annotations"
+              className="composer-annotation-strip"
+              aria-label="Conversation annotations"
             >
-              {draftBrowserAnnotations.map((annotation) => (
+              {draftAnnotations.map((annotation) => (
                 <div
                   key={annotation.id}
-                  className="composer-browser-annotation-card"
+                  className="composer-annotation-card"
                 >
                   <button
                     type="button"
-                    className="composer-browser-annotation-open"
-                    aria-label={`Reopen browser annotation for ${
-                      annotation.page.title || annotation.page.url
-                    }`}
-                    onClick={() => onReopenDraftBrowserAnnotation(annotation)}
+                    className="composer-annotation-open"
+                    aria-label="Reopen annotation"
+                    onClick={() => onReopenDraftAnnotation(annotation)}
                   >
-                    <span className="composer-browser-annotation-title">
-                      {annotation.page.title || annotation.page.url}
+                    <span className="composer-annotation-title">
+                      {annotation.source.type === "browser_dom"
+                        ? annotation.source.page.title ||
+                          annotation.source.page.url
+                        : "Morpheus UI"}
                     </span>
-                    <span className="composer-browser-annotation-meta">
-                      Tab {annotation.browserTabId} ·{" "}
+                    <span className="composer-annotation-meta">
+                      {annotation.source.type === "browser_dom"
+                        ? `Browser DOM · Tab ${annotation.source.browserTabId}`
+                        : "App DOM"}{" "}
+                      ·{" "}
                       {annotation.selections.length}{" "}
                       {annotation.selections.length === 1
                         ? "selection"
                         : "selections"}
                     </span>
-                    <span className="composer-browser-annotation-comment">
+                    <span className="composer-annotation-comment">
                       {annotation.comment || "No draft comment"}
                     </span>
                   </button>
                   <button
                     type="button"
-                    className="composer-browser-annotation-remove"
-                    aria-label={`Remove browser annotation for ${
-                      annotation.page.title || annotation.page.url
-                    }`}
-                    onClick={() => onRemoveDraftBrowserAnnotation(annotation)}
+                    className="composer-annotation-remove"
+                    aria-label="Remove annotation"
+                    onClick={() => onRemoveDraftAnnotation(annotation)}
                   >
                     ×
                   </button>
@@ -2083,7 +2085,7 @@ export function ConversationPanel({
                       (!draft.trim() &&
                         draftImages.length === 0 &&
                         draftSkills.length === 0 &&
-                        draftBrowserAnnotations.length === 0)
+                        draftAnnotations.length === 0)
                 }
                 aria-label={activeTurnId ? "Stop current turn" : "Send message"}
                 onClick={activeTurnId ? onStopTurn : onSendMessage}

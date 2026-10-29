@@ -93,8 +93,9 @@ import {
 } from "./lib/images";
 import type { OpenUserLink } from "./lib/markdown";
 import {
-  upsertBrowserAnnotationDraft,
+  upsertConversationAnnotationDraft,
   type BrowserAnnotationDraft,
+  type ConversationAnnotationDraft,
 } from "./lib/browserAnnotation";
 import {
   LEFT_PANEL_WIDTH_RATIO,
@@ -567,6 +568,10 @@ function App() {
   ] = useState<{ tabId: string; token: number } | null>(null);
   const [browserAnnotationReopenRequest, setBrowserAnnotationReopenRequest] =
     useState<{ annotation: BrowserAnnotationDraft; token: number } | null>(
+      null,
+    );
+  const [appAnnotationReopenRequest, setAppAnnotationReopenRequest] =
+    useState<{ annotation: ConversationAnnotationDraft; token: number } | null>(
       null,
     );
   const [
@@ -2655,7 +2660,7 @@ function App() {
       (!draftToSend.text.trim() &&
         draftToSend.images.length === 0 &&
         draftToSend.skills.length === 0 &&
-        (draftToSend.browserAnnotations?.length ?? 0) === 0)
+        (draftToSend.annotations?.length ?? 0) === 0)
     ) {
       return;
     }
@@ -2734,12 +2739,12 @@ function App() {
     } as const;
   }
 
-  function addBrowserAnnotationToPrompt(annotation: BrowserAnnotationDraft) {
+  function addAnnotationToPrompt(annotation: ConversationAnnotationDraft) {
     updateComposerDraftForThread(annotation.threadId, (draft) => {
-      const annotations = draft.browserAnnotations ?? [];
+      const annotations = draft.annotations ?? [];
       return {
         ...draft,
-        browserAnnotations: upsertBrowserAnnotationDraft(
+        annotations: upsertConversationAnnotationDraft(
           annotations,
           annotation,
         ),
@@ -2747,20 +2752,27 @@ function App() {
     });
   }
 
-  function removeDraftBrowserAnnotation(annotation: BrowserAnnotationDraft) {
+  function removeDraftAnnotation(annotation: ConversationAnnotationDraft) {
     updateComposerDraftForThread(annotation.threadId, (draft) => ({
       ...draft,
-      browserAnnotations: (draft.browserAnnotations ?? []).filter(
+      annotations: (draft.annotations ?? []).filter(
         (candidate) => candidate.id !== annotation.id,
       ),
     }));
   }
 
-  function reopenDraftBrowserAnnotation(annotation: BrowserAnnotationDraft) {
+  function reopenDraftAnnotation(annotation: ConversationAnnotationDraft) {
+    if (annotation.source.type === "app_dom") {
+      setAppAnnotationReopenRequest((current) => ({
+        annotation,
+        token: (current?.token ?? 0) + 1,
+      }));
+      return;
+    }
     const workspaceTab = workspaceTabsRef.current.find(
       (tab) =>
         tab.kind === "browser" &&
-        tab.browserTabId === annotation.browserTabId,
+        tab.browserTabId === annotation.source.browserTabId,
     );
     if (workspaceTab) {
       setActiveWorkspaceTabId(workspaceTab.id);
@@ -2768,7 +2780,7 @@ function App() {
       setRightPanelView("browser");
       setIsRightPanelCollapsed(false);
       setRightPanelBrowserTabFocusRequest((current) => ({
-        tabId: annotation.browserTabId,
+        tabId: annotation.source.browserTabId,
         token: (current?.token ?? 0) + 1,
       }));
     }
@@ -2793,7 +2805,7 @@ function App() {
       text: "",
       skills: [],
       images: [],
-      browserAnnotations: [annotation],
+      annotations: [annotation],
     };
     const submission = submitComposerDraftToThread({
       draft,
@@ -3945,6 +3957,12 @@ function App() {
     try {
       const preview = (await window.codexDesktop.readLocalFile(
         target,
+        selectedThread?.id
+          ? {
+              preferLocalHtml: true,
+              threadId: selectedThread.id,
+            }
+          : undefined,
       )) as FilePreview;
       if (
         filePreviewRequestTokenRef.current !== requestToken ||
@@ -3978,6 +3996,25 @@ function App() {
   }
 
   async function handleOpenLocalFile(target: string) {
+    if (selectedThread?.id) {
+      try {
+        const preview = (await window.codexDesktop.readLocalFile(target, {
+          preferLocalHtml: true,
+          threadId: selectedThread.id,
+        })) as FilePreview;
+        if (preview.localDocument?.url) {
+          handleOpenArtifactUrl(preview.localDocument.url);
+          return;
+        }
+        upsertWorkspaceObjectTab(
+          workspaceTabForFile(preview, selectedTreeRootId),
+        );
+        return;
+      } catch (localDocumentError) {
+        setError(toErrorMessage(localDocumentError));
+        return;
+      }
+    }
     await openFilePathInWorkspace(target);
   }
 
@@ -4207,11 +4244,11 @@ function App() {
       return;
     }
 
-    if (!filePreview.browserUrl) {
+    if (!filePreview.localDocument?.url) {
       setError("A safe browser preview is unavailable for this HTML file.");
       return;
     }
-    handleOpenArtifactUrl(filePreview.browserUrl);
+    handleOpenArtifactUrl(filePreview.localDocument.url);
   }
 
   function updateFilePreviewAfterSave(
@@ -5160,7 +5197,11 @@ function App() {
             >
               <PlusIcon />
             </button>
-            <AppAnnotation />
+            <AppAnnotation
+              threadId={selectedThreadId}
+              onSave={addAnnotationToPrompt}
+              reopenRequest={appAnnotationReopenRequest}
+            />
           </div>
           {workspaceAddMenuOpen && workspaceAddMenuPosition ? (
             <div
@@ -5265,13 +5306,13 @@ function App() {
                 onOpenLocalFile={(target) => void handleOpenLocalFile(target)}
                 onOpenArtifactUrl={handleOpenArtifactUrl}
                 onPauseGoal={pauseCurrentThreadGoal}
-                onRemoveDraftBrowserAnnotation={
-                  removeDraftBrowserAnnotation
+                onRemoveDraftAnnotation={
+                  removeDraftAnnotation
                 }
                 onRemoveDraftImage={removeDraftImage}
                 onRemoveDraftSkill={removeDraftSkill}
-                onReopenDraftBrowserAnnotation={
-                  reopenDraftBrowserAnnotation
+                onReopenDraftAnnotation={
+                  reopenDraftAnnotation
                 }
                 onRespondApproval={(request, decision) =>
                   void respondToApprovalRequest(request, decision)
@@ -5390,7 +5431,7 @@ function App() {
                   }}
                   onOpenRelatedThread={selectThread}
                   onAddBrowserAnnotationToPrompt={
-                    addBrowserAnnotationToPrompt
+                    (annotation) => addAnnotationToPrompt(annotation)
                   }
                   onSendBrowserAnnotation={sendBrowserAnnotation}
                   reopenAnnotationRequest={browserAnnotationReopenRequest}
@@ -5398,7 +5439,10 @@ function App() {
                     getComposerDraft(
                       composerDraftsByThreadId,
                       activeWorkspaceTab.threadId ?? null,
-                    ).browserAnnotations ?? []
+                    ).annotations?.filter(
+                      (annotation): annotation is BrowserAnnotationDraft =>
+                        annotation.source.type === "browser_dom",
+                    ) ?? []
                   }
                   onWorkspaceBrowserTabBound={(tab) =>
                     bindWorkspaceBrowserTab(activeWorkspaceTab.id, tab)
@@ -5487,11 +5531,16 @@ function App() {
                 void ensureThreadSubscribed(threadId);
               }
             }}
-            onAddBrowserAnnotationToPrompt={addBrowserAnnotationToPrompt}
+            onAddBrowserAnnotationToPrompt={(annotation) =>
+              addAnnotationToPrompt(annotation)
+            }
             onSendBrowserAnnotation={sendBrowserAnnotation}
             browserAnnotationReopenRequest={browserAnnotationReopenRequest}
             draftBrowserAnnotations={
-              selectedComposerDraft.browserAnnotations ?? []
+              selectedComposerDraft.annotations?.filter(
+                (annotation): annotation is BrowserAnnotationDraft =>
+                  annotation.source.type === "browser_dom",
+              ) ?? []
             }
             onOpenBrowserTabInWorkspace={openBrowserInWorkspace}
             onBrowserTabIdsChange={pruneMissingWorkspaceBrowserTabs}

@@ -32,7 +32,7 @@ import {
 } from "./conversationFormatting";
 import {
   attachmentsFromUserInput,
-  browserAnnotationsFromUserInput,
+  annotationsFromUserInput,
   formatUserInputContent,
 } from "./conversationUserInput";
 import {
@@ -655,18 +655,18 @@ function buildConversationItemEntries(
         attachments,
       }]
       : [];
-    for (const [index, annotation] of browserAnnotationsFromUserInput(
+    for (const [index, annotation] of annotationsFromUserInput(
       item.content,
     ).entries()) {
       entries.push({
-        id: `${item.id}:browser-annotation:${index}`,
+        id: `${item.id}:annotation:${index}`,
         kind: "message",
         author: "You",
         role: "user",
         text: "",
         timestamp,
         attachments: [],
-        browserAnnotation: annotation,
+        annotation,
       });
     }
     return entries;

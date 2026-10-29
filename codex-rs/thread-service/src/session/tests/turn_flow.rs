@@ -8,6 +8,7 @@ use protocol::protocol::CodexErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::Event;
 use protocol::user_input::UserInput;
+use protocol::user_input::ConversationAnnotationSource;
 use serial_test::serial;
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -19,6 +20,21 @@ use std::sync::atomic::Ordering as AtomicOrdering;
 const OLD_CONTEXT_WINDOW_FATAL_PREFIX: &str = "Codex ran out of room in the model's context window";
 const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
     "Start a new thread or clear earlier history before retrying";
+
+fn browser_annotation_input() -> UserInput {
+    UserInput::ConversationAnnotation {
+        id: "annotation".to_string(),
+        destination_thread_id: "thread".to_string(),
+        source: ConversationAnnotationSource::BrowserDom {
+            annotation_session_id: "annotation-session".to_string(),
+            browser_tab_id: "tab".to_string(),
+            page_url: "https://example.com".to_string(),
+            page_title: "Example".to_string(),
+        },
+        comment: "comment".to_string(),
+        selections: Vec::new(),
+    }
+}
 
 fn legacy_boundary_from_initialization(
     initialization: &protocol::items::InjectedContextItem,
@@ -71,15 +87,7 @@ fn deterministic_user_input_projection_is_reused_once() {
             name: "app".to_string(),
             path: "app://connector".to_string(),
         }],
-        vec![UserInput::BrowserAnnotation {
-            annotation_session_id: "annotation-session".to_string(),
-            browser_tab_id: "tab".to_string(),
-            page_url: "https://example.com".to_string(),
-            page_title: "Example".to_string(),
-            destination_thread_id: "thread".to_string(),
-            comment: "comment".to_string(),
-            selections: Vec::new(),
-        }],
+        vec![browser_annotation_input()],
         vec![
             UserInput::Text {
                 text: "mixed".to_string(),
@@ -97,15 +105,7 @@ fn deterministic_user_input_projection_is_reused_once() {
                 name: "app".to_string(),
                 path: "app://connector".to_string(),
             },
-            UserInput::BrowserAnnotation {
-                annotation_session_id: "annotation-session".to_string(),
-                browser_tab_id: "tab".to_string(),
-                page_url: "https://example.com".to_string(),
-                page_title: "Example".to_string(),
-                destination_thread_id: "thread".to_string(),
-                comment: "comment".to_string(),
-                selections: Vec::new(),
-            },
+            browser_annotation_input(),
         ],
     ];
 
@@ -186,15 +186,7 @@ fn cached_deterministic_projection_preserves_json_and_token_estimate() {
             name: "mention".to_string(),
             path: "app://connector".to_string(),
         }],
-        vec![UserInput::BrowserAnnotation {
-            annotation_session_id: "annotation-session".to_string(),
-            browser_tab_id: "tab".to_string(),
-            page_url: "https://example.com".to_string(),
-            page_title: "Example".to_string(),
-            destination_thread_id: "thread".to_string(),
-            comment: "comment".to_string(),
-            selections: Vec::new(),
-        }],
+        vec![browser_annotation_input()],
         vec![
             UserInput::Text {
                 text: "mixed".to_string(),
@@ -212,15 +204,7 @@ fn cached_deterministic_projection_preserves_json_and_token_estimate() {
                 name: "mention".to_string(),
                 path: "app://connector".to_string(),
             },
-            UserInput::BrowserAnnotation {
-                annotation_session_id: "annotation-session".to_string(),
-                browser_tab_id: "tab".to_string(),
-                page_url: "https://example.com".to_string(),
-                page_title: "Example".to_string(),
-                destination_thread_id: "thread".to_string(),
-                comment: "comment".to_string(),
-                selections: Vec::new(),
-            },
+            browser_annotation_input(),
         ],
     ];
 

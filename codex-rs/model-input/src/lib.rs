@@ -57,49 +57,19 @@ pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInp
                         Err(err) => vec![local_image_error_placeholder(&path, err)],
                     }
                 }
-                UserInput::BrowserAnnotation {
-                    annotation_session_id,
-                    browser_tab_id,
-                    page_url,
-                    page_title,
+                UserInput::ConversationAnnotation {
+                    id,
                     destination_thread_id,
+                    source,
                     comment,
                     selections,
                 } => vec![ContentItem::InputText {
-                    text: protocol::user_input::BrowserAnnotationInput {
-                        annotation_session_id,
-                        browser_tab_id,
-                        page_url,
-                        page_title,
+                    text: protocol::user_input::ConversationAnnotationInput {
+                        id,
                         destination_thread_id,
+                        source,
                         comment,
                         selections,
-                    }
-                    .prompt_text(),
-                }],
-                UserInput::AppAnnotation {
-                    request_id,
-                    annotation_id,
-                    surface,
-                    region,
-                    tag,
-                    role,
-                    label,
-                    text_excerpt,
-                    ancestry_hints,
-                    comment,
-                } => vec![ContentItem::InputText {
-                    text: protocol::user_input::AppAnnotationInput {
-                        request_id,
-                        annotation_id,
-                        surface,
-                        region,
-                        tag,
-                        role,
-                        label,
-                        text_excerpt,
-                        ancestry_hints,
-                        comment,
                     }
                     .prompt_text(),
                 }],
@@ -468,14 +438,17 @@ mod tests {
 
     #[test]
     fn browser_annotation_uses_the_canonical_provider_text() {
-        let input = protocol::user_input::BrowserAnnotationInput {
-            annotation_session_id: "session-1".to_string(),
-            browser_tab_id: "tab-1".to_string(),
-            page_url: "https://example.com/dashboard".to_string(),
-            page_title: "Dashboard".to_string(),
+        let input = protocol::user_input::ConversationAnnotationInput {
+            id: "annotation-1".to_string(),
             destination_thread_id: "thread-1".to_string(),
+            source: protocol::user_input::ConversationAnnotationSource::BrowserDom {
+                annotation_session_id: "session-1".to_string(),
+                browser_tab_id: "tab-1".to_string(),
+                page_url: "https://example.com/dashboard".to_string(),
+                page_title: "Dashboard".to_string(),
+            },
             comment: "Make the range configurable.".to_string(),
-            selections: vec![protocol::user_input::BrowserAnnotationSelection {
+            selections: vec![protocol::user_input::ConversationAnnotationSelection::BrowserDom {
                 id: "selection-1".to_string(),
                 summary: "Conversion chart".to_string(),
                 selector_hint: "section#conversion.chart".to_string(),
@@ -483,12 +456,10 @@ mod tests {
             }],
         };
         let expected = input.prompt_text();
-        let item = response_input_item_from_user_input(vec![UserInput::BrowserAnnotation {
-            annotation_session_id: input.annotation_session_id,
-            browser_tab_id: input.browser_tab_id,
-            page_url: input.page_url,
-            page_title: input.page_title,
+        let item = response_input_item_from_user_input(vec![UserInput::ConversationAnnotation {
+            id: input.id,
             destination_thread_id: input.destination_thread_id,
+            source: input.source,
             comment: input.comment,
             selections: input.selections,
         }]);
@@ -501,17 +472,26 @@ mod tests {
     }
 
     #[test]
-    fn app_annotation_is_typed_history_and_model_visible_text() {
-        let item = response_input_item_from_user_input(vec![UserInput::AppAnnotation {
-            request_id: "request-1".to_string(),
-            annotation_id: "annotation-1".to_string(),
-            surface: "morpheus_app".to_string(),
-            region: "conversation".to_string(),
-            tag: "article".to_string(),
-            role: Some("article".to_string()),
-            label: Some("Assistant response".to_string()),
-            text_excerpt: None,
-            ancestry_hints: vec!["main[role=main".to_string()],
+    fn app_dom_annotation_is_typed_history_and_model_visible_text() {
+        let item = response_input_item_from_user_input(vec![UserInput::ConversationAnnotation {
+            id: "annotation-1".to_string(),
+            destination_thread_id: "thread-1".to_string(),
+            source: protocol::user_input::ConversationAnnotationSource::AppDom {
+                surface: "morpheus_app".to_string(),
+            },
+            selections: vec![protocol::user_input::ConversationAnnotationSelection::AppDom {
+                id: "selection-1".to_string(),
+                summary: "Assistant response".to_string(),
+                descriptor: protocol::user_input::AppDomAnnotationDescriptor {
+                    surface: "morpheus_app".to_string(),
+                    region: "conversation".to_string(),
+                    tag: "article".to_string(),
+                    role: Some("article".to_string()),
+                    label: Some("Assistant response".to_string()),
+                    text_excerpt: None,
+                    ancestry_hints: vec!["main[role=main".to_string()],
+                },
+            }],
             comment: "Increase the spacing.".to_string(),
         }]);
 
@@ -519,7 +499,7 @@ mod tests {
             item,
             ResponseInputItem::Message { content, .. }
                 if matches!(content.as_slice(), [ContentItem::InputText { text }]
-                    if text.contains("Morpheus App DOM annotation")
+                    if text.contains("App DOM")
                         && text.contains("Increase the spacing."))
         ));
     }

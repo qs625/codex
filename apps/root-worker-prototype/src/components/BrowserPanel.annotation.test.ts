@@ -70,6 +70,7 @@ test("annotation teardown includes both ready and pending tabs without duplicate
 test("projects a bounded browser selection without raw DOM", () => {
   const selection = browserAnnotationSelectionFromEvent({
     version: 1,
+    revision: 1,
     type: "selected",
     action: "prompt",
     generation: 3,
@@ -132,23 +133,34 @@ test("annotation state keys are explicitly scoped to thread, tab, and session", 
     version: 1,
     id: "annotation-1",
     threadId: "thread-1",
-    browserTabId: "tab-1",
-    annotationSessionId: "tab-1:3",
-    page: {
-      url: "https://example.com/dashboard",
-      title: "Dashboard",
+    source: {
+      type: "browser_dom",
+      browserTabId: "tab-1",
+      annotationSessionId: "tab-1:3",
+      page: {
+        url: "https://example.com/dashboard",
+        title: "Dashboard",
+      },
     },
     selections: [],
     comment: "Make this action less prominent.",
     createdAtMs: 123,
   };
 
-  assert.equal(browserAnnotationKey(draft), "thread-1\u001ftab-1\u001ftab-1:3");
+  assert.equal(
+    browserAnnotationKey({
+      threadId: draft.threadId,
+      browserTabId: draft.source.browserTabId,
+      annotationSessionId: draft.source.annotationSessionId,
+    }),
+    "thread-1\u001ftab-1\u001ftab-1:3",
+  );
 });
 
 test("completed selection batches append, while reopening replaces the same draft", () => {
   const first: BrowserAnnotationDraft = {
     version: 1,
+    revision: 1,
     id: browserAnnotationBatchId(
       {
         threadId: "thread-1",
@@ -158,9 +170,12 @@ test("completed selection batches append, while reopening replaces the same draf
       "3:1",
     ),
     threadId: "thread-1",
-    browserTabId: "tab-1",
-    annotationSessionId: "tab-1:3",
-    page: { url: "https://example.com", title: "Example" },
+    source: {
+      type: "browser_dom",
+      browserTabId: "tab-1",
+      annotationSessionId: "tab-1:3",
+      page: { url: "https://example.com", title: "Example" },
+    },
     selections: [],
     comment: "First batch",
     createdAtMs: 1,

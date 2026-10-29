@@ -5166,13 +5166,13 @@ body.macos-window-chrome
   padding: 2px 2px 10px;
 }
 
-.composer-browser-annotation-strip {
+.composer-annotation-strip {
   display: grid;
   gap: 8px;
   padding: 2px 2px 10px;
 }
 
-.composer-browser-annotation-card {
+.composer-annotation-card {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -5183,7 +5183,7 @@ body.macos-window-chrome
   background: rgba(239, 246, 255, 0.82);
 }
 
-.composer-browser-annotation-open {
+.composer-annotation-open {
   display: grid;
   flex: 1 1 auto;
   gap: 2px;
@@ -5196,27 +5196,27 @@ body.macos-window-chrome
   cursor: pointer;
 }
 
-.composer-browser-annotation-title,
-.composer-browser-annotation-meta,
-.composer-browser-annotation-comment {
+.composer-annotation-title,
+.composer-annotation-meta,
+.composer-annotation-comment {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.composer-browser-annotation-title {
+.composer-annotation-title {
   color: #1e3a8a;
   font-size: 12px;
   font-weight: 650;
 }
 
-.composer-browser-annotation-meta,
-.composer-browser-annotation-comment {
+.composer-annotation-meta,
+.composer-annotation-comment {
   color: #64748b;
   font-size: 11px;
 }
 
-.composer-browser-annotation-remove {
+.composer-annotation-remove {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
@@ -7578,7 +7578,7 @@ body.macos-window-chrome
   flex: 1;
 }
 
-.browser-annotation-audit {
+.conversation-annotation-audit {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -7588,28 +7588,28 @@ body.macos-window-chrome
   background: #fff;
 }
 
-.browser-annotation-audit-head,
-.browser-annotation-audit footer {
+.conversation-annotation-audit-head,
+.conversation-annotation-audit footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.browser-annotation-audit-head > div {
+.conversation-annotation-audit-head > div {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 2px;
 }
 
-.browser-annotation-audit-head span,
-.browser-annotation-audit footer {
+.conversation-annotation-audit-head span,
+.conversation-annotation-audit footer {
   color: #78716c;
   font-size: 10px;
 }
 
-.browser-annotation-audit-head button {
+.conversation-annotation-audit-head button {
   min-height: 26px;
   padding: 0 8px;
   border: 1px solid rgba(15, 23, 42, 0.12);
@@ -7619,7 +7619,7 @@ body.macos-window-chrome
   cursor: pointer;
 }
 
-.browser-annotation-audit > a {
+.conversation-annotation-audit > a {
   overflow: hidden;
   color: #2563eb;
   font-size: 11px;
@@ -7627,13 +7627,13 @@ body.macos-window-chrome
   white-space: nowrap;
 }
 
-.browser-annotation-audit-selections {
+.conversation-annotation-audit-selections {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
 }
 
-.browser-annotation-audit-selections span {
+.conversation-annotation-audit-selections span {
   padding: 3px 7px;
   border-radius: 999px;
   background: rgba(37, 99, 235, 0.07);
@@ -7641,18 +7641,18 @@ body.macos-window-chrome
   font-size: 10px;
 }
 
-.browser-annotation-audit p {
+.conversation-annotation-audit p {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
 }
 
-.browser-annotation-audit footer {
+.conversation-annotation-audit footer {
   justify-content: flex-start;
   flex-wrap: wrap;
 }
 
-.browser-annotation-audit footer .success {
+.conversation-annotation-audit footer .success {
   color: #047857;
 }
 
