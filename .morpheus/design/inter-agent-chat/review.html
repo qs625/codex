@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Inter-agent Chat · UI Review Board</title>
+<style>
+:root{color-scheme:dark;--bg:#171719;--panel:#212124;--line:#3b3b40;--text:#f1f1f3;--muted:#aaaab2;--accent:#9ec1ff;--good:#8bd0a5;--warn:#ffd28e}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Inter,ui-sans-serif,system-ui,sans-serif;overflow-wrap:anywhere}a{color:var(--accent)}header,main{max-width:1500px;margin:auto}header{padding:44px 28px 18px}h1{font-size:34px;letter-spacing:-.03em;margin:0 0 8px}h2{font-size:23px;margin:0 0 12px}h3{font-size:17px;margin:18px 0 8px}.lede{color:var(--muted);max-width:900px}.status{display:inline-block;margin-top:12px;padding:6px 10px;border:1px solid #765f2e;border-radius:999px;color:var(--warn);font-size:13px}nav{position:sticky;top:0;z-index:20;background:#171719e8;backdrop-filter:blur(12px);border-block:1px solid var(--line);padding:10px 28px;overflow:auto;white-space:nowrap}nav a{margin-right:16px;text-decoration:none;color:#c9c9ce;font-size:13px}main{padding:18px 28px 80px;min-width:0}section{scroll-margin-top:62px;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:20px;margin:18px 0;min-width:0}.contract{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;min-width:0}.card{border:1px solid var(--line);border-radius:10px;padding:14px;background:#1b1b1e;min-width:0}.card ul{padding-left:20px}.callout{border-left:3px solid var(--accent);padding:8px 12px;background:#1a2332;border-radius:0 8px 8px 0}.flow{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:14px}.flow span{padding:6px 9px;background:#19191c;border-radius:7px}.grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-top:14px;align-items:start;min-width:0}figure{margin:0;min-width:0}img{display:block;width:100%;height:auto;border:1px solid #4a4a50;border-radius:10px;background:#111}figcaption{color:var(--muted);font-size:12px;margin-top:7px}.matrix{width:100%;border-collapse:collapse}.matrix th,.matrix td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:10px}.matrix th{color:#d7d7dc}.pass{color:var(--good)}code{font:13px ui-monospace,SFMono-Regular,monospace;color:#cbd9f0}.evidence{font-size:13px;color:var(--muted)}:focus-visible{outline:3px solid #8ebcff;outline-offset:3px}
+@media(max-width:900px){header,main{padding-inline:16px}.contract,.grid{grid-template-columns:1fr}.grid figure:first-child{order:0}.grid figure:nth-child(2){order:1}.grid figure:nth-child(3){order:2}.matrix{display:block;overflow-x:auto}section{padding:15px}h1{font-size:28px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Inter-agent Chat</h1>
+  <p class="lede">唯一权威 UI review board。把 parent conversation 从 lifecycle 流水改成真正的收发消息：用户在 composer 用 <code>@subagent</code> 选择一个已存在的收件人；Conversation 只展示实际发送与收到的 ordered content parts，绝不展示 child 的 starting / active / running / waiting / blocked / completed / cancelled / error。</p>
+  <span class="status">design_complete_awaiting_user_approval</span>
+</header>
+<nav aria-label="Review board sections"><a href="#authority">Authority</a><a href="#baseline">Baseline</a><a href="#references">References</a><a href="#contract">Contract</a><a href="#storyboard">Storyboard</a><a href="#typed">Typed ownership</a><a href="#implementation">Implementation</a><a href="#acceptance">Acceptance</a></nav>
+<main>
+<section id="authority" data-review-kind="authority">
+  <h2>Authority 与范围</h2>
+  <p>本文件 supersede <code>docs/superpowers/specs/spawn-followup-collaboration-ui-review.html</code> 及旧 spec 中“把 lifecycle 投影为 Conversation message”的设计。旧 review board 已移除；旧 Markdown 仅保留迁移指针。此设计不改变 runtime 能力，只定义已有 typed follow-up 内容的展示、composer 入口、错误恢复和独立审计归属。</p>
+  <div class="callout"><b>核心不变量：</b> lifecycle 变化不会在 parent Conversation 新增任何 row、card 或 message。状态只可在左侧 agent tree / member surface、child thread 自身或独立 Inspector 查询。</div>
+</section>
+
+<section id="baseline" data-review-kind="baseline">
+  <h2>真实安装态 baseline</h2>
+  <p>2026-10-29 通过当前 Electron CDP 捕获：Root Worker Prototype，Electron 37.10.3；console 0 error / 0 warning。保留 shell、tabs、左侧 agent tree、Conversation 内容列、composer、RightPanel 和现有浅色视觉密度。问题是 inter-agent tool/lifecycle 在 Conversation 内形成重卡与状态污染，破坏聊天顺序。</p>
+  <figure><img src="assets/baseline-installed-status-pollution.png" alt="当前安装态 Morpheus Conversation，显示过重 inter-agent 状态卡的真实 baseline"><figcaption>真实 baseline：来自当前安装 Runtime Capsule 的 Electron renderer；不是 mock。</figcaption></figure>
+</section>
+
+<section id="references" data-review-kind="reference-evidence">
+  <h2>真实聊天软件参考</h2>
+  <div class="contract">
+    <figure><img src="assets/reference-slack-mention-suggestions.gif" alt="Slack 官方帮助中心的真实 @mention suggestion 动图"><figcaption>Slack 官方帮助中心「Use mentions in Slack」，2026-10-29 获取。采用：输入 @ 后就地建议、选择后形成明确 mention token、普通 message 流。拒绝：多人通知语义、presence/read receipt、Slack 品牌与频道模型。</figcaption></figure>
+    <figure><img src="assets/reference-slack-duplicate-name.png" alt="Slack 官方帮助中心的真实重名 mention 消歧截图"><figcaption>Slack 官方帮助中心重名消歧截图。采用：重名时必须显式选择唯一对象。拒绝：依赖文本猜路径、隐式选中第一个匹配。</figcaption></figure>
+  </div>
+  <p class="evidence">Teams 官方说明也验证同一基础模式：输入 @、从出现的菜单选择、再发送。Morpheus 选择更小的 contract：每条 composer message 仅允许一个 subagent 收件人，避免 broadcast、部分成功和多目标重试语义。</p>
+</section>
+
+<section id="contract" data-review-kind="interaction-contract">
+  <h2>交互 contract</h2>
+  <div class="contract">
+    <div class="card"><h3>入口与收件人</h3><ul><li>在 parent composer 任意空白或文字后输入 <code>@</code> 打开当前 parent 可寻址、未关闭 subagent suggestion。</li><li>仅允许一个 recipient。选中后生成不可拆分 mention token；再次输入 @ 提示“每条消息仅一个收件人”。</li><li>显示名优先；同名项同时显示短 canonical path / parent 分支作为消歧辅助，但发送绑定 typed agent identity，不靠 UI 文本反解。</li><li>↑/↓ 移动 active option，Enter/Tab 选择，Esc 关闭并保留输入；无匹配时提供“没有可用成员”，不自动 spawn。</li></ul></div>
+    <div class="card"><h3>发送与内容</h3><ul><li>发送调用真实 typed follow-up transaction；outgoing message 只在 runtime 确认 accepted/delivered 后进入 Conversation。</li><li>outgoing 像普通聊天气泡，明确显示 <code>You → @recipient</code>；incoming follow-up/report 左对齐显示 <code>@sender → You</code>。</li><li>text/image parts 严格保持 typed 顺序；附件有文件名、类型、尺寸和可访问名称。</li><li>无 delivery/read receipt、typing、presence；timestamp 仅为消息事件时间。</li></ul></div>
+    <div class="card"><h3>Spawn 与不可用目标</h3><ul><li>@ 只寻址已存在 subagent；创建新成员仍走明确 spawn action，并在 agent tree 出现后才可被 suggestion 选择。</li><li>目标不存在、已关闭或在发送前变为不可用：不生成伪 outgoing message；composer 保留草稿/附件并显示 typed recipient error。</li><li>错误动作：Remove recipient、Open thread/history；只有 delivery 可安全重试时显示 Retry。</li></ul></div>
+    <div class="card"><h3>状态与审计</h3><ul><li>Conversation 禁止 lifecycle projection：starting/active/running/waiting/blocked/completed/cancelled/error 均不成为消息。</li><li>状态入口：左侧 agent tree/member surface；child thread 自身；独立 Inspector。Conversation 可通过 @member 导航 child thread。</li><li>选择一条真实 message 可在独立 Tool Inspector 查看完整 params/result/provider/replay；RightPanel route、selection、width、scroll 不变。</li><li>reload 从 persisted typed message facts 重建；绝不从 raw marker、assistant JSON 或 lifecycle 文案反解消息。</li></ul></div>
+  </div>
+</section>
+
+<div id="storyboard" aria-label="Storyboard">
+<section id="step-01-suggest" data-review-kind="storyboard-step"><h2>01 · 输入 @，打开成员建议</h2><div class="flow"><span>前置：parent composer 聚焦</span><span>动作：输入 @rev</span><span>下一步：键盘选择唯一 recipient</span></div><div class="grid"><figure><img src="assets/state-suggest.png" alt="完整 Morpheus UI，composer 上方显示 reviewer 与 owner_main 的 @mention suggestion"><figcaption>动作后完整 UI：listbox 紧邻 composer；active option 同时显示 display name 与分支路径。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前安装态 Morpheus 状态卡污染 baseline"><figcaption>Baseline：保留 shell/Conversation/composer。</figcaption></figure><figure><img src="assets/reference-slack-mention-suggestions.gif" alt="Slack 官方 @mention suggestion 真实动图"><figcaption>参考：采用就地 suggestion；拒绝多人 mention 与通知语义。</figcaption></figure></div></section>
+
+<section id="step-02-selected" data-review-kind="storyboard-step"><h2>02 · 选择 recipient，形成 mention token</h2><div class="flow"><span>前置：suggestion 打开</span><span>动作：Enter 选择 reviewer</span><span>下一步：输入消息或移除 token</span></div><div class="grid"><figure><img src="assets/state-selected.png" alt="完整 Morpheus UI，composer 内 reviewer mention token 已选中并带消息草稿"><figcaption>mention token 绑定 typed identity；视觉显示名不承担 runtime 解析。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前 composer baseline"><figcaption>Baseline：复用现有 composer 边界。</figcaption></figure><figure><img src="assets/reference-slack-duplicate-name.png" alt="Slack 官方重名 mention 消歧截图"><figcaption>参考：采用显式唯一选择；拒绝模糊自动匹配。</figcaption></figure></div></section>
+
+<section id="step-03-sent" data-review-kind="storyboard-step"><h2>03 · 真实发送后展示 outgoing message</h2><div class="flow"><span>前置：recipient + 非空内容</span><span>动作：发送并收到 typed acceptance</span><span>下一步：继续对话或打开 member thread</span></div><div class="grid"><figure><img src="assets/state-sent.png" alt="完整 Morpheus UI，parent Conversation 右侧显示发送给 reviewer 的普通聊天消息"><figcaption>只有真实 accepted message 进入流；不附带 active/running 状态。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="旧 inter-agent 重卡 baseline"><figcaption>Baseline：移除 tool/lifecycle 重卡。</figcaption></figure><figure><img src="assets/reference-slack-mention-suggestions.gif" alt="Slack 官方 mention 后发送真实消息参考"><figcaption>参考：采用 mention 与 message 合一；拒绝 read receipt。</figcaption></figure></div></section>
+
+<section id="step-04-incoming" data-review-kind="storyboard-step"><h2>04 · 收到真实 reply/report</h2><div class="flow"><span>前置：runtime 收到 typed follow-up content</span><span>动作：投影 incoming message</span><span>下一步：回复或导航 sender thread</span></div><div class="grid"><figure><img src="assets/state-incoming.png" alt="完整 Morpheus UI，reviewer 的真实回复作为左对齐普通消息显示"><figcaption>显示实际内容、sender、方向与时间；不显示 sender lifecycle。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前 incoming 状态混杂 baseline"><figcaption>Baseline：状态和内容原先混杂。</figcaption></figure><figure><img src="assets/reference-slack-mention-suggestions.gif" alt="Slack 官方真实消息流参考"><figcaption>参考：采用普通 message sequence；拒绝 bot 状态流水。</figcaption></figure></div></section>
+
+<section id="step-05-parts" data-review-kind="storyboard-step"><h2>05 · Ordered text/image parts 与附件</h2><div class="flow"><span>前置：草稿含 text → image → text</span><span>动作：发送成功</span><span>下一步：打开附件或继续回复</span></div><div class="grid"><figure><img src="assets/state-parts.png" alt="基于真实白色 Root Worker baseline 的完整 Morpheus UI，outgoing message 按文字图片文字顺序展示附件"><figcaption>parts 顺序与 typed payload 完全一致；附件保持独立可访问项。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前 inter-agent 内容 baseline"><figcaption>Baseline：保留真实 Projects、Conversation、Browser RightPanel 与 composer。</figcaption></figure><figure><img src="assets/reference-evidence-gap.png" alt="此步骤缺少可验证外部附件顺序参考截图的证据缺口卡"><figcaption>证据缺口：未找到能证明 typed text→image→text 顺序的合适聊天软件截图；不再用 Slack mention 图代替，按 acceptance 在真实实现验收。</figcaption></figure></div></section>
+
+<section id="step-06-long" data-review-kind="storyboard-step"><h2>06 · 长消息有界展开</h2><div class="flow"><span>前置：incoming 正文超过 8 行或 1200 字符</span><span>动作：默认折叠</span><span>下一步：Show full message / Show less</span></div><div class="grid"><figure><img src="assets/state-long.png" alt="基于真实白色 Root Worker baseline 的完整 Morpheus UI，reviewer 长消息折叠并显示 Show full message"><figcaption>折叠只改变视觉 disclosure，不改变 message identity；展开后焦点留在同一控制。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前超长卡片 baseline"><figcaption>Baseline：真实 shell 与 Browser RightPanel 不变。</figcaption></figure><figure><img src="assets/reference-evidence-gap.png" alt="此步骤缺少可验证外部长消息 disclosure 参考截图的证据缺口卡"><figcaption>证据缺口：未找到与本 contract 匹配的真实长消息 disclosure 截图；按实现态 keyboard/focus 验收。</figcaption></figure></div></section>
+
+<section id="step-07-failure" data-review-kind="storyboard-step"><h2>07 · Delivery failure 可安全重试</h2><div class="flow"><span>前置：发送尚未确认且可确定未投递</span><span>动作：typed delivery failure</span><span>下一步：Retry 或编辑草稿</span></div><div class="grid"><figure><img src="assets/state-failure.png" alt="基于真实白色 Root Worker baseline 的完整 Morpheus UI，未发送草稿在 composer 内显示 Retry 错误"><figcaption>失败项不是已发送 message；草稿和附件保留。ambiguous side effect 不提供盲重试。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前错误展示 baseline"><figcaption>Baseline：真实 composer 内恢复，错误不伪装成 child status。</figcaption></figure><figure><img src="assets/reference-evidence-gap.png" alt="此步骤缺少可验证 typed delivery failure 参考截图的证据缺口卡"><figcaption>证据缺口：常规聊天错误无法证明 Morpheus 的 typed side-effect 边界；以 definite/ambiguous acceptance 验收。</figcaption></figure></div></section>
+
+<section id="step-08-unavailable" data-review-kind="storyboard-step"><h2>08 · Recipient 不存在或已关闭</h2><div class="flow"><span>前置：选中后目标关闭 / stale</span><span>动作：发送前 typed validation 失败</span><span>下一步：Remove recipient 或 Open thread</span></div><div class="grid"><figure><img src="assets/state-unavailable.png" alt="完整 Morpheus UI，composer 显示 reviewer recipient unavailable 且保留草稿"><figcaption>不生成伪 message，不自动 spawn 替代目标，不从 @文本猜测另一个 agent。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前 recipient 错误 baseline"><figcaption>Baseline：错误恢复归 composer。</figcaption></figure><figure><img src="assets/reference-slack-duplicate-name.png" alt="Slack 官方重名消歧参考"><figcaption>参考：采用明确身份边界；拒绝 silent fallback。</figcaption></figure></div></section>
+
+<section id="step-09-audit" data-review-kind="storyboard-step"><h2>09 · 独立 Tool Inspector 审计</h2><div class="flow"><span>前置：真实 message 已存在；Browser RightPanel 已打开</span><span>动作：选择 message audit affordance</span><span>下一步：查看 transaction 或关闭 Inspector</span></div><div class="grid"><figure><img src="assets/state-audit.png" alt="基于真实白色 Root Worker baseline 的完整 UI，中央 workspace edge 打开 Tool Inspector，最右 Browser RightPanel 保持原 route 宽度和内容"><figcaption>Inspector 占中央 workspace edge；最右真实 Browser RightPanel 同屏保留且标注 unchanged。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前真实 Browser RightPanel baseline"><figcaption>前后证据：最右 Browser 的 route、width、selection、scroll 不被 Inspector 替换。</figcaption></figure><figure><img src="assets/reference-evidence-gap.png" alt="此 Morpheus 双辅助面板 ownership 缺少外部对应截图的证据缺口卡"><figcaption>证据缺口：这是 Morpheus 特有的 workspace ownership；不以 Slack 充当参考，按前后同屏证据验收。</figcaption></figure></div></section>
+
+<section id="step-10-reload" data-review-kind="storyboard-step"><h2>10 · Reload / replay 恢复真实消息</h2><div class="flow"><span>前置：已持久化 sent/received typed messages</span><span>动作：reload thread</span><span>下一步：继续回复或审计同一 identity</span></div><div class="grid"><figure><img src="assets/state-reload.png" alt="基于真实白色 Root Worker baseline 的完整 UI，reload 后恢复两条 typed 消息并明确零 lifecycle 行"><figcaption>顺序、parts、sender/recipient 按 contract 恢复；画面显式证明 2 typed messages / 0 lifecycle rows。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前 replay 状态污染 baseline"><figcaption>Baseline：真实 shell、Projects 与 Browser 保留。</figcaption></figure><figure><img src="assets/reference-evidence-gap.png" alt="此 typed replay 语义缺少外部对应截图的证据缺口卡"><figcaption>证据缺口：外部聊天截图不能证明 typed replay；必须以真实 reload DOM/item identity 验收。</figcaption></figure></div></section>
+
+<section id="step-11-no-status" data-review-kind="storyboard-step"><h2>11 · Lifecycle 变化不新增 Conversation row</h2><div class="flow"><span>前置：Conversation 已有两条真实消息</span><span>动作：reviewer waiting、owner active</span><span>结果：消息数量与顺序完全不变</span></div><div class="grid"><figure><img src="assets/state-nostatus.png" alt="基于真实白色 Root Worker baseline 的完整 UI，左侧真实 agent tree 浮层显示 Waiting 与 Active，Conversation 无状态行，右侧 Browser 不变"><figcaption>状态入口落在真实左侧 agent tree/member surface；中央消息数不变；最右 Browser 仍保持。</figcaption></figure><figure><img src="assets/baseline-installed-status-pollution.png" alt="当前 child lifecycle 污染 Conversation baseline"><figcaption>Baseline：这是本次必须消除的核心问题。</figcaption></figure><figure><img src="assets/reference-evidence-gap.png" alt="此 lifecycle 与 Conversation 隔离语义缺少外部对应截图的证据缺口卡"><figcaption>证据缺口：外部 presence UI 不应被采用；以 child 状态变化前后 Conversation DOM/message count 不变验收。</figcaption></figure></div></section>
+</div>
+
+<section id="responsive" data-review-kind="responsive-accessibility">
+  <h2>Keyboard、a11y 与窄屏</h2>
+  <div class="contract"><div class="card"><h3>Combobox</h3><p>Composer 作为带 label 的 textbox；suggestion 使用 <code>role=listbox</code>，选项使用 <code>role=option</code>，通过 <code>aria-expanded</code>、<code>aria-controls</code>、<code>aria-activedescendant</code> 宣告状态。选择时屏幕阅读器读出 display name、分支路径、可用性。</p></div><div class="card"><h3>Focus</h3><p>Tab 顺序：composer → attachment controls → send。↑/↓/Enter/Esc 留在 combobox 语义；错误 summary 使用 polite live region，焦点不被抢走；Retry 后回到原控制。@member 是独立可聚焦 thread navigation。</p></div><div class="card"><h3>400×900</h3><p>左 tree 折叠为 drawer；Conversation 占全宽；suggestion 宽度为 viewport−24px 且不溢出；Inspector 作为全屏辅助 surface，关闭后恢复 message 焦点；RightPanel 状态保持。</p></div><div class="card"><h3>非视觉状态</h3><p>错误不能只靠红色；所有附件、mention、disclosure 与 audit controls 有可访问名称。绝不宣告或暗示 typing、presence、read/delivery receipt。</p></div></div>
+</section>
+
+<section id="typed" data-review-kind="typed-ownership">
+  <h2>Typed ownership</h2>
+  <table class="matrix"><thead><tr><th>可见事实</th><th>唯一来源</th><th>禁止来源</th></tr></thead><tbody>
+    <tr><td>outgoing / incoming message body</td><td>typed follow-up transaction + ordered content parts</td><td>raw marker、assistant JSON、tool label、lifecycle text</td></tr>
+    <tr><td>sender / recipient</td><td>resolved typed agent identity；UI 显示 display name</td><td>@token 文本解析、同名猜测、最近 child</td></tr>
+    <tr><td>accepted / failed / unavailable</td><td>typed delivery/validation result</td><td>presence、timeout 猜测、child status</td></tr>
+    <tr><td>child lifecycle</td><td>agent tree/member surface、thread、Inspector</td><td>Conversation message projection</td></tr>
+    <tr><td>audit params/result/provider/replay</td><td>独立 Tool Inspector typed transaction</td><td>Conversation 卡片、RightPanel、raw payload parser</td></tr>
+  </tbody></table>
+</section>
+
+<section id="implementation" data-review-kind="implementation-brief">
+  <h2>实现 brief</h2>
+  <ol><li>在 composer 增加 single-recipient agent combobox，候选来自 runtime typed member directory；不要从展示树 DOM 抓取。</li><li>新增/复用 typed inter-agent message projection：只消费真实 follow-up content transaction，保留 parts 顺序、方向、transaction/message identity。</li><li>删除 parent Conversation 对 child lifecycle notification 的 row/card projection；保留 agent tree/member surface、thread 与 Inspector 的 status read。</li><li>发送状态机区分 draft、validating、confirmed message、definite failure、recipient unavailable、ambiguous reconciliation；只有 confirmed 进入 durable message sequence。</li><li>reload 以 persisted typed facts 单快照恢复；message audit selection 映射独立 Tool Inspector，RightPanel 完全不参与。</li><li>实现长消息 disclosure、附件、thread navigation、400px layout、focus restoration 和 screen-reader announcements。</li></ol>
+</section>
+
+<section id="acceptance" data-review-kind="acceptance-matrix">
+  <h2>验收矩阵</h2>
+  <table class="matrix"><thead><tr><th>场景</th><th>必须证明</th><th>失败条件</th></tr></thead><tbody>
+    <tr><td>@ suggestion / 同名</td><td>键盘选择；display name + 分支消歧；single recipient</td><td>隐式匹配、文本反解 identity</td></tr>
+    <tr><td>发送 / 收到</td><td>真实 typed content；方向、recipient、parts 顺序正确</td><td>未确认即显示、伪 sent/read 状态</td></tr>
+    <tr><td>lifecycle 隔离</td><td>child 任意状态变化时 parent message count/DOM 不变</td><td>任何 status row/card/message</td></tr>
+    <tr><td>失败恢复</td><td>草稿附件保留；definite failure 可重试；unavailable 有恢复动作</td><td>重复投递、自动 spawn、伪消息</td></tr>
+    <tr><td>长消息 / 附件</td><td>bounded disclosure；identity 稳定；附件可访问</td><td>顺序丢失、展开生成新 item</td></tr>
+    <tr><td>Inspector / RightPanel</td><td>完整审计独立；RightPanel route/width/selection/scroll 不变</td><td>审计回流 Conversation 或覆盖 RightPanel</td></tr>
+    <tr><td>reload/replay</td><td>只恢复真实消息；无 lifecycle 重建；无 raw marker parser</td><td>状态噪音、重复消息、推断 sender</td></tr>
+    <tr><td>keyboard/a11y</td><td>combobox ARIA、焦点回归、400×900 无横向溢出</td><td>focus trap、只靠颜色、不可读 option</td></tr>
+  </tbody></table>
+</section>
+
+<section id="validation" data-review-kind="validation-evidence">
+  <h2>设计验证证据</h2>
+  <p class="pass">✓ 真实 Electron baseline：CDP attach；Electron 37.10.3；客户端 baseline console 0 errors / 0 warnings。</p>
+  <p class="pass">✓ 参考证据：Slack 官方帮助中心真实 mention suggestion 与 duplicate-name screenshot；采用/拒绝模式已逐项记录。</p>
+  <p class="pass">✓ 每个关键步骤均包含独立完整 Morpheus 状态、真实 baseline，以及对应真实参考图或明确标注的 reference evidence gap；一图一状态。</p>
+  <p class="pass">✓ Review board Playwright gate：内联 favicon 后复验；全部图片加载、稳定 ids/data-review、1440 与 400×900 overflow、console 0 errors / 0 warnings。</p>
+  <p>固定 reviewer 结论记录在 parent thread，不在此伪造。</p>
+</section>
+</main></body></html>

@@ -1,6 +1,11 @@
 # Spawn / follow-up collaboration UI
 
-Status: authoritative UI design
+Status: superseded
+
+The only authoritative active design is
+`.morpheus/design/inter-agent-chat/review.html`. This legacy document is kept
+only as a migration pointer; its lifecycle-in-conversation contract must not be
+implemented.
 
 Scope: `spawn_agent`（产品语言可称 spawn subagent）、`followup_task`、child lifecycle notification
 
