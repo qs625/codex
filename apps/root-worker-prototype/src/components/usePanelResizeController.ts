@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   LEFT_PANEL_WIDTH_RATIO,
@@ -144,9 +144,6 @@ export function usePanelResizeController() {
   const viewportWidthRef = useRef(viewportWidth);
   const sidebarWidthRef = useRef(sidebarWidth);
   const rightPanelWidthRef = useRef(rightPanelWidth);
-  viewportWidthRef.current = viewportWidth;
-  sidebarWidthRef.current = sidebarWidth;
-  rightPanelWidthRef.current = rightPanelWidth;
 
   const lifecycleRef = useRef<ReturnType<
     typeof createPanelResizeLifecycle
@@ -167,6 +164,12 @@ export function usePanelResizeController() {
     });
   }
   const lifecycle = lifecycleRef.current;
+
+  useLayoutEffect(() => {
+    viewportWidthRef.current = viewportWidth;
+    sidebarWidthRef.current = sidebarWidth;
+    rightPanelWidthRef.current = rightPanelWidth;
+  }, [viewportWidth, sidebarWidth, rightPanelWidth]);
 
   useEffect(
     () => lifecycle.bind(window as PanelResizeEventTarget, document.body),

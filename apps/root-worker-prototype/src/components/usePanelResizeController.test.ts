@@ -161,6 +161,17 @@ test("App delegates resize lifecycle while retaining layout consumption", () => 
     controllerSource,
     /useEffect\([\s\S]*lifecycle\.bind\(window[\s\S]*\[lifecycle, viewportWidth\]/,
   );
+  for (const assignment of [
+    "viewportWidthRef.current = viewportWidth",
+    "sidebarWidthRef.current = sidebarWidth",
+    "rightPanelWidthRef.current = rightPanelWidth",
+  ]) {
+    assert.equal(controllerSource.split(`${assignment};`).length - 1, 1);
+  }
+  assert.match(
+    controllerSource,
+    /useLayoutEffect\(\(\) => \{[\s\S]*viewportWidthRef\.current = viewportWidth;[\s\S]*sidebarWidthRef\.current = sidebarWidth;[\s\S]*rightPanelWidthRef\.current = rightPanelWidth;[\s\S]*\}, \[viewportWidth, sidebarWidth, rightPanelWidth\]\);/,
+  );
   assert.match(
     controllerSource,
     /setSidebarWidth\(\(current\)[\s\S]*clampPanelWidth\(current, viewportWidth, "left"\)[\s\S]*setRightPanelWidth\(\(current\)[\s\S]*clampPanelWidth\(current, viewportWidth, "right"\)/,
