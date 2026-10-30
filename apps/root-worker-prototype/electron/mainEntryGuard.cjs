@@ -14,7 +14,6 @@ async function runMainEntry({
 } = {}) {
   try {
     loadMain();
-    return { ok: true };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     logError("[prototype] failed to load Electron Main entry", error);
@@ -27,7 +26,6 @@ async function runMainEntry({
       );
     }
     exit(1);
-    return { ok: false };
   }
 }
 
