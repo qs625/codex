@@ -9,17 +9,17 @@ stop new work and complete the final audit and report.
 
 ## Active Work
 
-- id: `fix-external-auth-refresh-stale-token`
+- id: `fix-external-auth-mismatch-terminal-turn`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `fix/external-auth-refresh-stale-token`
+  branch: `fix/external-auth-mismatch-terminal-turn`
   task_type: complex_bugfix
-  depends_on: Round7 installed-effective; A/B diagnosis narrowed stale boundary to `AuthManager cache → request_auth_snapshot → provider.request_setup`
-  files: narrow login/auth cache or model-service request-setup owner plus focused tests
-  base_commit: `215233a72`
+  depends_on: tests-only refresh fixture repair `c7c5b9385` proved same-owner rotation succeeds and exposed mismatch-path terminal liveness failure
+  files: narrow unauthorized-recovery Fatal propagation/turn terminal-completion owner plus focused tests
+  base_commit: latest canonical after synchronizing the merged fixture repair
   status: in_progress
-  next_action: Add value-level evidence at the three diagnosed boundaries, fix only the first stale owner, pass fixed-reviewer review, then run the exact auth-refresh and focused regression matrix.
-  validation: pending
+  next_action: Locate the first boundary that drops owner-mismatch Fatal before terminal turn completion, implement the smallest general fix, fixed-review it, and run success/mismatch regression coverage.
+  validation: Same-owner refresh success E2E passes after correcting the invalid cross-workspace success fixture; mismatch E2E currently times out waiting for terminal turn.
   commit: pending
 
 - id: `code-health-2026-10-31-close`
@@ -57,7 +57,7 @@ stop new work and complete the final audit and report.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
 - Terminal standalone raw 8-bit C1 compatibility remains NO-GO without a concrete legacy producer and byte contract.
 - `thread.test.ts` has 34 canonical baseline failures in Init Context/compact/child-completion cases. Restoring the deleted RunConfig label helpers produces the identical failure set, so they are independent debt.
-- External ChatGPT auth refresh completes the typed refresh transaction but the retry can retain the initial Authorization token. Parent/base and Round7 fail identically; diagnosis narrows the next evidence points to `auth_cached/request_auth_snapshot`, `provider.request_setup().api_auth`, then attempt-2 wire header.
+- External ChatGPT same-owner token refresh is healthy after correcting the invalid cross-workspace success fixture. The remaining defect is owner-mismatch liveness: the identity gate rejects the retry, but the turn does not reach observable terminal failure before the test timeout.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
 ## Archive
