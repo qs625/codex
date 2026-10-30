@@ -210,10 +210,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: targeted fixture diagnosis fixed-reviewer GO
   files: `codex-rs/thread-service/src/agent/control_tests.rs`
   base_commit: `97bcc7e6b`
-  status: implementation_in_progress
-  next_action: Establish the real open persisted spawn edge through the existing production-path helper, obtain fixed-reviewer PASS, then run three exact lifecycle tests.
-  validation: Preserve durable Open-to-Closed gate and shutdown/status ordering; no production or direct database changes.
-  commit: none
+  status: fixture_repair_complete
+  next_action: Merge the single test-fixture commit.
+  validation: Fixed reviewer PASS; target external-close, adjacent external-completion and durable respawn tests pass. Fixture now creates a real Open edge and expects NotFound after live removal while typed Shutdown remains in the event.
+  commit: `f25e0e048`
 
 - id: diagnose-conversation-virtualization-baselines
   owner: `/self/owner_dev_2`
@@ -227,6 +227,19 @@ Keep only current delivery state and work with a concrete next action. Historica
   next_action: Merge the single test-fixture commit; close the supposed second Conversation failure as a prior misattribution.
   validation: Fixed reviewer PASS; target and three authority/behavior exact tests pass. Production cap zero; only two typed fields added to one fixture.
   commit: `6a2dda51d`
+
+- id: dedupe-browser-preload-handshake
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/dedupe-browser-preload-handshake`
+  task_type: duplicate_authority_deduplication
+  depends_on: round4 Electron audit fixed-reviewer GO
+  files: `apps/root-worker-prototype/electron/preload.cjs` plus existing focused test files
+  base_commit: `2b0877e31`
+  status: implementation_in_progress
+  next_action: Wire production preload to the existing tested Browser preload API module, remove the inline duplicate, obtain fixed-reviewer PASS, then validate.
+  validation: Preserve pending-show rejection/gating and create ordering; keep generic invoke spread before specialized API.
+  commit: none
 
 ## Installed Runtime Slice
 
