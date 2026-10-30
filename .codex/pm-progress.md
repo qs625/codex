@@ -35,17 +35,17 @@ stop new work and complete the final audit and report.
   validation: Audit and fixed reviewer PASS/GO; implementation not started.
   commit: none
 
-- id: `diagnose-rightpanel-test-debt-round6`
+- id: `repair-rightpanel-workflow-fixture-order`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `audit/rightpanel-test-debt-round6`
-  task_type: read_only_test_debt_diagnosis
-  depends_on: 30 pre-existing RightPanel render-harness/Init Context failures
-  files: `RightPanel.test.tsx` harness and only the minimal directly authoritative Init Context/render setup
-  base_commit: `78fd8b42c`
+  branch: `test/repair-rightpanel-workflow-fixture-order`
+  task_type: stale_test_fixture_order_repair
+  depends_on: round6 RightPanel diagnosis part A fixed-reviewer GO
+  files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
+  base_commit: `3cdac974d`
   status: in_progress
-  next_action: Reproduce one representative failure, classify shared root cause and whether a bounded fixture/harness correction can close the debt without production behavior change; return GO/NO-GO with exact regression matrix.
-  validation: read-only diagnosis may run only the narrow representative test; no edits/builds/format
+  next_action: Move or safely construct the exact workflow fixture before its first consumer, preserve payload/assertions, review before focused tests, then re-enumerate remaining failures without addressing the Electron bridge root.
+  validation: Diagnosis and fixed reviewer PASS; representative direct ContextInspector passes, early harness fails before production render on fixture TDZ; implementation pending.
   commit: none
 
 - id: `unify-remote-control-enrollment-dto`
