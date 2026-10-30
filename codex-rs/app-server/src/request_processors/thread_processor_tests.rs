@@ -1562,33 +1562,52 @@ mod thread_processor_behavior_tests {
                 active_flags: Vec::new(),
             },
             /*has_live_running_thread*/ true,
+            Some(active_turn.clone()),
+        );
+        let owned_turns = reconstruct_thread_turns_for_turns_list_owned(
+            persisted_items,
+            ThreadLifecycleStatus::Active {
+                active_flags: Vec::new(),
+            },
+            /*has_live_running_thread*/ true,
             Some(active_turn),
         );
 
+        assert_eq!(owned_turns, turns);
         assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].id, "turn-1");
         assert_eq!(turns[0].status, TurnStatus::InProgress);
-        assert!(matches!(
-            &turns[0].items[0],
-            ThreadItem::UserMessage { content, .. }
-                if content == &vec![V2UserInput::Text {
-                    text: "recovered restart prompt".to_string(),
-                    text_elements: Vec::new(),
-                }]
-        ));
-        assert!(matches!(
-            &turns[0].items[1],
-            ThreadItem::AgentMessage { id, text, .. }
-                if id == "item-2" && text == "persisted agent prefix"
-        ));
-        assert!(matches!(
-            &turns[0].items[2],
-            ThreadItem::InjectedContext { id, .. } if id == "ctx-1"
-        ));
-        assert!(matches!(
-            &turns[0].items[3],
-            ThreadItem::AgentMessage { id, text, .. }
-                if id == "live-item-1" && text == "live agent suffix"
-        ));
+        let [
+            ThreadItem::UserMessage { content, .. },
+            ThreadItem::AgentMessage {
+                id: persisted_id,
+                text: persisted_text,
+                ..
+            },
+            ThreadItem::AgentMessage {
+                id: live_id,
+                text: live_text,
+                ..
+            },
+        ] = turns[0].items.as_slice()
+        else {
+            panic!(
+                "active ID collision should preserve the durable prefix and append one renamed live item: {:?}",
+                turns[0].items
+            );
+        };
+        assert_eq!(
+            content,
+            &vec![V2UserInput::Text {
+                text: "recovered restart prompt".to_string(),
+                text_elements: Vec::new(),
+            }]
+        );
+        assert_eq!(persisted_id, "item-2");
+        assert_eq!(persisted_text, "persisted agent prefix");
+        assert_ne!(live_id, persisted_id);
+        assert!(live_id.starts_with("live-item-"));
+        assert_eq!(live_text, "live agent suffix");
     }
 
     #[test]
