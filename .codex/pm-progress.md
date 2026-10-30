@@ -9,6 +9,45 @@ stop new work and complete the final audit and report.
 
 ## Active Work
 
+- id: `round7-electron-dead-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round7-electron-dead-surface`
+  task_type: dead_production_surface_audit
+  depends_on: Round6 installed-effective; checkout synchronized to `0b6c1b28e`
+  files: `apps/root-worker-prototype/electron/main.cjs` and directly related tests only
+  base_commit: `0b6c1b28e`
+  status: in_progress
+  next_action: Inventory the two known zero-caller candidates, implement at most one minimal GO, obtain fixed-reviewer PASS, then validate.
+  validation: pending
+  commit: pending
+
+- id: `round7-frontend-boundary`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round7-frontend-boundary`
+  task_type: frontend_surface_audit
+  depends_on: Round6 installed-effective; checkout synchronized to `0b6c1b28e`
+  files: bounded 1–2 file candidate under `apps/root-worker-prototype/src`, excluding retained broad NO-GO areas
+  base_commit: `0b6c1b28e`
+  status: in_progress
+  next_action: Find at most one evidence-backed deletion or export narrowing, obtain fixed-reviewer PASS, then validate; return NO-GO if none is safe.
+  validation: pending
+  commit: pending
+
+- id: `round7-rust-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round7-rust-surface`
+  task_type: rust_surface_audit
+  depends_on: Round6 installed-effective; checkout synchronized to `0b6c1b28e`
+  files: bounded 1–2 file candidate near state/state-api/app-server-transport, excluding Round6 enrollment/logs paths
+  base_commit: `0b6c1b28e`
+  status: in_progress
+  next_action: Find at most one zero-caller or redundant conversion surface without schema/persistence/protocol impact, obtain fixed-reviewer PASS, then validate; return NO-GO if none is safe.
+  validation: pending
+  commit: pending
+
 - id: `code-health-2026-10-31-close`
   owner: `/self`
   checkout: `~/.morpheus/source_workspace`
