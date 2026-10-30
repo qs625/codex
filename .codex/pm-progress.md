@@ -7,7 +7,44 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-No active owner tranche. Six bounded code-health changes are merged, validated, and installed.
+- id: remove-external-agent-runtime-wrapper
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/external-agent-runtime-wrapper`
+  task_type: behavior_preserving_runtime_boundary_refactor
+  depends_on: native `ThreadService` import orchestration; provider-neutral external lifecycle remains separate
+  files: `codex-rs/app-server/src/request_processors/external_agent_config_processor.rs`; only constructor adjustment if required
+  base_commit: `c9af24220`
+  status: implementation_in_progress
+  next_action: Remove the single-implementation app-server-local trait object without expanding provider-neutral external runtime, obtain fixed-reviewer PASS, then run focused external-agent tests and debug app-server build.
+  validation: Discovery found no fake or second impl; all import behavior and JSON-RPC mapping must remain in the processor/native boundary.
+  commit: none
+
+- id: extract-browser-annotation-controller
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/browser-annotation-controller`
+  task_type: behavior_preserving_component_ownership_refactor
+  depends_on: installed Browser Annotation lifecycle and the completed dead-surface removal
+  files: `apps/root-worker-prototype/src/components/BrowserPanel.tsx`; one dedicated controller/hook module; focused Browser annotation tests
+  base_commit: `c9af24220`
+  status: implementation_in_progress
+  next_action: Mechanically move annotation refs/effects/delivery/teardown ownership out of BrowserPanel while preserving the exact public props and IPC contract, obtain fixed-reviewer PASS, then run focused tests, real browser regression, and production build.
+  validation: Generation fencing, bounded queue, reopen, delivery dedupe, tab/thread/url/unmount cleanup, UI status, and all success/failure semantics must remain byte-for-byte equivalent at boundaries.
+  commit: none
+
+- id: narrow-test-only-context-helper-chain
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/test-only-context-helper-chain`
+  task_type: behavior_preserving_dead_production_api_removal
+  depends_on: `Session::build_initial_context` now `#[cfg(test)]`
+  files: `codex-rs/thread-service/src/session/events_history.rs`; only directly proven test-only helpers
+  base_commit: `c9af24220`
+  status: discovery_in_progress
+  next_action: Inventory each new non-test dead-code warning and caller; apply `#[cfg(test)]` only to helpers exclusively owned by the test-only response facade, otherwise leave it unchanged. Obtain fixed-reviewer PASS before tests/build.
+  validation: Production initial-context assembly, fresh compact, record/persistence, canonical tools, and display facts must remain unchanged; broad cfg cascades or shared callers require a pause.
+  commit: none
 
 ## Installed Runtime Slice
 
