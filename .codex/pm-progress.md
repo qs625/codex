@@ -43,10 +43,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: extract-thread-goal-controller merged
   files: `apps/root-worker-prototype/src/App.tsx`, at most one new Run Config controller
   base_commit: `e557b0ed4`
-  status: implementation_in_progress
-  next_action: Proceed only if a narrow derived API preserves the submit contract without exposing raw maps/gates and stays within two production files; otherwise return NO-GO.
-  validation: Preserve identity/fencing, defaults, loading/error, selection semantics and submit read timing/arguments; controller must not own submit.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  validation: Conditional gates and fixed reviewer PASS; controller 6/6, related regressions 118/118, production frontend build and diff checks pass. Raw map/gate remain encapsulated and App retains submit orchestration.
+  commit: `9b1daa4dc`
+  pending_capsule_delivery: true
 
 - id: remove-dead-thread-status-wrapper
   owner: `/self/owner_dev`
@@ -112,11 +113,37 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: remove-electron-dead-residuals merged
   files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, one new Git diff preview controller
   base_commit: `b2948e7e8`
-  status: owner_complete_pm_acceptance
-  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Fixed reviewer PASS after closing dispose-race and direct-clear coverage findings; focused Git diff tests 7/7, Electron Git panel tests, frontend build and diff check pass. Broader RightPanel suite retains unrelated init-context/rail/browser baseline failures.
   commit: `adf90c9cd`
   pending_capsule_delivery: true
+
+- id: extract-git-snapshot-controller
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/extract-git-snapshot-controller`
+  task_type: behavior_preserving_controller_extraction
+  depends_on: extract-git-diff-preview-controller merged
+  files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, at most one new Git snapshot/commit-files controller
+  base_commit: `64b6132f1`
+  status: implementation_in_progress
+  next_action: Extract the audited Git snapshot/commit-files data lifecycle only if ownership closes within two production files; obtain fixed-reviewer PASS before validation.
+  validation: Preserve cwd/commit identity, refresh/invalidation, loading/error/empty states, stale-completion fencing and IPC arguments; do not overlap the diff-preview controller.
+  commit: none
+
+- id: audit-rust-code-health-round4
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `audit/rust-code-health-round4`
+  task_type: read_only_code_health_discovery
+  depends_on: round3 Rust GO-1/2/3 merged
+  files: bounded Rust runtime/thread-service/app-server surfaces
+  base_commit: `64b6132f1`
+  status: discovery_complete
+  next_action: Implement the highest-ranked command-service single-variant spawn-policy deletion as an independent reviewed tranche.
+  validation: No edits or builds; explicit module graph, net simplification, file cap, contract invariants and focused regression matrix.
+  commit: none
 
 ## Installed Runtime Slice
 
