@@ -7,9 +7,18 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-None. The current code-health batch is installed-effective; do not start another
-tranche until a new queue refresh identifies an independently bounded,
-high-leverage candidate.
+- id: extract-voice-realtime-controller
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/voice-realtime-controller`
+  task_type: bounded_behavior_preserving_frontend_refactor
+  depends_on: installed-effective file-tree tranche and existing single global app-server notification subscription
+  files: `apps/root-worker-prototype/src/App.tsx`; one voice realtime controller hook; focused tests
+  base_commit: `2add17b4cad592e8ee667c7d0799d4fc93ee8d0c`
+  status: ready_for_implementation
+  next_action: Reconfirm the voice state-machine boundary, then extract WebRTC/media/final-transcript lifecycle behind one narrow controller while retaining App's global notification subscription and composer ownership.
+  validation: Preserve media cleanup, waiter settlement, draft projection, notification ordering, start/stop/cancel/error behavior, and all existing voice UI/IPC contracts; fixed reviewer PASS before tests.
+  commit: none
 
 ## Installed Runtime Slice
 
