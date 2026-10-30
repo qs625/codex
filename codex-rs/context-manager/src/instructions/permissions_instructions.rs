@@ -233,6 +233,7 @@ fn append_section(text: &mut String, section: &str) {
     text.push_str(section);
 }
 
+#[cfg(test)]
 fn approval_text(
     approval_policy: AskForApproval,
     approvals_reviewer: ApprovalsReviewer,
