@@ -7,43 +7,44 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: audit-rust-code-health-round3
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `audit/rust-code-health-round3`
-  task_type: read_only_code_health_discovery
-  depends_on: installed-effective second batch
-  files: Rust runtime/app-server/thread-service boundaries
-  base_commit: `2dab00071`
-  status: discovery_in_progress
-  next_action: Return only independently mergeable candidates with fixed-reviewer PASS.
-  validation: Explicit caller evidence, net deletion/narrowing, file cap, risk, and focused matrix.
-  commit: none
-
-- id: audit-app-code-health-round3
+- id: extract-file-preview-controller
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `audit/app-code-health-round3`
-  task_type: read_only_code_health_discovery
-  depends_on: six extracted App controllers
-  files: Root Worker App frontend
-  base_commit: `2dab00071`
-  status: discovery_in_progress
-  next_action: Identify remaining complete ownership boundaries without workspace/hydration mechanical splits.
-  validation: Fixed-reviewer PASS and explicit concurrency/cleanup invariants.
+  branch: `refactor/extract-file-preview-controller`
+  task_type: behavior_preserving_controller_extraction
+  depends_on: round3 App audit PASS
+  files: `apps/root-worker-prototype/src/App.tsx`, one new File Preview controller hook
+  base_commit: `f05f851b2`
+  status: implementation_in_progress
+  next_action: Complete fixed review, focused frontend tests, and production frontend build; then return for PM acceptance.
+  validation: App retains panel/workspace/browser composition and global error ownership; committed root/thread identity, token+root fencing, LSP cleanup, and save/history identity remain unchanged.
   commit: none
 
-- id: audit-electron-code-health-round3
+- id: remove-dead-thread-status-wrapper
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/remove-dead-status-wrapper`
+  task_type: dead_code_deletion
+  depends_on: round3 Rust audit PASS
+  files: `codex-rs/thread-service/src/thread/manager.rs`
+  base_commit: `f05f851b2`
+  status: owner_complete_pm_acceptance
+  next_action: Merge commit after PM diff/caller acceptance; batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS; completion status test 1/1, subscribe_status 4/4, debug app-server build and diff check pass. External-close exact test has an independent persisted-spawn-edge fixture failure before status assertion.
+  commit: `ade5c4733`
+  pending_capsule_delivery: true
+
+- id: remove-electron-dead-residuals
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `audit/electron-code-health-round3`
-  task_type: read_only_code_health_discovery
-  depends_on: current Electron and RightPanel composition boundaries
-  files: Electron and RightPanel only
-  base_commit: `2dab00071`
-  status: discovery_in_progress
-  next_action: Find real duplicate/dead/overwide ownership or reaffirm NO-GO.
-  validation: Fixed-reviewer PASS; file size alone is not evidence.
+  branch: `refactor/remove-electron-dead-residuals`
+  task_type: dead_code_deletion
+  depends_on: round3 Electron audit PASS
+  files: `electron/main.cjs`
+  base_commit: `f05f851b2`
+  status: implementation_in_progress
+  next_action: Delete only the two dead wrappers and now-unused import; preserve live relaunch wiring and canonical navigation helpers; complete fixed review and focused validation.
+  validation: Four focused Electron test files, `node --check electron/main.cjs`, exact caller/import inventory, and no unrelated churn.
   commit: none
 
 ## Installed Runtime Slice
@@ -60,5 +61,6 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 - Terminal raw 8-bit standalone C1 compatibility remains NO-GO without a concrete legacy producer/byte contract. Standard ESC/CSI/SGR, OSC/ST, split deltas, UTF-8 and UTF-8 C1 passed installed testing.
 - The previously stale external-agent import and canonical-tools compact assertions have been replaced with typed behavior contracts and their focused suites are green. Any remaining broad-filter failures must be evaluated independently rather than inferred from those resolved cases.
+- `external_close_status_changed_event_carries_shutdown_payload` currently fails before its status assertion because the fixture lacks an open persisted spawn edge. The adjacent external-completion status test and `subscribe_status` suite pass; treat this as independent fixture debt, not evidence against the dead-wrapper deletion.
 - Unknown untracked design, generated-image, dist and asset paths in canonical remain user-owned and were not removed or committed.
 - Three fixed dev checkouts were clean at delivery close and may be fast-forwarded to canonical; never use a destructive reset to do so.
