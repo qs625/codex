@@ -29,6 +29,10 @@ import {
   createGitSnapshotLifecycle,
   type GitSnapshotControllerState,
 } from "./useGitSnapshotController";
+import {
+  createFilePreviewEditLifecycle,
+  type FilePreviewEditState,
+} from "./useFilePreviewEditController";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 const {
@@ -710,6 +714,7 @@ const SOURCE_PATHS = {
   app: "../App.tsx",
   browserPanel: "./BrowserPanel.tsx",
   filePreviewController: "./useFilePreviewController.ts",
+  filePreviewEditController: "./useFilePreviewEditController.ts",
   fileTreeController: "./useFileTreeController.ts",
   panelResizeController: "./usePanelResizeController.ts",
   panels: "./Panels.tsx",
@@ -1150,6 +1155,58 @@ function deferred<T>() {
 
 function flushPromiseChain() {
   return new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+function createFilePreviewEditHarness({
+  onPreviewUpdated,
+}: {
+  onPreviewUpdated?: (preview: FilePreview, rootId: string | null) => void;
+} = {}) {
+  const writes: Array<{
+    path: string;
+    content: string;
+    pending: ReturnType<typeof deferred<void>>;
+  }> = [];
+  const published: FilePreviewEditState[] = [];
+  const updates: Array<{ preview: FilePreview; rootId: string | null }> = [];
+  const lifecycle = createFilePreviewEditLifecycle({
+    writeLocalFile: (path, content) => {
+      const pending = deferred<void>();
+      writes.push({ path, content, pending });
+      return pending.promise;
+    },
+  });
+
+  function configure(
+    preview: FilePreview | null,
+    rootId: string | null = "root-1",
+    editable = true,
+  ) {
+    lifecycle.configure(
+      {
+        editable,
+        onPreviewUpdated: (updatedPreview, updatedRootId) => {
+          updates.push({
+            preview: updatedPreview,
+            rootId: updatedRootId,
+          });
+          onPreviewUpdated?.(updatedPreview, updatedRootId);
+        },
+        preview,
+        previewRootId: rootId,
+      },
+      (state) => published.push(state),
+    );
+  }
+
+  return {
+    configure,
+    latest: () => published.at(-1)!,
+    lifecycle,
+    published,
+    updates,
+    writes,
+  };
 }
 
 function createGitDiffPreviewHarness() {
@@ -5070,6 +5127,234 @@ test("markdown previews keep rendered readonly mode until editing or saving", ()
   assert.equal(filePreviewSourceEditorVisible(markdownPreview, "saving"), true);
   assert.equal(filePreviewSourceEditorVisible(editorPreview, "readonly"), true);
   assert.equal(filePreviewSourceEditorVisible(imagePreview, "editing"), false);
+});
+
+test("file preview edit controller owns save lifecycle and commit-phase binding", () => {
+  const { filePreviewEditControllerSource, rightPanelSource } = readSources([
+    "filePreviewEditController",
+    "rightPanel",
+  ]);
+
+  assertMatches(rightPanelSource, [
+    /useFilePreviewEditController\(\{[\s\S]*editable: previewIsEditable,[\s\S]*onPreviewUpdated,[\s\S]*preview,[\s\S]*previewRootId/,
+    /cancelEdit,[\s\S]*editState,[\s\S]*isDirty: previewDirty,[\s\S]*isEditing: isEditingPreview,[\s\S]*isSaving: isSavingPreview,[\s\S]*previewDraft,[\s\S]*save: savePreviewDraft,[\s\S]*startEditing,[\s\S]*updateDraft/,
+    /useLayoutEffect\(\(\) => \{[\s\S]*savePreviewDraftRef\.current = \(\) => \{[\s\S]*void savePreviewDraft\(\)/,
+    /onClick=\{startEditing\}/,
+    /onClick=\{cancelEdit\}/,
+    /updateDraft\(value \?\? ""\)/,
+  ]);
+  assertDoesNotMatchAny(rightPanelSource, [
+    /writeLocalFile\(/,
+    /setEditState/,
+    /function savePreviewDraft/,
+  ]);
+  assertMatches(filePreviewEditControllerSource, [
+    /export function createFilePreviewEditLifecycle\(\{/,
+    /let state = initialFilePreviewEditState\(\)/,
+    /await writeLocalFile\(preview\.path, draft\)/,
+    /onPreviewUpdated\(updatedPreview, previewRootId\)/,
+    /if \(state\.path === preview\.path\) \{[\s\S]*completeFilePreviewSave/,
+    /useLayoutEffect\(\(\) => \{[\s\S]*lifecycle\.configure/,
+    /useEffect\(\(\) => \{[\s\S]*lifecycle\.synchronizePreview/,
+  ]);
+});
+
+test("file preview edit lifecycle preserves initialization and external reconciliation", () => {
+  const preview = makeTypescriptPreview({ content: "base" });
+  const harness = createFilePreviewEditHarness();
+  harness.configure(preview);
+  harness.lifecycle.synchronizePreview(preview, true);
+  assert.deepEqual(harness.latest(), {
+    mode: "readonly",
+    path: preview.path,
+    baseContent: "base",
+    draft: "base",
+    error: null,
+  });
+
+  harness.lifecycle.beginEdit();
+  harness.lifecycle.updateDraft("dirty");
+  const external = { ...preview, content: "external" };
+  harness.configure(external);
+  harness.lifecycle.synchronizePreview(external, true);
+  assert.equal(harness.latest().draft, "dirty");
+  assert.equal(harness.latest().baseContent, "base");
+
+  harness.lifecycle.cancelEdit();
+  harness.lifecycle.synchronizePreview(external, true);
+  assert.equal(harness.latest().baseContent, "external");
+  assert.equal(harness.latest().draft, "external");
+
+  const nextPreview = makeTypescriptPreview({
+    path: "/tmp/src/Next.tsx",
+    displayPath: "src/Next.tsx",
+    content: "next",
+  });
+  harness.configure(nextPreview, "root-2");
+  harness.lifecycle.synchronizePreview(nextPreview, true);
+  assert.equal(harness.latest().path, nextPreview.path);
+  assert.equal(harness.latest().draft, "next");
+  harness.lifecycle.synchronizePreview(nextPreview, false);
+  assert.deepEqual(harness.latest(), {
+    mode: "readonly",
+    path: null,
+    baseContent: "",
+    draft: "",
+    error: null,
+  });
+});
+
+test("file preview edit lifecycle preserves save ordering and stale completion", async () => {
+  const preview = makeTypescriptPreview({ content: "base" });
+  const events: string[] = [];
+  const harness = createFilePreviewEditHarness({
+    onPreviewUpdated: () => events.push("updated"),
+  });
+  harness.configure(preview, "root-1");
+  harness.lifecycle.synchronizePreview(preview, true);
+  harness.lifecycle.beginEdit();
+  harness.lifecycle.updateDraft("saved");
+  const save = harness.lifecycle.save();
+  events.push("save-started");
+
+  assert.deepEqual(
+    {
+      path: harness.writes[0]?.path,
+      content: harness.writes[0]?.content,
+    },
+    { path: preview.path, content: "saved" },
+  );
+  assert.equal(harness.latest().mode, "saving");
+  void harness.lifecycle.save();
+  assert.equal(harness.writes.length, 1);
+
+  harness.writes[0]?.pending.resolve();
+  await save;
+  assert.deepEqual(events, ["save-started", "updated"]);
+  assert.deepEqual(harness.updates[0], {
+    preview: { ...preview, content: "saved" },
+    rootId: "root-1",
+  });
+  assert.equal(harness.latest().mode, "readonly");
+  assert.equal(harness.latest().baseContent, "saved");
+
+  harness.lifecycle.beginEdit();
+  harness.lifecycle.updateDraft("old-file-save");
+  const staleSave = harness.lifecycle.save();
+  const nextPreview = makeTypescriptPreview({
+    path: "/tmp/src/Next.tsx",
+    displayPath: "src/Next.tsx",
+    content: "next",
+  });
+  harness.configure(nextPreview, "root-2");
+  harness.lifecycle.synchronizePreview(nextPreview, true);
+  harness.writes[1]?.pending.resolve();
+  await staleSave;
+  assert.deepEqual(harness.updates[1], {
+    preview: { ...preview, content: "old-file-save" },
+    rootId: "root-1",
+  });
+  assert.equal(harness.latest().path, nextPreview.path);
+  assert.equal(harness.latest().draft, "next");
+});
+
+test("file preview edit lifecycle keeps failed drafts and error messages", async () => {
+  const preview = makeTypescriptPreview({ content: "base" });
+  const harness = createFilePreviewEditHarness();
+  harness.configure(preview);
+  harness.lifecycle.synchronizePreview(preview, true);
+  harness.lifecycle.beginEdit();
+  harness.lifecycle.updateDraft("dirty");
+  const save = harness.lifecycle.save();
+  harness.writes[0]?.pending.reject(new Error("Permission denied"));
+  await save;
+
+  assert.equal(harness.latest().mode, "editing");
+  assert.equal(harness.latest().draft, "dirty");
+  assert.equal(harness.latest().error, "Permission denied");
+  assert.deepEqual(harness.updates, []);
+});
+
+test("file preview edit lifecycle blocks path-window saves", async () => {
+  const preview = makeTypescriptPreview({ content: "base" });
+  const nextPreview = makeTypescriptPreview({
+    path: "/tmp/src/Next.tsx",
+    displayPath: "src/Next.tsx",
+    content: "next",
+  });
+  const harness = createFilePreviewEditHarness();
+  harness.configure(preview);
+  harness.lifecycle.synchronizePreview(preview, true);
+  harness.lifecycle.beginEdit();
+  harness.lifecycle.updateDraft("old draft");
+
+  harness.configure(nextPreview, "root-2");
+  await harness.lifecycle.save();
+
+  assert.equal(harness.writes.length, 0);
+  assert.equal(harness.latest().path, preview.path);
+  assert.equal(harness.latest().draft, "old draft");
+});
+
+test("file preview edit lifecycle turns callback failures into save errors", async () => {
+  const preview = makeTypescriptPreview({ content: "base" });
+  const harness = createFilePreviewEditHarness({
+    onPreviewUpdated: () => {
+      throw new Error("Update callback failed");
+    },
+  });
+  harness.configure(preview);
+  harness.lifecycle.synchronizePreview(preview, true);
+  harness.lifecycle.beginEdit();
+  harness.lifecycle.updateDraft("dirty");
+  const save = harness.lifecycle.save();
+  harness.writes[0]?.pending.resolve();
+  await save;
+
+  assert.equal(harness.latest().mode, "editing");
+  assert.equal(harness.latest().draft, "dirty");
+  assert.equal(harness.latest().error, "Update callback failed");
+});
+
+test("file preview edit lifecycle captures root identity when saving", async () => {
+  const preview = makeTypescriptPreview({ content: "base" });
+  const harness = createFilePreviewEditHarness();
+  harness.configure(preview, "root-2");
+  harness.lifecycle.synchronizePreview(preview, true);
+  harness.lifecycle.beginEdit();
+  harness.lifecycle.updateDraft("saved");
+  const save = harness.lifecycle.save();
+  harness.configure(preview, "root-3");
+  harness.writes[0]?.pending.resolve();
+  await save;
+
+  assert.equal(harness.updates[0]?.rootId, "root-2");
+  assert.equal(harness.updates[0]?.preview.content, "saved");
+});
+
+test("file preview edit lifecycle ignores stale path save failures", async () => {
+  const preview = makeTypescriptPreview({ content: "base" });
+  const nextPreview = makeTypescriptPreview({
+    path: "/tmp/src/Next.tsx",
+    displayPath: "src/Next.tsx",
+    content: "next",
+  });
+  const harness = createFilePreviewEditHarness();
+  harness.configure(preview, "root-1");
+  harness.lifecycle.synchronizePreview(preview, true);
+  harness.lifecycle.beginEdit();
+  harness.lifecycle.updateDraft("old draft");
+  const save = harness.lifecycle.save();
+
+  harness.configure(nextPreview, "root-2");
+  harness.lifecycle.synchronizePreview(nextPreview, true);
+  harness.writes[0]?.pending.reject(new Error("Old save failed"));
+  await save;
+
+  assert.equal(harness.latest().path, nextPreview.path);
+  assert.equal(harness.latest().draft, "next");
+  assert.equal(harness.latest().error, null);
+  assert.deepEqual(harness.updates, []);
 });
 
 test("file preview edit state saves, cancels, keeps failures, and resets on file switch", () => {
