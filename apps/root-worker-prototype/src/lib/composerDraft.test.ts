@@ -10,6 +10,7 @@ import {
   isGoalCancelComposerCommand,
   parseGoalComposerCommand,
   planSubmittedComposerDraftConsumption,
+  removeConversationAnnotationSnapshot,
   updateComposerDraft,
   type ComposerDraft,
   type ComposerDraftsByThreadId,
@@ -107,6 +108,76 @@ test("Browser and App annotations share an annotation-only composer envelope", (
       annotations: [annotation],
     });
   }
+});
+
+test("confirmed consumption reports exact annotation snapshots", () => {
+  const appAnnotation = makeAppAnnotation();
+  const browserAnnotation = makeBrowserAnnotation("browser-session-1");
+  const draft = {
+    text: "",
+    skills: [],
+    images: [],
+    annotations: [appAnnotation, browserAnnotation],
+  };
+  const consumption = consumeSubmittedComposerDraft(
+    { "thread-a": draft },
+    "thread-a",
+    draft,
+  );
+
+  assert.deepEqual(consumption.consumedAnnotations, [
+    appAnnotation,
+    browserAnnotation,
+  ]);
+});
+
+test("direct annotation success removes only the matching saved snapshot", () => {
+  const appAnnotation = makeAppAnnotation();
+  const otherAnnotation = {
+    ...makeAppAnnotation(),
+    id: "app-draft-2",
+    revision: 2,
+  };
+  const drafts = {
+    "thread-a": {
+      text: "Draft text stays here.",
+      skills: [],
+      images: [],
+      annotations: [appAnnotation, otherAnnotation],
+    },
+  };
+
+  assert.deepEqual(
+    removeConversationAnnotationSnapshot(
+      drafts,
+      "thread-a",
+      appAnnotation,
+    ),
+    {
+      "thread-a": {
+        text: "Draft text stays here.",
+        skills: [],
+        images: [],
+        annotations: [otherAnnotation],
+      },
+    },
+  );
+  assert.equal(
+    removeConversationAnnotationSnapshot(
+      drafts,
+      "thread-a",
+      { ...appAnnotation, id: "missing" },
+    ),
+    drafts,
+  );
+  assert.equal(
+    removeConversationAnnotationSnapshot(
+      drafts,
+      "thread-a",
+      { ...appAnnotation, revision: appAnnotation.revision + 1 },
+    ),
+    drafts,
+  );
 });
 
 test("keeps composer drafts isolated by thread", () => {

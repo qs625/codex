@@ -10,8 +10,12 @@ import {
 import { positionAnnotationEditor } from "../lib/annotationGeometry";
 import {
   APP_ANNOTATION_OWNER_ATTRIBUTE,
+  appAnnotationBatchComment,
+  appAnnotationSnapshotKey,
   appAnnotationTargetFromEvent,
   describeAppAnnotationElement,
+  normalizeAppAnnotationComment,
+  resolveAppAnnotationConfirmedConsumption,
   resolveAppAnnotationElement,
 } from "../lib/appDomAnnotation";
 import type {
@@ -48,11 +52,16 @@ export function useAppAnnotationController({
   onAddToPrompt,
   onSendNow,
   reopenRequest,
+  confirmedConsumption,
 }: {
   threadId: string | null;
   onAddToPrompt: (draft: AppDomAnnotationDraft) => void;
   onSendNow: (draft: AppDomAnnotationDraft) => Promise<void>;
   reopenRequest: { annotation: ConversationAnnotationDraft; token: number } | null;
+  confirmedConsumption: {
+    annotations: AppDomAnnotationDraft[];
+    token: number;
+  } | null;
 }): AppAnnotationController {
   const [active, setActive] = useState(false);
   const [records, setRecords] = useState<AppAnnotationRecord[]>([]);
@@ -63,6 +72,7 @@ export function useAppAnnotationController({
   const [, setLayoutRevision] = useState(0);
   const [editingDraft, setEditingDraft] =
     useState<AppDomAnnotationDraft | null>(null);
+  const [snapshotPresent, setSnapshotPresent] = useState(false);
   const [sessionThreadId, setSessionThreadId] = useState<string | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
@@ -80,9 +90,19 @@ export function useAppAnnotationController({
   );
   const currentRecord =
     records.find((record) => record.selection.id === currentSelectionId) ?? null;
-  const allCommentsPresent =
-    sortedRecords.length > 0 &&
-    sortedRecords.every((record) => record.selection.comment.trim());
+  const hasSelections = sortedRecords.length > 0;
+  const normalizedSelections = sortedRecords.map((record) => ({
+    ...record.selection,
+    comment: normalizeAppAnnotationComment(record.selection.comment),
+  }));
+  const liveSnapshotKey = appAnnotationSnapshotKey(normalizedSelections);
+  const syncedSnapshotKey = editingDraft
+    ? appAnnotationSnapshotKey(editingDraft.selections)
+    : null;
+  const snapshotSynced =
+    snapshotPresent &&
+    syncedSnapshotKey !== null &&
+    syncedSnapshotKey === liveSnapshotKey;
   const sessionIsVisible = active && sessionThreadId === threadId;
 
   useEffect(() => {
@@ -100,6 +120,7 @@ export function useAppAnnotationController({
       )
       .sort((left, right) => left.ordinal - right.ordinal);
     setEditingDraft({ ...annotation, selections });
+    setSnapshotPresent(true);
     setSessionThreadId(annotation.threadId);
     setRecords(
       selections.map((selection) => ({
@@ -117,7 +138,27 @@ export function useAppAnnotationController({
   }, [reopenRequest?.token]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!editingDraft || !confirmedConsumption) {
+      return;
+    }
+    const resolution = resolveAppAnnotationConfirmedConsumption({
+      editingDraft,
+      liveSnapshotKey,
+      snapshotPresent,
+      consumedAnnotations: confirmedConsumption.annotations,
+    });
+    if (resolution === "ignore") {
+      return;
+    }
+    if (resolution === "close") {
+      close(true);
+      return;
+    }
+    setSnapshotPresent(false);
+  }, [confirmedConsumption?.token]);
+
+  useEffect(() => {
+    if (!sessionIsVisible) return;
     const onMove = (event: PointerEvent) => {
       if (sendingRef.current) return;
       if (annotationOwnerFromEvent(event) === "visual") return;
@@ -185,17 +226,22 @@ export function useAppAnnotationController({
       document.removeEventListener("pointerdown", suppress, true);
       document.removeEventListener("click", onClick, true);
     };
-  }, [active, records]);
+  }, [records, sessionIsVisible]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!sessionIsVisible) return;
     const refresh = () => {
       setRecords((current) => {
         let changed = false;
         const next = current.map((record) => {
-          if (record.element && !record.element.isConnected) {
-            changed = true;
-            return { ...record, element: null };
+          if (!record.element?.isConnected) {
+            const element = resolveAppAnnotationElement(
+              record.selection.descriptor,
+            );
+            if (element !== record.element) {
+              changed = true;
+              return { ...record, element };
+            }
           }
           return record;
         });
@@ -231,26 +277,34 @@ export function useAppAnnotationController({
       window.removeEventListener("resize", refresh);
       document.removeEventListener("scroll", refresh, true);
     };
-  }, [active, candidate, records]);
+  }, [candidate, records, sessionIsVisible]);
 
   useLayoutEffect(() => {
-    if (sessionIsVisible && currentRecord) {
-      if (!currentRecord.element?.isConnected && !sendingRef.current) {
-        close();
-        return;
-      }
-      setLayoutRevision((value) => value + 1);
+    if (!sessionIsVisible) {
+      return;
     }
+    setRecords((current) => {
+      let changed = false;
+      const next = current.map((record) => {
+        if (record.element?.isConnected) {
+          return record;
+        }
+        const element = resolveAppAnnotationElement(record.selection.descriptor);
+        if (element === record.element) {
+          return record;
+        }
+        changed = true;
+        return { ...record, element };
+      });
+      return changed ? next : current;
+    });
+    setLayoutRevision((value) => value + 1);
   }, [
-    currentRecord?.element,
-    currentRecord?.selection.id,
-    isSending,
     sessionIsVisible,
-    submissionError,
   ]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!sessionIsVisible) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -284,29 +338,25 @@ export function useAppAnnotationController({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  });
+  }, [currentSelectionId, records, sessionIsVisible]);
 
   useEffect(() => {
     if (
+      sessionIsVisible &&
       !isSending &&
       submissionError &&
-      sendFailureFocusPendingRef.current
+      sendFailureFocusPendingRef.current &&
+      sendRef.current
     ) {
       sendFailureFocusPendingRef.current = false;
       sendRef.current?.focus();
     }
-  }, [isSending, submissionError]);
-
-  useEffect(() => {
-    if (
-      !active ||
-      sessionThreadId === threadId ||
-      sendingRef.current
-    ) {
-      return;
-    }
-    close();
-  }, [active, isSending, sessionThreadId, threadId]);
+  }, [
+    currentRecord?.element,
+    isSending,
+    sessionIsVisible,
+    submissionError,
+  ]);
 
   function open() {
     if (!threadId || sendingRef.current) return;
@@ -314,6 +364,7 @@ export function useAppAnnotationController({
     sessionIdRef.current = sessionId;
     nextOrdinalRef.current = 1;
     setEditingDraft(null);
+    setSnapshotPresent(false);
     setSessionThreadId(threadId);
     setRecords([]);
     setCurrentSelectionId(null);
@@ -331,6 +382,7 @@ export function useAppAnnotationController({
     setCurrentSelectionId(null);
     setCandidate(null);
     setEditingDraft(null);
+    setSnapshotPresent(false);
     setSessionThreadId(null);
     setSubmissionError(null);
     setIsSending(false);
@@ -369,9 +421,13 @@ export function useAppAnnotationController({
 
   function buildDraft(): AppDomAnnotationDraft | null {
     if (!sessionThreadId || records.length === 0) return null;
-    const selections = records
-      .map((record) => record.selection)
-      .sort((left, right) => left.ordinal - right.ordinal);
+    const selections = normalizedSelections;
+    if (
+      editingDraft &&
+      appAnnotationSnapshotKey(editingDraft.selections) === liveSnapshotKey
+    ) {
+      return editingDraft;
+    }
     const now = Date.now();
     return {
       version: 1,
@@ -380,10 +436,7 @@ export function useAppAnnotationController({
       threadId: sessionThreadId,
       source: { type: "app_dom", surface: "morpheus_app" },
       selections,
-      comment: selections
-        .map((selection) => `#${selection.ordinal} ${selection.comment}`)
-        .join("\n")
-        .slice(0, 1_200),
+      comment: appAnnotationBatchComment(selections),
       createdAtMs: editingDraft?.createdAtMs ?? now,
     };
   }
@@ -394,7 +447,9 @@ export function useAppAnnotationController({
     if (!draft) return;
     try {
       onAddToPrompt(draft);
-      close();
+      setEditingDraft(draft);
+      setSnapshotPresent(true);
+      setSubmissionError(null);
     } catch (error) {
       setSubmissionError(error instanceof Error ? error.message : String(error));
     }
@@ -542,15 +597,19 @@ export function useAppAnnotationController({
               </button>
               <button
                 type="button"
-                disabled={isSending || !allCommentsPresent}
+                disabled={isSending || !hasSelections || snapshotSynced}
                 onClick={addToPrompt}
               >
-                Add to prompt
+                {snapshotSynced
+                  ? "✓ Added to prompt"
+                  : snapshotPresent
+                    ? "Update prompt"
+                    : "Add to prompt"}
               </button>
               <button
                 ref={sendRef}
                 type="submit"
-                disabled={isSending || !allCommentsPresent}
+                disabled={isSending || !hasSelections}
               >
                 {isSending ? "Sending…" : "Send now"}
               </button>

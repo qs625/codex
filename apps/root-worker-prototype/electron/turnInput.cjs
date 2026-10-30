@@ -41,7 +41,7 @@ function normalizeConversationAnnotation(annotation, threadId) {
   if (
     !annotation ||
     annotation.version !== 1 ||
-    annotation.threadId !== threadId ||
+    annotation.destinationThreadId !== threadId ||
     !["browser_dom", "app_dom"].includes(annotation.source?.type) ||
     !Array.isArray(annotation.selections)
   ) {
@@ -95,7 +95,10 @@ function normalizeConversationAnnotation(annotation, threadId) {
   return {
     type: "conversationAnnotation",
     id: boundedString(annotation.id, 256),
-    destinationThreadId: boundedString(annotation.threadId, 256),
+    destination_thread_id: boundedString(
+      annotation.destinationThreadId,
+      256,
+    ),
     source:
       annotation.source.type === "browser_dom"
         ? {

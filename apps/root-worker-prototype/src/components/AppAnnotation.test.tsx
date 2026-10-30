@@ -3,6 +3,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { positionAnnotationEditor } from "../lib/annotationGeometry";
+import {
+  appAnnotationBatchComment,
+  appAnnotationSnapshotKey,
+  normalizeAppAnnotationComment,
+  resolveAppAnnotationConfirmedConsumption,
+} from "../lib/appDomAnnotation";
+import { upsertConversationAnnotationDraft } from "../lib/browserAnnotation";
 
 test("App annotation exposes one global entry with no start modal", () => {
   const source = readFileSync(
@@ -47,9 +54,147 @@ test("App annotation owns monotonic ordinals and exact dual actions", () => {
   assert.match(source, /ordinal: selection\.ordinal > 0/);
   assert.match(source, /comment: selection\.comment \|\| batchComment/);
   assert.match(source, />\s*Cancel\s*</);
-  assert.match(source, />\s*Add to prompt\s*</);
+  assert.match(source, /"Add to prompt"/);
   assert.match(source, /"Send now"/);
   assert.doesNotMatch(source, /capturePage|canvas|PNG|blob|hash/);
+});
+
+test("App annotation treats comments as optional while requiring a selection", () => {
+  assert.equal(normalizeAppAnnotationComment("   "), "");
+  assert.equal(
+    appAnnotationBatchComment([
+      { ordinal: 1, comment: "" },
+      { ordinal: 2, comment: "   " },
+    ]),
+    "",
+  );
+  assert.equal(
+    appAnnotationBatchComment([
+      { ordinal: 1, comment: "" },
+      { ordinal: 2, comment: "  Increase spacing.  " },
+    ]),
+    "#2 Increase spacing.",
+  );
+
+  const source = readFileSync(
+    new URL("./AppAnnotation.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /const hasSelections = sortedRecords\.length > 0/);
+  assert.match(
+    source,
+    /disabled=\{isSending \|\| !hasSelections \|\| snapshotSynced\}/,
+  );
+  assert.match(source, /disabled=\{isSending \|\| !hasSelections\}/);
+  assert.doesNotMatch(source, /allCommentsPresent/);
+  assert.match(
+    source,
+    /onAddToPrompt\(draft\);[\s\S]*setEditingDraft\(draft\)/,
+  );
+  assert.match(source, /snapshotPresent[\s\S]*snapshotSynced/);
+  assert.match(source, /"✓ Added to prompt"/);
+  assert.match(source, /"Update prompt"/);
+  assert.doesNotMatch(
+    source,
+    /onAddToPrompt\(draft\);\s*close\(\)/,
+  );
+});
+
+test("App annotation draft keeps its captured destination and repeated Add is keyed upsert", () => {
+  const source = readFileSync(
+    new URL("./AppAnnotation.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /setSessionThreadId\(threadId\)/);
+  assert.match(source, /threadId: sessionThreadId/);
+  assert.match(
+    source,
+    /const sessionIsVisible = active && sessionThreadId === threadId/,
+  );
+  assert.doesNotMatch(
+    source,
+    /sessionThreadId !== threadId[\s\S]{0,160}close\(\)/,
+  );
+
+  const first = {
+    version: 1 as const,
+    revision: 1,
+    id: "app-dom-draft-1",
+    threadId: "thread-1",
+    source: { type: "app_dom" as const, surface: "morpheus_app" as const },
+    selections: [],
+    comment: "",
+    createdAtMs: 1,
+  };
+  const updated = { ...first, revision: 2, comment: "Updated" };
+  assert.deepEqual(
+    upsertConversationAnnotationDraft(
+      upsertConversationAnnotationDraft([], first),
+      updated,
+    ),
+    [updated],
+  );
+});
+
+test("App annotation clears only an exact synced confirmed snapshot", () => {
+  const selections = [
+    {
+      id: "selection-1",
+      ordinal: 1,
+      summary: "Assistant response",
+      comment: "",
+      descriptor: {
+        surface: "morpheus_app" as const,
+        region: "conversation" as const,
+        tag: "article",
+        role: "article",
+        label: "Assistant response",
+        textExcerpt: null,
+        ancestryHints: [],
+      },
+    },
+  ];
+  const editingDraft = {
+    threadId: "thread-1",
+    id: "app-dom-draft-1",
+    revision: 2,
+    selections,
+  };
+  const liveSnapshotKey = appAnnotationSnapshotKey(selections);
+
+  assert.equal(
+    resolveAppAnnotationConfirmedConsumption({
+      editingDraft,
+      liveSnapshotKey,
+      snapshotPresent: true,
+      consumedAnnotations: [editingDraft],
+    }),
+    "close",
+  );
+  assert.equal(
+    resolveAppAnnotationConfirmedConsumption({
+      editingDraft,
+      liveSnapshotKey: `${liveSnapshotKey}:dirty`,
+      snapshotPresent: true,
+      consumedAnnotations: [editingDraft],
+    }),
+    "detach-snapshot",
+  );
+  for (const stale of [
+    { ...editingDraft, threadId: "thread-2" },
+    { ...editingDraft, id: "other-draft" },
+    { ...editingDraft, revision: 1 },
+  ]) {
+    assert.equal(
+      resolveAppAnnotationConfirmedConsumption({
+        editingDraft,
+        liveSnapshotKey,
+        snapshotPresent: true,
+        consumedAnnotations: [stale],
+      }),
+      "ignore",
+    );
+  }
 });
 
 test("production styles match Browser overlays and anchored editor", () => {

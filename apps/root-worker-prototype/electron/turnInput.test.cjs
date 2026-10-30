@@ -5,6 +5,7 @@ const {
   buildTurnInput,
   readTurnStartResponse,
 } = require("./turnInput.cjs");
+const { buildTurnStartParams } = require("./turnStart.cjs");
 
 test("buildTurnInput uses app-server image url field", () => {
   const input = buildTurnInput({
@@ -49,7 +50,7 @@ test("buildTurnInput emits one bounded structured browser annotation", () => {
       {
         version: 1,
         id: "draft-1",
-        threadId: "thread-1",
+        destinationThreadId: "thread-1",
         source: {
           type: "browser_dom",
           browserTabId: "tab-1",
@@ -79,7 +80,7 @@ test("buildTurnInput emits one bounded structured browser annotation", () => {
   assert.deepEqual(input[0], {
     type: "conversationAnnotation",
     id: "draft-1",
-    destinationThreadId: "thread-1",
+    destination_thread_id: "thread-1",
     source: {
       type: "browser_dom",
       annotationSessionId: "session-1",
@@ -109,7 +110,7 @@ test("buildTurnInput rejects annotations for another thread", () => {
         annotations: [
           {
             version: 1,
-            threadId: "thread-2",
+            destinationThreadId: "thread-2",
             source: {
               type: "browser_dom",
               browserTabId: "tab-1",
@@ -125,6 +126,45 @@ test("buildTurnInput rejects annotations for another thread", () => {
   );
 });
 
+test("turn/start JSON carries the required snake-case annotation destination", () => {
+  const input = buildTurnInput({
+    threadId: "thread-1",
+    text: "",
+    annotations: [
+      {
+        version: 1,
+        id: "draft-1",
+        destinationThreadId: "thread-1",
+        source: {
+          type: "browser_dom",
+          browserTabId: "tab-1",
+          annotationSessionId: "session-1",
+          page: { url: "https://example.com", title: "Example" },
+        },
+        comment: "",
+        selections: [
+          {
+            id: "selection-1",
+            summary: "Save",
+            selectorHint: "button",
+            role: "button",
+          },
+        ],
+      },
+    ],
+    skills: [],
+    images: [],
+  });
+  const params = buildTurnStartParams({ threadId: "thread-1" }, input);
+  const wire = JSON.parse(JSON.stringify(params));
+
+  assert.equal(
+    wire.input[0].destination_thread_id,
+    "thread-1",
+  );
+  assert.equal("destinationThreadId" in wire.input[0], false);
+});
+
 test("buildTurnInput emits text and typed App DOM annotation together", () => {
   const input = buildTurnInput({
     threadId: "self-thread",
@@ -133,7 +173,7 @@ test("buildTurnInput emits text and typed App DOM annotation together", () => {
       version: 1,
       revision: 1,
       id: "annotation-1",
-      threadId: "self-thread",
+      destinationThreadId: "self-thread",
       source: { type: "app_dom", surface: "morpheus_app" },
       selections: [{
         id: "selection-1",
@@ -165,7 +205,7 @@ test("buildTurnInput emits text and typed App DOM annotation together", () => {
     {
       type: "conversationAnnotation",
       id: "annotation-1",
-      destinationThreadId: "self-thread",
+      destination_thread_id: "self-thread",
       source: { type: "app_dom", surface: "morpheus_app" },
       selections: [{
         type: "app_dom",
@@ -196,7 +236,7 @@ test("buildTurnInput safely defaults legacy App DOM selection identity fields", 
       version: 1,
       revision: 1,
       id: "legacy-annotation",
-      threadId: "self-thread",
+      destinationThreadId: "self-thread",
       source: { type: "app_dom", surface: "morpheus_app" },
       selections: [{
         id: "legacy-selection",
@@ -219,6 +259,95 @@ test("buildTurnInput safely defaults legacy App DOM selection identity fields", 
 
   assert.equal(annotation.selections[0].ordinal, 0);
   assert.equal(annotation.selections[0].comment, "");
+});
+
+test("buildTurnInput binds multiple App and mixed annotations to the exact wire destination", () => {
+  const appAnnotation = {
+    version: 1,
+    id: "app-1",
+    destinationThreadId: "thread-1",
+    source: { type: "app_dom", surface: "morpheus_app" },
+    selections: [
+      {
+        id: "app-selection-1",
+        ordinal: 1,
+        summary: "Assistant response",
+        comment: "",
+        descriptor: {
+          surface: "morpheus_app",
+          region: "conversation",
+          tag: "article",
+          role: "article",
+          label: "Assistant response",
+          textExcerpt: null,
+          ancestryHints: [],
+        },
+      },
+    ],
+    comment: "",
+  };
+  const browserAnnotation = {
+    version: 1,
+    id: "browser-1",
+    destinationThreadId: "thread-1",
+    source: {
+      type: "browser_dom",
+      browserTabId: "tab-1",
+      annotationSessionId: "session-1",
+      page: { url: "https://example.com", title: "Example" },
+    },
+    selections: [
+      {
+        id: "browser-selection-1",
+        summary: "Save",
+        selectorHint: "button",
+        role: "button",
+      },
+    ],
+    comment: "Clarify this.",
+  };
+  const input = buildTurnInput({
+    threadId: "thread-1",
+    text: "",
+    annotations: [
+      appAnnotation,
+      { ...appAnnotation, id: "app-2" },
+      browserAnnotation,
+    ],
+    skills: [],
+    images: [],
+  });
+
+  assert.deepEqual(
+    input.map((annotation) => ({
+      id: annotation.id,
+      sourceType: annotation.source.type,
+      destination: annotation.destination_thread_id,
+      hasCamelDestination: "destinationThreadId" in annotation,
+    })),
+    [
+      {
+        id: "app-1",
+        sourceType: "app_dom",
+        destination: "thread-1",
+        hasCamelDestination: false,
+      },
+      {
+        id: "app-2",
+        sourceType: "app_dom",
+        destination: "thread-1",
+        hasCamelDestination: false,
+      },
+      {
+        id: "browser-1",
+        sourceType: "browser_dom",
+        destination: "thread-1",
+        hasCamelDestination: false,
+      },
+    ],
+  );
+  assert.equal(input[0].comment, "");
+  assert.equal(input[0].selections.length, 1);
 });
 
 test("readTurnStartResponse unwraps the real turn/start response shape", () => {

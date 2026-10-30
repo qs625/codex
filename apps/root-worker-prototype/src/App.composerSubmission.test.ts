@@ -57,7 +57,7 @@ test("composer UI policy starts only after the submission gate accepts", () => {
   );
 });
 
-test("annotation-only Send now uses the shared gate without consuming composer state", () => {
+test("annotation-only Send now uses the shared gate and consumes only its matching snapshot after success", () => {
   const browserSubmissionSource = sourceSlice(
     appSource,
     "  async function sendConversationAnnotation(",
@@ -99,9 +99,28 @@ test("annotation-only Send now uses the shared gate without consuming composer s
     browserSubmissionSource,
     /const draft = annotationOnlyComposerDraft\(annotation\)/,
   );
-  assert.match(browserSubmissionSource, /consumeDraft: \(\) => \{\}/);
+  assert.match(
+    browserSubmissionSource,
+    /consumeDraft: \(targetThreadId\) =>\s*consumeMatchingAnnotationSnapshot\(targetThreadId, annotation\)/,
+  );
   assert.doesNotMatch(
     browserSubmissionSource,
-    /composerDraftsRef|getComposerDraft|consumeSubmittedComposerDraft/,
+    /composerDraftsRef|getComposerDraft/,
+  );
+});
+
+test("ordinary composer emits App annotation confirmation only from consumed snapshots", () => {
+  const consumeSource = sourceSlice(
+    appSource,
+    "  function consumeSubmittedComposerDraftForThread(",
+    "  function consumeMatchingAnnotationSnapshot(",
+  );
+  assert.match(
+    consumeSource,
+    /consumption\.consumedAnnotations\.filter\([\s\S]*annotation\.source\.type === "app_dom"/,
+  );
+  assert.match(
+    consumeSource,
+    /if \(consumedAppAnnotations\.length > 0\)[\s\S]*setAppAnnotationConfirmedConsumption/,
   );
 });

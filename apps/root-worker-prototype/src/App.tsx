@@ -50,6 +50,7 @@ import {
   getComposerDraft,
   isClearComposerCommand,
   parseGoalComposerCommand,
+  removeConversationAnnotationSnapshot,
   updateComposerDraft,
   type ComposerDraft,
   type ComposerDraftsByThreadId,
@@ -95,6 +96,7 @@ import {
 import type { OpenUserLink } from "./lib/markdown";
 import {
   upsertConversationAnnotationDraft,
+  type AppDomAnnotationDraft,
   type BrowserAnnotationDraft,
   type ConversationAnnotationDraft,
 } from "./lib/browserAnnotation";
@@ -575,6 +577,13 @@ function App() {
     useState<{ annotation: ConversationAnnotationDraft; token: number } | null>(
       null,
     );
+  const [
+    appAnnotationConfirmedConsumption,
+    setAppAnnotationConfirmedConsumption,
+  ] = useState<{
+    annotations: AppDomAnnotationDraft[];
+    token: number;
+  } | null>(null);
   const [
     rightPanelTerminalTabFocusRequest,
     setRightPanelTerminalTabFocusRequest,
@@ -2057,6 +2066,7 @@ function App() {
     submittedDraft: ComposerDraft,
   ) {
     let consumedImages: ComposerImage[] = [];
+    let consumedAppAnnotations: AppDomAnnotationDraft[] = [];
     replaceComposerDrafts((current) => {
       const consumption = consumeSubmittedComposerDraft(
         current,
@@ -2064,11 +2074,30 @@ function App() {
         submittedDraft,
       );
       consumedImages = consumption.consumedImages;
+      consumedAppAnnotations = consumption.consumedAnnotations.filter(
+        (annotation): annotation is AppDomAnnotationDraft =>
+          annotation.source.type === "app_dom",
+      );
       return consumption.draftsByThreadId;
     });
     for (const image of consumedImages) {
       revokeComposerImage(image);
     }
+    if (consumedAppAnnotations.length > 0) {
+      setAppAnnotationConfirmedConsumption((current) => ({
+        annotations: consumedAppAnnotations,
+        token: (current?.token ?? 0) + 1,
+      }));
+    }
+  }
+
+  function consumeMatchingAnnotationSnapshot(
+    threadId: string,
+    annotation: ConversationAnnotationDraft,
+  ) {
+    replaceComposerDrafts((current) =>
+      removeConversationAnnotationSnapshot(current, threadId, annotation),
+    );
   }
 
   function clearComposerDraftsForThreads(threadIds: Iterable<string>) {
@@ -2809,7 +2838,8 @@ function App() {
       draft,
       thread: targetThread,
       threadId,
-      consumeDraft: () => {},
+      consumeDraft: (targetThreadId) =>
+        consumeMatchingAnnotationSnapshot(targetThreadId, annotation),
     });
     if (!submission.accepted) {
       throw new Error("Another message is already being sent.");
@@ -5054,6 +5084,7 @@ function App() {
     onAddToPrompt: addAnnotationToPrompt,
     onSendNow: sendConversationAnnotation,
     reopenRequest: appAnnotationReopenRequest,
+    confirmedConsumption: appAnnotationConfirmedConsumption,
   });
 
   return (

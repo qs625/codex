@@ -108,8 +108,7 @@ test("buildSendMessagePayload includes browser annotation input", () => {
     ],
   };
 
-  assert.deepEqual(
-    buildSendMessagePayload({
+  const payload = buildSendMessagePayload({
       draft: {
         text: "",
         skills: [],
@@ -118,8 +117,171 @@ test("buildSendMessagePayload includes browser annotation input", () => {
       },
       thread: makeThread(),
       threadId: "thread-1",
-    }).annotations,
-    [browserAnnotation],
+    });
+  const { threadId: _draftThreadId, ...annotationContent } =
+    browserAnnotation;
+  assert.deepEqual(payload.annotations, [
+    {
+      ...annotationContent,
+      destinationThreadId: "thread-1",
+    },
+  ]);
+});
+
+test("buildSendMessagePayload binds every annotation to the exact destination thread", () => {
+  const annotation = {
+    version: 1 as const,
+    revision: 1,
+    id: "annotation-1",
+    threadId: "thread-1",
+    source: {
+      type: "browser_dom" as const,
+      annotationSessionId: "session-1",
+      browserTabId: "tab-1",
+      page: { url: "https://example.com", title: "Example" },
+    },
+    comment: "",
+    createdAtMs: 1,
+    selections: [
+      {
+        id: "selection-1",
+        summary: "Save",
+        selectorHint: "button",
+        role: "button",
+        bounds: { x: 0, y: 0, width: 10, height: 10 },
+      },
+    ],
+  };
+  const payload = buildSendMessagePayload({
+    draft: {
+      text: "",
+      skills: [],
+      images: [],
+      annotations: [
+        annotation,
+        { ...annotation, id: "annotation-2", revision: 2 },
+      ],
+    },
+    thread: makeThread(),
+    threadId: "thread-1",
+  });
+
+  assert.deepEqual(
+    payload.annotations?.map((item) => item.destinationThreadId),
+    ["thread-1", "thread-1"],
+  );
+  assert.equal(
+    payload.annotations?.some((item) => "threadId" in item),
+    false,
+  );
+  assert.throws(
+    () =>
+      buildSendMessagePayload({
+        draft: {
+          text: "",
+          skills: [],
+          images: [],
+          annotations: [{ ...annotation, threadId: "thread-2" }],
+        },
+        thread: makeThread(),
+        threadId: "thread-1",
+      }),
+    /does not match the destination thread/,
+  );
+});
+
+test("buildSendMessagePayload binds App annotations and mixed inputs to the same exact destination", () => {
+  const appAnnotation = {
+    version: 1 as const,
+    revision: 1,
+    id: "app-annotation-1",
+    threadId: "thread-1",
+    source: { type: "app_dom" as const, surface: "morpheus_app" as const },
+    comment: "Increase spacing.",
+    createdAtMs: 1,
+    selections: [
+      {
+        id: "app-selection-1",
+        ordinal: 1,
+        summary: "Assistant response",
+        comment: "Increase spacing.",
+        descriptor: {
+          surface: "morpheus_app" as const,
+          region: "conversation" as const,
+          tag: "article",
+          role: "article",
+          label: "Assistant response",
+          textExcerpt: null,
+          ancestryHints: [],
+        },
+      },
+    ],
+  };
+  const browserAnnotation = {
+    version: 1 as const,
+    revision: 1,
+    id: "browser-annotation-1",
+    threadId: "thread-1",
+    source: {
+      type: "browser_dom" as const,
+      annotationSessionId: "session-1",
+      browserTabId: "tab-1",
+      page: { url: "https://example.com", title: "Example" },
+    },
+    comment: "Clarify this.",
+    createdAtMs: 1,
+    selections: [
+      {
+        id: "browser-selection-1",
+        summary: "Save",
+        selectorHint: "button",
+        role: "button",
+        bounds: { x: 0, y: 0, width: 10, height: 10 },
+      },
+    ],
+  };
+  const payload = buildSendMessagePayload({
+    draft: {
+      text: "",
+      skills: [],
+      images: [],
+      annotations: [
+        appAnnotation,
+        { ...appAnnotation, id: "app-annotation-2", revision: 2 },
+        browserAnnotation,
+      ],
+    },
+    thread: makeThread(),
+    threadId: "thread-1",
+  });
+
+  assert.deepEqual(
+    payload.annotations?.map((annotation) => ({
+      id: annotation.id,
+      sourceType: annotation.source.type,
+      destinationThreadId: annotation.destinationThreadId,
+      hasDraftThreadId: "threadId" in annotation,
+    })),
+    [
+      {
+        id: "app-annotation-1",
+        sourceType: "app_dom",
+        destinationThreadId: "thread-1",
+        hasDraftThreadId: false,
+      },
+      {
+        id: "app-annotation-2",
+        sourceType: "app_dom",
+        destinationThreadId: "thread-1",
+        hasDraftThreadId: false,
+      },
+      {
+        id: "browser-annotation-1",
+        sourceType: "browser_dom",
+        destinationThreadId: "thread-1",
+        hasDraftThreadId: false,
+      },
+    ],
   );
 });
 
