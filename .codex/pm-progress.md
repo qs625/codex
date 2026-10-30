@@ -31,22 +31,23 @@ installed-effective. Do not start another tranche before the 10:00 close.
   depends_on: round5 Rust audit GO-1
   files: `codex-rs/state/src/runtime/agent_jobs.rs`
   base_commit: `58f645c40`
-  status: in_progress
-  next_action: Delete only the two zero-caller SQL mutators while preserving the atomic running-with-thread claim path; fixed review before focused state tests and debug app-server build.
-  validation: Audit evidence complete; implementation review/validation pending.
-  commit: none
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule with the current code-health tranche.
+  validation: Fixed reviewer PASS before validation and again after the approved claim-chain test; state agent_jobs 7/7, debug app-server build, targeted rustfmt, diff check, and exact deleted-symbol inventory pass.
+  commit: `e27f3dc38`
+  pending_capsule_delivery: true
 
 - id: `delete-unused-agent-job-status-final-helper`
-  owner: unassigned
-  checkout: pending
-  branch: pending
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/delete-unused-agent-job-status-final-helper`
   task_type: dead_public_helper_deletion
-  depends_on: round5 Rust audit GO-2; `delete-unused-agent-job-item-mutators` accepted or closed
+  depends_on: round5 Rust audit GO-2; `delete-unused-agent-job-item-mutators` merged
   files: `codex-rs/state-api/src/agent_job.rs`
-  base_commit: pending
-  status: pending
-  next_action: Dispatch only after GO-1 leaves the shared agent-job semantic hotspot; delete the zero-caller `AgentJobStatus::is_final` helper without touching enum or persistence semantics.
-  validation: Audit evidence complete; implementation not started.
+  base_commit: current canonical after GO-1 merge
+  status: in_progress
+  next_action: Delete only the zero-caller helper, obtain fixed review before focused state-api/state tests and debug app-server build, then submit for PM acceptance.
+  validation: Audit evidence complete; implementation pending.
   commit: none
 
 - id: `code-health-2026-10-31-close`
