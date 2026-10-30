@@ -30,6 +30,7 @@ import { registerAppErrorDiagnosticContextProvider } from "./components/AppError
 import { useAppAnnotationController } from "./components/AppAnnotation";
 import { useFileTreeController } from "./components/useFileTreeController";
 import { usePanelResizeController } from "./components/usePanelResizeController";
+import { useProjectResourcesController } from "./components/useProjectResourcesController";
 import { useSelfCommandController } from "./components/useSelfCommandController";
 import { useVoiceRealtimeController } from "./components/useVoiceRealtimeController";
 import {
@@ -262,7 +263,6 @@ import type {
   ThreadRealtimeTranscriptDoneNotification,
   TreeMenuState,
   Turn,
-  WorkflowSummary,
 } from "./types";
 
 const RIGHT_PANEL_COLLAPSED_WIDTH = 46;
@@ -446,10 +446,6 @@ function App() {
   const [latestPlansByThreadId, setLatestPlansByThreadId] = useState<
     Record<string, ThreadPlanUpdate>
   >({});
-  const [availableSkills, setAvailableSkills] = useState<ThreadSkill[]>([]);
-  const [availableWorkflows, setAvailableWorkflows] = useState<
-    WorkflowSummary[]
-  >([]);
   const [runModels, setRunModels] = useState<RunModel[]>([]);
   const [runModelsLoading, setRunModelsLoading] = useState(true);
   const [runModelsError, setRunModelsError] = useState<string | null>(null);
@@ -666,6 +662,15 @@ function App() {
         : null,
     [selectedThreadId, threads],
   );
+  const {
+    availableSkills,
+    availableWorkflows,
+    refreshSkills: refreshAvailableSkills,
+  } = useProjectResourcesController({
+    cwd: selectedThread?.cwd ?? null,
+    onInitialError: (resourceError) => setError(toErrorMessage(resourceError)),
+    selectionKey: selectedThreadId,
+  });
   const {
     close: closeSelfCommand,
     error: selfCommandError,
@@ -994,69 +999,6 @@ function App() {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    setAvailableSkills([]);
-    setAvailableWorkflows([]);
-  }, [selectedThreadId]);
-
-  async function loadAvailableSkills(cwd: string) {
-    const payload = (await window.codexDesktop.listSkills(cwd)) as {
-      skills: ThreadSkill[];
-      errors: string[];
-    };
-    return payload.skills;
-  }
-
-  async function loadAvailableWorkflows(cwd: string) {
-    const payload = (await window.codexDesktop.listWorkflows(cwd)) as {
-      workflows: WorkflowSummary[];
-      diagnostics: unknown[];
-    };
-    return payload.workflows;
-  }
-
-  useEffect(() => {
-    const cwd = selectedThread?.cwd ?? null;
-    if (!cwd) {
-      setAvailableSkills([]);
-      setAvailableWorkflows([]);
-      return;
-    }
-    const threadCwd = cwd;
-
-    let cancelled = false;
-
-    async function refreshAvailableSkills() {
-      const [skillsResult, workflowsResult] = await Promise.allSettled([
-        loadAvailableSkills(threadCwd),
-        loadAvailableWorkflows(threadCwd),
-      ]);
-      if (cancelled) {
-        return;
-      }
-
-      if (skillsResult.status === "fulfilled") {
-        setAvailableSkills(skillsResult.value);
-      } else {
-        setAvailableSkills([]);
-        setError(toErrorMessage(skillsResult.reason));
-      }
-
-      if (workflowsResult.status === "fulfilled") {
-        setAvailableWorkflows(workflowsResult.value);
-      } else {
-        setAvailableWorkflows([]);
-        setError(toErrorMessage(workflowsResult.reason));
-      }
-    }
-
-    void refreshAvailableSkills();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedThread?.cwd, selectedThreadId]);
 
   useEffect(() => {
     const unsubscribe = window.codexDesktop.subscribe((payload) => {
@@ -3076,16 +3018,7 @@ function App() {
           break;
         }
         case "skills/changed": {
-          if (!selectedThread?.cwd) {
-            break;
-          }
-          void loadAvailableSkills(selectedThread.cwd)
-            .then((skills) => {
-              setAvailableSkills(skills);
-            })
-            .catch(() => {
-              // Keep the current list if the background refresh fails.
-            });
+          void refreshAvailableSkills();
           break;
         }
         case "workflow/run/updated": {
