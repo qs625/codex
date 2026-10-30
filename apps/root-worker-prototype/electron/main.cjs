@@ -51,7 +51,6 @@ const {
 const {
   browserPanelLoadErrorMessage,
   browserPanelNavigationTimeoutMessage,
-  browserPanelUrlsEqual,
   shouldAcceptBrowserPanelCommittedNavigation,
   shouldCompleteBrowserPanelStoppedNavigation,
   shouldCompleteBrowserPanelTimedOutNavigation,
@@ -3578,11 +3577,6 @@ function deferBrowserPanelFailure(panel, tab, failure) {
   }, 100);
 }
 
-function browserPanelTabIsAtUrl(tab, target) {
-  updateBrowserPanelLocationState(tab);
-  return browserPanelUrlsEqual(tab.state.url, target);
-}
-
 function browserPanelTabHasFinishedTarget(tab, target, navigationSequence) {
   updateBrowserPanelLocationState(tab);
   return shouldCompleteRejectedBrowserPanelNavigation({
@@ -4149,17 +4143,6 @@ function requestFatalPayloadExit(error) {
   }
   fatalPayloadExitRequested = true;
   void handleStartupError(error);
-}
-
-function requestClientRelaunch(reason) {
-  const result = appRelaunch.requestRelaunch(reason);
-  if (!result.ok) {
-    console.error(
-      "[prototype] client relaunch unavailable",
-      JSON.stringify({ reason: result.reason }),
-    );
-  }
-  return result;
 }
 
 async function reloadRendererWindows() {
