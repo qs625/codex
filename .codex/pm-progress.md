@@ -7,19 +7,6 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: feature-review-image-preview-host
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `feature/review-image-preview-host`
-  task_type: frontend_runtime_security_feature
-  depends_on: approved design `4bd774128`; trusted local HTML navigation; existing Conversation `ZoomableImage`
-  files: trusted local review document authority; declarative image marker reader; exact `assets/` resolver; document-bound opaque asset registry; renderer/preload bridge; `ZoomableImage` host adapter; focused tests
-  base_commit: `4bd77412867c4607b8dc0f315a0792b4f9070579`
-  status: implementation_in_progress
-  next_action: Owner implements the approved host-first viewer contract, obtains fixed reviewer PASS, and returns a tested commit for canonical merge and full Runtime Capsule delivery.
-  validation: User explicitly approved the authoritative 8-step design. The bridge must remain unavailable to arbitrary Browser pages, never expose paths or URLs across the bridge, fail closed on typed resolver rejection, and preserve standalone dialog fallback only when host capability is absent or unsupported.
-  commit: pending
-
 - id: design-init-context-current-structured-tools
   owner: `/self/ui_design_2`
   checkout: `~/.morpheus/source_workspace`
@@ -61,13 +48,13 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Installed Runtime Slice
 
-- release: `sha256:576aeeaef9e49a7ecfd894a6188d6ac75af03f129097d2e876dd133ee25e7e96`
-  source_commit: `fcd672db117badacfb6505ce695dd828f5122125`
+- release: `sha256:05a1566e2c4e3ccaf2354f951903809bebc16cd2eac5a29afefd565c9392a4cd`
+  source_commit: `5ddfc701475a045899290b8369763f5f4717f029`
   status: installed_effective
   committed_at: `2026-10-30`
-  included_changes: App Annotate Revision 7 plus the previously delivered normal-message-style inter-agent avatars and bubbles.
-  validation: Revision 7 design `391a155a0`, owner `3f4693210`, canonical merge `92791fd32`; fixed reviewer final PASS. Canonical focused tests passed 73/73, real-Chromium regression 1/1, frontend production and release app-server builds passed with existing warnings only. Installed Electron 37.10.3 verified Browser-exact prospective/committed tokens (`2px #2563EB`, 3px radius, `.04/.08` fills), 20px round ordinal badge centered on target top-left, zero status surfaces, exactly one functional anchored editor with focused textarea and Cancel/Add/Send, zero composer live annotation UI, complete cleanup after Cancel, 1520×980 viewport/body parity and console 0 errors/warnings. Existing inter-agent bubble delivery remains included.
-  launcher: Restart `call_ee1839c891b04142860da270d36d0728` completed `committed_active`. `externalCurrent` and the running `activeLaunch` match release `sha256:576aeeaef9e49a7ecfd894a6188d6ac75af03f129097d2e876dd133ee25e7e96`; capsule metadata source commit is exact at `fcd672db117badacfb6505ce695dd828f5122125`, active payload PID 50078 at final verification.
+  included_changes: Trusted canonical review-image host preview, plus all previously delivered App Annotate and inter-agent presentation changes.
+  validation: Owner `b03cd6bd6f`, canonical merge `5ddfc7014`; independent code review PASS after three rounds. Focused Electron tests passed 30/30, BrowserPanel/RightPanel and conversation/markdown regressions passed, frontend production and release app-server builds passed, and payload signature plus app-server manifest hash matched. Installed Electron 37.10.3 opened the canonical annotate review through an opaque `morpheus-file-preview://document/...` authority: guest retained 75 markers with no fallback dialog or marker error, while the root renderer exposed one `ZoomableImage` toolbar with `−`, `+`, `Reset`, and `Copy`. Standalone annotate/init pages passed mouse/keyboard/close/backdrop/focus/narrow-screen/console checks; static migration passed 75/75 and 45/45 marker/ref/metadata/asset checks with one fallback dialog per page. Fixed UI reviewer final PASS with no P0/P1/P2.
+  launcher: Restart `call_0ee224d8f2e1425f9940f5349af5dfcf` completed `committed_active`. `externalCurrent`, `selected`, and the running `activeLaunch` match release `sha256:05a1566e2c4e3ccaf2354f951903809bebc16cd2eac5a29afefd565c9392a4cd`; capsule metadata source commit is exact at `5ddfc701475a045899290b8369763f5f4717f029`. Historical control-state supervision remains `degraded` because of an older Computer Use helper/process-group residue; the current payload and app-server are running from the active capsule, so this delivery is installed-effective but supervision is not claimed clean.
 
 ## Operational Notes
 
