@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed Revision 5 and `.morpheus/design/annotate-self/review.html`
   files: `.morpheus/design/annotate-self/review.html` and its `assets/` only
   base_commit: `c42baf113`
-  status: design_revision_in_progress
-  next_action: Move Annotate from the Projects header to the sidebar panel top-right global chrome, remove every Annotate popup/overlay, define button-only active feedback and a non-floating selection/editing workflow, then obtain fixed reviewer PASS and return to the user for explicit approval.
+  status: design_complete_awaiting_user_approval
+  next_action: Present Revision 6 and its global button/composer-card tradeoff to the user; do not assign implementation until the user explicitly approves this design.
   validation: User explicitly rejected the installed Projects-header placement and Annotate popup. No product implementation may begin before the revised authoritative board passes review and the user explicitly confirms it.
-  commit: none
+  commit: `d810d4172`
 
 - id: design-inter-agent-message-bubbles
   owner: `/self/ui_design_2`
