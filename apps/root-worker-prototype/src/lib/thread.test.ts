@@ -2324,6 +2324,25 @@ test("buildProjectAgentSidebar keeps project status scoped to cp_http_api root",
   assert.equal(otherProject?.activeCount, 0);
 });
 
+test("mergeThreadSnapshot preserves typed effective Init Context when metadata updates omit it", () => {
+  const existing = {
+    ...makeThread(),
+    effectiveInitContext: {
+      id: "context-current",
+      effectiveFromTurnId: "turn-1",
+    },
+  };
+  const next = {
+    ...makeThread(),
+    preview: "fresh metadata",
+  };
+
+  assert.deepEqual(
+    mergeThreadSnapshot(existing, next).effectiveInitContext,
+    existing.effectiveInitContext,
+  );
+});
+
 test("mergeThreadSnapshot preserves usage fields when thread/read omits them", () => {
   const existing = makeThread();
   const next = {

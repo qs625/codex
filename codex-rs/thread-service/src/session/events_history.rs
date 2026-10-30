@@ -15,36 +15,70 @@ const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
 pub(crate) fn tool_facts(prepared_tools_json: &[serde_json::Value]) -> Vec<InitContextToolFact> {
     prepared_tools_json
         .iter()
-        .map(|tool| {
-            let schema = match tool.get("type").and_then(serde_json::Value::as_str) {
-                Some("function" | "tool_search") => tool.get("parameters").cloned(),
-                _ => None,
-            };
-            let input_schema = match schema {
-                Some(schema) => {
-                    let captured_bytes = serde_json::to_vec(&schema)
-                        .map(|bytes| bytes.len())
-                        .unwrap_or(0);
-                    if captured_bytes > MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES {
-                        InitContextToolInputSchema::OmittedDueToSize {
-                            captured_bytes,
-                            max_bytes: MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES,
-                        }
-                    } else {
-                        InitContextToolInputSchema::Complete {
-                            schema,
-                            captured_bytes,
-                        }
-                    }
-                }
-                None => InitContextToolInputSchema::Unavailable,
-            };
-            InitContextToolFact {
-                audit_json: tool.clone(),
-                input_schema,
+        .flat_map(|tool| {
+            let tool_type = tool.get("type").and_then(serde_json::Value::as_str);
+            if tool_type == Some("namespace") {
+                let namespace = tool
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(ToOwned::to_owned);
+                return tool
+                    .get("tools")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|nested| tool_fact(nested, namespace.clone()))
+                    .collect::<Vec<_>>();
             }
+            let namespace = match tool_type {
+                Some("function" | "tool_search" | "custom") => Some("functions".to_string()),
+                Some(_) => Some("hosted".to_string()),
+                None => None,
+            };
+            vec![tool_fact(tool, namespace)]
         })
         .collect()
+}
+
+fn tool_fact(tool: &serde_json::Value, namespace: Option<String>) -> InitContextToolFact {
+    let tool_type = tool.get("type").and_then(serde_json::Value::as_str);
+    let schema = match tool_type {
+        Some("function" | "tool_search") => tool.get("parameters").cloned(),
+        _ => None,
+    };
+    let input_schema = match schema {
+        Some(schema) => {
+            let captured_bytes = serde_json::to_vec(&schema)
+                .map(|bytes| bytes.len())
+                .unwrap_or(0);
+            if captured_bytes > MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES {
+                InitContextToolInputSchema::OmittedDueToSize {
+                    captured_bytes,
+                    max_bytes: MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES,
+                }
+            } else {
+                InitContextToolInputSchema::Complete {
+                    schema,
+                    captured_bytes,
+                }
+            }
+        }
+        None => InitContextToolInputSchema::Unavailable,
+    };
+    InitContextToolFact {
+        namespace,
+        name: tool
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .or(tool_type)
+            .map(ToOwned::to_owned),
+        description: tool
+            .get("description")
+            .and_then(serde_json::Value::as_str)
+            .map(ToOwned::to_owned),
+        audit_json: tool.clone(),
+        input_schema,
+    }
 }
 
 fn canonical_tools_section_is_self_consistent(
@@ -109,13 +143,28 @@ mod init_context_tool_fact_tests {
             image.clone(),
         ];
         let facts = tool_facts(&values);
+        let nested = namespace["tools"][0].clone();
         assert_eq!(
             facts
                 .iter()
                 .map(|fact| &fact.audit_json)
                 .collect::<Vec<_>>(),
-            values.iter().collect::<Vec<_>>(),
-            "audit JSON must remain full, uncapped, and order aligned"
+            [&function, &tool_search, &nested, &freeform, &web, &image],
+            "audit JSON must remain exact and provider-order aligned"
+        );
+        assert_eq!(
+            facts
+                .iter()
+                .map(|fact| (fact.namespace.as_deref(), fact.name.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some("functions"), Some("function")),
+                (Some("functions"), Some("tool_search")),
+                (Some("namespace"), Some("nested")),
+                (Some("functions"), Some("freeform")),
+                (Some("hosted"), Some("web_search")),
+                (Some("hosted"), Some("image_generation")),
+            ]
         );
         assert!(matches!(
             facts[0].input_schema,
@@ -132,7 +181,11 @@ mod init_context_tool_fact_tests {
                 ..
             } if captured_bytes == MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES + 1
         ));
-        for fact in &facts[2..] {
+        assert!(matches!(
+            facts[2].input_schema,
+            InitContextToolInputSchema::Complete { .. }
+        ));
+        for fact in &facts[3..] {
             assert_eq!(fact.input_schema, InitContextToolInputSchema::Unavailable);
         }
     }

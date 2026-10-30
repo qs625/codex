@@ -5809,6 +5809,21 @@
       ],
       "type": "object"
     },
+    "EffectiveInitContext": {
+      "properties": {
+        "effectiveFromTurnId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "effectiveFromTurnId",
+        "id"
+      ],
+      "type": "object"
+    },
     "ErrorNotification": {
       "properties": {
         "error": {
@@ -8467,8 +8482,26 @@
     "InitContextToolFact": {
       "properties": {
         "auditJson": true,
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "inputSchema": {
           "$ref": "#/definitions/InitContextToolInputSchema"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -20532,6 +20565,17 @@
     "ThreadReadResponse": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "effectiveInitContext": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/EffectiveInitContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Current model-visible Init Context identity for this thread. This is projected from durable TurnContext facts, not inferred from display order."
+        },
         "runConfig": {
           "anyOf": [
             {

@@ -27,7 +27,6 @@ export type InitContextSnapshot = {
 };
 
 export type InitContextThreadPreference = {
-  snapshotId: string | null;
   sectionId: string | null;
   modes: Record<string, ContextInspectorMode>;
 };
@@ -315,16 +314,8 @@ export function reduceContextInspectorUiState(
 }
 
 export function contextInspectorTitle(item: InjectedContextItem): string {
-  if (item.kind === "initialization") {
-    return "Initialization Context";
-  }
-  if (
-    item.kind === "compactionBoundary" &&
-    item.injectionReason === "compaction"
-  ) {
-    return "Context after compaction";
-  }
-  return "Context";
+  void item;
+  return "Current Context";
 }
 
 export function contextCapturedBytes(item: InjectedContextItem): number {
@@ -391,7 +382,6 @@ function isInitContextThreadPreference(
 ): value is InitContextThreadPreference {
   return (
     isRecord(value) &&
-    (value.snapshotId === null || isString(value.snapshotId)) &&
     (value.sectionId === null || isString(value.sectionId)) &&
     isRecord(value.modes) &&
     Object.values(value.modes).every(
@@ -501,7 +491,14 @@ function isRunningCommandFact(value: unknown): boolean {
 }
 
 function isToolFact(value: unknown): boolean {
-  if (!isRecord(value) || !("auditJson" in value) || !isRecord(value.inputSchema)) {
+  if (
+    !isRecord(value) ||
+    !("auditJson" in value) ||
+    !isRecord(value.inputSchema) ||
+    !isOptionalNullable(value.namespace, isString) ||
+    !isOptionalNullable(value.name, isString) ||
+    !isOptionalNullable(value.description, isString)
+  ) {
     return false;
   }
   switch (value.inputSchema.status) {

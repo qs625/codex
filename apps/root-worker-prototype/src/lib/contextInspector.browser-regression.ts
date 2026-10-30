@@ -67,26 +67,70 @@ test(
         1,
       );
 
-      await page.getByRole("button", { name: "Exact" }).click();
+      await page
+        .getByRole("button", { name: "Exact", exact: true })
+        .click();
       assert.equal(
-        await page.getByRole("button", { name: "Exact" }).getAttribute(
-          "aria-pressed",
-        ),
+        await page
+          .getByRole("button", { name: "Exact", exact: true })
+          .getAttribute("aria-pressed"),
         "true",
       );
       await page.getByRole("button", { name: "Overview" }).click();
       await page.getByRole("button", { name: /Tools/ }).click();
+      const tool = page.getByRole("button", {
+        name: /functions\.followup_task/,
+      });
+      await tool.click();
+      assert.equal(await tool.getAttribute("aria-expanded"), "true");
+      assert.match(
+        await page.locator(".context-inspector-tool-details").textContent(),
+        /Send a follow-up message to another agent/,
+      );
+      await page.getByRole("button", { name: /Input schema/ }).click();
+      const schema = page.getByLabel("Input JSON Schema");
+      await schema.waitFor();
+      assert.match(await schema.textContent(), /target/);
+      assert.match(await schema.textContent(), /required/);
+      assert.match(await schema.textContent(), /Allowed values/);
+      assert.match(await schema.textContent(), /Default/);
+      assert.match(await schema.textContent(), /Array items/);
+      assert.match(await schema.textContent(), /One Of/);
+      assert.match(await schema.textContent(), /Additional properties/);
+      assert.equal(await schema.locator("pre").count(), 0);
+      await page.setViewportSize({ width: 360, height: 700 });
+      const viewportFit = await page.evaluate(() => ({
+        documentWidth: document.documentElement.scrollWidth,
+        viewportWidth: innerWidth,
+        offenders: [...document.querySelectorAll<HTMLElement>("body *")]
+          .filter((element) => element.getBoundingClientRect().right > innerWidth)
+          .slice(0, 5)
+          .map((element) => ({
+            className: element.className,
+            right: element.getBoundingClientRect().right,
+            width: element.getBoundingClientRect().width,
+          })),
+      }));
+      assert.equal(
+        viewportFit.documentWidth <= viewportFit.viewportWidth,
+        true,
+        JSON.stringify(viewportFit),
+      );
       await page.getByRole("button", { name: "Overview" }).click();
       await page.getByRole("button", { name: /Skills/ }).click();
       assert.equal(
-        await page.getByRole("button", { name: "Exact" }).getAttribute(
-          "aria-pressed",
-        ),
+        await page
+          .getByRole("button", { name: "Exact", exact: true })
+          .getAttribute("aria-pressed"),
         "true",
       );
-      await page.getByRole("button", { name: "Structured" }).click();
+      await page
+        .getByRole("button", { name: "Structured", exact: true })
+        .click();
       assert.equal(await skill.getAttribute("aria-expanded"), "true");
-      await page.getByRole("button", { name: "Exact" }).click();
+      await page
+        .getByRole("button", { name: "Exact", exact: true })
+        .click();
 
       await page.evaluate(() =>
         window.contextInspectorHarness.setItemId("context-2"),
@@ -96,9 +140,9 @@ test(
         .filter({ hasText: "context-2" })
         .waitFor();
       assert.equal(
-        await page.getByRole("button", { name: "Structured" }).getAttribute(
-          "aria-pressed",
-        ),
+        await page
+          .getByRole("button", { name: "Structured", exact: true })
+          .getAttribute("aria-pressed"),
         "true",
       );
       assert.equal(await skill.getAttribute("aria-expanded"), "false");

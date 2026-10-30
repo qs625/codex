@@ -539,8 +539,6 @@ function App() {
   );
   const [initContextPreferencesByThread, setInitContextPreferencesByThread] =
     useState(readInitContextPreferences);
-  const [dismissedInitContextSnapshotByThread, setDismissedInitContextSnapshotByThread] =
-    useState<Record<string, string>>({});
   const [toolInspectorSelection, setToolInspectorSelection] = useState<{
     threadId: string;
     itemId: string;
@@ -1485,14 +1483,11 @@ function App() {
     () => collectInitContextSnapshots(selectedThread),
     [selectedThread],
   );
-  const latestInitContextSnapshot = initContextSnapshots.at(-1) ?? null;
   const selectedInitContextPreference = selectedThreadId
     ? (initContextPreferencesByThread[selectedThreadId] ?? null)
     : null;
   const selectedInitContextSnapshotId =
-    selectedInitContextPreference?.snapshotId ??
-    latestInitContextSnapshot?.item.id ??
-    null;
+    selectedThread?.effectiveInitContext?.id ?? null;
   const selectedInitContextSnapshot =
     initContextSnapshots.find(
       (snapshot) => snapshot.item.id === selectedInitContextSnapshotId,
@@ -1505,42 +1500,6 @@ function App() {
         selectedInitContextPreference?.sectionId ?? null,
       )
     : null;
-  const hasNewInitContextSnapshot =
-    rightPanelView === "context-inspector" &&
-    selectedInitContextSnapshotId !== null &&
-    latestInitContextSnapshot !== null &&
-    selectedInitContextSnapshotId !== latestInitContextSnapshot.item.id &&
-    dismissedInitContextSnapshotByThread[selectedThreadId ?? ""] !==
-      latestInitContextSnapshot.item.id;
-
-  useEffect(() => {
-    if (!selectedThreadId || rightPanelView !== "context-inspector") {
-      return;
-    }
-    setInitContextPreferencesByThread((current) => {
-      const existing = current[selectedThreadId];
-      if (existing?.snapshotId || !latestInitContextSnapshot) {
-        return existing
-          ? current
-          : {
-              ...current,
-              [selectedThreadId]: {
-                snapshotId: null,
-                sectionId: null,
-                modes: {},
-              },
-            };
-      }
-      return {
-        ...current,
-        [selectedThreadId]: {
-          snapshotId: latestInitContextSnapshot.item.id,
-          sectionId: null,
-          modes: existing?.modes ?? {},
-        },
-      };
-    });
-  }, [latestInitContextSnapshot, rightPanelView, selectedThreadId]);
   const selectedToolInspectorItem = useMemo(() => {
     if (
       !selectedThread ||
@@ -2351,7 +2310,10 @@ function App() {
     try {
       const payload = (await window.codexDesktop.readThread(threadId)) as {
         thread: Thread;
+        effectiveInitContext?: Thread["effectiveInitContext"];
       };
+      payload.thread.effectiveInitContext =
+        payload.effectiveInitContext ?? null;
       markThreadSubscribed(threadId);
       const snapshotDecision = resolveThreadReadSnapshotDecision({
         threadId,
@@ -4629,7 +4591,6 @@ function App() {
     }
     setInitContextPreferencesByThread((current) => {
       const preference = current[selectedThreadId] ?? {
-        snapshotId: latestInitContextSnapshot?.item.id ?? null,
         sectionId: null,
         modes: {},
       };
@@ -4647,15 +4608,21 @@ function App() {
     if (!selectedThread) {
       return;
     }
-    const snapshot = initContextSnapshots.find(
-      (candidate) => candidate.item.id === itemId,
-    );
+    const isCurrent = itemId === selectedThread.effectiveInitContext?.id;
+    if (!isCurrent) {
+      setError(
+        "This historical Init Context is no longer current. Open the current context from the right panel.",
+      );
+      return;
+    }
     updateInitContextPreference((current) => ({
       ...current,
-      snapshotId: itemId,
       sectionId:
-        snapshot && sectionIndex !== null
-          ? contextSectionPreferenceId(snapshot.item, sectionIndex)
+        selectedInjectedContextItem && sectionIndex !== null
+          ? contextSectionPreferenceId(
+              selectedInjectedContextItem,
+              sectionIndex,
+            )
           : null,
     }));
     setRightPanelView("context-inspector");
@@ -4673,21 +4640,6 @@ function App() {
             )
           : null,
     }));
-  }
-
-  function selectInitContextSnapshot(snapshotId: string) {
-    updateInitContextPreference((current) => ({
-      ...current,
-      snapshotId,
-      sectionId: null,
-    }));
-  }
-
-  function viewLatestInitContextSnapshot() {
-    if (!latestInitContextSnapshot) {
-      return;
-    }
-    selectInitContextSnapshot(latestInitContextSnapshot.item.id);
   }
 
   function updateInitContextMode(
@@ -5605,7 +5557,6 @@ function App() {
             thread={selectedThread}
             modelContextWindowOverride={selectedModelContextWindow}
             todoItems={todoItems}
-            contextInspectorSnapshots={initContextSnapshots}
             contextInspectorItem={selectedInjectedContextItem}
             contextInspectorRequestedItemId={selectedInitContextSnapshotId}
             contextInspectorSelectedSectionIndex={
@@ -5614,22 +5565,16 @@ function App() {
             contextInspectorModes={
               selectedInitContextPreference?.modes ?? {}
             }
-            contextInspectorHasNewSnapshot={hasNewInitContextSnapshot}
             contextInspectorLoading={
               isLoadingThread || isSelectedThreadHydrationStale
             }
-            onDismissNewContextSnapshot={() => {
-              if (selectedThreadId && latestInitContextSnapshot) {
-                setDismissedInitContextSnapshotByThread((current) => ({
-                  ...current,
-                  [selectedThreadId]: latestInitContextSnapshot.item.id,
-                }));
+            onRetryContextInspector={() => {
+              if (selectedThreadId) {
+                void loadThread(selectedThreadId);
               }
             }}
-            onSelectContextInspectorSnapshot={selectInitContextSnapshot}
             onSelectContextInspectorSection={selectInjectedContextSection}
             onUpdateContextInspectorMode={updateInitContextMode}
-            onViewLatestContextSnapshot={viewLatestInitContextSnapshot}
           />
         </Suspense>
         {isToolInspectorOpen && selectedToolInspectorItem ? (
