@@ -55,9 +55,23 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: round3 Electron audit PASS
   files: `electron/main.cjs`
   base_commit: `f05f851b2`
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS; Electron focused tests 89/89, `node --check`, exact residual/wiring inventory, and diff checks pass.
+  commit: `6606860c5`
+  pending_capsule_delivery: true
+
+- id: extract-git-diff-preview-controller
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/extract-git-diff-preview-controller`
+  task_type: behavior_preserving_controller_extraction
+  depends_on: remove-electron-dead-residuals merged
+  files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, one new Git diff preview controller
+  base_commit: `b2948e7e8`
   status: implementation_in_progress
-  next_action: Delete only the two dead wrappers and now-unused import; preserve live relaunch wiring and canonical navigation helpers; complete fixed review and focused validation.
-  validation: Four focused Electron test files, `node --check electron/main.cjs`, exact caller/import inventory, and no unrelated churn.
+  next_action: Extract only diff-preview async lifecycle ownership, obtain fixed-reviewer PASS, then run focused renderer tests and production frontend build.
+  validation: Preserve selection identity, stale-completion fencing, invalidation, IPC arguments, loading/error/empty states and publish callback ordering; no render-phase ref writes.
   commit: none
 
 ## Installed Runtime Slice
