@@ -17,10 +17,11 @@ installed-effective. Do not start another tranche before the 10:00 close.
   depends_on: round5 App audit fixed-reviewer GO
   files: `apps/root-worker-prototype/src/lib/systemNotification.ts`, `apps/root-worker-prototype/src/lib/systemNotification.test.ts`
   base_commit: `58f645c40`
-  status: in_progress
-  next_action: Keep `maybeNotifyProjectThreadCompleted` as the sole public export, make implementation helpers private, delete the single-call body wrapper, review before validation, then run the focused notification/thread matrix and production frontend build.
-  validation: Audit and fixed reviewer PASS/GO; implementation pending.
-  commit: none
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule with the current low-risk code-health tranche.
+  validation: Fixed reviewer PASS before validation; notification adapter 5/5, completion policy 1/1, static export/caller inventory, targeted Prettier, diff check, and production frontend build pass.
+  commit: `5813fa46b`
+  pending_capsule_delivery: true
 
 - id: `delete-unused-agent-job-item-mutators`
   owner: `/self/owner_dev_3`
