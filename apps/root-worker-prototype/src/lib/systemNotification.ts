@@ -10,7 +10,10 @@ export function maybeNotifyProjectThreadCompleted(
   thread: Thread | null,
   nextLifecycleStatus: Thread["lifecycleStatus"],
 ) {
-  if (!thread || !shouldNotifyProjectThreadCompleted(thread, nextLifecycleStatus)) {
+  if (
+    !thread ||
+    !shouldNotifyProjectThreadCompleted(thread, nextLifecycleStatus)
+  ) {
     return false;
   }
 
@@ -18,10 +21,9 @@ export function maybeNotifyProjectThreadCompleted(
   return true;
 }
 
-export function notifyProjectThreadCompleted(thread: Thread) {
+function notifyProjectThreadCompleted(thread: Thread) {
   try {
-    const showSystemNotification =
-      window.codexDesktop?.showSystemNotification;
+    const showSystemNotification = window.codexDesktop?.showSystemNotification;
     if (typeof showSystemNotification !== "function") {
       return;
     }
@@ -35,13 +37,9 @@ export function notifyProjectThreadCompleted(thread: Thread) {
   }
 }
 
-export function buildProjectThreadCompletedNotificationPayload(thread: Thread) {
+function buildProjectThreadCompletedNotificationPayload(thread: Thread) {
   return {
     title: PROJECT_THREAD_COMPLETED_TITLE,
-    body: getProjectThreadCompletionNotificationBody(thread),
+    body: getProjectThreadLabel(thread),
   };
-}
-
-function getProjectThreadCompletionNotificationBody(thread: Thread) {
-  return getProjectThreadLabel(thread);
 }
