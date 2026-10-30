@@ -686,8 +686,7 @@ async fn external_auth_refresh_mismatched_workspace_fails_turn() -> Result<()> {
     let unauthorized = ResponseTemplate::new(401).set_body_json(json!({
         "error": { "message": "unauthorized" }
     }));
-    let _responses_mock =
-        responses::mount_response_sequence(&mock_server, vec![unauthorized]).await;
+    let responses_mock = responses::mount_response_sequence(&mock_server, vec![unauthorized]).await;
 
     let initial_access_token = encode_id_token(
         &ChatGptIdTokenClaims::new()
@@ -784,7 +783,22 @@ async fn external_auth_refresh_mismatched_workspace_fails_turn() -> Result<()> {
             .expect("turn/completed params must be present"),
     )?;
     assert_eq!(completed.turn.status, TurnStatus::Failed);
-    assert!(completed.turn.error.is_some());
+    let error = completed
+        .turn
+        .error
+        .expect("failed turn should include error");
+    assert!(
+        error
+            .message
+            .contains("external auth refresh returned workspace"),
+        "unexpected turn error: {:?}",
+        error.message
+    );
+    assert_eq!(
+        responses_mock.requests().len(),
+        1,
+        "workspace mismatch must terminate without attempt 2"
+    );
 
     Ok(())
 }

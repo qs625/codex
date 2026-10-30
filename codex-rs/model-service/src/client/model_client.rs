@@ -567,6 +567,7 @@ mod tests {
     use codex_login::CodexAuth;
     use codex_login::ExternalAuth;
     use codex_login::ExternalAuthRefreshContext;
+    use codex_login::ExternalAuthRefreshError;
     use codex_login::ExternalAuthTokens;
     use model_service_api::DisabledApiRuntimeFactory;
     use model_service_api::ModelProviderAuthFuture;
@@ -648,8 +649,10 @@ mod tests {
         async fn refresh(
             &self,
             _context: ExternalAuthRefreshContext,
-        ) -> std::io::Result<ExternalAuthTokens> {
-            Err(std::io::Error::other("external auth became unavailable"))
+        ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
+            Err(ExternalAuthRefreshError::transient(std::io::Error::other(
+                "external auth became unavailable",
+            )))
         }
     }
 

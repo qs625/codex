@@ -297,6 +297,7 @@ mod tests {
     use codex_login::CodexAuth;
     use codex_login::ExternalAuth;
     use codex_login::ExternalAuthRefreshContext;
+    use codex_login::ExternalAuthRefreshError;
     use codex_login::ExternalAuthTokens;
     use model_service_api::DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL;
     use model_service_api::ModelProviderAwsAuthInfo;
@@ -335,7 +336,7 @@ mod tests {
         async fn refresh(
             &self,
             _context: ExternalAuthRefreshContext,
-        ) -> std::io::Result<ExternalAuthTokens> {
+        ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
             Ok(ExternalAuthTokens::access_token_only(
                 "test-external-api-key",
             ))
@@ -354,8 +355,10 @@ mod tests {
         async fn refresh(
             &self,
             _context: ExternalAuthRefreshContext,
-        ) -> std::io::Result<ExternalAuthTokens> {
-            Err(std::io::Error::other("unresolved test auth"))
+        ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
+            Err(ExternalAuthRefreshError::transient(std::io::Error::other(
+                "unresolved test auth",
+            )))
         }
     }
 
@@ -460,7 +463,11 @@ mod tests {
             provider_for("https://example.test/v1".to_string()),
             None,
         );
-        assert!(!prepared_capabilities(&plain).await.standalone_image_generation);
+        assert!(
+            !prepared_capabilities(&plain)
+                .await
+                .standalone_image_generation
+        );
 
         let mut requires_openai_auth = provider_for("https://example.test/v1".to_string());
         requires_openai_auth.requires_openai_auth = true;
@@ -481,8 +488,7 @@ mod tests {
             .into_iter()
             .collect(),
         );
-        let actor_authorization =
-            create_model_provider_for_id("custom", actor_authorization, None);
+        let actor_authorization = create_model_provider_for_id("custom", actor_authorization, None);
         assert!(
             prepared_capabilities(&actor_authorization)
                 .await

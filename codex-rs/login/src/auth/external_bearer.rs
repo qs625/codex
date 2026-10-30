@@ -1,5 +1,6 @@
 use super::manager::ExternalAuth;
 use super::manager::ExternalAuthRefreshContext;
+use super::manager::ExternalAuthRefreshError;
 use super::manager::ExternalAuthTokens;
 use async_trait::async_trait;
 use codex_auth_types::AuthMode;
@@ -65,8 +66,10 @@ impl ExternalAuth for BearerTokenRefresher {
     async fn refresh(
         &self,
         _context: ExternalAuthRefreshContext,
-    ) -> io::Result<ExternalAuthTokens> {
-        let access_token = run_provider_auth_command(&self.state.config).await?;
+    ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
+        let access_token = run_provider_auth_command(&self.state.config)
+            .await
+            .map_err(ExternalAuthRefreshError::transient)?;
         let mut cached = self.state.cached_token.lock().await;
         *cached = Some(CachedExternalBearerToken {
             access_token: access_token.clone(),
