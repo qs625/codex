@@ -1094,8 +1094,8 @@ async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
         user_message("replacement user"),
     ];
     let post_compact_response_items = vec![
-        assistant_message("post compact assistant"),
-        user_message("post compact user"),
+        assistant_message("first post compact assistant"),
+        assistant_message("second post compact assistant"),
     ];
     let compacted_item = CompactedItem {
         message: large_summary,
@@ -1103,13 +1103,13 @@ async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
         visible_replacement_history_len: Some(1),
     };
     let turn_context_item = turn_context.to_turn_context_item();
-    let expected_display_checkpoint = vec![
+    let expected_display_prefix = vec![
         RolloutItem::Compacted(compacted_item.clone()),
         RolloutItem::ResponseItem(post_compact_response_items[0].clone()),
         RolloutItem::ResponseItem(post_compact_response_items[1].clone()),
         RolloutItem::TurnContext(turn_context_item.clone()),
     ];
-    let expected_persisted_checkpoint = vec![
+    let expected_persisted_prefix = vec![
         RolloutItem::Compacted(compacted_item.clone()),
         RolloutItem::ResponseItem(replacement_history[0].clone()),
         RolloutItem::ResponseItem(post_compact_response_items[0].clone()),
@@ -1131,19 +1131,47 @@ async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
     let persisted_items = current_segment_raw_items(session.as_ref()).await;
     let checkpoint_start = persisted_items
         .len()
-        .checked_sub(expected_persisted_checkpoint.len())
+        .checked_sub(expected_persisted_prefix.len() + 1)
         .expect("persisted segment should contain the compact checkpoint");
+    let persisted_checkpoint = &persisted_items[checkpoint_start..];
     assert_eq!(
-        serde_json::to_value(&persisted_items[checkpoint_start..])
-            .expect("serialize persisted compact checkpoint"),
-        serde_json::to_value(&expected_persisted_checkpoint)
-            .expect("serialize expected persisted compact checkpoint")
+        serde_json::to_value(&persisted_checkpoint[..expected_persisted_prefix.len()])
+            .expect("serialize persisted compact checkpoint prefix"),
+        serde_json::to_value(&expected_persisted_prefix)
+            .expect("serialize expected compact checkpoint prefix")
+    );
+    let RolloutItem::EventMsg(EventMsg::ItemCompleted(boundary_event)) =
+        &persisted_checkpoint[expected_persisted_prefix.len()]
+    else {
+        panic!("compact checkpoint must end with its context fact");
+    };
+    let TurnItem::InjectedContext(boundary) = &boundary_event.item else {
+        panic!("compact checkpoint context fact must be injected context");
+    };
+    assert_eq!(boundary_event.thread_id, session.conversation_id);
+    assert_eq!(boundary_event.turn_id, "legacy-compaction");
+    assert!(boundary_event.completed_at_ms > 0);
+    assert!(!boundary.id.is_empty());
+    assert_eq!(
+        boundary.kind,
+        Some(protocol::items::InjectedContextKind::CompactionBoundary)
+    );
+    assert_eq!(boundary.injection_reason.as_deref(), Some("compaction"));
+    assert_eq!(boundary.title, "Compaction Boundary");
+    assert!(boundary.preview.is_empty());
+    assert!(boundary.sections.is_empty());
+    let live_items = session.live_display_snapshot().await.items;
+    assert_eq!(live_items.len(), expected_display_prefix.len() + 1);
+    assert_eq!(
+        serde_json::to_value(&live_items[..expected_display_prefix.len()])
+            .expect("serialize live compact checkpoint prefix"),
+        serde_json::to_value(&expected_display_prefix)
+            .expect("serialize expected live compact checkpoint prefix")
     );
     assert_eq!(
-        serde_json::to_value(session.live_display_snapshot().await.items)
-            .expect("serialize live compact checkpoint"),
-        serde_json::to_value(&expected_display_checkpoint)
-            .expect("serialize expected live checkpoint")
+        serde_json::to_value(live_items.last()).expect("serialize live compact boundary"),
+        serde_json::to_value(persisted_checkpoint.last())
+            .expect("serialize persisted compact boundary")
     );
     assert_eq!(
         session.clone_history().await.raw_items(),
