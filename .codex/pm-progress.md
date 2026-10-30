@@ -54,10 +54,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: current owned/borrowed turn reconstruction behavior
   files: focused app-server thread reconstruction test only unless evidence proves a production defect
   base_commit: `47df75507`
-  status: diagnosis_in_progress
-  next_action: Replace the stale ctx-1 positional assertion with stronger typed persisted-prefix and active-collision invariants.
-  validation: Fixed reviewer PASS before tests; no production change merely to satisfy the stale fixture expectation.
-  commit: none
+  status: completed_test_only
+  next_action: None; remove at the next queue compaction.
+  validation: Fixed reviewer PASS; reconstruction 4/4, collision 1/1, merge 1/1, and persisted-prefix 2/2 pass.
+  commit: `75e8b375e`
 
 - id: extract-panel-resize-controller
   owner: `/self/owner_dev_3`
@@ -67,9 +67,35 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: existing `panelSizing.ts` pure policy
   files: `App.tsx`; one panel resize controller; focused tests
   base_commit: `47df75507`
+  status: merged_pending_capsule_delivery
+  next_action: Include in the next complete Capsule.
+  validation: Fixed reviewer PASS after PM-requested commit-phase ref fix; canonical controller/panel/UI tests pass 152/152 and production build passes.
+  commit: `5a6ce2d8d` + `dbb6db43e`
+
+- id: extract-project-resources-controller
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/project-resources-controller`
+  task_type: bounded_behavior_preserving_frontend_refactor
+  depends_on: single global notification subscription and selected-thread identity
+  files: `App.tsx`; one skills/workflows discovery controller; focused tests
+  base_commit: `048d06444`
   status: implementation_in_progress
-  next_action: Extract pointer/global-listener/viewport resize lifecycle without changing layout policy or UI.
-  validation: Fixed reviewer PASS before tests; preserve capture release, body class, viewport generation cleanup, reclamp, and left/right delta semantics.
+  next_action: Unify initial and background discovery ownership with `{cwd, selectionKey}` generation fencing.
+  validation: Preserve same-cwd thread resets, partial success/error semantics, silent background failure, and single subscription.
+  commit: none
+
+- id: narrow-compile-warning-surface
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/compile-warning-surface`
+  task_type: production_compile_surface_narrowing
+  depends_on: repository caller and cfg inventory
+  files: at most context-manager permissions instructions and thread-service session module
+  base_commit: `048d06444`
+  status: diagnosis_in_progress
+  next_action: Prove whether the two current source warnings are test-only surfaces and narrow only those with evidence.
+  validation: Fixed reviewer PASS before tests/build; target warnings disappear without behavior or feature-cfg changes.
   commit: none
 
 ## Installed Runtime Slice
