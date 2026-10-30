@@ -16,7 +16,7 @@ Keep only current delivery state and work with a concrete next action. Historica
   files: `.morpheus/design/annotate-self/review.html`; sidebar global chrome; AppAnnotation controller; composer normal-flow annotation draft card; focused styles, fixtures and tests
   base_commit: `11532c4a1`
   status: design_revision_in_progress
-  next_action: Revise the authoritative board so committed App DOM selections use solid outlines and show immutable ordinals immediately at selection commit, while hover remains unnumbered; obtain fixed reviewer PASS and return to the user for renewed explicit approval before resuming owner_dev_3.
+  next_action: Revise the authoritative board so App DOM preview and committed selections use solid outlines; the next prospective ordinal is visible while hovering/selecting, follows the candidate without being consumed, and becomes immutable only on click commit. Obtain fixed reviewer PASS and renewed user approval before resuming owner_dev_3.
   validation: User explicitly rejected the installed Projects-header placement and Annotate popup. No product implementation may begin before the revised authoritative board passes review and the user explicitly confirms it.
   commit: `d810d4172`
 
