@@ -28,11 +28,24 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: round3 Rust audit PASS
   files: `codex-rs/thread-service/src/thread/manager.rs`
   base_commit: `f05f851b2`
-  status: owner_complete_pm_acceptance
-  next_action: Merge commit after PM diff/caller acceptance; batch into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Fixed reviewer PASS; completion status test 1/1, subscribe_status 4/4, debug app-server build and diff check pass. External-close exact test has an independent persisted-spawn-edge fixture failure before status assertion.
   commit: `ade5c4733`
   pending_capsule_delivery: true
+
+- id: remove-test-only-compact-facade
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/remove-test-only-compact-facade`
+  task_type: production_compile_surface_narrowing
+  depends_on: remove-dead-thread-status-wrapper merged
+  files: thread-service compact facade and its direct test callers only
+  base_commit: `c64d70ee5`
+  status: implementation_in_progress
+  next_action: Redirect tests to the existing authoritative helper, remove the test-only production facade, obtain fixed-reviewer PASS, then run focused compact tests and debug app-server build.
+  validation: Compact persisted/display/model-visible ordering and output remain unchanged; no replacement wrapper, protocol/schema change, or adjacent cleanup.
+  commit: none
 
 - id: remove-electron-dead-residuals
   owner: `/self/owner_dev_3`
