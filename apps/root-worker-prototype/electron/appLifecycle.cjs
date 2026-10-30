@@ -1265,7 +1265,6 @@ function escapeRendererCrashHtml(value) {
 }
 
 module.exports = {
-  CAPSULE_SWITCH_EXIT_CODE,
   createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
   createClientRelaunchRequestHandler,
