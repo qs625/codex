@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed App Annotate Revision 6 and current production Browser annotation
   files: `.morpheus/design/annotate-self/review.html`; affected storyboard assets only
   base_commit: `4663556d40eeafccd27b711e9b70bd7fde343647`
-  status: design_revision_in_progress
-  next_action: Capture real installed App and Browser annotation baselines, revise the same authoritative board to use Browser-consistent selection-box, ordinal badge and anchored comment popup, and obtain the fixed reviewer PASS before requesting user approval.
-  validation: User explicitly reported that the App selection-box ordinal styling is inconsistent with Browser and clarified that only status-only popups should be removed. Selecting an element must still open the functional Browser-consistent anchored comment editor; the live composer card must not replace it. Preserve the App-specific global entry and prospective/click-only ordinal lifecycle.
-  commit: none
+  status: design_complete_awaiting_user_approval
+  next_action: Present Revision 7 to the user and wait for explicit approval before assigning a product implementation owner.
+  validation: Revision 7 aligns App selection outlines, ordinal badges and the functional anchored editor with current production Browser annotation while keeping status-only popups at zero. The fixed reviewer returned PASS with no remaining P0/P1/P2; 28 referenced assets are closed with no missing or unreferenced files.
+  commit: design `391a155a0`
 
 - id: feature-runtime-event-inputs
   owner: unassigned
