@@ -56,11 +56,24 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: remove-dead-thread-status-wrapper merged
   files: thread-service compact facade and its direct test callers only
   base_commit: `c64d70ee5`
-  status: owner_complete_pm_acceptance
-  next_action: Merge the accepted 13-line deletion and batch it into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Fixed reviewer PASS; canonical helper 2/2, checkpoint 6/6, reconstruction 5/5, debug app-server build and diff check pass. Process-compacted-history filter is 8/9 because an independent guardian-label fixture expects `agentRole` but receives `other`.
   commit: `c81112c82`
   pending_capsule_delivery: true
+
+- id: narrow-file-subscription-event-command
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/narrow-file-subscription-event-command`
+  task_type: conditional_runtime_surface_narrowing
+  depends_on: remove-test-only-compact-facade merged
+  files: persisted EventCommand restore test and audited file-subscription direct-control surface only
+  base_commit: `35643bf41`
+  status: implementation_in_progress
+  next_action: First prove real persisted EventCommand reload/restore with a focused regression test; proceed to minimal surface narrowing only if that contract is demonstrated, otherwise return NO-GO.
+  validation: Preserve async-input append semantics, restore/dispatch ordering, identity/dedup and wire/schema; never substitute model-history injection.
+  commit: none
 
 - id: remove-electron-dead-residuals
   owner: `/self/owner_dev_3`
