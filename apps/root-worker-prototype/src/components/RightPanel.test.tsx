@@ -33,6 +33,10 @@ import {
   createFilePreviewEditLifecycle,
   type FilePreviewEditState,
 } from "./useFilePreviewEditController";
+import {
+  createFilePreviewDefinitionLifecycle,
+  updateFilePreviewLinkDecoration,
+} from "./useFilePreviewDefinitionController";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 const {
@@ -715,6 +719,7 @@ const SOURCE_PATHS = {
   browserPanel: "./BrowserPanel.tsx",
   filePreviewController: "./useFilePreviewController.ts",
   filePreviewEditController: "./useFilePreviewEditController.ts",
+  filePreviewDefinitionController: "./useFilePreviewDefinitionController.ts",
   fileTreeController: "./useFileTreeController.ts",
   panelResizeController: "./usePanelResizeController.ts",
   panels: "./Panels.tsx",
@@ -1003,6 +1008,25 @@ function makeTypescriptPreview(
   });
 }
 
+function makeDefinitionPreview(
+  overrides: Partial<FilePreview> = {},
+): FilePreview {
+  return makeTypescriptPreview({
+    lsp: {
+      enabled: true,
+      languageId: "typescript",
+      lspStatus: {
+        phase: "ready",
+        detail: null,
+      },
+      serverLabel: "TypeScript",
+      workspaceRoot: "/tmp",
+      reason: null,
+    },
+    ...overrides,
+  });
+}
+
 function makeMarkdownPreview(
   overrides: Partial<FilePreview> = {},
 ): FilePreview {
@@ -1207,6 +1231,173 @@ function createFilePreviewEditHarness({
     updates,
     writes,
   };
+}
+
+function createDefinitionEditor({
+  word = { startColumn: 4, endColumn: 9 },
+}: {
+  word?: { startColumn: number; endColumn: number } | null;
+} = {}) {
+  const classes = new Set<string>();
+  const decorationSets: unknown[][] = [];
+  const disposals = {
+    editorDispose: 0,
+    mouseDown: 0,
+    mouseLeave: 0,
+    mouseMove: 0,
+  };
+  const handlers: {
+    editorDispose?: () => void;
+    mouseDown?: (event: any) => void;
+    mouseLeave?: () => void;
+    mouseMove?: (event: any) => void;
+  } = {};
+  const positions: unknown[] = [];
+  const revealed: unknown[] = [];
+  const decorations = {
+    clear() {
+      decorationSets.push([]);
+    },
+    set(next: unknown[]) {
+      decorationSets.push(next);
+    },
+  };
+  const editor = {
+    createDecorationsCollection() {
+      return decorations;
+    },
+    getDomNode() {
+      return {
+        classList: {
+          add(name: string) {
+            classes.add(name);
+          },
+          remove(name: string) {
+            classes.delete(name);
+          },
+        },
+      };
+    },
+    getModel() {
+      return {
+        getWordAtPosition() {
+          return word;
+        },
+      };
+    },
+    onMouseDown(handler: (event: any) => void) {
+      handlers.mouseDown = handler;
+      return {
+        dispose() {
+          disposals.mouseDown += 1;
+        },
+      };
+    },
+    onDidDispose(handler: () => void) {
+      handlers.editorDispose = handler;
+      return {
+        dispose() {
+          disposals.editorDispose += 1;
+        },
+      };
+    },
+    onMouseLeave(handler: () => void) {
+      handlers.mouseLeave = handler;
+      return {
+        dispose() {
+          disposals.mouseLeave += 1;
+        },
+      };
+    },
+    onMouseMove(handler: (event: any) => void) {
+      handlers.mouseMove = handler;
+      return {
+        dispose() {
+          disposals.mouseMove += 1;
+        },
+      };
+    },
+    revealPositionInCenter(position: unknown) {
+      revealed.push(position);
+    },
+    setPosition(position: unknown) {
+      positions.push(position);
+    },
+  };
+  return {
+    classes,
+    decorationSets,
+    decorations,
+    disposals,
+    editor,
+    handlers,
+    positions,
+    revealed,
+  };
+}
+
+function definitionMouseEvent({
+  button = 0,
+  ctrlKey = false,
+  metaKey = true,
+  position = { lineNumber: 3, column: 12 },
+}: {
+  button?: number;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  position?: { lineNumber: number; column: number } | null;
+} = {}) {
+  const calls = {
+    browserPreventDefault: 0,
+    browserStopPropagation: 0,
+    preventDefault: 0,
+    stopPropagation: 0,
+  };
+  return {
+    calls,
+    event: {
+      event: {
+        browserEvent: {
+          button,
+          ctrlKey,
+          metaKey,
+          preventDefault() {
+            calls.browserPreventDefault += 1;
+          },
+          stopPropagation() {
+            calls.browserStopPropagation += 1;
+          },
+        },
+        preventDefault() {
+          calls.preventDefault += 1;
+        },
+        stopPropagation() {
+          calls.stopPropagation += 1;
+        },
+      },
+      target: { position },
+    },
+  };
+}
+
+function createFilePreviewDefinitionHarness() {
+  type DefinitionResponse = Awaited<
+    ReturnType<Window["codexDesktop"]["lspDefinition"]>
+  >;
+  const requests: Array<{
+    payload: Parameters<Window["codexDesktop"]["lspDefinition"]>[0];
+    pending: ReturnType<typeof deferred<DefinitionResponse>>;
+  }> = [];
+  const errors: Array<{ message: string; error: unknown }> = [];
+  const lifecycle = createFilePreviewDefinitionLifecycle({
+    lspDefinition: (payload) => {
+      const pending = deferred<DefinitionResponse>();
+      requests.push({ payload, pending });
+      return pending.promise;
+    },
+    logError: (message, error) => errors.push({ message, error }),
+  });
+  return { errors, lifecycle, requests };
 }
 
 function createGitDiffPreviewHarness() {
@@ -5482,6 +5673,362 @@ test("resolves preview definition clicks to a column inside the current word", (
     resolvePreviewDefinitionPosition(editor, { lineNumber: 3, column: 14 }),
     { lineNumber: 3, column: 14 },
   );
+});
+
+test("file preview definition controller owns interaction lifecycle", () => {
+  const { filePreviewDefinitionControllerSource, rightPanelSource } =
+    readSources(["filePreviewDefinitionController", "rightPanel"]);
+
+  assertMatches(rightPanelSource, [
+    /useFilePreviewDefinitionController\(\{[\s\S]*editMode: editState\.mode,[\s\S]*onNavigateToSymbol,[\s\S]*preview/,
+    /bindPreviewDefinitionEditor\(editor\)/,
+    /monaco\.KeyMod\.CtrlCmd \| monaco\.KeyCode\.KeyS/,
+    /<Editor/,
+    /onChange=\{\(value\) =>/,
+    /export \{ resolvePreviewDefinitionPosition \} from "\.\/useFilePreviewDefinitionController"/,
+  ]);
+  assertDoesNotMatchAny(rightPanelSource, [
+    /lspDefinition\(/,
+    /pendingDefinitionRef/,
+    /modifierPressedRef/,
+    /hoverPositionRef/,
+    /decorationCollectionRef/,
+    /previewEnabledRef/,
+    /function updateLinkDecoration/,
+    /function resolvePreviewDefinitionPosition/,
+    /window\.addEventListener\("(?:keydown|keyup|blur)"/,
+  ]);
+  assertMatches(filePreviewDefinitionControllerSource, [
+    /export function createFilePreviewDefinitionLifecycle\(\{/,
+    /let pendingDefinition = false/,
+    /function bindEditor\(nextEditor: DefinitionEditor\)/,
+    /pendingDefinition = true/,
+    /void lspDefinition\(\{/,
+    /const previewPath = requestConfiguration\.preview\.path/,
+    /const onNavigateToSymbol =[\s\S]*requestConfiguration\.onNavigateToSymbol/,
+    /\.finally\(\(\) => \{[\s\S]*pendingDefinition = false;[\s\S]*redraw\(requestEditor, requestDecorations\)/,
+    /target\.addEventListener\("keydown", handleModifierKey\)/,
+    /target\.removeEventListener\("keydown", handleModifierKey\)/,
+  ]);
+});
+
+test("file preview definition lifecycle captures request-start identity and gates pending clicks", async () => {
+  const previewA = makeDefinitionPreview({
+    path: "/tmp/src/A.tsx",
+    displayPath: "src/A.tsx",
+  });
+  const previewB = makeDefinitionPreview({
+    path: "/tmp/src/B.tsx",
+    displayPath: "src/B.tsx",
+  });
+  const navigationA: unknown[] = [];
+  const navigationB: unknown[] = [];
+  const harness = createFilePreviewDefinitionHarness();
+  const definitionEditor = createDefinitionEditor();
+  harness.lifecycle.configure({
+    editMode: "readonly",
+    onNavigateToSymbol: (...args) => navigationA.push(args),
+    preview: previewA,
+  });
+  harness.lifecycle.bindEditor(definitionEditor.editor as any);
+
+  const firstClick = definitionMouseEvent();
+  definitionEditor.handlers.mouseDown?.(firstClick.event);
+  assert.deepEqual(harness.requests[0]?.payload, {
+    path: "/tmp/src/A.tsx",
+    line: 3,
+    column: 8,
+  });
+  assert.deepEqual(firstClick.calls, {
+    browserPreventDefault: 1,
+    browserStopPropagation: 1,
+    preventDefault: 1,
+    stopPropagation: 1,
+  });
+
+  harness.lifecycle.configure({
+    editMode: "readonly",
+    onNavigateToSymbol: (...args) => navigationB.push(args),
+    preview: previewB,
+  });
+  const blockedClick = definitionMouseEvent();
+  definitionEditor.handlers.mouseDown?.(blockedClick.event);
+  assert.equal(harness.requests.length, 1);
+  assert.deepEqual(blockedClick.calls, {
+    browserPreventDefault: 0,
+    browserStopPropagation: 0,
+    preventDefault: 0,
+    stopPropagation: 0,
+  });
+
+  const destination = {
+    path: "/tmp/src/Target.tsx",
+    line: 7,
+    column: 2,
+  };
+  harness.requests[0]?.pending.resolve({
+    enabled: true,
+    locations: [destination],
+    reason: null,
+  });
+  await harness.requests[0]!.pending.promise;
+  await flushPromiseChain();
+  assert.deepEqual(navigationA, [
+    [destination, { path: "/tmp/src/A.tsx", line: 3, column: 8 }],
+  ]);
+  assert.deepEqual(navigationB, []);
+
+  definitionEditor.handlers.mouseDown?.(definitionMouseEvent().event);
+  assert.equal(harness.requests.length, 2);
+  harness.requests[1]?.pending.resolve({
+    enabled: true,
+    locations: [],
+    reason: null,
+  });
+  await harness.requests[1]!.pending.promise;
+  await flushPromiseChain();
+  assert.deepEqual(navigationB, []);
+});
+
+test("file preview definition lifecycle preserves click gates and reopens after rejection", async () => {
+  const preview = makeDefinitionPreview();
+  const navigation: unknown[] = [];
+  const harness = createFilePreviewDefinitionHarness();
+  const definitionEditor = createDefinitionEditor();
+  harness.lifecycle.configure({
+    editMode: "editing",
+    onNavigateToSymbol: (...args) => navigation.push(args),
+    preview,
+  });
+  harness.lifecycle.bindEditor(definitionEditor.editor as any);
+
+  const disabledEvent = definitionMouseEvent();
+  definitionEditor.handlers.mouseDown?.(disabledEvent.event);
+  assert.equal(harness.requests.length, 0);
+  assert.equal(disabledEvent.calls.preventDefault, 0);
+
+  harness.lifecycle.configure({
+    editMode: "readonly",
+    onNavigateToSymbol: (...args) => navigation.push(args),
+    preview,
+  });
+  for (const gatedEvent of [
+    definitionMouseEvent({ button: 1 }),
+    definitionMouseEvent({ metaKey: false }),
+    definitionMouseEvent({ position: null }),
+  ]) {
+    definitionEditor.handlers.mouseDown?.(gatedEvent.event);
+    assert.equal(harness.requests.length, 0);
+    assert.equal(gatedEvent.calls.preventDefault, 0);
+  }
+
+  const accepted = definitionMouseEvent({
+    metaKey: false,
+    ctrlKey: true,
+  });
+  definitionEditor.handlers.mouseDown?.(accepted.event);
+  assert.equal(harness.requests.length, 1);
+  const definitionError = new Error("definition failed");
+  harness.requests[0]?.pending.reject(definitionError);
+  await assert.rejects(harness.requests[0]!.pending.promise);
+  await flushPromiseChain();
+  assert.deepEqual(harness.errors, [
+    {
+      message: "Failed to resolve definition",
+      error: definitionError,
+    },
+  ]);
+
+  definitionEditor.handlers.mouseDown?.(definitionMouseEvent().event);
+  assert.equal(harness.requests.length, 2);
+  harness.requests[1]?.pending.resolve({
+    enabled: false,
+    locations: [{ path: "/tmp/src/Target.tsx", line: 1, column: 1 }],
+    reason: "disabled",
+  });
+  await harness.requests[1]!.pending.promise;
+  await flushPromiseChain();
+  assert.deepEqual(navigation, []);
+});
+
+test("file preview definition lifecycle cleans listeners and editor rebinds", () => {
+  const preview = makeDefinitionPreview({ line: 4, column: 6 });
+  const harness = createFilePreviewDefinitionHarness();
+  const firstEditor = createDefinitionEditor();
+  const secondEditor = createDefinitionEditor({ word: null });
+  const added: Array<{ type: string; listener: EventListener }> = [];
+  const removed: Array<{ type: string; listener: EventListener }> = [];
+  const target = {
+    addEventListener(type: string, listener: EventListener) {
+      added.push({ type, listener });
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      removed.push({ type, listener });
+    },
+  };
+  harness.lifecycle.configure({
+    editMode: "readonly",
+    onNavigateToSymbol: () => {},
+    preview,
+  });
+  const detach = harness.lifecycle.attachWindowListeners(target as any);
+  assert.deepEqual(
+    added.map(({ type }) => type),
+    ["keydown", "keyup", "blur"],
+  );
+  detach();
+  const reattach = harness.lifecycle.attachWindowListeners(target as any);
+
+  harness.lifecycle.bindEditor(firstEditor.editor as any);
+  assert.deepEqual(firstEditor.revealed.at(-1), {
+    lineNumber: 4,
+    column: 6,
+  });
+  firstEditor.handlers.mouseMove?.(definitionMouseEvent().event);
+  assert.equal(firstEditor.classes.has("preview-editor-link-mode"), true);
+  added
+    .find(({ type }) => type === "keyup")
+    ?.listener({ metaKey: false, ctrlKey: false } as unknown as Event);
+  assert.equal(firstEditor.classes.has("preview-editor-link-mode"), false);
+  added
+    .find(({ type }) => type === "keydown")
+    ?.listener({ metaKey: true, ctrlKey: false } as unknown as Event);
+  assert.equal(firstEditor.classes.has("preview-editor-link-mode"), true);
+  added.find(({ type }) => type === "blur")?.listener({} as Event);
+  assert.equal(firstEditor.classes.has("preview-editor-link-mode"), false);
+
+  harness.lifecycle.bindEditor(secondEditor.editor as any);
+  assert.deepEqual(firstEditor.disposals, {
+    editorDispose: 1,
+    mouseDown: 1,
+    mouseLeave: 1,
+    mouseMove: 1,
+  });
+  const secondDecorationCount = secondEditor.decorationSets.length;
+  firstEditor.handlers.mouseMove?.(definitionMouseEvent().event);
+  assert.equal(secondEditor.decorationSets.length, secondDecorationCount);
+  secondEditor.handlers.mouseMove?.(definitionMouseEvent().event);
+  assert.equal(secondEditor.classes.has("preview-editor-link-mode"), false);
+  secondEditor.handlers.mouseLeave?.();
+  harness.lifecycle.configure({
+    editMode: "editing",
+    onNavigateToSymbol: () => {},
+    preview,
+  });
+  assert.deepEqual(secondEditor.decorationSets.at(-1), []);
+
+  reattach();
+  assert.deepEqual(
+    removed.map(({ type }) => type),
+    ["keydown", "keyup", "blur", "keydown", "keyup", "blur"],
+  );
+  for (let index = 0; index < added.length; index += 1) {
+    assert.equal(removed[index]?.listener, added[index % 3]?.listener);
+  }
+  secondEditor.handlers.editorDispose?.();
+  assert.deepEqual(secondEditor.disposals, {
+    editorDispose: 1,
+    mouseDown: 1,
+    mouseLeave: 1,
+    mouseMove: 1,
+  });
+});
+
+test("file preview definition lifecycle keeps editor binding across listener effect replay", () => {
+  const preview = makeDefinitionPreview();
+  const harness = createFilePreviewDefinitionHarness();
+  const definitionEditor = createDefinitionEditor();
+  const target = {
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  harness.lifecycle.configure({
+    editMode: "readonly",
+    onNavigateToSymbol: () => {},
+    preview,
+  });
+  harness.lifecycle.bindEditor(definitionEditor.editor as any);
+
+  const firstCleanup = harness.lifecycle.attachWindowListeners(target as any);
+  firstCleanup();
+  const secondCleanup = harness.lifecycle.attachWindowListeners(target as any);
+  definitionEditor.handlers.mouseDown?.(definitionMouseEvent().event);
+  assert.equal(harness.requests.length, 1);
+  assert.deepEqual(definitionEditor.disposals, {
+    editorDispose: 0,
+    mouseDown: 0,
+    mouseLeave: 0,
+    mouseMove: 0,
+  });
+
+  secondCleanup();
+  definitionEditor.handlers.editorDispose?.();
+  assert.deepEqual(definitionEditor.disposals, {
+    editorDispose: 1,
+    mouseDown: 1,
+    mouseLeave: 1,
+    mouseMove: 1,
+  });
+});
+
+test("file preview definition stale completion cannot revive a replaced editor binding", async () => {
+  const preview = makeDefinitionPreview();
+  const harness = createFilePreviewDefinitionHarness();
+  const firstEditor = createDefinitionEditor();
+  const secondEditor = createDefinitionEditor();
+  harness.lifecycle.configure({
+    editMode: "readonly",
+    onNavigateToSymbol: () => {},
+    preview,
+  });
+  harness.lifecycle.bindEditor(firstEditor.editor as any);
+  firstEditor.handlers.mouseDown?.(definitionMouseEvent().event);
+  assert.equal(harness.requests.length, 1);
+
+  harness.lifecycle.bindEditor(secondEditor.editor as any);
+  secondEditor.handlers.mouseMove?.(definitionMouseEvent().event);
+  assert.equal(secondEditor.classes.has("preview-editor-link-mode"), true);
+  const oldDecorationCount = firstEditor.decorationSets.length;
+  harness.requests[0]?.pending.resolve({
+    enabled: true,
+    locations: [],
+    reason: null,
+  });
+  await harness.requests[0]!.pending.promise;
+  await flushPromiseChain();
+
+  assert.equal(firstEditor.classes.has("preview-editor-link-mode"), false);
+  assert.deepEqual(firstEditor.decorationSets.at(-1), []);
+  assert.equal(firstEditor.decorationSets.length, oldDecorationCount + 1);
+  assert.equal(secondEditor.classes.has("preview-editor-link-mode"), true);
+  secondEditor.handlers.mouseDown?.(definitionMouseEvent().event);
+  assert.equal(harness.requests.length, 2);
+});
+
+test("file preview link decoration clears without a word or modifier", () => {
+  const definitionEditor = createDefinitionEditor({ word: null });
+  updateFilePreviewLinkDecoration(
+    definitionEditor.editor as any,
+    definitionEditor.decorations as any,
+    {
+      enabled: true,
+      modifierPressed: true,
+      position: { lineNumber: 1, column: 1 } as any,
+    },
+  );
+  assert.equal(definitionEditor.classes.has("preview-editor-link-mode"), false);
+  assert.deepEqual(definitionEditor.decorationSets.at(-1), []);
+
+  updateFilePreviewLinkDecoration(
+    definitionEditor.editor as any,
+    definitionEditor.decorations as any,
+    {
+      enabled: true,
+      modifierPressed: false,
+      position: { lineNumber: 1, column: 1 } as any,
+    },
+  );
+  assert.deepEqual(definitionEditor.decorationSets.at(-1), []);
 });
 
 test("keeps image file previews on the image path", () => {

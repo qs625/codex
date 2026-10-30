@@ -9,7 +9,6 @@ import React, {
   type ReactNode,
 } from "react";
 import Editor, { DiffEditor } from "@monaco-editor/react";
-import type * as Monaco from "monaco-editor";
 
 import {
   ArrowLeftIcon,
@@ -53,6 +52,7 @@ import {
   useFilePreviewEditController,
   type FilePreviewEditState,
 } from "./useFilePreviewEditController";
+import { useFilePreviewDefinitionController } from "./useFilePreviewDefinitionController";
 import { countActiveCommandItemsWithProcess } from "../lib/activeCommands";
 import { isChatCompatCwd } from "../lib/chatCompat";
 import { getContextUsageCategoryColor } from "../lib/contextUsage";
@@ -148,6 +148,7 @@ export {
   syncFilePreviewEditState,
   updateFilePreviewDraft,
 } from "./useFilePreviewEditController";
+export { resolvePreviewDefinitionPosition } from "./useFilePreviewDefinitionController";
 
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
 
@@ -183,19 +184,6 @@ const GIT_GRAPH_COMMIT_ROW_HEIGHT = 42;
 const GIT_COMMIT_FILE_ROW_HEIGHT = 28;
 const GIT_COMMIT_FILES_STATE_HEIGHT = 34;
 const GIT_COMMIT_FILES_BLOCK_MARGIN_BOTTOM = 6;
-type PreviewDefinitionPositionEditor = {
-  getModel(): {
-    getWordAtPosition(position: PreviewDefinitionPosition): {
-      startColumn: number;
-      endColumn: number;
-    } | null;
-  } | null;
-};
-type PreviewDefinitionPosition = {
-  lineNumber: number;
-  column: number;
-};
-
 function formatByteSize(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return "0 B";
@@ -3858,13 +3846,6 @@ export function FilePreviewPanel({
   previewRootId: string | null;
   thread: Thread | null;
 }) {
-  const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
-  const hoverPositionRef = useRef<Monaco.Position | null>(null);
-  const decorationCollectionRef =
-    useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
-  const pendingDefinitionRef = useRef(false);
-  const modifierPressedRef = useRef(false);
-  const previewEnabledRef = useRef(preview?.lsp.enabled ?? false);
   const savePreviewDraftRef = useRef<() => void>(() => {});
   const previewRenderMode = filePreviewRenderMode(preview);
   const showingGitDiffPreview =
@@ -3889,6 +3870,12 @@ export function FilePreviewPanel({
     preview,
     previewRootId,
   });
+  const { bindEditor: bindPreviewDefinitionEditor } =
+    useFilePreviewDefinitionController({
+      editMode: editState.mode,
+      onNavigateToSymbol,
+      preview,
+    });
   const previewSourceEditorVisible = filePreviewSourceEditorVisible(
     preview,
     editState.mode,
@@ -3909,57 +3896,6 @@ export function FilePreviewPanel({
       ? gitDiffPreviewLoading
       : previewLoading,
   });
-  useEffect(() => {
-    previewEnabledRef.current =
-      (preview?.lsp.enabled ?? false) && editState.mode === "readonly";
-  }, [editState.mode, preview?.lsp.enabled]);
-
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) {
-      return;
-    }
-
-    editor.revealPositionInCenter({
-      lineNumber: preview?.line ?? 1,
-      column: preview?.column ?? 1,
-    });
-    editor.setPosition({
-      lineNumber: preview?.line ?? 1,
-      column: preview?.column ?? 1,
-    });
-  }, [preview?.column, preview?.line, preview?.path]);
-
-  useEffect(() => {
-    function handleModifierKey(event: KeyboardEvent) {
-      modifierPressedRef.current = event.metaKey || event.ctrlKey;
-      updateLinkDecoration(editorRef.current, decorationCollectionRef.current, {
-        enabled: previewEnabledRef.current,
-        modifierPressed: modifierPressedRef.current,
-        position: hoverPositionRef.current,
-      });
-    }
-
-    function clearModifierState() {
-      modifierPressedRef.current = false;
-      updateLinkDecoration(editorRef.current, decorationCollectionRef.current, {
-        enabled: previewEnabledRef.current,
-        modifierPressed: false,
-        position: hoverPositionRef.current,
-      });
-    }
-
-    window.addEventListener("keydown", handleModifierKey);
-    window.addEventListener("keyup", handleModifierKey);
-    window.addEventListener("blur", clearModifierState);
-
-    return () => {
-      window.removeEventListener("keydown", handleModifierKey);
-      window.removeEventListener("keyup", handleModifierKey);
-      window.removeEventListener("blur", clearModifierState);
-    };
-  }, []);
-
   const threadRootPath =
     thread && !isChatCompatCwd(thread.cwd) ? thread.cwd : null;
 
@@ -4282,113 +4218,13 @@ export function FilePreviewPanel({
                     key={`${preview.path}:${preview.line ?? 0}:${preview.column ?? 0}:${preview.lsp.enabled ? "lsp" : "plain"}`}
                     height="100%"
                     onMount={(editor, monaco) => {
-                      editorRef.current = editor;
-                      decorationCollectionRef.current =
-                        editor.createDecorationsCollection();
+                      bindPreviewDefinitionEditor(editor);
                       editor.addCommand(
                         monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS,
                         () => {
                           savePreviewDraftRef.current();
                         },
                       );
-                      editor.revealPositionInCenter({
-                        lineNumber: preview.line ?? 1,
-                        column: preview.column ?? 1,
-                      });
-                      editor.setPosition({
-                        lineNumber: preview.line ?? 1,
-                        column: preview.column ?? 1,
-                      });
-
-                      editor.onMouseMove((event) => {
-                        hoverPositionRef.current =
-                          event.target.position ?? null;
-                        modifierPressedRef.current =
-                          event.event.browserEvent.metaKey ||
-                          event.event.browserEvent.ctrlKey;
-                        updateLinkDecoration(
-                          editor,
-                          decorationCollectionRef.current,
-                          {
-                            modifierPressed: modifierPressedRef.current,
-                            enabled: previewEnabledRef.current,
-                            position: hoverPositionRef.current,
-                          },
-                        );
-                      });
-
-                      editor.onMouseLeave(() => {
-                        hoverPositionRef.current = null;
-                        updateLinkDecoration(
-                          editor,
-                          decorationCollectionRef.current,
-                          {
-                            enabled: previewEnabledRef.current,
-                            modifierPressed: false,
-                            position: null,
-                          },
-                        );
-                      });
-
-                      editor.onMouseDown((event) => {
-                        if (
-                          !previewEnabledRef.current ||
-                          !event.target.position ||
-                          event.event.browserEvent.button !== 0 ||
-                          !(
-                            event.event.browserEvent.metaKey ||
-                            event.event.browserEvent.ctrlKey
-                          ) ||
-                          pendingDefinitionRef.current
-                        ) {
-                          return;
-                        }
-
-                        pendingDefinitionRef.current = true;
-                        event.event.preventDefault();
-                        event.event.stopPropagation();
-                        event.event.browserEvent.preventDefault();
-                        event.event.browserEvent.stopPropagation();
-                        const sourcePosition = resolvePreviewDefinitionPosition(
-                          editor,
-                          event.target.position,
-                        );
-
-                        void window.codexDesktop
-                          .lspDefinition({
-                            path: preview.path,
-                            line: sourcePosition.lineNumber,
-                            column: sourcePosition.column,
-                          })
-                          .then((response) => {
-                            const destination = response.locations[0];
-                            if (response.enabled && destination) {
-                              onNavigateToSymbol(destination, {
-                                path: preview.path,
-                                line: sourcePosition.lineNumber,
-                                column: sourcePosition.column,
-                              });
-                            }
-                          })
-                          .catch((error) => {
-                            console.error(
-                              "Failed to resolve definition",
-                              error,
-                            );
-                          })
-                          .finally(() => {
-                            pendingDefinitionRef.current = false;
-                            updateLinkDecoration(
-                              editor,
-                              decorationCollectionRef.current,
-                              {
-                                enabled: previewEnabledRef.current,
-                                modifierPressed: modifierPressedRef.current,
-                                position: hoverPositionRef.current,
-                              },
-                            );
-                          });
-                      });
                     }}
                     onChange={(value) => {
                       if (!isEditingPreview) {
@@ -4843,70 +4679,4 @@ function gitStatusClass(status: string) {
 
 function trimPath(value: string) {
   return value.length > 48 ? `…${value.slice(-47)}` : value;
-}
-
-function updateLinkDecoration(
-  editor: Monaco.editor.IStandaloneCodeEditor | null,
-  decorations: Monaco.editor.IEditorDecorationsCollection | null,
-  options: {
-    enabled: boolean;
-    modifierPressed: boolean;
-    position: Monaco.Position | null;
-  },
-) {
-  const domNode = editor?.getDomNode();
-  const model = editor?.getModel();
-  if (
-    !editor ||
-    !decorations ||
-    !domNode ||
-    !model ||
-    !options.enabled ||
-    !options.modifierPressed ||
-    !options.position
-  ) {
-    domNode?.classList.remove("preview-editor-link-mode");
-    decorations?.set([]);
-    return;
-  }
-
-  const word = model.getWordAtPosition(options.position);
-  if (!word) {
-    domNode.classList.remove("preview-editor-link-mode");
-    decorations.set([]);
-    return;
-  }
-
-  domNode.classList.add("preview-editor-link-mode");
-  decorations.set([
-    {
-      range: {
-        startLineNumber: options.position.lineNumber,
-        startColumn: word.startColumn,
-        endLineNumber: options.position.lineNumber,
-        endColumn: word.endColumn,
-      },
-      options: {
-        inlineClassName: "preview-symbol-link",
-      },
-    },
-  ]);
-}
-
-export function resolvePreviewDefinitionPosition(
-  editor: PreviewDefinitionPositionEditor,
-  position: PreviewDefinitionPosition,
-) {
-  const word = editor.getModel()?.getWordAtPosition(position);
-  if (!word) {
-    return position;
-  }
-
-  return {
-    lineNumber: position.lineNumber,
-    column: Math.min(
-      Math.max(position.column, word.startColumn),
-      Math.max(word.startColumn, word.endColumn - 1),
-    ),
-  };
 }
