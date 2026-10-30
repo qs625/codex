@@ -1,6 +1,6 @@
 use super::*;
 
-use codex_config_types::McpServerConfig;
+use crate::mcp_refresh::McpRefreshRuntime;
 use futures::future::BoxFuture;
 use mcp_service_api::SharedMcpAuthHeaderProvider;
 use mcp_service_api::StaticMcpAuthHeaderProvider;
@@ -44,16 +44,11 @@ fn codex_apps_auth_provider(auth: Option<&CodexAuth>) -> Option<SharedMcpAuthHea
         .map(|auth_provider| StaticMcpAuthHeaderProvider::shared(auth_provider.to_auth_headers()))
 }
 
-pub(crate) trait McpProcessorRuntime: Send + Sync {
+pub(crate) trait McpProcessorRuntime: McpRefreshRuntime + Send + Sync {
     fn queue_strict_mcp_refresh(
         self: Arc<Self>,
         config_manager: ConfigManager,
     ) -> BoxFuture<'static, io::Result<()>>;
-
-    fn configured_mcp_servers<'a>(
-        &'a self,
-        config: &'a Config,
-    ) -> BoxFuture<'a, HashMap<String, McpServerConfig>>;
 
     fn mcp_config<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, mcp_types::McpConfig>;
 
@@ -83,17 +78,6 @@ impl McpProcessorRuntime for ThreadService {
     ) -> BoxFuture<'static, io::Result<()>> {
         Box::pin(async move {
             crate::mcp_refresh::queue_strict_refresh(self.as_ref(), &config_manager).await
-        })
-    }
-
-    fn configured_mcp_servers<'a>(
-        &'a self,
-        config: &'a Config,
-    ) -> BoxFuture<'a, HashMap<String, McpServerConfig>> {
-        Box::pin(async move {
-            self.mcp_service()
-                .configured_servers(self.plugin_runtime().as_ref(), config)
-                .await
         })
     }
 
@@ -706,6 +690,7 @@ fn with_mcp_tool_call_thread_id_meta(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codex_config_types::McpServerConfig;
     use codex_features::Feature;
     use protocol::error::CodexErr;
     use protocol::error::Result as CodexResult;
@@ -834,18 +819,20 @@ mod tests {
         mcp_runtime_thread_ids: HashSet<ThreadId>,
     }
 
+    impl McpRefreshRuntime for FakeMcpRuntime {
+        fn configured_mcp_servers<'a>(
+            &'a self,
+            _config: &'a Config,
+        ) -> BoxFuture<'a, HashMap<String, McpServerConfig>> {
+            Box::pin(async { unreachable!("not used by gate tests") })
+        }
+    }
+
     impl McpProcessorRuntime for FakeMcpRuntime {
         fn queue_strict_mcp_refresh(
             self: Arc<Self>,
             _config_manager: ConfigManager,
         ) -> BoxFuture<'static, io::Result<()>> {
-            Box::pin(async { unreachable!("not used by gate tests") })
-        }
-
-        fn configured_mcp_servers<'a>(
-            &'a self,
-            _config: &'a Config,
-        ) -> BoxFuture<'a, HashMap<String, McpServerConfig>> {
             Box::pin(async { unreachable!("not used by gate tests") })
         }
 
