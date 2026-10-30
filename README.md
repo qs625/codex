@@ -173,7 +173,5 @@ pnpm package:root-worker-prototype:mac
 因为 Morpheus fork 自 Codex，底层 CLI/runtime 的很多说明仍可参考 upstream Codex 文档：
 
 - [Codex documentation](https://developers.openai.com/codex)
-- [Installing & building](./docs/install.md)
-- [Contributing](./docs/contributing.md)
 
 本仓库使用 [Apache-2.0 License](LICENSE)。
