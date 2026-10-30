@@ -408,7 +408,7 @@ test("thread selection withholds cached cells only when policy requires hydratio
   const selectThreadSource = appFunctionSource("selectThread", "selectProject");
   const prepareHydrationSource = appFunctionSource(
     "prepareThreadSelectionHydration",
-    "upsertApprovalRequest",
+    "handleServerRequest",
   );
 
   assert.match(

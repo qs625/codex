@@ -28,6 +28,7 @@ import {
 } from "./components/BrowserPanel";
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import { useAppAnnotationController } from "./components/AppAnnotation";
+import { useApprovalRequestController } from "./components/useApprovalRequestController";
 import { useFilePreviewController } from "./components/useFilePreviewController";
 import { useFileTreeController } from "./components/useFileTreeController";
 import { usePanelResizeController } from "./components/usePanelResizeController";
@@ -212,16 +213,9 @@ import {
   type WorkspaceObjectTab,
   type WorkspaceTabDropPlacement,
 } from "./lib/workspaceTabs";
-import {
-  approvalRequestKey,
-  buildApprovalResponse,
-  normalizeApprovalRequest,
-} from "./lib/approvalRequests";
 import type {
   BootstrapResponse,
   AppServerErrorNotification,
-  ApprovalDecision,
-  ApprovalRequest,
   ComposerImage,
   DraftSkill,
   FilePanelView,
@@ -426,9 +420,6 @@ function App() {
   const [latestPlansByThreadId, setLatestPlansByThreadId] = useState<
     Record<string, ThreadPlanUpdate>
   >({});
-  const [approvalRequestsById, setApprovalRequestsById] = useState<
-    Record<string, ApprovalRequest>
-  >({});
   const [composerDraftsByThreadId, setComposerDraftsByThreadId] =
     useState<ComposerDraftsByThreadId>({});
   const [isSending, setIsSending] = useState(false);
@@ -549,7 +540,6 @@ function App() {
   >(new Map());
   const previousSelectedThreadIdRef = useRef<string | null>(null);
   const selectionReadGenerationRef = useRef<number | null>(null);
-  const approvalRequestsByIdRef = useRef<Record<string, ApprovalRequest>>({});
   const loadingThreadIdsRef = useRef<Set<string>>(new Set());
   const loadThreadRequestIdsByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
@@ -788,19 +778,31 @@ function App() {
     syncSelectedThreadLoading();
   }, [selectedThread?.cwd, selectedThreadId]);
 
-  useEffect(() => {
-    approvalRequestsByIdRef.current = approvalRequestsById;
-    for (const threadId of subscribedThreadIdsRef.current) {
-      if (threadId === selectedThreadIdRef.current) {
-        continue;
+  const {
+    clearThread: clearThreadApprovalRequests,
+    handleResolved: handleApprovalRequestResolved,
+    handleServerRequest: handleApprovalServerRequest,
+    hasPendingForThread: hasPendingApprovalRequestForThread,
+    removeThreads: removeApprovalRequestThreads,
+    respond: respondToApprovalRequest,
+    selectedRequests: selectedApprovalRequests,
+  } = useApprovalRequestController({
+    clearGlobalError: () => setError(null),
+    onRequestsCommitted: (hasPendingForThread) => {
+      for (const threadId of subscribedThreadIdsRef.current) {
+        if (threadId === selectedThreadIdRef.current) {
+          continue;
+        }
+        if (hasPendingForThread(threadId)) {
+          clearThreadUnsubscribeTimer(threadId);
+        } else {
+          scheduleThreadIdleUnsubscribe(threadId);
+        }
       }
-      if (hasPendingApprovalRequestForThread(threadId)) {
-        clearThreadUnsubscribeTimer(threadId);
-      } else {
-        scheduleThreadIdleUnsubscribe(threadId);
-      }
-    }
-  }, [approvalRequestsById]);
+    },
+    reportGlobalError: setError,
+    selectedThreadId,
+  });
 
   useEffect(() => {
     isAppMountedRef.current = true;
@@ -910,14 +912,6 @@ function App() {
       selectedThread?.latestPlan ??
       null)
     : null;
-  const selectedApprovalRequests = useMemo(
-    () =>
-      Object.values(approvalRequestsById)
-        .filter((request) => request.threadId === selectedThreadId)
-        .sort((left, right) => left.startedAtMs - right.startedAtMs),
-    [approvalRequestsById, selectedThreadId],
-  );
-
   const {
     isPending: isRunConfigUpdatePending,
     isSelectedApplying: isApplyingSelectedRunConfig,
@@ -1296,12 +1290,6 @@ function App() {
     }
   }
 
-  function hasPendingApprovalRequestForThread(threadId: string) {
-    return Object.values(approvalRequestsByIdRef.current).some(
-      (request) => request.threadId === threadId,
-    );
-  }
-
   function clearThreadUnsubscribeTimer(threadId: string) {
     const timer = unsubscribeThreadTimersRef.current.get(threadId);
     if (!timer) {
@@ -1642,16 +1630,7 @@ function App() {
       }
       return next;
     });
-    setApprovalRequestsById((current) => {
-      const next = Object.fromEntries(
-        Object.entries(current).filter(
-          ([, request]) => !threadIdSet.has(request.threadId),
-        ),
-      );
-      return Object.keys(next).length === Object.keys(current).length
-        ? current
-        : next;
-    });
+    removeApprovalRequestThreads(threadIdSet);
     setThreads((current) => {
       const next = current.filter((thread) => !threadIdSet.has(thread.id));
       setSelectedThreadId((selected) =>
@@ -2467,108 +2446,18 @@ function App() {
     setThreadSelectionActivation((current) => current + 1);
   }
 
-  function upsertApprovalRequest(request: ApprovalRequest) {
-    setApprovalRequestsById((current) => ({
-      ...current,
-      [approvalRequestKey(request.requestId)]: request,
-    }));
-  }
-
-  function removeApprovalRequest(threadId: string, requestId: string | number) {
-    setApprovalRequestsById((current) => {
-      const key = approvalRequestKey(requestId);
-      if (current[key]?.threadId !== threadId) {
-        return current;
-      }
-      const next = { ...current };
-      delete next[key];
-      return next;
-    });
-  }
-
-  function clearThreadApprovalRequests(threadId: string) {
-    setApprovalRequestsById((current) => {
-      const next = Object.fromEntries(
-        Object.entries(current).filter(
-          ([, request]) => request.threadId !== threadId,
-        ),
-      );
-      return Object.keys(next).length === Object.keys(current).length
-        ? current
-        : next;
-    });
-  }
-
-  async function respondToApprovalRequest(
-    request: ApprovalRequest,
-    decision: ApprovalDecision,
-  ) {
-    const key = approvalRequestKey(request.requestId);
-    setApprovalRequestsById((current) =>
-      current[key]
-        ? {
-            ...current,
-            [key]: {
-              ...current[key],
-              status: "submitting",
-              error: null,
-            },
-          }
-        : current,
-    );
-    setError(null);
-    try {
-      await window.codexDesktop.respondServerRequest({
-        requestId: request.requestId,
-        result: buildApprovalResponse(request, decision),
-      });
-      setApprovalRequestsById((current) => {
-        if (!current[key]) {
-          return current;
-        }
-        const next = { ...current };
-        delete next[key];
-        return next;
-      });
-    } catch (approvalError) {
-      setApprovalRequestsById((current) =>
-        current[key]
-          ? {
-              ...current,
-              [key]: {
-                ...current[key],
-                status: "failed",
-                error: toErrorMessage(approvalError),
-              },
-            }
-          : current,
-      );
-    }
-  }
-
   function handleServerRequest(request: {
     id: string | number;
     method: string;
     params?: unknown;
   }) {
-    const approvalRequest = normalizeApprovalRequest(request);
-    if (!approvalRequest) {
-      const message = `Unsupported app-server request: ${request.method}`;
-      setError(message);
-      void window.codexDesktop
-        .rejectServerRequest({
-          requestId: request.id,
-          message,
-        })
-        .catch((requestError) => {
-          setError(toErrorMessage(requestError));
-        });
+    const acceptedRequest = handleApprovalServerRequest(request);
+    if (!acceptedRequest) {
       return;
     }
-    upsertApprovalRequest(approvalRequest);
-    markThreadLive(approvalRequest.threadId);
+    markThreadLive(acceptedRequest.threadId);
     if (!selectedThreadIdRef.current) {
-      setSelectedThreadId(approvalRequest.threadId);
+      setSelectedThreadId(acceptedRequest.threadId);
     }
   }
 
@@ -2730,7 +2619,10 @@ function App() {
             threadId: string;
             requestId: string | number;
           };
-          removeApprovalRequest(notification.threadId, notification.requestId);
+          handleApprovalRequestResolved(
+            notification.threadId,
+            notification.requestId,
+          );
           break;
         }
         case "thread/goal/updated": {
