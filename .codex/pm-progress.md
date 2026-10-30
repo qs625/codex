@@ -8,15 +8,15 @@ Keep only current delivery state and work with a concrete next action. Historica
 ## Active Work
 
 - id: design-app-annotate-revision-6
-  owner: `/self/ui_design`
-  checkout: design thread; `/self/owner_dev_3` implementation paused
-  branch: main design-only revision
-  task_type: ui_workflow_design_correction
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `feature/app-annotate-revision-6`
+  task_type: frontend_annotation_ui_correction
   depends_on: installed Revision 5 and `.morpheus/design/annotate-self/review.html`
   files: `.morpheus/design/annotate-self/review.html`; sidebar global chrome; AppAnnotation controller; composer normal-flow annotation draft card; focused styles, fixtures and tests
   base_commit: `11532c4a1`
-  status: design_complete_awaiting_user_approval
-  next_action: Present the final prospective-ordinal and solid-outline contract to the user; do not resume owner_dev_3 until the user explicitly approves this revision.
+  status: user_approved_implementation_in_progress
+  next_action: Implement the final Revision 6 contract, including prospective numbered solid previews and click-only ordinal binding, then complete focused/browser validation and fixed independent review before PM merge.
   validation: User explicitly rejected the installed Projects-header placement and Annotate popup. No product implementation may begin before the revised authoritative board passes review and the user explicitly confirms it.
   commit: Revision 6 `d810d4172`; prospective ordinal correction `3407bf7a4`
 
