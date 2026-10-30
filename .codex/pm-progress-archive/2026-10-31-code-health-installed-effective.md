@@ -44,3 +44,15 @@ canonical merge is `4ec7105e11da33a3f37631c9a8b5bac3422839a3`.
 - Restart: `call_22be51b80b664b4496a9169e32f52552` → `committed_active`
 - Installed payload/app-server PIDs: 77016 / 77020
 - Renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
+
+## Round 6 Installed Addendum
+
+- Electron surface narrowing: `57b906200` removes only the test-only capsule exit-code export while preserving all four runtime uses; `08bd01aad` removes the ignored derived `runMainEntry()` result while preserving load, evidence, logging, and exit effects.
+- State ownership narrowing: `f6c96ead0` makes the state-api enrollment record the single DTO authority while retaining the state re-export path; `4c145c584` deletes the zero-caller single-log wrapper while preserving batch transaction and retention behavior.
+- RightPanel test debt closure: `fb26f626b`, `79efb0452`, and `87479107c` repair fixture ordering and the scoped Electron git-diff bridge harness; the full canonical suite now passes 125/125.
+- Installed release: `sha256:08f8589ae969ae91648e6b7fb158d8d52ae5a2676ca9918c76cc27d6b13c284d`
+- Source commit: `c7cbd1c32d3f5857cdf8865a3c99b89255afc544`
+- Restart: `call_fb4ff25da0f64cbe974ca733b098076b` → `committed_active`
+- Installed payload/app-server PIDs: 86902 / 86906
+- Renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
+- Launcher supervision still retains historical `degraded` evidence from old Computer Use process-group residue; this delivery does not claim it is clean.
