@@ -174,6 +174,7 @@ pub(super) fn reconstruct_thread_turns_for_turns_list(
     )
 }
 
+#[cfg(test)]
 pub(super) fn reconstruct_thread_turns_for_turns_list_owned(
     items: Vec<RolloutItem>,
     loaded_status: ThreadLifecycleStatus,
