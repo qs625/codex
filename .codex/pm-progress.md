@@ -195,10 +195,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: round4 App audit fixed-reviewer GO
   files: `apps/root-worker-prototype/src/App.tsx`, at most one new Approval Request controller
   base_commit: `60ae4394f`
-  status: implementation_in_progress
-  next_action: Extract approval record and IPC lifecycle ownership while App retains notification, timer policy and UI; obtain fixed-reviewer PASS before validation.
-  validation: Preserve committed-ref-before-timer reconciliation, reject/respond ordering, stable pending predicate, resolved guards and cleanup timing; expose no raw map.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS; controller 7/7, related regressions 80/80, approval UI cases and production frontend build pass. Two unrelated Conversation compact/context virtualization baselines remain failing.
+  commit: `acf828c68`
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
