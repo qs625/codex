@@ -2006,9 +2006,54 @@ mod thread_processor_behavior_tests {
                 .collect::<Vec<_>>(),
             vec!["compact-turn", "new-turn"]
         );
-        assert_eq!(
-            all_turn_item_ids(&turns),
-            vec!["item-3", "item-3:summary", "item-4", "item-5"]
+        let [
+            ThreadItem::ContextCompaction {
+                id: compact_id,
+                summary: None,
+            },
+            ThreadItem::AgentMessage {
+                id: summary_id,
+                text: summary,
+                ..
+            },
+            ThreadItem::InjectedContext { sections, .. },
+            ThreadItem::AgentMessage {
+                text: post_compact,
+                ..
+            },
+        ] = turns[0].items.as_slice()
+        else {
+            panic!(
+                "compact turn should retain marker, summary, current context, and post-compact output: {:?}",
+                turns[0].items
+            );
+        };
+        assert_eq!(summary_id, &format!("{compact_id}:summary"));
+        assert_eq!(summary, "summary");
+        assert!(
+            sections
+                .iter()
+                .any(|section| section.text.contains("Project body")),
+            "current project context should survive compact prefix pruning"
+        );
+        assert_eq!(post_compact, "after compact suffix");
+        assert!(
+            matches!(
+                turns[1].items.as_slice(),
+                [ThreadItem::AgentMessage { text, .. }] if text == "new answer"
+            ),
+            "post-compact turns should remain intact: {:?}",
+            turns[1].items
+        );
+        assert!(
+            turns.iter().flat_map(|turn| &turn.items).all(|item| {
+                !matches!(
+                    item,
+                    ThreadItem::AgentMessage { text, .. }
+                        if text == "old answer" || text == "pre compact"
+                )
+            }),
+            "items before the latest compact boundary should be pruned"
         );
     }
 
