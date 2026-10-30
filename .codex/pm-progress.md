@@ -28,10 +28,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed App Annotate Revision 7
   files: `.morpheus/design/annotate-self/review.html`; affected storyboard assets only
   base_commit: `5512238435e54cadf15694ae851186f34527c70e`
-  status: design_revision_in_progress
-  next_action: Revise the same authoritative board so comments are optional, Add to prompt upserts without clearing live selection UI, and only a successful send clears the matching annotation session; obtain fixed reviewer PASS before requesting user approval.
-  validation: User reported that empty-comment selections cannot currently be added and that Add to prompt prematurely removes the on-page selection UI. Revision 8 must preserve Revision 7 Browser visual parity and define identity-safe Add/update/send/failure/thread behavior.
-  commit: none
+  status: design_complete_awaiting_user_approval
+  next_action: Present Revision 8 to the user and wait for explicit approval before assigning a product implementation owner.
+  validation: Revision 8 makes comments optional, defines Add as a keyed snapshot upsert that retains live selection UI, and clears only on exact matching confirmed send success. The fixed reviewer returned PASS with no remaining P0/P1/P2; 41 referenced assets are closed with no missing or unreferenced files.
+  commit: design `b4bd9a57f`
 
 - id: cleanup-workflow-context-budget-test
   owner: unassigned
