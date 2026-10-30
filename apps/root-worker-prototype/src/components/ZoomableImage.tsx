@@ -41,10 +41,12 @@ async function convertBlobToPng(blob: Blob): Promise<Blob> {
 function ImageLightbox({
   src,
   alt,
+  caption,
   onClose,
 }: {
   src: string;
   alt: string;
+  caption?: string | null;
   onClose: () => void;
 }) {
   const [scale, setScale] = useState(1);
@@ -287,6 +289,14 @@ function ImageLightbox({
           onPointerCancel={endDrag}
         />
       </div>
+      {caption ? (
+        <div
+          className="image-lightbox-caption"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {caption}
+        </div>
+      ) : null}
     </div>,
     document.body,
   );
@@ -296,36 +306,66 @@ export function ZoomableImage({
   src,
   alt,
   className,
+  caption,
+  hideTrigger = false,
   onError,
+  onOpenChange,
+  open,
   tabIndex = 0,
 }: {
   src: string;
   alt: string;
   className?: string;
+  caption?: string | null;
+  hideTrigger?: boolean;
   onError?: React.ReactEventHandler<HTMLImageElement>;
+  onOpenChange?: (open: boolean) => void;
+  open?: boolean;
   tabIndex?: number;
 }) {
-  const [zoomed, setZoomed] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const triggerRef = useRef<HTMLImageElement | null>(null);
+  const zoomed = open ?? internalOpen;
+
+  function setZoomed(next: boolean) {
+    if (open === undefined) {
+      setInternalOpen(next);
+    }
+    onOpenChange?.(next);
+    if (!next && !hideTrigger) {
+      window.requestAnimationFrame(() =>
+        triggerRef.current?.focus({ preventScroll: true }),
+      );
+    }
+  }
 
   return (
     <>
-      <img
-        src={src}
-        alt={alt}
-        className={`${className ?? ""} image-zoom-trigger`.trim()}
-        onError={onError}
-        onClick={() => setZoomed(true)}
-        role="button"
-        tabIndex={tabIndex}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            setZoomed(true);
-          }
-        }}
-      />
+      {!hideTrigger ? (
+        <img
+          ref={triggerRef}
+          src={src}
+          alt={alt}
+          className={`${className ?? ""} image-zoom-trigger`.trim()}
+          onError={onError}
+          onClick={() => setZoomed(true)}
+          role="button"
+          tabIndex={tabIndex}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              setZoomed(true);
+            }
+          }}
+        />
+      ) : null}
       {zoomed ? (
-        <ImageLightbox src={src} alt={alt} onClose={() => setZoomed(false)} />
+        <ImageLightbox
+          src={src}
+          alt={alt}
+          caption={caption}
+          onClose={() => setZoomed(false)}
+        />
       ) : null}
     </>
   );

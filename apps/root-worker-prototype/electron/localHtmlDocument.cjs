@@ -95,7 +95,40 @@ async function resolveLocalHtmlDocument({
   if (!HTML_EXTENSIONS.has(path.extname(canonicalTarget).toLowerCase())) {
     return null;
   }
-  return { canonicalRoot, canonicalTarget };
+  return {
+    canonicalRoot,
+    canonicalTarget,
+    kind: localHtmlDocumentKind(canonicalRoot, canonicalTarget),
+  };
+}
+
+function localHtmlDocumentKind(canonicalRoot, canonicalTarget) {
+  const segments = path
+    .relative(canonicalRoot, canonicalTarget)
+    .split(path.sep);
+  return (
+    segments.length === 4 &&
+    segments[0] === ".morpheus" &&
+    segments[1] === "design" &&
+    Boolean(segments[2]) &&
+    segments[3] === "review.html"
+  )
+    ? "trusted-local-review"
+    : "local-html";
+}
+
+function sameLocalHtmlDocumentTarget(currentUrl, entryUrl) {
+  try {
+    const current = new URL(currentUrl);
+    const entry = new URL(entryUrl);
+    return (
+      current.protocol === entry.protocol &&
+      current.hostname === entry.hostname &&
+      current.pathname === entry.pathname
+    );
+  } catch {
+    return false;
+  }
 }
 
 function createLocalHtmlDocumentRegistry({
@@ -173,13 +206,19 @@ function createLocalHtmlDocumentRegistry({
     }
   }
 
-  return { register, targetForUrl, tokenForUrl };
+  function documentForToken(token) {
+    return documents.get(token) ?? null;
+  }
+
+  return { documentForToken, register, targetForUrl, tokenForUrl };
 }
 
 module.exports = {
   createLocalHtmlDocumentRegistry,
+  localHtmlDocumentKind,
   pathIsWithinRoot,
   persistedProjectRoot,
   persistedThreadParentId,
   resolveLocalHtmlDocument,
+  sameLocalHtmlDocumentTarget,
 };

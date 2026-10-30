@@ -128,6 +128,34 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   );
 });
 
+test("review image host rechecks async epoch and tab and pairs every handle with close", () => {
+  const source = readFileSync(
+    fileURLToPath(new URL("BrowserPanel.tsx", import.meta.url)),
+    "utf8",
+  );
+
+  assert.match(
+    source,
+    /requestEpoch !== reviewImageRequestEpochRef\.current \|\|[\s\S]*reviewImageActiveTabIdRef\.current !== event\.tabId/,
+  );
+  assert.match(
+    source,
+    /event\.tabId !== reviewImageActiveTabIdRef\.current[\s\S]*event\.type === "open"[\s\S]*closeIssuedHandle\(event\)/,
+  );
+  assert.match(
+    source,
+    /URL\.revokeObjectURL\(preview\.objectUrl\);[\s\S]*closeIssuedHandle\(preview\)/,
+  );
+  assert.match(
+    source,
+    /return \(\) => \{[\s\S]*reviewImageRequestEpochRef\.current \+= 1;[\s\S]*unsubscribe\(\);[\s\S]*disposePreview\(reviewImagePreviewRef\.current\)/,
+  );
+  assert.match(
+    source,
+    /reviewImagePreview !== null[\s\S]*hideBrowserViewIfOwned/,
+  );
+});
+
 test("annotation state keys are explicitly scoped to thread, tab, and session", () => {
   const draft: BrowserAnnotationDraft = {
     version: 1,

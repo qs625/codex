@@ -37,6 +37,7 @@ import {
   writeWorkspaceObjectDragData,
   type WorkspaceObjectDragPayload,
 } from "../lib/workspaceObjectDrag";
+import { ZoomableImage } from "./ZoomableImage";
 
 type BrowserViewBounds = {
   x: number;
@@ -88,7 +89,25 @@ type BrowserPanelApi = Pick<
   | "subscribeBrowserState"
   | "subscribeBrowserAnnotation"
 > &
-  Partial<Pick<Window["codexDesktop"], "openBrowserDevTools">>;
+  Partial<
+    Pick<
+      Window["codexDesktop"],
+      | "closeReviewImagePreview"
+      | "openBrowserDevTools"
+      | "readReviewImageAsset"
+      | "subscribeReviewImagePreview"
+    >
+  >;
+
+type ReviewImagePreview = {
+  tabId: string;
+  requestId: string;
+  assetHandle: string;
+  objectUrl: string;
+  alt: string;
+  caption: string | null;
+  source: string | null;
+};
 
 type BrowserDevToolsCommandPending = {
   current: boolean;
@@ -407,6 +426,11 @@ export function BrowserPanel({
   const stateRef = useRef<BrowserPanelState>(EMPTY_BROWSER_STATE);
   const [localError, setLocalError] = useState<string | null>(null);
   const [openingDevTools, setOpeningDevTools] = useState(false);
+  const [reviewImagePreview, setReviewImagePreview] =
+    useState<ReviewImagePreview | null>(null);
+  const reviewImagePreviewRef = useRef<ReviewImagePreview | null>(null);
+  const reviewImageRequestEpochRef = useRef(0);
+  const reviewImageActiveTabIdRef = useRef<string | null>(null);
   const [nativeFrozenPreview, setNativeFrozenPreview] = useState<string | null>(
     null,
   );
@@ -499,6 +523,7 @@ export function BrowserPanel({
   const managerNativeViewBlocked =
     managerActiveTabDetached || (managerHasDetachedTabs && activeTab == null);
   const workspaceSelectionMissing = !isManagerVariant && activeTab == null;
+  reviewImageActiveTabIdRef.current = activeTab?.id ?? null;
   nativePreviewRestoreRef.current = {
     active,
     activeTab,
@@ -733,6 +758,112 @@ export function BrowserPanel({
       unsubscribe?.();
     };
   }, []);
+
+  useEffect(() => {
+    const browserApi = currentBrowserPanelApi();
+    if (!browserApi?.subscribeReviewImagePreview) {
+      return undefined;
+    }
+    const closeIssuedHandle = (event: {
+      tabId: string;
+      assetHandle?: string;
+      requestId?: string;
+    }) => {
+      if (
+        event.assetHandle &&
+        event.requestId &&
+        browserApi.closeReviewImagePreview
+      ) {
+        void browserApi
+          .closeReviewImagePreview({
+            tabId: event.tabId,
+            assetHandle: event.assetHandle,
+            requestId: event.requestId,
+          })
+          .catch(() => {});
+      }
+    };
+    const disposePreview = (preview: ReviewImagePreview | null) => {
+      if (!preview) {
+        return;
+      }
+      URL.revokeObjectURL(preview.objectUrl);
+      closeIssuedHandle(preview);
+      if (reviewImagePreviewRef.current === preview) {
+        reviewImagePreviewRef.current = null;
+        setReviewImagePreview(null);
+      }
+    };
+    const unsubscribe = browserApi.subscribeReviewImagePreview((event) => {
+      if (event.tabId !== reviewImageActiveTabIdRef.current) {
+        if (event.type === "open") {
+          closeIssuedHandle(event);
+        }
+        return;
+      }
+      if (event.type === "invalidate") {
+        reviewImageRequestEpochRef.current += 1;
+        disposePreview(reviewImagePreviewRef.current);
+        return;
+      }
+      if (
+        !event.assetHandle ||
+        !event.requestId ||
+        !browserApi.readReviewImageAsset
+      ) {
+        return;
+      }
+      const requestEpoch = ++reviewImageRequestEpochRef.current;
+      void browserApi
+        .readReviewImageAsset({
+          tabId: event.tabId,
+          assetHandle: event.assetHandle,
+        })
+        .then((asset) => {
+          if (
+            requestEpoch !== reviewImageRequestEpochRef.current ||
+            reviewImageActiveTabIdRef.current !== event.tabId
+          ) {
+            closeIssuedHandle(event);
+            return;
+          }
+          const objectUrl = URL.createObjectURL(
+            new Blob([asset.bytes], { type: asset.mimeType }),
+          );
+          if (
+            requestEpoch !== reviewImageRequestEpochRef.current ||
+            reviewImageActiveTabIdRef.current !== event.tabId
+          ) {
+            URL.revokeObjectURL(objectUrl);
+            closeIssuedHandle(event);
+            return;
+          }
+          disposePreview(reviewImagePreviewRef.current);
+          const preview = {
+            tabId: event.tabId,
+            requestId: event.requestId!,
+            assetHandle: event.assetHandle!,
+            objectUrl,
+            alt: event.alt || "Review image",
+            caption: event.caption ?? null,
+            source: event.source ?? null,
+          };
+          reviewImagePreviewRef.current = preview;
+          setReviewImagePreview(preview);
+        })
+        .catch((error) => {
+          closeIssuedHandle(event);
+          if (requestEpoch === reviewImageRequestEpochRef.current) {
+            setLocalError(toBrowserError(error));
+          }
+        });
+    });
+    return () => {
+      reviewImageRequestEpochRef.current += 1;
+      unsubscribe();
+      disposePreview(reviewImagePreviewRef.current);
+    };
+  }, [activeTab?.id]);
 
   const handleBrowserAnnotationEvent = useCallback(
     (payload: BrowserAnnotationEvent) => {
@@ -1231,6 +1362,7 @@ export function BrowserPanel({
       !active ||
       workspaceSelectionMissing ||
       nativeOverlayActive ||
+      reviewImagePreview !== null ||
       resizing ||
       managerNativeViewBlocked;
     const hideBrowserViewIfOwned = () => {
@@ -1306,6 +1438,7 @@ export function BrowserPanel({
     activeTab?.id,
     managerNativeViewBlocked,
     nativeOverlayActive,
+    reviewImagePreview,
     resizing,
   ]);
 
@@ -1903,6 +2036,34 @@ export function BrowserPanel({
           ) : null}
         </div>
       </div>
+      {reviewImagePreview ? (
+        <ZoomableImage
+          src={reviewImagePreview.objectUrl}
+          alt={reviewImagePreview.alt}
+          caption={[reviewImagePreview.caption, reviewImagePreview.source]
+            .filter(Boolean)
+            .join(" · ")}
+          hideTrigger
+          open
+          onOpenChange={(open) => {
+            if (open) {
+              return;
+            }
+            const preview = reviewImagePreview;
+            reviewImageRequestEpochRef.current += 1;
+            URL.revokeObjectURL(preview.objectUrl);
+            reviewImagePreviewRef.current = null;
+            setReviewImagePreview(null);
+            void currentBrowserPanelApi()
+              ?.closeReviewImagePreview?.({
+                tabId: preview.tabId,
+                assetHandle: preview.assetHandle,
+                requestId: preview.requestId,
+              })
+              .catch((error) => setLocalError(toBrowserError(error)));
+          }}
+        />
+      ) : null}
     </div>
   );
 }

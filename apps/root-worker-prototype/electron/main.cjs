@@ -103,8 +103,18 @@ const {
   createLocalHtmlDocumentRegistry,
   persistedProjectRoot,
   resolveLocalHtmlDocument,
+  sameLocalHtmlDocumentTarget,
 } = require("./localHtmlDocument.cjs");
 const { readMarkdownImage } = require("./localMarkdownImage.cjs");
+const {
+  createReviewImageAssetRegistry,
+  normalizeReviewImageRequest,
+  resolveTrustedReviewImage,
+  REVIEW_IMAGE_GUEST_COMMAND_CHANNEL,
+  REVIEW_IMAGE_GUEST_EVENT_CHANNEL,
+  REVIEW_IMAGE_HOST_EVENT_CHANNEL,
+  REVIEW_IMAGE_VERSION,
+} = require("./reviewImagePreview.cjs");
 const { writeLocalFileTarget } = require("./localFileWrite.cjs");
 const {
   createLocalDirectoryWatch,
@@ -386,6 +396,7 @@ const localFilePreviewTargetsByToken = new Map();
 const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
   protocolName: FILE_PREVIEW_PROTOCOL,
 });
+const reviewImageAssetRegistry = createReviewImageAssetRegistry();
 const localDirectoryWatchCoordinator = createLocalDirectoryWatchCoordinator();
 const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
@@ -1331,6 +1342,46 @@ ipcMain.handle("codex:browser:annotation:set", async (event, options) => {
   };
 });
 
+ipcMain.handle("codex:browser:review-image:read", async (event, payload) => {
+  const panel = browserPanelForEvent(event);
+  const tab = panel.tabs.find((candidate) => candidate.id === payload?.tabId);
+  const binding = tab ? trustedReviewImageBinding(tab) : null;
+  if (!binding || typeof payload?.assetHandle !== "string") {
+    throw new Error("Review image handle is no longer available");
+  }
+  const asset = reviewImageAssetRegistry.read(payload.assetHandle, binding);
+  return {
+    bytes: asset.bytes,
+    mimeType: asset.mimeType,
+  };
+});
+
+ipcMain.handle("codex:browser:review-image:close", async (event, payload) => {
+  const panel = browserPanelForEvent(event);
+  const tab = panel.tabs.find((candidate) => candidate.id === payload?.tabId);
+  const binding = tab ? trustedReviewImageBinding(tab) : null;
+  if (
+    !tab ||
+    !binding ||
+    typeof payload?.assetHandle !== "string" ||
+    typeof payload?.requestId !== "string"
+  ) {
+    return { ok: false };
+  }
+  if (!reviewImageAssetRegistry.revoke(payload.assetHandle, binding)) {
+    return { ok: false };
+  }
+  if (!tab.view.webContents.isDestroyed()) {
+    tab.view.webContents.send(REVIEW_IMAGE_GUEST_COMMAND_CHANNEL, {
+      version: REVIEW_IMAGE_VERSION,
+      type: "restore-focus",
+      generation: tab.reviewImageGeneration,
+      requestId: payload.requestId,
+    });
+  }
+  return { ok: true };
+});
+
 ipcMain.handle(
   "codex:browser:annotation:selections",
   async (event, options) => {
@@ -1381,6 +1432,84 @@ ipcMain.on(BROWSER_PAGE_ANNOTATION_EVENT_CHANNEL, (event, payload) => {
       event: resolved.annotationEvent,
     },
   );
+});
+
+ipcMain.on(REVIEW_IMAGE_GUEST_EVENT_CHANNEL, (event, payload) => {
+  if (
+    !event.senderFrame ||
+    (() => {
+      try {
+        return event.senderFrame.top !== event.senderFrame;
+      } catch {
+        return true;
+      }
+    })()
+  ) {
+    return;
+  }
+  const owner = browserPanelTabOwnerForWebContents(event.sender);
+  const request = normalizeReviewImageRequest(payload);
+  const binding = owner ? trustedReviewImageBinding(owner.tab) : null;
+  if (
+    !owner ||
+    !request ||
+    !binding ||
+    request.generation !== owner.tab.reviewImageGeneration
+  ) {
+    return;
+  }
+  if (request.errorCode || !request.relativeRef) {
+    owner.tab.view.webContents.send(REVIEW_IMAGE_GUEST_COMMAND_CHANNEL, {
+      version: REVIEW_IMAGE_VERSION,
+      type: "rejected",
+      generation: request.generation,
+      requestId: request.requestId,
+      code: request.errorCode ?? "invalid-ref",
+    });
+    return;
+  }
+  void resolveTrustedReviewImage({
+    document: localHtmlDocumentRegistry.documentForToken(
+      binding.documentToken,
+    ),
+    relativeRef: request.relativeRef,
+  })
+    .then((asset) => {
+      if (
+        owner.tab.view.webContents.isDestroyed() ||
+        !reviewImageBindingMatches(owner.tab, binding)
+      ) {
+        return;
+      }
+      const assetHandle = reviewImageAssetRegistry.issue({
+        ...asset,
+        ...binding,
+      });
+      owner.panel.window.webContents.send(REVIEW_IMAGE_HOST_EVENT_CHANNEL, {
+        type: "open",
+        version: REVIEW_IMAGE_VERSION,
+        tabId: owner.tab.id,
+        requestId: request.requestId,
+        assetHandle,
+        alt: request.alt,
+        caption: request.caption,
+        source: request.source,
+      });
+    })
+    .catch((error) => {
+      if (!owner.tab.view.webContents.isDestroyed()) {
+        owner.tab.view.webContents.send(REVIEW_IMAGE_GUEST_COMMAND_CHANNEL, {
+          version: REVIEW_IMAGE_VERSION,
+          type: "rejected",
+          generation: request.generation,
+          requestId: request.requestId,
+          code:
+            typeof error?.code === "string"
+              ? error.code.slice(0, 64)
+              : "rejected",
+        });
+      }
+    });
 });
 
 ipcMain.handle("codex:terminal:getState", async (event, threadId) => {
@@ -2629,6 +2758,8 @@ function createBrowserPanelTab(panel, { url = null, activate = true } = {}) {
     pendingNavigationTimeout: null,
     pendingDeferredFailure: null,
     localDocumentToken: null,
+    localDocumentEntryUrl: null,
+    reviewImageGeneration: 1,
     annotationEnabled: false,
     annotationGeneration: 1,
   };
@@ -2666,6 +2797,7 @@ async function loadBrowserPanelTabUrl(
   }
   tab.localDocumentToken =
     localHtmlDocumentRegistry.tokenForUrl(normalized.url);
+  tab.localDocumentEntryUrl = tab.localDocumentToken ? normalized.url : null;
   if (requireVisiblePanel === false) {
     await ensureBrowserPanelTabInitialNavigationBootstrap(panel, tab);
   }
@@ -2845,6 +2977,7 @@ function bindBrowserPanelTab(panel, tab) {
         isMainFrame: mainFrame,
       });
       if (mainFrame && !isInPlace) {
+        invalidateReviewImageDocument(tab);
         if (tab.annotationEnabled) {
           disableBrowserPageAnnotation(panel, tab);
         } else {
@@ -2870,6 +3003,7 @@ function bindBrowserPanelTab(panel, tab) {
   tab.view.webContents.on("dom-ready", () => {
     browserPanelEventTrace("dom-ready", tab);
     sendBrowserPageAnnotationCommand(tab);
+    sendReviewImageCapability(tab);
   });
   tab.view.webContents.on("did-start-loading", () => {
     browserPanelEventTrace("did-start-loading", tab);
@@ -2994,6 +3128,7 @@ function bindBrowserPanelTab(panel, tab) {
     },
   );
   tab.view.webContents.on("destroyed", () => {
+    invalidateReviewImageDocument(tab);
     browserPanelEventTrace("destroyed", tab);
     removeDestroyedBrowserPanelTab(panel, tab);
   });
@@ -3818,6 +3953,84 @@ function advanceBrowserPageAnnotationGeneration(tab) {
       ? tab.annotationGeneration + 1
       : 1;
   return tab.annotationGeneration;
+}
+
+function advanceReviewImageGeneration(tab) {
+  tab.reviewImageGeneration =
+    Number.isSafeInteger(tab.reviewImageGeneration) &&
+    tab.reviewImageGeneration < Number.MAX_SAFE_INTEGER
+      ? tab.reviewImageGeneration + 1
+      : 1;
+  return tab.reviewImageGeneration;
+}
+
+function trustedReviewImageBinding(tab) {
+  if (
+    !tab?.localDocumentToken ||
+    !tab.localDocumentEntryUrl ||
+    tab.view.webContents.isDestroyed()
+  ) {
+    return null;
+  }
+  const currentToken = localHtmlDocumentRegistry.tokenForUrl(
+    tab.view.webContents.getURL(),
+  );
+  const document = localHtmlDocumentRegistry.documentForToken(
+    tab.localDocumentToken,
+  );
+  if (
+    currentToken !== tab.localDocumentToken ||
+    !sameLocalHtmlDocumentTarget(
+      tab.view.webContents.getURL(),
+      tab.localDocumentEntryUrl,
+    ) ||
+    document?.kind !== "trusted-local-review"
+  ) {
+    return null;
+  }
+  return {
+    documentToken: tab.localDocumentToken,
+    generation: tab.reviewImageGeneration,
+    webContentsId: tab.view.webContents.id,
+  };
+}
+
+function reviewImageBindingMatches(tab, binding) {
+  const current = trustedReviewImageBinding(tab);
+  return (
+    current?.documentToken === binding.documentToken &&
+    current.generation === binding.generation &&
+    current.webContentsId === binding.webContentsId
+  );
+}
+
+function sendReviewImageCapability(tab) {
+  if (tab.view.webContents.isDestroyed()) {
+    return false;
+  }
+  tab.view.webContents.send(REVIEW_IMAGE_GUEST_COMMAND_CHANNEL, {
+    version: REVIEW_IMAGE_VERSION,
+    type: "set-capability",
+    enabled: trustedReviewImageBinding(tab) !== null,
+    generation: tab.reviewImageGeneration,
+  });
+  return true;
+}
+
+function invalidateReviewImageDocument(tab) {
+  reviewImageAssetRegistry.revokeForDocument({
+    webContentsId: tab.view.webContents.id,
+    generation: null,
+  });
+  advanceReviewImageGeneration(tab);
+  const panel = browserPanelForTab(tab);
+  if (panel && !panel.window.isDestroyed()) {
+    panel.window.webContents.send(REVIEW_IMAGE_HOST_EVENT_CHANNEL, {
+      type: "invalidate",
+      version: REVIEW_IMAGE_VERSION,
+      tabId: tab.id,
+    });
+  }
 }
 
 function sendBrowserPageAnnotationCommand(tab) {

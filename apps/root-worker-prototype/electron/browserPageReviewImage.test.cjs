@@ -1,0 +1,317 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+class FakeEventTarget {
+  constructor() {
+    this.listeners = new Map();
+  }
+
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  dispatch(type, event = {}) {
+    for (const listener of [...(this.listeners.get(type) ?? [])]) {
+      listener(event);
+    }
+  }
+
+  dispatchEvent(event) {
+    this.dispatch(event.type, event);
+    return true;
+  }
+}
+
+class FakeElement extends FakeEventTarget {
+  constructor(tagName = "button") {
+    super();
+    this.tagName = tagName.toUpperCase();
+    this.attributes = new Map();
+    this.focusCount = 0;
+  }
+
+  closest(selector) {
+    return selector === "[data-morpheus-review-image]" &&
+      this.hasAttribute("data-morpheus-review-image")
+      ? this
+      : null;
+  }
+
+  focus() {
+    this.focusCount += 1;
+  }
+
+  getAttribute(name) {
+    return this.attributes.get(name) ?? null;
+  }
+
+  hasAttribute(name) {
+    return this.attributes.has(name);
+  }
+
+  querySelector() {
+    return null;
+  }
+
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+  }
+}
+
+class FakeImageElement extends FakeElement {
+  constructor() {
+    super("img");
+  }
+}
+
+function loadPreload() {
+  const document = new FakeEventTarget();
+  const window = new FakeEventTarget();
+  window.top = window;
+  const ipcRenderer = new EventEmitter();
+  const sent = [];
+  ipcRenderer.send = (channel, payload) => sent.push({ channel, payload });
+  vm.runInNewContext(
+    readFileSync(join(__dirname, "browserPagePreload.cjs"), "utf8"),
+    {
+      CustomEvent: class {
+        constructor(type, options) {
+          this.type = type;
+          this.detail = options?.detail;
+        }
+      },
+      document,
+      Element: FakeElement,
+      HTMLElement: FakeElement,
+      HTMLImageElement: FakeImageElement,
+      MutationObserver: class {},
+      Number,
+      require(specifier) {
+        assert.equal(specifier, "electron");
+        return { ipcRenderer };
+      },
+      window,
+    },
+  );
+  return { document, ipcRenderer, sent };
+}
+
+function activation(target, overrides = {}) {
+  let prevented = 0;
+  let stopped = 0;
+  return {
+    event: {
+      isTrusted: true,
+      target,
+      type: "click",
+      preventDefault: () => {
+        prevented += 1;
+      },
+      stopImmediatePropagation: () => {
+        stopped += 1;
+      },
+      ...overrides,
+    },
+    prevented: () => prevented,
+    stopped: () => stopped,
+  };
+}
+
+test("review marker keeps fallback without capability and rejects synthetic activation", () => {
+  const { document, ipcRenderer, sent } = loadPreload();
+  const trigger = new FakeElement();
+  trigger.setAttribute("data-morpheus-review-image", "assets/state.png");
+  const absent = activation(trigger);
+  document.dispatch("click", absent.event);
+  assert.equal(absent.prevented(), 0);
+  assert.equal(sent.length, 0);
+
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    { version: 1, type: "set-capability", enabled: true, generation: 4 },
+  );
+  const synthetic = activation(trigger, { isTrusted: false });
+  document.dispatch("click", synthetic.event);
+  assert.equal(synthetic.prevented(), 0);
+  assert.equal(sent.length, 0);
+});
+
+test("review marker sends bounded trusted click and keyboard requests", () => {
+  const { document, ipcRenderer, sent } = loadPreload();
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    { version: 1, type: "set-capability", enabled: true, generation: 7 },
+  );
+  const trigger = new FakeImageElement();
+  trigger.setAttribute("data-morpheus-review-image", "assets/state.png");
+  trigger.setAttribute("alt", "State");
+
+  const click = activation(trigger);
+  document.dispatch("click", click.event);
+  const enter = activation(trigger, { type: "keydown", key: "Enter" });
+  document.dispatch("keydown", enter.event);
+  const space = activation(trigger, { type: "keydown", key: " " });
+  document.dispatch("keydown", space.event);
+  const ignored = activation(trigger, { type: "keydown", key: "Escape" });
+  document.dispatch("keydown", ignored.event);
+
+  assert.equal(click.prevented(), 1);
+  assert.equal(enter.prevented(), 1);
+  assert.equal(space.prevented(), 1);
+  assert.equal(ignored.prevented(), 0);
+  assert.equal(sent.length, 3);
+  assert.deepEqual(
+    sent.map(({ payload }) => ({
+      generation: payload.generation,
+      relativeRef: payload.relativeRef,
+      alt: payload.alt,
+    })),
+    Array.from({ length: 3 }, () => ({
+      generation: 7,
+      relativeRef: "assets/state.png",
+      alt: "State",
+    })),
+  );
+});
+
+test("review marker rejection never falls back, restores focus, and caps outstanding requests", () => {
+  const { document, ipcRenderer, sent } = loadPreload();
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    { version: 1, type: "set-capability", enabled: true, generation: 2 },
+  );
+  const triggers = Array.from({ length: 9 }, (_, index) => {
+    const trigger = new FakeElement();
+    trigger.setAttribute(
+      "data-morpheus-review-image",
+      `assets/state-${index}.png`,
+    );
+    return trigger;
+  });
+  let rejectedCode = null;
+  triggers[8].addEventListener("morpheus-review-image-rejected", (event) => {
+    rejectedCode = event.detail.code;
+  });
+  for (const trigger of triggers) {
+    document.dispatch("click", activation(trigger).event);
+  }
+  assert.equal(sent.length, 8);
+  assert.equal(rejectedCode, "request-limit");
+  assert.equal(
+    triggers[8].getAttribute("data-morpheus-review-image-error"),
+    "request-limit",
+  );
+
+  const first = sent[0].payload;
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    {
+      version: 1,
+      type: "rejected",
+      generation: 2,
+      requestId: first.requestId,
+      code: "missing",
+    },
+  );
+  assert.equal(
+    triggers[0].getAttribute("data-morpheus-review-image-error"),
+    "missing",
+  );
+  assert.equal(sent.length, 8);
+
+  const second = sent[1].payload;
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    {
+      version: 1,
+      type: "restore-focus",
+      generation: 2,
+      requestId: second.requestId,
+    },
+  );
+  assert.equal(triggers[1].focusCount, 1);
+});
+
+test("typed invalid-ref rejection releases the guest slot without fallback", () => {
+  const { document, ipcRenderer, sent } = loadPreload();
+  ipcRenderer.emit(
+    "codex:browser-page:review-image-command",
+    {},
+    { version: 1, type: "set-capability", enabled: true, generation: 5 },
+  );
+  const invalid = Array.from({ length: 8 }, (_, index) => {
+    const trigger = new FakeElement();
+    trigger.setAttribute(
+      "data-morpheus-review-image",
+      `../invalid-${index}.png`,
+    );
+    return trigger;
+  });
+  for (const trigger of invalid) {
+    const request = activation(trigger);
+    document.dispatch("click", request.event);
+    const payload = sent.at(-1).payload;
+    ipcRenderer.emit(
+      "codex:browser-page:review-image-command",
+      {},
+      {
+        version: 1,
+        type: "rejected",
+        generation: 5,
+        requestId: payload.requestId,
+        code: "invalid-ref",
+      },
+    );
+    assert.equal(request.prevented(), 1);
+    assert.equal(
+      trigger.getAttribute("data-morpheus-review-image-error"),
+      "invalid-ref",
+    );
+  }
+  const valid = new FakeElement();
+  valid.setAttribute("data-morpheus-review-image", "assets/valid.png");
+  document.dispatch("click", activation(valid).event);
+  assert.equal(sent.length, 9);
+  assert.equal(sent.at(-1).payload.relativeRef, "assets/valid.png");
+});
+
+test("main binds review capability to the exact top-frame document and rechecks async completion", () => {
+  const source = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(
+    source,
+    /event\.senderFrame\.top !== event\.senderFrame/,
+  );
+  assert.match(
+    source,
+    /currentToken !== tab\.localDocumentToken[\s\S]*sameLocalHtmlDocumentTarget\([\s\S]*document\?\.kind !== "trusted-local-review"/,
+  );
+  assert.match(
+    source,
+    /request\.generation !== owner\.tab\.reviewImageGeneration/,
+  );
+  assert.match(
+    source,
+    /request\.errorCode \|\| !request\.relativeRef[\s\S]*type: "rejected"[\s\S]*requestId: request\.requestId/,
+  );
+  assert.match(
+    source,
+    /resolveTrustedReviewImage\([\s\S]*reviewImageBindingMatches\(owner\.tab, binding\)/,
+  );
+  assert.match(
+    source,
+    /invalidateReviewImageDocument\(tab\)[\s\S]*sendReviewImageCapability\(tab\)/,
+  );
+});
