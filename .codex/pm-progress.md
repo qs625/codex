@@ -141,10 +141,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: extract-git-snapshot-controller merged
   files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, at most one new File Preview edit/save controller
   base_commit: `d2a287cc9`
-  status: implementation_in_progress
-  next_action: Extract edit/save lifecycle only if it closes cleanly against App's load/memory controller boundary; obtain fixed-reviewer PASS before validation.
-  validation: Preserve preview/root/path identity, draft reset/dirty state, save IPC and pending/error/success/stale completion ordering; no raw map/gate or render-phase ref writes.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS after adding path-window, callback-throw, root-capture and stale-rejection coverage; edit/save 10/10, RightPanel File Preview 16/16, App preview controller 7/7, frontend build and diff check pass.
+  commit: `291a2222d`
+  pending_capsule_delivery: true
 
 - id: audit-rust-code-health-round4
   owner: `/self/owner_dev`
@@ -181,8 +182,8 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: remove-single-variant-spawn-policy merged
   files: `codex-rs/command-service/src/unified_exec/mod.rs`
   base_commit: `60ae4394f`
-  status: owner_complete_pm_acceptance
-  next_action: Merge the accepted six-line deletion and batch it into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Fixed reviewer PASS; command-service lib tests 35/35, debug app-server build, exact private/public field inventory and diff check pass.
   commit: `e86a84a8d`
   pending_capsule_delivery: true
@@ -195,11 +196,37 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: round4 App audit fixed-reviewer GO
   files: `apps/root-worker-prototype/src/App.tsx`, at most one new Approval Request controller
   base_commit: `60ae4394f`
-  status: owner_complete_pm_acceptance
-  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Fixed reviewer PASS; controller 7/7, related regressions 80/80, approval UI cases and production frontend build pass. Two unrelated Conversation compact/context virtualization baselines remain failing.
   commit: `acf828c68`
   pending_capsule_delivery: true
+
+- id: repair-external-close-spawn-edge-fixture
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `test/fix-external-close-spawn-edge-fixture`
+  task_type: stale_test_fixture_repair
+  depends_on: targeted fixture diagnosis fixed-reviewer GO
+  files: `codex-rs/thread-service/src/agent/control_tests.rs`
+  base_commit: `97bcc7e6b`
+  status: implementation_in_progress
+  next_action: Establish the real open persisted spawn edge through the existing production-path helper, obtain fixed-reviewer PASS, then run three exact lifecycle tests.
+  validation: Preserve durable Open-to-Closed gate and shutdown/status ordering; no production or direct database changes.
+  commit: none
+
+- id: diagnose-conversation-virtualization-baselines
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `audit/conversation-test-debts`
+  task_type: read_only_test_debt_diagnosis
+  depends_on: initial zero-command diagnosis blocked on missing evidence
+  files: `Conversation.test.tsx` and directly related row projection/virtualization authority
+  base_commit: `97bcc7e6b`
+  status: discovery_in_progress
+  next_action: Collect exact two failures and static source authority with read-only commands and exact tests; return separate reviewer GO/NO-GO conclusions.
+  validation: No edits/build/commit; do not conflate roots without shared-authority evidence.
+  commit: none
 
 ## Installed Runtime Slice
 
