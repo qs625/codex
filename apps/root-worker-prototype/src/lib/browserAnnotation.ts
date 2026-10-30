@@ -120,12 +120,6 @@ export type BrowserAnnotationSelectedEvent = {
   element: BrowserAnnotationElement;
 };
 
-export function browserAnnotationKey(key: BrowserAnnotationKey) {
-  return [key.threadId, key.browserTabId, key.annotationSessionId].join(
-    "\u001f",
-  );
-}
-
 export function browserAnnotationBatchId(
   key: BrowserAnnotationKey,
   firstSelectionId: string,
@@ -152,8 +146,6 @@ export function upsertConversationAnnotationDraft(
   next[existingIndex] = annotation;
   return next;
 }
-
-export const upsertBrowserAnnotationDraft = upsertConversationAnnotationDraft;
 
 export function browserAnnotationSelectionFromEvent(
   event: BrowserAnnotationSelectedEvent,

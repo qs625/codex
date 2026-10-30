@@ -457,13 +457,9 @@ export function BrowserPanel({
   >(() => {});
   const lastAnnotationTabIdRef = useRef<string | null>(null);
   const [annotationSession, setAnnotationSession] = useState<{
-    key: string;
     threadId: string;
     browserTabId: string;
-    annotationSessionId: string;
-    draftId: string;
     selections: BrowserAnnotationSelection[];
-    lastDelivery: "prompt" | "sent" | null;
   } | null>(null);
   const annotationDeliveryRef = useRef(new Set<string>());
   const annotationDeliveredRef = useRef(new Set<string>());
@@ -921,13 +917,9 @@ export function BrowserPanel({
         );
         if (payload.event.type === "editing") {
           setAnnotationSession({
-            key: `${threadId}\u001f${payload.tabId}\u001f${annotationSessionId}`,
             threadId,
             browserTabId: payload.tabId,
-            annotationSessionId,
-            draftId,
             selections: [selection],
-            lastDelivery: null,
           });
           setAnnotationError(null);
           return;
@@ -1138,13 +1130,9 @@ export function BrowserPanel({
       return;
     }
     setAnnotationSession({
-      key: `${annotation.threadId}\u001f${annotation.source.browserTabId}\u001f${annotation.source.annotationSessionId}`,
       threadId: annotation.threadId,
       browserTabId: annotation.source.browserTabId,
-      annotationSessionId: annotation.source.annotationSessionId,
-      draftId: annotation.id,
       selections: annotation.selections,
-      lastDelivery: "prompt",
     });
     setAnnotationError(null);
   }, [reopenAnnotationRequest?.token, activeRelatedThreadId, activeTab?.id]);

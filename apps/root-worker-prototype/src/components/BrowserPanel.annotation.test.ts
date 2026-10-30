@@ -6,11 +6,10 @@ import { fileURLToPath } from "node:url";
 import {
   browserAnnotationBatchId,
   browserAnnotationEventMatchesGeneration,
-  browserAnnotationKey,
   browserAnnotationSelectionFromEvent,
   browserAnnotationTeardownTabIds,
   nextBrowserAnnotationMode,
-  upsertBrowserAnnotationDraft,
+  upsertConversationAnnotationDraft,
   type BrowserAnnotationDraft,
 } from "../lib/browserAnnotation";
 
@@ -156,35 +155,6 @@ test("review image host rechecks async epoch and tab and pairs every handle with
   );
 });
 
-test("annotation state keys are explicitly scoped to thread, tab, and session", () => {
-  const draft: BrowserAnnotationDraft = {
-    version: 1,
-    id: "annotation-1",
-    threadId: "thread-1",
-    source: {
-      type: "browser_dom",
-      browserTabId: "tab-1",
-      annotationSessionId: "tab-1:3",
-      page: {
-        url: "https://example.com/dashboard",
-        title: "Dashboard",
-      },
-    },
-    selections: [],
-    comment: "Make this action less prominent.",
-    createdAtMs: 123,
-  };
-
-  assert.equal(
-    browserAnnotationKey({
-      threadId: draft.threadId,
-      browserTabId: draft.source.browserTabId,
-      annotationSessionId: draft.source.annotationSessionId,
-    }),
-    "thread-1\u001ftab-1\u001ftab-1:3",
-  );
-});
-
 test("completed selection batches append, while reopening replaces the same draft", () => {
   const first: BrowserAnnotationDraft = {
     version: 1,
@@ -227,13 +197,13 @@ test("completed selection batches append, while reopening replaces the same draf
     createdAtMs: 3,
   };
 
-  const appended = upsertBrowserAnnotationDraft([first], second);
+  const appended = upsertConversationAnnotationDraft([first], second);
   assert.deepEqual(
     appended.map((annotation) => annotation.id),
     [first.id, second.id],
   );
 
-  const replaced = upsertBrowserAnnotationDraft(appended, editedFirst);
+  const replaced = upsertConversationAnnotationDraft(appended, editedFirst);
   assert.equal(replaced.length, 2);
   assert.equal(replaced[0]?.comment, "Edited first batch");
   assert.equal(replaced[1]?.comment, "Second batch");
