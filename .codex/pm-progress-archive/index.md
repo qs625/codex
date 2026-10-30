@@ -5,6 +5,7 @@
 - Older completed work and stale known issues move into this directory instead of staying in the live progress file.
 
 ## Volumes
+- [2026-10-31-code-health-installed-effective.md](2026-10-31-code-health-installed-effective.md): compact archive of the completed controller extraction, Rust/Electron narrowing, test-debt repair, review, validation, Runtime Capsule, and installed-effective evidence through canonical `4ec7105e1`.
 - [2026-10-28-pre-tool-inspector-delivery.md](2026-10-28-pre-tool-inspector-delivery.md): exact pre-compaction live progress snapshot retained when cwd watcher, independent subagent context and Tool Inspector became installed effective; the live file now keeps only current design implementation work, the workflow-budget test cleanup and the active release.
 - [2026-10-20.md](2026-10-20.md): full live progress snapshot archived after complete Runtime Capsule `515a50c8...` activation and Browser installed acceptance; the live file was reduced to the current frontend performance tranche, installed slice and operational notes.
 - [2026-10-11.md](2026-10-11.md): archived completed/superseded product, runtime, UI and code-health entries during canonical `509eba495...` installed-delivery closeout; the live file was reduced to current active work and the just-installed slice.

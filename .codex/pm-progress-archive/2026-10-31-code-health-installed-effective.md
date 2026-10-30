@@ -1,0 +1,35 @@
+# 2026-10-31 Code Health Installed-Effective Archive
+
+This archive records the completed tranche compacted from `pm-progress.md`
+after Runtime Capsule installation.
+
+## Merged Product Changes
+
+- App controllers: File Preview `2018c93c0`, Thread Goal `671e551fd`, Run Config `9b1daa4dc`, Approval Request `acf828c68`.
+- RightPanel controllers: Git diff `adf90c9cd`, Git snapshot/commit-files `e781a82ca`, File Preview edit/save `291a2222d`, LSP definition `3cc7cb5eb`.
+- Rust narrowing/deletion: thread status `ade5c4733`, compact facade `c81112c82`, EventCommand controls `92a0d2eb4`, spawn policy `ed9fe05f4`, inert exec copies `e86a84a8d`.
+- Electron dead residual deletion: `6606860c5`.
+- Independent test repairs: external close `f25e0e048`, guardian compact display `f7fa5eb0f`, Conversation compact context `6a2dda51d`.
+
+Every product change received fixed-reviewer PASS before validation. The final
+canonical merge is `4ec7105e11da33a3f37631c9a8b5bac3422839a3`.
+
+## Delivery
+
+- Runtime Capsule: `sha256:40d76c56607cd416ea2a555b80539b2256b97705dc8860e5f34bfa6676df4d6d`
+- Source commit: `4ec7105e11da33a3f37631c9a8b5bac3422839a3`
+- Restart request: `call_8d96920a6ecb4b9da6fea8e8cef09072`
+- Launcher activation: `committed_active`
+- Installed payload/app-server PIDs: 67892 / 67896
+- Installed renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
+
+## Closed NO-GO
+
+- Browser preload deduplication requires a separate self-contained bundling or codegen design.
+- Pure `latestPlansByThreadId` deletion can lose plan-before-thread updates.
+- Broad UI/runtime refactors lacked a bounded ownership improvement.
+
+## Retained Debt
+
+- `RightPanel.test.tsx` has 30 pre-existing render-harness/Init Context failures.
+- Launcher supervision retains historical degraded evidence from old Computer Use process-group residue.
