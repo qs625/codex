@@ -2,12 +2,9 @@ use app_server_protocol::Model;
 use app_server_protocol::ModelServiceTier;
 use app_server_protocol::ModelUpgradeInfo;
 use app_server_protocol::ReasoningEffortOption;
-use futures::future::BoxFuture;
 use model_service::model_info;
 use model_service_api::ModelCatalogRefresh;
-use model_service_api::ModelProviderInfo;
 use protocol::openai_models::ModelPreset;
-use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::ReasoningEffort;
 use protocol::openai_models::ReasoningEffortPreset;
 use thread_service::ThreadService;
@@ -16,39 +13,8 @@ use thread_service::config::Config;
 const OPENAI_PROVIDER_ID: &str = "openai";
 const AMAZON_BEDROCK_PROVIDER_ID: &str = "amazon-bedrock";
 
-pub trait ModelCatalogRuntime: Send + Sync {
-    fn list_models_for_provider<'a>(
-        &'a self,
-        config: &'a Config,
-        provider_id: &'a str,
-        provider_info: ModelProviderInfo,
-        model_catalog: Option<ModelsResponse>,
-        refresh: ModelCatalogRefresh,
-    ) -> BoxFuture<'a, Vec<ModelPreset>>;
-}
-
-impl ModelCatalogRuntime for ThreadService {
-    fn list_models_for_provider<'a>(
-        &'a self,
-        config: &'a Config,
-        provider_id: &'a str,
-        provider_info: ModelProviderInfo,
-        model_catalog: Option<ModelsResponse>,
-        refresh: ModelCatalogRefresh,
-    ) -> BoxFuture<'a, Vec<ModelPreset>> {
-        Box::pin(ThreadService::list_models_for_provider(
-            self,
-            config,
-            provider_id,
-            provider_info,
-            model_catalog,
-            refresh,
-        ))
-    }
-}
-
 pub async fn supported_models(
-    model_catalog_runtime: &(impl ModelCatalogRuntime + ?Sized),
+    thread_service: &ThreadService,
     config: &Config,
     include_hidden: bool,
 ) -> Vec<Model> {
@@ -81,7 +47,7 @@ pub async fn supported_models(
             None
         };
         models.extend(
-            model_catalog_runtime
+            thread_service
                 .list_models_for_provider(
                     config,
                     model_provider_id,
