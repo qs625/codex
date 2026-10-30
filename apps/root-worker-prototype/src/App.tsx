@@ -29,6 +29,7 @@ import {
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import { useAppAnnotationController } from "./components/AppAnnotation";
 import { useFileTreeController } from "./components/useFileTreeController";
+import { usePanelResizeController } from "./components/usePanelResizeController";
 import { useSelfCommandController } from "./components/useSelfCommandController";
 import { useVoiceRealtimeController } from "./components/useVoiceRealtimeController";
 import {
@@ -89,12 +90,6 @@ import {
   type BrowserAnnotationDraft,
   type ConversationAnnotationDraft,
 } from "./lib/browserAnnotation";
-import {
-  LEFT_PANEL_WIDTH_RATIO,
-  RIGHT_PANEL_WIDTH_RATIO,
-  clampPanelWidth,
-  widthFromRatio,
-} from "./lib/panelSizing";
 import {
   readStoredRightPanelView,
   storeRightPanelView,
@@ -305,10 +300,6 @@ const SettingsPanel = lazy(async () => {
 
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
 
-function getViewportWidth() {
-  return window.innerWidth;
-}
-
 function conversationWorkspaceTabId(threadId: string) {
   return `conversation:${threadId}`;
 }
@@ -446,13 +437,6 @@ function getWorkspaceTabThread(
 }
 
 function App() {
-  const [viewportWidth, setViewportWidth] = useState(getViewportWidth);
-  const [sidebarWidth, setSidebarWidth] = useState(() =>
-    widthFromRatio(getViewportWidth(), LEFT_PANEL_WIDTH_RATIO),
-  );
-  const [rightPanelWidth, setRightPanelWidth] = useState(() =>
-    widthFromRatio(getViewportWidth(), RIGHT_PANEL_WIDTH_RATIO),
-  );
   const [workspace, setWorkspace] = useState("");
   const [threads, setThreads] = useState<Thread[]>([]);
   const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(
@@ -560,7 +544,6 @@ function App() {
   const [runtimeRestartProgress, setRuntimeRestartProgress] =
     useState<RuntimeRestartProgress | null>(null);
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
-  const [isRightPanelResizing, setIsRightPanelResizing] = useState(false);
   const [browserNavigationRequest, setBrowserNavigationRequest] = useState<{
     url: string;
     token: number;
@@ -640,16 +623,6 @@ function App() {
   );
   const touchedProjectCollapseIdsRef = useRef<Set<string>>(new Set());
   const projectOrderIdsRef = useRef<string[]>([]);
-  const resizeStateRef = useRef<{
-    startX: number;
-    startWidth: number;
-    panel: "left" | "right";
-  } | null>(null);
-  const resizePointerCaptureRef = useRef<{
-    element: HTMLDivElement;
-    pointerId: number;
-  } | null>(null);
-
   threadsRef.current = threads;
   workspaceTabsRef.current = workspaceTabs;
 
@@ -714,6 +687,12 @@ function App() {
       setSelectedThreadId(thread.id);
     },
   });
+  const {
+    beginResize,
+    isRightPanelResizing,
+    rightPanelWidth,
+    sidebarWidth,
+  } = usePanelResizeController();
   const selectedThreadWorkspaceTabId = selectedThread
     ? conversationWorkspaceTabId(selectedThread.id)
     : null;
@@ -1104,76 +1083,6 @@ function App() {
     previewActive: rightPanelView === "preview",
     threadId: selectedThreadId,
   });
-
-  useEffect(() => {
-    function handlePointerMove(event: globalThis.PointerEvent) {
-      const resizeState = resizeStateRef.current;
-      if (!resizeState) {
-        return;
-      }
-
-      if (resizeState.panel === "left") {
-        setSidebarWidth(
-          clampPanelWidth(
-            resizeState.startWidth + (event.clientX - resizeState.startX),
-            viewportWidth,
-            "left",
-          ),
-        );
-        return;
-      }
-
-      setRightPanelWidth(
-        clampPanelWidth(
-          resizeState.startWidth - (event.clientX - resizeState.startX),
-          viewportWidth,
-          "right",
-        ),
-      );
-    }
-
-    function finishResize() {
-      resizeStateRef.current = null;
-      const pointerCapture = resizePointerCaptureRef.current;
-      resizePointerCaptureRef.current = null;
-      if (pointerCapture?.element.hasPointerCapture(pointerCapture.pointerId)) {
-        pointerCapture.element.releasePointerCapture(pointerCapture.pointerId);
-      }
-      setIsRightPanelResizing(false);
-      document.body.classList.remove("is-resizing-panels");
-    }
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", finishResize);
-    window.addEventListener("pointercancel", finishResize);
-    window.addEventListener("blur", finishResize);
-
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", finishResize);
-      window.removeEventListener("pointercancel", finishResize);
-      window.removeEventListener("blur", finishResize);
-      finishResize();
-    };
-  }, [viewportWidth]);
-
-  useEffect(() => {
-    function handleResize() {
-      setViewportWidth(window.innerWidth);
-    }
-
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-
-  useEffect(() => {
-    setSidebarWidth((current) =>
-      clampPanelWidth(current, viewportWidth, "left"),
-    );
-    setRightPanelWidth((current) =>
-      clampPanelWidth(current, viewportWidth, "right"),
-    );
-  }, [viewportWidth]);
 
   useEffect(() => {
     if (!filePreview?.lsp.workspaceRoot) {
@@ -3649,26 +3558,6 @@ function App() {
         preview,
       ),
     );
-  }
-
-  function beginResize(
-    panel: "left" | "right",
-    clientX: number,
-    pointerTarget: HTMLDivElement,
-    pointerId: number,
-  ) {
-    resizeStateRef.current = {
-      panel,
-      startX: clientX,
-      startWidth: panel === "left" ? sidebarWidth : rightPanelWidth,
-    };
-    pointerTarget.setPointerCapture(pointerId);
-    resizePointerCaptureRef.current = {
-      element: pointerTarget,
-      pointerId,
-    };
-    setIsRightPanelResizing(panel === "right");
-    document.body.classList.add("is-resizing-panels");
   }
 
   function dismissTreeMenu(event: PointerEvent<HTMLDivElement>) {
