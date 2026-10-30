@@ -71,10 +71,10 @@ stop new work and complete the final audit and report.
   depends_on: shared bridge harness merged; sole remaining RightPanel failure identified
   files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
   base_commit: current owner checkout after shared harness repair
-  status: in_progress
-  next_action: Make the sole direct-render goal-details test reuse the verified local bridge helper without changing assertions or production, review before focused/full suite and build.
-  validation: Full suite currently 124/125; sole failure exact stack is missing `window.codexDesktop` at the direct render.
-  commit: none
+  status: merged
+  next_action: None; pure test repair needs no Runtime Capsule.
+  validation: Fixed reviewer PASS; exact goal render and browser isolation pass; full RightPanel suite 125/125; production frontend build and diff check pass.
+  commit: `87479107c`
 
 - id: `unify-remote-control-enrollment-dto`
   owner: `/self/owner_dev_3`
