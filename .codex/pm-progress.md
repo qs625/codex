@@ -20,30 +20,56 @@ Keep only current delivery state and work with a concrete next action. Historica
   validation: Fixed reviewer PASS; canonical focused voice/UI tests pass 87/87; production frontend build passes with only the existing large-chunk warning.
   commit: `1e7a8308b`
 
-- id: audit-next-backend-code-health-tranche
+- id: gate-test-only-turn-helper
   owner: `/self/owner_dev`
   checkout: `~/.morpheus/source_workspace-dev`
   branch: `audit/backend-code-health-next`
-  task_type: read_only_code_health_discovery
-  depends_on: current canonical runtime boundaries
-  files: app-server, thread-service, and runtime boundaries only
+  task_type: production_compile_surface_narrowing
+  depends_on: repository caller inventory
+  files: `codex-rs/app-server/src/request_processors/thread_processor/support.rs`
   base_commit: `05bd5db53`
-  status: discovery_in_progress
-  next_action: Return at most three independently mergeable candidates with concrete caller evidence, net ownership reduction, and fixed-reviewer PASS.
-  validation: No schema, persistence, state-machine behavior, or stable architecture changes; explicit GO/NO-GO ranking.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: Include in the next Capsule; target production dead-code warning is removed.
+  validation: Fixed reviewer PASS; active-turn focused test and debug app-server build pass; compact-prefix baseline failure was independently reproduced and repaired as a separate typed test contract.
+  commit: `630fd8151`
 
-- id: audit-next-frontend-code-health-tranche
+- id: extract-self-command-controller
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `audit/frontend-code-health-next-2`
-  task_type: read_only_code_health_discovery
-  depends_on: file-tree and voice controller extractions
-  files: Root Worker frontend and Electron only
+  branch: `refactor/self-command-controller`
+  task_type: bounded_behavior_preserving_frontend_refactor
+  depends_on: existing Self Command dialog and desktop IPC contract
+  files: `App.tsx`; `useSelfCommandController.ts`; focused tests
   base_commit: `05bd5db53`
-  status: discovery_in_progress
-  next_action: Re-evaluate prior NO-GO areas and return only candidates with a complete ownership boundary, net complexity reduction, and fixed-reviewer PASS.
-  validation: No UI redesign or mechanical line movement; explicit GO/NO-GO ranking and focused regression matrix.
+  status: merged_pending_capsule_delivery
+  next_action: Include in the next Capsule.
+  validation: Fixed reviewer PASS; canonical controller/Dialog/composer tests pass 19/19; production frontend build passes.
+  commit: `70f31097d`
+
+- id: repair-active-id-collision-test-contract
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `test/active-id-collision-contract`
+  task_type: bounded_test_contract_repair
+  depends_on: current owned/borrowed turn reconstruction behavior
+  files: focused app-server thread reconstruction test only unless evidence proves a production defect
+  base_commit: `47df75507`
+  status: diagnosis_in_progress
+  next_action: Replace the stale ctx-1 positional assertion with stronger typed persisted-prefix and active-collision invariants.
+  validation: Fixed reviewer PASS before tests; no production change merely to satisfy the stale fixture expectation.
+  commit: none
+
+- id: extract-panel-resize-controller
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/panel-resize-controller`
+  task_type: bounded_behavior_preserving_frontend_refactor
+  depends_on: existing `panelSizing.ts` pure policy
+  files: `App.tsx`; one panel resize controller; focused tests
+  base_commit: `47df75507`
+  status: implementation_in_progress
+  next_action: Extract pointer/global-listener/viewport resize lifecycle without changing layout policy or UI.
+  validation: Fixed reviewer PASS before tests; preserve capture release, body class, viewport generation cleanup, reclamp, and left/right delta semantics.
   commit: none
 
 ## Installed Runtime Slice
