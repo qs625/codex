@@ -31,7 +31,6 @@ use codex_external_agent_sessions::ImportedExternalAgentSession;
 use codex_external_agent_sessions::PendingSessionImport;
 use codex_external_agent_sessions::prepare_validated_session_imports;
 use codex_external_agent_sessions::record_imported_session;
-use futures::future::BoxFuture;
 use plugin_service::PluginsManager;
 use protocol::ThreadId;
 use protocol::protocol::InitialHistory;
@@ -49,68 +48,13 @@ use tokio::sync::Semaphore;
 use super::ConfigRequestProcessor;
 use super::thread_materialization_error;
 
-pub(crate) trait ExternalAgentRuntime: Send + Sync {
-    fn import_external_agent_thread<'a>(
-        &'a self,
-        config: Config,
-        rollout_items: Vec<RolloutItem>,
-        title: Option<String>,
-    ) -> BoxFuture<'a, Result<ThreadId, JSONRPCErrorError>>;
-}
-
-impl ExternalAgentRuntime for ThreadService {
-    fn import_external_agent_thread<'a>(
-        &'a self,
-        config: Config,
-        rollout_items: Vec<RolloutItem>,
-        title: Option<String>,
-    ) -> BoxFuture<'a, Result<ThreadId, JSONRPCErrorError>> {
-        Box::pin(async move {
-            let environments = self.default_environment_selections(&config.cwd);
-            let imported_thread = self
-                .start_thread_with_options(StartThreadOptions {
-                    config,
-                    initial_history: InitialHistory::Forked(rollout_items),
-                    session_source: None,
-                    agent_metadata: None,
-                    thread_source: None,
-                    dynamic_tools: Vec::new(),
-                    persist_extended_history: false,
-                    metrics_service_name: None,
-                    parent_trace: None,
-                    environments,
-                })
-                .await
-                .map_err(|err| thread_materialization_error("importing", err))?;
-            if let Some(title) = title
-                && let Some(name) = thread_service::util::normalize_thread_name(&title)
-            {
-                imported_thread
-                    .thread
-                    .update_thread_metadata(
-                        ThreadMetadataPatch {
-                            name: Some(Some(name)),
-                            ..Default::default()
-                        },
-                        /*include_archived*/ false,
-                    )
-                    .await
-                    .map_err(|err| {
-                        internal_error(format!("failed to name imported session: {err}"))
-                    })?;
-            }
-            Ok(imported_thread.thread_id)
-        })
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct ExternalAgentConfigRequestProcessor {
     outgoing: Arc<OutgoingMessageSender>,
     codex_home: PathBuf,
     migration_service: ExternalAgentConfigService,
     session_import_permits: Arc<Semaphore>,
-    runtime: Arc<dyn ExternalAgentRuntime>,
+    thread_service: Arc<ThreadService>,
     skill_service: SharedSkillServiceApi,
     plugins_manager: Arc<PluginsManager>,
     config_manager: ConfigManager,
@@ -122,7 +66,7 @@ impl ExternalAgentConfigRequestProcessor {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         outgoing: Arc<OutgoingMessageSender>,
-        runtime: Arc<impl ExternalAgentRuntime + 'static>,
+        thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
         plugins_manager: Arc<PluginsManager>,
         config_manager: ConfigManager,
@@ -130,13 +74,12 @@ impl ExternalAgentConfigRequestProcessor {
         arg0_paths: Arg0DispatchPaths,
         codex_home: PathBuf,
     ) -> Self {
-        let runtime: Arc<dyn ExternalAgentRuntime> = runtime;
         Self {
             outgoing,
             migration_service: ExternalAgentConfigService::new(codex_home.clone()),
             codex_home,
             session_import_permits: Arc::new(Semaphore::new(1)),
-            runtime,
+            thread_service,
             skill_service,
             plugins_manager,
             config_manager,
@@ -368,9 +311,53 @@ impl ExternalAgentConfigRequestProcessor {
             .map_err(|err| {
                 internal_error(format!("failed to load imported session config: {err}"))
             })?;
-        self.runtime
-            .import_external_agent_thread(config, rollout_items, title)
+        self.materialize_imported_thread(config, rollout_items, title)
             .await
+    }
+
+    async fn materialize_imported_thread(
+        &self,
+        config: Config,
+        rollout_items: Vec<RolloutItem>,
+        title: Option<String>,
+    ) -> Result<ThreadId, JSONRPCErrorError> {
+        let environments = self
+            .thread_service
+            .default_environment_selections(&config.cwd);
+        let imported_thread = self
+            .thread_service
+            .start_thread_with_options(StartThreadOptions {
+                config,
+                initial_history: InitialHistory::Forked(rollout_items),
+                session_source: None,
+                agent_metadata: None,
+                thread_source: None,
+                dynamic_tools: Vec::new(),
+                persist_extended_history: false,
+                metrics_service_name: None,
+                parent_trace: None,
+                environments,
+            })
+            .await
+            .map_err(|err| thread_materialization_error("importing", err))?;
+        if let Some(title) = title
+            && let Some(name) = thread_service::util::normalize_thread_name(&title)
+        {
+            imported_thread
+                .thread
+                .update_thread_metadata(
+                    ThreadMetadataPatch {
+                        name: Some(Some(name)),
+                        ..Default::default()
+                    },
+                    /*include_archived*/ false,
+                )
+                .await
+                .map_err(|err| {
+                    internal_error(format!("failed to name imported session: {err}"))
+                })?;
+        }
+        Ok(imported_thread.thread_id)
     }
 
     fn validate_pending_session_imports(
