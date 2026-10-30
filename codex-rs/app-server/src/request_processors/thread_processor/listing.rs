@@ -792,8 +792,19 @@ impl ThreadRequestProcessor {
         {
             Ok(stored_thread) => {
                 let stored_lifecycle_status = stored_thread.thread_status.clone();
-                let (mut thread, history) =
+                let (mut thread, mut history) =
                     thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
+                let legacy_init_context_facts = history
+                    .as_mut()
+                    .map(|history| {
+                        thread_service::legacy_init_context::project_legacy_init_context(
+                            &mut history.items,
+                        )
+                    })
+                    .unwrap_or_default();
+                let effective_init_context = history
+                    .as_ref()
+                    .and_then(|history| effective_init_context_from_display_items(&history.items));
                 thread.lifecycle_status = cold_thread_lifecycle_status(
                     stored_lifecycle_status
                         .as_ref()
@@ -828,6 +839,16 @@ impl ThreadRequestProcessor {
                     if let Some(compaction) = recovered_compaction.as_ref() {
                         restore_cold_read_compaction_fact(&mut thread, compaction);
                     }
+                    restore_legacy_init_context_display_fact(
+                        &mut thread,
+                        &legacy_init_context_facts,
+                        effective_init_context
+                            .as_ref()
+                            .map(|context| context.id.as_str()),
+                        effective_init_context
+                            .as_ref()
+                            .map(|context| context.effective_from_turn_id.as_str()),
+                    );
                 }
                 set_thread_status_and_interrupt_stale_turns(
                     &mut thread,
@@ -842,9 +863,7 @@ impl ThreadRequestProcessor {
                 .await;
                 Ok(Some(ThreadReadView {
                     thread,
-                    effective_init_context: history.as_ref().and_then(|history| {
-                        effective_init_context_from_display_items(&history.items)
-                    }),
+                    effective_init_context,
                     persisted_items: history.map(|history| history.items),
                 }))
             }
@@ -871,7 +890,7 @@ impl ThreadRequestProcessor {
         live_snapshot: &thread_service_api::LiveThreadSnapshot,
         include_turns: bool,
     ) -> Result<Option<(Thread, Option<EffectiveInitContext>)>, ThreadReadViewError> {
-        let display_snapshot = self
+        let mut display_snapshot = self
             .live_thread_history
             .live_thread_display_snapshot(thread_id)
             .await
@@ -880,17 +899,31 @@ impl ThreadRequestProcessor {
                     "failed to read authoritative live thread display snapshot: {err}"
                 ))
             })?;
+        let legacy_init_context_facts =
+            thread_service::legacy_init_context::project_legacy_init_context(
+                &mut display_snapshot.items,
+            );
         let effective_init_context =
             effective_init_context_from_display_items(&display_snapshot.items);
-        Ok(Some((
-            project_thread_from_runtime_snapshots(
-                thread_id,
-                live_snapshot,
-                display_snapshot,
-                include_turns,
-            ),
-            effective_init_context,
-        )))
+        let mut thread = project_thread_from_runtime_snapshots(
+            thread_id,
+            live_snapshot,
+            display_snapshot,
+            include_turns,
+        );
+        if include_turns {
+            restore_legacy_init_context_display_fact(
+                &mut thread,
+                &legacy_init_context_facts,
+                effective_init_context
+                    .as_ref()
+                    .map(|context| context.id.as_str()),
+                effective_init_context
+                    .as_ref()
+                    .map(|context| context.effective_from_turn_id.as_str()),
+            );
+        }
+        Ok(Some((thread, effective_init_context)))
     }
 
     async fn reconcile_persisted_lifecycle_status(
@@ -1705,6 +1738,227 @@ mod tests {
                 effective_from_turn_id: "turn-1".to_string(),
             })
         );
+
+        let mut legacy = turn_context(
+            "legacy-turn",
+            "discarded-typed-id",
+            protocol::items::InjectedContextKind::Initialization,
+        );
+        let RolloutItem::TurnContext(legacy_context) = &mut legacy else {
+            unreachable!("turn_context helper always returns a TurnContext");
+        };
+        legacy_context.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: vec!["exact legacy developer text".to_string()],
+            contextual_user_sections: vec!["exact legacy user text".to_string()],
+            ..Default::default()
+        });
+        let thread_id = ThreadId::new();
+        let mut first_projection = vec![legacy.clone()];
+        let first_facts =
+            thread_service::legacy_init_context::project_legacy_init_context(&mut first_projection);
+        let mut second_projection = vec![legacy];
+        let second_facts = thread_service::legacy_init_context::project_legacy_init_context(
+            &mut second_projection,
+        );
+        assert_eq!(first_facts, second_facts);
+        let effective = effective_init_context_from_display_items(&first_projection)
+            .expect("legacy projection should have a current identity");
+        assert_eq!(effective.effective_from_turn_id, "legacy-turn");
+        let mut projected_thread =
+            build_thread_from_live_snapshot(thread_id, &live_snapshot_for_projection(thread_id));
+        populate_thread_turns_for_persisted_read(&mut projected_thread, &first_projection);
+        restore_legacy_init_context_display_fact(
+            &mut projected_thread,
+            &first_facts,
+            Some(&effective.id),
+            Some(&effective.effective_from_turn_id),
+        );
+        let displayed = projected_thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .find_map(|item| match item {
+                ThreadItem::InjectedContext { id, sections, .. } if id == &effective.id => {
+                    Some(sections)
+                }
+                _ => None,
+            });
+        assert_eq!(
+            displayed
+                .expect("effective legacy item must be retrievable")
+                .iter()
+                .map(|section| section.text.as_str())
+                .collect::<Vec<_>>(),
+            ["exact legacy developer text", "exact legacy user text"]
+        );
+
+        let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
+            items: second_projection,
+            ..Default::default()
+        };
+        let mut live_thread = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot_for_projection(thread_id),
+            display_snapshot,
+            /*include_turns*/ true,
+        );
+        restore_legacy_init_context_display_fact(
+            &mut live_thread,
+            &second_facts,
+            Some(&effective.id),
+            Some(&effective.effective_from_turn_id),
+        );
+        assert!(live_thread.turns.iter().any(|turn| {
+            turn.id == "legacy-turn"
+                && turn.completed_at.is_none()
+                && turn.items.iter().any(
+                    |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == &effective.id),
+                )
+        }));
+
+        let legacy_context = |turn_id: &str, text: &str| {
+            let mut item = turn_context(
+                turn_id,
+                "discarded-typed-id",
+                protocol::items::InjectedContextKind::Initialization,
+            );
+            let RolloutItem::TurnContext(context) = &mut item else {
+                unreachable!("turn_context helper always returns a TurnContext");
+            };
+            context.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+                developer_sections: vec![text.to_string()],
+                ..Default::default()
+            });
+            item
+        };
+        let mut switched_items = vec![
+            legacy_context("turn-1", "context A"),
+            legacy_context("turn-2", "context B"),
+            legacy_context("turn-3", "context A"),
+        ];
+        let switched_facts =
+            thread_service::legacy_init_context::project_legacy_init_context(&mut switched_items);
+        let switched_effective = effective_init_context_from_display_items(&switched_items)
+            .expect("switched legacy identity");
+        assert_eq!(switched_effective.effective_from_turn_id, "turn-3");
+        let mut switched_thread =
+            build_thread_from_live_snapshot(thread_id, &live_snapshot_for_projection(thread_id));
+        populate_thread_turns_for_persisted_read(&mut switched_thread, &switched_items);
+        restore_legacy_init_context_display_fact(
+            &mut switched_thread,
+            &switched_facts,
+            Some(&switched_effective.id),
+            Some(&switched_effective.effective_from_turn_id),
+        );
+        assert!(switched_thread.turns.iter().any(|turn| {
+            turn.id == "turn-3"
+                && turn.items.iter().any(
+                    |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == &switched_effective.id),
+                )
+        }));
+        assert!(!switched_thread.turns.iter().any(|turn| {
+            turn.id != "turn-3"
+                && turn.items.iter().any(
+                    |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == &switched_effective.id),
+                )
+        }));
+
+        let mut rolled_back_items = vec![
+            legacy_context("turn-1", "context A"),
+            legacy_context("turn-2", "context B"),
+            RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+                protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+            )),
+        ];
+        let rolled_back_facts = thread_service::legacy_init_context::project_legacy_init_context(
+            &mut rolled_back_items,
+        );
+        let rolled_back_effective = effective_init_context_from_display_items(&rolled_back_items)
+            .expect("rolled back legacy identity");
+        assert_eq!(rolled_back_effective.effective_from_turn_id, "turn-1");
+        let mut rolled_back_thread =
+            build_thread_from_live_snapshot(thread_id, &live_snapshot_for_projection(thread_id));
+        populate_thread_turns_for_persisted_read(&mut rolled_back_thread, &rolled_back_items);
+        restore_legacy_init_context_display_fact(
+            &mut rolled_back_thread,
+            &rolled_back_facts,
+            Some(&rolled_back_effective.id),
+            Some(&rolled_back_effective.effective_from_turn_id),
+        );
+        assert!(rolled_back_thread.turns.iter().any(|turn| {
+            turn.id == "turn-1"
+                && turn.items.iter().any(
+                    |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == &rolled_back_effective.id),
+                )
+        }));
+
+        let mut canonical_thread =
+            build_thread_from_live_snapshot(thread_id, &live_snapshot_for_projection(thread_id));
+        canonical_thread.turns = vec![Turn {
+            id: "typed-fact-turn".to_string(),
+            items: vec![ThreadItem::InjectedContext {
+                id: switched_effective.id.clone(),
+                kind: Some(protocol::items::InjectedContextKind::Initialization),
+                injection_reason: Some("initialization".to_string()),
+                title: "Initialization Context".to_string(),
+                preview: "typed tools preserved".to_string(),
+                sections: vec![app_server_protocol::InjectedContextSection {
+                    id: Some(format!("{}:tools", switched_effective.id)),
+                    kind: "tools".to_string(),
+                    channel: Some("developer".to_string()),
+                    placement: Some("initialContext".to_string()),
+                    order: Some(0),
+                    label: "Tools".to_string(),
+                    text: "canonical typed tools".to_string(),
+                    structured: None,
+                }],
+            }],
+            items_view: TurnItemsView::Full,
+            status: TurnStatus::Completed,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        }];
+        restore_legacy_init_context_display_fact(
+            &mut canonical_thread,
+            &switched_facts,
+            Some(&switched_effective.id),
+            Some(&switched_effective.effective_from_turn_id),
+        );
+        assert!(matches!(
+            &canonical_thread.turns[0].items[0],
+            ThreadItem::InjectedContext { sections, .. }
+                if sections.len() == 1 && sections[0].text == "canonical typed tools"
+        ));
+
+        let mut colliding_non_context_thread =
+            build_thread_from_live_snapshot(thread_id, &live_snapshot_for_projection(thread_id));
+        colliding_non_context_thread.turns = vec![Turn {
+            id: "turn-3".to_string(),
+            items: vec![ThreadItem::Plan {
+                id: switched_effective.id.clone(),
+                text: "same id, different item kind".to_string(),
+            }],
+            items_view: TurnItemsView::Full,
+            status: TurnStatus::Completed,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        }];
+        restore_legacy_init_context_display_fact(
+            &mut colliding_non_context_thread,
+            &switched_facts,
+            Some(&switched_effective.id),
+            Some(&switched_effective.effective_from_turn_id),
+        );
+        assert!(colliding_non_context_thread.turns[0].items.iter().any(
+            |item| matches!(item, ThreadItem::Plan { id, .. } if id == &switched_effective.id)
+        ));
+        assert!(colliding_non_context_thread.turns[0].items.iter().any(
+            |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == &switched_effective.id),
+        ));
     }
 
     fn stored_thread_for_filter(source: SessionSource, cwd: PathBuf) -> StoredThread {

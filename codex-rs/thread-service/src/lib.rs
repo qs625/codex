@@ -48,6 +48,7 @@ pub use state_api::ExternalGoalSet;
 mod guardian;
 mod hook_runtime;
 mod installation_id;
+pub mod legacy_init_context;
 mod live_thread_presentation;
 mod mailbox;
 pub(crate) mod mention_syntax;
