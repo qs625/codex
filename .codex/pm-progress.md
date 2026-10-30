@@ -9,30 +9,43 @@ installed-effective. Do not start another tranche before the 10:00 close.
 
 ## Active Work
 
-- id: `audit-app-code-health-round5`
+- id: `narrow-system-notification-surface`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `audit/app-code-health-round5`
-  task_type: read_only_code_health_discovery
-  depends_on: canonical installed-effective; prior broad App seams closed
-  files: bounded App-side non-UI service/controller modules outside the just-completed controller files
-  base_commit: `59f78cc8f`
+  branch: `refactor/narrow-system-notification-surface`
+  task_type: private_surface_narrowing
+  depends_on: round5 App audit fixed-reviewer GO
+  files: `apps/root-worker-prototype/src/lib/systemNotification.ts`, `apps/root-worker-prototype/src/lib/systemNotification.test.ts`
+  base_commit: `58f645c40`
   status: in_progress
-  next_action: Produce at most two independently mergeable deletion/narrowing candidates with caller, ownership, invariant, file-cap, and regression evidence; return NO-GO if none.
-  validation: read-only; no tests or builds
+  next_action: Keep `maybeNotifyProjectThreadCompleted` as the sole public export, make implementation helpers private, delete the single-call body wrapper, review before validation, then run the focused notification/thread matrix and production frontend build.
+  validation: Audit and fixed reviewer PASS/GO; implementation pending.
   commit: none
 
-- id: `audit-rust-code-health-round5`
+- id: `delete-unused-agent-job-item-mutators`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `audit/rust-code-health-round5`
-  task_type: read_only_code_health_discovery
-  depends_on: canonical installed-effective; prior command/thread surface tranche closed
-  files: bounded Rust model/state/runtime helper surfaces excluding the active model-cache manager path
-  base_commit: `59f78cc8f`
+  branch: `refactor/delete-unused-agent-job-item-mutators`
+  task_type: dead_runtime_surface_deletion
+  depends_on: round5 Rust audit GO-1
+  files: `codex-rs/state/src/runtime/agent_jobs.rs`
+  base_commit: `58f645c40`
   status: in_progress
-  next_action: Produce at most two independently mergeable deletion/narrowing candidates with ownership, caller, invariant, file-cap, and focused regression evidence; return NO-GO if none.
-  validation: read-only; no tests or builds
+  next_action: Delete only the two zero-caller SQL mutators while preserving the atomic running-with-thread claim path; fixed review before focused state tests and debug app-server build.
+  validation: Audit evidence complete; implementation review/validation pending.
+  commit: none
+
+- id: `delete-unused-agent-job-status-final-helper`
+  owner: unassigned
+  checkout: pending
+  branch: pending
+  task_type: dead_public_helper_deletion
+  depends_on: round5 Rust audit GO-2; `delete-unused-agent-job-item-mutators` accepted or closed
+  files: `codex-rs/state-api/src/agent_job.rs`
+  base_commit: pending
+  status: pending
+  next_action: Dispatch only after GO-1 leaves the shared agent-job semantic hotspot; delete the zero-caller `AgentJobStatus::is_final` helper without touching enum or persistence semantics.
+  validation: Audit evidence complete; implementation not started.
   commit: none
 
 - id: `code-health-2026-10-31-close`
