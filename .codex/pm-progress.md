@@ -7,6 +7,19 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
+- id: feature-review-image-preview-host
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `feature/review-image-preview-host`
+  task_type: frontend_runtime_security_feature
+  depends_on: approved design `4bd774128`; trusted local HTML navigation; existing Conversation `ZoomableImage`
+  files: trusted local review document authority; declarative image marker reader; exact `assets/` resolver; document-bound opaque asset registry; renderer/preload bridge; `ZoomableImage` host adapter; focused tests
+  base_commit: `4bd77412867c4607b8dc0f315a0792b4f9070579`
+  status: implementation_in_progress
+  next_action: Owner implements the approved host-first viewer contract, obtains fixed reviewer PASS, and returns a tested commit for canonical merge and full Runtime Capsule delivery.
+  validation: User explicitly approved the authoritative 8-step design. The bridge must remain unavailable to arbitrary Browser pages, never expose paths or URLs across the bridge, fail closed on typed resolver rejection, and preserve standalone dialog fallback only when host capability is absent or unsupported.
+  commit: pending
+
 - id: design-init-context-current-structured-tools
   owner: `/self/ui_design_2`
   checkout: `~/.morpheus/source_workspace`
