@@ -114,8 +114,10 @@ function InterAgentCardHarness() {
   const [isOpen, setIsOpen] = useState(false);
   const [toggleCount, setToggleCount] = useState(0);
   const [inspectedEntryId, setInspectedEntryId] = useState("");
+  const [inspectCount, setInspectCount] = useState(0);
   const [navigatedThreadId, setNavigatedThreadId] = useState("");
   const [navigatedAgentPath, setNavigatedAgentPath] = useState("");
+  const [openedLink, setOpenedLink] = useState("");
   const [initializationToolsOpen, setInitializationToolsOpen] = useState(false);
   const realShapeScrollRef = useRef<HTMLDivElement>(null);
   const realShapeCells = useMemo(
@@ -138,7 +140,14 @@ function InterAgentCardHarness() {
   ]);
 
   return (
-    <main style={{ width: "100%", maxWidth: 720, padding: 24, boxSizing: "border-box" }}>
+    <main
+      style={{
+        width: "100%",
+        maxWidth: 720,
+        padding: 24,
+        boxSizing: "border-box",
+      }}
+    >
       <ToolRow
         entries={[
           {
@@ -165,7 +174,7 @@ function InterAgentCardHarness() {
               contentParts: [
                 {
                   type: "text",
-                  text: "Inspect the attached image before reading the detailed instructions.",
+                  text: "Inspect the [linked evidence](https://example.com/evidence) and attached image before reading the detailed instructions.",
                 },
                 {
                   type: "image_ref",
@@ -192,16 +201,22 @@ function InterAgentCardHarness() {
           setToggleCount((count) => count + 1);
           setIsOpen(open);
         }}
-        onInspectEntry={(entryId) => setInspectedEntryId(entryId)}
+        onInspectEntry={(entryId) => {
+          setInspectCount((count) => count + 1);
+          setInspectedEntryId(entryId);
+        }}
         onNavigateToAgent={(threadId, agentPath) => {
           setNavigatedThreadId(threadId);
           setNavigatedAgentPath(agentPath);
         }}
+        onOpenUserLink={(url) => setOpenedLink(url)}
       />
       <output data-testid="toggle-count">{toggleCount}</output>
       <output data-testid="inspected-entry">{inspectedEntryId}</output>
+      <output data-testid="inspect-count">{inspectCount}</output>
       <output data-testid="navigated-thread">{navigatedThreadId}</output>
       <output data-testid="navigated-agent-path">{navigatedAgentPath}</output>
+      <output data-testid="opened-link">{openedLink}</output>
       <section id="initialization-tools-test-root">
         <ToolRow
           entries={[

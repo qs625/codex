@@ -1,4 +1,11 @@
-import React, { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import React, {
+  memo,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   MarkdownContent,
@@ -516,25 +523,31 @@ function renderMessageEntryContent(
                 : "Morpheus UI"}
             </span>
           </div>
-          {browserSource ? <button
-            type="button"
-            onClick={() => onOpenUserLink?.(browserSource.pageUrl, "internal")}
-          >
-            Open in browser
-          </button> : null}
+          {browserSource ? (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenUserLink?.(browserSource.pageUrl, "internal")
+              }
+            >
+              Open in browser
+            </button>
+          ) : null}
         </div>
-        {browserSource ? <a
-          href={browserSource.pageUrl}
-          onClick={(event) => {
-            event.preventDefault();
-            onOpenUserLink?.(
-              browserSource.pageUrl,
-              userLinkDispositionForActivation(event),
-            );
-          }}
-        >
-          {browserSource.pageUrl}
-        </a> : null}
+        {browserSource ? (
+          <a
+            href={browserSource.pageUrl}
+            onClick={(event) => {
+              event.preventDefault();
+              onOpenUserLink?.(
+                browserSource.pageUrl,
+                userLinkDispositionForActivation(event),
+              );
+            }}
+          >
+            {browserSource.pageUrl}
+          </a>
+        ) : null}
         <div className="conversation-annotation-audit-selections">
           {annotation.selections.map((selection) => (
             <span key={selection.id} title={selection.selectorHint}>
@@ -546,7 +559,9 @@ function renderMessageEntryContent(
         {annotation.comment ? <p>{annotation.comment}</p> : null}
         <footer>
           <span>
-            {browserSource ? `Tab ${browserSource.browserTabId}` : "Morpheus App"}
+            {browserSource
+              ? `Tab ${browserSource.browserTabId}`
+              : "Morpheus App"}
           </span>
           <span>Sent to {annotation.destinationThreadId}</span>
           <span className="success">Delivered</span>
@@ -771,88 +786,106 @@ function InterAgentMessageRow({
   if (!entry || !presentation) {
     return null;
   }
-  const isIncoming = presentation.direction === "incoming";
   const hasLongContent = isLongInterAgentContent(entry);
   const isExpanded = hasLongContent && isOpen;
   const displaysFullContent = !hasLongContent || isExpanded;
+  const contentId = `inter-agent-content-${entry.id}`;
   return (
     <article
-      className={`inter-agent-message inter-agent-message-${presentation.direction}`}
+      className={`message-row message-row-agent inter-agent-message inter-agent-message-${presentation.direction}`}
       data-expanded={displaysFullContent}
       data-conversation-row="tool"
       data-tool-category="multiAgent"
       data-conversation-entry-ids={entry.id}
       data-conversation-entry-count="1"
     >
-      {isIncoming ? (
-        <span className="inter-agent-avatar" aria-hidden="true">
-          <RobotIcon />
-        </span>
-      ) : null}
-      <div className="inter-agent-message-main">
-        <button
-          type="button"
-          className="inter-agent-mention"
-          data-agent-path={presentation.primaryPath}
-          title={`Open ${presentation.primaryPath}`}
-          disabled={!presentation.agentThreadId || !onNavigateToAgent}
-          onClick={() => {
-            if (presentation.agentThreadId) {
-              onNavigateToAgent?.(
-                presentation.agentThreadId,
-                presentation.primaryPath,
-              );
-            }
-          }}
-        >
-          {presentation.title}
-        </button>
-        <div
-          className={`inter-agent-message-content ${
-            selectedEntryId === entry.id ? "selected" : ""
-          }`}
-          role="button"
-          tabIndex={0}
-          aria-label={`Inspect message transaction ${entry.id}`}
-          onClick={(event) => onInspectEntry?.(entry.id, event.currentTarget)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onInspectEntry?.(entry.id, event.currentTarget);
-            }
-          }}
-        >
-          {presentation.contentParts?.length ? (
-            <InterAgentOrderedContent
-              entry={entry}
-              isExpanded={displaysFullContent}
-              maxCollapsedChars={1_200}
-              onOpenUserLink={onOpenUserLink}
-            />
-          ) : (
-            <div className="inter-agent-content-text">
-              <MarkdownContent
-                text={interAgentContentText(
-                  presentation.body ?? "",
-                  displaysFullContent,
-                  1_200,
-                )}
-                linkTabIndex={0}
-                onOpenUserLink={onOpenUserLink}
-              />
+      <div
+        className="message-avatar agent"
+        role="img"
+        aria-label="Agent avatar"
+      >
+        <RobotIcon />
+      </div>
+      <div className="message-main inter-agent-message-main">
+        <div className="message-stack">
+          <div className="message-bubble">
+            <button
+              type="button"
+              className="inter-agent-mention"
+              data-agent-path={presentation.primaryPath}
+              title={`Open ${presentation.primaryPath}`}
+              disabled={!presentation.agentThreadId || !onNavigateToAgent}
+              onClick={() => {
+                if (presentation.agentThreadId) {
+                  onNavigateToAgent?.(
+                    presentation.agentThreadId,
+                    presentation.primaryPath,
+                  );
+                }
+              }}
+            >
+              {presentation.title}
+            </button>
+            <div
+              id={contentId}
+              className={`inter-agent-message-content ${
+                selectedEntryId === entry.id ? "selected" : ""
+              }`}
+              onClick={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.closest("a, button")
+                ) {
+                  return;
+                }
+                onInspectEntry?.(entry.id, event.currentTarget);
+              }}
+            >
+              {presentation.contentParts?.length ? (
+                <InterAgentOrderedContent
+                  entry={entry}
+                  isExpanded={displaysFullContent}
+                  maxCollapsedChars={1_200}
+                  onOpenUserLink={onOpenUserLink}
+                />
+              ) : (
+                <div className="inter-agent-content-text">
+                  <MarkdownContent
+                    text={interAgentContentText(
+                      presentation.body ?? "",
+                      displaysFullContent,
+                      1_200,
+                    )}
+                    linkTabIndex={0}
+                    onOpenUserLink={onOpenUserLink}
+                  />
+                </div>
+              )}
             </div>
-          )}
+          </div>
+          <div className="inter-agent-message-controls">
+            <button
+              type="button"
+              className="inter-agent-inspect"
+              onClick={(event) =>
+                onInspectEntry?.(entry.id, event.currentTarget)
+              }
+            >
+              Inspect message
+            </button>
+            {hasLongContent ? (
+              <button
+                type="button"
+                className="inter-agent-expand"
+                aria-expanded={isExpanded}
+                aria-controls={contentId}
+                onClick={() => onToggleOpen?.(!isExpanded)}
+              >
+                {isExpanded ? "Show less" : "Show full message"}
+              </button>
+            ) : null}
+          </div>
         </div>
-        {hasLongContent ? (
-          <button
-            type="button"
-            className="inter-agent-expand"
-            aria-expanded={isExpanded}
-            onClick={() => onToggleOpen?.(!isExpanded)}
-          >
-            {isExpanded ? "Show less" : "Show full message"}
-          </button>
-        ) : null}
       </div>
     </article>
   );
@@ -1614,8 +1647,7 @@ function summarizeInitializationTool(tool: JsonValue, index: number) {
       description: null,
     };
   }
-  const functionSpec =
-    isJsonObject(tool.function) ? tool.function : undefined;
+  const functionSpec = isJsonObject(tool.function) ? tool.function : undefined;
   return {
     name:
       stringJsonValue(functionSpec?.name) ??
@@ -1644,9 +1676,7 @@ function shortenDescription(value: string | null) {
     return null;
   }
   const normalized = value.replace(/\s+/g, " ").trim();
-  return normalized.length > 120
-    ? `${normalized.slice(0, 117)}…`
-    : normalized;
+  return normalized.length > 120 ? `${normalized.slice(0, 117)}…` : normalized;
 }
 
 function jsonValueType(value: JsonValue) {
@@ -1668,7 +1698,9 @@ function JsonTree({
     return <span className="json-token json-null">null</span>;
   }
   if (typeof value === "string") {
-    return <span className="json-token json-string">{JSON.stringify(value)}</span>;
+    return (
+      <span className="json-token json-string">{JSON.stringify(value)}</span>
+    );
   }
   if (typeof value === "number") {
     return <span className="json-token json-number">{String(value)}</span>;
