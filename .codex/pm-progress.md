@@ -9,6 +9,32 @@ installed-effective. Do not start another tranche before the 10:00 close.
 
 ## Active Work
 
+- id: `audit-app-code-health-round5`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `audit/app-code-health-round5`
+  task_type: read_only_code_health_discovery
+  depends_on: canonical installed-effective; prior broad App seams closed
+  files: bounded App-side non-UI service/controller modules outside the just-completed controller files
+  base_commit: `59f78cc8f`
+  status: in_progress
+  next_action: Produce at most two independently mergeable deletion/narrowing candidates with caller, ownership, invariant, file-cap, and regression evidence; return NO-GO if none.
+  validation: read-only; no tests or builds
+  commit: none
+
+- id: `audit-rust-code-health-round5`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `audit/rust-code-health-round5`
+  task_type: read_only_code_health_discovery
+  depends_on: canonical installed-effective; prior command/thread surface tranche closed
+  files: bounded Rust model/state/runtime helper surfaces excluding the active model-cache manager path
+  base_commit: `59f78cc8f`
+  status: in_progress
+  next_action: Produce at most two independently mergeable deletion/narrowing candidates with ownership, caller, invariant, file-cap, and focused regression evidence; return NO-GO if none.
+  validation: read-only; no tests or builds
+  commit: none
+
 - id: `avoid-model-cache-hit-deep-clones`
   owner: `/self/owner_dev`
   checkout: `~/.morpheus/source_workspace-dev`
