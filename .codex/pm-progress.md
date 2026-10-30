@@ -31,10 +31,11 @@ stop new work and complete the final audit and report.
   depends_on: round6 Electron audit candidate B; candidate A accepted or closed
   files: `apps/root-worker-prototype/electron/mainEntryGuard.cjs`, `apps/root-worker-prototype/electron/mainEntryGuard.test.cjs`
   base_commit: current owner checkout after candidate A
-  status: in_progress
-  next_action: Delete only the ignored `{ok}` result payloads and their test-only assertions, preserve load/evidence/log/exit effects, review before entry tests and production build.
-  validation: Audit and fixed reviewer PASS/GO; implementation pending.
-  commit: none
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS before validation; guard tests 4/4, syntax/entry gates, exact caller inventory, diff check, and production frontend build pass.
+  commit: `08bd01aad`
+  pending_capsule_delivery: true
 
 - id: `repair-rightpanel-workflow-fixture-order`
   owner: `/self/owner_dev_2`
@@ -57,9 +58,22 @@ stop new work and complete the final audit and report.
   depends_on: workflow fixture order repair merged; full suite re-enumerated 30/30 missing bridge family
   files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
   base_commit: current owner checkout after fixture-order repair
+  status: merged
+  next_action: None; pure test repair needs no Runtime Capsule.
+  validation: Fixed reviewer PASS; shared harness focused matrix 8/8, browser isolation, production frontend build and diff check pass; full suite improved from 95/125 to 124/125.
+  commit: `79efb0452`
+
+- id: `repair-rightpanel-direct-render-bridge`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `test/repair-rightpanel-direct-render-bridge`
+  task_type: stale_direct_render_fixture_repair
+  depends_on: shared bridge harness merged; sole remaining RightPanel failure identified
+  files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
+  base_commit: current owner checkout after shared harness repair
   status: in_progress
-  next_action: Add the minimum strictly restored Electron git-diff bridge fixture to the shared render harness, preserve real controller initialization, review before full suite and build.
-  validation: Diagnosis complete; implementation pending.
+  next_action: Make the sole direct-render goal-details test reuse the verified local bridge helper without changing assertions or production, review before focused/full suite and build.
+  validation: Full suite currently 124/125; sole failure exact stack is missing `window.codexDesktop` at the direct render.
   commit: none
 
 - id: `unify-remote-control-enrollment-dto`
@@ -84,10 +98,11 @@ stop new work and complete the final audit and report.
   depends_on: round6 Rust audit GO-1; remote-control tranche accepted or closed
   files: `codex-rs/state/src/runtime/logs.rs`
   base_commit: current owner checkout after remote-control tranche
-  status: in_progress
-  next_action: Delete only zero-caller `StateRuntime::insert_log`, preserve batch transaction/retention owner, review before focused state tests and debug app-server build.
-  validation: Audit and fixed reviewer PASS/GO; implementation pending.
-  commit: none
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS before validation; state logs 23/23, debug app-server build, exact symbol inventory, rustfmt and diff check pass.
+  commit: `4c145c584`
+  pending_capsule_delivery: true
 
 - id: `code-health-2026-10-31-close`
   owner: `/self`
