@@ -30,6 +30,9 @@ const {
   normalizeBrowserTarget,
 } = require("./browserPanelSecurity.cjs");
 const {
+  normalizeThreadReadResponse,
+} = require("./threadReadResponse.cjs");
+const {
   browserPanelWebPreferences,
   browserSessionPartition,
 } = require("./browserPanelConfig.cjs");
@@ -4523,12 +4526,12 @@ async function readThread(threadId, includeTurns, runtime = null) {
     threadId,
     includeTurns,
   });
-  return {
-    thread: applyPersistedRunConfig(
-      normalizeThread(response.thread, runtime),
-      response.runConfig,
-    ),
-  };
+  return normalizeThreadReadResponse(
+    response,
+    normalizeThread,
+    applyPersistedRunConfig,
+    runtime,
+  );
 }
 
 async function subscribeThread(threadId) {
