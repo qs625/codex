@@ -9,6 +9,45 @@ stop new work and complete the final audit and report.
 
 ## Active Work
 
+- id: `audit-electron-code-health-round6`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `audit/electron-code-health-round6`
+  task_type: read_only_code_health_discovery
+  depends_on: round5 installed-effective
+  files: bounded Electron lifecycle/IPC helper modules outside the closed preload and broad main NO-GO surfaces
+  base_commit: `78fd8b42c`
+  status: in_progress
+  next_action: Return at most two one- or two-file deletion/narrowing candidates with exact callers, ownership, invariants, tests, and packaged-runtime risk; otherwise NO-GO.
+  validation: read-only; no tests or builds
+  commit: none
+
+- id: `diagnose-rightpanel-test-debt-round6`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `audit/rightpanel-test-debt-round6`
+  task_type: read_only_test_debt_diagnosis
+  depends_on: 30 pre-existing RightPanel render-harness/Init Context failures
+  files: `RightPanel.test.tsx` harness and only the minimal directly authoritative Init Context/render setup
+  base_commit: `78fd8b42c`
+  status: in_progress
+  next_action: Reproduce one representative failure, classify shared root cause and whether a bounded fixture/harness correction can close the debt without production behavior change; return GO/NO-GO with exact regression matrix.
+  validation: read-only diagnosis may run only the narrow representative test; no edits/builds/format
+  commit: none
+
+- id: `audit-rust-code-health-round6`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `audit/rust-code-health-round6`
+  task_type: read_only_code_health_discovery
+  depends_on: round5 agent-job surface installed-effective
+  files: bounded state/runtime helper surfaces excluding agent jobs and prior thread/command work
+  base_commit: `78fd8b42c`
+  status: in_progress
+  next_action: Return at most two independently mergeable deletion/ownership-narrowing candidates with exact callers, file caps, invariants, and focused validation; otherwise NO-GO.
+  validation: read-only; no tests/builds/rustfmt
+  commit: none
+
 - id: `code-health-2026-10-31-close`
   owner: `/self`
   checkout: `~/.morpheus/source_workspace`
