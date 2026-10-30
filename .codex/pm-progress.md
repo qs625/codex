@@ -7,65 +7,21 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: remove-catalog-runtime-wrappers
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/catalog-runtime-wrappers`
-  task_type: behavior_preserving_runtime_boundary_refactor
-  depends_on: concrete `ThreadService` model catalog and provider-neutral `ThreadProviderCatalogRuntime`
-  files: `codex-rs/app-server/src/models.rs`; `codex-rs/app-server/src/request_processors/catalog_processor.rs`
-  base_commit: `7d36bb4a178242c02c48031de476b4262b2c06d9`
-  status: implementation_in_progress
-  next_action: Remove only single-implementation local catalog wrappers that provide no fake seam, preserve provider-neutral descriptor ownership, obtain fixed-reviewer PASS, then run focused catalog tests and debug app-server build.
-  validation: Discovery found `ModelCatalogRuntime` and `CatalogRuntime` form two delegation layers with only `ThreadService` implementations and no test substitutes; scope must pause if caller or test injection evidence contradicts this.
-  commit: none
-
-- id: centralize-app-dom-selection-normalization
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/app-dom-selection-normalization`
-  task_type: behavior_preserving_compatibility_rule_deduplication
-  depends_on: App DOM annotation live editor and persisted conversation projection
-  files: App DOM annotation pure helper; `AppAnnotation.tsx`; `conversationUserInput.ts`; focused tests
-  base_commit: `7d36bb4a178242c02c48031de476b4262b2c06d9`
-  status: implementation_in_progress
-  next_action: Give ordinal/comment fallback one pure owner, retain display decoration and Electron validation at their existing boundaries, obtain fixed-reviewer PASS, then run focused annotation tests and production build.
-  validation: Discovery found duplicate `ordinal > 0 ? ordinal : index + 1` and selection-comment-or-batch-comment semantics in live reopen and history projection; empty-string `||` fallback must remain exact.
-  commit: none
-
-- id: hide-response-only-initial-context-facade
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/test-only-initial-context-facade`
-  task_type: behavior_preserving_dead_production_api_removal
-  depends_on: authoritative initial-context assembler and fresh compact production path
-  files: `codex-rs/thread-service/src/session/events_history.rs`; only directly required test helper visibility/callers
-  base_commit: `7d36bb4a178242c02c48031de476b4262b2c06d9`
-  status: implementation_in_progress
-  next_action: Prove the response-only wrapper has no production caller, make it test-only or move it to a test helper with minimal churn, obtain fixed-reviewer PASS, then run focused thread-service tests and debug app-server build.
-  validation: Discovery found production compact uses `build_fresh_compact_initial_context`; the old `#[allow(dead_code)]` wrapper is consumed only by unit tests. Pause if cfg/module visibility causes broad callsite churn.
-  commit: none
-
-## Pending Capsule Delivery
-
-- source_range: `53914ef77..7d36bb4a1`
-  status: pending_capsule_delivery
-  changes: MCP configured-server runtime ownership deduplication; Annotation dead compatibility surface removal; workflow context budget test contract repair.
-  validation: All fixed reviewers PASS. Canonical workflow-api tests, MCP focused tests, app-server binary build, frontend/Electron focused tests, production frontend build, and `git diff --check` passed.
-  next_action: Batch with the next low-risk code-health tranche, then build one complete Runtime Capsule and perform installed-effective verification.
+No active owner tranche. Six bounded code-health changes are merged, validated, and installed.
 
 ## Installed Runtime Slice
 
-- release: `sha256:d212b96d7522cd060a4bec3a0abb715c1ffa2402db30eca12effba11f031cd4f`
-  source_commit: `a072f7547b53997f50d5edcfd68b6cf655f7c282`
+- release: `sha256:6136e8129e2e7cd24c67295c99115112cd626f86a4523246c32134353eb9b817`
+  source_commit: `42e77ee350690cbf50ac48755e597347c372c255`
   status: installed_effective
   committed_at: `2026-10-30`
-  included_changes: App Annotation Revision 8 and shared Browser/App annotation destination fix; Current-only Init Context; Electron `thread/read` top-level metadata preservation; deterministic legacy Init Context identity recovery; authoritative persisted tool-fact compatibility; structured JSON Schema disclosure; trusted review-image host and all earlier installed changes.
-  validation: Annotation owner `9a44f4d27f`, merge `7f78a76db`; Init Context owner `3d8ec4125`, merge `75bf81687`; Electron transport owner `7fb9f77ee4`, merge `4e25d8e18`; legacy identity owner `37f1c3caaf`, merge `e56ca6741`; tool-fact compatibility owner `202b4d26d`, final runtime merge `a072f7547`; fixed reviewers final PASS. Canonical focused protocol tests passed 7/7 and the debug app-server and production frontend builds passed. Installed `/self` thread `01a162d1-ba7f-7e50-bc36-af9833dd56ce` returns `effectiveInitContext.id=6688ba84-518b-4139-992e-f7426e69ca3c`, `effectiveFromTurnId=01a18c2e-1037-7f51-a2d4-9a31ab8d2533`, 12 sections, 59 tool facts, and zero missing canonical names. The current-only UI has no historical selector; expanding `functions.spawn_agent` shows its real description and complete object schema with `Properties`, required `agent_type`, `message`, and `task_name`. Installed Annotation Revision 8 accepts an empty comment, produces `App DOM · 1 selection` / `No comment`, and retains the live editor with `✓ Added to prompt`; the test draft was removed. Console verification found zero errors and zero warnings.
-  launcher: Restart `call_9c888ec0b68c4dbc97f119ccf1660d11` completed `committed_active`; `externalCurrent`, `selected`, and the running `activeLaunch` match release `sha256:d212b96d7522cd060a4bec3a0abb715c1ffa2402db30eca12effba11f031cd4f`, whose capsule metadata source commit is exact at `a072f7547b53997f50d5edcfd68b6cf655f7c282`. Payload PID 33241 runs from the active capsule. Historical control-state supervision remains `degraded` because of older Computer Use helper/process-group residue, so supervision is not claimed clean.
+  included_changes: Six behavior-preserving code-health tranches on top of the prior installed slice: one MCP configured-server capability owner; removal of Annotation dead session/API compatibility surface; workflow discovery budget test aligned to frontmatter-only rendering; removal of single-implementation catalog runtime wrappers while retaining provider-neutral descriptor ownership; one App DOM legacy ordinal/comment normalization owner; response-only initial-context wrapper removed from production compile/API surface.
+  validation: Fixed reviewers PASS for all six tranches. Canonical workflow-api tests passed 22/22; MCP refresh/processor/status/OAuth coverage passed; catalog processor and model-list coverage passed; initial-context/fresh-compact/rollout-reconstruction focused tests passed; frontend annotation/send suites passed; real-Chromium annotation regression passed; production frontend builds and debug app-server builds passed. The complete Runtime Capsule built from canonical main and restart `call_9fed215103f449f084b1181cc30a1b9f` completed `committed_active`. Installed Electron restored the active goal and `/self` conversation, loaded Projects and catalog-backed UI, and displayed Current Init Context with 12 sections and 59 tool specifications; console verification found zero errors and zero warnings.
+  launcher: `externalCurrent`, `selected`, and `activeLaunch.payloadRegistration` all match release `sha256:6136e8129e2e7cd24c67295c99115112cd626f86a4523246c32134353eb9b817`; capsule metadata source commit is exact at `42e77ee350690cbf50ac48755e597347c372c255`. Payload PID 54790 runs from the active capsule. Historical control-state supervision remains `degraded` because of older Computer Use helper/process-group residue, so supervision is not claimed clean.
 
 ## Operational Notes
 
 - Terminal raw 8-bit standalone C1 compatibility remains NO-GO without a concrete legacy producer/byte contract. Standard ESC/CSI/SGR, OSC/ST, split deltas, UTF-8 and UTF-8 C1 passed installed testing.
+- The broad thread-service `compact` test filter has multiple pre-existing assertion failures, including `compact_without_persistence_keeps_existing_canonical_tools_once`; focused initial-context, fresh-compact, and rollout-reconstruction coverage passed, and the code-health diff did not alter the test-only wrapper body. Treat the broad failures as separate test-contract/runtime debt before relying on that suite as a global gate.
 - Unknown untracked design, generated-image, dist and asset paths in canonical remain user-owned and were not removed or committed.
 - Three fixed dev checkouts were clean at delivery close and may be fast-forwarded to canonical; never use a destructive reset to do so.
