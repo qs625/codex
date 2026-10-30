@@ -27,7 +27,7 @@ function browserExecutable() {
 }
 
 test(
-  "Revision 6 uses global chrome, prospective ordinals, and a normal-flow card",
+  "Revision 7 matches Browser overlays and uses one anchored editor",
   { timeout: 90_000 },
   async () => {
     let server: ViteDevServer | null = null;
@@ -104,12 +104,20 @@ test(
       assert.equal(
         await page
           .locator(
-            ".app-annotation-mode-bar, .app-annotation-comment-editor, [role=dialog], .modal, .backdrop",
+            ".app-annotation-mode-bar, .app-annotation-status, .app-annotation-editor, [role=dialog], .modal, .backdrop",
           )
           .count(),
         0,
       );
       assert.equal(await page.getByLabel("Annotation draft").count(), 0);
+      assert.equal(
+        await page
+          .locator(
+            ".composer-input-shell .app-annotation-editor, .composer-input-shell .app-annotation-selection-list",
+          )
+          .count(),
+        0,
+      );
 
       await page.getByTestId("business-target-1").hover();
       const prospective = page.locator(".app-annotation-outline.prospective");
@@ -121,33 +129,64 @@ test(
       assert.deepEqual(
         await prospective.evaluate((element) => {
           const style = getComputedStyle(element);
-          const badge = getComputedStyle(
-            element.querySelector(".app-annotation-badge")!,
-          );
-          const prospectiveRule = Array.from(document.styleSheets)
-            .flatMap((sheet) => Array.from(sheet.cssRules))
-            .find(
-              (rule) =>
-                rule instanceof CSSStyleRule &&
-                rule.selectorText === ".app-annotation-outline.prospective",
-            ) as CSSStyleRule | undefined;
+          const badgeElement = element.querySelector(
+            ".app-annotation-badge",
+          ) as HTMLElement;
+          const badge = getComputedStyle(badgeElement);
+          const target = document.querySelector(
+            '[data-testid="business-target-1"]',
+          )!.getBoundingClientRect();
+          const badgeRect = badgeElement.getBoundingClientRect();
           return {
-            borderStyle: style.borderStyle,
-            borderWidth: style.borderTopWidth,
-            declaredBorderWidth: prospectiveRule?.style.borderTopWidth,
-            borderColor: style.borderTopColor,
+            border: `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`,
             radius: style.borderRadius,
+            background: style.backgroundColor,
             badgeWidth: badge.width,
+            badgeHeight: badge.height,
+            badgeRadius: badge.borderRadius,
+            badgeBackground: badge.backgroundColor,
+            badgeColor: badge.color,
+            badgeFont: `${badge.fontWeight} ${badge.fontSize}/${badge.lineHeight}`,
+            badgeOffset: {
+              x: badgeRect.x - target.x,
+              y: badgeRect.y - target.y,
+            },
           };
         }),
         {
-          borderStyle: "solid",
-          borderWidth: "1px",
-          declaredBorderWidth: "1.5px",
-          borderColor: "rgb(96, 165, 250)",
-          radius: "4px",
-          badgeWidth: "24px",
+          border: "2px solid rgb(37, 99, 235)",
+          radius: "3px",
+          background: "rgba(37, 99, 235, 0.04)",
+          badgeWidth: "20px",
+          badgeHeight: "20px",
+          badgeRadius: "999px",
+          badgeBackground: "rgb(37, 99, 235)",
+          badgeColor: "rgb(255, 255, 255)",
+          badgeFont: "600 11px/20px",
+          badgeOffset: { x: -10, y: -10 },
         },
+      );
+      const pointerDownBeforeVisualChrome = await page.evaluate(
+        () => window.appAnnotationHarness.pointerDownCount(),
+      );
+      await prospective.locator(".app-annotation-badge").hover();
+      await prospective.locator(".app-annotation-badge").click();
+      assert.equal(
+        await page.locator(".app-annotation-outline.committed").count(),
+        0,
+      );
+      assert.equal(
+        await prospective.locator(".app-annotation-badge").textContent(),
+        "1",
+      );
+      await prospective.locator(".app-annotation-outline-hit.top").click();
+      assert.equal(
+        await page.locator(".app-annotation-outline.committed").count(),
+        0,
+      );
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.pointerDownCount()),
+        pointerDownBeforeVisualChrome,
       );
       await page.getByTestId("business-target-2").hover();
       assert.equal(
@@ -168,36 +207,101 @@ test(
       assert.deepEqual(await committed.locator(".app-annotation-badge").allTextContents(), [
         "1",
       ]);
-      assert.equal(
+      assert.deepEqual(
         await committed.evaluate((element) => {
           const style = getComputedStyle(element);
-          return `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`;
+          return {
+            border: `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`,
+            background: style.backgroundColor,
+            opacity: style.opacity,
+          };
         }),
-        "2px solid rgb(11, 87, 208)",
+        {
+          border: "2px solid rgb(37, 99, 235)",
+          background: "rgba(37, 99, 235, 0.08)",
+          opacity: "1",
+        },
       );
-      const card = page.getByLabel("Annotation draft");
-      await card.waitFor();
-      assert.equal(
-        await card.evaluate((element) => getComputedStyle(element).position),
-        "static",
+      const editor = page.getByRole("form", {
+        name: "App annotation comment",
+      });
+      await editor.waitFor();
+      assert.equal(await editor.count(), 1);
+      assert.equal(await editor.getAttribute("data-placement"), "below");
+      assert.match(await editor.textContent(), /#1 · Business target 1/);
+      assert.deepEqual(
+        await editor.evaluate((element) => {
+          const style = getComputedStyle(element);
+          const textarea = getComputedStyle(
+            element.querySelector("textarea")!,
+          );
+          const primary = getComputedStyle(
+            element.querySelector('button[type="submit"]')!,
+          );
+          return {
+            background: style.backgroundColor,
+            radius: style.borderRadius,
+            border: `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`,
+            shadow: style.boxShadow,
+            padding: style.padding,
+            gap: style.gap,
+            textareaBackground: textarea.backgroundColor,
+            textareaMinHeight: textarea.minHeight,
+            textareaFont: `${textarea.fontSize}/${textarea.lineHeight}`,
+            primaryBackground: primary.backgroundColor,
+          };
+        }),
+        {
+          background: "rgb(32, 33, 36)",
+          radius: "9px",
+          border: "1px solid rgba(255, 255, 255, 0.14)",
+          shadow: "rgba(15, 23, 42, 0.32) 0px 12px 30px 0px",
+          padding: "12px",
+          gap: "8px",
+          textareaBackground: "rgb(41, 42, 45)",
+          textareaMinHeight: "72px",
+          textareaFont: "13px/18.2px",
+          primaryBackground: "rgb(37, 99, 235)",
+        },
+      );
+      const targetOneBox = await page.getByTestId("business-target-1").boundingBox();
+      const editorBox = await editor.boundingBox();
+      const arrowBox = await editor
+        .locator(".app-annotation-editor-arrow")
+        .boundingBox();
+      assert.ok(targetOneBox && editorBox);
+      assert.ok(arrowBox);
+      assert.equal(editorBox.y, targetOneBox.y + targetOneBox.height + 8);
+      assert.ok(
+        Math.abs(
+          arrowBox.x + arrowBox.width / 2 -
+            (targetOneBox.x + targetOneBox.width / 2),
+        ) < 1,
       );
       assert.equal(
-        await card.evaluate(
-          (element) =>
-            Boolean(element.closest(".composer-input-shell")) &&
-            Boolean(
-              element.compareDocumentPosition(
-                document.querySelector(".composer-input")!,
-              ) & Node.DOCUMENT_POSITION_FOLLOWING,
-            ),
-        ),
+        await editor.evaluate((element) => {
+          const arrow = element.querySelector(
+            ".app-annotation-editor-arrow",
+          ) as HTMLElement;
+          const previousPointerEvents = arrow.style.pointerEvents;
+          arrow.style.pointerEvents = "auto";
+          const rect = arrow.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2,
+          );
+          arrow.style.pointerEvents = previousPointerEvents;
+          return hit === arrow;
+        }),
         true,
       );
       assert.equal(
         await page.evaluate(() => window.appAnnotationHarness.pointerDownCount()),
         0,
       );
-      await page.getByPlaceholder("Describe what should change…").fill("One");
+      const comment = page.getByPlaceholder("Describe what should change…");
+      assert.equal(await comment.evaluate((element) => document.activeElement === element), true);
+      await comment.fill("One");
 
       for (const [target, ordinal, comment] of [
         [2, 2, "Two"],
@@ -210,7 +314,7 @@ test(
         );
         await page.getByTestId(`business-target-${target}`).click();
         await page
-          .getByText(`Comment for selection #${ordinal}`, { exact: true })
+          .getByLabel(`Comment for selection #${ordinal}`)
           .waitFor();
         await page
           .getByPlaceholder("Describe what should change…")
@@ -222,6 +326,21 @@ test(
           .allTextContents(),
         ["1", "2", "3"],
       );
+      assert.deepEqual(
+        await committed.evaluateAll((elements) =>
+          elements.map((element) => getComputedStyle(element).opacity),
+        ),
+        ["0.45", "0.45", "1"],
+      );
+      assert.equal(await editor.count(), 1);
+      assert.equal(
+        await page
+          .locator(
+            ".composer-input-shell .app-annotation-editor, .composer-input-shell .app-annotation-selection-list, .composer-input-shell .app-annotation-draft-card",
+          )
+          .count(),
+        0,
+      );
 
       await page.getByTestId("business-target-1").click();
       assert.equal(await committed.count(), 3);
@@ -229,7 +348,13 @@ test(
         await page.getByPlaceholder("Describe what should change…").inputValue(),
         "One",
       );
-      await page.getByRole("button", { name: "Remove selection 2" }).click();
+      await page.getByTestId("business-target-2").click();
+      await page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        document.body.tabIndex = -1;
+        document.body.focus();
+      });
+      await page.keyboard.press("Delete");
       await page.getByTestId("business-target-4").hover();
       assert.equal(
         await prospective.locator(".app-annotation-badge").textContent(),
@@ -249,6 +374,10 @@ test(
           .allTextContents(),
         ["1", "3", "4"],
       );
+      assert.equal(await editor.count(), 1);
+      assert.match(await editor.textContent(), /#4 · Business target 4/);
+      await page.getByRole("button", { name: "Add to prompt" }).hover();
+      assert.equal(await prospective.count(), 0);
 
       const composerBeforeAdd = await page.evaluate(
         () => window.appAnnotationHarness.composerSnapshot(),
@@ -280,11 +409,19 @@ test(
       assert.equal(composerAfterAdd.text, composerBefore.text);
       assert.deepEqual(composerAfterAdd.images, composerBefore.images);
       assert.deepEqual(composerAfterAdd.skills, composerBefore.skills);
+      assert.equal(composerAfterAdd.annotations.length, 1);
       assert.equal(await page.getByLabel("Annotation draft").count(), 0);
+      assert.equal(await editor.count(), 0);
       await page.getByTestId("composer-annotation-card").waitFor();
 
       await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
-      await page.getByRole("button", { name: "Remove selection 4" }).click();
+      await editor.waitFor();
+      await page.getByTestId("business-target-4").click();
+      await page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        document.body.focus();
+      });
+      await page.keyboard.press("Delete");
       await page.getByTestId("business-target-4").hover();
       assert.equal(
         await prospective.locator(".app-annotation-badge").textContent(),
@@ -350,6 +487,7 @@ test(
         .getByRole("button", { name: "Annotate Morpheus UI" })
         .waitFor();
       assert.equal(await page.getByLabel("Annotation draft").count(), 0);
+      assert.equal(await editor.count(), 0);
       assert.equal(await committed.count(), 0);
       assert.equal(
         await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()),
@@ -358,11 +496,22 @@ test(
 
       await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
       await page.getByTestId("business-target-1").click();
-      await card.waitFor();
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.waitForFunction(
+        () =>
+          (document.activeElement as HTMLElement)?.getAttribute("aria-label") ===
+          "Annotate Morpheus UI",
+      );
+      assert.equal(await editor.count(), 0);
+      assert.equal(await committed.count(), 0);
+
+      await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
+      await page.getByTestId("business-target-1").click();
+      await editor.waitFor();
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-2"),
       );
-      await card.waitFor({ state: "detached" });
+      await editor.waitFor({ state: "detached" });
       await page
         .getByRole("button", { name: "Annotate Morpheus UI" })
         .waitFor();
@@ -372,23 +521,23 @@ test(
         window.appAnnotationHarness.switchThread("thread-1"),
       );
       await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
-      await card.waitFor();
+      await editor.waitFor();
       await page.evaluate(() => window.appAnnotationHarness.switchThread(null));
-      await card.waitFor({ state: "detached" });
+      await editor.waitFor({ state: "detached" });
       assert.equal(await trigger.isDisabled(), true);
 
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-1"),
       );
       await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
-      await card.waitFor();
+      await editor.waitFor();
       await page.evaluate(() => window.appAnnotationHarness.deferNextSend());
       await page.getByRole("button", { name: "Send now" }).click();
       await page.getByRole("button", { name: "Sending…" }).waitFor();
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-2"),
       );
-      await card.waitFor({ state: "detached" });
+      await editor.waitFor({ state: "detached" });
       assert.equal(await committed.count(), 0);
       await page.evaluate(() => window.appAnnotationHarness.rejectDeferredSend());
       await page
@@ -407,10 +556,69 @@ test(
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-1"),
       );
-      assert.equal(await card.count(), 0);
+      assert.equal(await editor.count(), 0);
+
+      await page.evaluate(() =>
+        window.appAnnotationHarness.setStaleTargetVisible(true),
+      );
+      await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
+      await page.getByTestId("business-target-stale").click();
+      await editor.waitFor();
+      await page.evaluate(() =>
+        window.appAnnotationHarness.setStaleTargetVisible(false),
+      );
+      await editor.waitFor({ state: "detached" });
+      await page
+        .getByRole("button", { name: "Annotate Morpheus UI" })
+        .waitFor();
+
+      await page.evaluate(() =>
+        window.appAnnotationHarness.setStaleTargetVisible(true),
+      );
+      await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
+      await page.getByTestId("business-target-stale").click();
+      await page
+        .getByPlaceholder("Describe what should change…")
+        .fill("Stale while sending");
+      await page.evaluate(() => window.appAnnotationHarness.deferNextSend());
+      await page.getByRole("button", { name: "Send now" }).click();
+      await page.getByRole("button", { name: "Sending…" }).waitFor();
+      await page.evaluate(() =>
+        window.appAnnotationHarness.setStaleTargetVisible(false),
+      );
+      await editor.waitFor({ state: "detached" });
+      await page.evaluate(() => window.appAnnotationHarness.rejectDeferredSend());
+      await page.waitForFunction(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+          ".app-annotation-trigger",
+        );
+        return (
+          button &&
+          !button.disabled &&
+          button.getAttribute("aria-pressed") === "false"
+        );
+      });
+      assert.equal(await committed.count(), 0);
+      assert.equal(await editor.count(), 0);
 
       await page.evaluate(() => window.appAnnotationHarness.setCollapsed(true));
       await page.setViewportSize({ width: 400, height: 900 });
+      await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
+      await page.getByTestId("business-target-edge").click();
+      await editor.waitFor();
+      assert.equal(await editor.getAttribute("data-placement"), "above");
+      const narrowEditorBox = await editor.boundingBox();
+      assert.ok(narrowEditorBox);
+      assert.ok(narrowEditorBox.x >= 12);
+      assert.ok(narrowEditorBox.x + narrowEditorBox.width <= 388);
+      assert.ok(narrowEditorBox.y >= 12);
+      assert.ok(narrowEditorBox.y + narrowEditorBox.height <= 888);
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.getAttribute("aria-label") ===
+          "Comment for selection #1",
+      );
+
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("Emulation.setDeviceMetricsOverride", {
         width: 200,
@@ -432,12 +640,55 @@ test(
         ),
         true,
       );
-
-      await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
-      await page.getByTestId("business-target-1").hover();
+      await page.waitForFunction(() => {
+        const editorElement = document.querySelector(
+          ".app-annotation-editor",
+        );
+        return (
+          editorElement &&
+          editorElement.getBoundingClientRect().right <= innerWidth - 12
+        );
+      });
+      const zoomedEditorBox = await editor.boundingBox();
+      assert.ok(zoomedEditorBox);
+      assert.ok(zoomedEditorBox.x >= 12);
+      assert.ok(zoomedEditorBox.x + zoomedEditorBox.width <= 188);
+      assert.ok(zoomedEditorBox.y >= 12);
+      assert.ok(zoomedEditorBox.y + zoomedEditorBox.height <= 438);
+      assert.equal(await editor.getAttribute("data-placement"), "above");
+      await page.getByLabel("Comment for selection #1").evaluate((element) => {
+        (element as HTMLTextAreaElement).style.height = "1000px";
+      });
+      await page.waitForFunction(() => {
+        const editorElement = document.querySelector(
+          ".app-annotation-editor",
+        );
+        return (
+          editorElement &&
+          editorElement.getBoundingClientRect().bottom <= innerHeight - 12
+        );
+      });
+      const saturatedEditorBox = await editor.boundingBox();
+      assert.ok(saturatedEditorBox);
+      assert.ok(
+        saturatedEditorBox.y + saturatedEditorBox.height <= 438,
+      );
       assert.equal(
-        await prospective.locator(".app-annotation-badge").textContent(),
-        "1",
+        await editor.evaluate((element) => {
+          const arrow = element.querySelector(
+            ".app-annotation-editor-arrow",
+          ) as HTMLElement;
+          const previousPointerEvents = arrow.style.pointerEvents;
+          arrow.style.pointerEvents = "auto";
+          const rect = arrow.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2,
+          );
+          arrow.style.pointerEvents = previousPointerEvents;
+          return hit === arrow;
+        }),
+        true,
       );
       await page.keyboard.press("Escape");
       await page.waitForFunction(
@@ -446,6 +697,7 @@ test(
           "Annotate Morpheus UI",
       );
       assert.equal(await prospective.count(), 0);
+      assert.equal(await editor.count(), 0);
     } finally {
       await browser?.close();
       await server?.close();

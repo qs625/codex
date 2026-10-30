@@ -1304,7 +1304,6 @@ function ChatSection({
 }
 
 export function ConversationPanel({
-  appAnnotationDraftCard,
   availableSkills,
   availableWorkflows,
   approvalRequests,
@@ -1356,7 +1355,6 @@ export function ConversationPanel({
   voiceCaptureMessage,
   voiceCaptureStatus,
 }: {
-  appAnnotationDraftCard?: ReactNode;
   availableSkills: ThreadSkill[];
   availableWorkflows: WorkflowSummary[];
   approvalRequests: ApprovalRequest[];
@@ -1858,7 +1856,6 @@ export function ConversationPanel({
             className="composer-file-input"
             onChange={onHandleImageSelection}
           />
-          {appAnnotationDraftCard}
           {draftAnnotations.length > 0 ? (
             <div
               className="composer-annotation-strip"

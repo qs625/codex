@@ -1,5 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
+import { positionAnnotationEditor } from "../lib/annotationGeometry";
 import {
   APP_ANNOTATION_OWNER_ATTRIBUTE,
   appAnnotationTargetFromEvent,
@@ -11,7 +19,7 @@ import type {
   AppDomAnnotationSelection,
   ConversationAnnotationDraft,
 } from "../lib/browserAnnotation";
-import { PencilIcon, XIcon } from "./icons";
+import { PencilIcon } from "./icons";
 
 type AppAnnotationRecord = {
   selection: AppDomAnnotationSelection;
@@ -20,7 +28,6 @@ type AppAnnotationRecord = {
 
 export type AppAnnotationController = {
   action: ReactNode;
-  draftCard: ReactNode;
   overlays: ReactNode;
 };
 
@@ -61,6 +68,7 @@ export function useAppAnnotationController({
   const [isSending, setIsSending] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorRef = useRef<HTMLFormElement | null>(null);
   const sendRef = useRef<HTMLButtonElement | null>(null);
   const nextOrdinalRef = useRef(1);
   const sessionIdRef = useRef("");
@@ -75,6 +83,7 @@ export function useAppAnnotationController({
   const allCommentsPresent =
     sortedRecords.length > 0 &&
     sortedRecords.every((record) => record.selection.comment.trim());
+  const sessionIsVisible = active && sessionThreadId === threadId;
 
   useEffect(() => {
     const annotation = reopenRequest?.annotation;
@@ -111,6 +120,7 @@ export function useAppAnnotationController({
     if (!active) return;
     const onMove = (event: PointerEvent) => {
       if (sendingRef.current) return;
+      if (annotationOwnerFromEvent(event) === "visual") return;
       const element = appAnnotationTargetFromEvent(event);
       setCandidate(
         element &&
@@ -119,8 +129,10 @@ export function useAppAnnotationController({
           : null,
       );
     };
-    const onLeave = () => {
-      if (!sendingRef.current) setCandidate(null);
+    const onLeave = (event: PointerEvent) => {
+      if (!sendingRef.current && event.relatedTarget === null) {
+        setCandidate(null);
+      }
     };
     const onClick = (event: MouseEvent) => {
       if (sendingRef.current) return;
@@ -197,6 +209,7 @@ export function useAppAnnotationController({
       if (record.element?.isConnected) resizeObserver.observe(record.element);
     }
     if (candidate?.isConnected) resizeObserver.observe(candidate);
+    if (editorRef.current) resizeObserver.observe(editorRef.current);
     const mutationObserver = new MutationObserver((mutations) => {
       const onlyAnnotationUiChanged = mutations.every((mutation) => {
         const target =
@@ -219,6 +232,22 @@ export function useAppAnnotationController({
       document.removeEventListener("scroll", refresh, true);
     };
   }, [active, candidate, records]);
+
+  useLayoutEffect(() => {
+    if (sessionIsVisible && currentRecord) {
+      if (!currentRecord.element?.isConnected && !sendingRef.current) {
+        close();
+        return;
+      }
+      setLayoutRevision((value) => value + 1);
+    }
+  }, [
+    currentRecord?.element,
+    currentRecord?.selection.id,
+    isSending,
+    sessionIsVisible,
+    submissionError,
+  ]);
 
   useEffect(() => {
     if (!active) return;
@@ -397,10 +426,9 @@ export function useAppAnnotationController({
   }
 
   const actionLabel =
-    active && sessionThreadId === threadId
-    ? "Stop annotating Morpheus UI (Esc)"
-    : "Annotate Morpheus UI";
-  const sessionIsVisible = active && sessionThreadId === threadId;
+    sessionIsVisible
+      ? "Stop annotating Morpheus UI (Esc)"
+      : "Annotate Morpheus UI";
   const action = (
     <div
       className="app-annotation-action"
@@ -426,14 +454,16 @@ export function useAppAnnotationController({
   const overlays = sessionIsVisible ? (
     <div
       className="app-annotation-overlays"
-      aria-hidden="true"
       {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "overlays" }}
     >
       {candidate?.isConnected ? (
         <div
           className="app-annotation-outline prospective"
+          aria-hidden="true"
           style={rectStyle(candidate.getBoundingClientRect())}
+          {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "visual" }}
         >
+          <OutlineHitTargets />
           <span className="app-annotation-badge prospective">
             {nextOrdinalRef.current}
           </span>
@@ -447,117 +477,113 @@ export function useAppAnnotationController({
             className={`app-annotation-outline committed ${
               record.selection.id === currentSelectionId ? "current" : ""
             }`}
+            aria-hidden="true"
             style={rectStyle(record.element.getBoundingClientRect())}
+            {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "visual" }}
           >
+            <OutlineHitTargets />
             <span className="app-annotation-badge committed">
               {record.selection.ordinal}
             </span>
           </div>
         );
       })}
+      {currentRecord?.element?.isConnected ? (
+        <form
+          ref={editorRef}
+          className={`app-annotation-editor ${
+            editorPosition(
+              currentRecord.element.getBoundingClientRect(),
+              editorRef.current?.getBoundingClientRect(),
+            ).placement
+          }`}
+          aria-label="App annotation comment"
+          data-placement={
+            editorPosition(
+              currentRecord.element.getBoundingClientRect(),
+              editorRef.current?.getBoundingClientRect(),
+            ).placement
+          }
+          style={editorStyle(
+            currentRecord.element.getBoundingClientRect(),
+            editorRef.current?.getBoundingClientRect(),
+          )}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void sendNow();
+          }}
+          {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "editor" }}
+        >
+          <span className="app-annotation-editor-arrow" aria-hidden="true" />
+          <div className="app-annotation-editor-content">
+            <div className="app-annotation-editor-summary">
+              #{currentRecord.selection.ordinal} ·{" "}
+              {currentRecord.selection.summary}
+            </div>
+            <label className="app-annotation-editor-field">
+              <textarea
+                ref={commentRef}
+                aria-label={`Comment for selection #${currentRecord.selection.ordinal}`}
+                value={currentRecord.selection.comment}
+                disabled={isSending}
+                maxLength={1_200}
+                placeholder="Describe what should change…"
+                onChange={(event) => updateCurrentComment(event.target.value)}
+              />
+            </label>
+            {submissionError ? (
+              <div className="app-annotation-editor-error" role="alert">
+                {submissionError}
+              </div>
+            ) : null}
+            <div className="app-annotation-editor-actions">
+              <button type="button" disabled={isSending} onClick={() => close()}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSending || !allCommentsPresent}
+                onClick={addToPrompt}
+              >
+                Add to prompt
+              </button>
+              <button
+                ref={sendRef}
+                type="submit"
+                disabled={isSending || !allCommentsPresent}
+              >
+                {isSending ? "Sending…" : "Send now"}
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : null}
     </div>
   ) : null;
 
-  const draftCard =
-    sessionIsVisible && sortedRecords.length > 0 ? (
-      <section
-        className="app-annotation-draft-card"
-        aria-label="Annotation draft"
-        {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "draft-card" }}
-      >
-        <div className="app-annotation-draft-heading">
-          <div>
-            <strong>Annotation draft</strong>
-            <span>
-              {sortedRecords.length}{" "}
-              {sortedRecords.length === 1 ? "selection" : "selections"}
-            </span>
-          </div>
-        </div>
-        <div
-          className="app-annotation-selection-list"
-          role="listbox"
-          aria-label="Selected app elements"
-        >
-          {sortedRecords.map((record, index) => (
-            <div
-              key={`${record.selection.id}:${record.selection.ordinal}`}
-              className={`app-annotation-selection-row ${
-                record.selection.id === currentSelectionId ? "current" : ""
-              }`}
-              role="option"
-              aria-selected={record.selection.id === currentSelectionId}
-              aria-disabled={isSending}
-              aria-posinset={index + 1}
-              aria-setsize={sortedRecords.length}
-              tabIndex={record.selection.id === currentSelectionId ? 0 : -1}
-              onClick={() => {
-                if (sendingRef.current) return;
-                setCurrentSelectionId(record.selection.id);
-                window.setTimeout(() => commentRef.current?.focus(), 0);
-              }}
-            >
-              <strong>#{record.selection.ordinal}</strong>
-              <span>
-                {record.selection.summary}
-                {!record.element ? " · Target changed" : ""}
-              </span>
-              <button
-                type="button"
-                aria-label={`Remove selection ${record.selection.ordinal}`}
-                disabled={isSending}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  removeSelection(record.selection.id);
-                }}
-              >
-                <XIcon />
-              </button>
-            </div>
-          ))}
-        </div>
-        {currentRecord ? (
-          <label className="app-annotation-comment-field">
-            <span>Comment for selection #{currentRecord.selection.ordinal}</span>
-            <textarea
-              ref={commentRef}
-              value={currentRecord.selection.comment}
-              disabled={isSending}
-              maxLength={1_200}
-              placeholder="Describe what should change…"
-              onChange={(event) => updateCurrentComment(event.target.value)}
-            />
-          </label>
-        ) : null}
-        {submissionError ? (
-          <div className="app-annotation-error" role="alert">
-            {submissionError}
-          </div>
-        ) : null}
-        <div className="app-annotation-draft-actions">
-          <button type="button" disabled={isSending} onClick={() => close()}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={isSending || !allCommentsPresent}
-            onClick={addToPrompt}
-          >
-            Add to prompt
-          </button>
-          <button
-            ref={sendRef}
-            type="button"
-            disabled={isSending || !allCommentsPresent}
-            onClick={() => void sendNow()}
-          >
-            {isSending ? "Sending…" : "Send now"}
-          </button>
-        </div>
-      </section>
-    ) : null;
+  return { action, overlays };
+}
 
-  return { action, draftCard, overlays };
+function OutlineHitTargets() {
+  return (
+    <>
+      <span className="app-annotation-outline-hit top" />
+      <span className="app-annotation-outline-hit right" />
+      <span className="app-annotation-outline-hit bottom" />
+      <span className="app-annotation-outline-hit left" />
+    </>
+  );
+}
+
+function annotationOwnerFromEvent(event: Pick<Event, "composedPath">) {
+  for (const value of event.composedPath()) {
+    if (!(value instanceof Element)) continue;
+    const owner = value.closest(`[${APP_ANNOTATION_OWNER_ATTRIBUTE}]`);
+    if (owner) {
+      return owner.getAttribute(APP_ANNOTATION_OWNER_ATTRIBUTE);
+    }
+  }
+  return null;
 }
 
 function rectStyle(rect: DOMRect) {
@@ -567,4 +593,23 @@ function rectStyle(rect: DOMRect) {
     width: rect.width,
     height: rect.height,
   };
+}
+
+function editorPosition(target: DOMRect, editor?: DOMRect) {
+  return positionAnnotationEditor({
+    target,
+    editorWidth: editor?.width ?? Math.min(340, Math.max(0, innerWidth - 24)),
+    editorHeight: editor?.height ?? 168,
+    viewportWidth: innerWidth,
+    viewportHeight: innerHeight,
+  });
+}
+
+function editorStyle(target: DOMRect, editor?: DOMRect) {
+  const position = editorPosition(target, editor);
+  return {
+    left: position.left,
+    top: position.top,
+    "--app-annotation-arrow-left": `${position.arrowLeft}px`,
+  } as CSSProperties;
 }

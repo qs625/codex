@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { positionAnnotationEditor } from "../lib/annotationGeometry";
+
 test("App annotation exposes one global entry with no start modal", () => {
   const source = readFileSync(
     new URL("./AppAnnotation.tsx", import.meta.url),
@@ -50,23 +52,74 @@ test("App annotation owns monotonic ordinals and exact dual actions", () => {
   assert.doesNotMatch(source, /capturePage|canvas|PNG|blob|hash/);
 });
 
-test("production styles use solid overlays and a normal-flow draft card", () => {
+test("production styles match Browser overlays and anchored editor", () => {
   const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(
     styles,
-    /\.app-annotation-outline\.prospective\s*\{[^}]*border:\s*1\.5px solid #60a5fa/s,
+    /\.app-annotation-outline\s*\{[^}]*border:\s*2px solid #2563eb[^}]*border-radius:\s*3px/s,
   );
   assert.match(
     styles,
-    /\.app-annotation-outline\.committed\s*\{[^}]*border:\s*2px solid #0b57d0/s,
+    /\.app-annotation-outline\.prospective\s*\{[^}]*background:\s*rgba\(37,\s*99,\s*235,\s*0\.04\)/s,
   );
   assert.match(
     styles,
-    /\.app-annotation-draft-card\s*\{[^}]*position:\s*static/s,
+    /\.app-annotation-outline\.committed\s*\{[^}]*background:\s*rgba\(37,\s*99,\s*235,\s*0\.08\)[^}]*opacity:\s*0\.45/s,
+  );
+  assert.match(
+    styles,
+    /\.app-annotation-badge\s*\{[^}]*width:\s*20px[^}]*height:\s*20px[^}]*border-radius:\s*999px[^}]*background:\s*#2563eb/s,
+  );
+  assert.match(
+    styles,
+    /\.app-annotation-editor\s*\{[^}]*position:\s*fixed[^}]*width:\s*min\(340px,\s*calc\(100vw - 24px\)\)[^}]*background:\s*#202124/s,
   );
   assert.doesNotMatch(
     styles,
-    /\.app-annotation-outline\.(?:prospective|committed)\s*\{[^}]*dashed/s,
+    /#60a5fa[^}]*app-annotation-outline|#0b57d0[^}]*app-annotation-outline|app-annotation-draft-card/,
+  );
+});
+
+test("annotation editor geometry prefers below then flips and clamps", () => {
+  assert.deepEqual(
+    positionAnnotationEditor({
+      target: { x: 80, y: 100, width: 120, height: 32 },
+      editorWidth: 340,
+      editorHeight: 160,
+      viewportWidth: 800,
+      viewportHeight: 600,
+    }),
+    { left: 80, top: 140, arrowLeft: 52, placement: "below" },
+  );
+  assert.deepEqual(
+    positionAnnotationEditor({
+      target: { x: 380, y: 390, width: 40, height: 32 },
+      editorWidth: 340,
+      editorHeight: 180,
+      viewportWidth: 400,
+      viewportHeight: 450,
+    }),
+    { left: 48, top: 202, arrowLeft: 312, placement: "above" },
+  );
+  assert.deepEqual(
+    positionAnnotationEditor({
+      target: { x: -40, y: -20, width: 20, height: 10 },
+      editorWidth: 176,
+      editorHeight: 200,
+      viewportWidth: 200,
+      viewportHeight: 300,
+    }),
+    { left: 12, top: 12, arrowLeft: 12, placement: "below" },
+  );
+  assert.deepEqual(
+    positionAnnotationEditor({
+      target: { x: 190, y: 100, width: 20, height: 20 },
+      editorWidth: 340,
+      editorHeight: 600,
+      viewportWidth: 200,
+      viewportHeight: 300,
+    }),
+    { left: 12, top: 12, arrowLeft: 180, placement: "above" },
   );
 });
 
