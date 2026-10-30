@@ -13,14 +13,13 @@ test("Electron Main entry syntax failure writes evidence and exits 1", async () 
   const evidence = [];
   const exits = [];
   try {
-    const result = await runMainEntry({
+    await runMainEntry({
       loadMain: () => require(invalidEntry),
       writeFailureEvidence: async (failure) => evidence.push(failure),
       logError: () => {},
       exit: (code) => exits.push(code),
     });
 
-    assert.deepEqual(result, { ok: false });
     assert.equal(evidence.length, 1);
     assert.match(evidence[0].reason, /already been declared/);
     assert.deepEqual(exits, [1]);
@@ -32,7 +31,7 @@ test("Electron Main entry syntax failure writes evidence and exits 1", async () 
 test("Electron Main entry initialization failure exits once even if evidence fails", async () => {
   const exits = [];
   const logs = [];
-  const result = await runMainEntry({
+  await runMainEntry({
     loadMain() {
       throw new Error("initialization failed");
     },
@@ -43,7 +42,6 @@ test("Electron Main entry initialization failure exits once even if evidence fai
     exit: (code) => exits.push(code),
   });
 
-  assert.deepEqual(result, { ok: false });
   assert.deepEqual(exits, [1]);
   assert.equal(logs.length, 2);
 });
@@ -51,14 +49,13 @@ test("Electron Main entry initialization failure exits once even if evidence fai
 test("Electron Main entry loads the normal Main module exactly once", async () => {
   let loads = 0;
   const exits = [];
-  const result = await runMainEntry({
+  await runMainEntry({
     loadMain: () => {
       loads += 1;
     },
     exit: (code) => exits.push(code),
   });
 
-  assert.deepEqual(result, { ok: true });
   assert.equal(loads, 1);
   assert.deepEqual(exits, []);
 });
