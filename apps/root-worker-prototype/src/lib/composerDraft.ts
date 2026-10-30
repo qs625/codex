@@ -14,11 +14,13 @@ export type ComposerDraftsByThreadId = Record<string, ComposerDraft>;
 export type SubmittedComposerDraftConsumption = {
   remainingDraft: ComposerDraft | null;
   consumedImages: ComposerImage[];
+  consumedAnnotations: ConversationAnnotationDraft[];
 };
 
 export type ComposerDraftStoreConsumption = {
   draftsByThreadId: ComposerDraftsByThreadId;
   consumedImages: ComposerImage[];
+  consumedAnnotations: ConversationAnnotationDraft[];
 };
 
 export type GoalComposerCommand =
@@ -114,6 +116,7 @@ export function planSubmittedComposerDraftConsumption(
     return {
       remainingDraft: currentDraft,
       consumedImages: [],
+      consumedAnnotations: [],
     };
   }
 
@@ -141,6 +144,7 @@ export function planSubmittedComposerDraftConsumption(
         ? null
         : remainingDraft,
     consumedImages,
+    consumedAnnotations: submittedAnnotations,
   };
 }
 
@@ -166,6 +170,7 @@ export function consumeSubmittedComposerDraft(
     return {
       draftsByThreadId,
       consumedImages: [],
+      consumedAnnotations: [],
     };
   }
 
@@ -177,6 +182,7 @@ export function consumeSubmittedComposerDraft(
     return {
       draftsByThreadId,
       consumedImages: [],
+      consumedAnnotations: [],
     };
   }
 
@@ -188,7 +194,39 @@ export function consumeSubmittedComposerDraft(
         }
       : clearComposerDraft(draftsByThreadId, threadId),
     consumedImages: consumption.consumedImages,
+    consumedAnnotations: consumption.consumedAnnotations,
   };
+}
+
+export function removeConversationAnnotationSnapshot(
+  draftsByThreadId: ComposerDraftsByThreadId,
+  threadId: string,
+  annotation: ConversationAnnotationDraft,
+): ComposerDraftsByThreadId {
+  const currentDraft = draftsByThreadId[threadId];
+  if (!currentDraft) {
+    return draftsByThreadId;
+  }
+  const currentAnnotations = currentDraft.annotations ?? [];
+  const annotations = currentAnnotations.filter(
+    (candidate) =>
+      candidate.id !== annotation.id ||
+      candidate.threadId !== annotation.threadId ||
+      candidate.revision !== annotation.revision,
+  );
+  if (annotations.length === currentAnnotations.length) {
+    return draftsByThreadId;
+  }
+  const nextDraft = { ...currentDraft, annotations };
+  if (
+    !nextDraft.text &&
+    nextDraft.skills.length === 0 &&
+    nextDraft.images.length === 0 &&
+    annotations.length === 0
+  ) {
+    return clearComposerDraft(draftsByThreadId, threadId);
+  }
+  return { ...draftsByThreadId, [threadId]: nextDraft };
 }
 
 function hasSkillPrefix(current: DraftSkill[], submitted: DraftSkill[]) {

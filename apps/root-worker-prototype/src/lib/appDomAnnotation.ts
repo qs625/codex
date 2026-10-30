@@ -3,6 +3,77 @@ export const APP_ANNOTATION_OWNER_ATTRIBUTE = "data-app-annotation-owner";
 const MAX_DESCRIPTOR_TEXT = 512;
 const MAX_ANCESTRY_HINTS = 5;
 
+export function normalizeAppAnnotationComment(comment: string): string {
+  return comment.trim();
+}
+
+export function appAnnotationBatchComment(
+  selections: Array<{ ordinal: number; comment: string }>,
+): string {
+  return selections
+    .flatMap((selection) => {
+      const comment = normalizeAppAnnotationComment(selection.comment);
+      return comment ? [`#${selection.ordinal} ${comment}`] : [];
+    })
+    .join("\n")
+    .slice(0, 1_200);
+}
+
+export function appAnnotationSnapshotKey(
+  selections: Array<{
+    id: string;
+    ordinal: number;
+    summary: string;
+    comment: string;
+    descriptor: AppDomAnnotationDescriptor;
+  }>,
+): string {
+  return JSON.stringify(
+    [...selections]
+      .sort((left, right) => left.ordinal - right.ordinal)
+      .map((selection) => ({
+        ...selection,
+        comment: normalizeAppAnnotationComment(selection.comment),
+      })),
+  );
+}
+
+type AppAnnotationSnapshotIdentity = {
+  threadId: string;
+  id: string;
+  revision: number;
+  selections: Parameters<typeof appAnnotationSnapshotKey>[0];
+};
+
+export function resolveAppAnnotationConfirmedConsumption({
+  editingDraft,
+  liveSnapshotKey,
+  snapshotPresent,
+  consumedAnnotations,
+}: {
+  editingDraft: AppAnnotationSnapshotIdentity | null;
+  liveSnapshotKey: string;
+  snapshotPresent: boolean;
+  consumedAnnotations: AppAnnotationSnapshotIdentity[];
+}): "close" | "detach-snapshot" | "ignore" {
+  if (!editingDraft) {
+    return "ignore";
+  }
+  const consumed = consumedAnnotations.some(
+    (annotation) =>
+      annotation.threadId === editingDraft.threadId &&
+      annotation.id === editingDraft.id &&
+      annotation.revision === editingDraft.revision,
+  );
+  if (!consumed) {
+    return "ignore";
+  }
+  return snapshotPresent &&
+    appAnnotationSnapshotKey(editingDraft.selections) === liveSnapshotKey
+    ? "close"
+    : "detach-snapshot";
+}
+
 export type AppDomAnnotationDescriptor = {
   surface: "morpheus_app";
   region: "conversation" | "projects" | "workspace" | "app_chrome";

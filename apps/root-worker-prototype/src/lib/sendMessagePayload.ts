@@ -1,8 +1,15 @@
 import type { ComposerDraft } from "./composerDraft";
 import type { RunConfigSelection } from "./runConfig";
 import type { Thread } from "../types";
+import type { ConversationAnnotationDraft } from "./browserAnnotation";
 
 export type RunConfigOverride = RunConfigSelection;
+export type ConversationAnnotationPayload =
+  ConversationAnnotationDraft extends infer Annotation
+    ? Annotation extends ConversationAnnotationDraft
+      ? Omit<Annotation, "threadId"> & { destinationThreadId: string }
+      : never
+    : never;
 export type ThreadRunConfigSelection = {
   model: string | null;
   modelProvider: string | null;
@@ -47,6 +54,16 @@ export function buildSendMessagePayload({
   thread: Thread | null;
   threadId: string;
 }) {
+  const annotations = draft.annotations?.map((annotation) => {
+    if (annotation.threadId !== threadId) {
+      throw new TypeError("Annotation does not match the destination thread");
+    }
+    const { threadId: _annotationThreadId, ...content } = annotation;
+    return {
+      ...content,
+      destinationThreadId: threadId,
+    } satisfies ConversationAnnotationPayload;
+  });
   return {
     threadId,
     model: thread?.model ?? null,
@@ -62,8 +79,6 @@ export function buildSendMessagePayload({
       mimeType,
       bytes,
     })),
-    ...(draft.annotations?.length
-      ? { annotations: draft.annotations }
-      : {}),
+    ...(annotations?.length ? { annotations } : {}),
   };
 }

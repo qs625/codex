@@ -72,6 +72,66 @@ function makeTurn(): Turn {
   };
 }
 
+function makeAnnotationDraft(
+  sourceType: "browser_dom" | "app_dom" = "browser_dom",
+): ComposerDraft {
+  const shared = {
+    version: 1 as const,
+    revision: 1,
+    id: `annotation-${sourceType}`,
+    threadId: "cp-http-api-root",
+    comment: "Clarify this.",
+    createdAtMs: 1,
+  };
+  return {
+    text: "",
+    skills: [],
+    images: [],
+    annotations: [
+      sourceType === "browser_dom"
+        ? {
+            ...shared,
+            source: {
+              type: "browser_dom",
+              annotationSessionId: "session-1",
+              browserTabId: "tab-1",
+              page: { url: "https://example.com", title: "Example" },
+            },
+            selections: [
+              {
+                id: "selection-1",
+                summary: "Save",
+                selectorHint: "button",
+                role: "button",
+                bounds: { x: 0, y: 0, width: 10, height: 10 },
+              },
+            ],
+          }
+        : {
+            ...shared,
+            source: { type: "app_dom", surface: "morpheus_app" },
+            selections: [
+              {
+                id: "selection-1",
+                ordinal: 1,
+                summary: "Assistant response",
+                comment: "Clarify this.",
+                descriptor: {
+                  surface: "morpheus_app",
+                  region: "conversation",
+                  tag: "article",
+                  role: "article",
+                  label: "Assistant response",
+                  textExcerpt: null,
+                  ancestryHints: [],
+                },
+              },
+            ],
+          },
+    ],
+  };
+}
+
 test("submitThreadMessage sends to the selected thread without subscribing", async () => {
   const calls: string[] = [];
   const sentPayloads: SendMessagePayload[] = [];
@@ -146,6 +206,67 @@ test("submitThreadMessage leaves draft and images intact when send fails", async
   );
 
   assert.deepEqual(calls, ["send"]);
+});
+
+test("annotation submission clears only after confirmed send success and survives failure", async () => {
+  for (const sourceType of ["browser_dom", "app_dom"] as const) {
+    const successfulDraft = makeAnnotationDraft(sourceType);
+    const successfulGate = createThreadMessageSubmissionGate();
+    const successfulAttempt = beginThreadMessageSubmission(
+      successfulGate,
+      successfulDraft,
+    );
+    assert.ok(successfulAttempt);
+    let consumed = false;
+    await submitThreadMessage({
+      attempt: successfulAttempt,
+      thread: makeThread(),
+      threadId: "cp-http-api-root",
+      submissionGate: successfulGate,
+      sendMessage: async (payload) => {
+        assert.deepEqual(
+          payload.annotations?.map((annotation) => ({
+            destinationThreadId: annotation.destinationThreadId,
+            sourceType: annotation.source.type,
+          })),
+          [{ destinationThreadId: "cp-http-api-root", sourceType }],
+        );
+        return {};
+      },
+      applyTurn: () => {},
+      consumeDraft: () => {
+        consumed = true;
+      },
+    });
+    assert.equal(consumed, true);
+
+    const failedDraft = makeAnnotationDraft(sourceType);
+    const failedGate = createThreadMessageSubmissionGate();
+    const failedAttempt = beginThreadMessageSubmission(
+      failedGate,
+      failedDraft,
+    );
+    assert.ok(failedAttempt);
+    consumed = false;
+    await assert.rejects(
+      submitThreadMessage({
+        attempt: failedAttempt,
+        thread: makeThread(),
+        threadId: "cp-http-api-root",
+        submissionGate: failedGate,
+        sendMessage: async () => {
+          throw new Error("turn/start rejected");
+        },
+        applyTurn: () => {},
+        consumeDraft: () => {
+          consumed = true;
+        },
+      }),
+      /turn\/start rejected/,
+    );
+    assert.equal(consumed, false);
+    assert.ok(beginThreadMessageSubmission(failedGate, failedDraft));
+  }
 });
 
 test("submitThreadMessage owns one pending attempt across repeated submit triggers", async () => {

@@ -95,6 +95,7 @@ function Harness() {
       }
     },
     reopenRequest,
+    confirmedConsumption: null,
   });
 
   window.appAnnotationHarness = {
@@ -159,9 +160,18 @@ function Harness() {
         </button>
       </aside>
       <section data-testid="conversation">
-        {[1, 2, 3, 4].map((target) => (
+        <button
+          data-testid="business-target-1"
+          onPointerDown={() => {
+            pointerDownCount += 1;
+          }}
+          type="button"
+        >
+          Business target 1
+        </button>
+        {[2, 3, 4].map((target) => (
           <button
-            key={target}
+            key={`${threadId ?? "no-thread"}-${target}`}
             data-testid={`business-target-${target}`}
             onPointerDown={() => {
               pointerDownCount += 1;

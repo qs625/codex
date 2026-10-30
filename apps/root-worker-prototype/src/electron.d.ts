@@ -721,7 +721,7 @@ declare global {
           mimeType: string;
           bytes: ArrayBuffer;
         }>;
-        annotations?: import("./lib/browserAnnotation").ConversationAnnotationDraft[];
+        annotations?: import("./lib/sendMessagePayload").ConversationAnnotationPayload[];
         expectedTurnId?: string | null;
       }) => Promise<unknown>;
       interruptTurn: (payload: {

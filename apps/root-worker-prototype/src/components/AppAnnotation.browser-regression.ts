@@ -301,6 +301,14 @@ test(
       );
       const comment = page.getByPlaceholder("Describe what should change…");
       assert.equal(await comment.evaluate((element) => document.activeElement === element), true);
+      assert.equal(
+        await page.getByRole("button", { name: "Add to prompt" }).isEnabled(),
+        true,
+      );
+      assert.equal(
+        await page.getByRole("button", { name: "Send now" }).isEnabled(),
+        true,
+      );
       await comment.fill("One");
 
       for (const [target, ordinal, comment] of [
@@ -411,11 +419,16 @@ test(
       assert.deepEqual(composerAfterAdd.skills, composerBefore.skills);
       assert.equal(composerAfterAdd.annotations.length, 1);
       assert.equal(await page.getByLabel("Annotation draft").count(), 0);
-      assert.equal(await editor.count(), 0);
+      assert.equal(await editor.count(), 1);
+      assert.equal(await committed.count(), 3);
+      assert.equal(
+        await page
+          .getByRole("button", { name: "✓ Added to prompt" })
+          .isDisabled(),
+        true,
+      );
       await page.getByTestId("composer-annotation-card").waitFor();
 
-      await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
-      await editor.waitFor();
       await page.getByTestId("business-target-4").click();
       await page.evaluate(() => {
         (document.activeElement as HTMLElement | null)?.blur();
@@ -429,6 +442,7 @@ test(
       );
       await page.getByTestId("business-target-4").click();
       await page.getByPlaceholder("Describe what should change…").fill("Five");
+      await page.getByRole("button", { name: "Update prompt" }).waitFor();
       assert.deepEqual(
         await page
           .locator(".app-annotation-badge.committed")
@@ -506,8 +520,10 @@ test(
       assert.equal(await committed.count(), 0);
 
       await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
+      await page.getByTestId("business-target-2").click();
       await page.getByTestId("business-target-1").click();
       await editor.waitFor();
+      assert.equal(await committed.count(), 2);
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-2"),
       );
@@ -516,12 +532,21 @@ test(
         .getByRole("button", { name: "Annotate Morpheus UI" })
         .waitFor();
       assert.equal(await committed.count(), 0);
+      const pointerCountOnOtherThread = await page.evaluate(
+        () => window.appAnnotationHarness.pointerDownCount(),
+      );
+      await page.getByTestId("business-target-2").click();
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.pointerDownCount()),
+        pointerCountOnOtherThread + 1,
+      );
 
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-1"),
       );
-      await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
       await editor.waitFor();
+      assert.equal(await committed.count(), 2);
+      assert.match(await editor.textContent(), /#2 · Business target 1/);
       await page.evaluate(() => window.appAnnotationHarness.switchThread(null));
       await editor.waitFor({ state: "detached" });
       assert.equal(await trigger.isDisabled(), true);
@@ -529,7 +554,6 @@ test(
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-1"),
       );
-      await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
       await editor.waitFor();
       await page.evaluate(() => window.appAnnotationHarness.deferNextSend());
       await page.getByRole("button", { name: "Send now" }).click();
@@ -540,23 +564,18 @@ test(
       await editor.waitFor({ state: "detached" });
       assert.equal(await committed.count(), 0);
       await page.evaluate(() => window.appAnnotationHarness.rejectDeferredSend());
-      await page
-        .getByRole("button", { name: "Annotate Morpheus UI" })
-        .waitFor();
-      await page.waitForFunction(() => {
-        const button = document.querySelector<HTMLButtonElement>(
-          ".app-annotation-trigger",
-        );
-        return (
-          button &&
-          !button.disabled &&
-          button.getAttribute("aria-pressed") === "false"
-        );
-      });
+      assert.equal(await trigger.isDisabled(), true);
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-1"),
       );
-      assert.equal(await editor.count(), 0);
+      await editor.waitFor();
+      await page.getByRole("alert").waitFor();
+      assert.equal(await committed.count(), 2);
+      await page.waitForFunction(
+        () => document.activeElement?.textContent === "Send now",
+      );
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await editor.waitFor({ state: "detached" });
 
       await page.evaluate(() =>
         window.appAnnotationHarness.setStaleTargetVisible(true),
@@ -568,13 +587,14 @@ test(
         window.appAnnotationHarness.setStaleTargetVisible(false),
       );
       await editor.waitFor({ state: "detached" });
-      await page
-        .getByRole("button", { name: "Annotate Morpheus UI" })
-        .waitFor();
-
+      assert.equal(await trigger.getAttribute("aria-pressed"), "true");
       await page.evaluate(() =>
         window.appAnnotationHarness.setStaleTargetVisible(true),
       );
+      await editor.waitFor();
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await editor.waitFor({ state: "detached" });
+
       await page.getByRole("button", { name: "Annotate Morpheus UI" }).click();
       await page.getByTestId("business-target-stale").click();
       await page
@@ -588,18 +608,19 @@ test(
       );
       await editor.waitFor({ state: "detached" });
       await page.evaluate(() => window.appAnnotationHarness.rejectDeferredSend());
-      await page.waitForFunction(() => {
-        const button = document.querySelector<HTMLButtonElement>(
-          ".app-annotation-trigger",
-        );
-        return (
-          button &&
-          !button.disabled &&
-          button.getAttribute("aria-pressed") === "false"
-        );
-      });
+      assert.equal(await trigger.getAttribute("aria-pressed"), "true");
       assert.equal(await committed.count(), 0);
       assert.equal(await editor.count(), 0);
+      await page.evaluate(() =>
+        window.appAnnotationHarness.setStaleTargetVisible(true),
+      );
+      await editor.waitFor();
+      await page.getByRole("alert").waitFor();
+      await page.waitForFunction(
+        () => document.activeElement?.textContent === "Send now",
+      );
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await editor.waitFor({ state: "detached" });
 
       await page.evaluate(() => window.appAnnotationHarness.setCollapsed(true));
       await page.setViewportSize({ width: 400, height: 900 });
