@@ -17,10 +17,11 @@ stop new work and complete the final audit and report.
   depends_on: first Electron candidate closed NO-GO because ancestor `6606860c5` already removed it
   files: bounded 1–2 file candidate under `apps/root-worker-prototype/electron`, excluding main/preload/navigation/relaunch/Launcher
   base_commit: `0b6c1b28e`
-  status: in_progress
-  next_action: Find at most one new evidence-backed deletion or narrowing, fixed-review it, then validate; return NO-GO if none is safe.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Batch this low-risk Electron production deletion into the next complete Runtime Capsule.
+  validation: Fixed reviewer PASS before validation; threadConfig 11/11, syntax/entry gates, targeted Prettier, production frontend build, exact symbol inventory, and diff check pass.
+  commit: `b49b24a3a`
+  pending_capsule_delivery: true
 
 - id: `round7-frontend-boundary`
   owner: `/self/owner_dev_2`
@@ -44,10 +45,11 @@ stop new work and complete the final audit and report.
   depends_on: first frontend tranche merged; checkout must fast-forward before work
   files: bounded 1–2 file candidate under `apps/root-worker-prototype/src/lib`, excluding configSettings and retained broad NO-GO areas
   base_commit: latest canonical after synchronization
-  status: in_progress
-  next_action: Find at most one new evidence-backed deletion or narrowing, fixed-review it, then validate; return NO-GO if none is safe.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Batch this low-risk frontend production deletion into the next complete Runtime Capsule.
+  validation: Fixed reviewer PASS before validation; three Conversation suites 192/192, targeted Prettier, production frontend build, exact symbol inventory, and diff check pass.
+  commit: `5a9ebcbcb`
+  pending_capsule_delivery: true
 
 - id: `round7-rust-surface-b`
   owner: `/self/owner_dev_3`
@@ -57,8 +59,48 @@ stop new work and complete the final audit and report.
   depends_on: state/state-api/transport audit closed reviewed NO-GO; checkout must fast-forward before work
   files: bounded 1–2 file candidate under app-server-protocol/app-server, excluding wire/schema/generated/state-machine paths
   base_commit: latest canonical after synchronization
+  status: merged_pending_capsule
+  next_action: Batch this low-risk app-server inlining into the next complete Runtime Capsule; separately diagnose the downstream focused integration failure.
+  validation: Fixed reviewer PASS before validation; targeted rustfmt, exact symbol inventory, diff check, and debug app-server build pass. Focused auth-refresh test reaches and passes the unchanged reason mapping assertion, then fails because the retry still uses the initial token; baseline status is under separate diagnosis.
+  commit: `564871503`
+  pending_capsule_delivery: true
+
+- id: `round7-external-auth-refresh-diagnosis`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `bugdiag/external-auth-refresh-token-reuse`
+  task_type: diagnosis_only
+  depends_on: downstream failure observed while validating `564871503`
+  files: read-only inspection of app-server account test, auth cache/update, and retry path
+  base_commit: latest canonical after synchronization
   status: in_progress
-  next_action: Find at most one internal helper/adapter deletion or narrowing, fixed-review it, then validate; return NO-GO if none is safe.
+  next_action: Prove baseline behavior and locate the failing layer; report a separate fix brief if warranted, without modifying code.
+  validation: pending
+  commit: none
+
+- id: `round7-electron-surface-c`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round7-electron-surface-c`
+  task_type: electron_surface_audit
+  depends_on: surface-b merged; checkout must fast-forward before work
+  files: bounded thread-list/self-project/config-adjacent Electron candidate, excluding retained high-risk areas
+  base_commit: latest canonical after synchronization
+  status: in_progress
+  next_action: Find at most one new evidence-backed deletion or narrowing, fixed-review it, then validate; return NO-GO if none is safe.
+  validation: pending
+  commit: pending
+
+- id: `round7-frontend-boundary-c`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round7-frontend-boundary-c`
+  task_type: frontend_surface_audit
+  depends_on: surface-b merged; checkout must fast-forward before work
+  files: bounded 1–2 file candidate under `src/lib`, excluding prior Round7 files and retained broad NO-GO areas
+  base_commit: latest canonical after synchronization
+  status: in_progress
+  next_action: Find at most one new evidence-backed deletion or narrowing, fixed-review it, then validate; return NO-GO if none is safe.
   validation: pending
   commit: pending
 
