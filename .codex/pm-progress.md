@@ -9,27 +9,27 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 - id: design-app-annotate-revision-6
   owner: `/self/ui_design`
-  checkout: design thread; no development checkout
+  checkout: design thread; `/self/owner_dev_3` implementation paused
   branch: main design-only revision
   task_type: ui_workflow_design_correction
   depends_on: installed Revision 5 and `.morpheus/design/annotate-self/review.html`
-  files: `.morpheus/design/annotate-self/review.html` and its `assets/` only
-  base_commit: `c42baf113`
-  status: design_complete_awaiting_user_approval
-  next_action: Present Revision 6 and its global button/composer-card tradeoff to the user; do not assign implementation until the user explicitly approves this design.
+  files: `.morpheus/design/annotate-self/review.html`; sidebar global chrome; AppAnnotation controller; composer normal-flow annotation draft card; focused styles, fixtures and tests
+  base_commit: `11532c4a1`
+  status: design_revision_in_progress
+  next_action: Revise the authoritative board so committed App DOM selections use solid outlines and show immutable ordinals immediately at selection commit, while hover remains unnumbered; obtain fixed reviewer PASS and return to the user for renewed explicit approval before resuming owner_dev_3.
   validation: User explicitly rejected the installed Projects-header placement and Annotate popup. No product implementation may begin before the revised authoritative board passes review and the user explicitly confirms it.
   commit: `d810d4172`
 
 - id: design-inter-agent-message-bubbles
-  owner: `/self/ui_design_2`
-  checkout: design thread; no development checkout
-  branch: main design-only revision
-  task_type: ui_conversation_design_correction
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `feature/inter-agent-message-bubbles`
+  task_type: frontend_conversation_ui_correction
   depends_on: installed display-only inter-agent messages and `.morpheus/design/inter-agent-chat/review.html`
-  files: `.morpheus/design/inter-agent-chat/review.html` and its `assets/` only
-  base_commit: `da5051a0f`
-  status: design_complete_awaiting_user_approval
-  next_action: Present the revised authoritative board and tradeoffs to the user; do not assign implementation until the user explicitly approves this design.
+  files: `.morpheus/design/inter-agent-chat/review.html`; Conversation inter-agent avatar/bubble rendering; identity metadata projection; focused styles, fixtures and tests
+  base_commit: `11532c4a1`
+  status: user_approved_implementation_in_progress
+  next_action: Owner implements normal-message avatar/bubble grammar while preserving display-only typed semantics, completes focused/browser validation and fixed independent review, then returns a clean commit for PM acceptance and Git merge.
   validation: User explicitly requested normal-message-like avatars and message bubbles. The redesign must not reintroduce You/Parent labels, direction headers, full agent paths, lifecycle rows, composer recipient behavior or heavy audit cards.
   commit: `e9200e023`
 
