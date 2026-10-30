@@ -24,6 +24,7 @@ declare global {
       rejectDeferredSend: () => void;
       sendCount: () => number;
       setCollapsed: (collapsed: boolean) => void;
+      setStaleTargetVisible: (visible: boolean) => void;
       switchThread: (threadId: string | null) => void;
     };
   }
@@ -55,6 +56,7 @@ function Harness() {
   } | null>(null);
   const [, rerender] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
+  const [staleTargetVisible, setStaleTargetVisible] = useState(true);
   const [threadId, setThreadId] = useState<string | null>("thread-1");
 
   const latestAppAnnotation =
@@ -120,6 +122,7 @@ function Harness() {
     },
     sendCount: () => sendCount,
     setCollapsed,
+    setStaleTargetVisible,
     switchThread: setThreadId,
   };
 
@@ -168,9 +171,29 @@ function Harness() {
             Business target {target}
           </button>
         ))}
+        <button
+          data-testid="business-target-edge"
+          onPointerDown={() => {
+            pointerDownCount += 1;
+          }}
+          style={{ position: "fixed", right: 4, bottom: 24 }}
+          type="button"
+        >
+          Edge target
+        </button>
+        {staleTargetVisible ? (
+          <button
+            data-testid="business-target-stale"
+            onPointerDown={() => {
+              pointerDownCount += 1;
+            }}
+            type="button"
+          >
+            Stale target
+          </button>
+        ) : null}
         <footer className="composer-shell" data-testid="composer-shell">
           <div className="composer-input-shell">
-            {appAnnotation.draftCard}
             <textarea
               className="composer-input"
               aria-label="Composer"

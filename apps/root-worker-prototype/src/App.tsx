@@ -5271,7 +5271,6 @@ function App() {
               hidden={activeWorkspaceTab?.kind !== "conversation"}
             >
               <ConversationPanel
-                appAnnotationDraftCard={appAnnotation.draftCard}
                 availableSkills={availableSkills}
                 availableWorkflows={availableWorkflows}
                 approvalRequests={selectedApprovalRequests}
