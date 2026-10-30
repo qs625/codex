@@ -43,8 +43,8 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: extract-thread-goal-controller merged
   files: `apps/root-worker-prototype/src/App.tsx`, at most one new Run Config controller
   base_commit: `e557b0ed4`
-  status: owner_complete_pm_acceptance
-  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Conditional gates and fixed reviewer PASS; controller 6/6, related regressions 118/118, production frontend build and diff checks pass. Raw map/gate remain encapsulated and App retains submit orchestration.
   commit: `9b1daa4dc`
   pending_capsule_delivery: true
@@ -141,9 +141,23 @@ Keep only current delivery state and work with a concrete next action. Historica
   files: bounded Rust runtime/thread-service/app-server surfaces
   base_commit: `64b6132f1`
   status: discovery_complete
-  next_action: Implement the highest-ranked command-service single-variant spawn-policy deletion as an independent reviewed tranche.
+  next_action: GO-1 dispatched; GO-2 remains queued for the same checkout.
   validation: No edits or builds; explicit module graph, net simplification, file cap, contract invariants and focused regression matrix.
   commit: none
+
+- id: remove-single-variant-spawn-policy
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/remove-single-variant-spawn-policy`
+  task_type: dead_variant_deletion
+  depends_on: round4 Rust audit fixed-reviewer GO
+  files: `codex-rs/command-service/src/spawn.rs`, `codex-rs/command-service/src/process_exec.rs`
+  base_commit: `126eae3eb`
+  status: owner_complete_pm_acceptance
+  next_action: Merge the accepted net-22-line deletion and batch it into the next Runtime Capsule.
+  validation: Fixed reviewer PASS; command-service lib tests, debug app-server build and diff check pass. Static old/new review preserves Linux parent-death order; local execution coverage is macOS only.
+  commit: `ed9fe05f4`
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
