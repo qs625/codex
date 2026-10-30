@@ -85,6 +85,18 @@ const {
   updateFilePreviewDraft,
 } = await import("./RightPanel");
 
+const FEATURE_DEV_WORKFLOW: WorkflowSummary = {
+  id: "feature-dev",
+  name: "Feature Development",
+  description: "Research, implement, review, and verify.",
+  source: "project",
+  path: "/repo/.morpheus/workflows/feature-dev",
+  entry: "workflow.ts",
+  version: "0.1.0",
+  whenToUse: [],
+  inputs: {},
+};
+
 test("context inspector renders structured facts and exact model-visible text", () => {
   const item = {
     type: "injectedContext" as const,
@@ -700,18 +712,6 @@ const {
   readWorkspaceObjectDragData,
   writeWorkspaceObjectDragData,
 } = await import("../lib/workspaceObjectDrag");
-
-const FEATURE_DEV_WORKFLOW: WorkflowSummary = {
-  id: "feature-dev",
-  name: "Feature Development",
-  description: "Research, implement, review, and verify.",
-  source: "project",
-  path: "/repo/.morpheus/workflows/feature-dev",
-  entry: "workflow.ts",
-  version: "0.1.0",
-  whenToUse: [],
-  inputs: {},
-};
 
 const SOURCE_PATHS = {
   agentTree: "./AgentTree.tsx",
