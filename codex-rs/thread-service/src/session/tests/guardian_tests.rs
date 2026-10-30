@@ -463,12 +463,8 @@ async fn process_compacted_history_preserves_separate_guardian_developer_message
         .last()
         .expect("guardian section should be final");
     assert_eq!(guardian_section.text, guardian_policy);
-    assert_eq!(guardian_section.kind, "agentRole");
-    assert!(matches!(
-        guardian_section.structured.as_ref(),
-        Some(protocol::protocol::InitContextStructured::AgentRole(role))
-            if role.name == GUARDIAN_REVIEWER_NAME && role.source.is_some()
-    ));
+    assert_eq!(guardian_section.kind, "other");
+    assert!(guardian_section.structured.is_none());
 
     let refreshed = crate::compact::process_compacted_history(
         &session,
