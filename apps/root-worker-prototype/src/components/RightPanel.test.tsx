@@ -704,6 +704,7 @@ const SOURCE_PATHS = {
   agentTree: "./AgentTree.tsx",
   app: "../App.tsx",
   browserPanel: "./BrowserPanel.tsx",
+  filePreviewController: "./useFilePreviewController.ts",
   fileTreeController: "./useFileTreeController.ts",
   panelResizeController: "./usePanelResizeController.ts",
   panels: "./Panels.tsx",
@@ -2759,11 +2760,13 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     panelsSource,
     agentTreeSource,
     stylesSource,
+    filePreviewControllerSource,
     fileTreeControllerSource,
   } = readSources([
     "app",
     "rightPanel",
     "browserPanel",
+    "filePreviewController",
     "fileTreeController",
     "terminalPanel",
     "panels",
@@ -2831,7 +2834,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /function isBrowserTabNotFoundError\(error: unknown\)[\s\S]*browser tab not found/,
     /event\.stopPropagation\(\);[\s\S]*closeWorkspaceTab\(tab\.id,[\s\S]*closeOwnedBrowserTab: true/,
     /async function openFilePathInWorkspace\(target: string\)/,
-    /return \{ preview, rootId: requestRootId \}/,
     /const result = await loadFilePreview\(target, \{ preserveRightPanel: true \}\)/,
     /workspaceTabForFile\(result\.preview, result\.rootId\)/,
     /title: displayPath\.split\("\/"\)\.filter\(Boolean\)\.at\(-1\) \?\? displayPath/,
@@ -2860,6 +2862,10 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /activeWorkspaceTab\?\.kind === "diff"[\s\S]*<GitDiffPreviewPanel[\s\S]*diff=\{activeWorkspaceDiffState\.diff\}/,
     /activeWorkspaceTab\?\.kind !== "file"[\s\S]*<FilePreviewPanel[\s\S]*variant="workspace"[\s\S]*gitDiffPreview=\{null\}/,
   ]);
+  assert.match(
+    filePreviewControllerSource,
+    /return \{ preview: nextPreview, rootId: requestRootId \}/,
+  );
   assertMatches(fileTreeControllerSource, [
     /\[target\]: payload\.entries/,
     /reconcileFileTreeDirectory\([\s\S]*current,[\s\S]*payload\.path,[\s\S]*payload\.entries/,
@@ -4430,22 +4436,28 @@ test("shows the Browser open action only for loaded HTML previews", () => {
 });
 
 test("HTML Web action uses only the backend-issued local document handle", () => {
-  const { appSource } = readSources(["app"]);
+  const { appSource, filePreviewControllerSource } = readSources([
+    "app",
+    "filePreviewController",
+  ]);
   const openPreviewSource = sourceSlice(
     appSource,
     "function openPreviewInBrowser()",
-    "function updateFilePreviewAfterSave(",
+    "function dismissTreeMenu(",
   );
 
   assert.match(
-    openPreviewSource,
-    /if \(!filePreview\.localDocument\?\.url\) \{[\s\S]*setError\("A safe browser preview is unavailable for this HTML file\."\)[\s\S]*return;/,
+    filePreviewControllerSource,
+    /if \(!preview\.localDocument\?\.url\) \{[\s\S]*message: "A safe browser preview is unavailable for this HTML file\."/,
   );
   assert.match(
     openPreviewSource,
-    /handleOpenArtifactUrl\(filePreview\.localDocument\.url\)/,
+    /const result = browserPreviewResult\(\);[\s\S]*result\.type === "unavailable"[\s\S]*setError\(result\.message\)[\s\S]*handleOpenArtifactUrl\(result\.url\)/,
   );
-  assert.doesNotMatch(openPreviewSource, /file:\/\//);
+  assert.doesNotMatch(
+    `${filePreviewControllerSource}\n${openPreviewSource}`,
+    /file:\/\//,
+  );
 });
 
 test("markdown previews keep rendered readonly mode until editing or saving", () => {
