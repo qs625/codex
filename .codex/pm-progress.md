@@ -236,8 +236,8 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: targeted fixture diagnosis fixed-reviewer GO
   files: `codex-rs/thread-service/src/session/tests/guardian_tests.rs`
   base_commit: `fdf04acfd`
-  status: fixture_repair_complete
-  next_action: Merge the single test assertion commit.
+  status: merged
+  next_action: None.
   validation: Fixed reviewer PASS; target guardian compact test and two real-role positive coverage tests pass.
   commit: `f7fa5eb0f`
 
@@ -262,10 +262,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: round4 Electron audit GO-2; preload dedup closed NO-GO
   files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, at most one new LSP definition interaction controller
   base_commit: `fdf04acfd`
-  status: implementation_in_progress
-  next_action: Extract only definition interaction lifecycle with request-start captures and cross-preview pending gate; obtain fixed-reviewer PASS before validation.
-  validation: Preserve listener/editor binding, exact click/payload gate, old-completion callback/path semantics and request-editor decoration cleanup; no generation fence.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge after PM acceptance and include in the next Runtime Capsule.
+  validation: Fixed reviewer PASS after two lifecycle blockers were corrected; definition focused tests 8/8, production frontend build, diff check and new-controller format check pass. Broader RightPanel suite retains 30 unrelated render-harness/Init Context baseline failures.
+  commit: `3cc7cb5eb`
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
