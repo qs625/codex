@@ -8,16 +8,42 @@ Keep only current delivery state and work with a concrete next action. Historica
 ## Active Work
 
 - id: cleanup-workflow-context-budget-test
-  owner: unassigned
-  checkout: unassigned
-  branch: unassigned
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `test/workflow-context-budget-contract`
   task_type: bounded_test_contract_cleanup
   depends_on: current frontmatter-only workflow discovery rendering contract
   files: `codex-rs/workflow-api/src/lib.rs`
-  base_commit: `185085031294fbd824630cccf9da1270de5c87c7`
-  status: diagnosed_not_started
-  next_action: Reconcile `tests::rendered_context_has_total_budget` with `render_available_workflows_body`; preserve the current product contract unless a separate product decision changes it.
+  base_commit: `d32ce98c4cc5bc39228c9c5b923806dc1552f113`
+  status: implementation_in_progress
+  next_action: Replace the stale instructions-heavy fixture with real frontmatter budget pressure, preserve the production renderer, obtain fixed-reviewer PASS, and validate the focused workflow-api contract.
   validation: The test tries to exhaust the budget with long workflow instructions, while the current renderer emits frontmatter rather than instructions. The failure is outside the spawn-history-forking diff and did not block that delivery.
+  commit: none
+
+- id: narrow-mcp-configured-server-capability
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/mcp-configured-server-owner`
+  task_type: behavior_preserving_runtime_boundary_refactor
+  depends_on: existing `McpRefreshRuntime::configured_mcp_servers`
+  files: `codex-rs/app-server/src/mcp_refresh.rs`; `codex-rs/app-server/src/request_processors/mcp_processor.rs`
+  base_commit: `d32ce98c4cc5bc39228c9c5b923806dc1552f113`
+  status: implementation_in_progress
+  next_action: Make one existing narrow runtime the sole configured-server capability owner, delete duplicate declaration/impl/fake, obtain fixed-reviewer PASS, then run focused MCP tests and debug app-server build.
+  validation: Discovery found the same production expression and duplicate fake capability in refresh and OAuth request paths; no protocol, persistence, state-machine, or behavior change is allowed.
+  commit: none
+
+- id: remove-annotation-dead-compat
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/annotation-dead-compat`
+  task_type: behavior_preserving_dead_surface_removal
+  depends_on: installed Annotation Revision 8
+  files: `apps/root-worker-prototype/src/components/BrowserPanel.tsx`; `apps/root-worker-prototype/src/lib/browserAnnotation.ts`; focused annotation tests
+  base_commit: `d32ce98c4cc5bc39228c9c5b923806dc1552f113`
+  status: implementation_in_progress
+  next_action: Reconfirm zero readers, remove four unused session fields and two test-only compat exports, obtain fixed-reviewer PASS, then run focused frontend tests and production build.
+  validation: Discovery found the session fields written but never read and both exports referenced only by self-maintaining tests; delivery identity, generation fencing, draft lifecycle, IPC, and UI must remain unchanged.
   commit: none
 
 ## Installed Runtime Slice
