@@ -93,6 +93,8 @@ const invokeChannels = {
       stopBrowserView:stop captureBrowserView:capture
       setBrowserAnnotationMode:annotation:set
       setBrowserAnnotationSelections:annotation:selections
+      readReviewImageAsset:review-image:read
+      closeReviewImagePreview:review-image:close
     `,
   ),
   ...invokeChannelGroup(
@@ -137,6 +139,9 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   },
   subscribeBrowserAnnotation(listener) {
     return subscribeIpcState("codex:browser:annotation", listener);
+  },
+  subscribeReviewImagePreview(listener) {
+    return subscribeIpcState("codex:browser:review-image", listener);
   },
   subscribeTerminalState(listener) {
     return subscribeIpcState("codex:terminal:state", listener);

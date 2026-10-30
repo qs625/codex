@@ -6,8 +6,10 @@ const test = require("node:test");
 
 const {
   createLocalHtmlDocumentRegistry,
+  localHtmlDocumentKind,
   persistedProjectRoot,
   resolveLocalHtmlDocument,
+  sameLocalHtmlDocumentTarget,
 } = require("./localHtmlDocument.cjs");
 
 test("derives project root from persisted spawn and fork ancestry", () => {
@@ -107,6 +109,47 @@ test("returns null for a canonical non-HTML file", async () => {
       null,
     );
   });
+});
+
+test("classifies only the case-sensitive canonical review document shape as trusted", () => {
+  const root = path.resolve("/project");
+  assert.equal(
+    localHtmlDocumentKind(
+      root,
+      path.join(root, ".morpheus", "design", "flow", "review.html"),
+    ),
+    "trusted-local-review",
+  );
+  for (const target of [
+    path.join(root, ".morpheus", "design", "flow", "REVIEW.HTML"),
+    path.join(root, ".morpheus", "design", "flow", "nested", "review.html"),
+    path.join(root, ".morpheus", "other", "flow", "review.html"),
+  ]) {
+    assert.equal(localHtmlDocumentKind(root, target), "local-html");
+  }
+});
+
+test("document target binding accepts query/hash changes but rejects same-token siblings", () => {
+  const entry =
+    "morpheus-file-preview://document/opaque/.morpheus/design/flow/review.html";
+  assert.equal(
+    sameLocalHtmlDocumentTarget(`${entry}?step=2#image`, entry),
+    true,
+  );
+  assert.equal(
+    sameLocalHtmlDocumentTarget(
+      "morpheus-file-preview://document/opaque/.morpheus/design/flow/sibling.html",
+      entry,
+    ),
+    false,
+  );
+  assert.equal(
+    sameLocalHtmlDocumentTarget(
+      "morpheus-file-preview://document/other/.morpheus/design/flow/review.html",
+      entry,
+    ),
+    false,
+  );
 });
 
 test("rejects symlink escape outside the canonical project root", async () => {

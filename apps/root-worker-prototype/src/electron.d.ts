@@ -641,6 +641,18 @@ declare global {
         previewSelectionId: string | null;
         error?: string | null;
       }) => Promise<{ ok: true }>;
+      readReviewImageAsset: (options: {
+        tabId: string;
+        assetHandle: string;
+      }) => Promise<{
+        bytes: Uint8Array;
+        mimeType: string;
+      }>;
+      closeReviewImagePreview: (options: {
+        tabId: string;
+        assetHandle: string;
+        requestId: string;
+      }) => Promise<{ ok: boolean }>;
       getTerminalState: (
         threadId?: string | null,
       ) => Promise<TerminalPanelState>;
@@ -677,6 +689,18 @@ declare global {
       ) => () => void;
       subscribeBrowserAnnotation: (
         listener: (event: BrowserAnnotationEvent) => void,
+      ) => () => void;
+      subscribeReviewImagePreview: (
+        listener: (event: {
+          version: 1;
+          type: "open" | "invalidate";
+          tabId: string;
+          requestId?: string;
+          assetHandle?: string;
+          alt?: string;
+          caption?: string | null;
+          source?: string | null;
+        }) => void,
       ) => () => void;
       subscribeTerminalState: (
         listener: (event: TerminalPanelEvent) => void,

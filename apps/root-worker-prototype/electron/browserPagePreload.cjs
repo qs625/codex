@@ -5,6 +5,10 @@ const { ipcRenderer } = require("electron");
 const VERSION = 1;
 const COMMAND_CHANNEL = "codex:browser-page:annotation-command";
 const EVENT_CHANNEL = "codex:browser-page:annotation-event";
+const REVIEW_IMAGE_COMMAND_CHANNEL =
+  "codex:browser-page:review-image-command";
+const REVIEW_IMAGE_EVENT_CHANNEL = "codex:browser-page:review-image-event";
+const REVIEW_IMAGE_MARKER = "data-morpheus-review-image";
 const MAX_URL_LENGTH = 2_048;
 const MAX_NAME_LENGTH = 256;
 const MAX_TEXT_LENGTH = 512;
@@ -22,6 +26,10 @@ const ALLOWED_ATTRIBUTES = [
 ];
 
 if (window.top === window) {
+  let reviewImageGeneration = 0;
+  let reviewImageEnabled = false;
+  let reviewImageRequestCounter = 0;
+  const reviewImageTriggers = new Map();
   let enabled = false;
   let generation = 0;
   let overlayHost = null;
@@ -42,6 +50,54 @@ if (window.top === window) {
   let selectionCounter = 0;
   let scheduledFrame = null;
   let mutationObserver = null;
+
+  ipcRenderer.on(REVIEW_IMAGE_COMMAND_CHANNEL, (_event, command) => {
+    if (
+      !command ||
+      command.version !== VERSION ||
+      !Number.isSafeInteger(command.generation) ||
+      command.generation <= 0
+    ) {
+      return;
+    }
+    if (command.type === "set-capability") {
+      reviewImageGeneration = command.generation;
+      reviewImageEnabled = command.enabled === true;
+      if (!reviewImageEnabled) {
+        reviewImageTriggers.clear();
+      }
+      return;
+    }
+    if (command.generation !== reviewImageGeneration) {
+      return;
+    }
+    const trigger = reviewImageTriggers.get(command.requestId);
+    if (command.type === "restore-focus") {
+      reviewImageTriggers.delete(command.requestId);
+      trigger?.focus({ preventScroll: true });
+      return;
+    }
+    if (command.type === "rejected") {
+      reviewImageTriggers.delete(command.requestId);
+      trigger?.setAttribute("data-morpheus-review-image-error", command.code);
+      trigger?.dispatchEvent(
+        new CustomEvent("morpheus-review-image-rejected", {
+          detail: { code: command.code },
+        }),
+      );
+    }
+  });
+
+  document.addEventListener("click", handleReviewImageActivation, true);
+  document.addEventListener("keydown", handleReviewImageActivation, true);
+  window.addEventListener(
+    "pagehide",
+    () => {
+      reviewImageEnabled = false;
+      reviewImageTriggers.clear();
+    },
+    { once: true },
+  );
 
   ipcRenderer.on(COMMAND_CHANNEL, (_event, command) => {
     if (
@@ -99,6 +155,59 @@ if (window.top === window) {
   });
 
   window.addEventListener("pagehide", disableAnnotation, { once: true });
+
+  function handleReviewImageActivation(event) {
+    if (
+      !reviewImageEnabled ||
+      event.isTrusted !== true ||
+      !(event.target instanceof Element) ||
+      (event.type === "keydown" &&
+        event.key !== "Enter" &&
+        event.key !== " ")
+    ) {
+      return;
+    }
+    const trigger = event.target.closest(`[${REVIEW_IMAGE_MARKER}]`);
+    if (!(trigger instanceof HTMLElement)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (reviewImageTriggers.size >= 8) {
+      trigger.setAttribute(
+        "data-morpheus-review-image-error",
+        "request-limit",
+      );
+      trigger.dispatchEvent(
+        new CustomEvent("morpheus-review-image-rejected", {
+          detail: { code: "request-limit" },
+        }),
+      );
+      return;
+    }
+    if (reviewImageRequestCounter >= Number.MAX_SAFE_INTEGER) {
+      reviewImageRequestCounter = 0;
+    }
+    const requestId = `${reviewImageGeneration}:${++reviewImageRequestCounter}`;
+    reviewImageTriggers.set(requestId, trigger);
+    const image =
+      trigger instanceof HTMLImageElement
+        ? trigger
+        : trigger.querySelector("img");
+    ipcRenderer.send(REVIEW_IMAGE_EVENT_CHANNEL, {
+      version: VERSION,
+      type: "open",
+      generation: reviewImageGeneration,
+      requestId,
+      relativeRef: trigger.getAttribute(REVIEW_IMAGE_MARKER) ?? "",
+      alt:
+        trigger.getAttribute("aria-label") ??
+        image?.getAttribute("alt") ??
+        "",
+      caption: trigger.getAttribute("data-caption"),
+      source: trigger.getAttribute("data-source"),
+    });
+  }
 
   function handleMouseOver(event) {
     if (

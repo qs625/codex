@@ -9300,6 +9300,44 @@ body.macos-window-chrome
   background: rgba(255, 255, 255, 0.24);
 }
 
+.image-lightbox-caption {
+  position: absolute;
+  right: 24px;
+  bottom: 18px;
+  left: 24px;
+  z-index: 1;
+  max-width: min(760px, calc(100vw - 48px));
+  margin: 0 auto;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(20, 22, 28, 0.78);
+  color: #f5f5f4;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .image-lightbox {
+    padding: 12px;
+  }
+
+  .image-lightbox-toolbar {
+    top: 10px;
+    max-width: calc(100vw - 64px);
+  }
+
+  .image-lightbox-tool {
+    padding-inline: 7px;
+  }
+
+  .image-lightbox-close {
+    top: 10px;
+    right: 10px;
+  }
+}
+
 @keyframes image-lightbox-fade {
   from {
     opacity: 0;
