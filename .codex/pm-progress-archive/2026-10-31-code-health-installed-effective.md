@@ -67,4 +67,15 @@ canonical merge is `4ec7105e11da33a3f37631c9a8b5bac3422839a3`.
 - Restart: `call_1a8ac8fb9ab6415eadd1c1018aaa3a3a` → `committed_active`
 - Installed payload/app-server PIDs: 25370 / 25383
 - Renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
-- Independent debt discovered during validation: 34 canonical `thread.test.ts` failures and an external-auth retry that retains the initial token after a successful refresh transaction. Both were A/B-proven independent of the Round7 deletions.
+- Independent debt discovered during validation: 34 canonical `thread.test.ts` failures. An apparent stale-token refresh failure was A/B-proven independent of the Round7 deletion and then reclassified as a cross-workspace success-fixture contract error; the follow-up also exposed a real permanent-error liveness bug, closed below.
+
+## External Auth Liveness Fix Addendum
+
+- Test contract repair: `c7c5b9385` keeps successful refresh within the same workspace while rotating the access token and verifies completed status, refreshed Authorization, and stable account ownership.
+- Production fix: `10e8947cf` introduces typed permanent/transient external refresh errors and preserves `RefreshTokenFailed` through the model-service request error roundtrip. Workspace mismatch, invalid refreshed credentials, client rejection, and decode failures terminate the turn; genuine transport/channel/timeout failures remain retryable.
+- Installed release: `sha256:dd889da2938294b7b823e9271996554f733dc763c8e5651a8f9ab68500c0445f`
+- Source commit: `db3c6901d59a1e063df0e5f8dd704f3b4d8806a6`
+- Restart: `call_3ad0345e4ed94c5a9405ecb231348147` → `committed_active`
+- Installed payload/app-server PIDs: 37770 / 37774
+- Renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
+- Launcher supervision still retains historical `degraded` evidence from old Computer Use process-group residue.
