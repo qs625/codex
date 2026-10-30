@@ -9,6 +9,19 @@ stop new work and complete the final audit and report.
 
 ## Active Work
 
+- id: `fix-external-auth-refresh-stale-token`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `fix/external-auth-refresh-stale-token`
+  task_type: complex_bugfix
+  depends_on: Round7 installed-effective; A/B diagnosis narrowed stale boundary to `AuthManager cache → request_auth_snapshot → provider.request_setup`
+  files: narrow login/auth cache or model-service request-setup owner plus focused tests
+  base_commit: `215233a72`
+  status: in_progress
+  next_action: Add value-level evidence at the three diagnosed boundaries, fix only the first stale owner, pass fixed-reviewer review, then run the exact auth-refresh and focused regression matrix.
+  validation: pending
+  commit: pending
+
 - id: `code-health-2026-10-31-close`
   owner: `/self`
   checkout: `~/.morpheus/source_workspace`
