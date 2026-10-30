@@ -166,14 +166,6 @@ impl PluginAnalyticsEventSink for AppServerPluginAnalyticsEventSink {
     }
 }
 
-impl ExternalAuthRefreshBridge {
-    fn map_reason(reason: ExternalAuthRefreshReason) -> ChatgptAuthTokensRefreshReason {
-        match reason {
-            ExternalAuthRefreshReason::Unauthorized => ChatgptAuthTokensRefreshReason::Unauthorized,
-        }
-    }
-}
-
 #[async_trait]
 impl ExternalAuth for ExternalAuthRefreshBridge {
     fn auth_mode(&self) -> LoginAuthMode {
@@ -185,7 +177,11 @@ impl ExternalAuth for ExternalAuthRefreshBridge {
         context: ExternalAuthRefreshContext,
     ) -> std::io::Result<ExternalAuthTokens> {
         let params = ChatgptAuthTokensRefreshParams {
-            reason: Self::map_reason(context.reason),
+            reason: match context.reason {
+                ExternalAuthRefreshReason::Unauthorized => {
+                    ChatgptAuthTokensRefreshReason::Unauthorized
+                }
+            },
             previous_account_id: context.previous_account_id,
         };
 
