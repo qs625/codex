@@ -1,3 +1,5 @@
+import { normalizeLegacyAppDomSelectionIdentity } from "./appDomAnnotation";
+
 export type ConversationUserInputContent = Array<{
   type: string;
   text?: string;
@@ -84,18 +86,16 @@ export function annotationsFromUserInput(
         ? {
             ...annotation,
             selections: annotation.selections.map((selection, index) => {
-              const ordinal =
-                typeof selection.ordinal === "number" &&
-                selection.ordinal > 0
-                  ? selection.ordinal
-                  : index + 1;
-              const comment = selection.comment || annotation.comment;
+              const identity = normalizeLegacyAppDomSelectionIdentity(
+                selection,
+                index,
+                annotation.comment,
+              );
               return {
                 ...selection,
-                ordinal,
-                comment,
-                summary: `#${ordinal} ${selection.summary}${
-                  comment ? ` — ${comment}` : ""
+                ...identity,
+                summary: `#${identity.ordinal} ${selection.summary}${
+                  identity.comment ? ` — ${identity.comment}` : ""
                 }`,
               };
             }),

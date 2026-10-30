@@ -7,6 +7,20 @@ export function normalizeAppAnnotationComment(comment: string): string {
   return comment.trim();
 }
 
+export function normalizeLegacyAppDomSelectionIdentity(
+  selection: { ordinal?: number; comment?: string },
+  index: number,
+  batchComment: string,
+): { ordinal: number; comment: string } {
+  return {
+    ordinal:
+      typeof selection.ordinal === "number" && selection.ordinal > 0
+        ? selection.ordinal
+        : index + 1,
+    comment: selection.comment || batchComment,
+  };
+}
+
 export function appAnnotationBatchComment(
   selections: Array<{ ordinal: number; comment: string }>,
 ): string {
