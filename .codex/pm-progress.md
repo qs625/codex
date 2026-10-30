@@ -8,30 +8,30 @@ Keep only current delivery state and work with a concrete next action. Historica
 ## Active Work
 
 - id: design-init-context-current-structured-tools
-  owner: `/self/ui_design_2`
-  checkout: `~/.morpheus/source_workspace`
-  branch: `main`
-  task_type: ui_design_correction
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `feature/init-context-json-schema`
+  task_type: frontend_init_context_feature
   depends_on: installed persistent Init Context RightPanel and typed injected-context history
-  files: `.morpheus/design/init-context-current/review.html`; assets; current Init Context panel/typed projection implementation brief
-  base_commit: `16eb57d13`
-  status: design_complete_awaiting_user_approval
-  next_action: Present the authoritative current-only Init Context design and minimum typed backend requirement to the user; do not assign implementation before explicit approval.
-  validation: User explicitly requested removal of “After compact” selection and wants only the current post-compact effective context. The fixed reviewer returned PASS with no remaining blockers; structured Tools expose canonical names rather than only a numeric count.
-  commit: design `0c60e13ef`
+  files: Current-only Init Context panel; typed current snapshot projection; canonical tool list; structured JSON Schema disclosure; focused tests
+  base_commit: `137ea1aa5`
+  status: implementation_in_progress
+  next_action: Owner completes a bounded installed-to-design gap analysis, implements the current-only panel and structured recursive JSON Schema disclosure, obtains fixed reviewer PASS, and returns a tested commit.
+  validation: User explicitly approved implementation on 2026-10-30 and required expanded tools to render their real JSON Schema structurally. “After compact” selection must remain absent; tools expose canonical names, description, and schema rather than only a count, ordinal, or raw JSON dump. The design fixed reviewer previously returned PASS with no remaining blockers.
+  commit: design `0c60e13ef`; implementation pending
 
 - id: design-app-annotation-draft-sync-revision-8
-  owner: `/self/ui_design`
-  checkout: `~/.morpheus/source_workspace`
-  branch: `main`
-  task_type: ui_design_correction
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `fix/browser-annotation-destination`
+  task_type: frontend_annotation_workflow_feature
   depends_on: installed App Annotate Revision 7
-  files: `.morpheus/design/annotate-self/review.html`; affected storyboard assets only
-  base_commit: `5512238435e54cadf15694ae851186f34527c70e`
-  status: design_complete_awaiting_user_approval
-  next_action: Present Revision 8 to the user and wait for explicit approval before assigning a product implementation owner.
-  validation: Revision 8 makes comments optional, defines Add as a keyed snapshot upsert that retains live selection UI, and clears only on exact matching confirmed send success. The fixed reviewer returned PASS with no remaining P0/P1/P2; 41 referenced assets are closed with no missing or unreferenced files.
-  commit: design `b4bd9a57f`
+  files: App Annotation selection/editor/prompt snapshot lifecycle; shared Browser/App `conversationAnnotation` serialization; focused tests
+  base_commit: `137ea1aa5`
+  status: implementation_in_progress
+  next_action: Owner completes a bounded Rev7-to-Revision-8 gap analysis, implements the full approved interaction contract plus both annotation destination fixes, obtains fixed reviewer PASS, and returns a tested commit.
+  validation: User explicitly approved implementation of the latest annotation design on 2026-10-30. Revision 8 makes comments optional, defines Add as a keyed snapshot upsert that retains live selection UI, and clears only on exact matching confirmed send success. Browser and App annotation inputs must both carry their exact `destination_thread_id`; failed or mismatched sends must retain state. The design fixed reviewer previously returned PASS with no remaining P0/P1/P2.
+  commit: design `b4bd9a57f`; implementation pending
 
 - id: cleanup-workflow-context-budget-test
   owner: unassigned
