@@ -1,0 +1,496 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  browserAnnotationBatchId,
+  browserAnnotationEventMatchesGeneration,
+  browserAnnotationSelectionFromEvent,
+  browserAnnotationTeardownTabIds,
+  nextBrowserAnnotationMode,
+  type BrowserAnnotationDraft,
+  type BrowserAnnotationSelection,
+} from "../lib/browserAnnotation";
+
+type BrowserAnnotationApi = Pick<
+  Window["codexDesktop"],
+  | "setBrowserAnnotationMode"
+  | "setBrowserAnnotationSelections"
+  | "subscribeBrowserAnnotation"
+>;
+
+type BrowserAnnotationTab = {
+  id: string;
+  url: string | null;
+  title: string | null;
+};
+
+export function useBrowserAnnotationController({
+  activeRelatedThreadId,
+  activeTab,
+  browserSurfaceId,
+  draftBrowserAnnotations,
+  formatError,
+  getBrowserApi,
+  onAddBrowserAnnotationToPrompt,
+  onSendBrowserAnnotation,
+  reopenAnnotationRequest,
+}: {
+  activeRelatedThreadId: string | null;
+  activeTab: BrowserAnnotationTab | null;
+  browserSurfaceId: string;
+  draftBrowserAnnotations: BrowserAnnotationDraft[];
+  formatError: (error: unknown) => string;
+  getBrowserApi: () => BrowserAnnotationApi | null;
+  onAddBrowserAnnotationToPrompt?: (draft: BrowserAnnotationDraft) => void;
+  onSendBrowserAnnotation?: (draft: BrowserAnnotationDraft) => Promise<void>;
+  reopenAnnotationRequest?: {
+    annotation: BrowserAnnotationDraft;
+    token: number;
+  } | null;
+}) {
+  const [enabledTabIds, setEnabledTabIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const enabledTabIdsRef = useRef<Set<string>>(new Set());
+  const modeRequestRef = useRef(
+    new Map<
+      string,
+      {
+        enabled: boolean;
+        generation: number | null;
+        pendingEvents: BrowserAnnotationEvent[];
+        timer: ReturnType<typeof setTimeout> | null;
+      }
+    >(),
+  );
+  const enabledGenerationRef = useRef(new Map<string, number>());
+  const eventHandlerRef = useRef<(payload: BrowserAnnotationEvent) => void>(
+    () => {},
+  );
+  const lastTabIdRef = useRef<string | null>(null);
+  const [session, setSession] = useState<{
+    threadId: string;
+    browserTabId: string;
+    selections: BrowserAnnotationSelection[];
+  } | null>(null);
+  const deliveryRef = useRef(new Set<string>());
+  const deliveredRef = useRef(new Set<string>());
+  const [error, setError] = useState<string | null>(null);
+
+  const enabled = activeTab ? enabledTabIds.has(activeTab.id) : false;
+  const activeSession =
+    session?.threadId === activeRelatedThreadId &&
+    session.browserTabId === activeTab?.id
+      ? session
+      : null;
+  enabledTabIdsRef.current = enabledTabIds;
+
+  const clearModeRequest = useCallback((tabId: string) => {
+    const request = modeRequestRef.current.get(tabId);
+    if (request?.timer) {
+      clearTimeout(request.timer);
+    }
+    modeRequestRef.current.delete(tabId);
+  }, []);
+
+  const removeEnabledTab = useCallback((tabId: string) => {
+    setEnabledTabIds((current) => {
+      if (!current.has(tabId)) {
+        return current;
+      }
+      const next = new Set(current);
+      next.delete(tabId);
+      return next;
+    });
+  }, []);
+
+  const restoreEditor = useCallback(
+    (tabId: string, selectionId: string, restoreError: unknown) => {
+      const message = formatError(restoreError);
+      void getBrowserApi()
+        ?.setBrowserAnnotationSelections?.({
+          surfaceId: browserSurfaceId,
+          tabId,
+          retainedSelectionIds: [selectionId],
+          previewSelectionId: selectionId,
+          error: message,
+        })
+        .catch((ackError) => {
+          setError(
+            `Annotation editor could not recover: ${formatError(ackError)}`,
+          );
+        });
+    },
+    [],
+  );
+
+  const setMode = useCallback(
+    async (tabId: string, nextEnabled: boolean) => {
+      const browserApi = getBrowserApi();
+      if (!browserApi?.setBrowserAnnotationMode) {
+        throw new Error("Annotation preload is unavailable.");
+      }
+      clearModeRequest(tabId);
+      const request = {
+        enabled: nextEnabled,
+        generation: null as number | null,
+        pendingEvents: [] as BrowserAnnotationEvent[],
+        timer: null as ReturnType<typeof setTimeout> | null,
+      };
+      modeRequestRef.current.set(tabId, request);
+      try {
+        const result = await browserApi.setBrowserAnnotationMode({
+          enabled: nextEnabled,
+          surfaceId: browserSurfaceId,
+          tabId,
+        });
+        if (modeRequestRef.current.get(tabId) !== request) {
+          return;
+        }
+        request.generation = result.generation;
+        const pendingEvents = request.pendingEvents.splice(0);
+        for (const pendingEvent of pendingEvents) {
+          eventHandlerRef.current(pendingEvent);
+        }
+      } catch (modeError) {
+        if (modeRequestRef.current.get(tabId) !== request) {
+          return;
+        }
+        clearModeRequest(tabId);
+        throw modeError;
+      }
+      if (modeRequestRef.current.get(tabId) !== request) {
+        return;
+      }
+      if (nextEnabled) {
+        const timer = setTimeout(() => {
+          if (modeRequestRef.current.get(tabId) !== request) {
+            return;
+          }
+          clearModeRequest(tabId);
+          removeEnabledTab(tabId);
+          if (lastTabIdRef.current === tabId) {
+            setSession(null);
+            setError("Annotation preload did not become ready.");
+          }
+          void browserApi
+            .setBrowserAnnotationMode({
+              enabled: false,
+              surfaceId: browserSurfaceId,
+              tabId,
+            })
+            .catch(() => {});
+        }, 1_500);
+        request.timer = timer;
+        return;
+      }
+      clearModeRequest(tabId);
+      enabledGenerationRef.current.delete(tabId);
+      for (const deliveredKey of deliveredRef.current) {
+        if (deliveredKey.startsWith(`${tabId}:`)) {
+          deliveredRef.current.delete(deliveredKey);
+        }
+      }
+      removeEnabledTab(tabId);
+      setSession(null);
+    },
+    [clearModeRequest, removeEnabledTab],
+  );
+
+  const handleEvent = useCallback(
+    (payload: BrowserAnnotationEvent) => {
+      if (!activeTab || payload.tabId !== activeTab.id) {
+        return;
+      }
+      const request = modeRequestRef.current.get(payload.tabId);
+      if (request && request.generation === null) {
+        if (request.pendingEvents.length >= 8) {
+          request.pendingEvents.shift();
+        }
+        request.pendingEvents.push(payload);
+        return;
+      }
+      const enabledGeneration =
+        enabledGenerationRef.current.get(payload.tabId) ?? null;
+      if (
+        !browserAnnotationEventMatchesGeneration({
+          enabledGeneration,
+          eventGeneration: payload.event.generation,
+          eventType: payload.event.type,
+          requestGeneration: request?.generation ?? null,
+        })
+      ) {
+        return;
+      }
+      if (
+        payload.event.type === "editing" ||
+        payload.event.type === "selected"
+      ) {
+        const annotationSessionId = `${payload.tabId}:${payload.event.generation}`;
+        const selection = browserAnnotationSelectionFromEvent(payload.event);
+        const threadId = activeRelatedThreadId;
+        if (!threadId) {
+          if (payload.event.type === "selected") {
+            restoreEditor(
+              payload.tabId,
+              selection.id,
+              "Choose a thread before confirming this annotation.",
+            );
+          } else {
+            setError("Choose a thread before selecting page elements.");
+          }
+          return;
+        }
+        const draftId = browserAnnotationBatchId(
+          {
+            threadId,
+            browserTabId: payload.tabId,
+            annotationSessionId,
+          },
+          selection.id,
+        );
+        if (payload.event.type === "editing") {
+          setSession({
+            threadId,
+            browserTabId: payload.tabId,
+            selections: [selection],
+          });
+          setError(null);
+          return;
+        }
+        const draft: BrowserAnnotationDraft = {
+          version: 1,
+          revision:
+            (draftBrowserAnnotations.find(
+              (annotation) => annotation.id === draftId,
+            )?.revision ?? 0) + 1,
+          id: draftId,
+          threadId,
+          source: {
+            type: "browser_dom",
+            browserTabId: payload.tabId,
+            annotationSessionId,
+            page: {
+              url: (activeTab.url ?? "").slice(0, 2_048),
+              title: (activeTab.title ?? "").slice(0, 256),
+            },
+          },
+          selections: [selection],
+          comment: payload.event.comment.trim().slice(0, 1_200),
+          createdAtMs: Date.now(),
+        };
+        if (payload.event.action === "prompt") {
+          if (!onAddBrowserAnnotationToPrompt) {
+            restoreEditor(
+              payload.tabId,
+              selection.id,
+              "Conversation composer is unavailable.",
+            );
+            return;
+          }
+          try {
+            onAddBrowserAnnotationToPrompt(draft);
+          } catch (promptError) {
+            restoreEditor(payload.tabId, selection.id, promptError);
+            return;
+          }
+          void getBrowserApi()
+            ?.setBrowserAnnotationSelections?.({
+              surfaceId: browserSurfaceId,
+              tabId: payload.tabId,
+              retainedSelectionIds: [],
+              previewSelectionId: null,
+            })
+            .catch((selectionError) => {
+              setError(formatError(selectionError));
+            });
+          setSession(null);
+          setError(null);
+          return;
+        }
+        if (!onSendBrowserAnnotation) {
+          restoreEditor(
+            payload.tabId,
+            selection.id,
+            "Thread submission is unavailable.",
+          );
+          return;
+        }
+        const deliveryKey = `${payload.tabId}:${payload.event.generation}:${payload.event.selectionId}`;
+        if (
+          deliveryRef.current.has(deliveryKey) ||
+          deliveredRef.current.has(deliveryKey)
+        ) {
+          return;
+        }
+        deliveryRef.current.add(deliveryKey);
+        void Promise.resolve()
+          .then(() => onSendBrowserAnnotation(draft))
+          .then(
+            () => {
+              deliveryRef.current.delete(deliveryKey);
+              deliveredRef.current.add(deliveryKey);
+              setSession(null);
+              setError(null);
+              void setMode(payload.tabId, false).catch((cleanupError) => {
+                setError(
+                  `Annotation sent, but cleanup failed: ${formatError(cleanupError)}`,
+                );
+              });
+            },
+            (sendError) => {
+              deliveryRef.current.delete(deliveryKey);
+              restoreEditor(payload.tabId, selection.id, sendError);
+            },
+          );
+      } else if (payload.event.type === "ready") {
+        if (request?.enabled !== true) {
+          return;
+        }
+        clearModeRequest(payload.tabId);
+        enabledGenerationRef.current.set(
+          payload.tabId,
+          payload.event.generation,
+        );
+        setEnabledTabIds((current) => {
+          const next = new Set(current);
+          next.add(payload.tabId);
+          return next;
+        });
+        setSession(null);
+      } else if (payload.event.type === "cancelled") {
+        clearModeRequest(payload.tabId);
+        enabledGenerationRef.current.delete(payload.tabId);
+        removeEnabledTab(payload.tabId);
+        setSession(null);
+      } else if (payload.event.type === "error") {
+        clearModeRequest(payload.tabId);
+        enabledGenerationRef.current.delete(payload.tabId);
+        removeEnabledTab(payload.tabId);
+        setSession(null);
+        setError(`Annotation unavailable: ${payload.event.code}`);
+      }
+    },
+    [
+      activeRelatedThreadId,
+      activeTab,
+      clearModeRequest,
+      onAddBrowserAnnotationToPrompt,
+      onSendBrowserAnnotation,
+      draftBrowserAnnotations,
+      removeEnabledTab,
+      restoreEditor,
+      setMode,
+    ],
+  );
+  eventHandlerRef.current = handleEvent;
+
+  useEffect(() => {
+    const browserApi = getBrowserApi();
+    const unsubscribe =
+      browserApi?.subscribeBrowserAnnotation?.(handleEvent);
+    return () => unsubscribe?.();
+  }, [handleEvent]);
+
+  useEffect(() => {
+    setSession(null);
+    setError(null);
+    if (activeTab) {
+      void getBrowserApi()
+        ?.setBrowserAnnotationSelections?.({
+          surfaceId: browserSurfaceId,
+          tabId: activeTab.id,
+          retainedSelectionIds: [],
+          previewSelectionId: null,
+        })
+        .catch(() => {});
+    }
+  }, [activeRelatedThreadId, activeTab?.id, activeTab?.url]);
+
+  useEffect(() => {
+    const currentTabId = activeTab?.id ?? null;
+    const previousTabId = lastTabIdRef.current;
+    lastTabIdRef.current = currentTabId;
+    if (
+      !previousTabId ||
+      previousTabId === currentTabId ||
+      (!enabledTabIdsRef.current.has(previousTabId) &&
+        !modeRequestRef.current.has(previousTabId))
+    ) {
+      return;
+    }
+    clearModeRequest(previousTabId);
+    enabledGenerationRef.current.delete(previousTabId);
+    removeEnabledTab(previousTabId);
+    setSession(null);
+    void getBrowserApi()
+      ?.setBrowserAnnotationMode?.({
+        enabled: false,
+        surfaceId: browserSurfaceId,
+        tabId: previousTabId,
+      })
+      .catch(() => {});
+  }, [activeTab?.id, clearModeRequest, removeEnabledTab]);
+
+  useEffect(
+    () => () => {
+      for (const tabId of browserAnnotationTeardownTabIds(
+        enabledTabIdsRef.current,
+        modeRequestRef.current.keys(),
+      )) {
+        clearModeRequest(tabId);
+        enabledGenerationRef.current.delete(tabId);
+        void getBrowserApi()
+          ?.setBrowserAnnotationMode?.({
+            enabled: false,
+            surfaceId: browserSurfaceId,
+            tabId,
+          })
+          .catch(() => {});
+      }
+    },
+    [clearModeRequest],
+  );
+
+  useEffect(() => {
+    const annotation = reopenAnnotationRequest?.annotation;
+    if (
+      !annotation ||
+      !activeTab ||
+      annotation.source.browserTabId !== activeTab.id ||
+      annotation.threadId !== activeRelatedThreadId
+    ) {
+      return;
+    }
+    setSession({
+      threadId: annotation.threadId,
+      browserTabId: annotation.source.browserTabId,
+      selections: annotation.selections,
+    });
+    setError(null);
+  }, [reopenAnnotationRequest?.token, activeRelatedThreadId, activeTab?.id]);
+
+  const toggle = async () => {
+    if (!activeTab) {
+      return;
+    }
+    setError(null);
+    try {
+      await setMode(
+        activeTab.id,
+        nextBrowserAnnotationMode({
+          enabled,
+          pending: modeRequestRef.current.has(activeTab.id),
+        }),
+      );
+    } catch (toggleError) {
+      setError(formatError(toggleError));
+    }
+  };
+
+  return {
+    enabled,
+    error,
+    selectionCount: activeSession ? activeSession.selections.length : null,
+    toggle,
+  };
+}

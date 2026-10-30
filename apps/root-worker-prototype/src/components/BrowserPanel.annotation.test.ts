@@ -100,30 +100,42 @@ test("projects a bounded browser selection without raw DOM", () => {
 });
 
 test("Browser exposes one popup editor and a read-only thread binding", () => {
-  const source = readFileSync(
+  const panelSource = readFileSync(
     fileURLToPath(new URL("BrowserPanel.tsx", import.meta.url)),
     "utf8",
   );
+  const controllerSource = readFileSync(
+    fileURLToPath(
+      new URL("useBrowserAnnotationController.ts", import.meta.url),
+    ),
+    "utf8",
+  );
 
-  assert.doesNotMatch(source, /Browser Context/);
-  assert.doesNotMatch(source, /aria-label="Browser context"/);
-  assert.doesNotMatch(source, /aria-label="Browser comment editor"/);
-  assert.doesNotMatch(source, /className="browser-annotation-composer"/);
-  assert.doesNotMatch(source, /<select[\s\S]*Choose a thread/);
-  assert.match(source, /className="browser-thread-binding"/);
-  assert.match(source, /data-thread-id=\{activeRelatedThreadId \?\? ""\}/);
+  assert.doesNotMatch(panelSource, /Browser Context/);
+  assert.doesNotMatch(panelSource, /aria-label="Browser context"/);
+  assert.doesNotMatch(panelSource, /aria-label="Browser comment editor"/);
+  assert.doesNotMatch(panelSource, /className="browser-annotation-composer"/);
+  assert.doesNotMatch(panelSource, /<select[\s\S]*Choose a thread/);
+  assert.match(panelSource, /className="browser-thread-binding"/);
   assert.match(
-    source,
+    panelSource,
+    /data-thread-id=\{activeRelatedThreadId \?\? ""\}/,
+  );
+  assert.match(
+    panelSource,
     /Thread: \{relatedThreadContext\?\.title \?\? "No thread"\}/,
   );
-  assert.match(source, /\{annotationEnabled \|\| annotationError \? \(/);
   assert.match(
-    source,
+    panelSource,
+    /\{annotationEnabled \|\| annotationError \? \(/,
+  );
+  assert.match(
+    controllerSource,
     /payload\.event\.action === "prompt"[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)/,
   );
   assert.match(
-    source,
-    /onSendBrowserAnnotation\(draft\)[\s\S]*setAnnotationMode\(payload\.tabId, false\)/,
+    controllerSource,
+    /onSendBrowserAnnotation\(draft\)[\s\S]*setMode\(payload\.tabId, false\)/,
   );
 });
 
