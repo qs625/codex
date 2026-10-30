@@ -704,6 +704,7 @@ const SOURCE_PATHS = {
   agentTree: "./AgentTree.tsx",
   app: "../App.tsx",
   browserPanel: "./BrowserPanel.tsx",
+  fileTreeController: "./useFileTreeController.ts",
   panels: "./Panels.tsx",
   rightPanel: "./RightPanel.tsx",
   styles: "../styles.css",
@@ -2750,10 +2751,12 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     panelsSource,
     agentTreeSource,
     stylesSource,
+    fileTreeControllerSource,
   } = readSources([
     "app",
     "rightPanel",
     "browserPanel",
+    "fileTreeController",
     "terminalPanel",
     "panels",
     "agentTree",
@@ -2826,12 +2829,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /title: displayPath\.split\("\/"\)\.filter\(Boolean\)\.at\(-1\) \?\? displayPath/,
     /kind: "terminal",[\s\S]*title: "Terminal"/,
     /filePanelView="preview"/,
-    /\[target\]: payload\.entries/,
-    /reconcileFileTreeDirectory\([\s\S]*current,[\s\S]*payload\.path,[\s\S]*payload\.entries/,
-    /setExpandedTreeDirectories\(\[\]\);[\s\S]*if \(rightPanelView === "preview" && selectedThread\?\.cwd\) \{[\s\S]*loadFileTreeDirectory\(selectedThread\.cwd\)/,
-    /const previousRightPanelViewRef = useRef<RightPanelView>\(rightPanelView\)/,
-    /useEffect\(\(\) => \{[\s\S]*const previousRightPanelView = previousRightPanelViewRef\.current;[\s\S]*previousRightPanelViewRef\.current = rightPanelView;[\s\S]*previousRightPanelView !== "preview"[\s\S]*rightPanelView === "preview"[\s\S]*ensureFileTreeDirectoryLoaded\(selectedThread\.cwd\)/,
-    /fileTreeEntriesByPath\[target\] \|\|[\s\S]*fileTreeLoadTrackerRef\.current\.loading\.has\(target\)/,
+    /useFileTreeController\(\{[\s\S]*cwd: selectedThread\?\.cwd \?\? null,[\s\S]*previewActive: rightPanelView === "preview"[\s\S]*threadId: selectedThreadId/,
     /function handleOpenTreeFile\(target: string\) \{[\s\S]*openFilePathInWorkspace\(target\)/,
     /if \(rightPanelView === "preview"\) \{[\s\S]*setRightPanelView\("skills"\)/,
     /activeWorkspaceTab\?\.kind !== "file"/,
@@ -2853,6 +2851,14 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /state\.loading \|\|[\s\S]*workspaceTabsRef\.current\.some\(\(item\) => item\.id === tab\.id\)[\s\S]*upsertWorkspaceObjectTab\(tab, \{ activate: state\.loading \}\)/,
     /activeWorkspaceTab\?\.kind === "diff"[\s\S]*<GitDiffPreviewPanel[\s\S]*diff=\{activeWorkspaceDiffState\.diff\}/,
     /activeWorkspaceTab\?\.kind !== "file"[\s\S]*<FilePreviewPanel[\s\S]*variant="workspace"[\s\S]*gitDiffPreview=\{null\}/,
+  ]);
+  assertMatches(fileTreeControllerSource, [
+    /\[target\]: payload\.entries/,
+    /reconcileFileTreeDirectory\([\s\S]*current,[\s\S]*payload\.path,[\s\S]*payload\.entries/,
+    /setExpandedDirectories\(\[\]\);[\s\S]*if \(previewActive && cwd\) \{[\s\S]*loadDirectory\(cwd\)/,
+    /const previousPreviewActiveRef = useRef\(previewActive\)/,
+    /const wasPreviewActive = previousPreviewActiveRef\.current;[\s\S]*!wasPreviewActive && previewActive && cwd[\s\S]*ensureDirectoryLoaded\(cwd\)/,
+    /entriesByPathRef\.current\[target\] \|\|[\s\S]*loadTrackerRef\.current\.loading\.has\(target\)/,
   ]);
   assertDoesNotMatchAny(appSource, [
     /storeWorkspaceTabOrder\(workspaceTabs/,
@@ -3889,22 +3895,22 @@ test("cwd tree file opens stay on normal file preview routing", () => {
 });
 
 test("cwd tree subscribes to live disk changes with session cleanup", () => {
-  const { appSource } = readSources(["app"]);
+  const { fileTreeControllerSource } = readSources(["fileTreeController"]);
   assert.match(
-    appSource,
-    /subscribeLocalDirectoryChanges\([\s\S]*fileTreeSessionTokenRef\.current !== sessionToken[\s\S]*fileTreeDirectoriesToRefresh\([\s\S]*refreshFileTreeDirectory\(directory\)/,
+    fileTreeControllerSource,
+    /subscribeLocalDirectoryChanges\([\s\S]*sessionTokenRef\.current !== sessionToken[\s\S]*fileTreeDirectoriesToRefresh\([\s\S]*refreshDirectory\(directory\)/,
   );
   assert.match(
-    appSource,
+    fileTreeControllerSource,
     /startLocalDirectoryWatch\(cwd\)[\s\S]*return \(\) => \{[\s\S]*unsubscribe\(\);[\s\S]*stopLocalDirectoryWatch\(watchId\)/,
   );
   assert.match(
-    appSource,
+    fileTreeControllerSource,
     /reconcileFileTreeDirectory\([\s\S]*current,[\s\S]*payload\.path,[\s\S]*payload\.entries/,
   );
   assert.match(
-    appSource,
-    /requestFileTreeDirectoryRefresh\([\s\S]*fileTreeLoadTrackerRef\.current,[\s\S]*target[\s\S]*loadFileTreeDirectory\(target\)/,
+    fileTreeControllerSource,
+    /requestFileTreeDirectoryRefresh\([\s\S]*loadTrackerRef\.current,[\s\S]*target[\s\S]*loadDirectory\(target\)/,
   );
 });
 

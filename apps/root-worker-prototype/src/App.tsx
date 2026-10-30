@@ -28,6 +28,7 @@ import {
 } from "./components/BrowserPanel";
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import { useAppAnnotationController } from "./components/AppAnnotation";
+import { useFileTreeController } from "./components/useFileTreeController";
 import {
   isSelfCommandShortcut,
   normalizeSelfCommandText,
@@ -76,18 +77,6 @@ import {
   type FilePreviewMemoryByRootId,
 } from "./lib/filePreviewMemory";
 import { isHtmlFilePreview } from "./lib/filePreviewBrowser";
-import {
-  beginFileTreeDirectoryLoad,
-  createFileTreeLoadTracker,
-  fileTreeDirectoriesToRefresh,
-  fileTreeDescendantPathsToRemove,
-  finishFileTreeDirectoryLoad,
-  invalidateFileTreeDirectoryLoads,
-  pruneFileTreeDescendants,
-  reconcileFileTreeDirectory,
-  requestFileTreeDirectoryRefresh,
-  resetFileTreeLoadTracker,
-} from "./lib/fileTreeLiveRefresh";
 import {
   readImageBlob,
   readImageFile,
@@ -267,7 +256,6 @@ import type {
   FilePanelView,
   FileLocation,
   FilePreview,
-  FileTreeEntry,
   NewThreadDraft,
   NotificationEnvelope,
   RightPanelView,
@@ -610,18 +598,6 @@ function App() {
   const [filePreviewByRootId, setFilePreviewByRootId] =
     useState<FilePreviewMemoryByRootId>({});
   const [filePanelView, setFilePanelView] = useState<FilePanelView>("preview");
-  const [fileTreeEntriesByPath, setFileTreeEntriesByPath] = useState<
-    Record<string, FileTreeEntry[]>
-  >({});
-  const [fileTreeLoadingPath, setFileTreeLoadingPath] = useState<string | null>(
-    null,
-  );
-  const [fileTreeErrorsByPath, setFileTreeErrorsByPath] = useState<
-    Record<string, string>
-  >({});
-  const [expandedTreeDirectories, setExpandedTreeDirectories] = useState<
-    string[]
-  >([]);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [voiceCaptureStatus, setVoiceCaptureStatus] =
@@ -645,10 +621,6 @@ function App() {
   const filePreviewRequestTokenRef = useRef(0);
   const selectedThreadIdRef = useRef<string | null>(null);
   const selectedThreadCwdRef = useRef<string | null>(null);
-  const fileTreeSessionTokenRef = useRef(0);
-  const fileTreeEntriesByPathRef = useRef<Record<string, FileTreeEntry[]>>({});
-  const fileTreeLoadTrackerRef = useRef(createFileTreeLoadTracker());
-  const previousRightPanelViewRef = useRef<RightPanelView>(rightPanelView);
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
   const conversationEpochsByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
@@ -712,7 +684,6 @@ function App() {
 
   threadsRef.current = threads;
   workspaceTabsRef.current = workspaceTabs;
-  fileTreeEntriesByPathRef.current = fileTreeEntriesByPath;
 
   useEffect(() => {
     void loadBootstrap();
@@ -1208,102 +1179,20 @@ function App() {
     filePreviewRef.current = filePreview;
   }, [filePreview]);
 
-  useEffect(() => {
-    setFileTreeEntriesByPath({});
-    fileTreeEntriesByPathRef.current = {};
-    setFileTreeLoadingPath(null);
-    resetFileTreeLoadTracker(fileTreeLoadTrackerRef.current);
-    setFileTreeErrorsByPath({});
-    setExpandedTreeDirectories([]);
-    fileTreeSessionTokenRef.current += 1;
-    if (rightPanelView === "preview" && selectedThread?.cwd) {
-      void loadFileTreeDirectory(selectedThread.cwd);
-    }
-  }, [selectedThread?.cwd, selectedThreadId]);
-
-  useEffect(() => {
-    const cwd = selectedThread?.cwd;
-    if (rightPanelView !== "preview" || isRightPanelCollapsed || !cwd) {
-      return undefined;
-    }
-    const sessionToken = fileTreeSessionTokenRef.current;
-    let disposed = false;
-    let watchId: string | null = null;
-    const unsubscribe = window.codexDesktop.subscribeLocalDirectoryChanges(
-      (event) => {
-        if (
-          disposed ||
-          event.watchId !== watchId ||
-          fileTreeSessionTokenRef.current !== sessionToken ||
-          selectedThreadCwdRef.current !== cwd
-        ) {
-          return;
-        }
-        for (const directory of fileTreeDirectoriesToRefresh({
-          changedPaths: event.changedPaths,
-          loadedDirectories: Object.keys(fileTreeEntriesByPathRef.current),
-          root: event.rootPath,
-        })) {
-          refreshFileTreeDirectory(directory);
-        }
-      },
-    );
-
-    void window.codexDesktop
-      .startLocalDirectoryWatch(cwd)
-      .then((watch) => {
-        if (disposed) {
-          void window.codexDesktop.stopLocalDirectoryWatch(watch.watchId);
-          return;
-        }
-        watchId = watch.watchId;
-        const loadedDirectories = Object.keys(
-          fileTreeEntriesByPathRef.current,
-        );
-        for (const directory of loadedDirectories.length
-          ? loadedDirectories
-          : [cwd]) {
-          refreshFileTreeDirectory(directory);
-        }
-      })
-      .catch((watchError) => {
-        if (
-          !disposed &&
-          fileTreeSessionTokenRef.current === sessionToken &&
-          selectedThreadCwdRef.current === cwd
-        ) {
-          setFileTreeErrorsByPath((current) => ({
-            ...current,
-            [cwd]: toErrorMessage(watchError),
-          }));
-        }
-      });
-
-    return () => {
-      disposed = true;
-      unsubscribe();
-      if (watchId) {
-        void window.codexDesktop.stopLocalDirectoryWatch(watchId);
-      }
-    };
-  }, [
-    isRightPanelCollapsed,
-    rightPanelView,
-    selectedThread?.cwd,
-    selectedThreadId,
-  ]);
-
-  useEffect(() => {
-    const previousRightPanelView = previousRightPanelViewRef.current;
-    previousRightPanelViewRef.current = rightPanelView;
-    if (
-      previousRightPanelView !== "preview" &&
-      rightPanelView === "preview" &&
-      selectedThread?.cwd
-    ) {
-      ensureFileTreeDirectoryLoaded(selectedThread.cwd);
-    }
-  }, [rightPanelView, selectedThread?.cwd, selectedThreadId]);
+  const {
+    entriesByPath: fileTreeEntriesByPath,
+    errorsByPath: fileTreeErrorsByPath,
+    expandedDirectories: expandedTreeDirectories,
+    loadingPath: fileTreeLoadingPath,
+    ensureDirectoryLoaded: ensureFileTreeDirectoryLoaded,
+    toggleDirectory: handleToggleTreeDirectory,
+  } = useFileTreeController({
+    collapsed: isRightPanelCollapsed,
+    cwd: selectedThread?.cwd ?? null,
+    formatError: toErrorMessage,
+    previewActive: rightPanelView === "preview",
+    threadId: selectedThreadId,
+  });
 
   useEffect(() => {
     function handlePointerMove(event: globalThis.PointerEvent) {
@@ -4033,139 +3922,10 @@ function App() {
     );
   }
 
-  async function loadFileTreeDirectory(target: string) {
-    const requestGeneration = beginFileTreeDirectoryLoad(
-      fileTreeLoadTrackerRef.current,
-      target,
-    );
-    if (requestGeneration === null) {
-      return;
-    }
-    const requestThreadId = selectedThreadIdRef.current;
-    const requestCwd = selectedThreadCwdRef.current;
-    const sessionToken = fileTreeSessionTokenRef.current;
-    setFileTreeLoadingPath(target);
-    setFileTreeErrorsByPath((current) => {
-      if (!(target in current)) {
-        return current;
-      }
-      const next = { ...current };
-      delete next[target];
-      return next;
-    });
-
-    try {
-      const payload = (await window.codexDesktop.listLocalDirectory(
-        target,
-      )) as {
-        path: string;
-        entries: FileTreeEntry[];
-      };
-      if (
-        fileTreeSessionTokenRef.current !== sessionToken ||
-        fileTreeLoadTrackerRef.current.generations.get(target) !==
-          requestGeneration ||
-        selectedThreadIdRef.current !== requestThreadId ||
-        selectedThreadCwdRef.current !== requestCwd
-      ) {
-        return;
-      }
-      setFileTreeEntriesByPath((current) => {
-        const removedPaths = fileTreeDescendantPathsToRemove(
-          Object.keys(current),
-          payload.path,
-          payload.entries,
-        );
-        invalidateFileTreeDirectoryLoads(
-          fileTreeLoadTrackerRef.current,
-          removedPaths,
-        );
-        const reconciled = reconcileFileTreeDirectory(
-          current,
-          payload.path,
-          payload.entries,
-        );
-        return target === payload.path
-          ? reconciled
-          : { ...reconciled, [target]: payload.entries };
-      });
-      setFileTreeErrorsByPath((current) =>
-        pruneFileTreeDescendants(current, payload.path, payload.entries),
-      );
-    } catch (treeLoadError) {
-      if (
-        fileTreeSessionTokenRef.current !== sessionToken ||
-        fileTreeLoadTrackerRef.current.generations.get(target) !==
-          requestGeneration ||
-        selectedThreadIdRef.current !== requestThreadId ||
-        selectedThreadCwdRef.current !== requestCwd
-      ) {
-        return;
-      }
-      setFileTreeErrorsByPath((current) => ({
-        ...current,
-        [target]: toErrorMessage(treeLoadError),
-      }));
-    } finally {
-      const completion = finishFileTreeDirectoryLoad(
-        fileTreeLoadTrackerRef.current,
-        target,
-        requestGeneration,
-      );
-      if (
-        completion.ownsLoad &&
-        fileTreeSessionTokenRef.current === sessionToken &&
-        selectedThreadIdRef.current === requestThreadId &&
-        selectedThreadCwdRef.current === requestCwd
-      ) {
-        setFileTreeLoadingPath((current) =>
-          current === target ? null : current,
-        );
-        if (completion.refreshPending) {
-          void loadFileTreeDirectory(target);
-        }
-      }
-    }
-  }
-
-  function refreshFileTreeDirectory(target: string) {
-    if (
-      requestFileTreeDirectoryRefresh(
-        fileTreeLoadTrackerRef.current,
-        target,
-      )
-    ) {
-      void loadFileTreeDirectory(target);
-    }
-  }
-
-  function ensureFileTreeDirectoryLoaded(target: string) {
-    if (
-      fileTreeEntriesByPath[target] ||
-      fileTreeLoadTrackerRef.current.loading.has(target)
-    ) {
-      return;
-    }
-    void loadFileTreeDirectory(target);
-  }
-
   function handleSetFilePanelView(nextView: FilePanelView) {
     setFilePanelView(nextView);
     if (nextView === "tree" && selectedThread?.cwd) {
       ensureFileTreeDirectoryLoaded(selectedThread.cwd);
-    }
-  }
-
-  function handleToggleTreeDirectory(target: string) {
-    const isExpanded = expandedTreeDirectories.includes(target);
-    setExpandedTreeDirectories((current) =>
-      isExpanded
-        ? current.filter((entry) => entry !== target)
-        : [...current, target],
-    );
-
-    if (!isExpanded) {
-      ensureFileTreeDirectoryLoaded(target);
     }
   }
 
