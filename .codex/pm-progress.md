@@ -7,44 +7,52 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: cleanup-workflow-context-budget-test
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `test/workflow-context-budget-contract`
-  task_type: bounded_test_contract_cleanup
-  depends_on: current frontmatter-only workflow discovery rendering contract
-  files: `codex-rs/workflow-api/src/lib.rs`
-  base_commit: `d32ce98c4cc5bc39228c9c5b923806dc1552f113`
-  status: implementation_in_progress
-  next_action: Replace the stale instructions-heavy fixture with real frontmatter budget pressure, preserve the production renderer, obtain fixed-reviewer PASS, and validate the focused workflow-api contract.
-  validation: The test tries to exhaust the budget with long workflow instructions, while the current renderer emits frontmatter rather than instructions. The failure is outside the spawn-history-forking diff and did not block that delivery.
-  commit: none
-
-- id: narrow-mcp-configured-server-capability
+- id: remove-catalog-runtime-wrappers
   owner: `/self/owner_dev`
   checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/mcp-configured-server-owner`
+  branch: `refactor/catalog-runtime-wrappers`
   task_type: behavior_preserving_runtime_boundary_refactor
-  depends_on: existing `McpRefreshRuntime::configured_mcp_servers`
-  files: `codex-rs/app-server/src/mcp_refresh.rs`; `codex-rs/app-server/src/request_processors/mcp_processor.rs`
-  base_commit: `d32ce98c4cc5bc39228c9c5b923806dc1552f113`
+  depends_on: concrete `ThreadService` model catalog and provider-neutral `ThreadProviderCatalogRuntime`
+  files: `codex-rs/app-server/src/models.rs`; `codex-rs/app-server/src/request_processors/catalog_processor.rs`
+  base_commit: `7d36bb4a178242c02c48031de476b4262b2c06d9`
   status: implementation_in_progress
-  next_action: Make one existing narrow runtime the sole configured-server capability owner, delete duplicate declaration/impl/fake, obtain fixed-reviewer PASS, then run focused MCP tests and debug app-server build.
-  validation: Discovery found the same production expression and duplicate fake capability in refresh and OAuth request paths; no protocol, persistence, state-machine, or behavior change is allowed.
+  next_action: Remove only single-implementation local catalog wrappers that provide no fake seam, preserve provider-neutral descriptor ownership, obtain fixed-reviewer PASS, then run focused catalog tests and debug app-server build.
+  validation: Discovery found `ModelCatalogRuntime` and `CatalogRuntime` form two delegation layers with only `ThreadService` implementations and no test substitutes; scope must pause if caller or test injection evidence contradicts this.
   commit: none
 
-- id: remove-annotation-dead-compat
+- id: centralize-app-dom-selection-normalization
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/annotation-dead-compat`
-  task_type: behavior_preserving_dead_surface_removal
-  depends_on: installed Annotation Revision 8
-  files: `apps/root-worker-prototype/src/components/BrowserPanel.tsx`; `apps/root-worker-prototype/src/lib/browserAnnotation.ts`; focused annotation tests
-  base_commit: `d32ce98c4cc5bc39228c9c5b923806dc1552f113`
+  branch: `refactor/app-dom-selection-normalization`
+  task_type: behavior_preserving_compatibility_rule_deduplication
+  depends_on: App DOM annotation live editor and persisted conversation projection
+  files: App DOM annotation pure helper; `AppAnnotation.tsx`; `conversationUserInput.ts`; focused tests
+  base_commit: `7d36bb4a178242c02c48031de476b4262b2c06d9`
   status: implementation_in_progress
-  next_action: Reconfirm zero readers, remove four unused session fields and two test-only compat exports, obtain fixed-reviewer PASS, then run focused frontend tests and production build.
-  validation: Discovery found the session fields written but never read and both exports referenced only by self-maintaining tests; delivery identity, generation fencing, draft lifecycle, IPC, and UI must remain unchanged.
+  next_action: Give ordinal/comment fallback one pure owner, retain display decoration and Electron validation at their existing boundaries, obtain fixed-reviewer PASS, then run focused annotation tests and production build.
+  validation: Discovery found duplicate `ordinal > 0 ? ordinal : index + 1` and selection-comment-or-batch-comment semantics in live reopen and history projection; empty-string `||` fallback must remain exact.
   commit: none
+
+- id: hide-response-only-initial-context-facade
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/test-only-initial-context-facade`
+  task_type: behavior_preserving_dead_production_api_removal
+  depends_on: authoritative initial-context assembler and fresh compact production path
+  files: `codex-rs/thread-service/src/session/events_history.rs`; only directly required test helper visibility/callers
+  base_commit: `7d36bb4a178242c02c48031de476b4262b2c06d9`
+  status: implementation_in_progress
+  next_action: Prove the response-only wrapper has no production caller, make it test-only or move it to a test helper with minimal churn, obtain fixed-reviewer PASS, then run focused thread-service tests and debug app-server build.
+  validation: Discovery found production compact uses `build_fresh_compact_initial_context`; the old `#[allow(dead_code)]` wrapper is consumed only by unit tests. Pause if cfg/module visibility causes broad callsite churn.
+  commit: none
+
+## Pending Capsule Delivery
+
+- source_range: `53914ef77..7d36bb4a1`
+  status: pending_capsule_delivery
+  changes: MCP configured-server runtime ownership deduplication; Annotation dead compatibility surface removal; workflow context budget test contract repair.
+  validation: All fixed reviewers PASS. Canonical workflow-api tests, MCP focused tests, app-server binary build, frontend/Electron focused tests, production frontend build, and `git diff --check` passed.
+  next_action: Batch with the next low-risk code-health tranche, then build one complete Runtime Capsule and perform installed-effective verification.
 
 ## Installed Runtime Slice
 
