@@ -9,16 +9,16 @@ stop new work and complete the final audit and report.
 
 ## Active Work
 
-- id: `round7-electron-dead-surface`
+- id: `round7-electron-surface-b`
   owner: `/self/owner_dev`
   checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round7-electron-dead-surface`
-  task_type: dead_production_surface_audit
-  depends_on: Round6 installed-effective; checkout synchronized to `0b6c1b28e`
-  files: `apps/root-worker-prototype/electron/main.cjs` and directly related tests only
+  branch: `refactor/round7-electron-surface-b`
+  task_type: electron_surface_audit
+  depends_on: first Electron candidate closed NO-GO because ancestor `6606860c5` already removed it
+  files: bounded 1–2 file candidate under `apps/root-worker-prototype/electron`, excluding main/preload/navigation/relaunch/Launcher
   base_commit: `0b6c1b28e`
   status: in_progress
-  next_action: Inventory the two known zero-caller candidates, implement at most one minimal GO, obtain fixed-reviewer PASS, then validate.
+  next_action: Find at most one new evidence-backed deletion or narrowing, fixed-review it, then validate; return NO-GO if none is safe.
   validation: pending
   commit: pending
 
