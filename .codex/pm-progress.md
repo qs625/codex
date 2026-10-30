@@ -45,10 +45,11 @@ installed-effective. Do not start another tranche before the 10:00 close.
   depends_on: round5 Rust audit GO-2; `delete-unused-agent-job-item-mutators` merged
   files: `codex-rs/state-api/src/agent_job.rs`
   base_commit: current canonical after GO-1 merge
-  status: in_progress
-  next_action: Delete only the zero-caller helper, obtain fixed review before focused state-api/state tests and debug app-server build, then submit for PM acceptance.
-  validation: Audit evidence complete; implementation pending.
-  commit: none
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule with the current code-health tranche.
+  validation: Fixed reviewer PASS before validation; state-api agent_job 8/8, state agent_jobs 7/7, debug app-server build, targeted rustfmt, diff check, and exact type-specific symbol inventory pass.
+  commit: `7468c1c27`
+  pending_capsule_delivery: true
 
 - id: `code-health-2026-10-31-close`
   owner: `/self`
