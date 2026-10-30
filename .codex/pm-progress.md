@@ -7,44 +7,52 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: remove-external-agent-runtime-wrapper
+- id: repair-external-agent-import-test-contract
   owner: `/self/owner_dev`
   checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/external-agent-runtime-wrapper`
-  task_type: behavior_preserving_runtime_boundary_refactor
-  depends_on: native `ThreadService` import orchestration; provider-neutral external lifecycle remains separate
-  files: `codex-rs/app-server/src/request_processors/external_agent_config_processor.rs`; only constructor adjustment if required
-  base_commit: `c9af24220`
-  status: implementation_in_progress
-  next_action: Remove the single-implementation app-server-local trait object without expanding provider-neutral external runtime, obtain fixed-reviewer PASS, then run focused external-agent tests and debug app-server build.
-  validation: Discovery found no fake or second impl; all import behavior and JSON-RPC mapping must remain in the processor/native boundary.
+  branch: `test/external-agent-import-contract`
+  task_type: bounded_test_contract_repair
+  depends_on: current initialization/history projection and external import request behavior
+  files: `codex-rs/app-server/tests/suite/external_agent_config.rs`; production code only if evidence proves a real regression
+  base_commit: `fab7846e6`
+  status: diagnosis_in_progress
+  next_action: Derive the current authoritative thread-item ordering and compact request contract, repair only stale assertions/fixtures, obtain fixed-reviewer PASS, and restore the external-agent filter to green.
+  validation: Both failures reproduce on pre-refactor canonical baseline; do not change production behavior merely to satisfy fixed indices or obsolete request counts.
   commit: none
 
-- id: extract-browser-annotation-controller
+- id: audit-next-frontend-code-health-tranche
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/browser-annotation-controller`
-  task_type: behavior_preserving_component_ownership_refactor
-  depends_on: installed Browser Annotation lifecycle and the completed dead-surface removal
-  files: `apps/root-worker-prototype/src/components/BrowserPanel.tsx`; one dedicated controller/hook module; focused Browser annotation tests
-  base_commit: `c9af24220`
-  status: implementation_in_progress
-  next_action: Mechanically move annotation refs/effects/delivery/teardown ownership out of BrowserPanel while preserving the exact public props and IPC contract, obtain fixed-reviewer PASS, then run focused tests, real browser regression, and production build.
-  validation: Generation fencing, bounded queue, reopen, delivery dedupe, tab/thread/url/unmount cleanup, UI status, and all success/failure semantics must remain byte-for-byte equivalent at boundaries.
+  branch: `audit/frontend-code-health-next`
+  task_type: read_only_code_health_discovery
+  depends_on: Browser Annotation controller extraction complete
+  files: Root Worker frontend/Electron only; no implementation until PM selects a bounded tranche
+  base_commit: `fab7846e6`
+  status: discovery_in_progress
+  next_action: Identify at most three remaining high-leverage duplicate/overwide/dead ownership candidates, explicitly excluding UI redesign and already-cleaned annotation boundaries.
+  validation: Each candidate must include concrete caller evidence, before/after ownership, minimum scope, regression matrix, and net complexity reduction.
   commit: none
 
-- id: narrow-test-only-context-helper-chain
+- id: repair-canonical-tools-compact-test-contract
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/test-only-context-helper-chain`
-  task_type: behavior_preserving_dead_production_api_removal
-  depends_on: `Session::build_initial_context` now `#[cfg(test)]`
-  files: `codex-rs/thread-service/src/session/events_history.rs`; only directly proven test-only helpers
-  base_commit: `c9af24220`
-  status: discovery_in_progress
-  next_action: Inventory each new non-test dead-code warning and caller; apply `#[cfg(test)]` only to helpers exclusively owned by the test-only response facade, otherwise leave it unchanged. Obtain fixed-reviewer PASS before tests/build.
-  validation: Production initial-context assembly, fresh compact, record/persistence, canonical tools, and display facts must remain unchanged; broad cfg cascades or shared callers require a pause.
+  branch: `test/canonical-tools-compact-contract`
+  task_type: bounded_test_contract_repair
+  depends_on: current typed TurnContext/display snapshot ordering
+  files: focused thread-service canonical-tools/compact tests; production code only if evidence proves a real regression
+  base_commit: `fab7846e6`
+  status: diagnosis_in_progress
+  next_action: Determine why `compact_without_persistence_keeps_existing_canonical_tools_once` expects a final TurnContext that current production no longer emits, then repair the stale test or report a real behavior defect with evidence.
+  validation: Preserve canonical tools exactly once, current initialization identity, compact history semantics, and all production paths; no assertion weakening without a stronger typed invariant.
   commit: none
+
+## Pending Capsule Delivery
+
+- source_range: `f82e6793e..fab7846e6`
+  status: pending_capsule_delivery
+  changes: External import runtime wrapper removal; Browser Annotation controller extraction; test-only initial-context helper-chain narrowing.
+  validation: All fixed reviewers PASS. Canonical frontend/Electron/build and thread-service focused validation passed; external-agent filter remains 7 passed / 2 baseline-failed with both failures independently reproduced before the refactor.
+  next_action: Restore the two known test contracts, merge any selected fourth-round tranche, then build one complete Capsule and verify installed state.
 
 ## Installed Runtime Slice
 
