@@ -318,34 +318,6 @@ WHERE id = ?
         Ok(AgentJobStatus::parse(status.as_str())? == AgentJobStatus::Cancelled)
     }
 
-    pub async fn mark_agent_job_item_running(
-        &self,
-        job_id: &str,
-        item_id: &str,
-    ) -> anyhow::Result<bool> {
-        let now = Utc::now().timestamp();
-        let result = sqlx::query(
-            r#"
-UPDATE agent_job_items
-SET
-    status = ?,
-    assigned_thread_id = NULL,
-    attempt_count = attempt_count + 1,
-    updated_at = ?,
-    last_error = NULL
-WHERE job_id = ? AND item_id = ? AND status = ?
-            "#,
-        )
-        .bind(AgentJobItemStatus::Running.as_str())
-        .bind(now)
-        .bind(job_id)
-        .bind(item_id)
-        .bind(AgentJobItemStatus::Pending.as_str())
-        .execute(self.pool.as_ref())
-        .await?;
-        Ok(result.rows_affected() > 0)
-    }
-
     pub async fn mark_agent_job_item_running_with_thread(
         &self,
         job_id: &str,
@@ -397,30 +369,6 @@ WHERE job_id = ? AND item_id = ? AND status = ?
         .bind(AgentJobItemStatus::Pending.as_str())
         .bind(now)
         .bind(error_message)
-        .bind(job_id)
-        .bind(item_id)
-        .bind(AgentJobItemStatus::Running.as_str())
-        .execute(self.pool.as_ref())
-        .await?;
-        Ok(result.rows_affected() > 0)
-    }
-
-    pub async fn set_agent_job_item_thread(
-        &self,
-        job_id: &str,
-        item_id: &str,
-        thread_id: &str,
-    ) -> anyhow::Result<bool> {
-        let now = Utc::now().timestamp();
-        let result = sqlx::query(
-            r#"
-UPDATE agent_job_items
-SET assigned_thread_id = ?, updated_at = ?
-WHERE job_id = ? AND item_id = ? AND status = ?
-            "#,
-        )
-        .bind(thread_id)
-        .bind(now)
         .bind(job_id)
         .bind(item_id)
         .bind(AgentJobItemStatus::Running.as_str())
@@ -801,6 +749,81 @@ mod tests {
             .await?;
         assert!(marked_running);
         Ok((job_id, item_id, thread_id))
+    }
+
+    #[tokio::test]
+    async fn claim_requeue_and_reclaim_preserve_assignment_and_attempts() -> anyhow::Result<()> {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home, "test-provider".to_string()).await?;
+        let (job_id, item_id, first_thread_id) =
+            create_running_single_item_job(runtime.as_ref()).await?;
+
+        let claimed = runtime
+            .get_agent_job_item(job_id.as_str(), item_id.as_str())
+            .await?
+            .expect("claimed item should exist");
+        assert_eq!(claimed.status, AgentJobItemStatus::Running);
+        assert_eq!(
+            claimed.assigned_thread_id.as_deref(),
+            Some(first_thread_id.as_str())
+        );
+        assert_eq!(claimed.attempt_count, 1);
+
+        assert!(
+            runtime
+                .mark_agent_job_item_pending(job_id.as_str(), item_id.as_str(), None)
+                .await?
+        );
+        let requeued = runtime
+            .get_agent_job_item(job_id.as_str(), item_id.as_str())
+            .await?
+            .expect("requeued item should exist");
+        assert_eq!(requeued.status, AgentJobItemStatus::Pending);
+        assert_eq!(requeued.assigned_thread_id, None);
+        assert_eq!(requeued.attempt_count, 1);
+
+        let second_thread_id = "thread-2";
+        assert!(
+            runtime
+                .mark_agent_job_item_running_with_thread(
+                    job_id.as_str(),
+                    item_id.as_str(),
+                    second_thread_id,
+                )
+                .await?
+        );
+        let reclaimed = runtime
+            .get_agent_job_item(job_id.as_str(), item_id.as_str())
+            .await?
+            .expect("reclaimed item should exist");
+        assert_eq!(reclaimed.status, AgentJobItemStatus::Running);
+        assert_eq!(
+            reclaimed.assigned_thread_id.as_deref(),
+            Some(second_thread_id)
+        );
+        assert_eq!(reclaimed.attempt_count, 2);
+
+        assert!(
+            !runtime
+                .report_agent_job_item_result(
+                    job_id.as_str(),
+                    item_id.as_str(),
+                    first_thread_id.as_str(),
+                    &json!({"thread": 1}),
+                )
+                .await?
+        );
+        assert!(
+            runtime
+                .report_agent_job_item_result(
+                    job_id.as_str(),
+                    item_id.as_str(),
+                    second_thread_id,
+                    &json!({"thread": 2}),
+                )
+                .await?
+        );
+        Ok(())
     }
 
     #[tokio::test]
