@@ -8,16 +8,16 @@ Keep only current delivery state and work with a concrete next action. Historica
 ## Active Work
 
 - id: design-app-browser-annotation-visual-parity
-  owner: `/self/ui_design`
-  checkout: `~/.morpheus/source_workspace`
-  branch: `main`
-  task_type: ui_design_correction
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `feature/app-annotate-revision-6`
+  task_type: frontend_annotation_ui_correction
   depends_on: installed App Annotate Revision 6 and current production Browser annotation
-  files: `.morpheus/design/annotate-self/review.html`; affected storyboard assets only
-  base_commit: `4663556d40eeafccd27b711e9b70bd7fde343647`
-  status: design_complete_awaiting_user_approval
-  next_action: Present Revision 7 to the user and wait for explicit approval before assigning a product implementation owner.
-  validation: Revision 7 aligns App selection outlines, ordinal badges and the functional anchored editor with current production Browser annotation while keeping status-only popups at zero. The fixed reviewer returned PASS with no remaining P0/P1/P2; 28 referenced assets are closed with no missing or unreferenced files.
+  files: `.morpheus/design/annotate-self/review.html`; AppAnnotation controller/overlay/editor; composer annotation projection; focused styles, fixtures and tests
+  base_commit: `de1604c4880887eec74e32ab58d1aea2a904342a`
+  status: user_approved_implementation_in_progress
+  next_action: Implement Revision 7 in the fixed owner checkout, complete focused and real-Chromium validation, and obtain fixed independent code review before PM merge.
+  validation: User explicitly approved Revision 7. The implementation must align App selection outlines, ordinal badges and the functional anchored editor with production Browser annotation, keep status-only popups at zero, and remove the live composer editor while preserving saved attachments after Add.
   commit: design `391a155a0`
 
 - id: feature-runtime-event-inputs
