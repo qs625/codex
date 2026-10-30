@@ -141,8 +141,8 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: extract-git-snapshot-controller merged
   files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, at most one new File Preview edit/save controller
   base_commit: `d2a287cc9`
-  status: owner_complete_pm_acceptance
-  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Fixed reviewer PASS after adding path-window, callback-throw, root-capture and stale-rejection coverage; edit/save 10/10, RightPanel File Preview 16/16, App preview controller 7/7, frontend build and diff check pass.
   commit: `291a2222d`
   pending_capsule_delivery: true
@@ -223,10 +223,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: initial zero-command diagnosis blocked on missing evidence
   files: `Conversation.test.tsx` and directly related row projection/virtualization authority
   base_commit: `97bcc7e6b`
-  status: discovery_in_progress
-  next_action: Collect exact two failures and static source authority with read-only commands and exact tests; return separate reviewer GO/NO-GO conclusions.
-  validation: No edits/build/commit; do not conflate roots without shared-authority evidence.
-  commit: none
+  status: fixture_repair_complete
+  next_action: Merge the single test-fixture commit; close the supposed second Conversation failure as a prior misattribution.
+  validation: Fixed reviewer PASS; target and three authority/behavior exact tests pass. Production cap zero; only two typed fields added to one fixture.
+  commit: `6a2dda51d`
 
 ## Installed Runtime Slice
 
