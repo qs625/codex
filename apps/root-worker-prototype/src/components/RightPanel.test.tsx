@@ -25,6 +25,10 @@ import {
   shouldApplyTerminalViewportFocusRequest,
 } from "../lib/terminalCommandFocus";
 import { createGitDiffPreviewLifecycle } from "./useGitDiffPreviewController";
+import {
+  createGitSnapshotLifecycle,
+  type GitSnapshotControllerState,
+} from "./useGitSnapshotController";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 const {
@@ -713,6 +717,7 @@ const SOURCE_PATHS = {
   styles: "../styles.css",
   terminalPanel: "./TerminalPanel.tsx",
   gitDiffPreviewController: "./useGitDiffPreviewController.ts",
+  gitSnapshotController: "./useGitSnapshotController.ts",
 } as const;
 
 type SourceName = keyof typeof SOURCE_PATHS;
@@ -1143,6 +1148,10 @@ function deferred<T>() {
   return { promise, reject, resolve };
 }
 
+function flushPromiseChain() {
+  return new Promise<void>((resolve) => setImmediate(resolve));
+}
+
 function createGitDiffPreviewHarness() {
   type FileDiff = Awaited<
     ReturnType<Window["codexDesktop"]["readGitFileDiff"]>
@@ -1207,6 +1216,72 @@ function createGitDiffPreviewHarness() {
     lifecycle,
     published,
     routes,
+  };
+}
+
+function makeGitSnapshot(
+  overrides: Partial<
+    Awaited<ReturnType<Window["codexDesktop"]["readGitSnapshot"]>>
+  > = {},
+) {
+  return {
+    available: true,
+    root: "/repo",
+    treeRoot: "/repo",
+    branch: "main",
+    selectedRef: null,
+    refs: [],
+    graph: [],
+    changes: [],
+    error: null,
+    ...overrides,
+  };
+}
+
+function createGitSnapshotHarness() {
+  type Snapshot = Awaited<
+    ReturnType<Window["codexDesktop"]["readGitSnapshot"]>
+  >;
+  type CommitFiles = Awaited<
+    ReturnType<Window["codexDesktop"]["readGitCommitFiles"]>
+  >;
+  const snapshotRequests: Array<{
+    cwd: string;
+    options: Parameters<Window["codexDesktop"]["readGitSnapshot"]>[1];
+    pending: ReturnType<typeof deferred<Snapshot>>;
+  }> = [];
+  const commitFileRequests: Array<{
+    cwd: string;
+    hash: string;
+    pending: ReturnType<typeof deferred<CommitFiles>>;
+  }> = [];
+  const published: GitSnapshotControllerState[] = [];
+  const lifecycle = createGitSnapshotLifecycle({
+    readGitSnapshot: (cwd, options) => {
+      const pending = deferred<Snapshot>();
+      snapshotRequests.push({ cwd, options, pending });
+      return pending.promise;
+    },
+    readGitCommitFiles: (cwd, hash) => {
+      const pending = deferred<CommitFiles>();
+      commitFileRequests.push({ cwd, hash, pending });
+      return pending.promise;
+    },
+  });
+  lifecycle.configure({
+    onPublish: (state) => published.push(state),
+  });
+
+  return {
+    commitFileRequests,
+    latest: () => published.at(-1)!,
+    lifecycle,
+    published,
+    snapshotRequests,
+    synchronize(cwd: string | null, selectedRef: string | null) {
+      lifecycle.fenceRequests();
+      lifecycle.synchronizeIdentity(cwd, selectedRef);
+    },
   };
 }
 
@@ -3943,6 +4018,191 @@ test("git diff previews label commit file diffs as commit scope", () => {
 
   assert.match(markup, />commit</);
   assert.doesNotMatch(markup, />unstaged</);
+});
+
+test("git snapshot controller owns data loading and request fencing", () => {
+  const { gitSnapshotControllerSource, rightPanelSource } = readSources([
+    "gitSnapshotController",
+    "rightPanel",
+  ]);
+
+  assertMatches(rightPanelSource, [
+    /useGitSnapshotController\(\{ cwd: thread\?\.cwd \?\? null \}\)/,
+    /commitFilesByHash,[\s\S]*commitFilesLoadingByHash,[\s\S]*hasProjectCwd,[\s\S]*loading,[\s\S]*refresh,[\s\S]*selectedCommitHash,[\s\S]*selectedGraphRef,[\s\S]*setSelectedGraphRef,[\s\S]*snapshot,[\s\S]*toggleSelectedCommit/,
+    /onClick=\{refresh\}/,
+    /onToggleCommit=\{toggleSelectedCommit\}/,
+  ]);
+  assertDoesNotMatchAny(rightPanelSource, [
+    /readGitSnapshot\(/,
+    /readGitCommitFiles\(/,
+    /gitRequestScope/,
+    /lastGitCwd/,
+    /setCommitFilesByHash/,
+    /setCommitFilesLoadingByHash/,
+    /setSelectedCommitHash/,
+  ]);
+  assertMatches(gitSnapshotControllerSource, [
+    /export function createGitSnapshotLifecycle\(\{/,
+    /let state = INITIAL_GIT_SNAPSHOT_CONTROLLER_STATE/,
+    /let requestScope = 0/,
+    /function fenceRequests\(\) \{[\s\S]*requestScope \+= 1/,
+    /if \(requestScope !== scope\)/,
+    /readGitSnapshot\(/,
+    /readGitCommitFiles\(/,
+    /snapshot: unavailableGitSnapshot\(error\)/,
+    /unavailableCommitFiles\(error\)/,
+    /useLayoutEffect\(\(\) => \{[\s\S]*lifecycle\.configure/,
+    /return lifecycle\.fenceRequests/,
+  ]);
+});
+
+test("git snapshot lifecycle preserves exact IPC, loading, and errors", async () => {
+  const harness = createGitSnapshotHarness();
+  harness.synchronize("/repo", null);
+
+  assert.deepEqual(harness.snapshotRequests[0], {
+    cwd: "/repo",
+    options: undefined,
+    pending: harness.snapshotRequests[0]?.pending,
+  });
+  assert.equal(harness.latest().loading, true);
+  const snapshot = makeGitSnapshot();
+  harness.snapshotRequests[0]?.pending.resolve(snapshot);
+  await harness.snapshotRequests[0]?.pending.promise;
+  await flushPromiseChain();
+  assert.equal(harness.latest().snapshot, snapshot);
+  assert.equal(harness.latest().loading, false);
+
+  harness.lifecycle.selectGraphRef("release");
+  harness.synchronize("/repo", "release");
+  assert.deepEqual(harness.snapshotRequests[1]?.options, { ref: "release" });
+  harness.snapshotRequests[1]?.pending.reject(new Error("snapshot failed"));
+  await assert.rejects(harness.snapshotRequests[1]!.pending.promise);
+  await flushPromiseChain();
+  assert.equal(harness.latest().snapshot?.available, false);
+  assert.equal(harness.latest().snapshot?.error, "snapshot failed");
+  assert.equal(harness.latest().loading, false);
+
+  const commit = makeGitCommit("*", "abcdef123456");
+  harness.lifecycle.toggleSelectedCommit("/repo", commit);
+  assert.deepEqual(
+    {
+      cwd: harness.commitFileRequests[0]?.cwd,
+      hash: harness.commitFileRequests[0]?.hash,
+    },
+    { cwd: "/repo", hash: "abcdef123456" },
+  );
+  assert.equal(
+    harness.latest().commitFilesLoadingByHash["abcdef123456"],
+    true,
+  );
+  harness.commitFileRequests[0]?.pending.reject("commit files failed");
+  await assert.rejects(harness.commitFileRequests[0]!.pending.promise);
+  await flushPromiseChain();
+  assert.deepEqual(
+    harness.latest().commitFilesByHash["abcdef123456"],
+    {
+      available: false,
+      files: [],
+      error: "Failed to read commit files.",
+    },
+  );
+  assert.equal(
+    harness.latest().commitFilesLoadingByHash["abcdef123456"],
+    false,
+  );
+});
+
+test("git snapshot lifecycle fences stale identity and disposed completions", async () => {
+  const harness = createGitSnapshotHarness();
+  harness.synchronize("/repo-a", null);
+  const staleSnapshot = harness.snapshotRequests[0]!;
+  const staleCommit = makeGitCommit("*", "old1111");
+  harness.lifecycle.toggleSelectedCommit("/repo-a", staleCommit);
+  const staleCommitFiles = harness.commitFileRequests[0]!;
+
+  harness.synchronize("/repo-b", null);
+  const currentSnapshot = harness.snapshotRequests[1]!;
+  const publicationCount = harness.published.length;
+  staleSnapshot.pending.resolve(makeGitSnapshot({ root: "/repo-a" }));
+  staleCommitFiles.pending.resolve({
+    available: true,
+    files: [],
+    error: null,
+  });
+  await Promise.all([staleSnapshot.pending.promise, staleCommitFiles.pending.promise]);
+  await flushPromiseChain();
+  assert.equal(harness.published.length, publicationCount);
+
+  const repoBSnapshot = makeGitSnapshot({ root: "/repo-b" });
+  currentSnapshot.pending.resolve(repoBSnapshot);
+  await currentSnapshot.pending.promise;
+  await flushPromiseChain();
+  assert.equal(harness.latest().snapshot, repoBSnapshot);
+
+  harness.lifecycle.refresh();
+  harness.synchronize("/repo-b", null);
+  const refreshSnapshot = harness.snapshotRequests[2]!;
+  harness.lifecycle.fenceRequests();
+  const afterDisposeCount = harness.published.length;
+  refreshSnapshot.pending.resolve(makeGitSnapshot({ branch: "disposed" }));
+  await refreshSnapshot.pending.promise;
+  await flushPromiseChain();
+  assert.equal(harness.published.length, afterDisposeCount);
+});
+
+test("git snapshot lifecycle preserves ref fallback and atomic commit toggles", async () => {
+  const harness = createGitSnapshotHarness();
+  harness.lifecycle.selectGraphRef("old-ref");
+  harness.synchronize("/repo", "old-ref");
+  assert.equal(harness.snapshotRequests.length, 0);
+  assert.equal(harness.latest().selectedGraphRef, null);
+
+  harness.synchronize("/repo", null);
+  assert.equal(harness.snapshotRequests[0]?.options, undefined);
+  harness.snapshotRequests[0]?.pending.resolve(makeGitSnapshot());
+  await harness.snapshotRequests[0]!.pending.promise;
+  await flushPromiseChain();
+
+  harness.lifecycle.selectGraphRef("missing-ref");
+  harness.synchronize("/repo", "missing-ref");
+  harness.snapshotRequests[1]?.pending.resolve(
+    makeGitSnapshot({ selectedRef: null }),
+  );
+  await harness.snapshotRequests[1]!.pending.promise;
+  await flushPromiseChain();
+  assert.equal(harness.latest().selectedGraphRef, null);
+  harness.synchronize("/repo", null);
+  assert.equal(harness.snapshotRequests[2]?.options, undefined);
+
+  const firstCommit = makeGitCommit("*", "first111");
+  harness.lifecycle.toggleSelectedCommit("/repo", firstCommit);
+  harness.lifecycle.toggleSelectedCommit("/repo", firstCommit);
+  assert.equal(harness.latest().selectedCommitHash, null);
+  assert.equal(harness.commitFileRequests.length, 1);
+
+  harness.lifecycle.toggleSelectedCommit("/repo", firstCommit);
+  const secondCommit = makeGitCommit("*", "second22");
+  harness.lifecycle.toggleSelectedCommit("/repo", secondCommit);
+  assert.equal(harness.commitFileRequests.length, 2);
+  const firstFiles = {
+    available: true,
+    files: [],
+    error: null,
+  };
+  const secondFiles = {
+    available: true,
+    files: [],
+    error: null,
+  };
+  harness.commitFileRequests[0]?.pending.resolve(firstFiles);
+  harness.commitFileRequests[1]?.pending.resolve(secondFiles);
+  await Promise.all(
+    harness.commitFileRequests.map(({ pending }) => pending.promise),
+  );
+  await flushPromiseChain();
+  assert.equal(harness.latest().commitFilesByHash.first111, firstFiles);
+  assert.equal(harness.latest().commitFilesByHash.second22, secondFiles);
 });
 
 test("git diff controller preserves request payloads and publication order", async () => {

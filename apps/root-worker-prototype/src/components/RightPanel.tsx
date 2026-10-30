@@ -41,6 +41,14 @@ import {
   type GitDiffPreviewSnapshot,
   type GitDiffPreviewState,
 } from "./useGitDiffPreviewController";
+import {
+  useGitSnapshotController,
+  type GitChange,
+  type GitCommitFile,
+  type GitCommitFilesSnapshot,
+  type GitGraphCommit,
+  type GitGraphItem,
+} from "./useGitSnapshotController";
 import { countActiveCommandItemsWithProcess } from "../lib/activeCommands";
 import { isChatCompatCwd } from "../lib/chatCompat";
 import { getContextUsageCategoryColor } from "../lib/contextUsage";
@@ -138,16 +146,6 @@ type FilePreviewEditState = {
   error: string | null;
 };
 
-type GitSnapshot = Awaited<
-  ReturnType<Window["codexDesktop"]["readGitSnapshot"]>
->;
-type GitChange = GitSnapshot["changes"][number];
-type GitGraphItem = GitSnapshot["graph"][number];
-type GitGraphCommit = Extract<GitGraphItem, { type: "commit" }>;
-type GitCommitFilesSnapshot = Awaited<
-  ReturnType<Window["codexDesktop"]["readGitCommitFiles"]>
->;
-type GitCommitFile = GitCommitFilesSnapshot["files"][number];
 type GitGraphVisualCommit = {
   commit: GitGraphCommit;
   rowIndex: number;
@@ -2852,162 +2850,32 @@ function GitPanel({
   onOpenDiff: (change: GitChange, mode: "staged" | "unstaged") => void;
   thread: Thread | null;
 }) {
-  const hasProjectCwd = thread ? !isChatCompatCwd(thread.cwd) : false;
   const gitPanelRef = useRef<HTMLDivElement | null>(null);
-  const [snapshot, setSnapshot] = useState<GitSnapshot | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [selectedGraphRef, setSelectedGraphRef] = useState<string | null>(null);
   const [changesCollapsed, setChangesCollapsed] = useState(false);
   const [graphPanePercent, setGraphPanePercent] = useState(66);
   const [isResizingPanes, setIsResizingPanes] = useState(false);
-  const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(
-    null,
-  );
   const [stagedChangesCollapsed, setStagedChangesCollapsed] = useState(false);
   const [unstagedChangesCollapsed, setUnstagedChangesCollapsed] =
     useState(false);
-  const [commitFilesByHash, setCommitFilesByHash] = useState<
-    Record<string, GitCommitFilesSnapshot | undefined>
-  >({});
-  const [commitFilesLoadingByHash, setCommitFilesLoadingByHash] = useState<
-    Record<string, boolean>
-  >({});
-  const lastGitCwd = useRef<string | null>(null);
-  const gitRequestScope = useRef(0);
   const graphScroll = useDragScroll<HTMLDivElement>();
   const changesScroll = useDragScroll<HTMLDivElement>();
-
-  useEffect(() => {
-    let cancelled = false;
-    const currentCwd = thread?.cwd ?? null;
-    if (lastGitCwd.current !== currentCwd) {
-      lastGitCwd.current = currentCwd;
-      if (selectedGraphRef) {
-        setSnapshot(null);
-        setSelectedCommitHash(null);
-        setCommitFilesByHash({});
-        setCommitFilesLoadingByHash({});
-        setSelectedGraphRef(null);
-        return;
-      }
-    }
-    gitRequestScope.current += 1;
-    setSnapshot(null);
-    setSelectedCommitHash(null);
-    setCommitFilesByHash({});
-    setCommitFilesLoadingByHash({});
-
-    if (!thread || !hasProjectCwd) {
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    window.codexDesktop
-      .readGitSnapshot(
-        thread.cwd,
-        selectedGraphRef ? { ref: selectedGraphRef } : undefined,
-      )
-      .then((nextSnapshot) => {
-        if (!cancelled) {
-          setSnapshot(nextSnapshot);
-          if (selectedGraphRef && !nextSnapshot.selectedRef) {
-            setSelectedGraphRef(null);
-          }
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          const unavailableSnapshot = {
-            available: false,
-            root: null,
-            treeRoot: null,
-            branch: null,
-            selectedRef: null,
-            refs: [],
-            graph: [],
-            changes: [],
-            error:
-              error instanceof Error
-                ? error.message
-                : "Failed to read Git status.",
-          };
-          setSnapshot(unavailableSnapshot);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [hasProjectCwd, refreshKey, selectedGraphRef, thread?.cwd]);
+  const {
+    commitFilesByHash,
+    commitFilesLoadingByHash,
+    hasProjectCwd,
+    loading,
+    refresh,
+    selectedCommitHash,
+    selectedGraphRef,
+    setSelectedGraphRef,
+    snapshot,
+    toggleSelectedCommit,
+  } = useGitSnapshotController({ cwd: thread?.cwd ?? null });
 
   const gitPanelView = useMemo(
     () => buildGitPanelViewModel(snapshot, changedFiles),
     [changedFiles, snapshot],
   );
-
-  function loadCommitFiles(hash: string) {
-    if (
-      !thread ||
-      !hasProjectCwd ||
-      commitFilesByHash[hash] ||
-      commitFilesLoadingByHash[hash]
-    ) {
-      return;
-    }
-
-    const scope = gitRequestScope.current;
-    setCommitFilesLoadingByHash((current) => ({ ...current, [hash]: true }));
-    window.codexDesktop
-      .readGitCommitFiles(thread.cwd, hash)
-      .then((filesSnapshot) => {
-        if (gitRequestScope.current === scope) {
-          setCommitFilesByHash((current) => ({
-            ...current,
-            [hash]: filesSnapshot,
-          }));
-        }
-      })
-      .catch((error) => {
-        if (gitRequestScope.current === scope) {
-          setCommitFilesByHash((current) => ({
-            ...current,
-            [hash]: {
-              available: false,
-              files: [],
-              error:
-                error instanceof Error
-                  ? error.message
-                  : "Failed to read commit files.",
-            },
-          }));
-        }
-      })
-      .finally(() => {
-        if (gitRequestScope.current === scope) {
-          setCommitFilesLoadingByHash((current) => ({
-            ...current,
-            [hash]: false,
-          }));
-        }
-      });
-  }
-
-  function toggleSelectedCommit(commit: GitGraphCommit) {
-    setSelectedCommitHash((current) => {
-      if (current === commit.hash) {
-        return null;
-      }
-      loadCommitFiles(commit.hash);
-      return commit.hash;
-    });
-  }
 
   function updatePaneSplit(clientY: number) {
     const panel = gitPanelRef.current;
@@ -3110,7 +2978,7 @@ function GitPanel({
                 type="button"
                 className="git-icon-button"
                 disabled={!thread || !hasProjectCwd || loading}
-                onClick={() => setRefreshKey((value) => value + 1)}
+                onClick={refresh}
                 title="Refresh Git view"
                 aria-label="Refresh Git view"
               >
@@ -3184,7 +3052,7 @@ function GitPanel({
               type="button"
               className="git-icon-button"
               disabled={!thread || !hasProjectCwd || loading}
-              onClick={() => setRefreshKey((value) => value + 1)}
+              onClick={refresh}
               title="Refresh changes"
               aria-label="Refresh changes"
             >
