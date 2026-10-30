@@ -29,11 +29,24 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: extract-file-preview-controller merged
   files: `apps/root-worker-prototype/src/App.tsx`, one new Thread Goal controller
   base_commit: `a7c3d0aff`
-  status: owner_complete_pm_acceptance
-  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Fixed reviewer PASS after correcting refresh-effect ordering; controller 6/6, Panels 39/39, related regressions 252/252, production frontend build and diff check pass.
   commit: `671e551fd`
   pending_capsule_delivery: true
+
+- id: extract-run-config-controller
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/extract-run-config-controller`
+  task_type: conditional_behavior_preserving_controller_extraction
+  depends_on: extract-thread-goal-controller merged
+  files: `apps/root-worker-prototype/src/App.tsx`, at most one new Run Config controller
+  base_commit: `e557b0ed4`
+  status: implementation_in_progress
+  next_action: Proceed only if a narrow derived API preserves the submit contract without exposing raw maps/gates and stays within two production files; otherwise return NO-GO.
+  validation: Preserve identity/fencing, defaults, loading/error, selection semantics and submit read timing/arguments; controller must not own submit.
+  commit: none
 
 - id: remove-dead-thread-status-wrapper
   owner: `/self/owner_dev`
@@ -71,10 +84,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: remove-test-only-compact-facade merged
   files: persisted EventCommand restore test and audited file-subscription direct-control surface only
   base_commit: `35643bf41`
-  status: implementation_in_progress
-  next_action: First prove real persisted EventCommand reload/restore with a focused regression test; proceed to minimal surface narrowing only if that contract is demonstrated, otherwise return NO-GO.
-  validation: Preserve async-input append semantics, restore/dispatch ordering, identity/dedup and wire/schema; never substitute model-history injection.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge the accepted narrowing and batch it into the next Runtime Capsule.
+  validation: Fixed reviewer PASS/GO; real persist-to-new-registry restore test, EventCommand 12/12, restore 3/3, subscription 9/9, display exact test, debug app-server build and diff check pass. Production restore/spawn/writer and append-message chain remain compiled.
+  commit: `92a0d2eb4`
+  pending_capsule_delivery: true
 
 - id: remove-electron-dead-residuals
   owner: `/self/owner_dev_3`
