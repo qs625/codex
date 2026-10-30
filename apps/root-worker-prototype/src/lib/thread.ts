@@ -894,23 +894,6 @@ export function threadDisplayStatusClass(thread: Thread | null) {
   return threadStatusClass(thread.lifecycleStatus);
 }
 
-export function getThreadModelLabel(thread: Thread | null) {
-  if (!thread) {
-    return "unknown";
-  }
-  if (thread.model && thread.modelProvider) {
-    return `${thread.model} · ${thread.modelProvider}`;
-  }
-  return thread.model ?? thread.modelProvider ?? "unknown";
-}
-
-export function getThreadReasoningLabel(thread: Thread | null) {
-  if (!thread) {
-    return "default";
-  }
-  return thread.reasoningEffort ?? "default";
-}
-
 export function updateThreadTurn(thread: Thread, turn: Turn) {
   const normalizedTurn = normalizeTurnSnapshot(turn);
   const hasExistingTurn = thread.turns.some(
