@@ -24,6 +24,7 @@ import {
   isTerminalCommandFocusRequestForThread,
   shouldApplyTerminalViewportFocusRequest,
 } from "../lib/terminalCommandFocus";
+import { createGitDiffPreviewLifecycle } from "./useGitDiffPreviewController";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 const {
@@ -710,6 +711,7 @@ const SOURCE_PATHS = {
   rightPanel: "./RightPanel.tsx",
   styles: "../styles.css",
   terminalPanel: "./TerminalPanel.tsx",
+  gitDiffPreviewController: "./useGitDiffPreviewController.ts",
 } as const;
 
 type SourceName = keyof typeof SOURCE_PATHS;
@@ -1128,6 +1130,83 @@ function renderGitDiffPreview(diff: GitDiffPreview) {
   return renderToStaticMarkup(
     <GitDiffPreviewPanel diff={diff} error={null} loading={false} />,
   );
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, reject, resolve };
+}
+
+function createGitDiffPreviewHarness() {
+  type FileDiff = Awaited<
+    ReturnType<Window["codexDesktop"]["readGitFileDiff"]>
+  >;
+  type CommitDiff = Awaited<
+    ReturnType<Window["codexDesktop"]["readGitCommitFileDiff"]>
+  >;
+  const fileRequests: Array<{
+    cwd: string;
+    options: Parameters<Window["codexDesktop"]["readGitFileDiff"]>[1];
+    pending: ReturnType<typeof deferred<FileDiff>>;
+  }> = [];
+  const commitRequests: Array<{
+    cwd: string;
+    options: Parameters<Window["codexDesktop"]["readGitCommitFileDiff"]>[1];
+    pending: ReturnType<typeof deferred<CommitDiff>>;
+  }> = [];
+  const published: Array<{
+    loading: boolean;
+    diff: FileDiff | CommitDiff | null;
+    error: string | null;
+    targetId?: string | null;
+    title?: string | null;
+    subtitle?: string | null;
+  }> = [];
+  const routes: string[] = [];
+  const lifecycle = createGitDiffPreviewLifecycle({
+    readGitFileDiff: async (cwd, options) => {
+      const pending = deferred<FileDiff>();
+      fileRequests.push({ cwd, options, pending });
+      return pending.promise;
+    },
+    readGitCommitFileDiff: async (cwd, options) => {
+      const pending = deferred<CommitDiff>();
+      commitRequests.push({ cwd, options, pending });
+      return pending.promise;
+    },
+  });
+
+  function configure({
+    cwd = "/repo",
+    previewIdentity = "root:/repo/src/App.tsx:1:1",
+    workspaceTabsEnabled = false,
+  }: {
+    cwd?: string | null;
+    previewIdentity?: string | null;
+    workspaceTabsEnabled?: boolean;
+  } = {}) {
+    lifecycle.configure({
+      cwd,
+      onPublish: (state) => published.push(state),
+      onRouteManagerPreview: () => routes.push("preview"),
+      previewIdentity,
+      workspaceTabsEnabled,
+    });
+  }
+
+  return {
+    commitRequests,
+    configure,
+    fileRequests,
+    lifecycle,
+    published,
+    routes,
+  };
 }
 
 function makeScheduleAgendaGroups() {
@@ -2760,6 +2839,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     agentTreeSource,
     stylesSource,
     fileTreeControllerSource,
+    gitDiffPreviewControllerSource,
   } = readSources([
     "app",
     "rightPanel",
@@ -2769,6 +2849,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     "panels",
     "agentTree",
     "styles",
+    "gitDiffPreviewController",
   ]);
 
   assertMatches(appSource, [
@@ -3156,24 +3237,46 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /BrowserStatusRow/,
   ]);
   assertMatches(rightPanelSource, [
-    /const fileSourcePanelView: FilePanelView =[\s\S]*\? "preview"[\s\S]*: "tree"/,
-    /!workspaceTabsEnabled &&[\s\S]*gitDiffPreview\.loading/,
-    /gitDiffRequestScopeByTargetRef/,
-    /function clearGitDiffPreview\(\) \{[\s\S]*if \(!workspaceTabsEnabled\) \{[\s\S]*gitDiffRequestScopeByTargetRef\.current\.clear\(\)/,
-    /function beginGitDiffRequest\([\s\S]*targetId: string/,
-    /function isCurrentGitDiffRequest\(targetId: string, scope: number\)/,
-    /const targetId = `worktree:\$\{thread\.cwd\}:\$\{mode\}:\$\{change\.originalPath \?\? ""\}:\$\{change\.path\}`/,
-    /const targetId = `commit:\$\{thread\.cwd\}:\$\{commit\.hash\}:\$\{file\.originalPath \?\? ""\}:\$\{file\.path\}`/,
-    /beginGitDiffRequest\(targetId, \{[\s\S]*exclusive: !workspaceTabsEnabled,[\s\S]*\}\)/,
-    /isCurrentGitDiffRequest\(targetId, scope\)/,
-    /if \(!workspaceTabsEnabled\) \{[\s\S]*onSetActiveView\("preview"\)/,
+    /useGitDiffPreviewController\(\{[\s\S]*cwd: thread\?\.cwd \?\? null,[\s\S]*workspaceTabsEnabled,[\s\S]*\}\)/,
+    /clearGitDiffPreview,[\s\S]*fileSourcePanelView,[\s\S]*gitDiffPreview,[\s\S]*openGitCommitFileDiff,[\s\S]*openGitFileDiff/,
+    /onOpenCommitFileDiff=\{openGitCommitFileDiff\}/,
+    /onOpenDiff=\{openGitFileDiff\}/,
+    /clearGitDiffPreview,[\s\S]*openTreeFile: onOpenTreeFile/,
     /gitDiffPreview=\{[\s\S]*workspaceTabsEnabled \? null : gitDiffPreview\.diff[\s\S]*\}/,
     /filePanelView=\{fileSourcePanelView\}/,
+    /export type \{[\s\S]*GitDiffPreviewSnapshot,[\s\S]*GitDiffPreviewState,[\s\S]*\} from "\.\/useGitDiffPreviewController"/,
     /variant = "manager"/,
     /variant\?: "manager" \| "workspace"/,
     /preview-workspace-status-bar/,
     /!isWorkspaceVariant \? \([\s\S]*panel-content-header preview-header/,
   ]);
+  assertDoesNotMatchAny(rightPanelSource, [
+    /gitDiffRequestSequenceRef/,
+    /gitDiffRequestScopeByTargetRef/,
+    /gitDiffBasePreviewKey/,
+    /readGitFileDiff\(/,
+    /readGitCommitFileDiff\(/,
+    /function beginGitDiffRequest/,
+    /function isCurrentGitDiffRequest/,
+  ]);
+  assertMatches(gitDiffPreviewControllerSource, [
+    /export type GitDiffPreviewSnapshot/,
+    /export type GitDiffPreviewState/,
+    /createGitDiffPreviewLifecycle\(\{/,
+    /const requestScopeByTarget = new Map<string, number>\(\)/,
+    /if \(exclusive\) \{[\s\S]*requestScopeByTarget\.clear\(\)/,
+    /if \(!configuration\.workspaceTabsEnabled\) \{[\s\S]*requestScopeByTarget\.clear\(\)/,
+    /const targetId = `worktree:\$\{cwd\}:\$\{mode\}:\$\{change\.originalPath \?\? ""\}:\$\{change\.path\}`/,
+    /const targetId = `commit:\$\{cwd\}:\$\{commit\.hash\}:\$\{file\.originalPath \?\? ""\}:\$\{file\.path\}`/,
+    /readGitFileDiff\(cwd,/,
+    /readGitCommitFileDiff\(cwd,/,
+    /useLayoutEffect\(\(\) => \{[\s\S]*lifecycle\.configure\(/,
+    /useLayoutEffect\(\(\) => \(\) => lifecycle\.dispose\(\), \[lifecycle\]\)/,
+  ]);
+  assert.doesNotMatch(
+    gitDiffPreviewControllerSource,
+    /useEffect\(\(\) => \(\) => lifecycle\.dispose\(\), \[lifecycle\]\)/,
+  );
   assertMatches(panelsSource, [
     /data-thread-id/,
     /className="chat-list-row"[\s\S]*data-thread-id=\{node\.threadId\}/,
@@ -3834,6 +3937,232 @@ test("git diff previews label commit file diffs as commit scope", () => {
 
   assert.match(markup, />commit</);
   assert.doesNotMatch(markup, />unstaged</);
+});
+
+test("git diff controller preserves request payloads and publication order", async () => {
+  const harness = createGitDiffPreviewHarness();
+  harness.configure();
+
+  const fileLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/App.tsx", originalPath: "src/OldApp.tsx" },
+    "staged",
+  );
+  assert.deepEqual(harness.fileRequests[0]?.options, {
+    path: "src/App.tsx",
+    originalPath: "src/OldApp.tsx",
+    staged: true,
+  });
+  assert.equal(harness.routes.length, 1);
+  assert.deepEqual(harness.published[0], {
+    loading: true,
+    diff: null,
+    error: null,
+    targetId: "worktree:/repo:staged:src/OldApp.tsx:src/App.tsx",
+    title: "App.tsx",
+    subtitle: "staged diff · src/App.tsx",
+  });
+  const typedUnavailable = makeGitDiffPreview({
+    available: false,
+    error: "Binary diff unavailable",
+  })!;
+  harness.fileRequests[0]?.pending.resolve(typedUnavailable);
+  await fileLoad;
+  assert.deepEqual(harness.published[1], {
+    loading: false,
+    diff: typedUnavailable,
+    error: "Binary diff unavailable",
+    targetId: "worktree:/repo:staged:src/OldApp.tsx:src/App.tsx",
+    title: "App.tsx",
+    subtitle: "staged diff · src/App.tsx",
+  });
+
+  const commitLoad = harness.lifecycle.openCommitFileDiff(
+    { hash: "abcdef123456" },
+    { path: "src/thread.ts", originalPath: null, status: "M" },
+  );
+  assert.deepEqual(harness.commitRequests[0]?.options, {
+    hash: "abcdef123456",
+    path: "src/thread.ts",
+    originalPath: null,
+    status: "M",
+  });
+  assert.equal(harness.routes.length, 2);
+  assert.deepEqual(harness.published[2], {
+    loading: true,
+    diff: null,
+    error: null,
+    targetId: "commit:/repo:abcdef123456::src/thread.ts",
+    title: "thread.ts diff",
+    subtitle: "abcdef1 · src/thread.ts",
+  });
+  harness.commitRequests[0]?.pending.reject("commit failed");
+  await commitLoad;
+  assert.deepEqual(harness.published[3], {
+    loading: false,
+    diff: null,
+    error: "Failed to read Git commit diff.",
+    targetId: "commit:/repo:abcdef123456::src/thread.ts",
+    title: "thread.ts diff",
+    subtitle: "abcdef1 · src/thread.ts",
+  });
+
+  harness.lifecycle.clear();
+  assert.deepEqual(harness.published[4], {
+    loading: false,
+    diff: null,
+    error: null,
+  });
+});
+
+test("git diff controller fences manager stale, invalidated, and disposed requests", async () => {
+  const harness = createGitDiffPreviewHarness();
+  harness.configure();
+
+  const firstLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/first.ts" },
+    "unstaged",
+  );
+  assert.deepEqual(harness.fileRequests[0]?.options, {
+    path: "src/first.ts",
+    originalPath: undefined,
+    staged: false,
+  });
+  const secondLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/second.ts" },
+    "unstaged",
+  );
+  harness.fileRequests[0]?.pending.resolve(makeGitDiffPreview()!);
+  await firstLoad;
+  assert.equal(harness.published.length, 2);
+
+  const secondDiff = makeGitDiffPreview({ path: "src/second.ts" })!;
+  harness.fileRequests[1]?.pending.resolve(secondDiff);
+  await secondLoad;
+  assert.equal(harness.published.at(-1)?.diff, secondDiff);
+
+  const invalidatedLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/invalidated.ts" },
+    "unstaged",
+  );
+  harness.lifecycle.invalidatePreview(
+    true,
+    "root:/repo/src/Other.tsx:1:1",
+  );
+  assert.deepEqual(harness.published.at(-1), {
+    loading: false,
+    diff: null,
+    error: null,
+  });
+  const afterInvalidationCount = harness.published.length;
+  harness.fileRequests[2]?.pending.resolve(makeGitDiffPreview()!);
+  await invalidatedLoad;
+  assert.equal(harness.published.length, afterInvalidationCount);
+
+  const clearedLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/cleared.ts" },
+    "unstaged",
+  );
+  const clearedRequest = harness.fileRequests.at(-1)!;
+  harness.lifecycle.clear();
+  const afterClearCount = harness.published.length;
+  clearedRequest.pending.resolve(makeGitDiffPreview()!);
+  await clearedLoad;
+  assert.equal(harness.published.length, afterClearCount);
+
+  const disposedLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/disposed.ts" },
+    "unstaged",
+  );
+  harness.lifecycle.dispose();
+  const afterDisposeCount = harness.published.length;
+  harness.fileRequests.at(-1)?.pending.resolve(makeGitDiffPreview()!);
+  await disposedLoad;
+  assert.equal(harness.published.length, afterDisposeCount);
+});
+
+test("git diff controller preserves workspace per-target completions across clear", async () => {
+  const harness = createGitDiffPreviewHarness();
+  harness.configure({ workspaceTabsEnabled: true });
+
+  const firstLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/first.ts" },
+    "unstaged",
+  );
+  const secondLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/second.ts" },
+    "unstaged",
+  );
+  assert.deepEqual(harness.routes, []);
+  harness.lifecycle.invalidatePreview(
+    true,
+    "root:/repo/src/Other.tsx:1:1",
+  );
+  assert.deepEqual(harness.published.at(-1), {
+    loading: false,
+    diff: null,
+    error: null,
+  });
+
+  const firstDiff = makeGitDiffPreview({ path: "src/first.ts" })!;
+  const secondDiff = makeGitDiffPreview({ path: "src/second.ts" })!;
+  harness.fileRequests[0]?.pending.resolve(firstDiff);
+  harness.fileRequests[1]?.pending.resolve(secondDiff);
+  await Promise.all([firstLoad, secondLoad]);
+  assert.deepEqual(
+    harness.published.slice(-2).map((state) => state.diff),
+    [firstDiff, secondDiff],
+  );
+
+  const clearedLoad = harness.lifecycle.openWorktreeDiff(
+    { path: "src/cleared.ts" },
+    "unstaged",
+  );
+  const clearedRequest = harness.fileRequests.at(-1)!;
+  harness.lifecycle.clear();
+  const afterClearCount = harness.published.length;
+  const clearedDiff = makeGitDiffPreview({ path: "src/cleared.ts" })!;
+  clearedRequest.pending.resolve(clearedDiff);
+  await clearedLoad;
+  assert.equal(harness.published.length, afterClearCount + 1);
+  assert.equal(harness.published.at(-1)?.diff, clearedDiff);
+
+  const staleSameTarget = harness.lifecycle.openWorktreeDiff(
+    { path: "src/replaced.ts" },
+    "unstaged",
+  );
+  const currentSameTarget = harness.lifecycle.openWorktreeDiff(
+    { path: "src/replaced.ts" },
+    "unstaged",
+  );
+  const beforeSameTargetCompletion = harness.published.length;
+  harness.fileRequests.at(-2)?.pending.resolve(makeGitDiffPreview()!);
+  await staleSameTarget;
+  assert.equal(harness.published.length, beforeSameTargetCompletion);
+  const currentDiff = makeGitDiffPreview({ path: "src/replaced.ts" })!;
+  harness.fileRequests.at(-1)?.pending.resolve(currentDiff);
+  await currentSameTarget;
+  assert.equal(harness.published.at(-1)?.diff, currentDiff);
+});
+
+test("git diff controller ignores missing and chat-compatible projects", async () => {
+  for (const cwd of [null, `/tmp/${CHAT_COMPAT_CWD_BASENAME}`]) {
+    const harness = createGitDiffPreviewHarness();
+    harness.configure({ cwd });
+
+    await harness.lifecycle.openWorktreeDiff(
+      { path: "src/App.tsx" },
+      "unstaged",
+    );
+    await harness.lifecycle.openCommitFileDiff(
+      { hash: "abcdef1" },
+      { path: "src/App.tsx", status: "M" },
+    );
+
+    assert.equal(harness.fileRequests.length, 0);
+    assert.equal(harness.commitRequests.length, 0);
+    assert.deepEqual(harness.published, []);
+    assert.deepEqual(harness.routes, []);
+  }
 });
 
 test("git diff preview clears when normal file preview changes target", () => {
