@@ -33,3 +33,14 @@ canonical merge is `4ec7105e11da33a3f37631c9a8b5bac3422839a3`.
 
 - `RightPanel.test.tsx` has 30 pre-existing render-harness/Init Context failures.
 - Launcher supervision retains historical degraded evidence from old Computer Use process-group residue.
+
+## Round 5 Installed Addendum
+
+- Notification surface: `5813fa46b` — only `maybeNotifyProjectThreadCompleted` remains public; internal payload/sender helpers are private and the single-call body wrapper is removed.
+- Agent-job runtime surface: `e27f3dc38` — two zero-caller SQL mutators are removed; the atomic running-with-thread claim remains the sole claim path and has direct claim/requeue/reclaim coverage.
+- Agent-job status surface: `7468c1c27` — zero-caller `AgentJobStatus::is_final` is removed without changing variants, serialization, persistence, or lifecycle helpers on other types.
+- Installed release: `sha256:b996b0ab4245b3472596802c6c5f4cf1119df8157eeba1526a706fb19d08e93f`
+- Source commit: `85dd53f32709426925ccceaab1be13ce600bc0f6`
+- Restart: `call_22be51b80b664b4496a9169e32f52552` → `committed_active`
+- Installed payload/app-server PIDs: 77016 / 77020
+- Renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
