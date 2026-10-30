@@ -91,7 +91,6 @@ function recordSystemSelfThreadIdSync(env = process.env, threadId, options = {})
 }
 
 module.exports = {
-  SELF_PROJECT_FILE_NAME,
   SELF_PROJECT_ID,
   ensureSelfProjectSync,
   recordSystemSelfThreadIdSync,
