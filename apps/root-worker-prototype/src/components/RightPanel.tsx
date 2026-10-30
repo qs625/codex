@@ -36,6 +36,11 @@ import {
 import { JsonSchemaViewer } from "./JsonSchemaViewer";
 import { TerminalPanel } from "./TerminalPanel";
 import { LocalImagePreview } from "./Conversation";
+import {
+  useGitDiffPreviewController,
+  type GitDiffPreviewSnapshot,
+  type GitDiffPreviewState,
+} from "./useGitDiffPreviewController";
 import { countActiveCommandItemsWithProcess } from "../lib/activeCommands";
 import { isChatCompatCwd } from "../lib/chatCompat";
 import { getContextUsageCategoryColor } from "../lib/contextUsage";
@@ -114,6 +119,14 @@ export type {
 } from "./BrowserPanel";
 export { resolveThreadAnalysisCommandFocus } from "../lib/threadAnalysisCommandFocus";
 export type { ThreadAnalysisCommandFocusTarget } from "../lib/threadAnalysisCommandFocus";
+export {
+  filePreviewIdentity,
+  shouldClearGitDiffPreviewForFilePreviewChange,
+} from "./useGitDiffPreviewController";
+export type {
+  GitDiffPreviewSnapshot,
+  GitDiffPreviewState,
+} from "./useGitDiffPreviewController";
 
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
 
@@ -134,24 +147,7 @@ type GitGraphCommit = Extract<GitGraphItem, { type: "commit" }>;
 type GitCommitFilesSnapshot = Awaited<
   ReturnType<Window["codexDesktop"]["readGitCommitFiles"]>
 >;
-type GitFileDiffSnapshot = Awaited<
-  ReturnType<Window["codexDesktop"]["readGitFileDiff"]>
->;
-type GitCommitFileDiffSnapshot = Awaited<
-  ReturnType<Window["codexDesktop"]["readGitCommitFileDiff"]>
->;
 type GitCommitFile = GitCommitFilesSnapshot["files"][number];
-export type GitDiffPreviewSnapshot =
-  | GitFileDiffSnapshot
-  | GitCommitFileDiffSnapshot;
-export type GitDiffPreviewState = {
-  loading: boolean;
-  diff: GitDiffPreviewSnapshot | null;
-  error: string | null;
-  targetId?: string | null;
-  title?: string | null;
-  subtitle?: string | null;
-};
 type GitGraphVisualCommit = {
   commit: GitGraphCommit;
   rowIndex: number;
@@ -387,20 +383,24 @@ export function RightPanel({
     useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
     useState(0);
-  const [gitDiffPreview, setGitDiffPreview] = useState<GitDiffPreviewState>({
-    loading: false,
-    diff: null,
-    error: null,
-  });
-  const gitDiffRequestSequenceRef = useRef(0);
-  const gitDiffRequestScopeByTargetRef = useRef<Map<string, number>>(new Map());
-  const gitDiffBasePreviewKey = useRef<string | null>(null);
   const initContextScrollByThreadRef = useRef<Map<string, number>>(new Map());
 
-  function updateGitDiffPreview(state: GitDiffPreviewState) {
-    setGitDiffPreview(state);
-    onGitDiffPreviewChange?.(state);
-  }
+  const {
+    clearGitDiffPreview,
+    fileSourcePanelView,
+    gitDiffPreview,
+    openGitCommitFileDiff,
+    openGitFileDiff,
+  } = useGitDiffPreviewController({
+    cwd: thread?.cwd ?? null,
+    onGitDiffPreviewChange,
+    onOpenWorkspaceFiles,
+    onSetActiveView,
+    onSetFilePanelView,
+    preview,
+    previewRootId,
+    workspaceTabsEnabled,
+  });
 
   const focusCommandMonitor = (monitor: MonitorSummary) => {
     if (onFocusCommandMonitor) {
@@ -418,32 +418,6 @@ export function RightPanel({
     onSetActiveView("terminal");
     onSetCollapsed(false);
   };
-  function clearGitDiffPreview() {
-    gitDiffRequestSequenceRef.current += 1;
-    if (!workspaceTabsEnabled) {
-      gitDiffRequestScopeByTargetRef.current.clear();
-    }
-    gitDiffBasePreviewKey.current = null;
-    updateGitDiffPreview({ loading: false, diff: null, error: null });
-  }
-
-  function beginGitDiffRequest(
-    targetId: string,
-    options: { exclusive?: boolean } = {},
-  ) {
-    const scope = gitDiffRequestSequenceRef.current + 1;
-    gitDiffRequestSequenceRef.current = scope;
-    if (options.exclusive) {
-      gitDiffRequestScopeByTargetRef.current.clear();
-    }
-    gitDiffRequestScopeByTargetRef.current.set(targetId, scope);
-    return scope;
-  }
-
-  function isCurrentGitDiffRequest(targetId: string, scope: number) {
-    return gitDiffRequestScopeByTargetRef.current.get(targetId) === scope;
-  }
-
   function openTreeFileFromPreview(path: string) {
     openCwdTreeFilePreview({
       clearGitDiffPreview,
@@ -521,158 +495,6 @@ export function RightPanel({
     onSetCollapsed(false);
     onReturnWorkspaceObject?.(payload);
   }
-
-  function openGitFileDiff(change: GitChange, mode: "staged" | "unstaged") {
-    if (!thread || isChatCompatCwd(thread.cwd)) {
-      return;
-    }
-    const targetId = `worktree:${thread.cwd}:${mode}:${change.originalPath ?? ""}:${change.path}`;
-    const title = change.path.split("/").filter(Boolean).at(-1) ?? change.path;
-    const subtitle = `${mode} diff · ${change.path}`;
-    const scope = beginGitDiffRequest(targetId, {
-      exclusive: !workspaceTabsEnabled,
-    });
-    gitDiffBasePreviewKey.current = filePreviewIdentity(preview, previewRootId);
-    updateGitDiffPreview({
-      loading: true,
-      diff: null,
-      error: null,
-      targetId,
-      title,
-      subtitle,
-    });
-    if (!workspaceTabsEnabled) {
-      onSetFilePanelView("preview");
-      onSetActiveView("preview");
-      onOpenWorkspaceFiles?.();
-    }
-
-    window.codexDesktop
-      .readGitFileDiff(thread.cwd, {
-        path: change.path,
-        originalPath: change.originalPath,
-        staged: mode === "staged",
-      })
-      .then((diff) => {
-        if (isCurrentGitDiffRequest(targetId, scope)) {
-          updateGitDiffPreview({
-            loading: false,
-            diff,
-            error: diff.error,
-            targetId,
-            title,
-            subtitle,
-          });
-        }
-      })
-      .catch((error) => {
-        if (isCurrentGitDiffRequest(targetId, scope)) {
-          updateGitDiffPreview({
-            loading: false,
-            diff: null,
-            error:
-              error instanceof Error
-                ? error.message
-                : "Failed to read Git diff.",
-            targetId,
-            title,
-            subtitle,
-          });
-        }
-      });
-  }
-
-  function openGitCommitFileDiff(commit: GitGraphCommit, file: GitCommitFile) {
-    if (!thread || isChatCompatCwd(thread.cwd)) {
-      return;
-    }
-    const targetId = `commit:${thread.cwd}:${commit.hash}:${file.originalPath ?? ""}:${file.path}`;
-    const fileName = file.path.split("/").filter(Boolean).at(-1) ?? file.path;
-    const shortHash = commit.hash.slice(0, 7);
-    const title = `${fileName} diff`;
-    const subtitle = `${shortHash} · ${file.path}`;
-    const scope = beginGitDiffRequest(targetId, {
-      exclusive: !workspaceTabsEnabled,
-    });
-    gitDiffBasePreviewKey.current = filePreviewIdentity(preview, previewRootId);
-    updateGitDiffPreview({
-      loading: true,
-      diff: null,
-      error: null,
-      targetId,
-      title,
-      subtitle,
-    });
-    if (!workspaceTabsEnabled) {
-      onSetFilePanelView("preview");
-      onSetActiveView("preview");
-      onOpenWorkspaceFiles?.();
-    }
-
-    window.codexDesktop
-      .readGitCommitFileDiff(thread.cwd, {
-        hash: commit.hash,
-        path: file.path,
-        originalPath: file.originalPath,
-        status: file.status,
-      })
-      .then((diff) => {
-        if (isCurrentGitDiffRequest(targetId, scope)) {
-          updateGitDiffPreview({
-            loading: false,
-            diff,
-            error: diff.error,
-            targetId,
-            title,
-            subtitle,
-          });
-        }
-      })
-      .catch((error) => {
-        if (isCurrentGitDiffRequest(targetId, scope)) {
-          updateGitDiffPreview({
-            loading: false,
-            diff: null,
-            error:
-              error instanceof Error
-                ? error.message
-                : "Failed to read Git commit diff.",
-            targetId,
-            title,
-            subtitle,
-          });
-        }
-      });
-  }
-
-  useEffect(() => {
-    const gitDiffActive =
-      gitDiffPreview.loading ||
-      Boolean(gitDiffPreview.diff) ||
-      Boolean(gitDiffPreview.error);
-    if (
-      shouldClearGitDiffPreviewForFilePreviewChange({
-        active: gitDiffActive,
-        basePreviewKey: gitDiffBasePreviewKey.current,
-        currentPreviewKey: filePreviewIdentity(preview, previewRootId),
-      })
-    ) {
-      clearGitDiffPreview();
-    }
-  }, [
-    gitDiffPreview.diff,
-    gitDiffPreview.error,
-    gitDiffPreview.loading,
-    preview?.column,
-    preview?.line,
-    preview?.path,
-    previewRootId,
-  ]);
-  const fileSourcePanelView: FilePanelView =
-    !workspaceTabsEnabled &&
-    (gitDiffPreview.loading || gitDiffPreview.diff || gitDiffPreview.error)
-      ? "preview"
-      : "tree";
 
   return (
     <aside
@@ -4216,33 +4038,6 @@ export function filePreviewHeaderEditControlsVisible({
     !previewError &&
     filePreviewCanEdit(preview)
   );
-}
-
-export function filePreviewIdentity(
-  preview: FilePreview | null,
-  rootId: string | null,
-) {
-  if (!preview) {
-    return null;
-  }
-  return [
-    rootId ?? "",
-    preview.path,
-    preview.line ?? "",
-    preview.column ?? "",
-  ].join(":");
-}
-
-export function shouldClearGitDiffPreviewForFilePreviewChange({
-  active,
-  basePreviewKey,
-  currentPreviewKey,
-}: {
-  active: boolean;
-  basePreviewKey: string | null;
-  currentPreviewKey: string | null;
-}) {
-  return active && currentPreviewKey !== basePreviewKey;
 }
 
 export function openCwdTreeFilePreview({
