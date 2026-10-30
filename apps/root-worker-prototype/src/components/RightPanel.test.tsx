@@ -871,6 +871,57 @@ function makeWorkflowProgressItem(
   };
 }
 
+function createInactiveGitDiff() {
+  return {
+    available: false,
+    root: null,
+    path: null,
+    originalPath: null,
+    staged: false,
+    status: null,
+    language: "text",
+    oldLabel: null,
+    newLabel: null,
+    oldContent: "",
+    newContent: "",
+    unifiedDiff: "",
+    error: null,
+    binary: false,
+  };
+}
+
+function renderWithElectronGitDiffBridge(node: React.ReactNode): string {
+  const globalWithWindow = globalThis as typeof globalThis & {
+    window?: Window;
+  };
+  const originalDescriptor = Object.getOwnPropertyDescriptor(
+    globalWithWindow,
+    "window",
+  );
+  const originalWindow = globalWithWindow.window;
+  Object.defineProperty(globalWithWindow, "window", {
+    configurable: true,
+    value: {
+      ...originalWindow,
+      codexDesktop: {
+        ...originalWindow?.codexDesktop,
+        readGitCommitFileDiff: async () => createInactiveGitDiff(),
+        readGitFileDiff: async () => createInactiveGitDiff(),
+      },
+    },
+  });
+
+  try {
+    return renderToStaticMarkup(node);
+  } finally {
+    if (originalDescriptor) {
+      Object.defineProperty(globalWithWindow, "window", originalDescriptor);
+    } else {
+      delete globalWithWindow.window;
+    }
+  }
+}
+
 function renderRightPanel(
   thread: Thread | null,
   activeView: RightPanelView = "skills",
@@ -923,7 +974,7 @@ function renderRightPanel(
       />,
     );
   }
-  return renderToStaticMarkup(
+  return renderWithElectronGitDiffBridge(
     <RightPanel
       activeView={activeView}
       availableSkillCount={0}
