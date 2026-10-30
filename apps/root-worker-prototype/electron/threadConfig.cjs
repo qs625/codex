@@ -108,10 +108,6 @@ function buildThreadListParams(cursor = null) {
   };
 }
 
-function buildSubscribeThreadResumeParams(threadId) {
-  return withRealtimeConversationFeature({ threadId, excludeTurns: true });
-}
-
 function readObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
@@ -122,6 +118,5 @@ module.exports = {
   buildCreateThreadStartParams,
   buildSelfCommandThreadStartParams,
   buildThreadListParams,
-  buildSubscribeThreadResumeParams,
   withRealtimeConversationFeature,
 };
