@@ -3076,12 +3076,17 @@ async fn external_close_status_changed_event_carries_shutdown_payload() {
             external_live_thread_snapshot(
                 &external_config,
                 external_thread_id,
-                session_source,
+                session_source.clone(),
                 &agent_metadata,
             ),
             AgentStatus::Running,
         )
         .await;
+    harness
+        .control
+        .persist_thread_spawn_edge_for_source(external_thread_id, Some(&session_source))
+        .await
+        .expect("persist external thread spawn edge");
     harness
         .control
         .external_agents
@@ -3131,7 +3136,7 @@ async fn external_close_status_changed_event_carries_shutdown_payload() {
     );
     assert_eq!(
         harness.control.get_status(external_thread_id).await,
-        AgentStatus::Shutdown
+        AgentStatus::NotFound
     );
     assert!(!harness.manager.remove_live_thread(external_thread_id).await);
 }
