@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import type { GoalComposerCommand } from "../lib/composerDraft";
+import { toErrorMessage } from "../lib/shared";
+import type { ThreadGoal } from "../types";
+
+export type ThreadGoalActionKind = "set" | "pause" | "resume" | "clear";
+
+type ThreadGoalControllerDependencies = {
+  applyGoal: (threadId: string, goal: ThreadGoal | null) => void;
+  clearComposerDraft: (threadId: string) => void;
+  clearGlobalError: () => void;
+  clearThreadGoal: (threadId: string) => Promise<{ cleared: boolean }>;
+  formatError: (error: unknown) => string;
+  getGoal: (threadId: string) => ThreadGoal | null;
+  getSelectedThreadId: () => string | null;
+  getThreadGoal: (
+    threadId: string,
+  ) => Promise<{ goal: ThreadGoal | null }>;
+  setAction: (
+    threadId: string,
+    action: ThreadGoalActionKind | null,
+  ) => void;
+  setActionError: (threadId: string, error: string | null) => void;
+  setThreadGoal: (request: {
+    threadId: string;
+    objective?: string;
+    status: ThreadGoal["status"];
+  }) => Promise<{ goal: ThreadGoal }>;
+};
+
+export function createThreadGoalController({
+  applyGoal,
+  clearComposerDraft,
+  clearGlobalError,
+  clearThreadGoal,
+  formatError,
+  getGoal,
+  getSelectedThreadId,
+  getThreadGoal,
+  setAction,
+  setActionError,
+  setThreadGoal,
+}: ThreadGoalControllerDependencies) {
+  const updateGoal = (threadId: string, goal: ThreadGoal | null) => {
+    applyGoal(threadId, goal);
+    setActionError(threadId, null);
+    setAction(threadId, null);
+  };
+
+  const refresh = async (threadId: string) => {
+    try {
+      const response = await getThreadGoal(threadId);
+      if (getSelectedThreadId() !== threadId) {
+        return;
+      }
+      updateGoal(threadId, response.goal);
+    } catch {
+      updateGoal(threadId, null);
+    }
+  };
+
+  const showError = (message: string) => {
+    const threadId = getSelectedThreadId();
+    if (threadId) {
+      setActionError(threadId, message);
+    }
+  };
+
+  const setCurrent = async ({
+    action,
+    objective,
+    status,
+  }: {
+    action: Exclude<ThreadGoalActionKind, "clear">;
+    objective?: string;
+    status: ThreadGoal["status"];
+  }) => {
+    const threadId = getSelectedThreadId();
+    if (!threadId) {
+      return;
+    }
+    if (!objective && !getGoal(threadId)) {
+      setActionError(threadId, `No active goal to ${action}.`);
+      clearComposerDraft(threadId);
+      return;
+    }
+
+    setAction(threadId, action);
+    setActionError(threadId, null);
+    clearGlobalError();
+    try {
+      const response = await setThreadGoal({
+        threadId,
+        objective,
+        status,
+      });
+      updateGoal(threadId, response.goal);
+      clearComposerDraft(threadId);
+    } catch (error) {
+      setActionError(threadId, formatError(error));
+    } finally {
+      setAction(threadId, null);
+    }
+  };
+
+  const clear = async () => {
+    const threadId = getSelectedThreadId();
+    if (!threadId) {
+      return;
+    }
+
+    setAction(threadId, "clear");
+    setActionError(threadId, null);
+    clearGlobalError();
+    try {
+      const response = await clearThreadGoal(threadId);
+      updateGoal(threadId, null);
+      if (!response.cleared) {
+        setActionError(threadId, "No active goal to cancel.");
+      }
+      clearComposerDraft(threadId);
+    } catch (error) {
+      setActionError(threadId, formatError(error));
+    } finally {
+      setAction(threadId, null);
+    }
+  };
+
+  const runCommand = async (command: GoalComposerCommand) => {
+    switch (command.type) {
+      case "set":
+        await setCurrent({
+          objective: command.objective,
+          status: command.status,
+          action: "set",
+        });
+        return;
+      case "status":
+        await setCurrent({
+          status: command.status,
+          action: command.status === "active" ? "resume" : "pause",
+        });
+        return;
+      case "clear":
+        await clear();
+        return;
+      case "invalid":
+        showError(command.message);
+    }
+  };
+
+  return {
+    clear,
+    handleCleared: (threadId: string) => updateGoal(threadId, null),
+    handleUpdated: (threadId: string, goal: ThreadGoal) =>
+      updateGoal(threadId, goal),
+    pause: () =>
+      void setCurrent({
+        action: "pause",
+        status: "paused",
+      }),
+    refresh,
+    resume: () =>
+      void setCurrent({
+        action: "resume",
+        status: "active",
+      }),
+    runCommand,
+    showError,
+  };
+}
+
+export function useThreadGoalController({
+  clearComposerDraft,
+  clearGlobalError,
+  selectedThreadId,
+}: {
+  clearComposerDraft: (threadId: string) => void;
+  clearGlobalError: () => void;
+  selectedThreadId: string | null;
+}) {
+  const [goalsByThreadId, setGoalsByThreadId] = useState<
+    Record<string, ThreadGoal | null>
+  >({});
+  const [actionsByThreadId, setActionsByThreadId] = useState<
+    Record<string, ThreadGoalActionKind | null>
+  >({});
+  const [errorsByThreadId, setErrorsByThreadId] = useState<
+    Record<string, string | null>
+  >({});
+  const selectedThreadIdRef = useRef(selectedThreadId);
+  const goalsByThreadIdRef = useRef(goalsByThreadId);
+  const clearComposerDraftRef = useRef(clearComposerDraft);
+  const clearGlobalErrorRef = useRef(clearGlobalError);
+
+  useLayoutEffect(() => {
+    selectedThreadIdRef.current = selectedThreadId;
+    goalsByThreadIdRef.current = goalsByThreadId;
+    clearComposerDraftRef.current = clearComposerDraft;
+    clearGlobalErrorRef.current = clearGlobalError;
+  }, [
+    clearComposerDraft,
+    clearGlobalError,
+    goalsByThreadId,
+    selectedThreadId,
+  ]);
+
+  const [controller] = useState(() =>
+    createThreadGoalController({
+      applyGoal: (threadId, goal) => {
+        setGoalsByThreadId((current) => ({
+          ...current,
+          [threadId]: goal,
+        }));
+      },
+      clearComposerDraft: (threadId) =>
+        clearComposerDraftRef.current(threadId),
+      clearGlobalError: () => clearGlobalErrorRef.current(),
+      clearThreadGoal: (threadId) =>
+        window.codexDesktop.clearThreadGoal(threadId),
+      formatError: toErrorMessage,
+      getGoal: (threadId) => goalsByThreadIdRef.current[threadId] ?? null,
+      getSelectedThreadId: () => selectedThreadIdRef.current,
+      getThreadGoal: async (threadId) => {
+        const response = await window.codexDesktop.getThreadGoal(threadId);
+        return { goal: response.goal as ThreadGoal | null };
+      },
+      setAction: (threadId, action) => {
+        setActionsByThreadId((current) => ({
+          ...current,
+          [threadId]: action,
+        }));
+      },
+      setActionError: (threadId, error) => {
+        setErrorsByThreadId((current) => ({
+          ...current,
+          [threadId]: error,
+        }));
+      },
+      setThreadGoal: async (request) => {
+        const response = await window.codexDesktop.setThreadGoal(request);
+        return { goal: response.goal as ThreadGoal };
+      },
+    }),
+  );
+
+  useEffect(() => {
+    if (selectedThreadId) {
+      void controller.refresh(selectedThreadId);
+    }
+  }, [controller, selectedThreadId]);
+
+  return {
+    action: selectedThreadId
+      ? (actionsByThreadId[selectedThreadId] ?? null)
+      : null,
+    clear: controller.clear,
+    error: selectedThreadId
+      ? (errorsByThreadId[selectedThreadId] ?? null)
+      : null,
+    goal: selectedThreadId
+      ? (goalsByThreadId[selectedThreadId] ?? null)
+      : null,
+    handleCleared: controller.handleCleared,
+    handleUpdated: controller.handleUpdated,
+    pause: controller.pause,
+    resume: controller.resume,
+    runCommand: controller.runCommand,
+  };
+}

@@ -222,7 +222,7 @@ test("init context is a persistent typed RightPanel route", () => {
   assert.doesNotMatch(rightPanelSource, /effectiveActiveView|context-inspector-close/);
   assert.match(
     appSource,
-    /useEffect\(\(\) => \{\s*if \(!selectedThreadId\) \{\s*return;\s*\}\s*void refreshThreadGoal\(selectedThreadId\);\s*\}, \[selectedThreadId\]\);/,
+    /useThreadGoalController\(\{[\s\S]*selectedThreadId,[\s\S]*\}\);/,
   );
   assert.match(stylesSource, /\.context-inspector-view \{[\s\S]*flex: 1;/);
   assert.doesNotMatch(stylesSource, /context-inspector-dock|has-context-inspector/);

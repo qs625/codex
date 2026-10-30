@@ -33,6 +33,7 @@ import { useFileTreeController } from "./components/useFileTreeController";
 import { usePanelResizeController } from "./components/usePanelResizeController";
 import { useProjectResourcesController } from "./components/useProjectResourcesController";
 import { useSelfCommandController } from "./components/useSelfCommandController";
+import { useThreadGoalController } from "./components/useThreadGoalController";
 import { useVoiceRealtimeController } from "./components/useVoiceRealtimeController";
 import {
   isSelfCommandShortcut,
@@ -58,7 +59,6 @@ import {
   updateComposerDraft,
   type ComposerDraft,
   type ComposerDraftsByThreadId,
-  type GoalComposerCommand,
 } from "./lib/composerDraft";
 import { buildConversationState } from "./lib/conversation";
 import {
@@ -293,8 +293,6 @@ const SettingsPanel = lazy(async () => {
   return { default: module.SettingsPanel };
 });
 
-type GoalActionKind = "set" | "pause" | "resume" | "clear";
-
 function conversationWorkspaceTabId(threadId: string) {
   return `conversation:${threadId}`;
 }
@@ -444,15 +442,6 @@ function App() {
   const [runModels, setRunModels] = useState<RunModel[]>([]);
   const [runModelsLoading, setRunModelsLoading] = useState(true);
   const [runModelsError, setRunModelsError] = useState<string | null>(null);
-  const [goalsByThreadId, setGoalsByThreadId] = useState<
-    Record<string, ThreadGoal | null>
-  >({});
-  const [goalActionByThreadId, setGoalActionByThreadId] = useState<
-    Record<string, GoalActionKind | null>
-  >({});
-  const [goalActionErrorsByThreadId, setGoalActionErrorsByThreadId] = useState<
-    Record<string, string | null>
-  >({});
   const [approvalRequestsById, setApprovalRequestsById] = useState<
     Record<string, ApprovalRequest>
   >({});
@@ -631,15 +620,6 @@ function App() {
     composerDraftsByThreadId,
     selectedThreadId,
   );
-  const selectedThreadGoal = selectedThreadId
-    ? (goalsByThreadId[selectedThreadId] ?? null)
-    : null;
-  const selectedThreadGoalAction = selectedThreadId
-    ? (goalActionByThreadId[selectedThreadId] ?? null)
-    : null;
-  const selectedThreadGoalError = selectedThreadId
-    ? (goalActionErrorsByThreadId[selectedThreadId] ?? null)
-    : null;
   const selectedThread = useMemo(
     () =>
       selectedThreadId
@@ -898,12 +878,21 @@ function App() {
     syncSelectedThreadLoading();
   }, [selectedThreadId, threadSelectionActivation, threads]);
 
-  useEffect(() => {
-    if (!selectedThreadId) {
-      return;
-    }
-    void refreshThreadGoal(selectedThreadId);
-  }, [selectedThreadId]);
+  const {
+    action: selectedThreadGoalAction,
+    clear: clearCurrentThreadGoal,
+    error: selectedThreadGoalError,
+    goal: selectedThreadGoal,
+    handleCleared: handleThreadGoalCleared,
+    handleUpdated: handleThreadGoalUpdated,
+    pause: pauseCurrentThreadGoal,
+    resume: resumeCurrentThreadGoal,
+    runCommand: runCurrentThreadGoalCommand,
+  } = useThreadGoalController({
+    clearComposerDraft: clearComposerDraftForThread,
+    clearGlobalError: () => setError(null),
+    selectedThreadId,
+  });
 
   const {
     handleNotification: handleVoiceRealtimeNotification,
@@ -1837,33 +1826,6 @@ function App() {
     }));
   }
 
-  function updateThreadGoalLocally(threadId: string, goal: ThreadGoal | null) {
-    setGoalsByThreadId((current) => ({
-      ...current,
-      [threadId]: goal,
-    }));
-    setGoalActionErrorsByThreadId((current) => ({
-      ...current,
-      [threadId]: null,
-    }));
-    setGoalActionByThreadId((current) => ({
-      ...current,
-      [threadId]: null,
-    }));
-  }
-
-  async function refreshThreadGoal(threadId: string) {
-    try {
-      const response = await window.codexDesktop.getThreadGoal(threadId);
-      if (selectedThreadIdRef.current !== threadId) {
-        return;
-      }
-      updateThreadGoalLocally(threadId, response.goal as ThreadGoal | null);
-    } catch {
-      updateThreadGoalLocally(threadId, null);
-    }
-  }
-
   async function loadThread(
     threadId: string,
     selectionGeneration = selectedThreadGenerationRef.current,
@@ -2321,148 +2283,6 @@ function App() {
       case "goalResume":
       case "goalCancel":
         return;
-    }
-  }
-
-  async function runCurrentThreadGoalCommand(command: GoalComposerCommand) {
-    switch (command.type) {
-      case "set":
-        await setCurrentThreadGoal({
-          objective: command.objective,
-          status: command.status,
-          action: "set",
-        });
-        return;
-      case "status":
-        await setCurrentThreadGoal({
-          status: command.status,
-          action: command.status === "active" ? "resume" : "pause",
-        });
-        return;
-      case "clear":
-        await clearCurrentThreadGoal();
-        return;
-      case "invalid":
-        showCurrentThreadGoalError(command.message);
-        return;
-    }
-  }
-
-  function showCurrentThreadGoalError(message: string) {
-    if (!selectedThreadId) {
-      return;
-    }
-    setGoalActionErrorsByThreadId((current) => ({
-      ...current,
-      [selectedThreadId]: message,
-    }));
-  }
-
-  async function setCurrentThreadGoal({
-    action,
-    objective,
-    status,
-  }: {
-    action: Exclude<GoalActionKind, "clear">;
-    objective?: string;
-    status: ThreadGoal["status"];
-  }) {
-    if (!selectedThreadId) {
-      return;
-    }
-
-    const threadId = selectedThreadId;
-    if (!objective && !goalsByThreadId[threadId]) {
-      setGoalActionErrorsByThreadId((current) => ({
-        ...current,
-        [threadId]: `No active goal to ${action}.`,
-      }));
-      clearComposerDraftForThread(threadId);
-      return;
-    }
-
-    setGoalActionByThreadId((current) => ({
-      ...current,
-      [threadId]: action,
-    }));
-    setGoalActionErrorsByThreadId((current) => ({
-      ...current,
-      [threadId]: null,
-    }));
-    setError(null);
-    try {
-      const response = await window.codexDesktop.setThreadGoal({
-        threadId,
-        objective,
-        status,
-      });
-      updateThreadGoalLocally(threadId, response.goal as ThreadGoal);
-      clearComposerDraftForThread(threadId);
-    } catch (goalError) {
-      setGoalActionErrorsByThreadId((current) => ({
-        ...current,
-        [threadId]: toErrorMessage(goalError),
-      }));
-    } finally {
-      setGoalActionByThreadId((current) => ({
-        ...current,
-        [threadId]: null,
-      }));
-    }
-  }
-
-  function pauseCurrentThreadGoal() {
-    void setCurrentThreadGoal({
-      action: "pause",
-      status: "paused",
-    });
-  }
-
-  function resumeCurrentThreadGoal() {
-    void setCurrentThreadGoal({
-      action: "resume",
-      status: "active",
-    });
-  }
-
-  function clearCurrentThreadGoalFromUi() {
-    void clearCurrentThreadGoal();
-  }
-
-  async function clearCurrentThreadGoal() {
-    if (!selectedThreadId) {
-      return;
-    }
-    const threadId = selectedThreadId;
-    setGoalActionByThreadId((current) => ({
-      ...current,
-      [threadId]: "clear",
-    }));
-    setGoalActionErrorsByThreadId((current) => ({
-      ...current,
-      [threadId]: null,
-    }));
-    setError(null);
-    try {
-      const response = await window.codexDesktop.clearThreadGoal(threadId);
-      updateThreadGoalLocally(threadId, null);
-      if (!response.cleared) {
-        setGoalActionErrorsByThreadId((current) => ({
-          ...current,
-          [threadId]: "No active goal to cancel.",
-        }));
-      }
-      clearComposerDraftForThread(threadId);
-    } catch (goalError) {
-      setGoalActionErrorsByThreadId((current) => ({
-        ...current,
-        [threadId]: toErrorMessage(goalError),
-      }));
-    } finally {
-      setGoalActionByThreadId((current) => ({
-        ...current,
-        [threadId]: null,
-      }));
     }
   }
 
@@ -3011,12 +2831,12 @@ function App() {
             threadId: string;
             goal: ThreadGoal;
           };
-          updateThreadGoalLocally(notification.threadId, notification.goal);
+          handleThreadGoalUpdated(notification.threadId, notification.goal);
           break;
         }
         case "thread/goal/cleared": {
           const notification = params as { threadId: string };
-          updateThreadGoalLocally(notification.threadId, null);
+          handleThreadGoalCleared(notification.threadId);
           break;
         }
         case "error": {
@@ -4295,7 +4115,7 @@ function App() {
                 goalAction={selectedThreadGoalAction}
                 goalActionError={selectedThreadGoalError}
                 onAddDraftSkill={addDraftSkill}
-                onCancelGoal={clearCurrentThreadGoalFromUi}
+                onCancelGoal={() => void clearCurrentThreadGoal()}
                 onConversationScroll={handleConversationScroll}
                 onDraftChange={handleDraftChange}
                 onHandleComposerPaste={(event) =>
@@ -4567,7 +4387,7 @@ function App() {
             goal={selectedThreadGoal}
             goalAction={selectedThreadGoalAction}
             goalActionError={selectedThreadGoalError}
-            onCancelGoal={clearCurrentThreadGoalFromUi}
+            onCancelGoal={() => void clearCurrentThreadGoal()}
             onPauseGoal={pauseCurrentThreadGoal}
             onResumeGoal={resumeCurrentThreadGoal}
             runtimeRestartProgress={runtimeRestartProgress}
