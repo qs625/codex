@@ -5,7 +5,6 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  CAPSULE_SWITCH_EXIT_CODE,
   createClientRelaunchNotificationHandler,
   createClientRelaunchRequestHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
@@ -13,6 +12,9 @@ const {
   createRendererRecoveryBudget,
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
+
+// The Runtime Capsule launcher interprets payload exit 75 as a supervised switch.
+const EXPECTED_CAPSULE_SWITCH_EXIT_CODE = 75;
 
 function rendererRecoveryBudget() {
   return createRendererRecoveryBudget({
@@ -483,8 +485,8 @@ test("complete candidate selection exits with the capsule switch code", async ()
   );
 
   assert.equal(result.ok, true);
-  assert.equal(result.relaunch.exitCode, CAPSULE_SWITCH_EXIT_CODE);
-  assert.deepEqual(exits, [CAPSULE_SWITCH_EXIT_CODE]);
+  assert.equal(result.relaunch.exitCode, EXPECTED_CAPSULE_SWITCH_EXIT_CODE);
+  assert.deepEqual(exits, [EXPECTED_CAPSULE_SWITCH_EXIT_CODE]);
   assert.deepEqual(
     events.map((event) => event.type),
     [
@@ -697,7 +699,7 @@ test("armed candidate keeps supervised ownership after sealed shutdown failure",
   assert.equal(result.ok, true);
   assert.equal(result.relaunching, true);
   assert.match(result.reason, /receipt persistence failed/);
-  assert.deepEqual(exits, [CAPSULE_SWITCH_EXIT_CODE]);
+  assert.deepEqual(exits, [EXPECTED_CAPSULE_SWITCH_EXIT_CODE]);
 });
 
 test("armed candidate does not report supervised relaunch when Host exit keeps failing", async () => {
@@ -1051,7 +1053,7 @@ test("selected candidate installs stable Computer Use helper from selected artif
       ),
     );
     assert.deepEqual(events, [
-      { type: "exit", code: CAPSULE_SWITCH_EXIT_CODE },
+      { type: "exit", code: EXPECTED_CAPSULE_SWITCH_EXIT_CODE },
     ]);
     assert.ok(
       readComputerUseHelperPayloadPath(stableHelperPath).includes(
