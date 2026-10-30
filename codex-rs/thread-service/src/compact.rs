@@ -1202,19 +1202,6 @@ pub(crate) fn is_summary_message(message: &str) -> bool {
 }
 
 #[cfg(test)]
-#[allow(dead_code)]
-pub(crate) fn insert_initial_context_before_last_real_user_or_summary(
-    compacted_history: Vec<ResponseItem>,
-    initial_context: Vec<ResponseItem>,
-) -> Vec<ResponseItem> {
-    codex_context_manager::insert_initial_context_before_last_real_user_or_summary(
-        compacted_history,
-        initial_context,
-        Some(SUMMARY_PREFIX),
-    )
-}
-
-#[cfg(test)]
 fn prepend_initial_context_to_memory_checkpoint_history(
     mut compacted_history: Vec<ResponseItem>,
     initial_context: Vec<ResponseItem>,
