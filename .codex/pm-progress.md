@@ -29,10 +29,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: extract-file-preview-controller merged
   files: `apps/root-worker-prototype/src/App.tsx`, one new Thread Goal controller
   base_commit: `a7c3d0aff`
-  status: implementation_in_progress
-  next_action: Extract only audited Thread Goal lifecycle ownership, obtain fixed-reviewer PASS, then run focused App tests and production frontend build.
-  validation: Preserve selected-thread identity, stale-completion fencing, goal update/error/reload ordering, live side-effect and notification contracts; no render-phase ref writes.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS after correcting refresh-effect ordering; controller 6/6, Panels 39/39, related regressions 252/252, production frontend build and diff check pass.
+  commit: `671e551fd`
+  pending_capsule_delivery: true
 
 - id: remove-dead-thread-status-wrapper
   owner: `/self/owner_dev`
