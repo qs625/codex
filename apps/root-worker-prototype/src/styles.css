@@ -4444,43 +4444,16 @@ body.macos-window-chrome
 }
 
 .inter-agent-message {
-  display: flex;
-  width: min(100%, 760px);
-  min-width: 0;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 6px 2px;
-}
-
-.inter-agent-message-outgoing {
-  padding-left: 31px;
-}
-
-.inter-agent-avatar {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-  place-items: center;
-  margin-top: 1px;
-  border-radius: 999px;
-  background: #eef2f7;
-  color: #667085;
-}
-
-.inter-agent-avatar svg {
-  width: 13px;
-  height: 13px;
+  width: 100%;
+  max-width: 100%;
 }
 
 .inter-agent-message-main {
-  display: grid;
-  min-width: 0;
   max-width: 100%;
-  gap: 4px;
 }
 
 .inter-agent-mention,
+.inter-agent-inspect,
 .inter-agent-expand {
   width: fit-content;
   border: 0;
@@ -4491,7 +4464,9 @@ body.macos-window-chrome
 }
 
 .inter-agent-mention {
+  display: block;
   max-width: 100%;
+  margin-bottom: 8px;
   padding: 0;
   overflow: hidden;
   font-family: "SF Mono", "Menlo", monospace;
@@ -4503,7 +4478,7 @@ body.macos-window-chrome
 
 .inter-agent-message-content {
   min-width: 0;
-  padding: 2px 0;
+  padding: 0;
   border-radius: 5px;
   color: #292524;
   cursor: pointer;
@@ -4528,6 +4503,7 @@ body.macos-window-chrome
 
 .inter-agent-message-content:focus-visible,
 .inter-agent-mention:focus-visible,
+.inter-agent-inspect:focus-visible,
 .inter-agent-expand:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
@@ -4542,25 +4518,24 @@ body.macos-window-chrome
   line-height: 1.5;
 }
 
+.inter-agent-message-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.inter-agent-inspect,
 .inter-agent-expand {
   padding: 1px 0;
   font-size: 12px;
   font-weight: 600;
 }
 
+.inter-agent-inspect {
+  color: #78716c;
+}
+
 @media (max-width: 520px) {
-  .inter-agent-message {
-    width: 100%;
-  }
-
-  .inter-agent-message-outgoing {
-    padding-left: 0;
-  }
-
-  .inter-agent-message-main {
-    width: 100%;
-  }
-
   .inter-agent-image {
     max-width: 100%;
   }
@@ -5731,7 +5706,10 @@ body.macos-window-chrome
   top: 0;
   right: calc(var(--right-panel-width) + 4px);
   bottom: 0;
-  width: min(420px, calc(100vw - var(--right-panel-width) - var(--sidebar-width) - 32px));
+  width: min(
+    420px,
+    calc(100vw - var(--right-panel-width) - var(--sidebar-width) - 32px)
+  );
   min-width: 320px;
   border-right: 1px solid rgba(120, 113, 108, 0.16);
   border-left: 1px solid rgba(120, 113, 108, 0.16);
@@ -5873,7 +5851,11 @@ body.macos-window-chrome
   margin: 0;
   padding: 12px;
   color: #292524;
-  font: 11px/1.55 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font:
+    11px/1.55 "SFMono-Regular",
+    Consolas,
+    "Liberation Mono",
+    monospace;
   white-space: pre;
 }
 
@@ -6040,7 +6022,11 @@ body.macos-window-chrome
   min-height: 0;
   margin: 0;
   padding: 14px;
-  font: 11px/1.55 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font:
+    11px/1.55 "SFMono-Regular",
+    Consolas,
+    "Liberation Mono",
+    monospace;
   white-space: pre;
 }
 
@@ -10285,7 +10271,12 @@ body.macos-window-chrome
   border-radius: 9px;
   background: #111827;
   color: #e5e7eb;
-  font: 10px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+  font:
+    10px/1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
     monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -10471,7 +10462,12 @@ body.macos-window-chrome
   border-radius: 8px;
   background: #111827;
   color: #e5e7eb;
-  font: 9px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+  font:
+    9px/1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
     monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -10502,7 +10498,12 @@ body.macos-window-chrome
   border-radius: 7px;
   background: rgba(37, 99, 235, 0.06);
   color: #344054;
-  font: 10px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+  font:
+    10px/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
     monospace;
   overflow-wrap: anywhere;
 }

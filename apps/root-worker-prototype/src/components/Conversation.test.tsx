@@ -117,9 +117,7 @@ test("image generation tool row keeps generated payload out of the v3 group", ()
     toolCategory: "external",
   };
 
-  const markup = renderToStaticMarkup(
-    <ToolRow entries={[entry]} isOpen />,
-  );
+  const markup = renderToStaticMarkup(<ToolRow entries={[entry]} isOpen />);
 
   assert.match(markup, /data-conversation-row="tool"/);
   assert.match(markup, /Image generation/);
@@ -164,15 +162,18 @@ test("initialization tools stay summarized in the v3 conversation row", () => {
             description: "Groups related tools.",
             tools: ["weather", "forecast"],
           }
-      : {
-          type: "function",
-          name: `function_${index}`,
-          description: `Function ${index} description.`,
-          parameters: { type: "object", properties: {} },
-        },
+        : {
+            type: "function",
+            name: `function_${index}`,
+            description: `Function ${index} description.`,
+            parameters: { type: "object", properties: {} },
+          },
   );
   const markup = renderToStaticMarkup(
-    <ToolRow entries={[initializationToolsEntry(JSON.stringify(tools))]} isOpen />,
+    <ToolRow
+      entries={[initializationToolsEntry(JSON.stringify(tools))]}
+      isOpen
+    />,
   );
 
   assert.match(markup, /57 tool specifications/);
@@ -206,9 +207,7 @@ test("initialization tool expansion renders complete nested JSON with token high
       json={json}
       fallbackText={json}
       defaultExpandedTools={[0]}
-      defaultCollapsedNodes={[
-        "tool-0.function.parameters.properties.city",
-      ]}
+      defaultCollapsedNodes={["tool-0.function.parameters.properties.city"]}
     />,
   );
 
@@ -226,10 +225,7 @@ test("initialization tool expansion renders complete nested JSON with token high
     markup,
     /class="json-disclosure" aria-expanded="false"[^>]*>[\s\S]*1 item/,
   );
-  assert.match(
-    markup,
-    /class="json-disclosure" aria-expanded="true"/,
-  );
+  assert.match(markup, /class="json-disclosure" aria-expanded="true"/);
   assert.match(markup, /<details class="initialization-tool-raw">/);
   assert.match(markup, /<summary>Exact raw JSON<\/summary>/);
 });
@@ -250,10 +246,7 @@ test("initialization tool raw view preserves exact element lexemes", () => {
     />,
   );
   assert.match(markup, /9007199254740993/);
-  assert.doesNotMatch(
-    markup,
-    /<details class="initialization-tool-raw" open/,
-  );
+  assert.doesNotMatch(markup, /<details class="initialization-tool-raw" open/);
 });
 
 test("malformed and non-array initialization tool JSON use the existing text fallback", () => {
@@ -765,7 +758,7 @@ test("tool rows expose semantic attributes for display diagnostics", () => {
   assert.match(markup, /data-conversation-entry-ids="tool-1"/);
 });
 
-test("inter-agent messages render as lightweight content without route chrome", () => {
+test("inter-agent messages reuse the ordinary agent avatar and bubble without route chrome", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
       entries={[
@@ -801,13 +794,21 @@ test("inter-agent messages render as lightweight content without route chrome", 
   );
 
   assert.match(markup, /inter-agent-message-incoming/);
+  assert.match(
+    markup,
+    /class="message-row message-row-agent inter-agent-message/,
+  );
+  assert.match(markup, /class="message-avatar agent"/);
+  assert.match(markup, /aria-label="Agent avatar"/);
+  assert.match(markup, /class="message-bubble"/);
   assert.match(markup, /data-agent-path="\/self\/owner_dev_2"/);
   assert.match(markup, /title="Open \/self\/owner_dev_2"/);
   assert.doesNotMatch(markup, /class="inter-agent-mention"[^>]*disabled/);
   assert.match(markup, /@owner_dev_2/);
   assert.doesNotMatch(markup, />@\/self\/owner_dev_2</);
   assert.match(markup, /I found the issue/);
-  assert.match(markup, /aria-label="Inspect message transaction incoming-message"/);
+  assert.match(markup, />Inspect message<\/button>/);
+  assert.doesNotMatch(markup, /role="button"/);
   assert.doesNotMatch(markup, /You/);
   assert.doesNotMatch(markup, /-&gt;/);
   assert.doesNotMatch(markup, /inter-agent-card/);
@@ -854,6 +855,9 @@ test("ordered inter-agent parts preserve missing-image position", () => {
   const before = markup.indexOf("before");
   const placeholder = markup.indexOf("Image unavailable");
   const after = markup.indexOf("after");
+  assert.match(markup, /inter-agent-message-outgoing/);
+  assert.match(markup, /class="message-avatar agent"/);
+  assert.match(markup, /class="message-bubble"/);
   assert.ok(before >= 0);
   assert.ok(placeholder > before);
   assert.ok(after > placeholder);
@@ -887,7 +891,7 @@ test("long inter-agent content uses a stable transaction container", () => {
 
   for (const markup of [collapsed, expanded]) {
     assert.match(markup, /data-conversation-entry-ids="long-message"/);
-    assert.match(markup, /Inspect message transaction long-message/);
+    assert.match(markup, />Inspect message<\/button>/);
   }
   assert.match(collapsed, /Show full message/);
   assert.doesNotMatch(collapsed, /TAIL/);
@@ -898,7 +902,10 @@ test("long inter-agent content uses a stable transaction container", () => {
 test("inter-agent collapse thresholds include exactly 1200 characters and 8 lines", () => {
   for (const [id, body] of [
     ["chars", "x".repeat(1_200)],
-    ["lines", Array.from({ length: 8 }, (_, index) => `line ${index}`).join("\n")],
+    [
+      "lines",
+      Array.from({ length: 8 }, (_, index) => `line ${index}`).join("\n"),
+    ],
   ] as const) {
     const markup = renderToStaticMarkup(
       <ToolRow
@@ -940,11 +947,15 @@ test("inter-agent messages keep narrow layouts bounded", () => {
 
   assert.match(
     styles,
-    /\.inter-agent-message \{[\s\S]*width: min\(100%, 760px\);[\s\S]*min-width: 0;/,
+    /\.inter-agent-message \{[\s\S]*width: 100%;[\s\S]*max-width: 100%;/,
   );
   assert.match(
     styles,
-    /@media \(max-width: 520px\) \{[\s\S]*\.inter-agent-message \{[\s\S]*width: 100%;[\s\S]*\.inter-agent-message-outgoing \{[\s\S]*padding-left: 0;/,
+    /\.message-row,[\s\S]*display: flex;[\s\S]*gap: 14px;[\s\S]*width: 100%;/,
+  );
+  assert.doesNotMatch(
+    styles,
+    /\.inter-agent-message-outgoing \{[^}]*padding-left:/,
   );
 });
 
@@ -1202,11 +1213,7 @@ test("tool group open overrides survive entry updates and new groups keep their 
     entries: [entries[1]],
   } satisfies ConversationCell;
 
-  const expanded = updateToolCellOpenOverrides(
-    new Map(),
-    runningCell.id,
-    true,
-  );
+  const expanded = updateToolCellOpenOverrides(new Map(), runningCell.id, true);
   assert.equal(resolveToolCellOpen(completedCell, expanded), true);
   assert.equal(resolveToolCellOpen(newCell, expanded), false);
 
@@ -1238,11 +1245,17 @@ test("tool group open overrides retain live cells without rewriting user choices
 
   const retained = retainLiveToolCellOpenOverrides(current, liveCells);
 
-  assert.deepEqual([...retained], [
-    ["expanded-cell", true],
-    ["collapsed-cell", false],
-  ]);
-  assert.equal(resolveToolCellOpen(liveCells.get("new-cell")!, retained), false);
+  assert.deepEqual(
+    [...retained],
+    [
+      ["expanded-cell", true],
+      ["collapsed-cell", false],
+    ],
+  );
+  assert.equal(
+    resolveToolCellOpen(liveCells.get("new-cell")!, retained),
+    false,
+  );
 });
 
 test("conversation changes reset only local tool group open overrides", () => {
@@ -1732,7 +1745,10 @@ test("ordinary tool groups share the agent message content column contract", () 
   const toolMarkup = renderToStaticMarkup(
     <ToolRow entries={entries} selectedEntryId={null} />,
   );
-  const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
 
   assert.match(
     toolMarkup,
@@ -1747,7 +1763,10 @@ test("ordinary tool groups share the agent message content column contract", () 
     /\.message-row,[\s\S]*\.tool-row,[\s\S]*display: flex;[\s\S]*gap: 14px;/,
   );
   assert.doesNotMatch(styles, /\.tool-v3-group \{\s*display: block;/);
-  assert.doesNotMatch(styles, /\.tool-v3-(?:group|cluster)[^{]*\{[^}]*margin-left:/);
+  assert.doesNotMatch(
+    styles,
+    /\.tool-v3-(?:group|cluster)[^{]*\{[^}]*margin-left:/,
+  );
 });
 
 test("command notification tool rows keep output out of the v3 conversation group", () => {

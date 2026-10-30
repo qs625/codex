@@ -97,6 +97,27 @@ test(
         await page.getByTestId("inspected-entry").textContent(),
         "browser-image",
       );
+      assert.equal(await page.getByTestId("inspect-count").textContent(), "1");
+      const inspector = message.getByRole("button", {
+        name: "Inspect message",
+      });
+      await inspector.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(
+        await page.getByTestId("inspected-entry").textContent(),
+        "browser-image",
+      );
+      assert.equal(await page.getByTestId("inspect-count").textContent(), "2");
+      const link = message.getByRole("link", { name: "linked evidence" });
+      await link.click();
+      assert.equal(
+        await page.getByTestId("opened-link").textContent(),
+        "https://example.com/evidence",
+      );
+      assert.equal(await page.getByTestId("inspect-count").textContent(), "2");
+      await link.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await page.getByTestId("inspect-count").textContent(), "2");
       await mention.click();
       assert.equal(
         await page.getByTestId("navigated-thread").textContent(),
@@ -123,7 +144,6 @@ test(
           (element) => element.getBoundingClientRect().right,
         )) <= 400,
       );
-
     } finally {
       await Promise.allSettled([
         ...(browser ? [browser.close()] : []),
