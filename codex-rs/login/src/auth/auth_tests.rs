@@ -2,6 +2,7 @@ use super::*;
 use crate::auth::storage::FileAuthStorage;
 use crate::auth::storage::get_auth_file;
 use crate::token_data::IdTokenInfo;
+use async_trait::async_trait;
 use codex_auth_types::AuthMode;
 use protocol::account::PlanType as AccountPlanType;
 use protocol::auth::KnownPlan as InternalKnownPlan;
@@ -573,6 +574,119 @@ async fn unauthorized_recovery_uses_external_refresh_for_bearer_manager() {
         .and_then(|auth| auth.api_key().map(str::to_string));
     assert_eq!(initial_token.as_deref(), Some("provider-token"));
     assert_eq!(refreshed_token.as_deref(), Some("refreshed-provider-token"));
+}
+
+#[tokio::test]
+async fn external_chatgpt_refresh_policy_errors_are_permanent() {
+    assert_external_chatgpt_refresh_is_permanent(
+        ExternalAuthTokens::access_token_only("missing-metadata"),
+        /*forced_workspace_ids*/ None,
+        "external auth refresh did not return ChatGPT metadata",
+    )
+    .await;
+
+    assert_external_chatgpt_refresh_is_permanent(
+        ExternalAuthTokens::chatgpt("not-a-jwt", WORKSPACE_ID_ALLOWED, Some("team".to_string())),
+        /*forced_workspace_ids*/ None,
+        "invalid ID token format",
+    )
+    .await;
+
+    let refreshed_token = fake_jwt_for_auth_file_params(&AuthFileParams {
+        openai_api_key: None,
+        chatgpt_plan_type: Some("team".to_string()),
+        chatgpt_account_id: Some(WORKSPACE_ID_DISALLOWED.to_string()),
+    })
+    .expect("refreshed token should be valid");
+    assert_external_chatgpt_refresh_is_permanent(
+        ExternalAuthTokens::chatgpt(
+            refreshed_token,
+            WORKSPACE_ID_DISALLOWED,
+            Some("team".to_string()),
+        ),
+        Some(vec![WORKSPACE_ID_ALLOWED.to_string()]),
+        "external auth refresh returned workspace",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn external_bearer_refresh_io_error_remains_transient() {
+    let script = ProviderAuthScript::new_failing().unwrap();
+    let manager = AuthManager::external_bearer_only(script.auth_config());
+    let mut recovery = manager.unauthorized_recovery();
+
+    let error = recovery
+        .next()
+        .await
+        .expect_err("provider command failure should fail recovery");
+
+    assert!(
+        matches!(error, RefreshTokenError::Transient(_)),
+        "expected transient provider command failure, got {error:?}"
+    );
+}
+
+async fn assert_external_chatgpt_refresh_is_permanent(
+    refreshed: ExternalAuthTokens,
+    forced_workspace_ids: Option<Vec<String>>,
+    expected_message: &str,
+) {
+    let codex_home = tempdir().unwrap();
+    let initial_token = fake_jwt_for_auth_file_params(&AuthFileParams {
+        openai_api_key: None,
+        chatgpt_plan_type: Some("team".to_string()),
+        chatgpt_account_id: Some(WORKSPACE_ID_ALLOWED.to_string()),
+    })
+    .expect("initial token should be valid");
+    login_with_chatgpt_auth_tokens(
+        codex_home.path(),
+        &initial_token,
+        WORKSPACE_ID_ALLOWED,
+        Some("team"),
+    )
+    .expect("initial external auth should be stored");
+    let manager = AuthManager::shared(
+        codex_home.path().to_path_buf(),
+        /*enable_codex_api_key_env*/ false,
+        AuthCredentialsStoreMode::File,
+        /*chatgpt_base_url*/ None,
+    )
+    .await;
+    manager.set_forced_chatgpt_workspace_id(forced_workspace_ids);
+    manager.set_external_auth(Arc::new(FixedExternalChatgptRefresh { refreshed }));
+
+    let error = manager
+        .unauthorized_recovery()
+        .next()
+        .await
+        .expect_err("external auth policy error should fail recovery");
+    let RefreshTokenError::Permanent(error) = error else {
+        panic!("expected permanent external auth policy error, got {error:?}");
+    };
+    assert_eq!(error.reason, RefreshTokenFailedReason::Other);
+    assert!(
+        error.to_string().contains(expected_message),
+        "expected error to contain {expected_message:?}, got {error}"
+    );
+}
+
+struct FixedExternalChatgptRefresh {
+    refreshed: ExternalAuthTokens,
+}
+
+#[async_trait]
+impl ExternalAuth for FixedExternalChatgptRefresh {
+    fn auth_mode(&self) -> AuthMode {
+        AuthMode::ChatgptAuthTokens
+    }
+
+    async fn refresh(
+        &self,
+        _context: ExternalAuthRefreshContext,
+    ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
+        Ok(self.refreshed.clone())
+    }
 }
 
 struct ProviderAuthScript {

@@ -96,7 +96,7 @@ impl KnownPlan {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Error)]
 #[error("{message}")]
 pub struct RefreshTokenFailedError {
     pub reason: RefreshTokenFailedReason,
@@ -112,7 +112,8 @@ impl RefreshTokenFailedError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RefreshTokenFailedReason {
     Expired,
     Exhausted,

@@ -6,6 +6,7 @@ use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::ExternalAuth;
 use codex_login::ExternalAuthRefreshContext;
+use codex_login::ExternalAuthRefreshError;
 use codex_login::ExternalAuthTokens;
 use codex_login::TokenData;
 use model_service_api::ModelProviderAuthFuture;
@@ -183,7 +184,7 @@ impl ExternalAuth for TestExternalApiKeyAuth {
     async fn refresh(
         &self,
         _context: ExternalAuthRefreshContext,
-    ) -> std::io::Result<ExternalAuthTokens> {
+    ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
         Ok(ExternalAuthTokens::access_token_only(
             "test-external-api-key",
         ))
@@ -202,8 +203,10 @@ impl ExternalAuth for TestUnresolvedExternalApiKeyAuth {
     async fn refresh(
         &self,
         _context: ExternalAuthRefreshContext,
-    ) -> std::io::Result<ExternalAuthTokens> {
-        Err(std::io::Error::other("unresolved test auth"))
+    ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
+        Err(ExternalAuthRefreshError::transient(std::io::Error::other(
+            "unresolved test auth",
+        )))
     }
 }
 

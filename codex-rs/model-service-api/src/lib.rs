@@ -669,6 +669,7 @@ pub struct ModelRequestError {
 pub enum ModelRequestErrorKind {
     ContextWindowExceeded,
     InvalidModelInput(protocol::error::InvalidModelInputError),
+    RefreshTokenFailed(protocol::auth::RefreshTokenFailedError),
 }
 
 impl ModelRequestError {
@@ -693,6 +694,10 @@ impl ModelRequestError {
                 message: error.message.clone(),
                 kind: Some(ModelRequestErrorKind::InvalidModelInput(error)),
             },
+            CodexErr::RefreshTokenFailed(error) => Self {
+                message: error.to_string(),
+                kind: Some(ModelRequestErrorKind::RefreshTokenFailed(error)),
+            },
             err => Self::new(err.to_string()),
         }
     }
@@ -702,6 +707,9 @@ impl ModelRequestError {
             Some(ModelRequestErrorKind::ContextWindowExceeded) => CodexErr::ContextWindowExceeded,
             Some(ModelRequestErrorKind::InvalidModelInput(error)) => {
                 CodexErr::InvalidModelInput(error)
+            }
+            Some(ModelRequestErrorKind::RefreshTokenFailed(error)) => {
+                CodexErr::RefreshTokenFailed(error)
             }
             None => CodexErr::Stream(self.message, None),
         }
@@ -968,3 +976,36 @@ pub trait LogicalRequestScope: Send {}
 
 pub struct NoopLogicalRequestScope;
 impl LogicalRequestScope for NoopLogicalRequestScope {}
+
+#[cfg(test)]
+mod tests {
+    use protocol::auth::RefreshTokenFailedError;
+    use protocol::auth::RefreshTokenFailedReason;
+
+    use super::*;
+
+    #[test]
+    fn refresh_token_failure_survives_model_request_error_roundtrip() {
+        let original = RefreshTokenFailedError::new(
+            RefreshTokenFailedReason::Other,
+            "external auth refresh returned the wrong workspace",
+        );
+        let request_error =
+            ModelRequestError::from_codex_err(CodexErr::RefreshTokenFailed(original.clone()));
+        assert_eq!(
+            request_error.kind,
+            Some(ModelRequestErrorKind::RefreshTokenFailed(original.clone()))
+        );
+
+        let json = serde_json::to_string(&request_error).expect("request error should serialize");
+        assert!(json.contains("\"refresh_token_failed\""));
+        assert!(json.contains("\"reason\":\"other\""));
+        let request_error: ModelRequestError =
+            serde_json::from_str(&json).expect("request error should deserialize");
+
+        let CodexErr::RefreshTokenFailed(roundtripped) = request_error.into_codex_err() else {
+            panic!("expected refresh token failure");
+        };
+        assert_eq!(roundtripped, original);
+    }
+}

@@ -43,7 +43,6 @@ use crate::default_client::create_client;
 use crate::token_data::TokenData;
 use crate::token_data::parse_chatgpt_jwt_claims;
 use crate::token_data::parse_jwt_expiration;
-use transport_client::CodexHttpClient;
 use codex_config_types::AuthCredentialsStoreMode;
 use protocol::account::PlanType as AccountPlanType;
 use protocol::auth::PlanType as InternalPlanType;
@@ -51,6 +50,7 @@ use protocol::auth::RefreshTokenFailedError;
 use protocol::auth::RefreshTokenFailedReason;
 use serde_json::Value;
 use thiserror::Error;
+use transport_client::CodexHttpClient;
 
 /// Authentication mechanism used by the current user.
 #[derive(Debug, Clone)]
@@ -110,6 +110,27 @@ pub enum RefreshTokenError {
     Permanent(#[from] RefreshTokenFailedError),
     #[error(transparent)]
     Transient(#[from] std::io::Error),
+}
+
+#[derive(Debug, Error)]
+pub enum ExternalAuthRefreshError {
+    #[error(transparent)]
+    Permanent(RefreshTokenFailedError),
+    #[error(transparent)]
+    Transient(std::io::Error),
+}
+
+impl ExternalAuthRefreshError {
+    pub fn permanent(message: impl Into<String>) -> Self {
+        Self::Permanent(RefreshTokenFailedError::new(
+            RefreshTokenFailedReason::Other,
+            message,
+        ))
+    }
+
+    pub fn transient(error: std::io::Error) -> Self {
+        Self::Transient(error)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,7 +202,7 @@ pub trait ExternalAuth: Send + Sync {
     async fn refresh(
         &self,
         context: ExternalAuthRefreshContext,
-    ) -> std::io::Result<ExternalAuthTokens>;
+    ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError>;
 }
 
 impl RefreshTokenError {
@@ -200,6 +221,22 @@ impl From<RefreshTokenError> for std::io::Error {
             RefreshTokenError::Transient(inner) => inner,
         }
     }
+}
+
+impl From<ExternalAuthRefreshError> for RefreshTokenError {
+    fn from(error: ExternalAuthRefreshError) -> Self {
+        match error {
+            ExternalAuthRefreshError::Permanent(error) => Self::Permanent(error),
+            ExternalAuthRefreshError::Transient(error) => Self::Transient(error),
+        }
+    }
+}
+
+fn permanent_external_refresh_error(error: std::io::Error) -> RefreshTokenError {
+    RefreshTokenError::Permanent(RefreshTokenFailedError::new(
+        RefreshTokenFailedReason::Other,
+        error.to_string(),
+    ))
 }
 
 impl CodexAuth {
@@ -1847,27 +1884,27 @@ impl AuthManager {
         let refreshed = external_auth
             .refresh(context)
             .await
-            .map_err(RefreshTokenError::Transient)?;
+            .map_err(RefreshTokenError::from)?;
         if external_auth.auth_mode() == AuthMode::ApiKey {
             return Ok(());
         }
         let Some(chatgpt_metadata) = refreshed.chatgpt_metadata() else {
-            return Err(RefreshTokenError::Transient(std::io::Error::other(
+            return Err(permanent_external_refresh_error(std::io::Error::other(
                 "external auth refresh did not return ChatGPT metadata",
             )));
         };
         if let Some(expected_workspace_ids) = forced_chatgpt_workspace_id.as_deref()
             && !expected_workspace_ids.contains(&chatgpt_metadata.account_id)
         {
-            return Err(RefreshTokenError::Transient(std::io::Error::other(
+            return Err(permanent_external_refresh_error(std::io::Error::other(
                 format!(
                     "external auth refresh returned workspace {:?}, expected one of {:?}",
                     chatgpt_metadata.account_id, expected_workspace_ids,
                 ),
             )));
         }
-        let auth_dot_json =
-            AuthDotJson::from_external_tokens(&refreshed).map_err(RefreshTokenError::Transient)?;
+        let auth_dot_json = AuthDotJson::from_external_tokens(&refreshed)
+            .map_err(permanent_external_refresh_error)?;
         save_auth(
             &self.codex_home,
             &auth_dot_json,

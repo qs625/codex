@@ -80,6 +80,7 @@ use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::auth::ExternalAuth;
 use codex_login::auth::ExternalAuthRefreshContext;
+use codex_login::auth::ExternalAuthRefreshError;
 use codex_login::auth::ExternalAuthRefreshReason;
 use codex_login::auth::ExternalAuthTokens;
 use codex_login::model_provider_auth_manager;
@@ -151,6 +152,14 @@ struct ExternalAuthRefreshBridge {
     outgoing: Arc<OutgoingMessageSender>,
 }
 
+fn external_auth_refresh_transport_error(message: String) -> ExternalAuthRefreshError {
+    ExternalAuthRefreshError::transient(std::io::Error::other(message))
+}
+
+fn external_auth_refresh_protocol_error(message: String) -> ExternalAuthRefreshError {
+    ExternalAuthRefreshError::permanent(message)
+}
+
 struct AppServerPluginAnalyticsEventSink {
     analytics_events_client: AnalyticsEventsClient,
 }
@@ -175,7 +184,7 @@ impl ExternalAuth for ExternalAuthRefreshBridge {
     async fn refresh(
         &self,
         context: ExternalAuthRefreshContext,
-    ) -> std::io::Result<ExternalAuthTokens> {
+    ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
         let params = ChatgptAuthTokensRefreshParams {
             reason: match context.reason {
                 ExternalAuthRefreshReason::Unauthorized => {
@@ -196,10 +205,12 @@ impl ExternalAuth for ExternalAuthRefreshBridge {
                 // 1) `oneshot::Receiver` failed (sender dropped) => request canceled/channel closed.
                 // 2) client answered with JSON-RPC error payload => propagate code/message.
                 let result = result.map_err(|err| {
-                    std::io::Error::other(format!("auth refresh request canceled: {err}"))
+                    external_auth_refresh_transport_error(format!(
+                        "auth refresh request canceled: {err}"
+                    ))
                 })?;
                 result.map_err(|err| {
-                    std::io::Error::other(format!(
+                    external_auth_refresh_protocol_error(format!(
                         "auth refresh request failed: code={} message={}",
                         err.code, err.message
                     ))
@@ -207,15 +218,15 @@ impl ExternalAuth for ExternalAuthRefreshBridge {
             }
             Err(_) => {
                 let _canceled = self.outgoing.cancel_request(&request_id).await;
-                return Err(std::io::Error::other(format!(
+                return Err(external_auth_refresh_transport_error(format!(
                     "auth refresh request timed out after {}s",
                     EXTERNAL_AUTH_REFRESH_TIMEOUT.as_secs()
                 )));
             }
         };
 
-        let response: ChatgptAuthTokensRefreshResponse =
-            serde_json::from_value(result).map_err(std::io::Error::other)?;
+        let response: ChatgptAuthTokensRefreshResponse = serde_json::from_value(result)
+            .map_err(|error| external_auth_refresh_protocol_error(error.to_string()))?;
 
         Ok(ExternalAuthTokens::chatgpt(
             response.access_token,
@@ -1811,5 +1822,34 @@ mod host_lifecycle_eligibility_tests {
             },
             Some(HOST_LIFECYCLE_CLIENT_NAME),
         ));
+    }
+}
+
+#[cfg(test)]
+mod external_auth_refresh_error_classification_tests {
+    use super::*;
+
+    #[test]
+    fn transport_failures_remain_transient() {
+        let error = external_auth_refresh_transport_error("channel closed".to_string());
+
+        let ExternalAuthRefreshError::Transient(error) = error else {
+            panic!("expected transient external auth refresh error");
+        };
+        assert_eq!(error.to_string(), "channel closed");
+    }
+
+    #[test]
+    fn client_and_protocol_failures_are_permanent() {
+        let error = external_auth_refresh_protocol_error("client rejected refresh".to_string());
+
+        let ExternalAuthRefreshError::Permanent(error) = error else {
+            panic!("expected permanent external auth refresh error");
+        };
+        assert_eq!(
+            error.reason,
+            codex_login::auth::RefreshTokenFailedReason::Other
+        );
+        assert_eq!(error.to_string(), "client rejected refresh");
     }
 }
