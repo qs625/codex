@@ -15,10 +15,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed App Annotate Revision 6 and current production Browser annotation
   files: `.morpheus/design/annotate-self/review.html`; AppAnnotation controller/overlay/editor; composer annotation projection; focused styles, fixtures and tests
   base_commit: `de1604c4880887eec74e32ab58d1aea2a904342a`
-  status: user_approved_implementation_in_progress
-  next_action: Implement Revision 7 in the fixed owner checkout, complete focused and real-Chromium validation, and obtain fixed independent code review before PM merge.
-  validation: User explicitly approved Revision 7. The implementation must align App selection outlines, ordinal badges and the functional anchored editor with production Browser annotation, keep status-only popups at zero, and remove the live composer editor while preserving saved attachments after Add.
-  commit: design `391a155a0`
+  status: merged_pending_capsule_delivery
+  next_action: Complete canonical focused/browser/build validation, then produce and activate a complete Runtime Capsule and replay the Revision 7 installed-state storyboard.
+  validation: User explicitly approved Revision 7. Owner focused tests passed 73/73, the real-Chromium regression passed 1/1, production build and diff check passed, and the fixed independent reviewer returned final PASS with no P0/P1/P2.
+  commit: design `391a155a0`; owner `3f4693210`; canonical merge `92791fd32`
 
 - id: feature-runtime-event-inputs
   owner: unassigned
