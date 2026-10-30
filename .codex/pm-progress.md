@@ -20,6 +20,19 @@ Keep only current delivery state and work with a concrete next action. Historica
   validation: User explicitly rejected the installed Projects-header placement and Annotate popup. No product implementation may begin before the revised authoritative board passes review and the user explicitly confirms it.
   commit: none
 
+- id: design-inter-agent-message-bubbles
+  owner: `/self/ui_design_2`
+  checkout: design thread; no development checkout
+  branch: main design-only revision
+  task_type: ui_conversation_design_correction
+  depends_on: installed display-only inter-agent messages and `.morpheus/design/inter-agent-chat/review.html`
+  files: `.morpheus/design/inter-agent-chat/review.html` and its `assets/` only
+  base_commit: `da5051a0f`
+  status: design_revision_in_progress
+  next_action: Restyle outgoing and incoming inter-agent messages with the existing normal Conversation avatar-and-bubble grammar while preserving the approved display-only content, typed ownership and lifecycle exclusion; obtain fixed reviewer PASS and return to the user for explicit approval.
+  validation: User explicitly requested normal-message-like avatars and message bubbles. The redesign must not reintroduce You/Parent labels, direction headers, full agent paths, lifecycle rows, composer recipient behavior or heavy audit cards.
+  commit: none
+
 - id: feature-runtime-event-inputs
   owner: unassigned
   checkout: unassigned
