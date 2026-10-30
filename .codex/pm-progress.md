@@ -28,10 +28,10 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed display-only inter-agent messages and `.morpheus/design/inter-agent-chat/review.html`
   files: `.morpheus/design/inter-agent-chat/review.html`; Conversation inter-agent avatar/bubble rendering; identity metadata projection; focused styles, fixtures and tests
   base_commit: `11532c4a1`
-  status: user_approved_implementation_in_progress
-  next_action: Owner implements normal-message avatar/bubble grammar while preserving display-only typed semantics, completes focused/browser validation and fixed independent review, then returns a clean commit for PM acceptance and Git merge.
+  status: merged_pending_capsule_delivery
+  next_action: Include this canonical merge in the combined Runtime Capsule after the revised Annotate tranche is approved and merged, then run installed-state storyboard acceptance.
   validation: User explicitly requested normal-message-like avatars and message bubbles. The redesign must not reintroduce You/Parent labels, direction headers, full agent paths, lifecycle rows, composer recipient behavior or heavy audit cards.
-  commit: `e9200e023`
+  commit: design `e9200e023`; owner `c37ff8b4a`; canonical merge `72d884959`
 
 - id: feature-runtime-event-inputs
   owner: unassigned
