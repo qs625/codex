@@ -1295,10 +1295,42 @@ async fn compact_without_persistence_keeps_existing_canonical_tools_once() {
     let live_tools = typed_tools_items(&live_snapshot.items);
     assert_eq!(live_tools.len(), 1);
     assert_eq!(live_tools[0].id, "in-memory-tools-id");
-    assert!(matches!(
-        live_snapshot.items.last(),
-        Some(RolloutItem::TurnContext(_))
-    ));
+    let live_turn_contexts = live_snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(live_turn_contexts.len(), 1);
+    assert_eq!(
+        serde_json::to_value(live_turn_contexts[0]).expect("serialize live turn context"),
+        serde_json::to_value(turn_context.to_turn_context_item())
+            .expect("serialize expected turn context")
+    );
+    let turn_context_index = live_snapshot
+        .items
+        .iter()
+        .position(|item| matches!(item, RolloutItem::TurnContext(_)))
+        .expect("compact checkpoint turn context");
+    let tools_index = live_snapshot
+        .items
+        .iter()
+        .position(|item| {
+            typed_tools_items(std::slice::from_ref(item))
+                .first()
+                .is_some_and(|item| item.id == "in-memory-tools-id")
+        })
+        .expect("canonical tools fact");
+    assert!(
+        tools_index > turn_context_index,
+        "canonical tools fact must follow the compact checkpoint turn context"
+    );
+    assert_eq!(
+        session.clone_history().await.raw_items(),
+        &[assistant_message("in-memory compact")]
+    );
 }
 
 async fn assert_compact_checkpoint_failure_does_not_advance_state(
