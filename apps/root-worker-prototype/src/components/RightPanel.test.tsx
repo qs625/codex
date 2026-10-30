@@ -2970,7 +2970,7 @@ test("renders aborted workflow progress without marking it running", () => {
 });
 
 test("renders thread goal details in thread analysis", () => {
-  const markup = renderToStaticMarkup(
+  const markup = renderWithElectronGitDiffBridge(
     <RightPanel
       activeView="skills"
       availableSkillCount={0}
