@@ -1488,35 +1488,35 @@ entry: workflow.ts
         let workflows_root = temp.path().join("repo/.morpheus/workflows");
         for index in 0..40 {
             let id = format!("workflow-{index:03}");
-            let dir = workflows_root.join(&id);
-            fs::create_dir_all(&dir).expect("create workflow dir");
-            fs::write(dir.join("workflow.ts"), "export default {};").expect("write workflow entry");
-            fs::write(
-                dir.join(WORKFLOW_INSTRUCTIONS_FILE),
-                format!(
-                    r#"---
-id: {id}
-name: Workflow {index}
-description: workflow {index} description
-entry: workflow.ts
----
-{}
-"#,
-                    "long instructions ".repeat(400)
-                ),
-            )
-            .expect("write workflow markdown");
+            let description = format!(
+                "workflow {index} description {}",
+                "界".repeat(MAX_CONTEXT_FIELD_CHARS)
+            );
+            write_workflow(&workflows_root, &id, &description);
         }
 
         let registry = load_workflow_registry_from_roots(
             temp.path().join("home/workflows"),
             vec![workflows_root],
         );
-        let body = render_available_workflows_body(&registry).expect("rendered workflows");
+        let rendered = render_available_workflows(&registry).expect("rendered workflows");
 
-        assert!(body.chars().count() <= MAX_AVAILABLE_WORKFLOWS_CONTEXT_CHARS);
-        assert!(body.contains("workflow-000"));
-        assert!(body.contains("workflow context budget was reached"));
-        assert!(!body.contains("workflow-039"));
+        assert!(rendered.body.chars().count() <= MAX_AVAILABLE_WORKFLOWS_CONTEXT_CHARS);
+        assert_eq!(
+            rendered.workflows.len() + rendered.omitted_count,
+            registry.workflows.len()
+        );
+        assert!(rendered.omitted_count > 0);
+        assert_eq!(
+            rendered.workflows.first().map(|workflow| workflow.id.as_str()),
+            Some("workflow-000")
+        );
+        assert!(rendered.body.contains("workflow-000"));
+        assert!(
+            rendered
+                .body
+                .contains("workflow context budget was reached")
+        );
+        assert!(!rendered.body.contains("workflow-039"));
     }
 }
