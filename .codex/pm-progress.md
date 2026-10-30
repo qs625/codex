@@ -210,8 +210,8 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: targeted fixture diagnosis fixed-reviewer GO
   files: `codex-rs/thread-service/src/agent/control_tests.rs`
   base_commit: `97bcc7e6b`
-  status: fixture_repair_complete
-  next_action: Merge the single test-fixture commit.
+  status: merged
+  next_action: None.
   validation: Fixed reviewer PASS; target external-close, adjacent external-completion and durable respawn tests pass. Fixture now creates a real Open edge and expects NotFound after live removal while typed Shutdown remains in the event.
   commit: `f25e0e048`
 
@@ -223,10 +223,23 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: initial zero-command diagnosis blocked on missing evidence
   files: `Conversation.test.tsx` and directly related row projection/virtualization authority
   base_commit: `97bcc7e6b`
-  status: fixture_repair_complete
-  next_action: Merge the single test-fixture commit; close the supposed second Conversation failure as a prior misattribution.
+  status: merged
+  next_action: None; the supposed second Conversation failure was a prior misattribution.
   validation: Fixed reviewer PASS; target and three authority/behavior exact tests pass. Production cap zero; only two typed fields added to one fixture.
   commit: `6a2dda51d`
+
+- id: repair-guardian-compact-display-fixture
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `test/fix-guardian-compact-display-fixture`
+  task_type: stale_test_assertion_repair
+  depends_on: targeted fixture diagnosis fixed-reviewer GO
+  files: `codex-rs/thread-service/src/session/tests/guardian_tests.rs`
+  base_commit: `fdf04acfd`
+  status: fixture_repair_complete
+  next_action: Merge the single test assertion commit.
+  validation: Fixed reviewer PASS; target guardian compact test and two real-role positive coverage tests pass.
+  commit: `f7fa5eb0f`
 
 - id: dedupe-browser-preload-handshake
   owner: `/self/owner_dev_3`
@@ -236,9 +249,22 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: round4 Electron audit fixed-reviewer GO
   files: `apps/root-worker-prototype/electron/preload.cjs` plus existing focused test files
   base_commit: `2b0877e31`
+  status: no_go_closed
+  next_action: None in this scope. Any future dedup requires a separately designed and packaged self-contained preload bundling/codegen pipeline.
+  validation: Module behavior tests passed, but preload sandbox suite exposed the hard self-contained artifact contract; fixed reviewer reversed GO to NO-GO and the checkout was restored clean with no commit.
+  commit: none
+
+- id: extract-file-preview-definition-controller
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/extract-file-preview-definition-controller`
+  task_type: behavior_preserving_controller_extraction
+  depends_on: round4 Electron audit GO-2; preload dedup closed NO-GO
+  files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, at most one new LSP definition interaction controller
+  base_commit: `fdf04acfd`
   status: implementation_in_progress
-  next_action: Wire production preload to the existing tested Browser preload API module, remove the inline duplicate, obtain fixed-reviewer PASS, then validate.
-  validation: Preserve pending-show rejection/gating and create ordering; keep generic invoke spread before specialized API.
+  next_action: Extract only definition interaction lifecycle with request-start captures and cross-preview pending gate; obtain fixed-reviewer PASS before validation.
+  validation: Preserve listener/editor binding, exact click/payload gate, old-completion callback/path semantics and request-editor decoration cleanup; no generation fence.
   commit: none
 
 ## Installed Runtime Slice
