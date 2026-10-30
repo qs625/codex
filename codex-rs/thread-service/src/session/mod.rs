@@ -27,6 +27,7 @@ use crate::context_usage::build_thread_context_usage;
 use crate::context_usage::build_thread_context_usage_from_history;
 use crate::environment_selection::ResolvedTurnEnvironments;
 use crate::event_mapping::completed_display_event_from_model_item;
+#[cfg(test)]
 use crate::event_mapping::injected_context_item_from_response_items;
 use crate::event_mapping::is_structured_display_response_item;
 use crate::event_mapping::started_display_event_from_model_item;
