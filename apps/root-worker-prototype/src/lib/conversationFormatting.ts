@@ -5,17 +5,6 @@ export function formatResponseItemDetails(sections: Array<[string, unknown]>) {
     .join("\n\n");
 }
 
-export function parseMaybeJsonString(value: unknown) {
-  if (typeof value !== "string") {
-    return value;
-  }
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
-}
-
 export function formatRawJson(value: unknown) {
   return `Raw item\n${formatUnknownValue(value)}`;
 }
