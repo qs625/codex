@@ -331,12 +331,6 @@ export function buildResourceOverview(
   ];
 }
 
-export function buildProviderRegistryEntries(
-  response: ConfigReadResponse,
-): ProviderRegistryEntry[] {
-  return buildEditableConfigCatalog(response).providerRegistry;
-}
-
 function buildEditableConfigCatalog(
   response: ConfigReadResponse,
 ): EditableConfigCatalog {
@@ -364,12 +358,6 @@ function projectProviderRegistry(
     }
     return [providerEntryFromRaw(id, provider, false)];
   });
-}
-
-export function buildModelOptionEntries(
-  response: ConfigReadResponse,
-): ModelOptionEntry[] {
-  return buildEditableConfigCatalog(response).modelOptions;
 }
 
 function projectModelOptions(response: ConfigReadResponse): ModelOptionEntry[] {
