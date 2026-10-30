@@ -97,7 +97,7 @@ type GoalActionKind = "set" | "pause" | "resume" | "clear";
 const EMPTY_MODEL_PROVIDERS: string[] = [];
 
 export function SidebarPanel({
-  annotationAction,
+  globalAction,
   collapsedSet,
   collapsedProjectSet,
   deletingThreadIds,
@@ -123,7 +123,7 @@ export function SidebarPanel({
   selectedThreadId,
   workspacePath,
 }: {
-  annotationAction?: ReactNode;
+  globalAction?: ReactNode;
   collapsedSet: Set<string>;
   collapsedProjectSet: Set<string>;
   deletingThreadIds: Set<string>;
@@ -188,8 +188,11 @@ export function SidebarPanel({
 
   return (
     <aside className="sidebar">
-      <div className="sidebar-section-header project-list-header">
+      <div className="sidebar-global-chrome">
         <div className="sidebar-window-drag-strip" aria-hidden="true" />
+        <div className="sidebar-global-actions">{globalAction}</div>
+      </div>
+      <div className="sidebar-section-header project-list-header">
         <div className="section-heading">
           <h2>Projects</h2>
           <span>
@@ -197,7 +200,6 @@ export function SidebarPanel({
           </span>
         </div>
         <div className="sidebar-actions">
-          {annotationAction}
           <button
             type="button"
             className="sidebar-action-button project-create-button"
@@ -1302,6 +1304,7 @@ function ChatSection({
 }
 
 export function ConversationPanel({
+  appAnnotationDraftCard,
   availableSkills,
   availableWorkflows,
   approvalRequests,
@@ -1353,6 +1356,7 @@ export function ConversationPanel({
   voiceCaptureMessage,
   voiceCaptureStatus,
 }: {
+  appAnnotationDraftCard?: ReactNode;
   availableSkills: ThreadSkill[];
   availableWorkflows: WorkflowSummary[];
   approvalRequests: ApprovalRequest[];
@@ -1854,6 +1858,7 @@ export function ConversationPanel({
             className="composer-file-input"
             onChange={onHandleImageSelection}
           />
+          {appAnnotationDraftCard}
           {draftAnnotations.length > 0 ? (
             <div
               className="composer-annotation-strip"

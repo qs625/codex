@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  annotationOnlyComposerDraft,
   clearComposerDraft,
   consumeSubmittedComposerDraft,
   getComposerDraft,
@@ -61,6 +62,52 @@ function makeBrowserAnnotation(annotationSessionId: string) {
     ],
   };
 }
+
+function makeAppAnnotation() {
+  return {
+    version: 1 as const,
+    revision: 1,
+    id: "app-draft-1",
+    threadId: "thread-a",
+    source: {
+      type: "app_dom" as const,
+      surface: "morpheus_app" as const,
+    },
+    comment: "#1 Tighten this copy",
+    createdAtMs: 1_700_000_000_001,
+    selections: [
+      {
+        id: "app-selection-1",
+        ordinal: 1,
+        summary: "Composer",
+        comment: "Tighten this copy",
+        descriptor: {
+          surface: "morpheus_app" as const,
+          region: "conversation",
+          tag: "textarea",
+          role: null,
+          label: "Composer",
+          textExcerpt: null,
+          ancestryHints: [],
+        },
+      },
+    ],
+  };
+}
+
+test("Browser and App annotations share an annotation-only composer envelope", () => {
+  for (const annotation of [
+    makeBrowserAnnotation("browser-session-1"),
+    makeAppAnnotation(),
+  ]) {
+    assert.deepEqual(annotationOnlyComposerDraft(annotation), {
+      text: "",
+      skills: [],
+      images: [],
+      annotations: [annotation],
+    });
+  }
+});
 
 test("keeps composer drafts isolated by thread", () => {
   let drafts: ComposerDraftsByThreadId = {};
