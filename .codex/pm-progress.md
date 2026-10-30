@@ -9,6 +9,45 @@ stop new work and complete the final audit and report.
 
 ## Active Work
 
+- id: `repair-websocket-stream-arity`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `test/repair-websocket-turn-session-stream-arity`
+  task_type: test_api_drift_repair
+  depends_on: six canonical E0061 failures observed during auth validation
+  files: `codex-rs/model-service/tests/responses_websocket_stale_retry.rs`
+  base_commit: latest canonical after synchronization
+  status: in_progress
+  next_action: Adapt six fixtures to the real ninth argument without changing production or assertions; fixed-review then run the integration test.
+  validation: pending
+  commit: pending
+
+- id: `diagnose-thread-suite-baseline`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `test/diagnose-thread-suite-baseline`
+  task_type: test_debt_diagnosis
+  depends_on: 34 canonical baseline failures A/B-proven independent of Round7 deletion
+  files: `apps/root-worker-prototype/src/lib/thread.test.ts` and at most one shared test fixture
+  base_commit: latest canonical after synchronization
+  status: in_progress
+  next_action: Classify failure families and repair at most one common fixture/API drift root; return NO-GO if production semantics would need to change.
+  validation: pending
+  commit: pending
+
+- id: `round8-electron-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round8-electron-surface`
+  task_type: electron_surface_audit
+  depends_on: auth fix installed-effective; checkout must synchronize first
+  files: bounded 1–2 file Electron candidate excluding retained and prior Round7 areas
+  base_commit: latest canonical after synchronization
+  status: in_progress
+  next_action: Find at most one evidence-backed deletion/narrowing, fixed-review it, then validate; return NO-GO if none is safe.
+  validation: pending
+  commit: pending
+
 - id: `code-health-2026-10-31-close`
   owner: `/self`
   checkout: `~/.morpheus/source_workspace`
