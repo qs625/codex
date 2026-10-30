@@ -29,6 +29,7 @@ import {
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import { useAppAnnotationController } from "./components/AppAnnotation";
 import { useFileTreeController } from "./components/useFileTreeController";
+import { useVoiceRealtimeController } from "./components/useVoiceRealtimeController";
 import {
   isSelfCommandShortcut,
   normalizeSelfCommandText,
@@ -219,16 +220,6 @@ import {
   suppressThreadTreeSelectionReveal,
 } from "./lib/threadTreeExpansionPreferences";
 import {
-  appendVoiceTranscriptDelta,
-  buildVoiceDraft,
-  finalizeVoiceTranscriptSegment,
-  type VoiceDraftState,
-} from "./lib/voiceInput";
-import {
-  beginVoiceCaptureStop,
-  type ActiveVoiceSession,
-} from "./lib/voiceCaptureState";
-import {
   applyStoredWorkspaceTabOrder,
   closeWorkspaceTabById,
   readStoredWorkspaceTabOrder,
@@ -277,7 +268,6 @@ import type {
   ThreadRealtimeTranscriptDoneNotification,
   TreeMenuState,
   Turn,
-  VoiceCaptureStatus,
   WorkflowSummary,
 } from "./types";
 
@@ -600,11 +590,6 @@ function App() {
   const [filePanelView, setFilePanelView] = useState<FilePanelView>("preview");
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [voiceCaptureStatus, setVoiceCaptureStatus] =
-    useState<VoiceCaptureStatus>("idle");
-  const [voiceCaptureMessage, setVoiceCaptureMessage] = useState<string | null>(
-    null,
-  );
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const conversationScrollRef = useRef<HTMLDivElement | null>(null);
   const conversationStateRef = useRef<ReturnType<
@@ -657,16 +642,8 @@ function App() {
   const selectedThreadGenerationRef = useRef(0);
   const pendingThreadUpdatesRef = useRef(new Map<string, ThreadUpdate[]>());
   const projectCompletionNotifiedThreadIdsRef = useRef<Set<string>>(new Set());
-  const voiceSessionRef = useRef<ActiveVoiceSession | null>(null);
-  const voiceDraftStateRef = useRef<VoiceDraftState | null>(null);
-  const voicePeerConnectionRef = useRef<RTCPeerConnection | null>(null);
-  const voiceMediaStreamRef = useRef<MediaStream | null>(null);
-  const voiceEventsChannelRef = useRef<RTCDataChannel | null>(null);
   const workspaceAddButtonRef = useRef<HTMLButtonElement | null>(null);
   const workspaceAddMenuRef = useRef<HTMLDivElement | null>(null);
-  const voiceFinalTranscriptWaitersRef = useRef(
-    new Map<string, Set<() => void>>(),
-  );
   const threadMessageSubmissionGateRef = useRef(
     createThreadMessageSubmissionGate(),
   );
@@ -947,11 +924,24 @@ function App() {
     void refreshThreadGoal(selectedThreadId);
   }, [selectedThreadId]);
 
-  useEffect(() => {
-    return () => {
-      cleanupVoiceTransport();
-    };
-  }, []);
+  const {
+    handleNotification: handleVoiceRealtimeNotification,
+    message: voiceCaptureMessage,
+    onDraftChanged: handleVoiceDraftChanged,
+    status: voiceCaptureStatus,
+    toggle: toggleVoiceCapture,
+  } = useVoiceRealtimeController({
+    draft,
+    formatError: toErrorMessage,
+    onApplyDraftText: (threadId, text) => {
+      updateComposerDraftForThread(threadId, (draft) => ({
+        ...draft,
+        text,
+      }));
+    },
+    onStart: () => setError(null),
+    selectedThreadId,
+  });
 
   useEffect(() => {
     if (selectedThreadId) {
@@ -1014,100 +1004,9 @@ function App() {
     };
   }, []);
 
-  function cleanupVoiceTransport() {
-    voiceEventsChannelRef.current = null;
-    voicePeerConnectionRef.current?.close();
-    voicePeerConnectionRef.current = null;
-
-    const mediaStream = voiceMediaStreamRef.current;
-    if (mediaStream) {
-      for (const track of mediaStream.getTracks()) {
-        track.stop();
-      }
-    }
-    voiceMediaStreamRef.current = null;
-  }
-
-  function clearVoiceSession(
-    nextStatus: VoiceCaptureStatus,
-    nextMessage: string | null,
-  ) {
-    const threadId = voiceSessionRef.current?.threadId;
-    cleanupVoiceTransport();
-    voiceSessionRef.current = null;
-    voiceDraftStateRef.current = null;
-    if (threadId) {
-      resolveVoiceFinalTranscriptWaiters(threadId);
-    }
-    setVoiceCaptureStatus(nextStatus);
-    setVoiceCaptureMessage(nextMessage);
-  }
-
-  function syncVoiceDraftState(nextState: VoiceDraftState) {
-    voiceDraftStateRef.current = nextState;
-    const threadId = voiceSessionRef.current?.threadId;
-    if (threadId) {
-      updateComposerDraftForThread(threadId, (draft) => ({
-        ...draft,
-        text: buildVoiceDraft(nextState),
-      }));
-    }
-  }
-
-  function resolveVoiceFinalTranscriptWaiters(threadId: string) {
-    const waiters = voiceFinalTranscriptWaitersRef.current.get(threadId);
-    if (!waiters) {
-      return;
-    }
-    voiceFinalTranscriptWaitersRef.current.delete(threadId);
-    for (const resolve of waiters) {
-      resolve();
-    }
-  }
-
-  function waitForVoiceFinalTranscript(threadId: string, timeoutMs: number) {
-    if (!voiceDraftStateRef.current?.liveSegment.trim()) {
-      return Promise.resolve();
-    }
-
-    return new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        window.clearTimeout(timeout);
-        const waiters = voiceFinalTranscriptWaitersRef.current.get(threadId);
-        waiters?.delete(finish);
-        if (waiters?.size === 0) {
-          voiceFinalTranscriptWaitersRef.current.delete(threadId);
-        }
-        resolve();
-      };
-      const timeout = window.setTimeout(finish, timeoutMs);
-      const waiters =
-        voiceFinalTranscriptWaitersRef.current.get(threadId) ??
-        new Set<() => void>();
-      waiters.add(finish);
-      voiceFinalTranscriptWaitersRef.current.set(threadId, waiters);
-    });
-  }
-
   useEffect(() => {
     setAvailableSkills([]);
     setAvailableWorkflows([]);
-  }, [selectedThreadId]);
-
-  useEffect(() => {
-    const activeVoiceSession = voiceSessionRef.current;
-    if (!activeVoiceSession) {
-      return;
-    }
-    if (selectedThreadId === activeVoiceSession.threadId) {
-      return;
-    }
-    void stopVoiceCapture(activeVoiceSession.threadId, true);
   }, [selectedThreadId]);
 
   async function loadAvailableSkills(cwd: string) {
@@ -2926,13 +2825,7 @@ function App() {
 
   function handleDraftChange(value: string) {
     updateSelectedComposerDraft((draft) => ({ ...draft, text: value }));
-    if (voiceSessionRef.current?.threadId === selectedThreadId) {
-      voiceDraftStateRef.current = {
-        baseDraft: value,
-        committedSegments: [],
-        liveSegment: "",
-      };
-    }
+    handleVoiceDraftChanged(value);
   }
 
   function removeDraftSkill(path: string) {
@@ -2940,157 +2833,6 @@ function App() {
       ...draft,
       skills: draft.skills.filter((skill) => skill.path !== path),
     }));
-  }
-
-  async function startVoiceCapture() {
-    if (
-      !selectedThreadId ||
-      voiceSessionRef.current ||
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof RTCPeerConnection === "undefined"
-    ) {
-      if (
-        !navigator.mediaDevices?.getUserMedia ||
-        typeof RTCPeerConnection === "undefined"
-      ) {
-        setVoiceCaptureStatus("error");
-        setVoiceCaptureMessage(
-          "Voice input is not supported in this renderer.",
-        );
-      }
-      return;
-    }
-
-    setError(null);
-    setVoiceCaptureStatus("requesting");
-    setVoiceCaptureMessage("Requesting microphone access…");
-    const threadId = selectedThreadId;
-
-    try {
-      const microphoneAccess =
-        await window.codexDesktop.requestMicrophoneAccess();
-      if (!microphoneAccess.granted) {
-        setVoiceCaptureStatus("error");
-        setVoiceCaptureMessage(
-          `Microphone access is ${microphoneAccess.status}. Enable it in System Settings.`,
-        );
-        return;
-      }
-
-      const mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-      });
-      const peerConnection = new RTCPeerConnection();
-
-      voiceMediaStreamRef.current = mediaStream;
-      voicePeerConnectionRef.current = peerConnection;
-      voiceSessionRef.current = {
-        threadId,
-        status: "connecting",
-      };
-      voiceDraftStateRef.current = {
-        baseDraft: draft,
-        committedSegments: [],
-        liveSegment: "",
-      };
-
-      peerConnection.onconnectionstatechange = () => {
-        if (voiceSessionRef.current?.threadId !== threadId) {
-          return;
-        }
-        if (peerConnection.connectionState === "connected") {
-          setVoiceCaptureStatus("listening");
-          setVoiceCaptureMessage("Listening… tap stop when finished.");
-          return;
-        }
-        if (
-          peerConnection.connectionState === "failed" ||
-          peerConnection.connectionState === "disconnected"
-        ) {
-          clearVoiceSession(
-            "error",
-            `Voice connection ${peerConnection.connectionState}.`,
-          );
-        }
-      };
-
-      for (const track of mediaStream.getAudioTracks()) {
-        peerConnection.addTrack(track, mediaStream);
-      }
-
-      const eventsChannel = peerConnection.createDataChannel("oai-events");
-      voiceEventsChannelRef.current = eventsChannel;
-
-      const offer = await peerConnection.createOffer();
-      await peerConnection.setLocalDescription(offer);
-
-      const sdp = peerConnection.localDescription?.sdp;
-      if (!sdp) {
-        throw new Error("Failed to prepare a realtime voice session.");
-      }
-
-      setVoiceCaptureStatus("connecting");
-      setVoiceCaptureMessage("Connecting voice input…");
-
-      await window.codexDesktop.startRealtime({
-        threadId,
-        outputModality: "text",
-        transport: {
-          type: "webrtc",
-          sdp,
-        },
-      });
-    } catch (voiceError) {
-      clearVoiceSession("error", toErrorMessage(voiceError));
-    }
-  }
-
-  async function stopVoiceCapture(
-    threadId = voiceSessionRef.current?.threadId,
-    silent = false,
-  ) {
-    const pendingStop = beginVoiceCaptureStop(threadId, silent);
-    if (!pendingStop) {
-      return;
-    }
-
-    voiceSessionRef.current = pendingStop.nextSession;
-    setVoiceCaptureStatus(pendingStop.nextStatus);
-    setVoiceCaptureMessage(pendingStop.nextMessage);
-
-    const eventsChannel = voiceEventsChannelRef.current;
-    if (eventsChannel?.readyState === "open") {
-      try {
-        const finalTranscript = waitForVoiceFinalTranscript(
-          pendingStop.nextSession.threadId,
-          3500,
-        );
-        eventsChannel.send(
-          JSON.stringify({ type: "input_audio_buffer.commit" }),
-        );
-        await finalTranscript;
-      } catch (commitError) {
-        clearVoiceSession("error", toErrorMessage(commitError));
-        return;
-      }
-    }
-
-    try {
-      await window.codexDesktop.stopRealtime({
-        threadId: pendingStop.nextSession.threadId,
-      });
-      cleanupVoiceTransport();
-    } catch (stopError) {
-      clearVoiceSession("error", toErrorMessage(stopError));
-    }
-  }
-
-  function toggleVoiceCapture() {
-    if (voiceSessionRef.current) {
-      void stopVoiceCapture();
-      return;
-    }
-    void startVoiceCapture();
   }
 
   async function handleComposerPaste(
@@ -3695,105 +3437,52 @@ function App() {
         }
         case "thread/realtime/started": {
           const notification = params as ThreadRealtimeStartedNotification;
-          if (voiceSessionRef.current?.threadId !== notification.threadId) {
-            break;
-          }
-          voiceSessionRef.current = {
-            threadId: notification.threadId,
-            status: "connecting",
-          };
-          setVoiceCaptureStatus("connecting");
-          setVoiceCaptureMessage(
-            "Voice session started. Finalizing connection…",
-          );
+          handleVoiceRealtimeNotification({
+            method: "thread/realtime/started",
+            notification,
+          });
           break;
         }
         case "thread/realtime/sdp": {
           const notification = params as ThreadRealtimeSdpNotification;
-          if (voiceSessionRef.current?.threadId !== notification.threadId) {
-            break;
-          }
-          const peerConnection = voicePeerConnectionRef.current;
-          if (!peerConnection) {
-            break;
-          }
-          void peerConnection
-            .setRemoteDescription({
-              type: "answer",
-              sdp: notification.sdp,
-            })
-            .then(() => {
-              if (voiceSessionRef.current?.threadId !== notification.threadId) {
-                return;
-              }
-              voiceSessionRef.current = {
-                threadId: notification.threadId,
-                status: "listening",
-              };
-              setVoiceCaptureStatus("listening");
-              setVoiceCaptureMessage("Listening… tap stop when finished.");
-            })
-            .catch((voiceError) => {
-              clearVoiceSession("error", toErrorMessage(voiceError));
-            });
+          handleVoiceRealtimeNotification({
+            method: "thread/realtime/sdp",
+            notification,
+          });
           break;
         }
         case "thread/realtime/transcript/delta": {
           const notification =
             params as ThreadRealtimeTranscriptDeltaNotification;
-          if (
-            notification.role !== "user" ||
-            voiceSessionRef.current?.threadId !== notification.threadId ||
-            !voiceDraftStateRef.current
-          ) {
-            break;
-          }
-          syncVoiceDraftState(
-            appendVoiceTranscriptDelta(
-              voiceDraftStateRef.current,
-              notification.delta,
-            ),
-          );
+          handleVoiceRealtimeNotification({
+            method: "thread/realtime/transcript/delta",
+            notification,
+          });
           break;
         }
         case "thread/realtime/transcript/done": {
           const notification =
             params as ThreadRealtimeTranscriptDoneNotification;
-          if (
-            notification.role !== "user" ||
-            voiceSessionRef.current?.threadId !== notification.threadId ||
-            !voiceDraftStateRef.current
-          ) {
-            break;
-          }
-          syncVoiceDraftState(
-            finalizeVoiceTranscriptSegment(
-              voiceDraftStateRef.current,
-              notification.text,
-            ),
-          );
-          resolveVoiceFinalTranscriptWaiters(notification.threadId);
+          handleVoiceRealtimeNotification({
+            method: "thread/realtime/transcript/done",
+            notification,
+          });
           break;
         }
         case "thread/realtime/error": {
           const notification = params as ThreadRealtimeErrorNotification;
-          if (voiceSessionRef.current?.threadId !== notification.threadId) {
-            break;
-          }
-          clearVoiceSession("error", notification.message);
+          handleVoiceRealtimeNotification({
+            method: "thread/realtime/error",
+            notification,
+          });
           break;
         }
         case "thread/realtime/closed": {
           const notification = params as ThreadRealtimeClosedNotification;
-          if (voiceSessionRef.current?.threadId !== notification.threadId) {
-            break;
-          }
-          clearVoiceSession(
-            "idle",
-            notification.reason
-              ? `Voice input ended: ${notification.reason}`
-              : null,
-          );
+          handleVoiceRealtimeNotification({
+            method: "thread/realtime/closed",
+            notification,
+          });
           break;
         }
         default:
