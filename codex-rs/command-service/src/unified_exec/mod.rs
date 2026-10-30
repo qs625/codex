@@ -134,11 +134,7 @@ pub(crate) struct ExecCommandRequest {
     pub terminal_size: Option<command_service_api::ExecCommandTerminalSize>,
     pub sandbox_permissions: SandboxPermissions,
     pub additional_permissions: Option<AdditionalPermissionProfile>,
-    #[allow(dead_code)]
-    pub additional_permissions_preapproved: bool,
     pub justification: Option<String>,
-    #[allow(dead_code)]
-    pub prefix_rule: Option<Vec<String>>,
     pub notify_on: CommandNotificationFilter,
     pub output_notification_interval: std::time::Duration,
     pub approval_mode: ExecCommandApprovalMode,
@@ -165,9 +161,7 @@ impl ExecCommandRequest {
             terminal_size: request.terminal_size,
             sandbox_permissions: request.sandbox_permissions,
             additional_permissions: request.additional_permissions,
-            additional_permissions_preapproved: request.additional_permissions_preapproved,
             justification: request.justification,
-            prefix_rule: request.prefix_rule,
             notify_on: request.notify_on,
             output_notification_interval: request.output_notification_interval,
             approval_mode: match request.approval_mode {
