@@ -127,10 +127,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: extract-git-diff-preview-controller merged
   files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, at most one new Git snapshot/commit-files controller
   base_commit: `64b6132f1`
-  status: implementation_in_progress
-  next_action: Extract the audited Git snapshot/commit-files data lifecycle only if ownership closes within two production files; obtain fixed-reviewer PASS before validation.
-  validation: Preserve cwd/commit identity, refresh/invalidation, loading/error/empty states, stale-completion fencing and IPC arguments; do not overlap the diff-preview controller.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS after correcting rapid-toggle state capture; snapshot lifecycle 4/4, related Git 10/10, gitPanelView 3/3, Electron Git panel test, frontend build and diff check pass.
+  commit: `e781a82ca`
+  pending_capsule_delivery: true
 
 - id: audit-rust-code-health-round4
   owner: `/self/owner_dev`
@@ -153,11 +154,37 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: round4 Rust audit fixed-reviewer GO
   files: `codex-rs/command-service/src/spawn.rs`, `codex-rs/command-service/src/process_exec.rs`
   base_commit: `126eae3eb`
-  status: owner_complete_pm_acceptance
-  next_action: Merge the accepted net-22-line deletion and batch it into the next Runtime Capsule.
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
   validation: Fixed reviewer PASS; command-service lib tests, debug app-server build and diff check pass. Static old/new review preserves Linux parent-death order; local execution coverage is macOS only.
   commit: `ed9fe05f4`
   pending_capsule_delivery: true
+
+- id: remove-inert-exec-command-copies
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/remove-inert-exec-command-copies`
+  task_type: inert_private_field_deletion
+  depends_on: remove-single-variant-spawn-policy merged
+  files: `codex-rs/command-service/src/unified_exec/mod.rs`
+  base_commit: `60ae4394f`
+  status: implementation_in_progress
+  next_action: Delete only two unread private copies and suppressions while preserving public request fields and approval inputs; obtain fixed-reviewer PASS before validation.
+  validation: Command-service lib tests, debug app-server build, exact private/public field inventory and diff check.
+  commit: none
+
+- id: extract-approval-request-controller
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/extract-approval-request-controller`
+  task_type: behavior_preserving_controller_extraction
+  depends_on: round4 App audit fixed-reviewer GO
+  files: `apps/root-worker-prototype/src/App.tsx`, at most one new Approval Request controller
+  base_commit: `60ae4394f`
+  status: implementation_in_progress
+  next_action: Extract approval record and IPC lifecycle ownership while App retains notification, timer policy and UI; obtain fixed-reviewer PASS before validation.
+  validation: Preserve committed-ref-before-timer reconciliation, reject/respond ordering, stable pending predicate, resolved guards and cleanup timing; expose no raw map.
+  commit: none
 
 ## Installed Runtime Slice
 
