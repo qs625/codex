@@ -7,8 +7,44 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-None. The second code-health batch is installed-effective; refresh the candidate
-queue before starting the next tranche.
+- id: audit-rust-code-health-round3
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `audit/rust-code-health-round3`
+  task_type: read_only_code_health_discovery
+  depends_on: installed-effective second batch
+  files: Rust runtime/app-server/thread-service boundaries
+  base_commit: `2dab00071`
+  status: discovery_in_progress
+  next_action: Return only independently mergeable candidates with fixed-reviewer PASS.
+  validation: Explicit caller evidence, net deletion/narrowing, file cap, risk, and focused matrix.
+  commit: none
+
+- id: audit-app-code-health-round3
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `audit/app-code-health-round3`
+  task_type: read_only_code_health_discovery
+  depends_on: six extracted App controllers
+  files: Root Worker App frontend
+  base_commit: `2dab00071`
+  status: discovery_in_progress
+  next_action: Identify remaining complete ownership boundaries without workspace/hydration mechanical splits.
+  validation: Fixed-reviewer PASS and explicit concurrency/cleanup invariants.
+  commit: none
+
+- id: audit-electron-code-health-round3
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `audit/electron-code-health-round3`
+  task_type: read_only_code_health_discovery
+  depends_on: current Electron and RightPanel composition boundaries
+  files: Electron and RightPanel only
+  base_commit: `2dab00071`
+  status: discovery_in_progress
+  next_action: Find real duplicate/dead/overwide ownership or reaffirm NO-GO.
+  validation: Fixed-reviewer PASS; file size alone is not evidence.
+  commit: none
 
 ## Installed Runtime Slice
 
