@@ -1,11 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import {
-  buildProjectThreadCompletedNotificationPayload,
-  maybeNotifyProjectThreadCompleted,
-  notifyProjectThreadCompleted,
-} from "./systemNotification";
+import { maybeNotifyProjectThreadCompleted } from "./systemNotification";
 import type { Thread } from "../types";
 
 const originalWindowDescriptor = Object.getOwnPropertyDescriptor(
@@ -41,67 +37,14 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
   };
 }
 
-test.afterEach(() => {
-  if (originalWindowDescriptor) {
-    Object.defineProperty(globalThis, "window", originalWindowDescriptor);
-  } else {
-    Reflect.deleteProperty(globalThis, "window");
-  }
-});
+function notifyCompletedProjectThread(thread: Thread) {
+  return maybeNotifyProjectThreadCompleted(thread, {
+    type: "final",
+    result: { type: "completed" },
+  });
+}
 
-test("buildProjectThreadCompletedNotificationPayload uses concise thread labels", () => {
-  assert.deepEqual(
-    buildProjectThreadCompletedNotificationPayload(
-      makeThread({
-        name: " Build backend ",
-        agentPath: "/project/backend",
-      }),
-    ),
-    {
-      title: "Project thread completed",
-      body: "/project/backend",
-    },
-  );
-  assert.deepEqual(
-    buildProjectThreadCompletedNotificationPayload(makeThread()),
-    {
-      title: "Project thread completed",
-      body: "project",
-    },
-  );
-  assert.deepEqual(
-    buildProjectThreadCompletedNotificationPayload(
-      makeThread({
-        name: "stale self prompt",
-        path: "/self",
-      }),
-    ),
-    {
-      title: "Project thread completed",
-      body: "/self",
-    },
-  );
-});
-
-test("buildProjectThreadCompletedNotificationPayload preserves long canonical paths", () => {
-  const agentPath = `/project/${"nested-segment/".repeat(8)}worker`;
-
-  assert.ok(agentPath.length > 96);
-  assert.deepEqual(
-    buildProjectThreadCompletedNotificationPayload(
-      makeThread({
-        name: "stale persisted title",
-        agentPath,
-      }),
-    ),
-    {
-      title: "Project thread completed",
-      body: agentPath,
-    },
-  );
-});
-
-test("maybeNotifyProjectThreadCompleted sends project completion through desktop IPC", () => {
+function captureNotificationPayloads() {
   const payloads: unknown[] = [];
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -114,17 +57,68 @@ test("maybeNotifyProjectThreadCompleted sends project completion through desktop
       },
     },
   });
+  return payloads;
+}
+
+test.afterEach(() => {
+  if (originalWindowDescriptor) {
+    Object.defineProperty(globalThis, "window", originalWindowDescriptor);
+  } else {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("project completion notifications use concise thread labels", () => {
+  const payloads = captureNotificationPayloads();
 
   assert.equal(
-    maybeNotifyProjectThreadCompleted(
+    notifyCompletedProjectThread(
+      makeThread({ name: " Build backend ", agentPath: "/project/backend" }),
+    ),
+    true,
+  );
+  assert.equal(notifyCompletedProjectThread(makeThread()), true);
+  assert.equal(
+    notifyCompletedProjectThread(
+      makeThread({ name: "stale self prompt", path: "/self" }),
+    ),
+    true,
+  );
+  assert.deepEqual(payloads, [
+    { title: "Project thread completed", body: "/project/backend" },
+    { title: "Project thread completed", body: "project" },
+    { title: "Project thread completed", body: "/self" },
+  ]);
+});
+
+test("project completion notifications preserve long canonical paths", () => {
+  const payloads = captureNotificationPayloads();
+  const agentPath = `/project/${"nested-segment/".repeat(8)}worker`;
+
+  assert.ok(agentPath.length > 96);
+  assert.equal(
+    notifyCompletedProjectThread(
+      makeThread({
+        name: "stale persisted title",
+        agentPath,
+      }),
+    ),
+    true,
+  );
+  assert.deepEqual(payloads, [
+    { title: "Project thread completed", body: agentPath },
+  ]);
+});
+
+test("maybeNotifyProjectThreadCompleted sends project completion through desktop IPC", () => {
+  const payloads = captureNotificationPayloads();
+
+  assert.equal(
+    notifyCompletedProjectThread(
       makeThread({
         name: "Build backend",
         agentPath: "/project/backend",
       }),
-      {
-        type: "final",
-        result: { type: "completed" },
-      },
     ),
     true,
   );
@@ -133,10 +127,37 @@ test("maybeNotifyProjectThreadCompleted sends project completion through desktop
   ]);
 });
 
-test("notifyProjectThreadCompleted tolerates missing or rejecting desktop IPC", () => {
+test("maybeNotifyProjectThreadCompleted returns false without sending for non-completed edges", () => {
+  const payloads = captureNotificationPayloads();
+
+  assert.equal(
+    maybeNotifyProjectThreadCompleted(makeThread(), {
+      type: "active",
+      activeFlags: [],
+    }),
+    false,
+  );
+  assert.deepEqual(payloads, []);
+});
+
+test("maybeNotifyProjectThreadCompleted tolerates missing or failing desktop IPC", () => {
   Reflect.deleteProperty(globalThis, "window");
   assert.doesNotThrow(() => {
-    notifyProjectThreadCompleted(makeThread());
+    assert.equal(notifyCompletedProjectThread(makeThread()), true);
+  });
+
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      codexDesktop: {
+        showSystemNotification: () => {
+          throw new Error("blocked");
+        },
+      },
+    },
+  });
+  assert.doesNotThrow(() => {
+    assert.equal(notifyCompletedProjectThread(makeThread()), true);
   });
 
   Object.defineProperty(globalThis, "window", {
@@ -148,6 +169,6 @@ test("notifyProjectThreadCompleted tolerates missing or rejecting desktop IPC", 
     },
   });
   assert.doesNotThrow(() => {
-    notifyProjectThreadCompleted(makeThread());
+    assert.equal(notifyCompletedProjectThread(makeThread()), true);
   });
 });
