@@ -1436,6 +1436,8 @@ test("virtual list keeps compact summary and restored context as separate rows",
           {
             type: "injectedContext",
             id: "ctx-1",
+            kind: "compactionBoundary",
+            injectionReason: "compaction",
             title: "Init Context",
             preview: "Init Context",
             sections: [
