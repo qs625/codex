@@ -1,17 +1,7 @@
 use super::*;
+pub use state_api::RemoteControlEnrollmentRecord;
 
 const REMOTE_CONTROL_APP_SERVER_CLIENT_NAME_NONE: &str = "";
-
-/// Persisted remote-control server enrollment, including the lookup key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoteControlEnrollmentRecord {
-    pub websocket_url: String,
-    pub account_id: String,
-    pub app_server_client_name: Option<String>,
-    pub server_id: String,
-    pub environment_id: String,
-    pub server_name: String,
-}
 
 fn remote_control_app_server_client_name_key(app_server_client_name: Option<&str>) -> &str {
     app_server_client_name.unwrap_or(REMOTE_CONTROL_APP_SERVER_CLIENT_NAME_NONE)
