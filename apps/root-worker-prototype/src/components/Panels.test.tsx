@@ -159,7 +159,7 @@ function makeSidebar(
 function renderSidebar(
   sidebar: ProjectAgentSidebar,
   options?: {
-    annotationAction?: React.ReactNode;
+    globalAction?: React.ReactNode;
     collapsedProjects?: string[];
     deletingThreadIds?: string[];
     isCreatingChatThread?: boolean;
@@ -170,7 +170,7 @@ function renderSidebar(
 ) {
   return renderToStaticMarkup(
     <SidebarPanel
-      annotationAction={options?.annotationAction}
+      globalAction={options?.globalAction}
       collapsedProjectSet={new Set(options?.collapsedProjects ?? [])}
       collapsedSet={new Set(options?.collapsedTreeNodes ?? [])}
       deletingThreadIds={new Set(options?.deletingThreadIds ?? [])}
@@ -800,23 +800,26 @@ test("SidebarPanel exposes project create and chat quick create", () => {
   assert.doesNotMatch(markup, /id="new-thread-popover"/);
 });
 
-test("SidebarPanel composes Annotate before New in the Projects header", () => {
+test("SidebarPanel keeps Annotate in global chrome outside Projects actions", () => {
   const markup = renderSidebar(makeSidebar(), {
-    annotationAction: (
+    globalAction: (
       <button type="button" aria-label="Annotate Morpheus UI">
         Annotate
       </button>
     ),
   });
 
-  const actions = markup.slice(
-    markup.indexOf('class="sidebar-actions"'),
+  const globalChrome = markup.slice(
+    markup.indexOf('class="sidebar-global-chrome"'),
+    markup.indexOf('class="sidebar-section-header project-list-header"'),
+  );
+  const projectActions = markup.slice(
+    markup.indexOf('class="sidebar-section-header project-list-header"'),
     markup.indexOf('class="tree-scroll"'),
   );
-  assert.ok(
-    actions.indexOf('aria-label="Annotate Morpheus UI"') <
-      actions.indexOf('aria-label="New project or chat"'),
-  );
+  assert.match(globalChrome, /aria-label="Annotate Morpheus UI"/);
+  assert.doesNotMatch(projectActions, /aria-label="Annotate Morpheus UI"/);
+  assert.match(projectActions, /aria-label="New project or chat"/);
   assert.equal(markup.match(/aria-label="Annotate Morpheus UI"/g)?.length, 1);
 });
 

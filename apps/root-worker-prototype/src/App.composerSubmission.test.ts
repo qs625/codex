@@ -95,10 +95,10 @@ test("annotation-only Send now uses the shared gate without consuming composer s
       submissionIndex < acceptedIndex &&
       acceptedIndex < completionIndex,
   );
-  assert.match(browserSubmissionSource, /text: ""/);
-  assert.match(browserSubmissionSource, /skills: \[\]/);
-  assert.match(browserSubmissionSource, /images: \[\]/);
-  assert.match(browserSubmissionSource, /annotations: \[annotation\]/);
+  assert.match(
+    browserSubmissionSource,
+    /const draft = annotationOnlyComposerDraft\(annotation\)/,
+  );
   assert.match(browserSubmissionSource, /consumeDraft: \(\) => \{\}/);
   assert.doesNotMatch(
     browserSubmissionSource,

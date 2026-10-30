@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { AppAnnotation } from "../components/AppAnnotation";
+import { useAppAnnotationController } from "../components/AppAnnotation";
 import { PlusIcon } from "../components/icons";
 import {
   upsertConversationAnnotationDraft,
@@ -24,6 +24,7 @@ declare global {
       rejectDeferredSend: () => void;
       sendCount: () => number;
       setCollapsed: (collapsed: boolean) => void;
+      switchThread: (threadId: string | null) => void;
     };
   }
 }
@@ -54,6 +55,7 @@ function Harness() {
   } | null>(null);
   const [, rerender] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
+  const [threadId, setThreadId] = useState<string | null>("thread-1");
 
   const latestAppAnnotation =
     [...composer.annotations]
@@ -62,6 +64,36 @@ function Harness() {
         (annotation): annotation is AppDomAnnotationDraft =>
           annotation.source.type === "app_dom",
       ) ?? null;
+  const appAnnotation = useAppAnnotationController({
+    threadId,
+    onAddToPrompt: (draft) => {
+      addCount += 1;
+      composer.annotations = upsertConversationAnnotationDraft(
+        composer.annotations,
+        draft,
+      );
+      rerender((value) => value + 1);
+    },
+    onSendNow: async (draft) => {
+      sendCount += 1;
+      lastSent = draft;
+      if (deferNextSend) {
+        deferNextSend = false;
+        let reject!: (error: Error) => void;
+        const promise = new Promise<void>((_resolve, rejectPromise) => {
+          reject = rejectPromise;
+        });
+        deferredSend = { promise, reject };
+        await promise;
+        return;
+      }
+      if (rejectNextSend) {
+        rejectNextSend = false;
+        throw new Error("Synthetic send failure");
+      }
+    },
+    reopenRequest,
+  });
 
   window.appAnnotationHarness = {
     addCount: () => addCount,
@@ -88,11 +120,18 @@ function Harness() {
     },
     sendCount: () => sendCount,
     setCollapsed,
+    switchThread: setThreadId,
   };
 
   return (
     <main>
       <aside className={`sidebar ${collapsed ? "test-collapsed" : ""}`}>
+        <div className="sidebar-global-chrome" data-testid="sidebar-global-chrome">
+          <div className="sidebar-window-drag-strip" aria-hidden="true" />
+          <div className="sidebar-global-actions" data-testid="sidebar-global-actions">
+            {appAnnotation.action}
+          </div>
+        </div>
         <div
           className="sidebar-section-header project-list-header"
           data-testid="projects-header"
@@ -102,36 +141,6 @@ function Harness() {
             <span>1 project</span>
           </div>
           <div className="sidebar-actions" data-testid="sidebar-actions">
-            <AppAnnotation
-              threadId="thread-1"
-              onAddToPrompt={(draft) => {
-                addCount += 1;
-                composer.annotations = upsertConversationAnnotationDraft(
-                  composer.annotations,
-                  draft,
-                );
-                rerender((value) => value + 1);
-              }}
-              onSendNow={async (draft) => {
-                sendCount += 1;
-                lastSent = draft;
-                if (deferNextSend) {
-                  deferNextSend = false;
-                  let reject!: (error: Error) => void;
-                  const promise = new Promise<void>((_resolve, rejectPromise) => {
-                    reject = rejectPromise;
-                  });
-                  deferredSend = { promise, reject };
-                  await promise;
-                  return;
-                }
-                if (rejectNextSend) {
-                  rejectNextSend = false;
-                  throw new Error("Synthetic send failure");
-                }
-              }}
-              reopenRequest={reopenRequest}
-            />
             <button
               type="button"
               className="sidebar-action-button project-create-button"
@@ -159,6 +168,17 @@ function Harness() {
             Business target {target}
           </button>
         ))}
+        <footer className="composer-shell" data-testid="composer-shell">
+          <div className="composer-input-shell">
+            {appAnnotation.draftCard}
+            <textarea
+              className="composer-input"
+              aria-label="Composer"
+              value={composer.text}
+              readOnly
+            />
+          </div>
+        </footer>
         {composer.annotations.map((annotation) => (
           <div key={annotation.id} data-testid="composer-annotation-card">
             {annotation.source.type === "app_dom"
@@ -174,6 +194,7 @@ function Harness() {
           </div>
         ))}
       </section>
+      {appAnnotation.overlays}
     </main>
   );
 }

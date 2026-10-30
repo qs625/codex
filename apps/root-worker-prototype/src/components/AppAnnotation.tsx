@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   APP_ANNOTATION_OWNER_ATTRIBUTE,
@@ -18,6 +18,12 @@ type AppAnnotationRecord = {
   element: HTMLElement | null;
 };
 
+export type AppAnnotationController = {
+  action: ReactNode;
+  draftCard: ReactNode;
+  overlays: ReactNode;
+};
+
 function legacyAppSelection(
   selection: AppDomAnnotationSelection,
   index: number,
@@ -30,7 +36,7 @@ function legacyAppSelection(
   };
 }
 
-export function AppAnnotation({
+export function useAppAnnotationController({
   threadId,
   onAddToPrompt,
   onSendNow,
@@ -40,15 +46,13 @@ export function AppAnnotation({
   onAddToPrompt: (draft: AppDomAnnotationDraft) => void;
   onSendNow: (draft: AppDomAnnotationDraft) => Promise<void>;
   reopenRequest: { annotation: ConversationAnnotationDraft; token: number } | null;
-}) {
-  const [phase, setPhase] = useState<"closed" | "selecting" | "commenting">(
-    "closed",
-  );
+}): AppAnnotationController {
+  const [active, setActive] = useState(false);
   const [records, setRecords] = useState<AppAnnotationRecord[]>([]);
   const [currentSelectionId, setCurrentSelectionId] = useState<string | null>(
     null,
   );
-  const [hoverTarget, setHoverTarget] = useState<HTMLElement | null>(null);
+  const [candidate, setCandidate] = useState<HTMLElement | null>(null);
   const [, setLayoutRevision] = useState(0);
   const [editingDraft, setEditingDraft] =
     useState<AppDomAnnotationDraft | null>(null);
@@ -56,7 +60,6 @@ export function AppAnnotation({
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const modeCancelRef = useRef<HTMLButtonElement | null>(null);
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   const sendRef = useRef<HTMLButtonElement | null>(null);
   const nextOrdinalRef = useRef(1);
@@ -64,8 +67,14 @@ export function AppAnnotation({
   const sendingRef = useRef(false);
   const sendFailureFocusPendingRef = useRef(false);
 
+  const sortedRecords = [...records].sort(
+    (left, right) => left.selection.ordinal - right.selection.ordinal,
+  );
   const currentRecord =
     records.find((record) => record.selection.id === currentSelectionId) ?? null;
+  const allCommentsPresent =
+    sortedRecords.length > 0 &&
+    sortedRecords.every((record) => record.selection.comment.trim());
 
   useEffect(() => {
     const annotation = reopenRequest?.annotation;
@@ -81,27 +90,37 @@ export function AppAnnotation({
         legacyAppSelection(selection, index, annotation.comment),
       )
       .sort((left, right) => left.ordinal - right.ordinal);
-    const restoredRecords = selections.map((selection) => ({
-      selection,
-      element: resolveAppAnnotationElement(selection.descriptor),
-    }));
     setEditingDraft({ ...annotation, selections });
     setSessionThreadId(annotation.threadId);
-    setRecords(restoredRecords);
+    setRecords(
+      selections.map((selection) => ({
+        selection,
+        element: resolveAppAnnotationElement(selection.descriptor),
+      })),
+    );
     setCurrentSelectionId(selections[0]?.id ?? null);
-    setHoverTarget(null);
+    setCandidate(null);
     setSubmissionError(null);
     nextOrdinalRef.current =
       Math.max(0, ...selections.map((selection) => selection.ordinal)) + 1;
     sessionIdRef.current = annotation.id;
-    setPhase(selections.length > 0 ? "commenting" : "selecting");
+    setActive(true);
   }, [reopenRequest?.token]);
 
   useEffect(() => {
-    if (phase !== "selecting") return;
+    if (!active) return;
     const onMove = (event: PointerEvent) => {
       if (sendingRef.current) return;
-      setHoverTarget(appAnnotationTargetFromEvent(event));
+      const element = appAnnotationTargetFromEvent(event);
+      setCandidate(
+        element &&
+          !records.some((record) => record.element === element)
+          ? element
+          : null,
+      );
+    };
+    const onLeave = () => {
+      if (!sendingRef.current) setCandidate(null);
     };
     const onClick = (event: MouseEvent) => {
       if (sendingRef.current) return;
@@ -110,16 +129,16 @@ export function AppAnnotation({
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      setHoverTarget(null);
+      setCandidate(null);
       setSubmissionError(null);
       const existing = records.find((record) => record.element === element);
       if (existing) {
         setCurrentSelectionId(existing.selection.id);
-        setPhase("commenting");
+        window.setTimeout(() => commentRef.current?.focus(), 0);
         return;
       }
+
       const ordinal = nextOrdinalRef.current;
-      nextOrdinalRef.current += 1;
       const descriptor = describeAppAnnotationElement(element);
       const id = `${sessionIdRef.current}:selection:${ordinal}`;
       const selection: AppDomAnnotationSelection = {
@@ -134,7 +153,8 @@ export function AppAnnotation({
       };
       setRecords((current) => [...current, { selection, element }]);
       setCurrentSelectionId(id);
-      setPhase("commenting");
+      nextOrdinalRef.current = ordinal + 1;
+      window.setTimeout(() => commentRef.current?.focus(), 0);
     };
     const suppress = (event: Event) => {
       if (sendingRef.current) return;
@@ -144,17 +164,19 @@ export function AppAnnotation({
       event.stopImmediatePropagation();
     };
     document.addEventListener("pointermove", onMove, true);
+    document.addEventListener("pointerleave", onLeave, true);
     document.addEventListener("pointerdown", suppress, true);
     document.addEventListener("click", onClick, true);
     return () => {
       document.removeEventListener("pointermove", onMove, true);
+      document.removeEventListener("pointerleave", onLeave, true);
       document.removeEventListener("pointerdown", suppress, true);
       document.removeEventListener("click", onClick, true);
     };
-  }, [phase, records]);
+  }, [active, records]);
 
   useEffect(() => {
-    if (phase === "closed") return;
+    if (!active) return;
     const refresh = () => {
       setRecords((current) => {
         let changed = false;
@@ -167,16 +189,14 @@ export function AppAnnotation({
         });
         return changed ? next : current;
       });
-      setHoverTarget((current) =>
-        current?.isConnected ? current : null,
-      );
+      setCandidate((current) => (current?.isConnected ? current : null));
       setLayoutRevision((value) => value + 1);
     };
     const resizeObserver = new ResizeObserver(refresh);
     for (const record of records) {
       if (record.element?.isConnected) resizeObserver.observe(record.element);
     }
-    if (hoverTarget?.isConnected) resizeObserver.observe(hoverTarget);
+    if (candidate?.isConnected) resizeObserver.observe(candidate);
     const mutationObserver = new MutationObserver((mutations) => {
       const onlyAnnotationUiChanged = mutations.every((mutation) => {
         const target =
@@ -198,18 +218,18 @@ export function AppAnnotation({
       window.removeEventListener("resize", refresh);
       document.removeEventListener("scroll", refresh, true);
     };
-  }, [phase, records, hoverTarget]);
+  }, [active, candidate, records]);
 
   useEffect(() => {
-    if (phase === "closed") return;
+    if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         if (!sendingRef.current) close();
         return;
       }
-      if (sendingRef.current) return;
       if (
+        sendingRef.current ||
         event.target instanceof HTMLTextAreaElement ||
         records.length === 0
       ) {
@@ -227,7 +247,7 @@ export function AppAnnotation({
         const nextIndex =
           (currentIndex + offset + records.length) % records.length;
         setCurrentSelectionId(records[nextIndex].selection.id);
-        setPhase("commenting");
+        window.setTimeout(() => commentRef.current?.focus(), 0);
       } else if (event.key === "Delete" && currentSelectionId) {
         event.preventDefault();
         removeSelection(currentSelectionId);
@@ -236,14 +256,6 @@ export function AppAnnotation({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   });
-
-  useEffect(() => {
-    if (phase === "selecting" && records.length === 0) {
-      modeCancelRef.current?.focus();
-    } else if (phase === "commenting") {
-      commentRef.current?.focus();
-    }
-  }, [phase, currentSelectionId, records.length]);
 
   useEffect(() => {
     if (
@@ -256,6 +268,17 @@ export function AppAnnotation({
     }
   }, [isSending, submissionError]);
 
+  useEffect(() => {
+    if (
+      !active ||
+      sessionThreadId === threadId ||
+      sendingRef.current
+    ) {
+      return;
+    }
+    close();
+  }, [active, isSending, sessionThreadId, threadId]);
+
   function open() {
     if (!threadId || sendingRef.current) return;
     const sessionId = `app-dom-draft-${Date.now()}`;
@@ -265,19 +288,19 @@ export function AppAnnotation({
     setSessionThreadId(threadId);
     setRecords([]);
     setCurrentSelectionId(null);
-    setHoverTarget(null);
+    setCandidate(null);
     setSubmissionError(null);
     setIsSending(false);
-    setPhase("selecting");
+    setActive(true);
   }
 
   function close(force = false) {
     if (sendingRef.current && !force) return;
     sendingRef.current = false;
-    setPhase("closed");
+    setActive(false);
     setRecords([]);
     setCurrentSelectionId(null);
-    setHoverTarget(null);
+    setCandidate(null);
     setEditingDraft(null);
     setSessionThreadId(null);
     setSubmissionError(null);
@@ -293,7 +316,6 @@ export function AppAnnotation({
       );
       if (selectionId === currentSelectionId) {
         setCurrentSelectionId(next[0]?.selection.id ?? null);
-        setPhase(next.length > 0 ? "commenting" : "selecting");
       }
       return next;
     });
@@ -355,8 +377,9 @@ export function AppAnnotation({
     if (!draft) return;
     const recordsBeforeSend = records;
     const currentSelectionIdBeforeSend = currentSelectionId;
-    const phaseBeforeSend = phase;
+    const nextOrdinalBeforeSend = nextOrdinalRef.current;
     sendingRef.current = true;
+    setCandidate(null);
     setIsSending(true);
     setSubmissionError(null);
     try {
@@ -365,220 +388,176 @@ export function AppAnnotation({
     } catch (error) {
       sendingRef.current = false;
       sendFailureFocusPendingRef.current = true;
+      nextOrdinalRef.current = nextOrdinalBeforeSend;
       setRecords(recordsBeforeSend);
       setCurrentSelectionId(currentSelectionIdBeforeSend);
-      setPhase(phaseBeforeSend);
       setIsSending(false);
       setSubmissionError(error instanceof Error ? error.message : String(error));
     }
   }
 
-  const sortedRecords = [...records].sort(
-    (left, right) => left.selection.ordinal - right.selection.ordinal,
-  );
-  const allCommentsPresent =
-    sortedRecords.length > 0 &&
-    sortedRecords.every((record) => record.selection.comment.trim());
-  const currentRect = currentRecord?.element?.isConnected
-    ? currentRecord.element.getBoundingClientRect()
-    : null;
-  const editorWidth = currentRect
-    ? Math.min(360, Math.max(0, innerWidth - 24))
-    : 0;
-
-  return (
+  const actionLabel =
+    active && sessionThreadId === threadId
+    ? "Stop annotating Morpheus UI (Esc)"
+    : "Annotate Morpheus UI";
+  const sessionIsVisible = active && sessionThreadId === threadId;
+  const action = (
     <div
-      className="app-annotation-root"
-      {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "app" }}
+      className="app-annotation-action"
+      {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "action" }}
     >
       <button
         ref={triggerRef}
         type="button"
         className={`sidebar-action-button app-annotation-trigger ${
-          phase === "closed" ? "" : "active"
+          sessionIsVisible ? "active" : ""
         }`}
-        aria-label="Annotate Morpheus UI"
-        aria-pressed={phase !== "closed"}
-        title="Annotate Morpheus UI"
-        disabled={!threadId || isSending}
-        onClick={phase === "closed" ? open : close}
+        aria-label={actionLabel}
+        aria-pressed={sessionIsVisible}
+        title={actionLabel}
+        disabled={!threadId || isSending || (active && !sessionIsVisible)}
+        onClick={sessionIsVisible ? () => close() : open}
       >
         <PencilIcon />
       </button>
+    </div>
+  );
 
-      {phase !== "closed" ? (
-        <div className="app-annotation-mode-bar">
-          <button
-            ref={modeCancelRef}
-            type="button"
-            aria-label="Cancel annotation"
-            disabled={isSending}
-            onClick={close}
-          >
-            <XIcon />
-          </button>
-          <span>
-            {phase === "selecting"
-              ? "Selecting element"
-              : `Selection ${
-                  sortedRecords.findIndex(
-                    (record) =>
-                      record.selection.id === currentSelectionId,
-                  ) + 1
-                } of ${sortedRecords.length}`}
-          </span>
-          <span>
-            {phase === "selecting"
-              ? "Click an element · Esc to cancel"
-              : "Comments map to immutable selection numbers"}
-          </span>
-        </div>
-      ) : null}
-
-      {hoverTarget?.isConnected &&
-      !records.some((record) => record.element === hoverTarget) ? (
+  const overlays = sessionIsVisible ? (
+    <div
+      className="app-annotation-overlays"
+      aria-hidden="true"
+      {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "overlays" }}
+    >
+      {candidate?.isConnected ? (
         <div
-          className="app-annotation-highlight preview"
-          style={rectStyle(hoverTarget.getBoundingClientRect())}
+          className="app-annotation-outline prospective"
+          style={rectStyle(candidate.getBoundingClientRect())}
         >
-          <span>Preview</span>
+          <span className="app-annotation-badge prospective">
+            {nextOrdinalRef.current}
+          </span>
         </div>
       ) : null}
-
       {sortedRecords.map((record) => {
         if (!record.element?.isConnected) return null;
-        const rect = record.element.getBoundingClientRect();
         return (
           <div
             key={`${record.selection.id}:${record.selection.ordinal}`}
-            className={`app-annotation-highlight committed ${
+            className={`app-annotation-outline committed ${
               record.selection.id === currentSelectionId ? "current" : ""
             }`}
-            style={rectStyle(rect)}
-            aria-hidden="true"
+            style={rectStyle(record.element.getBoundingClientRect())}
           >
-            <span className="app-annotation-ordinal">
+            <span className="app-annotation-badge committed">
               {record.selection.ordinal}
             </span>
           </div>
         );
       })}
+    </div>
+  ) : null;
 
-      {sortedRecords.length > 0 ? (
-        <div
-          className="app-annotation-comment-editor"
-          style={{
-            left: Math.min(
-              Math.max(12, currentRect?.left ?? 12),
-              Math.max(12, innerWidth - editorWidth - 12),
-            ),
-            top: Math.max(
-              12,
-              Math.min(innerHeight - 360, (currentRect?.bottom ?? 40) + 8),
-            ),
-          }}
-        >
-          <div
-            className="app-annotation-selection-list"
-            role="listbox"
-            aria-label="Selected app elements"
-          >
-            {sortedRecords.map((record, index) => (
-              <div
-                key={`${record.selection.id}:${record.selection.ordinal}`}
-                className={`app-annotation-selection-row ${
-                  record.selection.id === currentSelectionId ? "current" : ""
-                }`}
-                role="option"
-                aria-selected={record.selection.id === currentSelectionId}
-                aria-disabled={isSending}
-                aria-posinset={index + 1}
-                aria-setsize={sortedRecords.length}
-                tabIndex={record.selection.id === currentSelectionId ? 0 : -1}
-                onClick={() => {
-                  if (sendingRef.current) return;
-                  setCurrentSelectionId(record.selection.id);
-                  setPhase("commenting");
-                }}
-              >
-                <strong>#{record.selection.ordinal}</strong>
-                <span>
-                  {record.selection.summary}
-                  {!record.element ? " · Target changed" : ""}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`Remove selection ${record.selection.ordinal}`}
-                  disabled={isSending}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    removeSelection(record.selection.id);
-                  }}
-                >
-                  <XIcon />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {currentRecord ? (
-            <label className="app-annotation-comment-field">
-              <span>
-                Comment for selection #{currentRecord.selection.ordinal}
-              </span>
-              <textarea
-                ref={commentRef}
-                value={currentRecord.selection.comment}
-                disabled={isSending}
-                maxLength={1_200}
-                placeholder="Describe what should change…"
-                onChange={(event) => updateCurrentComment(event.target.value)}
-              />
-            </label>
-          ) : null}
-
-          <button
-            type="button"
-            className="app-annotation-select-another"
-            disabled={isSending}
-            onClick={() => {
-              setHoverTarget(null);
-              setPhase("selecting");
-            }}
-          >
-            Select another element
-          </button>
-
-          {submissionError ? (
-            <div className="app-annotation-error" role="alert">
-              {submissionError}
-            </div>
-          ) : null}
-
-          <div className="app-annotation-comment-actions">
-            <button type="button" disabled={isSending} onClick={close}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={isSending || !allCommentsPresent}
-              onClick={addToPrompt}
-            >
-              Add to prompt
-            </button>
-            <button
-              ref={sendRef}
-              type="button"
-              disabled={isSending || !allCommentsPresent}
-              onClick={() => void sendNow()}
-            >
-              {isSending ? "Sending…" : "Send now"}
-            </button>
+  const draftCard =
+    sessionIsVisible && sortedRecords.length > 0 ? (
+      <section
+        className="app-annotation-draft-card"
+        aria-label="Annotation draft"
+        {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "draft-card" }}
+      >
+        <div className="app-annotation-draft-heading">
+          <div>
+            <strong>Annotation draft</strong>
+            <span>
+              {sortedRecords.length}{" "}
+              {sortedRecords.length === 1 ? "selection" : "selections"}
+            </span>
           </div>
         </div>
-      ) : null}
-    </div>
-  );
+        <div
+          className="app-annotation-selection-list"
+          role="listbox"
+          aria-label="Selected app elements"
+        >
+          {sortedRecords.map((record, index) => (
+            <div
+              key={`${record.selection.id}:${record.selection.ordinal}`}
+              className={`app-annotation-selection-row ${
+                record.selection.id === currentSelectionId ? "current" : ""
+              }`}
+              role="option"
+              aria-selected={record.selection.id === currentSelectionId}
+              aria-disabled={isSending}
+              aria-posinset={index + 1}
+              aria-setsize={sortedRecords.length}
+              tabIndex={record.selection.id === currentSelectionId ? 0 : -1}
+              onClick={() => {
+                if (sendingRef.current) return;
+                setCurrentSelectionId(record.selection.id);
+                window.setTimeout(() => commentRef.current?.focus(), 0);
+              }}
+            >
+              <strong>#{record.selection.ordinal}</strong>
+              <span>
+                {record.selection.summary}
+                {!record.element ? " · Target changed" : ""}
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove selection ${record.selection.ordinal}`}
+                disabled={isSending}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  removeSelection(record.selection.id);
+                }}
+              >
+                <XIcon />
+              </button>
+            </div>
+          ))}
+        </div>
+        {currentRecord ? (
+          <label className="app-annotation-comment-field">
+            <span>Comment for selection #{currentRecord.selection.ordinal}</span>
+            <textarea
+              ref={commentRef}
+              value={currentRecord.selection.comment}
+              disabled={isSending}
+              maxLength={1_200}
+              placeholder="Describe what should change…"
+              onChange={(event) => updateCurrentComment(event.target.value)}
+            />
+          </label>
+        ) : null}
+        {submissionError ? (
+          <div className="app-annotation-error" role="alert">
+            {submissionError}
+          </div>
+        ) : null}
+        <div className="app-annotation-draft-actions">
+          <button type="button" disabled={isSending} onClick={() => close()}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={isSending || !allCommentsPresent}
+            onClick={addToPrompt}
+          >
+            Add to prompt
+          </button>
+          <button
+            ref={sendRef}
+            type="button"
+            disabled={isSending || !allCommentsPresent}
+            onClick={() => void sendNow()}
+          >
+            {isSending ? "Sending…" : "Send now"}
+          </button>
+        </div>
+      </section>
+    ) : null;
+
+  return { action, draftCard, overlays };
 }
 
 function rectStyle(rect: DOMRect) {

@@ -1,24 +1,20 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { renderToStaticMarkup } from "react-dom/server";
-
-import { AppAnnotation } from "./AppAnnotation";
 
 test("App annotation exposes one global entry with no start modal", () => {
-  const markup = renderToStaticMarkup(
-    <AppAnnotation
-      threadId="thread-1"
-      onAddToPrompt={() => {}}
-      onSendNow={async () => {}}
-      reopenRequest={null}
-    />,
+  const source = readFileSync(
+    new URL("./AppAnnotation.tsx", import.meta.url),
+    "utf8",
   );
-  assert.match(markup, /app-annotation-trigger/);
-  assert.match(markup, /aria-label="Annotate Morpheus UI"/);
-  assert.match(markup, /aria-pressed="false"/);
-  assert.doesNotMatch(markup, />Annotate</);
-  assert.doesNotMatch(markup, /Start annotation|aria-haspopup="dialog"/);
+  assert.match(source, /useAppAnnotationController/);
+  assert.match(source, /app-annotation-trigger/);
+  assert.match(source, /"Annotate Morpheus UI"/);
+  assert.match(source, /"Stop annotating Morpheus UI \(Esc\)"/);
+  assert.doesNotMatch(
+    source,
+    /app-annotation-mode-bar|app-annotation-comment-editor|aria-haspopup="dialog"/,
+  );
 });
 
 test("App annotation uses live DOM targets and saves into the composer", () => {
@@ -45,7 +41,7 @@ test("App annotation owns monotonic ordinals and exact dual actions", () => {
     new URL("./AppAnnotation.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(source, /nextOrdinalRef\.current \+= 1/);
+  assert.match(source, /nextOrdinalRef\.current = ordinal \+ 1/);
   assert.match(source, /ordinal: selection\.ordinal > 0/);
   assert.match(source, /comment: selection\.comment \|\| batchComment/);
   assert.match(source, />\s*Cancel\s*</);
@@ -54,25 +50,24 @@ test("App annotation owns monotonic ordinals and exact dual actions", () => {
   assert.doesNotMatch(source, /capturePage|canvas|PNG|blob|hash/);
 });
 
-test("production styles keep annotation UI out of document flow", () => {
+test("production styles use solid overlays and a normal-flow draft card", () => {
   const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(
     styles,
-    /\.app-annotation-mode-bar\s*\{[^}]*position:\s*fixed/s,
+    /\.app-annotation-outline\.prospective\s*\{[^}]*border:\s*1\.5px solid #60a5fa/s,
   );
   assert.match(
     styles,
-    /\.app-annotation-highlight\s*\{[^}]*position:\s*fixed/s,
+    /\.app-annotation-outline\.committed\s*\{[^}]*border:\s*2px solid #0b57d0/s,
   );
   assert.match(
     styles,
-    /\.app-annotation-highlight\s*\{[^}]*pointer-events:\s*none/s,
+    /\.app-annotation-draft-card\s*\{[^}]*position:\s*static/s,
   );
-  assert.match(
+  assert.doesNotMatch(
     styles,
-    /\.app-annotation-comment-editor\s*\{[^}]*position:\s*fixed/s,
+    /\.app-annotation-outline\.(?:prospective|committed)\s*\{[^}]*dashed/s,
   );
-  assert.doesNotMatch(styles, /\.app-annotation-modebar\b/);
 });
 
 test("App and BrowserPanel selection controllers keep distinct ownership", () => {

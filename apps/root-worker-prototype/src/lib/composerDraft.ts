@@ -39,6 +39,17 @@ export type GoalComposerCommand =
       message: string;
     };
 
+export function annotationOnlyComposerDraft(
+  annotation: ConversationAnnotationDraft,
+): ComposerDraft {
+  return {
+    text: "",
+    skills: [],
+    images: [],
+    annotations: [annotation],
+  };
+}
+
 export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   text: "",
   skills: [],

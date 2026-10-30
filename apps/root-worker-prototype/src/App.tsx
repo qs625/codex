@@ -27,7 +27,7 @@ import {
   type BrowserWorkspaceTabDescriptor,
 } from "./components/BrowserPanel";
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
-import { AppAnnotation } from "./components/AppAnnotation";
+import { useAppAnnotationController } from "./components/AppAnnotation";
 import {
   isSelfCommandShortcut,
   normalizeSelfCommandText,
@@ -44,6 +44,7 @@ import {
   XIcon,
 } from "./components/icons";
 import {
+  annotationOnlyComposerDraft,
   clearComposerDraft,
   consumeSubmittedComposerDraft,
   getComposerDraft,
@@ -2803,12 +2804,7 @@ function App() {
       throw new Error("Thread configuration is still updating.");
     }
     await ensureThreadSubscribed(threadId);
-    const draft: ComposerDraft = {
-      text: "",
-      skills: [],
-      images: [],
-      annotations: [annotation],
-    };
+    const draft = annotationOnlyComposerDraft(annotation);
     const submission = submitComposerDraftToThread({
       draft,
       thread: targetThread,
@@ -5053,6 +5049,12 @@ function App() {
     ],
     [closingWorkspaceTerminalTabIds, workspaceTabs],
   );
+  const appAnnotation = useAppAnnotationController({
+    threadId: selectedThreadId,
+    onAddToPrompt: addAnnotationToPrompt,
+    onSendNow: sendConversationAnnotation,
+    reopenRequest: appAnnotationReopenRequest,
+  });
 
   return (
     <div className="app-shell" onPointerDown={dismissTreeMenu}>
@@ -5077,14 +5079,7 @@ function App() {
         }
       >
         <SidebarPanel
-          annotationAction={
-            <AppAnnotation
-              threadId={selectedThreadId}
-              onAddToPrompt={addAnnotationToPrompt}
-              onSendNow={sendConversationAnnotation}
-              reopenRequest={appAnnotationReopenRequest}
-            />
-          }
+          globalAction={appAnnotation.action}
           collapsedSet={collapsedSet}
           collapsedProjectSet={collapsedProjectSet}
           deletingThreadIds={deletingThreadIds}
@@ -5276,6 +5271,7 @@ function App() {
               hidden={activeWorkspaceTab?.kind !== "conversation"}
             >
               <ConversationPanel
+                appAnnotationDraftCard={appAnnotation.draftCard}
                 availableSkills={availableSkills}
                 availableWorkflows={availableWorkflows}
                 approvalRequests={selectedApprovalRequests}
@@ -5615,6 +5611,7 @@ function App() {
           </div>
         ) : null}
       </main>
+      {appAnnotation.overlays}
 
       <TreeContextMenu
         deletingThreadIds={deletingThreadIds}
