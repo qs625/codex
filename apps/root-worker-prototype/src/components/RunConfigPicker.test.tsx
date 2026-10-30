@@ -382,8 +382,12 @@ test("run config popover still disables apply while sending a message", () => {
   );
 });
 
-test("App owns the only renderer model catalog request", () => {
+test("run config controller owns the only renderer model catalog request", () => {
   const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const controllerSource = readFileSync(
+    new URL("./useRunConfigController.ts", import.meta.url),
+    "utf8",
+  );
   const pickerSource = readFileSync(
     new URL("./RunConfigPicker.tsx", import.meta.url),
     "utf8",
@@ -393,10 +397,14 @@ test("App owns the only renderer model catalog request", () => {
     "utf8",
   );
 
-  assert.equal(appSource.match(/\.listModels\(\)/g)?.length, 1);
+  assert.doesNotMatch(appSource, /\.listModels\(\)/);
+  assert.equal(controllerSource.match(/\.listModels\(\)/g)?.length, 1);
   assert.doesNotMatch(pickerSource, /\.listModels\(\)/);
   assert.doesNotMatch(panelsSource, /\.listModels\(\)/);
-  assert.match(appSource, /setRunModels\(normalizeModelListResponse\(response\)\)/);
+  assert.match(
+    controllerSource,
+    /applyModels\(normalizeModelListResponse\(response\)\)/,
+  );
   assert.match(pickerSource, /ensureCurrentModelVisible\(\s*sharedModels,/);
   assert.match(
     pickerSource,
