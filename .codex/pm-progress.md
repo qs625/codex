@@ -7,6 +7,19 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
+- id: design-app-annotation-draft-sync-revision-8
+  owner: `/self/ui_design`
+  checkout: `~/.morpheus/source_workspace`
+  branch: `main`
+  task_type: ui_design_correction
+  depends_on: installed App Annotate Revision 7
+  files: `.morpheus/design/annotate-self/review.html`; affected storyboard assets only
+  base_commit: `5512238435e54cadf15694ae851186f34527c70e`
+  status: design_revision_in_progress
+  next_action: Revise the same authoritative board so comments are optional, Add to prompt upserts without clearing live selection UI, and only a successful send clears the matching annotation session; obtain fixed reviewer PASS before requesting user approval.
+  validation: User reported that empty-comment selections cannot currently be added and that Add to prompt prematurely removes the on-page selection UI. Revision 8 must preserve Revision 7 Browser visual parity and define identity-safe Add/update/send/failure/thread behavior.
+  commit: none
+
 - id: feature-runtime-event-inputs
   owner: unassigned
   checkout: unassigned
