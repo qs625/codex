@@ -15,6 +15,7 @@ import {
   appAnnotationTargetFromEvent,
   describeAppAnnotationElement,
   normalizeAppAnnotationComment,
+  normalizeLegacyAppDomSelectionIdentity,
   resolveAppAnnotationConfirmedConsumption,
   resolveAppAnnotationElement,
 } from "../lib/appDomAnnotation";
@@ -34,18 +35,6 @@ export type AppAnnotationController = {
   action: ReactNode;
   overlays: ReactNode;
 };
-
-function legacyAppSelection(
-  selection: AppDomAnnotationSelection,
-  index: number,
-  batchComment: string,
-): AppDomAnnotationSelection {
-  return {
-    ...selection,
-    ordinal: selection.ordinal > 0 ? selection.ordinal : index + 1,
-    comment: selection.comment || batchComment,
-  };
-}
 
 export function useAppAnnotationController({
   threadId,
@@ -115,9 +104,14 @@ export function useAppAnnotationController({
       return;
     }
     const selections = annotation.selections
-      .map((selection, index) =>
-        legacyAppSelection(selection, index, annotation.comment),
-      )
+      .map((selection, index) => ({
+        ...selection,
+        ...normalizeLegacyAppDomSelectionIdentity(
+          selection,
+          index,
+          annotation.comment,
+        ),
+      }))
       .sort((left, right) => left.ordinal - right.ordinal);
     setEditingDraft({ ...annotation, selections });
     setSnapshotPresent(true);

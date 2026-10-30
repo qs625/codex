@@ -7,6 +7,7 @@ import {
   appAnnotationBatchComment,
   appAnnotationSnapshotKey,
   normalizeAppAnnotationComment,
+  normalizeLegacyAppDomSelectionIdentity,
   resolveAppAnnotationConfirmedConsumption,
 } from "../lib/appDomAnnotation";
 import { upsertConversationAnnotationDraft } from "../lib/browserAnnotation";
@@ -51,12 +52,30 @@ test("App annotation owns monotonic ordinals and exact dual actions", () => {
     "utf8",
   );
   assert.match(source, /nextOrdinalRef\.current = ordinal \+ 1/);
-  assert.match(source, /ordinal: selection\.ordinal > 0/);
-  assert.match(source, /comment: selection\.comment \|\| batchComment/);
+  assert.match(source, /normalizeLegacyAppDomSelectionIdentity/);
   assert.match(source, />\s*Cancel\s*</);
   assert.match(source, /"Add to prompt"/);
   assert.match(source, /"Send now"/);
   assert.doesNotMatch(source, /capturePage|canvas|PNG|blob|hash/);
+});
+
+test("App annotation legacy selection identity preserves ordinal and comment fallback semantics", () => {
+  assert.deepEqual(
+    normalizeLegacyAppDomSelectionIdentity(
+      { ordinal: 3, comment: "Selection comment" },
+      0,
+      "Batch comment",
+    ),
+    { ordinal: 3, comment: "Selection comment" },
+  );
+  assert.deepEqual(
+    normalizeLegacyAppDomSelectionIdentity(
+      { ordinal: 0, comment: "" },
+      1,
+      "Batch comment",
+    ),
+    { ordinal: 2, comment: "Batch comment" },
+  );
 });
 
 test("App annotation treats comments as optional while requiring a selection", () => {

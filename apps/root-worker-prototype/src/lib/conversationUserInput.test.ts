@@ -40,7 +40,12 @@ test("legacy App DOM audit projection derives display identity", () => {
     source: { type: "app_dom", surface: "morpheus_app" },
     comment: "Legacy batch comment",
     selections: [
-      { id: "legacy-1", summary: "First legacy target" },
+      {
+        id: "legacy-1",
+        ordinal: 0,
+        summary: "First legacy target",
+        comment: "",
+      },
       { id: "legacy-2", summary: "Second legacy target" },
     ],
   }]);
