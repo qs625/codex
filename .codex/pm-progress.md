@@ -7,96 +7,16 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: extract-voice-realtime-controller
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/voice-realtime-controller`
-  task_type: bounded_behavior_preserving_frontend_refactor
-  depends_on: installed-effective file-tree tranche and existing single global app-server notification subscription
-  files: `apps/root-worker-prototype/src/App.tsx`; one voice realtime controller hook; focused tests
-  base_commit: `2add17b4cad592e8ee667c7d0799d4fc93ee8d0c`
-  status: merged_pending_capsule_delivery
-  next_action: Batch into the next complete Runtime Capsule after the current read-only audit selects or rejects one further independent tranche.
-  validation: Fixed reviewer PASS; canonical focused voice/UI tests pass 87/87; production frontend build passes with only the existing large-chunk warning.
-  commit: `1e7a8308b`
+None. The merged batch is at a Capsule delivery gate; do not start another
+tranche until installed-effective verification completes.
 
-- id: gate-test-only-turn-helper
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `audit/backend-code-health-next`
-  task_type: production_compile_surface_narrowing
-  depends_on: repository caller inventory
-  files: `codex-rs/app-server/src/request_processors/thread_processor/support.rs`
-  base_commit: `05bd5db53`
-  status: merged_pending_capsule_delivery
-  next_action: Include in the next Capsule; target production dead-code warning is removed.
-  validation: Fixed reviewer PASS; active-turn focused test and debug app-server build pass; compact-prefix baseline failure was independently reproduced and repaired as a separate typed test contract.
-  commit: `630fd8151`
+## Pending Capsule Delivery
 
-- id: extract-self-command-controller
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/self-command-controller`
-  task_type: bounded_behavior_preserving_frontend_refactor
-  depends_on: existing Self Command dialog and desktop IPC contract
-  files: `App.tsx`; `useSelfCommandController.ts`; focused tests
-  base_commit: `05bd5db53`
-  status: merged_pending_capsule_delivery
-  next_action: Include in the next Capsule.
-  validation: Fixed reviewer PASS; canonical controller/Dialog/composer tests pass 19/19; production frontend build passes.
-  commit: `70f31097d`
-
-- id: repair-active-id-collision-test-contract
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `test/active-id-collision-contract`
-  task_type: bounded_test_contract_repair
-  depends_on: current owned/borrowed turn reconstruction behavior
-  files: focused app-server thread reconstruction test only unless evidence proves a production defect
-  base_commit: `47df75507`
-  status: completed_test_only
-  next_action: None; remove at the next queue compaction.
-  validation: Fixed reviewer PASS; reconstruction 4/4, collision 1/1, merge 1/1, and persisted-prefix 2/2 pass.
-  commit: `75e8b375e`
-
-- id: extract-panel-resize-controller
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/panel-resize-controller`
-  task_type: bounded_behavior_preserving_frontend_refactor
-  depends_on: existing `panelSizing.ts` pure policy
-  files: `App.tsx`; one panel resize controller; focused tests
-  base_commit: `47df75507`
-  status: merged_pending_capsule_delivery
-  next_action: Include in the next complete Capsule.
-  validation: Fixed reviewer PASS after PM-requested commit-phase ref fix; canonical controller/panel/UI tests pass 152/152 and production build passes.
-  commit: `5a6ce2d8d` + `dbb6db43e`
-
-- id: extract-project-resources-controller
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/project-resources-controller`
-  task_type: bounded_behavior_preserving_frontend_refactor
-  depends_on: single global notification subscription and selected-thread identity
-  files: `App.tsx`; one skills/workflows discovery controller; focused tests
-  base_commit: `048d06444`
-  status: implementation_in_progress
-  next_action: Unify initial and background discovery ownership with `{cwd, selectionKey}` generation fencing.
-  validation: Preserve same-cwd thread resets, partial success/error semantics, silent background failure, and single subscription.
-  commit: none
-
-- id: narrow-compile-warning-surface
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/compile-warning-surface`
-  task_type: production_compile_surface_narrowing
-  depends_on: repository caller and cfg inventory
-  files: at most context-manager permissions instructions and thread-service session module
-  base_commit: `048d06444`
-  status: diagnosis_in_progress
-  next_action: Prove whether the two current source warnings are test-only surfaces and narrow only those with evidence.
-  validation: Fixed reviewer PASS before tests/build; target warnings disappear without behavior or feature-cfg changes.
-  commit: none
+- source_range: `6e948ccfd..7626dc7c3`
+  status: building_complete_runtime_capsule
+  changes: Voice realtime, Self Command, panel resize, and selected-thread project-resource lifecycle ownership extracted from App; three test-only Rust surfaces removed from production compilation; compact checkpoint and active-collision reconstruction tests aligned to typed persisted/display/model-visible contracts.
+  validation: All fixed reviewers PASS. Canonical voice tests 87/87, Self Command 19/19, panel/UI 152/152, project-resource/UI 182/182, app-server reconstruction 4/4, compact checkpoint 6/6, fresh compact 5/5, context-manager focused tests, and debug app-server build pass. Target Rust source warnings are eliminated; only the existing macOS linker and dependency future-incompat notices remain.
+  next_action: Build and activate one complete Runtime Capsule, then verify identity, restored state, controller-owned UI paths, and console.
 
 ## Installed Runtime Slice
 
