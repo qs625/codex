@@ -1,4 +1,5 @@
 use std::sync::Arc;
+#[cfg(test)]
 use std::time::Duration;
 
 use tokio::io::AsyncWriteExt;
@@ -8,7 +9,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 const EVENT_COMMAND_STDIN_READY_TIMEOUT: Duration = Duration::from_secs(2);
 const EVENT_COMMAND_STDIN_WRITE_QUEUE_SIZE: usize = 8;
 
@@ -37,7 +38,7 @@ impl EventCommandRuntime {
         self.writer_ready.notify_waiters();
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) async fn write_stdin(
         &self,
         subscription_id: &str,

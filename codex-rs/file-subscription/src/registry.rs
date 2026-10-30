@@ -35,7 +35,7 @@ const EVENT_COMMAND_TERM_GRACE_PERIOD: Duration = Duration::from_millis(250);
 struct SubscriptionEntry {
     _cancel_tx: oneshot::Sender<()>,
     persisted: PersistedSubscription,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     event_command_runtime: Option<EventCommandRuntime>,
 }
 
@@ -143,10 +143,12 @@ impl FsSubscriptionRegistry {
         SubscriptionEntry {
             _cancel_tx: cancel_tx,
             persisted,
+            #[cfg(test)]
             event_command_runtime: None,
         }
     }
 
+    #[cfg(test)]
     fn event_command_subscription_entry(
         cancel_tx: oneshot::Sender<()>,
         persisted: PersistedSubscription,
@@ -226,7 +228,7 @@ impl FsSubscriptionRegistry {
         subscriptions
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) async fn subscribe_event_command(
         &self,
         thread_id: ThreadId,
@@ -268,16 +270,20 @@ impl FsSubscriptionRegistry {
             label: label.clone(),
         };
 
+        #[cfg(test)]
+        let entry = Self::event_command_subscription_entry(
+            cancel_tx,
+            persisted,
+            event_command_runtime.clone(),
+        );
+        #[cfg(not(test))]
+        let entry = Self::subscription_entry(cancel_tx, persisted);
         self.state.lock().await.insert(
             SubscriptionKey {
                 thread_id,
                 subscription_id: subscription_id.clone(),
             },
-            Self::event_command_subscription_entry(
-                cancel_tx,
-                persisted,
-                event_command_runtime.clone(),
-            ),
+            entry,
         );
         self.notify_active_subscription_count(thread_id).await;
         if persist_after
@@ -328,7 +334,7 @@ impl FsSubscriptionRegistry {
         });
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) async fn write_event_command_stdin(
         &self,
         thread_id: ThreadId,
@@ -1019,6 +1025,7 @@ mod tests {
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
     use protocol::event_command::EventCommandEvent;
+    use protocol::event_command::EventCommandEventKind;
     use protocol::event_driven_tool::EventDrivenToolTrigger;
     use protocol::subscriptions::PersistedSubscription;
     use protocol::subscriptions::ScheduleSpec;
@@ -1139,6 +1146,59 @@ mod tests {
             _thread_id: ThreadId,
         ) -> SubscriptionRuntimeFuture<'a, Result<Vec<PersistedSubscription>, String>> {
             Box::pin(async { Ok(self.subscriptions.clone()) })
+        }
+    }
+
+    struct RestoringEventCommandRuntime {
+        subscriptions: std::sync::Mutex<Vec<PersistedSubscription>>,
+        event_tx: mpsc::UnboundedSender<(ThreadId, EventCommandEvent)>,
+    }
+
+    impl FileSubscriptionThreadRuntime for RestoringEventCommandRuntime {
+        fn update_active_subscription_count<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+            _active_count: usize,
+        ) -> SubscriptionRuntimeFuture<'a, ()> {
+            Box::pin(async {})
+        }
+
+        fn append_event_driven_tool<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+            _trigger: EventDrivenToolTrigger,
+        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
+            Box::pin(async { Err("unexpected event-driven tool".to_string()) })
+        }
+
+        fn append_event_command_event<'a>(
+            &'a self,
+            thread_id: ThreadId,
+            event: EventCommandEvent,
+        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
+            Box::pin(async move {
+                self.event_tx
+                    .send((thread_id, event))
+                    .map_err(|_| "event receiver dropped".to_string())
+            })
+        }
+
+        fn persist_subscriptions<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+            subscriptions: Vec<PersistedSubscription>,
+        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
+            Box::pin(async move {
+                *self.subscriptions.lock().unwrap() = subscriptions;
+                Ok(())
+            })
+        }
+
+        fn load_persisted_subscriptions<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+        ) -> SubscriptionRuntimeFuture<'a, Result<Vec<PersistedSubscription>, String>> {
+            Box::pin(async move { Ok(self.subscriptions.lock().unwrap().clone()) })
         }
     }
 
@@ -1360,6 +1420,81 @@ mod tests {
         assert!(trigger.text.contains("Task:\nCheck backend health"));
         assert_eq!(registry.active_subscriptions(thread_id).await.len(), 1);
         registry.cancel_all_for_thread(thread_id).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restore_thread_subscriptions_restarts_persisted_event_command() {
+        let thread_id = ThreadId::new();
+        let subscription_id = "restored-event-command".to_string();
+        let command = "printf 'restored event command\\n'".to_string();
+        let persisted = PersistedSubscription::EventCommand {
+            subscription_id: subscription_id.clone(),
+            command: command.clone(),
+            cwd: None,
+            label: Some("restored".to_string()),
+        };
+        let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+        let runtime = Arc::new(RestoringEventCommandRuntime {
+            subscriptions: std::sync::Mutex::new(Vec::new()),
+            event_tx,
+        });
+        runtime
+            .persist_subscriptions(thread_id, vec![persisted.clone()])
+            .await
+            .expect("persist event command before reload");
+
+        let registry = FsSubscriptionRegistry::new(
+            Arc::new(FileWatcher::noop()),
+            runtime.clone(),
+            None,
+        );
+        registry.restore_thread_subscriptions(thread_id).await;
+
+        assert_eq!(
+            registry.active_subscriptions(thread_id).await,
+            vec![persisted]
+        );
+
+        let mut events = Vec::new();
+        timeout(Duration::from_secs(1), async {
+            loop {
+                let (event_thread_id, event) =
+                    event_rx.recv().await.expect("restored command event");
+                assert_eq!(event_thread_id, thread_id);
+                assert_eq!(event.subscription_id, subscription_id);
+                assert_eq!(event.command, command);
+                assert_eq!(event.label.as_deref(), Some("restored"));
+                let exited = event.kind == EventCommandEventKind::Exited;
+                events.push(event);
+                if exited {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("restored event command should dispatch output and exit");
+
+        assert!(events.iter().any(|event| {
+            event.kind == EventCommandEventKind::Output
+                && event.line.as_deref() == Some("restored event command\n")
+                && event.sequence == Some(1)
+        }));
+        assert!(events.iter().any(|event| {
+            event.kind == EventCommandEventKind::Exited && event.exit_code == Some(0)
+        }));
+        timeout(Duration::from_secs(1), async {
+            loop {
+                if registry.active_subscriptions(thread_id).await.is_empty()
+                    && runtime.subscriptions.lock().unwrap().is_empty()
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("completed restored command should clear active and persisted state");
     }
 
     #[test]
