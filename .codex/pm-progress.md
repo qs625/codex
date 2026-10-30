@@ -7,19 +7,6 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
-- id: design-app-browser-annotation-visual-parity
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `feature/app-annotate-revision-6`
-  task_type: frontend_annotation_ui_correction
-  depends_on: installed App Annotate Revision 6 and current production Browser annotation
-  files: `.morpheus/design/annotate-self/review.html`; AppAnnotation controller/overlay/editor; composer annotation projection; focused styles, fixtures and tests
-  base_commit: `de1604c4880887eec74e32ab58d1aea2a904342a`
-  status: merged_pending_capsule_delivery
-  next_action: Complete canonical focused/browser/build validation, then produce and activate a complete Runtime Capsule and replay the Revision 7 installed-state storyboard.
-  validation: User explicitly approved Revision 7. Owner focused tests passed 73/73, the real-Chromium regression passed 1/1, production build and diff check passed, and the fixed independent reviewer returned final PASS with no P0/P1/P2.
-  commit: design `391a155a0`; owner `3f4693210`; canonical merge `92791fd32`
-
 - id: feature-runtime-event-inputs
   owner: unassigned
   checkout: unassigned
@@ -48,13 +35,13 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Installed Runtime Slice
 
-- release: `sha256:afc0fa1a7b4d4c78d578e106f092f3387b618d732ad05f776bdf49b79b25a77c`
-  source_commit: `04ce669cfad3c79939646f5028bdd152504dae4a`
+- release: `sha256:576aeeaef9e49a7ecfd894a6188d6ac75af03f129097d2e876dd133ee25e7e96`
+  source_commit: `fcd672db117badacfb6505ce695dd828f5122125`
   status: installed_effective
   committed_at: `2026-10-30`
-  included_changes: App Annotate Revision 6 and normal-message-style inter-agent avatars and bubbles.
-  validation: Annotate design `d810d4172` plus prospective correction `3407bf7a4`, owner `aa7bdbefb`, and inter-agent design `e9200e023`, owner `c37ff8b4a`; both fixed reviewers final PASS. Canonical focused tests passed Annotate 72/72 and Inter-agent 30/30; both real-Chromium regressions passed 1/1; frontend production and release app-server builds passed with existing warnings only. Installed Electron 37.10.3 verified the unique global Annotate action, zero popup/modebar/editor DOM, prospective solid ordinal `1`, click-only committed ordinal transition and prospective `2`, static composer draft card with dual actions, and zero residue after Cancel. Real typed outgoing and incoming inter-agent messages each rendered with one ordinary avatar and bubble, short `@owner_dev_2`, full path only in navigation identity, independent Inspector, zero lifecycle bubble, and renderer console 0 errors/warnings. Installed viewport and body remained exactly 1520×980.
-  launcher: Restart `call_5b35a575a85e4247a450a46184a0df58` completed `committed_active`. `externalCurrent` and the running `activeLaunch` match release `sha256:afc0fa1a7b4d4c78d578e106f092f3387b618d732ad05f776bdf49b79b25a77c`; capsule metadata source commit is exact at `04ce669cfad3c79939646f5028bdd152504dae4a`, active payload PID 35818 at final verification.
+  included_changes: App Annotate Revision 7 plus the previously delivered normal-message-style inter-agent avatars and bubbles.
+  validation: Revision 7 design `391a155a0`, owner `3f4693210`, canonical merge `92791fd32`; fixed reviewer final PASS. Canonical focused tests passed 73/73, real-Chromium regression 1/1, frontend production and release app-server builds passed with existing warnings only. Installed Electron 37.10.3 verified Browser-exact prospective/committed tokens (`2px #2563EB`, 3px radius, `.04/.08` fills), 20px round ordinal badge centered on target top-left, zero status surfaces, exactly one functional anchored editor with focused textarea and Cancel/Add/Send, zero composer live annotation UI, complete cleanup after Cancel, 1520×980 viewport/body parity and console 0 errors/warnings. Existing inter-agent bubble delivery remains included.
+  launcher: Restart `call_ee1839c891b04142860da270d36d0728` completed `committed_active`. `externalCurrent` and the running `activeLaunch` match release `sha256:576aeeaef9e49a7ecfd894a6188d6ac75af03f129097d2e876dd133ee25e7e96`; capsule metadata source commit is exact at `fcd672db117badacfb6505ce695dd828f5122125`, active payload PID 50078 at final verification.
 
 ## Operational Notes
 
