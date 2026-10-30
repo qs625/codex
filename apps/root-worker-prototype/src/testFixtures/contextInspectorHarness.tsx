@@ -58,10 +58,37 @@ function makeItem(itemId: string): ContextItem {
           type: "tools",
           tools: [
             {
+              namespace: "functions",
+              name: "followup_task",
+              description: "Send a follow-up message to another agent.",
               auditJson: { provider_shape: "opaque" },
               inputSchema: {
                 status: "complete",
-                schema: { type: "object" },
+                schema: {
+                  type: "object",
+                  required: ["target", "content"],
+                  properties: {
+                    target: {
+                      type: "string",
+                      description: "Canonical agent path.",
+                    },
+                    content: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          type: { type: "string", enum: ["text", "image_ref"] },
+                          text: { type: "string", default: "" },
+                        },
+                        additionalProperties: false,
+                      },
+                    },
+                  },
+                  oneOf: [
+                    { required: ["target"] },
+                    { required: ["content"] },
+                  ],
+                },
                 captured_bytes: 17,
               },
             },
@@ -82,7 +109,13 @@ function Harness() {
     snapshot: () => ({ itemId, selectedSectionIndex }),
   };
   return (
-    <main style={{ width: 440, height: 760 }}>
+    <main
+      style={{
+        width: "min(440px, 100vw)",
+        height: 760,
+        boxSizing: "border-box",
+      }}
+    >
       <output data-testid="current-item-id">{itemId}</output>
       <ContextInspector
         item={makeItem(itemId)}

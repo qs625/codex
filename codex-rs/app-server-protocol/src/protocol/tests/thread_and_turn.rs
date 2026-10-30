@@ -1124,6 +1124,9 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
                             structured: Some(
                                 protocol::protocol::InitContextStructured::Tools {
                                     tools: vec![protocol::protocol::InitContextToolFact {
+                                        namespace: Some("functions".into()),
+                                        name: Some("example".into()),
+                                        description: None,
                                         audit_json: serde_json::json!({
                                             "type": "function",
                                             "name": "example",
@@ -1178,6 +1181,9 @@ fn thread_history_rebinds_compact_summary_when_turn_context_precedes_compacted_e
                     text: "[]".into(),
                     structured: Some(protocol::protocol::InitContextStructured::Tools {
                         tools: vec![protocol::protocol::InitContextToolFact {
+                            namespace: Some("functions".into()),
+                            name: Some("example".into()),
+                            description: None,
                             audit_json: serde_json::json!({
                                 "type": "function",
                                 "name": "example",

@@ -107,7 +107,6 @@ test("persists only validated thread-scoped init context preferences", () => {
   };
   const preferences = {
     "thread-1": {
-      snapshotId: "context-1",
       sectionId: "skills",
       modes: { "context-1:skills": "exact" as const },
     },
@@ -118,8 +117,7 @@ test("persists only validated thread-scoped init context preferences", () => {
 
   stored = JSON.stringify({
     "thread-broken": {
-      snapshotId: 7,
-      sectionId: null,
+      sectionId: 7,
       modes: {},
     },
   });
@@ -222,7 +220,7 @@ test("context inspector state retains per-section state and resets for a new ite
   assert.equal(state.expandedKeys.size, 0);
 });
 
-test("context titles use only authoritative kind and reason", () => {
+test("context title stays current-only across initialization and compaction kinds", () => {
   const item = {
     type: "injectedContext" as const,
     id: "context",
@@ -230,10 +228,10 @@ test("context titles use only authoritative kind and reason", () => {
     preview: "",
     sections: [],
   };
-  assert.equal(contextInspectorTitle(item), "Context");
+  assert.equal(contextInspectorTitle(item), "Current Context");
   assert.equal(
     contextInspectorTitle({ ...item, kind: "initialization" }),
-    "Initialization Context",
+    "Current Context",
   );
   assert.equal(
     contextInspectorTitle({
@@ -241,7 +239,7 @@ test("context titles use only authoritative kind and reason", () => {
       kind: "compactionBoundary",
       injectionReason: "compaction",
     }),
-    "Context after compaction",
+    "Current Context",
   );
   assert.equal(
     contextInspectorTitle({
@@ -249,7 +247,7 @@ test("context titles use only authoritative kind and reason", () => {
       kind: "compactionBoundary",
       injectionReason: "initialization",
     }),
-    "Context",
+    "Current Context",
   );
 });
 

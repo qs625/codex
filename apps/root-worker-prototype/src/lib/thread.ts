@@ -1903,6 +1903,12 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
   if (!existing || existing.id !== normalizedNext.id) {
     return normalizedNext;
   }
+  if (normalizedNext.effectiveInitContext === undefined) {
+    normalizedNext = {
+      ...normalizedNext,
+      effectiveInitContext: existing.effectiveInitContext,
+    };
+  }
 
   const existingCompactBoundary = findLatestCompactItemPosition(
     existing.turns,

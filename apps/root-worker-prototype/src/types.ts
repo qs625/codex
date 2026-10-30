@@ -626,6 +626,10 @@ export type Thread = {
   turns: Turn[];
   activeSubscriptionItems?: ThreadItem[];
   activeCommandItems?: ThreadItem[];
+  effectiveInitContext?: {
+    id: string;
+    effectiveFromTurnId: string;
+  } | null;
 };
 
 export type BootstrapResponse = {

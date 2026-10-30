@@ -106,6 +106,7 @@ export type { DynamicToolCallParams } from "./DynamicToolCallParams";
 export type { DynamicToolCallResponse } from "./DynamicToolCallResponse";
 export type { DynamicToolCallStatus } from "./DynamicToolCallStatus";
 export type { DynamicToolSpec } from "./DynamicToolSpec";
+export type { EffectiveInitContext } from "./EffectiveInitContext";
 export type { ErrorNotification } from "./ErrorNotification";
 export type { EventCommandEvent } from "./EventCommandEvent";
 export type { EventCommandEventKind } from "./EventCommandEventKind";

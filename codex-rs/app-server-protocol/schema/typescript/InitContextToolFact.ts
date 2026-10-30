@@ -4,4 +4,4 @@
 import type { InitContextToolInputSchema } from "./InitContextToolInputSchema";
 import type { JsonValue } from "./serde_json/JsonValue";
 
-export type InitContextToolFact = { auditJson: JsonValue, inputSchema: InitContextToolInputSchema, };
+export type InitContextToolFact = { namespace?: string, name?: string, description?: string, auditJson: JsonValue, inputSchema: InitContextToolInputSchema, };

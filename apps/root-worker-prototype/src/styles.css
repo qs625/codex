@@ -9986,11 +9986,110 @@ body.macos-window-chrome
 
 .context-inspector-status-groups,
 .context-inspector-collection,
+.context-inspector-tool-groups,
 .context-inspector-tool-details {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 7px;
   margin-top: 10px;
+}
+
+.json-schema-viewer {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  max-height: min(52vh, 520px);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid rgba(16, 24, 40, 0.08);
+  border-radius: 9px;
+  background: #fff;
+  color: #17202a;
+  overflow-wrap: anywhere;
+}
+
+.json-schema-node {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border-left: 2px solid rgba(37, 99, 235, 0.16);
+}
+
+.json-schema-node > header {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.json-schema-node > header strong {
+  min-width: 0;
+  font: 650 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.json-schema-node > p {
+  margin: 5px 0 0;
+  color: #475467;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.json-schema-type,
+.json-schema-required {
+  flex: none;
+  color: #2563eb;
+  font: 600 9px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.json-schema-required {
+  color: #a15c05;
+}
+
+.json-schema-facts,
+.json-schema-children {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.json-schema-children {
+  margin-left: 8px;
+}
+
+.json-schema-group-label {
+  color: #667085;
+  font-size: 9px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.json-schema-value {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.35fr) minmax(0, 1fr);
+  gap: 6px;
+  font-size: 9px;
+}
+
+.json-schema-value > span {
+  color: #667085;
+}
+
+.json-schema-value code {
+  min-width: 0;
+  color: #344054;
+  white-space: pre-wrap;
+}
+
+.json-schema-limit {
+  margin: 6px 0;
+  color: #a15c05;
+  font-size: 9px;
 }
 
 .context-inspector-semantic-group {
@@ -10032,6 +10131,9 @@ body.macos-window-chrome
 }
 
 .context-inspector-disclosure > div {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   padding: 0 10px 10px 29px;
 }
 
@@ -10069,6 +10171,8 @@ body.macos-window-chrome
 }
 
 .context-inspector-nested-disclosure {
+  min-width: 0;
+  max-width: 100%;
   margin-top: 6px;
   border-top: 1px solid rgba(16, 24, 40, 0.06);
 }

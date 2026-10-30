@@ -1,4 +1,5 @@
 use super::*;
+use app_server_protocol::EffectiveInitContext;
 use app_server_protocol::GitInfo as ApiGitInfo;
 use app_server_protocol::ThreadLifecycleActiveFlag;
 #[cfg(test)]
@@ -67,6 +68,7 @@ struct ListedThreadProjection {
 struct ThreadReadView {
     thread: Thread,
     persisted_items: Option<Vec<RolloutItem>>,
+    effective_init_context: Option<EffectiveInitContext>,
 }
 
 impl ThreadListQuery {
@@ -288,6 +290,7 @@ impl ThreadRequestProcessor {
         let ThreadReadView {
             mut thread,
             persisted_items,
+            effective_init_context,
         } = self
             .read_thread_view(thread_uuid, include_turns)
             .await
@@ -322,6 +325,7 @@ impl ThreadRequestProcessor {
             .unwrap_or_default();
         Ok(ThreadReadResponse {
             thread,
+            effective_init_context,
             run_config,
             runtime_restart_history,
         })
@@ -595,7 +599,7 @@ impl ThreadRequestProcessor {
                         "ephemeral threads do not support includeTurns".to_string(),
                     ));
                 }
-                let runtime_thread = match self
+                let runtime_view = match self
                     .project_runtime_thread_for_read(
                         thread_id,
                         live_snapshot,
@@ -603,7 +607,7 @@ impl ThreadRequestProcessor {
                     )
                     .await
                 {
-                    Ok(thread) => thread,
+                    Ok(view) => view,
                     Err(ThreadReadViewError::InvalidRequest(message))
                         if Self::is_include_turns_unavailable_before_first_user_message(
                             &message,
@@ -614,10 +618,15 @@ impl ThreadRequestProcessor {
                     Err(err) => return Err(err),
                 };
                 ThreadReadView {
-                    thread: runtime_thread.unwrap_or_else(|| {
-                        build_thread_from_live_snapshot(thread_id, live_snapshot)
-                    }),
+                    thread: runtime_view
+                        .as_ref()
+                        .map(|(thread, _)| thread.clone())
+                        .unwrap_or_else(|| {
+                            build_thread_from_live_snapshot(thread_id, live_snapshot)
+                        }),
                     persisted_items: None,
+                    effective_init_context: runtime_view
+                        .and_then(|(_, effective_init_context)| effective_init_context),
                 }
             } else if let Some(view) = self
                 .load_persisted_thread_for_read(thread_id, include_turns)
@@ -632,13 +641,17 @@ impl ThreadRequestProcessor {
                 )));
             }
         } else if let Some(live_snapshot) = live_snapshot.as_ref() {
-            let thread = self
+            let runtime_view = self
                 .project_runtime_thread_for_read(thread_id, live_snapshot, include_turns)
-                .await?
-                .unwrap_or_else(|| build_thread_from_live_snapshot(thread_id, live_snapshot));
+                .await?;
             ThreadReadView {
-                thread,
+                thread: runtime_view
+                    .as_ref()
+                    .map(|(thread, _)| thread.clone())
+                    .unwrap_or_else(|| build_thread_from_live_snapshot(thread_id, live_snapshot)),
                 persisted_items: None,
+                effective_init_context: runtime_view
+                    .and_then(|(_, effective_init_context)| effective_init_context),
             }
         } else if let Some(view) = self
             .load_persisted_thread_for_read(thread_id, include_turns)
@@ -829,6 +842,9 @@ impl ThreadRequestProcessor {
                 .await;
                 Ok(Some(ThreadReadView {
                     thread,
+                    effective_init_context: history.as_ref().and_then(|history| {
+                        effective_init_context_from_display_items(&history.items)
+                    }),
                     persisted_items: history.map(|history| history.items),
                 }))
             }
@@ -854,7 +870,7 @@ impl ThreadRequestProcessor {
         thread_id: ThreadId,
         live_snapshot: &thread_service_api::LiveThreadSnapshot,
         include_turns: bool,
-    ) -> Result<Option<Thread>, ThreadReadViewError> {
+    ) -> Result<Option<(Thread, Option<EffectiveInitContext>)>, ThreadReadViewError> {
         let display_snapshot = self
             .live_thread_history
             .live_thread_display_snapshot(thread_id)
@@ -864,11 +880,16 @@ impl ThreadRequestProcessor {
                     "failed to read authoritative live thread display snapshot: {err}"
                 ))
             })?;
-        Ok(Some(project_thread_from_runtime_snapshots(
-            thread_id,
-            live_snapshot,
-            display_snapshot,
-            include_turns,
+        let effective_init_context =
+            effective_init_context_from_display_items(&display_snapshot.items);
+        Ok(Some((
+            project_thread_from_runtime_snapshots(
+                thread_id,
+                live_snapshot,
+                display_snapshot,
+                include_turns,
+            ),
+            effective_init_context,
         )))
     }
 
@@ -1106,6 +1127,90 @@ impl ThreadRequestProcessor {
                 "thread",
             );
         }
+    }
+}
+
+fn effective_init_context_from_display_items(
+    items: &[RolloutItem],
+) -> Option<EffectiveInitContext> {
+    let mut turn_contexts: Vec<(String, Option<String>)> = Vec::new();
+    for item in items {
+        match item {
+            RolloutItem::EventMsg(EventMsg::TurnStarted(event)) => {
+                if !event.turn_id.is_empty()
+                    && !turn_contexts
+                        .iter()
+                        .any(|(turn_id, _)| turn_id == &event.turn_id)
+                {
+                    turn_contexts.push((event.turn_id.clone(), None));
+                }
+            }
+            RolloutItem::TurnContext(context) => {
+                let Some(turn_id) = context
+                    .turn_id
+                    .as_deref()
+                    .filter(|turn_id| !turn_id.is_empty())
+                else {
+                    continue;
+                };
+                let context_id = context.init_context_snapshot.as_ref().and_then(|snapshot| {
+                    let display_item = snapshot.prepared_display_item.as_ref()?;
+                    if display_item.id.is_empty()
+                        || !matches!(
+                            display_item.kind.as_ref(),
+                            Some(
+                                protocol::items::InjectedContextKind::Initialization
+                                    | protocol::items::InjectedContextKind::CompactionBoundary
+                            )
+                        )
+                        || snapshot
+                            .assembly
+                            .as_ref()
+                            .is_some_and(|assembly| assembly.id != display_item.id)
+                    {
+                        return None;
+                    }
+                    Some(display_item.id.clone())
+                });
+                if let Some((_, existing_context_id)) = turn_contexts
+                    .iter_mut()
+                    .rev()
+                    .find(|(existing_turn_id, _)| existing_turn_id == turn_id)
+                {
+                    if context_id.is_some() {
+                        *existing_context_id = context_id;
+                    }
+                } else {
+                    turn_contexts.push((turn_id.to_string(), context_id));
+                }
+            }
+            RolloutItem::EventMsg(EventMsg::ThreadRolledBack(event)) => {
+                let rollback_count = usize::try_from(event.num_turns).unwrap_or(usize::MAX);
+                turn_contexts.truncate(turn_contexts.len().saturating_sub(rollback_count));
+            }
+            _ => {}
+        }
+    }
+
+    let mut effective: Option<EffectiveInitContext> = None;
+    for (turn_id, context_id) in turn_contexts {
+        if let Some(context_id) = context_id {
+            update_effective_init_context(&mut effective, &context_id, &turn_id);
+        }
+    }
+    effective
+}
+
+fn update_effective_init_context(
+    effective: &mut Option<EffectiveInitContext>,
+    id: &str,
+    turn_id: &str,
+) {
+    if effective.as_ref().is_none_or(|current| current.id != id) {
+        *effective = Some(EffectiveInitContext {
+            id: id.to_string(),
+            effective_from_turn_id: turn_id.to_string(),
+        });
     }
 }
 
@@ -1463,6 +1568,144 @@ mod tests {
     use std::sync::atomic::Ordering;
     use thread_service_api::ThreadRuntimeStatus;
     use tokio::sync::Barrier;
+
+    #[test]
+    fn effective_init_context_keeps_first_turn_for_each_identity() {
+        let mut effective = None;
+        update_effective_init_context(&mut effective, "context-a", "turn-1");
+        update_effective_init_context(&mut effective, "context-a", "turn-2");
+        assert_eq!(
+            effective,
+            Some(EffectiveInitContext {
+                id: "context-a".to_string(),
+                effective_from_turn_id: "turn-1".to_string(),
+            })
+        );
+
+        update_effective_init_context(&mut effective, "context-b", "turn-4");
+        update_effective_init_context(&mut effective, "context-b", "turn-5");
+        assert_eq!(
+            effective,
+            Some(EffectiveInitContext {
+                id: "context-b".to_string(),
+                effective_from_turn_id: "turn-4".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn effective_init_context_reduces_typed_rollout_items_with_rollback() {
+        fn turn_context(
+            turn_id: &str,
+            context_id: &str,
+            kind: protocol::items::InjectedContextKind,
+        ) -> RolloutItem {
+            RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+                turn_id: Some(turn_id.to_string()),
+                trace_id: None,
+                cwd: PathBuf::from("/tmp"),
+                current_date: None,
+                timezone: None,
+                approval_policy: AskForApproval::Never,
+                sandbox_policy: SandboxPolicy::DangerFullAccess,
+                permission_profile: None,
+                network: None,
+                file_system_sandbox_policy: None,
+                model: "test-model".to_string(),
+                personality: None,
+                collaboration_mode: None,
+                realtime_active: None,
+                effort: None,
+                summary: protocol::config_types::ReasoningSummary::Auto,
+                user_instructions: None,
+                developer_instructions: None,
+                init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                    developer_sections: Vec::new(),
+                    contextual_user_sections: Vec::new(),
+                    prepared_display_item: Some(protocol::items::InjectedContextItem {
+                        id: context_id.to_string(),
+                        kind: Some(kind),
+                        injection_reason: None,
+                        title: "Init Context".to_string(),
+                        preview: String::new(),
+                        sections: Vec::new(),
+                    }),
+                    assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                        id: context_id.to_string(),
+                        injection_reason: None,
+                        sections: Vec::new(),
+                    }),
+                }),
+                final_output_json_schema: None,
+                truncation_policy: None,
+            })
+        }
+
+        let ordinary_initialization = vec![turn_context(
+            "turn-1",
+            "context-a",
+            protocol::items::InjectedContextKind::Initialization,
+        )];
+        assert_eq!(
+            effective_init_context_from_display_items(&ordinary_initialization),
+            Some(EffectiveInitContext {
+                id: "context-a".to_string(),
+                effective_from_turn_id: "turn-1".to_string(),
+            })
+        );
+
+        let compacted_then_rolled_back = vec![
+            turn_context(
+                "turn-1",
+                "context-a",
+                protocol::items::InjectedContextKind::Initialization,
+            ),
+            turn_context(
+                "turn-2",
+                "context-b",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+            ),
+            RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+                protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+            )),
+        ];
+        assert_eq!(
+            effective_init_context_from_display_items(&compacted_then_rolled_back),
+            Some(EffectiveInitContext {
+                id: "context-a".to_string(),
+                effective_from_turn_id: "turn-1".to_string(),
+            })
+        );
+
+        let compacted = &compacted_then_rolled_back[..2];
+        assert_eq!(
+            effective_init_context_from_display_items(compacted),
+            Some(EffectiveInitContext {
+                id: "context-b".to_string(),
+                effective_from_turn_id: "turn-2".to_string(),
+            })
+        );
+
+        let tools_item_does_not_replace_current = vec![
+            turn_context(
+                "turn-1",
+                "context-a",
+                protocol::items::InjectedContextKind::Initialization,
+            ),
+            turn_context(
+                "turn-2",
+                "context-a:tools",
+                protocol::items::InjectedContextKind::InitializationTools,
+            ),
+        ];
+        assert_eq!(
+            effective_init_context_from_display_items(&tools_item_does_not_replace_current),
+            Some(EffectiveInitContext {
+                id: "context-a".to_string(),
+                effective_from_turn_id: "turn-1".to_string(),
+            })
+        );
+    }
 
     fn stored_thread_for_filter(source: SessionSource, cwd: PathBuf) -> StoredThread {
         let timestamp = DateTime::<Utc>::from_timestamp(1_700_000_000, 0).expect("timestamp");

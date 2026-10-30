@@ -2809,8 +2809,26 @@
     "InitContextToolFact": {
       "properties": {
         "auditJson": true,
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "inputSchema": {
           "$ref": "#/definitions/InitContextToolInputSchema"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

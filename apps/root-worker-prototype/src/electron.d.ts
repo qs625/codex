@@ -285,7 +285,13 @@ declare global {
       readThread: (
         threadId: string,
         includeTurns?: boolean,
-      ) => Promise<{ thread: unknown }>;
+      ) => Promise<{
+        thread: unknown;
+        effectiveInitContext?: {
+          id: string;
+          effectiveFromTurnId: string;
+        } | null;
+      }>;
       setThreadRunConfig: (payload: {
         threadId: string;
         model: string;

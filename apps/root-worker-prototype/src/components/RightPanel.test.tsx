@@ -170,14 +170,6 @@ test("init context panel is a persistent route without a close control", () => {
   const markup = renderToStaticMarkup(
     <ContextInspectorPanel
       threadId="thread-1"
-      snapshots={[
-        {
-          item,
-          ordinal: 1,
-          timestampMs: 1_785_737_385_000,
-          turnId: "turn-1",
-        },
-      ]}
       item={item}
       requestedItemId={item.id}
       selectedSectionIndex={null}
@@ -189,9 +181,10 @@ test("init context panel is a persistent route without a close control", () => {
   assert.match(markup, /aria-labelledby="context-inspector-title"/);
   assert.match(markup, /id="context-inspector-title"/);
   assert.match(markup, /Init Context/);
-  assert.match(markup, /aria-label="Init Context snapshot"/);
+  assert.doesNotMatch(markup, /Init Context snapshot|timeline|After compact/);
+  assert.match(markup, /Current effective context/);
   assert.doesNotMatch(markup, /Close Context Inspector/);
-  assert.match(markup, /Context after compaction/);
+  assert.match(markup, /Current Context/);
   assert.match(markup, /Tools/);
   assert.doesNotMatch(markup, /Thread Analysis/);
 });
@@ -214,7 +207,7 @@ test("init context is a persistent typed RightPanel route", () => {
   );
   assert.match(
     selectionHandler,
-    /updateInitContextPreference[\s\S]*snapshotId: itemId[\s\S]*setRightPanelView\("context-inspector"\)[\s\S]*setIsRightPanelCollapsed\(false\)/,
+    /effectiveInitContext[\s\S]*updateInitContextPreference[\s\S]*setRightPanelView\("context-inspector"\)[\s\S]*setIsRightPanelCollapsed\(false\)/,
   );
   assert.doesNotMatch(appSource, /previousContextInspectorViewRef|closeContextInspector/);
   assert.doesNotMatch(
@@ -248,9 +241,7 @@ test("init context is an always-enabled selected RightPanel rail view", () => {
     } as const;
   const markup = renderRightPanel(makeThread([]), "context-inspector", null, {
     contextInspectorItem: item,
-    contextInspectorSnapshots: [
-      { item, ordinal: 1, timestampMs: null, turnId: "turn-1" },
-    ],
+    contextInspectorRequestedItemId: item.id,
   });
 
   assert.match(markup, /aria-label="Init Context"/);
@@ -263,32 +254,24 @@ test("init context is an always-enabled selected RightPanel rail view", () => {
   assert.doesNotMatch(markup, /<h2>Thread Analysis<\/h2>/);
 });
 
-test("init context route stays active and enabled without snapshots", () => {
+test("init context route stays active and enabled without current context", () => {
   const markup = renderRightPanel(
     makeThread([]),
     "context-inspector",
     null,
     {
       contextInspectorItem: null,
-      contextInspectorSnapshots: [],
+      contextInspectorRequestedItemId: null,
     },
   );
 
-  assert.match(markup, /No Init Context snapshots/);
+  assert.match(markup, /No current Init Context/);
   assert.match(markup, /aria-label="Init Context"[^>]*aria-current="page"/);
   assert.doesNotMatch(markup, /aria-label="Init Context"[^>]*disabled/);
   assert.doesNotMatch(markup, /<h2>Thread Analysis<\/h2>/);
 });
 
-test("init context keeps snapshot identity atomic and reports newer snapshots", () => {
-  const initial = {
-    type: "injectedContext" as const,
-    id: "context-initial",
-    kind: "initialization" as const,
-    title: "Initial",
-    preview: "Initial snapshot",
-    sections: [{ id: "skills", label: "Skills", text: "initial-only" }],
-  };
+test("init context renders only the typed current identity", () => {
   const compact = {
     type: "injectedContext" as const,
     id: "context-compact",
@@ -301,22 +284,15 @@ test("init context keeps snapshot identity atomic and reports newer snapshots", 
   const markup = renderToStaticMarkup(
     <ContextInspectorPanel
       threadId="thread-1"
-      snapshots={[
-        { item: initial, ordinal: 1, timestampMs: 100, turnId: "turn-1" },
-        { item: compact, ordinal: 2, timestampMs: 200, turnId: "turn-2" },
-      ]}
-      item={initial}
-      requestedItemId={initial.id}
+      item={compact}
+      requestedItemId={compact.id}
       selectedSectionIndex={null}
-      hasNewSnapshot
     />,
   );
 
-  assert.match(markup, /New snapshot available/);
-  assert.match(markup, /Initial snapshot/);
-  assert.doesNotMatch(markup, /latest-only/);
-  assert.match(markup, /Current/);
-  assert.match(markup, /aria-live="polite"/);
+  assert.match(markup, /Latest snapshot/);
+  assert.match(markup, />Tools</);
+  assert.doesNotMatch(markup, /New snapshot available|Snapshot|timeline/);
 });
 
 test("init context exposes stable copy labels and accessible copy status", async () => {
@@ -369,30 +345,19 @@ test("init context exposes stable copy labels and accessible copy status", async
   );
 });
 
-test("init context preserves unavailable requested identity with a latest recovery path", () => {
-  const latest = {
-    type: "injectedContext" as const,
-    id: "context-latest",
-    title: "Latest",
-    preview: "Latest snapshot",
-    sections: [],
-  };
+test("init context reports a missing typed current identity without historical fallback", () => {
   const markup = renderToStaticMarkup(
     <ContextInspectorPanel
       threadId="thread-1"
-      snapshots={[
-        { item: latest, ordinal: 1, timestampMs: null, turnId: "turn-1" },
-      ]}
       item={null}
       requestedItemId="context-missing"
       selectedSectionIndex={null}
     />,
   );
 
-  assert.match(markup, /Snapshot unavailable/);
-  assert.match(markup, /Unavailable snapshot/);
-  assert.match(markup, /View latest snapshot/);
-  assert.doesNotMatch(markup, /Latest snapshot/);
+  assert.match(markup, /Current context unavailable/);
+  assert.match(markup, /Retry current thread/);
+  assert.doesNotMatch(markup, /snapshot|View latest|timeline/i);
 });
 
 test("context inspector renders every structured variant without deriving Markdown cards", () => {
@@ -518,14 +483,30 @@ test("context inspector reports complete, omitted, and unavailable tool schemas"
               type: "tools",
               tools: [
                 {
+                  namespace: "functions",
+                  name: "complete-tool",
+                  description: "Complete tool description",
                   auditJson: { name: "complete-tool" },
                   inputSchema: {
                     status: "complete",
-                    schema: { type: "object" },
+                    schema: {
+                      type: "object",
+                      required: ["mode"],
+                      properties: {
+                        mode: {
+                          type: "string",
+                          enum: ["safe", "fast"],
+                          default: "safe",
+                        },
+                      },
+                    },
                     captured_bytes: 42,
                   },
                 },
                 {
+                  namespace: "functions",
+                  name: "large-tool",
+                  description: "Large tool",
                   auditJson: { name: "large-tool" },
                   inputSchema: {
                     status: "omittedDueToSize",
@@ -534,6 +515,8 @@ test("context inspector reports complete, omitted, and unavailable tool schemas"
                   },
                 },
                 {
+                  namespace: "hosted",
+                  name: "unknown-tool",
                   auditJson: { name: "unknown-tool" },
                   inputSchema: { status: "unavailable" },
                 },
@@ -550,8 +533,14 @@ test("context inspector reports complete, omitted, and unavailable tool schemas"
   assert.match(markup, /Schema omitted · 900\/800 bytes/);
   assert.match(markup, /Schema unavailable/);
   assert.match(markup, /complete-tool/);
+  assert.match(markup, /functions\.complete-tool/);
+  assert.match(markup, /Complete tool description/);
+  assert.match(markup, /Allowed values/);
+  assert.match(markup, /Default/);
+  assert.match(markup, /required/);
   assert.match(markup, /large-tool/);
   assert.match(markup, /unknown-tool/);
+  assert.doesNotMatch(markup, /Tool 1|Tool 2|Tool 3/);
 });
 
 test("context inspector falls back to byte-unchanged audit text without structured facts", () => {
@@ -631,7 +620,7 @@ test("context inspector keeps large skill collections collapsed with accessible 
     />,
   );
 
-  assert.match(markup, /Initialization Context/);
+  assert.match(markup, /Current Context/);
   assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 63);
   assert.equal((markup.match(/aria-controls=/g) ?? []).length, 63);
   assert.doesNotMatch(markup, /Collapse all/);
@@ -883,9 +872,6 @@ function renderRightPanel(
     contextInspectorItem?: React.ComponentProps<
       typeof RightPanel
     >["contextInspectorItem"];
-    contextInspectorSnapshots?: React.ComponentProps<
-      typeof RightPanel
-    >["contextInspectorSnapshots"];
   },
 ) {
   if (
@@ -955,7 +941,6 @@ function renderRightPanel(
       modelContextWindowOverride={options?.modelContextWindowOverride}
       todoItems={options?.todoItems ?? []}
       contextInspectorItem={options?.contextInspectorItem}
-      contextInspectorSnapshots={options?.contextInspectorSnapshots}
       contextInspectorRequestedItemId={options?.contextInspectorItem?.id ?? null}
       onSelectContextInspectorSection={() => {}}
     />,

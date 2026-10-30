@@ -237,6 +237,15 @@ pub struct InitContextRunningCommandFact {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct InitContextToolFact {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub namespace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
     pub audit_json: Value,
     pub input_schema: InitContextToolInputSchema,
 }
@@ -333,6 +342,9 @@ mod init_context_assembly_tests {
             text: "[]".to_string(),
             structured: Some(InitContextStructured::Tools {
                 tools: vec![InitContextToolFact {
+                    namespace: None,
+                    name: None,
+                    description: None,
                     audit_json: json!({"type": "future_tool", "name": "opaque"}),
                     input_schema: InitContextToolInputSchema::Unavailable,
                 }],

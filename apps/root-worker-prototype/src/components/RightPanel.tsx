@@ -33,6 +33,7 @@ import {
   BrowserPanel,
   type BrowserWorkspaceTabDescriptor,
 } from "./BrowserPanel";
+import { JsonSchemaViewer } from "./JsonSchemaViewer";
 import { TerminalPanel } from "./TerminalPanel";
 import { LocalImagePreview } from "./Conversation";
 import { countActiveCommandItemsWithProcess } from "../lib/activeCommands";
@@ -69,7 +70,6 @@ import {
   initialContextInspectorUiState,
   reduceContextInspectorUiState,
   type ContextInspectorMode,
-  type InitContextSnapshot,
   type InjectedContextItem,
 } from "../lib/contextInspector";
 import {
@@ -284,18 +284,14 @@ export function RightPanel({
   thread,
   modelContextWindowOverride,
   todoItems,
-  contextInspectorSnapshots = [],
   contextInspectorItem,
   contextInspectorRequestedItemId = null,
   contextInspectorSelectedSectionIndex = null,
   contextInspectorModes = {},
-  contextInspectorHasNewSnapshot = false,
   contextInspectorLoading = false,
-  onDismissNewContextSnapshot,
-  onSelectContextInspectorSnapshot,
+  onRetryContextInspector,
   onSelectContextInspectorSection,
   onUpdateContextInspectorMode,
-  onViewLatestContextSnapshot,
 }: {
   activeView: RightPanelView;
   browserNativeOverlayActive?: boolean;
@@ -364,21 +360,17 @@ export function RightPanel({
   thread: Thread | null;
   modelContextWindowOverride?: number | null;
   todoItems: TodoCardItem[];
-  contextInspectorSnapshots?: InitContextSnapshot[];
   contextInspectorItem?: InjectedContextItem | null;
   contextInspectorRequestedItemId?: string | null;
   contextInspectorSelectedSectionIndex?: number | null;
   contextInspectorModes?: Record<string, ContextInspectorMode>;
-  contextInspectorHasNewSnapshot?: boolean;
   contextInspectorLoading?: boolean;
-  onDismissNewContextSnapshot?: () => void;
-  onSelectContextInspectorSnapshot?: (snapshotId: string) => void;
+  onRetryContextInspector?: () => void;
   onSelectContextInspectorSection?: (sectionIndex: number | null) => void;
   onUpdateContextInspectorMode?: (
     sectionKey: string,
     mode: ContextInspectorMode,
   ) => void;
-  onViewLatestContextSnapshot?: () => void;
 }) {
   const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
   const threadAnalysis = buildThreadAnalysis(
@@ -699,18 +691,14 @@ export function RightPanel({
               <ContextInspectorPanel
                 threadId={thread?.id ?? null}
                 scrollMemory={initContextScrollByThreadRef.current}
-                snapshots={contextInspectorSnapshots}
                 item={contextInspectorItem}
                 requestedItemId={contextInspectorRequestedItemId}
                 selectedSectionIndex={contextInspectorSelectedSectionIndex}
                 modes={contextInspectorModes}
-                hasNewSnapshot={contextInspectorHasNewSnapshot}
                 loading={contextInspectorLoading}
-                onDismissNewSnapshot={onDismissNewContextSnapshot}
-                onSelectSnapshot={onSelectContextInspectorSnapshot}
+                onRetry={onRetryContextInspector}
                 onSelectSection={onSelectContextInspectorSection}
                 onUpdateMode={onUpdateContextInspectorMode}
-                onViewLatest={onViewLatestContextSnapshot}
               />
             ) : activeView === "skills" ? (
               <ThreadAnalysisPanel
@@ -818,10 +806,7 @@ export function RightPanel({
                 view: "context-inspector",
                 label: "Init Context",
                 icon: <DocumentIcon />,
-                badge:
-                  contextInspectorSnapshots.length > 0
-                    ? String(contextInspectorSnapshots.length)
-                    : "",
+                badge: contextInspectorItem ? "1" : "",
               },
               {
                 view: "preview",
@@ -1605,38 +1590,29 @@ export function ContextInspector({
 export function ContextInspectorPanel({
   threadId,
   scrollMemory,
-  snapshots,
   item,
   requestedItemId,
   selectedSectionIndex,
   modes = {},
-  hasNewSnapshot = false,
   loading = false,
-  onDismissNewSnapshot,
-  onSelectSnapshot,
+  onRetry,
   onSelectSection,
   onUpdateMode,
-  onViewLatest,
 }: {
   threadId: string | null;
   scrollMemory?: Map<string, number>;
-  snapshots: InitContextSnapshot[];
   item: InjectedContextItem | null;
   requestedItemId: string | null;
   selectedSectionIndex: number | null;
   modes?: Record<string, ContextInspectorMode>;
-  hasNewSnapshot?: boolean;
   loading?: boolean;
-  onDismissNewSnapshot?: () => void;
-  onSelectSnapshot?: (snapshotId: string) => void;
+  onRetry?: () => void;
   onSelectSection?: (sectionIndex: number | null) => void;
   onUpdateMode?: (
     sectionKey: string,
     mode: ContextInspectorMode,
   ) => void;
-  onViewLatest?: () => void;
 }) {
-  const latestSnapshot = snapshots.at(-1) ?? null;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (threadId && scrollRef.current) {
@@ -1657,7 +1633,7 @@ export function ContextInspectorPanel({
             <h2 id="context-inspector-title" tabIndex={-1}>
               Init Context
             </h2>
-            <span>Thread snapshots</span>
+            <span>Current effective context</span>
           </div>
           {item && selectedSectionIndex !== null ? (
             <button
@@ -1680,133 +1656,41 @@ export function ContextInspectorPanel({
         >
           {loading ? (
             <section className="context-inspector-empty" role="status">
-              <strong>Loading snapshot</strong>
-              <span>Reading typed Init Context history for this thread.</span>
+              <strong>Loading current context</strong>
+              <span>Reading the typed effective context for this thread.</span>
             </section>
-          ) : snapshots.length === 0 && requestedItemId === null ? (
+          ) : requestedItemId === null ? (
             <section className="context-inspector-empty">
-              <strong>No Init Context snapshots</strong>
+              <strong>No current Init Context</strong>
               <span>
-                This thread has no typed injected context history yet.
+                This thread has no typed effective context available.
               </span>
             </section>
+          ) : !item ? (
+            <section className="context-inspector-unavailable" role="alert">
+              <strong>Current context unavailable</strong>
+              <span>
+                The typed effective context identity is not present in this
+                thread replay.
+              </span>
+              <button type="button" onClick={onRetry}>
+                Retry current thread
+              </button>
+            </section>
           ) : (
-            <>
-              <label className="context-inspector-snapshot-selector">
-                <span>Snapshot</span>
-                <select
-                  aria-label="Init Context snapshot"
-                  value={item?.id ?? requestedItemId ?? ""}
-                  onChange={(event) => onSelectSnapshot?.(event.target.value)}
-                >
-                  {!item && requestedItemId ? (
-                    <option value={requestedItemId}>
-                      Unavailable snapshot
-                    </option>
-                  ) : null}
-                  {[...snapshots].reverse().map((snapshot) => (
-                    <option
-                      key={snapshot.item.id}
-                      value={snapshot.item.id}
-                    >
-                      {contextInspectorSnapshotLabel(snapshot)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <ol
-                className="context-inspector-timeline"
-                aria-label="Init Context timeline"
-              >
-                {snapshots.map((snapshot) => {
-                  const selected = snapshot.item.id === item?.id;
-                  const current =
-                    snapshot.item.id === latestSnapshot?.item.id;
-                  return (
-                    <li key={snapshot.item.id}>
-                      <button
-                        type="button"
-                        className={selected ? "selected" : ""}
-                        aria-pressed={selected}
-                        onClick={() =>
-                          onSelectSnapshot?.(snapshot.item.id)
-                        }
-                      >
-                        <span>{contextInspectorTitle(snapshot.item)}</span>
-                        <small>
-                          {formatInitContextSnapshotTime(
-                            snapshot.timestampMs,
-                          )}
-                          {current ? " · Current" : ""}
-                        </small>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-              {hasNewSnapshot ? (
-                <section
-                  className="context-inspector-new-snapshot"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <div>
-                    <strong>New snapshot available</strong>
-                    <span>Your current snapshot and scroll are unchanged.</span>
-                  </div>
-                  <button type="button" onClick={onViewLatest}>
-                    View
-                  </button>
-                  <button type="button" onClick={onDismissNewSnapshot}>
-                    Dismiss
-                  </button>
-                </section>
-              ) : null}
-              {!item && requestedItemId ? (
-                <section className="context-inspector-unavailable" role="alert">
-                  <strong>Snapshot unavailable</strong>
-                  <span>
-                    The requested typed snapshot is no longer present in this
-                    thread replay.
-                  </span>
-                  {latestSnapshot ? (
-                    <button type="button" onClick={onViewLatest}>
-                      View latest snapshot
-                    </button>
-                  ) : null}
-                </section>
-              ) : item ? (
-                <ContextInspector
-                  item={item}
-                  modes={modes}
-                  selectedSectionIndex={selectedSectionIndex}
-                  showHeader={false}
-                  onSelectSection={onSelectSection}
-                  onUpdateMode={onUpdateMode}
-                />
-              ) : null}
-            </>
+            <ContextInspector
+              item={item}
+              modes={modes}
+              selectedSectionIndex={selectedSectionIndex}
+              showHeader={false}
+              onSelectSection={onSelectSection}
+              onUpdateMode={onUpdateMode}
+            />
           )}
         </div>
       </div>
     </aside>
   );
-}
-
-function contextInspectorSnapshotLabel(snapshot: InitContextSnapshot) {
-  return `${contextInspectorTitle(snapshot.item)} #${snapshot.ordinal} · ${formatInitContextSnapshotTime(snapshot.timestampMs)}`;
-}
-
-function formatInitContextSnapshotTime(timestampMs: number | null) {
-  if (timestampMs === null) {
-    return "Time unavailable";
-  }
-  return new Date(timestampMs).toLocaleString([], {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 function ContextInspectorOverview({
@@ -2343,34 +2227,43 @@ function StructuredContextFacts({
       );
     case "tools":
       return (
-        <SemanticGroup title={`Captured tools (${structured.tools.length})`}>
+        <div className="context-inspector-tool-groups">
           {structured.tools.length === 0 ? (
             <TypedEmpty copy="No tools captured" />
           ) : (
-            <CollectionRenderer
-              emptyCopy="No tools captured"
-              items={structured.tools.map((tool, toolIndex) => ({
-                key: `${toolIndex}`,
-                title: `Tool ${toolIndex + 1}`,
-                summary: toolSchemaStatus(tool.inputSchema),
-                meta: "Provider-facing audit",
-                detail: (
-                  <ToolDetails
-                    tool={tool}
-                    toolIndex={toolIndex}
-                    sectionKey={sectionKey}
-                    expandedKeys={expandedKeys}
-                    onToggle={onToggle}
-                  />
-                ),
-              }))}
-              sectionKey={sectionKey}
-              rendererKind="tools"
-              expandedKeys={expandedKeys}
-              onToggle={onToggle}
-            />
+            toolGroups(structured.tools).map(([namespace, tools]) => (
+              <SemanticGroup
+                key={namespace}
+                title={`${namespace} (${tools.length})`}
+              >
+                <CollectionRenderer
+                  emptyCopy="No tools captured"
+                  items={tools.map(({ tool, index }) => ({
+                    key: tool.name ?? `${index}`,
+                    title: canonicalToolName(tool),
+                    summary:
+                      tool.description?.trim() ||
+                      "No description captured",
+                    meta: toolSchemaStatus(tool.inputSchema),
+                    detail: (
+                      <ToolDetails
+                        tool={tool}
+                        toolIndex={index}
+                        sectionKey={sectionKey}
+                        expandedKeys={expandedKeys}
+                        onToggle={onToggle}
+                      />
+                    ),
+                  }))}
+                  sectionKey={sectionKey}
+                  rendererKind={`tools:${namespace}`}
+                  expandedKeys={expandedKeys}
+                  onToggle={onToggle}
+                />
+              </SemanticGroup>
+            ))
           )}
-        </SemanticGroup>
+        </div>
       );
     default:
       return assertNever(structured);
@@ -2460,6 +2353,12 @@ function ToolDetails({
 }) {
   return (
     <div className="context-inspector-tool-details">
+      <ContextFactList
+        facts={[
+          ["Description", tool.description ?? "Unavailable"],
+          ["Schema status", toolSchemaStatus(tool.inputSchema)],
+        ]}
+      />
       <NestedDisclosure
         title="Input schema"
         summary={toolSchemaStatus(tool.inputSchema)}
@@ -2468,7 +2367,7 @@ function ToolDetails({
         onToggle={onToggle}
       >
         {tool.inputSchema.status === "complete" ? (
-          <pre>{JSON.stringify(tool.inputSchema.schema, null, 2)}</pre>
+          <JsonSchemaViewer schema={tool.inputSchema.schema} />
         ) : (
           <TypedEmpty copy={toolSchemaStatus(tool.inputSchema)} />
         )}
@@ -2484,6 +2383,38 @@ function ToolDetails({
       </NestedDisclosure>
     </div>
   );
+}
+
+type StructuredTool = Extract<
+  NonNullable<
+    ReturnType<typeof buildContextSectionPresentation>["structured"]
+  >,
+  { type: "tools" }
+>["tools"][number];
+
+function toolGroups(
+  tools: StructuredTool[],
+): Array<[string, Array<{ tool: StructuredTool; index: number }>]> {
+  const groups = new Map<
+    string,
+    Array<{ tool: StructuredTool; index: number }>
+  >();
+  tools.forEach((tool, index) => {
+    const namespace = tool.namespace?.trim() || "Unavailable namespace";
+    const group = groups.get(namespace) ?? [];
+    group.push({ tool, index });
+    groups.set(namespace, group);
+  });
+  return [...groups.entries()].sort(([left], [right]) =>
+    left.localeCompare(right),
+  );
+}
+
+function canonicalToolName(tool: StructuredTool) {
+  const namespace = tool.namespace?.trim();
+  const name = tool.name?.trim();
+  if (!name) return "Unavailable tool name";
+  return namespace ? `${namespace}.${name}` : name;
 }
 
 function NestedDisclosure({

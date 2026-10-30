@@ -1111,6 +1111,11 @@ pub struct ThreadReadParams {
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadReadResponse {
     pub thread: Thread,
+    /// Current model-visible Init Context identity for this thread. This is
+    /// projected from durable TurnContext facts, not inferred from display order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub effective_init_context: Option<EffectiveInitContext>,
     /// Atomic persisted run configuration, when this thread has an explicit
     /// current-state fact.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1119,6 +1124,15 @@ pub struct ThreadReadResponse {
     /// Ordered durable restart recovery facts reconstructed from this thread's rollout.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runtime_restart_history: Vec<RuntimeRestartHistoryEvent>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct EffectiveInitContext {
+    pub id: String,
+    pub effective_from_turn_id: String,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
