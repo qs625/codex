@@ -561,6 +561,77 @@ pub(crate) fn populate_projected_display_turns_from_owned_rollout_items(
     apply_projected_display_turns(thread, turns);
 }
 
+pub(crate) fn restore_legacy_init_context_display_fact(
+    thread: &mut Thread,
+    facts: &[thread_service::legacy_init_context::LegacyInitContextDisplayFact],
+    effective_id: Option<&str>,
+    effective_from_turn_id: Option<&str>,
+) {
+    let (Some(effective_id), Some(effective_from_turn_id)) = (effective_id, effective_from_turn_id)
+    else {
+        return;
+    };
+    let Some(fact) = facts
+        .iter()
+        .find(|fact| fact.item.id == effective_id && fact.turn_id == effective_from_turn_id)
+    else {
+        return;
+    };
+    if thread
+        .turns
+        .iter()
+        .flat_map(|turn| turn.items.iter())
+        .any(|item| {
+            matches!(
+                item,
+                ThreadItem::InjectedContext { id, .. } if id == effective_id
+            )
+        })
+    {
+        return;
+    }
+    let context = &fact.item;
+    let item = ThreadItem::InjectedContext {
+        id: context.id.clone(),
+        kind: context.kind.clone(),
+        injection_reason: context.injection_reason.clone(),
+        title: context.title.clone(),
+        preview: context.preview.clone(),
+        sections: context
+            .sections
+            .iter()
+            .map(|section| app_server_protocol::InjectedContextSection {
+                id: section.id.clone(),
+                kind: section.kind.clone(),
+                channel: section.channel.clone(),
+                placement: section.placement.clone(),
+                order: section.order,
+                label: section.label.clone(),
+                text: section.text.clone(),
+                structured: section.structured.clone(),
+            })
+            .collect(),
+    };
+    if let Some(turn) = thread.turns.iter_mut().find(|turn| turn.id == fact.turn_id) {
+        turn.items.insert(0, item);
+        turn.items_view = TurnItemsView::Full;
+        return;
+    }
+    thread.turns.insert(
+        0,
+        Turn {
+            id: fact.turn_id.clone(),
+            items: vec![item],
+            items_view: TurnItemsView::Full,
+            status: TurnStatus::Completed,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        },
+    );
+}
+
 fn apply_projected_display_turns(thread: &mut Thread, turns: Vec<Turn>) {
     thread.turns = turns;
     apply_runtime_activity_items_from_projected_turns(thread);
