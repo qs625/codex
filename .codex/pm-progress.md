@@ -7,6 +7,19 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
+- id: design-app-browser-annotation-visual-parity
+  owner: `/self/ui_design`
+  checkout: `~/.morpheus/source_workspace`
+  branch: `main`
+  task_type: ui_design_correction
+  depends_on: installed App Annotate Revision 6 and current production Browser annotation
+  files: `.morpheus/design/annotate-self/review.html`; affected storyboard assets only
+  base_commit: `4663556d40eeafccd27b711e9b70bd7fde343647`
+  status: design_revision_in_progress
+  next_action: Capture real installed App and Browser annotation baselines, revise the same authoritative board to use Browser-consistent selection-box and ordinal-badge visual tokens, and obtain the fixed reviewer PASS before requesting user approval.
+  validation: User explicitly reported that the App selection-box ordinal styling is inconsistent with Browser. Preserve the App-specific global entry, prospective/click-only ordinal lifecycle, normal-flow composer card and popup=0 while unifying the visible selection primitive.
+  commit: none
+
 - id: feature-runtime-event-inputs
   owner: unassigned
   checkout: unassigned
