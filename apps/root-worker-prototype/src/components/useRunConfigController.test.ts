@@ -1,0 +1,293 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+import type { RunConfigSelection } from "../lib/runConfig";
+import type { RunModelListResponse, Thread } from "../types";
+import {
+  createRunConfigController,
+  createRunModelCatalogLoader,
+} from "./useRunConfigController";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, reject, resolve };
+}
+
+function selection(model: string): RunConfigSelection {
+  return {
+    model,
+    modelProvider: "openai",
+    reasoningEffort: "high",
+    serviceTier: "priority",
+    contextWindow: 200_000,
+    maxContextWindow: 250_000,
+    autoCompactTokenLimit: 180_000,
+  };
+}
+
+function thread(threadId: string): Thread {
+  return {
+    id: threadId,
+    model: "old-model",
+    modelProvider: "openai",
+    reasoningEffort: "medium",
+    serviceTier: "batch",
+  } as Thread;
+}
+
+function createHarness({
+  persist,
+}: {
+  persist?: (
+    threadId: string,
+    nextSelection: RunConfigSelection,
+  ) => Promise<void>;
+} = {}) {
+  let selectedThreadId: string | null = "thread-a";
+  const events: string[] = [];
+  const projections: Array<{
+    threadId: string;
+    model: string | null;
+  }> = [];
+  let controller!: ReturnType<typeof createRunConfigController>;
+  controller = createRunConfigController({
+    applyThreadSelection: (threadId, nextSelection) => {
+      events.push(
+        `override-before-projection:${
+          controller.threadForSubmit(threadId, thread(threadId))?.model
+        }`,
+      );
+      projections.push({ threadId, model: nextSelection.model });
+    },
+    clearGlobalError: () => events.push("global-error:null"),
+    formatError: (error) =>
+      error instanceof Error ? error.message : String(error),
+    getSelectedThreadId: () => selectedThreadId,
+    persist:
+      persist ??
+      (async (threadId, nextSelection) => {
+        events.push(`persist:${threadId}:${nextSelection.model}`);
+      }),
+    reportGlobalError: (message) => events.push(`global-error:${message}`),
+    setApplying: (threadId, applying) =>
+      events.push(`applying:${threadId}:${applying}`),
+  });
+  return {
+    controller,
+    events,
+    projections,
+    select: (threadId: string | null) => {
+      selectedThreadId = threadId;
+    },
+  };
+}
+
+test("model catalog loader preserves success, failure, finally, and cancellation", async () => {
+  const response = {
+    data: [
+      {
+        id: "model-a",
+        model: "model-a",
+        displayName: "Model A",
+        description: "",
+        hidden: false,
+        supportedReasoningEfforts: [],
+        defaultReasoningEffort: "medium",
+        isDefault: true,
+      },
+    ],
+  } satisfies RunModelListResponse;
+  const successEvents: string[] = [];
+  const success = createRunModelCatalogLoader({
+    applyError: (error) => successEvents.push(`error:${error}`),
+    applyLoading: (loading) => successEvents.push(`loading:${loading}`),
+    applyModels: (models) =>
+      successEvents.push(`models:${models.map((model) => model.model)}`),
+    listModels: async () => response,
+  });
+  await success.load();
+  assert.deepEqual(successEvents, ["models:model-a", "loading:false"]);
+
+  const failureEvents: string[] = [];
+  const failure = createRunModelCatalogLoader({
+    applyError: (error) => failureEvents.push(`error:${error}`),
+    applyLoading: (loading) => failureEvents.push(`loading:${loading}`),
+    applyModels: (models) => failureEvents.push(`models:${models.length}`),
+    listModels: async () => {
+      throw new Error("catalog failed");
+    },
+  });
+  await failure.load();
+  assert.deepEqual(failureEvents, [
+    "models:0",
+    "error:catalog failed",
+    "loading:false",
+  ]);
+
+  const pending = deferred<RunModelListResponse>();
+  const cancelledEvents: string[] = [];
+  const cancelled = createRunModelCatalogLoader({
+    applyError: (error) => cancelledEvents.push(`error:${error}`),
+    applyLoading: (loading) => cancelledEvents.push(`loading:${loading}`),
+    applyModels: () => cancelledEvents.push("models"),
+    listModels: () => pending.promise,
+  });
+  const load = cancelled.load();
+  cancelled.cancel();
+  pending.resolve(response);
+  await load;
+  assert.deepEqual(cancelledEvents, []);
+});
+
+test("same-thread updates dedupe while different threads run concurrently", async () => {
+  const requests = new Map<
+    string,
+    ReturnType<typeof deferred<void>>
+  >();
+  const persistCalls: string[] = [];
+  const harness = createHarness({
+    persist: (threadId) => {
+      persistCalls.push(threadId);
+      const request = deferred<void>();
+      requests.set(threadId, request);
+      return request.promise;
+    },
+  });
+
+  const first = harness.controller.updateSelected(selection("model-a"));
+  const duplicate = harness.controller.updateSelected(selection("ignored"));
+  harness.select("thread-b");
+  const second = harness.controller.updateSelected(selection("model-b"));
+
+  assert.deepEqual(persistCalls, ["thread-a", "thread-b"]);
+  assert.equal(harness.controller.isPending("thread-a"), true);
+  assert.equal(harness.controller.isPending("thread-b"), true);
+  requests.get("thread-a")!.resolve();
+  requests.get("thread-b")!.resolve();
+  await Promise.all([first, duplicate, second]);
+  assert.equal(harness.controller.isPending("thread-a"), false);
+  assert.equal(harness.controller.isPending("thread-b"), false);
+});
+
+test("persist acknowledgement publishes override before thread projection", async () => {
+  const harness = createHarness();
+
+  await harness.controller.updateSelected(selection("new-model"));
+
+  assert.deepEqual(harness.events, [
+    "applying:thread-a:true",
+    "global-error:null",
+    "persist:thread-a:new-model",
+    "override-before-projection:new-model",
+    "applying:thread-a:false",
+  ]);
+  assert.deepEqual(harness.projections, [
+    { threadId: "thread-a", model: "new-model" },
+  ]);
+  assert.equal(
+    harness.controller.threadForSubmit("thread-a", thread("thread-a"))
+      ?.serviceTier,
+    "priority",
+  );
+  assert.equal(
+    harness.controller.contextWindowForThread("thread-a"),
+    200_000,
+  );
+});
+
+test("persist failure reports global error without override or projection", async () => {
+  const harness = createHarness({
+    persist: async () => {
+      throw new Error("persist failed");
+    },
+  });
+
+  await harness.controller.updateSelected(selection("new-model"));
+
+  assert.equal(
+    harness.controller.threadForSubmit("thread-a", thread("thread-a"))
+      ?.model,
+    "old-model",
+  );
+  assert.deepEqual(harness.projections, []);
+  assert.deepEqual(harness.events, [
+    "applying:thread-a:true",
+    "global-error:null",
+    "global-error:persist failed",
+    "applying:thread-a:false",
+  ]);
+});
+
+test("removal deletes only the current override and preserves in-flight completion", async () => {
+  const request = deferred<void>();
+  const harness = createHarness({ persist: () => request.promise });
+  const update = harness.controller.updateSelected(selection("new-model"));
+
+  harness.controller.removeThreads(["thread-a"]);
+  assert.equal(harness.controller.isPending("thread-a"), true);
+  request.resolve();
+  await update;
+
+  assert.equal(
+    harness.controller.threadForSubmit("thread-a", thread("thread-a"))
+      ?.model,
+    "new-model",
+  );
+  assert.deepEqual(harness.projections, [
+    { threadId: "thread-a", model: "new-model" },
+  ]);
+});
+
+test("App retains submit orchestration and exposes no raw controller internals", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const controllerSource = readFileSync(
+    new URL("./useRunConfigController.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.doesNotMatch(
+    appSource,
+    /runConfigOverrideByThreadIdRef|runConfigUpdateGateRef|applyingRunConfigThreadIds|listModels\(|setThreadRunConfig\(/,
+  );
+  assert.match(
+    controllerSource,
+    /useLayoutEffect\(\(\) => \{[\s\S]*selectedThreadIdRef\.current = selectedThreadId;[\s\S]*applyThreadSelectionRef\.current = applyThreadSelection;/,
+  );
+  assert.match(
+    controllerSource,
+    /useEffect\(\(\) => \{[\s\S]*createRunModelCatalogLoader[\s\S]*void loader\.load\(\);[\s\S]*return loader\.cancel;/,
+  );
+
+  const sendMessageSource = appSource.slice(
+    appSource.indexOf("async function sendMessage()"),
+    appSource.indexOf("function submitComposerDraftToThread("),
+  );
+  assert.match(
+    sendMessageSource,
+    /if \(isRunConfigUpdatePending\(threadId\)\) \{\s*return;\s*\}[\s\S]*isClearComposerCommand[\s\S]*parseGoalComposerCommand/,
+  );
+
+  const submitSource = appSource.slice(
+    appSource.indexOf("function submitComposerDraftToThread("),
+    appSource.indexOf("function addAnnotationToPrompt("),
+  );
+  assert.match(
+    submitSource,
+    /beginThreadMessageSubmission[\s\S]*if \(!attempt\)[\s\S]*threadWithRunConfigForSubmit\(threadId, thread\)[\s\S]*submitThreadMessage/,
+  );
+
+  const annotationSource = appSource.slice(
+    appSource.indexOf("async function sendConversationAnnotation("),
+    appSource.indexOf("function runComposerSlashCommand("),
+  );
+  assert.match(
+    annotationSource,
+    /isRunConfigUpdatePending\(threadId\)[\s\S]*Thread configuration is still updating\.[\s\S]*ensureThreadSubscribed\(threadId\)/,
+  );
+});

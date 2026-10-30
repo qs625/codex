@@ -32,6 +32,7 @@ import { useFilePreviewController } from "./components/useFilePreviewController"
 import { useFileTreeController } from "./components/useFileTreeController";
 import { usePanelResizeController } from "./components/usePanelResizeController";
 import { useProjectResourcesController } from "./components/useProjectResourcesController";
+import { useRunConfigController } from "./components/useRunConfigController";
 import { useSelfCommandController } from "./components/useSelfCommandController";
 import { useThreadGoalController } from "./components/useThreadGoalController";
 import { useVoiceRealtimeController } from "./components/useVoiceRealtimeController";
@@ -112,19 +113,7 @@ import {
   runtimeRestartProgressFromStatus,
   type RuntimeRestartProgress,
 } from "./lib/runtimeRestartProgress";
-import {
-  normalizeModelListResponse,
-  resolveModelContextWindow,
-  type RunConfigSelection,
-} from "./lib/runConfig";
-import {
-  applyRunConfigUpdate,
-  RunConfigUpdateGate,
-} from "./lib/runConfigUpdate";
-import {
-  applyRunConfigOverride,
-  applyRunConfigSelectionToThread,
-} from "./lib/sendMessagePayload";
+import { applyRunConfigSelectionToThread } from "./lib/sendMessagePayload";
 import {
   beginThreadMessageSubmission,
   createThreadMessageSubmissionGate,
@@ -240,8 +229,6 @@ import type {
   NewThreadDraft,
   NotificationEnvelope,
   RightPanelView,
-  RunModel,
-  RunModelListResponse,
   Thread,
   ThreadContextUsage,
   ThreadGoal,
@@ -439,18 +426,12 @@ function App() {
   const [latestPlansByThreadId, setLatestPlansByThreadId] = useState<
     Record<string, ThreadPlanUpdate>
   >({});
-  const [runModels, setRunModels] = useState<RunModel[]>([]);
-  const [runModelsLoading, setRunModelsLoading] = useState(true);
-  const [runModelsError, setRunModelsError] = useState<string | null>(null);
   const [approvalRequestsById, setApprovalRequestsById] = useState<
     Record<string, ApprovalRequest>
   >({});
   const [composerDraftsByThreadId, setComposerDraftsByThreadId] =
     useState<ComposerDraftsByThreadId>({});
   const [isSending, setIsSending] = useState(false);
-  const [applyingRunConfigThreadIds, setApplyingRunConfigThreadIds] = useState<
-    Set<string>
-  >(() => new Set());
   const [isStoppingTurn, setIsStoppingTurn] = useState(false);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [isSelectedThreadHydrationStale, setIsSelectedThreadHydrationStale] =
@@ -554,10 +535,6 @@ function App() {
   const conversationEpochsByThreadIdRef = useRef<Map<string, number>>(
     new Map(),
   );
-  const runConfigOverrideByThreadIdRef = useRef<
-    Map<string, RunConfigSelection>
-  >(new Map());
-  const runConfigUpdateGateRef = useRef(new RunConfigUpdateGate());
   const loadedThreadIdsRef = useRef<Set<string>>(new Set());
   const staleThreadHydrationIdsRef = useRef<Set<string>>(new Set());
   const hydratedCompactionIdsByThreadIdRef = useRef<
@@ -933,14 +910,6 @@ function App() {
       selectedThread?.latestPlan ??
       null)
     : null;
-  const selectedRunConfigOverride = selectedThreadId
-    ? (runConfigOverrideByThreadIdRef.current.get(selectedThreadId) ?? null)
-    : null;
-  const selectedModelContextWindow = resolveModelContextWindow(
-    selectedThread,
-    runModels,
-    selectedRunConfigOverride?.contextWindow,
-  );
   const selectedApprovalRequests = useMemo(
     () =>
       Object.values(approvalRequestsById)
@@ -949,30 +918,23 @@ function App() {
     [approvalRequestsById, selectedThreadId],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    void window.codexDesktop
-      .listModels()
-      .then((response: RunModelListResponse) => {
-        if (!cancelled) {
-          setRunModels(normalizeModelListResponse(response));
-        }
-      })
-      .catch((modelListError: unknown) => {
-        if (!cancelled) {
-          setRunModels([]);
-          setRunModelsError(toErrorMessage(modelListError));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setRunModelsLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const {
+    isPending: isRunConfigUpdatePending,
+    isSelectedApplying: isApplyingSelectedRunConfig,
+    models: runModels,
+    modelsError: runModelsError,
+    modelsLoading: runModelsLoading,
+    removeThreads: removeRunConfigThreads,
+    selectedModelContextWindow,
+    threadForSubmit: threadWithRunConfigForSubmit,
+    updateSelected: updateSelectedThreadRunConfig,
+  } = useRunConfigController({
+    applyThreadSelection: updateThreadRunConfigLocally,
+    clearGlobalError: () => setError(null),
+    reportGlobalError: setError,
+    selectedThread,
+    selectedThreadId,
+  });
 
   useEffect(() => {
     const unsubscribe = window.codexDesktop.subscribe((payload) => {
@@ -1668,7 +1630,7 @@ function App() {
       loadThreadRequestIdsByThreadIdRef.current.delete(threadId);
       threadReadRequestCountersByThreadIdRef.current.delete(threadId);
       threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
-      runConfigOverrideByThreadIdRef.current.delete(threadId);
+      removeRunConfigThreads([threadId]);
       projectCompletionNotifiedThreadIdsRef.current.delete(threadId);
     }
     clearComposerDraftsForThreads(threadIdSet);
@@ -1726,56 +1688,6 @@ function App() {
     updateThreadLocally(threadId, (thread) =>
       applyRunConfigSelectionToThread(thread, selection),
     );
-  }
-
-  async function updateSelectedThreadRunConfig(selection: RunConfigSelection) {
-    const threadId = selectedThreadId;
-    if (!threadId) {
-      return;
-    }
-    await runConfigUpdateGateRef.current.run(threadId, async () => {
-      setApplyingRunConfigThreadIds((current) => {
-        const next = new Set(current);
-        next.add(threadId);
-        return next;
-      });
-      setError(null);
-      try {
-        await applyRunConfigUpdate({
-          persist: async (nextSelection) => {
-            await window.codexDesktop.setThreadRunConfig({
-              threadId,
-              model: nextSelection.model,
-              modelProvider: nextSelection.modelProvider,
-              reasoningEffort: nextSelection.reasoningEffort,
-              serviceTier: nextSelection.serviceTier,
-            });
-          },
-          selection,
-          setOverride: (nextOverride) => {
-            if (nextOverride) {
-              runConfigOverrideByThreadIdRef.current.set(
-                threadId,
-                nextOverride,
-              );
-            } else {
-              runConfigOverrideByThreadIdRef.current.delete(threadId);
-            }
-          },
-          setThreadSelection: (nextSelection) => {
-            updateThreadRunConfigLocally(threadId, nextSelection);
-          },
-        });
-      } catch (runConfigError) {
-        setError(toErrorMessage(runConfigError));
-      } finally {
-        setApplyingRunConfigThreadIds((current) => {
-          const next = new Set(current);
-          next.delete(threadId);
-          return next;
-        });
-      }
-    });
   }
 
   function updateThreadSkillsLocally(threadId: string, skills: ThreadSkill[]) {
@@ -2120,7 +2032,7 @@ function App() {
     ) {
       return;
     }
-    if (runConfigUpdateGateRef.current.isPending(threadId)) {
+    if (isRunConfigUpdatePending(threadId)) {
       return;
     }
     if (isClearComposerCommand(draftToSend)) {
@@ -2168,12 +2080,7 @@ function App() {
     if (!attempt) {
       return { accepted: false } as const;
     }
-    const runConfigOverride =
-      runConfigOverrideByThreadIdRef.current.get(threadId);
-    const threadForSend = applyRunConfigOverride(
-      thread,
-      runConfigOverride ?? null,
-    );
+    const threadForSend = threadWithRunConfigForSubmit(threadId, thread);
     return {
       accepted: true,
       completion: submitThreadMessage({
@@ -2255,7 +2162,7 @@ function App() {
     if (!targetThread) {
       throw new Error("Related thread is unavailable.");
     }
-    if (runConfigUpdateGateRef.current.isPending(threadId)) {
+    if (isRunConfigUpdatePending(threadId)) {
       throw new Error("Thread configuration is still updating.");
     }
     await ensureThreadSubscribed(threadId);
@@ -4102,10 +4009,7 @@ function App() {
                 imageInputRef={imageInputRef}
                 isHydrationStale={isSelectedThreadHydrationStale}
                 isLoadingThread={isLoadingThread}
-                isApplyingRunConfig={
-                  selectedThreadId != null &&
-                  applyingRunConfigThreadIds.has(selectedThreadId)
-                }
+                isApplyingRunConfig={isApplyingSelectedRunConfig}
                 isSending={isSending}
                 isStoppingTurn={isStoppingTurn}
                 runModels={runModels}
