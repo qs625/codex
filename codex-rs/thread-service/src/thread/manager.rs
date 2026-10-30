@@ -3043,11 +3043,6 @@ impl ThreadServiceState {
         });
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn notify_thread_status_changed(&self, thread_id: ThreadId) {
-        self.notify_thread_status_changed_with_status(thread_id, None);
-    }
-
     pub(crate) fn notify_thread_status_changed_with_status(
         &self,
         thread_id: ThreadId,
