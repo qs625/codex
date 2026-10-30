@@ -17,22 +17,23 @@ stop new work and complete the final audit and report.
   depends_on: round6 Electron audit candidate A fixed-reviewer GO
   files: `apps/root-worker-prototype/electron/appLifecycle.cjs`, `apps/root-worker-prototype/electron/appLifecycle.test.cjs`
   base_commit: `3cdac974d`
-  status: in_progress
-  next_action: Keep the private runtime exit code and behavior unchanged, remove only its production export, make tests own the literal contract oracle, then review before Electron tests and production build.
-  validation: Audit and fixed reviewer PASS/GO; implementation pending.
-  commit: none
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS before validation; appLifecycle 30/30, syntax/entry gates, exact export/caller inventory, diff check, and production frontend build pass.
+  commit: `57b906200`
+  pending_capsule_delivery: true
 
 - id: `remove-main-entry-derived-result`
-  owner: unassigned
-  checkout: pending
-  branch: pending
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/remove-main-entry-derived-result`
   task_type: unused_derived_result_deletion
   depends_on: round6 Electron audit candidate B; candidate A accepted or closed
   files: `apps/root-worker-prototype/electron/mainEntryGuard.cjs`, `apps/root-worker-prototype/electron/mainEntryGuard.test.cjs`
-  base_commit: pending
-  status: pending
-  next_action: Delete only the ignored `{ok}` result payloads and their test-only assertions after candidate A releases the checkout.
-  validation: Audit and fixed reviewer PASS/GO; implementation not started.
+  base_commit: current owner checkout after candidate A
+  status: in_progress
+  next_action: Delete only the ignored `{ok}` result payloads and their test-only assertions, preserve load/evidence/log/exit effects, review before entry tests and production build.
+  validation: Audit and fixed reviewer PASS/GO; implementation pending.
   commit: none
 
 - id: `repair-rightpanel-workflow-fixture-order`
@@ -43,9 +44,22 @@ stop new work and complete the final audit and report.
   depends_on: round6 RightPanel diagnosis part A fixed-reviewer GO
   files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
   base_commit: `3cdac974d`
+  status: merged
+  next_action: None; pure test repair needs no Runtime Capsule.
+  validation: Fixed reviewer PASS; direct ContextInspector passes; TDZ removed; full suite now proves all 30 remaining failures share the missing Electron bridge family; production frontend build and diff check pass.
+  commit: `fb26f626b`
+
+- id: `repair-rightpanel-electron-bridge-harness`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `test/repair-rightpanel-electron-bridge-harness`
+  task_type: stale_ssr_environment_fixture_repair
+  depends_on: workflow fixture order repair merged; full suite re-enumerated 30/30 missing bridge family
+  files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
+  base_commit: current owner checkout after fixture-order repair
   status: in_progress
-  next_action: Move or safely construct the exact workflow fixture before its first consumer, preserve payload/assertions, review before focused tests, then re-enumerate remaining failures without addressing the Electron bridge root.
-  validation: Diagnosis and fixed reviewer PASS; representative direct ContextInspector passes, early harness fails before production render on fixture TDZ; implementation pending.
+  next_action: Add the minimum strictly restored Electron git-diff bridge fixture to the shared render harness, preserve real controller initialization, review before full suite and build.
+  validation: Diagnosis complete; implementation pending.
   commit: none
 
 - id: `unify-remote-control-enrollment-dto`
@@ -56,22 +70,23 @@ stop new work and complete the final audit and report.
   depends_on: round6 Rust audit GO-2
   files: `codex-rs/state/src/runtime/remote_control.rs`, `codex-rs/state/src/runtime/api.rs`
   base_commit: `3cdac974d`
-  status: in_progress
-  next_action: Re-export the state-api DTO as the sole type identity, delete the two field-copy helpers, preserve SQL/trait/public paths, review before focused state/transport tests and debug app-server build.
-  validation: Audit and fixed reviewer PASS/GO; implementation pending.
-  commit: none
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS before validation; state remote_control 2/2, transport persisted enrollment path, debug app-server build, duplicate DTO/conversion inventory, rustfmt and diff check pass.
+  commit: `f6c96ead0`
+  pending_capsule_delivery: true
 
 - id: `delete-unused-state-log-wrapper`
-  owner: unassigned
-  checkout: pending
-  branch: pending
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/delete-unused-state-log-wrapper`
   task_type: dead_runtime_surface_deletion
   depends_on: round6 Rust audit GO-1; remote-control tranche accepted or closed
   files: `codex-rs/state/src/runtime/logs.rs`
-  base_commit: pending
-  status: pending
-  next_action: Delete only zero-caller `StateRuntime::insert_log` after the active Rust tranche releases the checkout.
-  validation: Audit and fixed reviewer PASS/GO; implementation not started.
+  base_commit: current owner checkout after remote-control tranche
+  status: in_progress
+  next_action: Delete only zero-caller `StateRuntime::insert_log`, preserve batch transaction/retention owner, review before focused state tests and debug app-server build.
+  validation: Audit and fixed reviewer PASS/GO; implementation pending.
   commit: none
 
 - id: `code-health-2026-10-31-close`
