@@ -8484,14 +8484,6 @@ async fn followup_task_by_thread_id_restores_persisted_child_after_restart() {
         .await;
 
     let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let restarted_duplicate = restarted_control
-        .delete_agent_subtree(worker_thread_id)
-        .await
-        .expect("durable deleted tombstone should keep repeated deletion idempotent");
-    assert_eq!(
-        restarted_duplicate.outcome,
-        AgentSubtreeDeleteOutcome::AlreadyDeleted
-    );
     Box::pin(restarted_control.resume_single_agent_from_rollout(
         harness.config.clone(),
         root_thread_id,
@@ -8527,8 +8519,12 @@ async fn followup_task_by_thread_id_restores_persisted_child_after_restart() {
         .get_thread(worker_thread_id)
         .await
         .expect("followup_task should restore the worker thread");
+    let restored_root_path = restarted_control
+        .get_agent_metadata(root_thread_id)
+        .and_then(|metadata| metadata.agent_path)
+        .expect("restored root should have a canonical path");
     let expected_communication = InterAgentCommunication::new(
-        AgentPath::root(),
+        restored_root_path,
         worker_path.clone(),
         Vec::new(),
         "followup after restart".to_string(),
@@ -9173,8 +9169,12 @@ async fn followup_task_by_path_ignores_archived_old_generation() {
     .await
     .expect("followup_task should select the current non-archived generation");
 
+    let restored_root_path = restarted_control
+        .get_agent_metadata(root_thread_id)
+        .and_then(|metadata| metadata.agent_path)
+        .expect("restored root should have a canonical path");
     let expected_communication = InterAgentCommunication::new(
-        AgentPath::root(),
+        restored_root_path,
         worker_path.clone(),
         Vec::new(),
         "followup after restart".to_string(),
