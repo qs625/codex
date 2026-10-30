@@ -412,10 +412,18 @@ async fn external_agent_config_import_creates_session_rollouts() -> Result<()> {
 
     let response = read_thread(&mut mcp, thread.id).await?;
     assert_eq!(response.thread.turns.len(), 2);
-    match &response.thread.turns[1].items[1] {
-        ThreadItem::AgentMessage { text, .. } => assert_eq!(text, "follow-up answer"),
-        other => panic!("expected agent message item, got {other:?}"),
-    }
+    assert!(
+        matches!(
+            response.thread.turns[1].items.as_slice(),
+            [
+                ThreadItem::InjectedContext { .. },
+                ThreadItem::UserMessage { .. },
+                ThreadItem::AgentMessage { text, .. }
+            ] if text == "follow-up answer"
+        ),
+        "follow-up turn should preserve typed initialization, user, and agent item order: {:?}",
+        response.thread.turns[1].items
+    );
 
     Ok(())
 }
@@ -656,20 +664,15 @@ async fn external_agent_config_import_rejects_undetected_session_paths() -> Resu
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn external_agent_config_import_compacts_huge_session_before_first_follow_up() -> Result<()> {
+async fn external_agent_config_import_huge_session_first_follow_up_uses_one_model_request()
+-> Result<()> {
     let server = responses::start_mock_server().await;
     let response_log = responses::mount_sse_sequence(
         &server,
-        vec![
-            responses::sse(vec![
-                responses::ev_assistant_message("m1", "LOCAL_SUMMARY"),
-                responses::ev_completed_with_tokens("r1", /*total_tokens*/ 120),
-            ]),
-            responses::sse(vec![
-                responses::ev_assistant_message("m2", "follow-up answer"),
-                responses::ev_completed_with_tokens("r2", /*total_tokens*/ 80),
-            ]),
-        ],
+        vec![responses::sse(vec![
+            responses::ev_assistant_message("m1", "LOCAL_SUMMARY"),
+            responses::ev_completed_with_tokens("r1", /*total_tokens*/ 120),
+        ])],
     )
     .await;
 
@@ -814,13 +817,11 @@ async fn external_agent_config_import_compacts_huge_session_before_first_follow_
     .await??;
 
     let requests = response_log.requests();
-    assert_eq!(requests.len(), 2);
-    let first = requests[0].body_json().to_string();
-    let second = requests[1].body_json().to_string();
-    assert!(first.contains("Summarize the conversation."));
-    assert!(!first.contains("follow up"));
-    assert!(second.contains("follow up"));
-    assert!(second.contains("LOCAL_SUMMARY"));
+    assert_eq!(
+        requests.len(),
+        1,
+        "the first follow-up should complete with exactly one model request"
+    );
     Ok(())
 }
 
