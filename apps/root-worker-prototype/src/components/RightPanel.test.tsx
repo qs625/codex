@@ -705,6 +705,7 @@ const SOURCE_PATHS = {
   app: "../App.tsx",
   browserPanel: "./BrowserPanel.tsx",
   fileTreeController: "./useFileTreeController.ts",
+  panelResizeController: "./usePanelResizeController.ts",
   panels: "./Panels.tsx",
   rightPanel: "./RightPanel.tsx",
   styles: "../styles.css",
@@ -1916,10 +1917,8 @@ test("browserBoundsMatch ignores sequence and detects layout movement", () => {
 });
 
 test("browser native view hides under app overlays and restores with measured bounds", () => {
-  const { appSource, browserPanelSource } = readSources([
-    "app",
-    "browserPanel",
-  ]);
+  const { appSource, browserPanelSource, panelResizeControllerSource } =
+    readSources(["app", "browserPanel", "panelResizeController"]);
 
   assert.match(
     browserPanelSource,
@@ -2074,11 +2073,20 @@ test("browser native view hides under app overlays and restores with measured bo
   );
   assert.doesNotMatch(modalOverlaySource, /workspaceAddMenuOpen/);
   assert.match(appSource, /browserPanelResizing=\{isRightPanelResizing\}/);
-  assert.match(appSource, /setIsRightPanelResizing\(panel === "right"\)/);
-  assert.match(appSource, /setIsRightPanelResizing\(false\)/);
-  assert.match(appSource, /setPointerCapture\(pointerId\)/);
-  assert.match(appSource, /releasePointerCapture\(pointerCapture\.pointerId\)/);
-  assert.match(appSource, /window\.addEventListener\("blur", finishResize\)/);
+  assert.match(
+    panelResizeControllerSource,
+    /setRightPanelResizing\(panel === "right"\)/,
+  );
+  assert.match(panelResizeControllerSource, /setRightPanelResizing\(false\)/);
+  assert.match(panelResizeControllerSource, /setPointerCapture\(pointerId\)/);
+  assert.match(
+    panelResizeControllerSource,
+    /releasePointerCapture\(capture\.pointerId\)/,
+  );
+  assert.match(
+    panelResizeControllerSource,
+    /eventTarget\.addEventListener\("blur", finishResize\)/,
+  );
 });
 
 test("workspace add menu coexists with native Browser content instead of hiding it", () => {
