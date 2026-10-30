@@ -234,7 +234,7 @@ pub struct InitContextRunningCommandFact {
     pub output_truncated: bool,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct InitContextToolFact {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -248,6 +248,54 @@ pub struct InitContextToolFact {
     pub description: Option<String>,
     pub audit_json: Value,
     pub input_schema: InitContextToolInputSchema,
+}
+
+impl<'de> Deserialize<'de> for InitContextToolFact {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WireToolFact {
+            #[serde(default)]
+            namespace: Option<String>,
+            #[serde(default)]
+            name: Option<String>,
+            #[serde(default)]
+            description: Option<String>,
+            audit_json: Value,
+            input_schema: InitContextToolInputSchema,
+        }
+
+        let wire = WireToolFact::deserialize(deserializer)?;
+        let tool_type = wire.audit_json.get("type").and_then(Value::as_str);
+        let audit_name = wire.audit_json.get("name").and_then(Value::as_str);
+        let namespace = wire.namespace.or_else(|| match tool_type {
+            Some("function" | "tool_search" | "custom") => Some("functions".to_string()),
+            // A namespace specification is a provider container rather than a callable
+            // nested tool. Its own name remains canonical without a duplicated prefix.
+            Some("namespace") | None => None,
+            Some(_) => Some("hosted".to_string()),
+        });
+        let name = wire
+            .name
+            .or_else(|| audit_name.or(tool_type).map(ToOwned::to_owned));
+        let description = wire.description.or_else(|| {
+            wire.audit_json
+                .get("description")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        });
+
+        Ok(Self {
+            namespace,
+            name,
+            description,
+            audit_json: wire.audit_json,
+            input_schema: wire.input_schema,
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
@@ -342,8 +390,8 @@ mod init_context_assembly_tests {
             text: "[]".to_string(),
             structured: Some(InitContextStructured::Tools {
                 tools: vec![InitContextToolFact {
-                    namespace: None,
-                    name: None,
+                    namespace: Some("hosted".to_string()),
+                    name: Some("opaque".to_string()),
                     description: None,
                     audit_json: json!({"type": "future_tool", "name": "opaque"}),
                     input_schema: InitContextToolInputSchema::Unavailable,
@@ -354,6 +402,108 @@ mod init_context_assembly_tests {
         let decoded: crate::items::InjectedContextSection =
             serde_json::from_value(encoded).expect("deserialize known payload");
         assert_eq!(decoded, section);
+    }
+
+    #[test]
+    fn legacy_tool_fact_restores_missing_display_fields_without_rewriting_typed_facts() {
+        let legacy: InitContextToolFact = serde_json::from_value(json!({
+            "auditJson": {
+                "type": "function",
+                "name": "spawn_agent",
+                "description": "Spawn an agent.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"task_name": {"type": "string"}},
+                    "required": ["task_name"]
+                }
+            },
+            "inputSchema": {
+                "status": "complete",
+                "schema": {
+                    "type": "object",
+                    "properties": {"task_name": {"type": "string"}},
+                    "required": ["task_name"]
+                },
+                "captured_bytes": 123
+            }
+        }))
+        .expect("legacy tool fact");
+        assert_eq!(legacy.namespace.as_deref(), Some("functions"));
+        assert_eq!(legacy.name.as_deref(), Some("spawn_agent"));
+        assert_eq!(legacy.description.as_deref(), Some("Spawn an agent."));
+        assert_eq!(
+            legacy.input_schema,
+            InitContextToolInputSchema::Complete {
+                schema: json!({
+                    "type": "object",
+                    "properties": {"task_name": {"type": "string"}},
+                    "required": ["task_name"]
+                }),
+                captured_bytes: 123,
+            }
+        );
+
+        let typed: InitContextToolFact = serde_json::from_value(json!({
+            "namespace": "persisted",
+            "name": "persisted_name",
+            "description": "Persisted description.",
+            "auditJson": {
+                "type": "function",
+                "name": "audit_name",
+                "description": "Audit description."
+            },
+            "inputSchema": {"status": "unavailable"}
+        }))
+        .expect("typed tool fact");
+        assert_eq!(typed.namespace.as_deref(), Some("persisted"));
+        assert_eq!(typed.name.as_deref(), Some("persisted_name"));
+        assert_eq!(
+            typed.description.as_deref(),
+            Some("Persisted description.")
+        );
+        assert_eq!(
+            typed.input_schema,
+            InitContextToolInputSchema::Unavailable
+        );
+    }
+
+    #[test]
+    fn legacy_namespace_and_hosted_tool_facts_restore_canonical_names() {
+        let namespace: InitContextToolFact = serde_json::from_value(json!({
+            "auditJson": {
+                "type": "namespace",
+                "name": "mcp__computer_use__",
+                "description": "Computer Use tools.",
+                "tools": [{"type": "function", "name": "computer_act"}]
+            },
+            "inputSchema": {"status": "unavailable"}
+        }))
+        .expect("legacy namespace fact");
+        assert_eq!(namespace.namespace, None);
+        assert_eq!(namespace.name.as_deref(), Some("mcp__computer_use__"));
+        assert_eq!(
+            namespace.description.as_deref(),
+            Some("Computer Use tools.")
+        );
+
+        let hosted: InitContextToolFact = serde_json::from_value(json!({
+            "auditJson": {"type": "web_search"},
+            "inputSchema": {
+                "status": "omittedDueToSize",
+                "captured_bytes": 70000,
+                "max_bytes": 65536
+            }
+        }))
+        .expect("legacy hosted fact");
+        assert_eq!(hosted.namespace.as_deref(), Some("hosted"));
+        assert_eq!(hosted.name.as_deref(), Some("web_search"));
+        assert_eq!(
+            hosted.input_schema,
+            InitContextToolInputSchema::OmittedDueToSize {
+                captured_bytes: 70000,
+                max_bytes: 65536,
+            }
+        );
     }
 
     #[test]
