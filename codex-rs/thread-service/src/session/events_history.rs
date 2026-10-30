@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(test)]
 use std::sync::Weak;
 
 use protocol::items::InjectedContextItem;
@@ -543,6 +544,7 @@ fn completed_injected_context_id(item: &RolloutItem) -> Option<&str> {
     }
 }
 
+#[cfg(test)]
 fn compaction_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
     items.iter().rev().find_map(|item| {
         matches!(
@@ -619,6 +621,7 @@ fn sibling_compaction_display_fact(
         .flatten()
 }
 
+#[cfg(test)]
 fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
     items.iter().rev().find_map(|item| {
         matches!(
@@ -683,6 +686,7 @@ fn format_agent_role_init_context_section(role: &AgentRoleDeveloperInstructions)
     )
 }
 
+#[cfg(test)]
 pub(crate) fn initial_tools_display_item(
     prepared_tools_json: &[serde_json::Value],
 ) -> Result<TurnItem, serde_json::Error> {
@@ -709,6 +713,7 @@ pub(crate) fn initial_tools_display_item(
     }))
 }
 
+#[cfg(test)]
 pub(crate) fn compaction_tools_display_item(
     tool_specs: &[tool_service_api::ToolSpec],
 ) -> Result<TurnItem, serde_json::Error> {
@@ -766,10 +771,12 @@ fn compaction_tools_display_item_for_boundary(
 }
 
 impl Session {
+    #[cfg(test)]
     fn self_arc_for_initial_context(&self) -> Option<Arc<Self>> {
         self.self_weak.get().and_then(Weak::upgrade)
     }
 
+    #[cfg(test)]
     pub(crate) async fn initial_tool_specs(
         &self,
         turn_context: &TurnContext,
@@ -2343,6 +2350,7 @@ impl Session {
         .await;
     }
 
+    #[cfg(test)]
     pub(crate) async fn replace_compacted_history(
         &self,
         items: Vec<ResponseItem>,
@@ -2433,6 +2441,7 @@ impl Session {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) async fn emit_compaction_tools_if_missing(
         &self,
         turn_context: &TurnContext,
@@ -2447,6 +2456,7 @@ impl Session {
         }
     }
 
+    #[cfg(test)]
     async fn compaction_display_fact(&self) -> Option<DisplayFact> {
         if let Some(item) =
             compaction_display_fact(self.display_rollout_items.lock().await.as_slice())
@@ -2488,6 +2498,7 @@ impl Session {
         None
     }
 
+    #[cfg(test)]
     async fn canonical_tools_display_fact(&self) -> Option<DisplayFact> {
         if let Some(item) =
             canonical_tools_display_fact(self.display_rollout_items.lock().await.as_slice())
