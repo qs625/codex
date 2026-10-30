@@ -56,3 +56,15 @@ canonical merge is `4ec7105e11da33a3f37631c9a8b5bac3422839a3`.
 - Installed payload/app-server PIDs: 86902 / 86906
 - Renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
 - Launcher supervision still retains historical `degraded` evidence from old Computer Use process-group residue; this delivery does not claim it is clean.
+
+## Round 7 Installed Addendum
+
+- Frontend dead-surface deletion: `485809b1c` removes two zero-caller config catalog wrappers; `5a9ebcbcb` removes the stale conversation JSON parser; `3500fa218` removes two stale RunConfig label helpers after display ownership moved to `resolveRunConfigDisplaySummary`.
+- Electron surface narrowing: `b49b24a3a` removes the zero-caller subscribe resume params helper and its dead test; `0ef34133c` keeps the self-project filename constant private to its real internal caller.
+- App-server adapter narrowing: `564871503` inlines the single-caller auth refresh reason mapping at the DTO construction site with the same exhaustive enum match.
+- Installed release: `sha256:5ed4e0b13b6fd0cc8f4c8b662e57b432568eacf16a7339afc680673fcd3b699b`
+- Source commit: `30b062d0e9a31938404e405887a35972e6e75206`
+- Restart: `call_1a8ac8fb9ab6415eadd1c1018aaa3a3a` → `committed_active`
+- Installed payload/app-server PIDs: 25370 / 25383
+- Renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
+- Independent debt discovered during validation: 34 canonical `thread.test.ts` failures and an external-auth retry that retains the initial token after a successful refresh transaction. Both were A/B-proven independent of the Round7 deletions.
