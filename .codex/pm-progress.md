@@ -9,17 +9,30 @@ stop new work and complete the final audit and report.
 
 ## Active Work
 
-- id: `audit-electron-code-health-round6`
+- id: `remove-test-only-capsule-exit-export`
   owner: `/self/owner_dev`
   checkout: `~/.morpheus/source_workspace-dev`
-  branch: `audit/electron-code-health-round6`
-  task_type: read_only_code_health_discovery
-  depends_on: round5 installed-effective
-  files: bounded Electron lifecycle/IPC helper modules outside the closed preload and broad main NO-GO surfaces
-  base_commit: `78fd8b42c`
+  branch: `refactor/remove-test-only-capsule-exit-export`
+  task_type: test_only_production_surface_narrowing
+  depends_on: round6 Electron audit candidate A fixed-reviewer GO
+  files: `apps/root-worker-prototype/electron/appLifecycle.cjs`, `apps/root-worker-prototype/electron/appLifecycle.test.cjs`
+  base_commit: `3cdac974d`
   status: in_progress
-  next_action: Return at most two one- or two-file deletion/narrowing candidates with exact callers, ownership, invariants, tests, and packaged-runtime risk; otherwise NO-GO.
-  validation: read-only; no tests or builds
+  next_action: Keep the private runtime exit code and behavior unchanged, remove only its production export, make tests own the literal contract oracle, then review before Electron tests and production build.
+  validation: Audit and fixed reviewer PASS/GO; implementation pending.
+  commit: none
+
+- id: `remove-main-entry-derived-result`
+  owner: unassigned
+  checkout: pending
+  branch: pending
+  task_type: unused_derived_result_deletion
+  depends_on: round6 Electron audit candidate B; candidate A accepted or closed
+  files: `apps/root-worker-prototype/electron/mainEntryGuard.cjs`, `apps/root-worker-prototype/electron/mainEntryGuard.test.cjs`
+  base_commit: pending
+  status: pending
+  next_action: Delete only the ignored `{ok}` result payloads and their test-only assertions after candidate A releases the checkout.
+  validation: Audit and fixed reviewer PASS/GO; implementation not started.
   commit: none
 
 - id: `diagnose-rightpanel-test-debt-round6`
@@ -35,17 +48,30 @@ stop new work and complete the final audit and report.
   validation: read-only diagnosis may run only the narrow representative test; no edits/builds/format
   commit: none
 
-- id: `audit-rust-code-health-round6`
+- id: `unify-remote-control-enrollment-dto`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `audit/rust-code-health-round6`
-  task_type: read_only_code_health_discovery
-  depends_on: round5 agent-job surface installed-effective
-  files: bounded state/runtime helper surfaces excluding agent jobs and prior thread/command work
-  base_commit: `78fd8b42c`
+  branch: `refactor/unify-remote-control-enrollment-dto`
+  task_type: duplicate_dto_authority_narrowing
+  depends_on: round6 Rust audit GO-2
+  files: `codex-rs/state/src/runtime/remote_control.rs`, `codex-rs/state/src/runtime/api.rs`
+  base_commit: `3cdac974d`
   status: in_progress
-  next_action: Return at most two independently mergeable deletion/ownership-narrowing candidates with exact callers, file caps, invariants, and focused validation; otherwise NO-GO.
-  validation: read-only; no tests/builds/rustfmt
+  next_action: Re-export the state-api DTO as the sole type identity, delete the two field-copy helpers, preserve SQL/trait/public paths, review before focused state/transport tests and debug app-server build.
+  validation: Audit and fixed reviewer PASS/GO; implementation pending.
+  commit: none
+
+- id: `delete-unused-state-log-wrapper`
+  owner: unassigned
+  checkout: pending
+  branch: pending
+  task_type: dead_runtime_surface_deletion
+  depends_on: round6 Rust audit GO-1; remote-control tranche accepted or closed
+  files: `codex-rs/state/src/runtime/logs.rs`
+  base_commit: pending
+  status: pending
+  next_action: Delete only zero-caller `StateRuntime::insert_log` after the active Rust tranche releases the checkout.
+  validation: Audit and fixed reviewer PASS/GO; implementation not started.
   commit: none
 
 - id: `code-health-2026-10-31-close`
