@@ -49,6 +49,10 @@ import {
   type GitGraphCommit,
   type GitGraphItem,
 } from "./useGitSnapshotController";
+import {
+  useFilePreviewEditController,
+  type FilePreviewEditState,
+} from "./useFilePreviewEditController";
 import { countActiveCommandItemsWithProcess } from "../lib/activeCommands";
 import { isChatCompatCwd } from "../lib/chatCompat";
 import { getContextUsageCategoryColor } from "../lib/contextUsage";
@@ -135,16 +139,17 @@ export type {
   GitDiffPreviewSnapshot,
   GitDiffPreviewState,
 } from "./useGitDiffPreviewController";
+export {
+  beginFilePreviewEdit,
+  beginFilePreviewSave,
+  cancelFilePreviewEdit,
+  completeFilePreviewSave,
+  failFilePreviewSave,
+  syncFilePreviewEditState,
+  updateFilePreviewDraft,
+} from "./useFilePreviewEditController";
 
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
-
-type FilePreviewEditState = {
-  mode: "readonly" | "editing" | "saving";
-  path: string | null;
-  baseContent: string;
-  draft: string;
-  error: string | null;
-};
 
 type GitGraphVisualCommit = {
   commit: GitGraphCommit;
@@ -946,122 +951,6 @@ function formatWorkflowStageStatus(status: WorkflowStageView["status"]) {
     default:
       return "Unknown";
   }
-}
-
-function toFilePreviewSaveError(error: unknown) {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "string") {
-    return error;
-  }
-  return "Failed to save file.";
-}
-
-function initialFilePreviewEditState(): FilePreviewEditState {
-  return {
-    mode: "readonly",
-    path: null,
-    baseContent: "",
-    draft: "",
-    error: null,
-  };
-}
-
-export function syncFilePreviewEditState(
-  state: FilePreviewEditState,
-  preview: FilePreview | null,
-  _renderMode: ReturnType<typeof filePreviewRenderMode>,
-): FilePreviewEditState {
-  if (!preview || !filePreviewCanEdit(preview)) {
-    return initialFilePreviewEditState();
-  }
-  if (state.path !== preview.path) {
-    return {
-      mode: "readonly",
-      path: preview.path,
-      baseContent: preview.content,
-      draft: preview.content,
-      error: null,
-    };
-  }
-  if (state.mode === "readonly" && state.baseContent !== preview.content) {
-    return {
-      ...state,
-      baseContent: preview.content,
-      draft: preview.content,
-      error: null,
-    };
-  }
-  return state;
-}
-
-export function beginFilePreviewEdit(
-  state: FilePreviewEditState,
-): FilePreviewEditState {
-  if (!state.path || state.mode === "saving") {
-    return state;
-  }
-  return {
-    ...state,
-    mode: "editing",
-    draft: state.baseContent,
-    error: null,
-  };
-}
-
-export function updateFilePreviewDraft(
-  state: FilePreviewEditState,
-  draft: string,
-): FilePreviewEditState {
-  if (state.mode !== "editing") {
-    return state;
-  }
-  return { ...state, draft, error: null };
-}
-
-export function cancelFilePreviewEdit(
-  state: FilePreviewEditState,
-): FilePreviewEditState {
-  return {
-    ...state,
-    mode: "readonly",
-    draft: state.baseContent,
-    error: null,
-  };
-}
-
-export function beginFilePreviewSave(
-  state: FilePreviewEditState,
-): FilePreviewEditState {
-  if (state.mode !== "editing") {
-    return state;
-  }
-  return { ...state, mode: "saving", error: null };
-}
-
-export function completeFilePreviewSave(
-  state: FilePreviewEditState,
-  content: string,
-): FilePreviewEditState {
-  return {
-    ...state,
-    mode: "readonly",
-    baseContent: content,
-    draft: content,
-    error: null,
-  };
-}
-
-export function failFilePreviewSave(
-  state: FilePreviewEditState,
-  error: string,
-): FilePreviewEditState {
-  return {
-    ...state,
-    mode: "editing",
-    error,
-  };
 }
 
 function ThreadAnalysisPanel({
@@ -3977,9 +3866,6 @@ export function FilePreviewPanel({
   const modifierPressedRef = useRef(false);
   const previewEnabledRef = useRef(preview?.lsp.enabled ?? false);
   const savePreviewDraftRef = useRef<() => void>(() => {});
-  const [editState, setEditState] = useState<FilePreviewEditState>(() =>
-    initialFilePreviewEditState(),
-  );
   const previewRenderMode = filePreviewRenderMode(preview);
   const showingGitDiffPreview =
     filePanelView === "preview" &&
@@ -3987,6 +3873,22 @@ export function FilePreviewPanel({
       Boolean(gitDiffPreview) ||
       Boolean(gitDiffPreviewError));
   const previewIsEditable = filePreviewCanEdit(preview);
+  const {
+    cancelEdit,
+    editState,
+    isDirty: previewDirty,
+    isEditing: isEditingPreview,
+    isSaving: isSavingPreview,
+    previewDraft,
+    save: savePreviewDraft,
+    startEditing,
+    updateDraft,
+  } = useFilePreviewEditController({
+    editable: previewIsEditable,
+    onPreviewUpdated,
+    preview,
+    previewRootId,
+  });
   const previewSourceEditorVisible = filePreviewSourceEditorVisible(
     preview,
     editState.mode,
@@ -4007,27 +3909,10 @@ export function FilePreviewPanel({
       ? gitDiffPreviewLoading
       : previewLoading,
   });
-  const isEditingPreview = editState.mode === "editing";
-  const isSavingPreview = editState.mode === "saving";
-  const previewDraft =
-    previewIsEditable && editState.path === preview?.path
-      ? editState.draft
-      : (preview?.content ?? "");
-  const previewDirty =
-    previewIsEditable &&
-    editState.path === preview?.path &&
-    editState.draft !== editState.baseContent;
-
   useEffect(() => {
     previewEnabledRef.current =
       (preview?.lsp.enabled ?? false) && editState.mode === "readonly";
   }, [editState.mode, preview?.lsp.enabled]);
-
-  useEffect(() => {
-    setEditState((current) =>
-      syncFilePreviewEditState(current, preview, previewRenderMode),
-    );
-  }, [preview, previewRenderMode]);
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -4078,54 +3963,18 @@ export function FilePreviewPanel({
   const threadRootPath =
     thread && !isChatCompatCwd(thread.cwd) ? thread.cwd : null;
 
-  async function savePreviewDraft() {
-    if (
-      !preview ||
-      !previewIsEditable ||
-      !isEditingPreview ||
-      !previewDirty ||
-      isSavingPreview
-    ) {
-      return;
-    }
-    const draft = editState.draft;
-    setEditState((current) => beginFilePreviewSave(current));
-    try {
-      await window.codexDesktop.writeLocalFile(preview.path, draft);
-      const updatedPreview = {
-        ...preview,
-        content: draft,
-      };
-      onPreviewUpdated(updatedPreview, previewRootId);
-      setEditState((current) =>
-        current.path === preview.path
-          ? completeFilePreviewSave(current, draft)
-          : current,
-      );
-    } catch (error) {
-      setEditState((current) =>
-        current.path === preview.path
-          ? failFilePreviewSave(current, toFilePreviewSaveError(error))
-          : current,
-      );
-    }
-  }
-  savePreviewDraftRef.current = () => {
-    void savePreviewDraft();
-  };
+  useLayoutEffect(() => {
+    savePreviewDraftRef.current = () => {
+      void savePreviewDraft();
+    };
+  }, [savePreviewDraft]);
   const previewHeaderEditActions =
     preview && showPreviewHeaderEditControls ? (
       editState.mode === "readonly" ? (
         <button
           type="button"
           className="preview-edit-action preview-header-edit-action"
-          onClick={() =>
-            setEditState((current) =>
-              beginFilePreviewEdit(
-                syncFilePreviewEditState(current, preview, previewRenderMode),
-              ),
-            )
-          }
+          onClick={startEditing}
         >
           <PencilIcon />
           Edit
@@ -4144,9 +3993,7 @@ export function FilePreviewPanel({
           <button
             type="button"
             className="preview-edit-action"
-            onClick={() =>
-              setEditState((current) => cancelFilePreviewEdit(current))
-            }
+            onClick={cancelEdit}
             disabled={isSavingPreview}
           >
             <XIcon />
@@ -4547,9 +4394,7 @@ export function FilePreviewPanel({
                       if (!isEditingPreview) {
                         return;
                       }
-                      setEditState((current) =>
-                        updateFilePreviewDraft(current, value ?? ""),
-                      );
+                      updateDraft(value ?? "");
                     }}
                     language={preview.language}
                     loading={
