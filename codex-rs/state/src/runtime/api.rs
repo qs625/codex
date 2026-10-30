@@ -84,32 +84,6 @@ fn phase2_job_claim_outcome_from_state(
     }
 }
 
-fn remote_control_enrollment_record_from_state(
-    value: crate::RemoteControlEnrollmentRecord,
-) -> RemoteControlEnrollmentRecord {
-    RemoteControlEnrollmentRecord {
-        websocket_url: value.websocket_url,
-        account_id: value.account_id,
-        app_server_client_name: value.app_server_client_name,
-        server_id: value.server_id,
-        environment_id: value.environment_id,
-        server_name: value.server_name,
-    }
-}
-
-fn remote_control_enrollment_record_to_state(
-    value: &RemoteControlEnrollmentRecord,
-) -> crate::RemoteControlEnrollmentRecord {
-    crate::RemoteControlEnrollmentRecord {
-        websocket_url: value.websocket_url.clone(),
-        account_id: value.account_id.clone(),
-        app_server_client_name: value.app_server_client_name.clone(),
-        server_id: value.server_id.clone(),
-        environment_id: value.environment_id.clone(),
-        server_name: value.server_name.clone(),
-    }
-}
-
 fn log_entry_to_state(value: &LogEntry) -> crate::LogEntry {
     crate::LogEntry {
         ts: value.ts,
@@ -842,7 +816,6 @@ impl RemoteControlStateRuntime for StateRuntime {
                 app_server_client_name,
             )
             .await
-            .map(|value| value.map(remote_control_enrollment_record_from_state))
         })
     }
 
@@ -850,10 +823,9 @@ impl RemoteControlStateRuntime for StateRuntime {
         &'a self,
         enrollment: &'a RemoteControlEnrollmentRecord,
     ) -> StateApiFuture<'a, ()> {
-        Box::pin(async move {
-            let enrollment = remote_control_enrollment_record_to_state(enrollment);
-            StateRuntime::upsert_remote_control_enrollment(self, &enrollment).await
-        })
+        Box::pin(
+            async move { StateRuntime::upsert_remote_control_enrollment(self, enrollment).await },
+        )
     }
 
     fn delete_remote_control_enrollment<'a>(
