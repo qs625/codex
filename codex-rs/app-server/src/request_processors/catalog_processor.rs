@@ -1,31 +1,19 @@
 use super::*;
-use crate::models::ModelCatalogRuntime;
 use app_server_protocol::Model;
 use codex_agent_roles::DEFAULT_ROLE_NAME;
 use codex_agent_roles::built_in_configs;
 use futures::StreamExt;
-use protocol::config_types::CollaborationModeMask;
 use skill_service_api::SharedSkillServiceApi;
 use skill_service_api::SkillError;
 use skill_service_api::SkillMetadata;
 use skill_service_api::SkillsLoadInput;
 
-pub(crate) trait CatalogRuntime:
-    ModelCatalogRuntime + thread_service_api::ThreadProviderCatalogRuntime + Send + Sync
-{
-    fn list_collaboration_modes(&self) -> Vec<CollaborationModeMask>;
-}
-
-impl CatalogRuntime for ThreadService {
-    fn list_collaboration_modes(&self) -> Vec<CollaborationModeMask> {
-        ThreadService::list_collaboration_modes(self)
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct CatalogRequestProcessor {
     pub(super) auth_manager: Arc<AuthManager>,
-    pub(super) catalog_runtime: Arc<dyn CatalogRuntime>,
+    pub(super) thread_service: Arc<ThreadService>,
+    pub(super) thread_provider_catalog:
+        Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>,
     pub(super) skill_service: SharedSkillServiceApi,
     pub(super) plugins_manager: Arc<PluginsManager>,
     pub(super) config: Arc<Config>,
@@ -402,23 +390,22 @@ fn provider_capabilities_to_api(
 
 impl CatalogRequestProcessor {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new<R>(
+    pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
-        catalog_runtime: Arc<R>,
+        thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
         plugins_manager: Arc<PluginsManager>,
         config: Arc<Config>,
         config_manager: ConfigManager,
         environment_manager: Arc<EnvironmentManager>,
         workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
-    ) -> Self
-    where
-        R: CatalogRuntime + 'static,
-    {
-        let catalog_runtime: Arc<dyn CatalogRuntime> = catalog_runtime;
+    ) -> Self {
+        let thread_provider_catalog = Arc::clone(&thread_service)
+            as Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>;
         Self {
             auth_manager,
-            catalog_runtime,
+            thread_service,
+            thread_provider_catalog,
             skill_service,
             plugins_manager,
             config,
@@ -581,7 +568,7 @@ impl CatalogRequestProcessor {
             .collect_model_catalog_from_config(&config, /*include_hidden*/ false)
             .await;
         let snapshot = ThreadProviderCatalogSnapshot {
-            runtime_providers: self.catalog_runtime.list_thread_providers(),
+            runtime_providers: self.thread_provider_catalog.list_thread_providers(),
             native_agent_types: native_agent_types(&config),
             native_model_providers: model_catalog.model_provider_ids(),
         };
@@ -604,8 +591,7 @@ impl CatalogRequestProcessor {
         config: &Config,
         include_hidden: bool,
     ) -> ModelCatalogSnapshot {
-        let mut models =
-            supported_models(self.catalog_runtime.as_ref(), config, include_hidden).await;
+        let mut models = supported_models(self.thread_service.as_ref(), config, include_hidden).await;
         add_configured_model(&mut models, config);
         ModelCatalogSnapshot::new(models)
     }
@@ -616,7 +602,7 @@ impl CatalogRequestProcessor {
     ) -> Result<CollaborationModeListResponse, JSONRPCErrorError> {
         let CollaborationModeListParams {} = params;
         let items = self
-            .catalog_runtime
+            .thread_service
             .list_collaboration_modes()
             .into_iter()
             .map(Into::into)
