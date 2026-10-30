@@ -22,7 +22,6 @@ use crate::process_capture::finalize_captured_process_output;
 #[cfg(target_os = "windows")]
 use crate::process_capture::synthetic_exit_status;
 use crate::spawn::SpawnChildRequest;
-use crate::spawn::StdioPolicy;
 use crate::spawn::spawn_child_async;
 pub use command_service_api::ExecParams;
 use protocol::error::CodexErr;
@@ -568,7 +567,6 @@ async fn exec(
         cwd,
         network_sandbox_policy,
         network: None,
-        stdio_policy: StdioPolicy::RedirectForShellTool,
         env,
     })
     .await?;
