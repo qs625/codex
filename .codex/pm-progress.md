@@ -15,9 +15,23 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: round3 App audit PASS
   files: `apps/root-worker-prototype/src/App.tsx`, one new File Preview controller hook
   base_commit: `f05f851b2`
+  status: merged_pending_capsule
+  next_action: Batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS; focused tests 117/117, production frontend build, and diff check pass. PM confirmed commit-phase root/thread identity, token+root fencing, LSP cleanup, save/history ordering and App composition ownership.
+  commit: `2018c93c0`
+  pending_capsule_delivery: true
+
+- id: extract-thread-goal-controller
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/extract-thread-goal-controller`
+  task_type: behavior_preserving_controller_extraction
+  depends_on: extract-file-preview-controller merged
+  files: `apps/root-worker-prototype/src/App.tsx`, one new Thread Goal controller
+  base_commit: `a7c3d0aff`
   status: implementation_in_progress
-  next_action: Complete fixed review, focused frontend tests, and production frontend build; then return for PM acceptance.
-  validation: App retains panel/workspace/browser composition and global error ownership; committed root/thread identity, token+root fencing, LSP cleanup, and save/history identity remain unchanged.
+  next_action: Extract only audited Thread Goal lifecycle ownership, obtain fixed-reviewer PASS, then run focused App tests and production frontend build.
+  validation: Preserve selected-thread identity, stale-completion fencing, goal update/error/reload ordering, live side-effect and notification contracts; no render-phase ref writes.
   commit: none
 
 - id: remove-dead-thread-status-wrapper
@@ -42,10 +56,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: remove-dead-thread-status-wrapper merged
   files: thread-service compact facade and its direct test callers only
   base_commit: `c64d70ee5`
-  status: implementation_in_progress
-  next_action: Redirect tests to the existing authoritative helper, remove the test-only production facade, obtain fixed-reviewer PASS, then run focused compact tests and debug app-server build.
-  validation: Compact persisted/display/model-visible ordering and output remain unchanged; no replacement wrapper, protocol/schema change, or adjacent cleanup.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge the accepted 13-line deletion and batch it into the next Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical helper 2/2, checkpoint 6/6, reconstruction 5/5, debug app-server build and diff check pass. Process-compacted-history filter is 8/9 because an independent guardian-label fixture expects `agentRole` but receives `other`.
+  commit: `c81112c82`
+  pending_capsule_delivery: true
 
 - id: remove-electron-dead-residuals
   owner: `/self/owner_dev_3`
@@ -89,5 +104,6 @@ Keep only current delivery state and work with a concrete next action. Historica
 - Terminal raw 8-bit standalone C1 compatibility remains NO-GO without a concrete legacy producer/byte contract. Standard ESC/CSI/SGR, OSC/ST, split deltas, UTF-8 and UTF-8 C1 passed installed testing.
 - The previously stale external-agent import and canonical-tools compact assertions have been replaced with typed behavior contracts and their focused suites are green. Any remaining broad-filter failures must be evaluated independently rather than inferred from those resolved cases.
 - `external_close_status_changed_event_carries_shutdown_payload` currently fails before its status assertion because the fixture lacks an open persisted spawn edge. The adjacent external-completion status test and `subscribe_status` suite pass; treat this as independent fixture debt, not evidence against the dead-wrapper deletion.
+- `process_compacted_history_preserves_separate_guardian_developer_message` currently expects guardian label `agentRole` but receives `other`; it is an independent baseline/fixture debt not reached or affected by the removed no-caller compact facade.
 - Unknown untracked design, generated-image, dist and asset paths in canonical remain user-owned and were not removed or committed.
 - Three fixed dev checkouts were clean at delivery close and may be fast-forwarded to canonical; never use a destructive reset to do so.
