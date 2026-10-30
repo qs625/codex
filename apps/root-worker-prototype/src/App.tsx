@@ -28,6 +28,7 @@ import {
 } from "./components/BrowserPanel";
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import { useAppAnnotationController } from "./components/AppAnnotation";
+import { useFilePreviewController } from "./components/useFilePreviewController";
 import { useFileTreeController } from "./components/useFileTreeController";
 import { usePanelResizeController } from "./components/usePanelResizeController";
 import { useProjectResourcesController } from "./components/useProjectResourcesController";
@@ -72,13 +73,8 @@ import { filterConversationCellsForDisplay } from "./lib/conversationPresentatio
 import { clientLifecycleFailureReason } from "./lib/clientLifecycleStatus";
 import { isConversationNearBottom } from "./lib/conversationScroll";
 import {
-  getProjectFilePreview,
-  rememberProjectFilePreview,
-  rememberSavedProjectFilePreview,
   shouldRestoreProjectFilePreview,
-  type FilePreviewMemoryByRootId,
 } from "./lib/filePreviewMemory";
-import { isHtmlFilePreview } from "./lib/filePreviewBrowser";
 import {
   readImageBlob,
   readImageFile,
@@ -240,7 +236,6 @@ import type {
   ComposerImage,
   DraftSkill,
   FilePanelView,
-  FileLocation,
   FilePreview,
   NewThreadDraft,
   NotificationEnvelope,
@@ -548,18 +543,13 @@ function App() {
     useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
     useState(0);
-  const [filePreview, setFilePreview] = useState<FilePreview | null>(null);
   const [gitDiffPreview, setGitDiffPreview] = useState<GitDiffPreviewState>(
     EMPTY_GIT_DIFF_PREVIEW,
   );
   const [gitDiffWorkspaceStateById, setGitDiffWorkspaceStateById] = useState<
     Record<string, GitDiffPreviewState>
   >({});
-  const [filePreviewByRootId, setFilePreviewByRootId] =
-    useState<FilePreviewMemoryByRootId>({});
   const [filePanelView, setFilePanelView] = useState<FilePanelView>("preview");
-  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
-  const [previewError, setPreviewError] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const conversationScrollRef = useRef<HTMLDivElement | null>(null);
   const conversationStateRef = useRef<ReturnType<
@@ -568,12 +558,7 @@ function App() {
   const threadsRef = useRef<Thread[]>([]);
   const composerDraftsRef = useRef<ComposerDraftsByThreadId>({});
   const shouldStickConversationToBottomRef = useRef(true);
-  const filePreviewRef = useRef<FilePreview | null>(null);
-  const symbolBackStackRef = useRef<FileLocation[]>([]);
-  const symbolForwardStackRef = useRef<FileLocation[]>([]);
-  const selectedTreeRootIdRef = useRef<string | null>(null);
   const isAppMountedRef = useRef(true);
-  const filePreviewRequestTokenRef = useRef(0);
   const selectedThreadIdRef = useRef<string | null>(null);
   const selectedThreadCwdRef = useRef<string | null>(null);
   const liveThreadIdsRef = useRef<Set<string>>(new Set());
@@ -1007,10 +992,6 @@ function App() {
     return unsubscribe;
   }, [selectedThread?.cwd, selectedThreadId]);
 
-  useEffect(() => {
-    filePreviewRef.current = filePreview;
-  }, [filePreview]);
-
   const {
     entriesByPath: fileTreeEntriesByPath,
     errorsByPath: fileTreeErrorsByPath,
@@ -1025,51 +1006,6 @@ function App() {
     previewActive: rightPanelView === "preview",
     threadId: selectedThreadId,
   });
-
-  useEffect(() => {
-    if (!filePreview?.lsp.workspaceRoot) {
-      return;
-    }
-
-    const previewPath = filePreview.path;
-    let cancelled = false;
-
-    async function refreshLspStatus() {
-      try {
-        const status = await window.codexDesktop.lspStatus(previewPath);
-        if (cancelled) {
-          return;
-        }
-
-        setFilePreview((current) =>
-          current?.path === previewPath
-            ? {
-                ...current,
-                lsp: {
-                  ...current.lsp,
-                  enabled: status.enabled,
-                  lspStatus: status.lspStatus,
-                  reason: status.reason,
-                  workspaceRoot: status.workspaceRoot,
-                },
-              }
-            : current,
-        );
-      } catch {
-        // Keep the last known status if the poll fails.
-      }
-    }
-
-    void refreshLspStatus();
-    const intervalId = window.setInterval(() => {
-      void refreshLspStatus();
-    }, 1000);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [filePreview?.path, filePreview?.lsp.workspaceRoot]);
 
   useEffect(() => {
     function handleWindowKeyDown(event: KeyboardEvent) {
@@ -1218,38 +1154,25 @@ function App() {
     [selectedThreadId, threads],
   );
   const selectedTreeRootId = selectedTreeSession.rootId;
-
-  useEffect(() => {
-    if (selectedTreeRootIdRef.current === selectedTreeRootId) {
-      return;
-    }
-    selectedTreeRootIdRef.current = selectedTreeRootId;
-    filePreviewRequestTokenRef.current += 1;
-    symbolBackStackRef.current = [];
-    symbolForwardStackRef.current = [];
-    setIsLoadingPreview(false);
-  }, [selectedTreeRootId]);
-
-  useEffect(() => {
-    if (!shouldRestoreProjectFilePreview(rightPanelView, filePanelView)) {
-      return;
-    }
-    if (isLoadingPreview) {
-      return;
-    }
-
-    setFilePreview(
-      getProjectFilePreview(filePreviewByRootId, selectedTreeRootId),
-    );
-    setPreviewError(null);
-    setIsLoadingPreview(false);
-  }, [
-    filePanelView,
-    filePreviewByRootId,
-    isLoadingPreview,
-    rightPanelView,
-    selectedTreeRootId,
-  ]);
+  const {
+    browserPreviewResult,
+    error: previewError,
+    load: loadPreview,
+    loading: isLoadingPreview,
+    navigateHistory: navigateSymbolHistory,
+    navigateToSymbol: handleNavigateToSymbol,
+    openExternal: openFilePreviewExternally,
+    preview: filePreview,
+    read: readFilePreview,
+    updateAfterSave: updateFilePreviewAfterSave,
+  } = useFilePreviewController({
+    restoreActive: shouldRestoreProjectFilePreview(
+      rightPanelView,
+      filePanelView,
+    ),
+    rootId: selectedTreeRootId,
+    threadId: selectedThreadId,
+  });
 
   const sessionThreads = selectedTreeSession.threads;
   const rawProjectSidebar = useMemo(
@@ -3293,65 +3216,18 @@ function App() {
     target: string,
     options: { preserveRightPanel?: boolean } = {},
   ) {
-    const requestRootId = selectedTreeRootId;
-    const requestToken = filePreviewRequestTokenRef.current + 1;
-    filePreviewRequestTokenRef.current = requestToken;
     if (!options.preserveRightPanel) {
       setRightPanelView("preview");
       setIsRightPanelCollapsed(false);
       setFilePanelView("preview");
     }
-    setIsLoadingPreview(true);
-    setPreviewError(null);
-
-    try {
-      const preview = (await window.codexDesktop.readLocalFile(
-        target,
-        selectedThread?.id
-          ? {
-              preferLocalHtml: true,
-              threadId: selectedThread.id,
-            }
-          : undefined,
-      )) as FilePreview;
-      if (
-        filePreviewRequestTokenRef.current !== requestToken ||
-        selectedTreeRootIdRef.current !== requestRootId
-      ) {
-        return;
-      }
-      setFilePreview(preview);
-      setFilePreviewByRootId((current) =>
-        rememberProjectFilePreview(current, requestRootId, preview),
-      );
-      return { preview, rootId: requestRootId };
-    } catch (previewLoadError) {
-      if (
-        filePreviewRequestTokenRef.current !== requestToken ||
-        selectedTreeRootIdRef.current !== requestRootId
-      ) {
-        return;
-      }
-      setFilePreview(null);
-      setPreviewError(toErrorMessage(previewLoadError));
-      return null;
-    } finally {
-      if (
-        filePreviewRequestTokenRef.current === requestToken &&
-        selectedTreeRootIdRef.current === requestRootId
-      ) {
-        setIsLoadingPreview(false);
-      }
-    }
+    return loadPreview(target);
   }
 
   async function handleOpenLocalFile(target: string) {
     if (selectedThread?.id) {
       try {
-        const preview = (await window.codexDesktop.readLocalFile(target, {
-          preferLocalHtml: true,
-          threadId: selectedThread.id,
-        })) as FilePreview;
+        const preview = await readFilePreview(target);
         if (preview.localDocument?.url) {
           handleOpenArtifactUrl(preview.localDocument.url);
           return;
@@ -3404,93 +3280,24 @@ function App() {
     void openFilePathInWorkspace(target);
   }
 
-  async function handleNavigateToSymbol(
-    destination: FileLocation,
-    sourceLocation: FileLocation,
-  ) {
-    const currentLocation = normalizeFileLocation(sourceLocation);
-    const nextLocation = normalizeFileLocation(destination);
-    if (!nextLocation) {
-      return;
-    }
-
-    if (currentLocation) {
-      symbolBackStackRef.current.push(currentLocation);
-    }
-    symbolForwardStackRef.current = [];
-    await navigateToPreviewLocation(nextLocation);
-  }
-
-  async function navigateSymbolHistory(direction: "back" | "forward") {
-    const currentLocation = normalizeFileLocation(filePreviewRef.current);
-    const sourceStack =
-      direction === "back"
-        ? symbolBackStackRef.current
-        : symbolForwardStackRef.current;
-    const targetStack =
-      direction === "back"
-        ? symbolForwardStackRef.current
-        : symbolBackStackRef.current;
-    const destination = sourceStack.pop();
-
-    if (!destination) {
-      return;
-    }
-
-    if (currentLocation) {
-      targetStack.push(currentLocation);
-    }
-
-    await navigateToPreviewLocation(destination);
-  }
-
-  async function navigateToPreviewLocation(location: FileLocation) {
-    await loadFilePreview(formatFileTarget(location));
-  }
-
   async function openPreviewExternally() {
-    if (!filePreview) {
-      return;
-    }
-
     try {
-      await window.codexDesktop.openLink(filePreview.path);
+      await openFilePreviewExternally();
     } catch (openError) {
       setError(toErrorMessage(openError));
     }
   }
 
   function openPreviewInBrowser() {
-    if (!filePreview || !isHtmlFilePreview(filePreview)) {
+    const result = browserPreviewResult();
+    if (result.type === "ignored") {
       return;
     }
-
-    if (!filePreview.localDocument?.url) {
-      setError("A safe browser preview is unavailable for this HTML file.");
+    if (result.type === "unavailable") {
+      setError(result.message);
       return;
     }
-    handleOpenArtifactUrl(filePreview.localDocument.url);
-  }
-
-  function updateFilePreviewAfterSave(
-    preview: FilePreview,
-    rootId: string | null,
-  ) {
-    const currentRootId = selectedTreeRootIdRef.current;
-    const currentPreview = filePreviewRef.current;
-    if (currentRootId !== rootId || currentPreview?.path !== preview.path) {
-      return;
-    }
-    setFilePreview(preview);
-    setFilePreviewByRootId((current) =>
-      rememberSavedProjectFilePreview(
-        current,
-        currentRootId,
-        rootId,
-        currentPreview,
-        preview,
-      ),
-    );
+    handleOpenArtifactUrl(result.url);
   }
 
   function dismissTreeMenu(event: PointerEvent<HTMLDivElement>) {
@@ -3576,7 +3383,7 @@ function App() {
       setRightPanelView("skills");
     }
     upsertWorkspaceObjectTab(
-      workspaceTabForFile(filePreview, selectedTreeRootIdRef.current),
+      workspaceTabForFile(filePreview, selectedTreeRootId),
     );
   }
 
@@ -4832,30 +4639,6 @@ function App() {
 }
 
 export default App;
-
-function formatFileTarget(location: FileLocation) {
-  if (location.line == null) {
-    return location.path;
-  }
-
-  if (location.column == null) {
-    return `${location.path}:${location.line}`;
-  }
-
-  return `${location.path}:${location.line}:${location.column}`;
-}
-
-function normalizeFileLocation(location: FileLocation | FilePreview | null) {
-  if (!location || location.line == null) {
-    return null;
-  }
-
-  return {
-    path: location.path,
-    line: location.line,
-    column: location.column ?? 1,
-  };
-}
 
 function readStoredSelectedThreadId() {
   try {
