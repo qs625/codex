@@ -7,6 +7,19 @@ Keep only current delivery state and work with a concrete next action. Historica
 
 ## Active Work
 
+- id: design-init-context-current-structured-tools
+  owner: `/self/ui_design_2`
+  checkout: `~/.morpheus/source_workspace`
+  branch: `main`
+  task_type: ui_design_correction
+  depends_on: installed persistent Init Context RightPanel and typed injected-context history
+  files: `.morpheus/design/init-context-current/review.html`; assets; current Init Context panel/typed projection implementation brief
+  base_commit: `16eb57d13`
+  status: design_in_progress
+  next_action: Design a current-only Init Context view with no historical snapshot selector and structured tool-name presentation, then obtain the fixed reviewer PASS before requesting user approval.
+  validation: User explicitly requested removal of “After compact” selection and wants only the current post-compact effective context. Tools must expose actual names in structured presentation rather than only a numeric count.
+  commit: none
+
 - id: design-app-annotation-draft-sync-revision-8
   owner: `/self/ui_design`
   checkout: `~/.morpheus/source_workspace`
