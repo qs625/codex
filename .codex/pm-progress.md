@@ -112,10 +112,11 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: remove-electron-dead-residuals merged
   files: `apps/root-worker-prototype/src/components/RightPanel.tsx`, one new Git diff preview controller
   base_commit: `b2948e7e8`
-  status: implementation_in_progress
-  next_action: Extract only diff-preview async lifecycle ownership, obtain fixed-reviewer PASS, then run focused renderer tests and production frontend build.
-  validation: Preserve selection identity, stale-completion fencing, invalidation, IPC arguments, loading/error/empty states and publish callback ordering; no render-phase ref writes.
-  commit: none
+  status: owner_complete_pm_acceptance
+  next_action: Merge after PM acceptance and batch into the next Runtime Capsule.
+  validation: Fixed reviewer PASS after closing dispose-race and direct-clear coverage findings; focused Git diff tests 7/7, Electron Git panel tests, frontend build and diff check pass. Broader RightPanel suite retains unrelated init-context/rail/browser baseline failures.
+  commit: `adf90c9cd`
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
