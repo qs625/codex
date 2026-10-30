@@ -7,7 +7,6 @@ const {
   buildCreateThreadStartParams,
   buildSelfCommandThreadStartParams,
   buildThreadListParams,
-  buildSubscribeThreadResumeParams,
   withRealtimeConversationFeature,
 } = require("./threadConfig.cjs");
 
@@ -225,24 +224,5 @@ test("buildThreadListParams carries pagination cursor for root-worker navigation
       "subAgentOther",
       "unknown",
     ],
-  });
-});
-
-test("buildSubscribeThreadResumeParams resumes with realtime conversation config", () => {
-  assert.deepEqual(buildSubscribeThreadResumeParams("thread-1"), {
-    threadId: "thread-1",
-    excludeTurns: true,
-    config: {
-      features: {
-        goals: true,
-        realtime_conversation: true,
-        unified_exec: true,
-      },
-      realtime: {
-        version: "v2",
-        type: "transcription",
-        transport: "webrtc",
-      },
-    },
   });
 });
