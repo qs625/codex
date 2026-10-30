@@ -35,20 +35,6 @@ installed-effective. Do not start another tranche before the 10:00 close.
   validation: read-only; no tests or builds
   commit: none
 
-- id: `avoid-model-cache-hit-deep-clones`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `perf/avoid-model-cache-hit-deep-clones`
-  task_type: behavior_preserving_allocation_reduction
-  depends_on: canonical installed-effective and dev checkout synced to `7ba066ce2`
-  files: `codex-rs/model-service/src/manager.rs` and only directly necessary focused tests
-  base_commit: `7ba066ce2b9f37cd16526f7061b70f6119842009`
-  status: in_progress
-  next_action: Owner must re-inventory the cache-hit ownership path, implement only if moving the decoded catalog removes proven deep clones without contract change, obtain fixed-reviewer PASS before tests, then run focused model-service validation and debug app-server build.
-  validation: pending
-  commit: none
-  pending_capsule_delivery: false
-
 - id: `code-health-2026-10-31-close`
   owner: `/self`
   checkout: `~/.morpheus/source_workspace`
