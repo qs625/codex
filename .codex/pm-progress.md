@@ -15,9 +15,35 @@ Keep only current delivery state and work with a concrete next action. Historica
   depends_on: installed-effective file-tree tranche and existing single global app-server notification subscription
   files: `apps/root-worker-prototype/src/App.tsx`; one voice realtime controller hook; focused tests
   base_commit: `2add17b4cad592e8ee667c7d0799d4fc93ee8d0c`
-  status: ready_for_implementation
-  next_action: Reconfirm the voice state-machine boundary, then extract WebRTC/media/final-transcript lifecycle behind one narrow controller while retaining App's global notification subscription and composer ownership.
-  validation: Preserve media cleanup, waiter settlement, draft projection, notification ordering, start/stop/cancel/error behavior, and all existing voice UI/IPC contracts; fixed reviewer PASS before tests.
+  status: merged_pending_capsule_delivery
+  next_action: Batch into the next complete Runtime Capsule after the current read-only audit selects or rejects one further independent tranche.
+  validation: Fixed reviewer PASS; canonical focused voice/UI tests pass 87/87; production frontend build passes with only the existing large-chunk warning.
+  commit: `1e7a8308b`
+
+- id: audit-next-backend-code-health-tranche
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `audit/backend-code-health-next`
+  task_type: read_only_code_health_discovery
+  depends_on: current canonical runtime boundaries
+  files: app-server, thread-service, and runtime boundaries only
+  base_commit: `05bd5db53`
+  status: discovery_in_progress
+  next_action: Return at most three independently mergeable candidates with concrete caller evidence, net ownership reduction, and fixed-reviewer PASS.
+  validation: No schema, persistence, state-machine behavior, or stable architecture changes; explicit GO/NO-GO ranking.
+  commit: none
+
+- id: audit-next-frontend-code-health-tranche
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `audit/frontend-code-health-next-2`
+  task_type: read_only_code_health_discovery
+  depends_on: file-tree and voice controller extractions
+  files: Root Worker frontend and Electron only
+  base_commit: `05bd5db53`
+  status: discovery_in_progress
+  next_action: Re-evaluate prior NO-GO areas and return only candidates with a complete ownership boundary, net complexity reduction, and fixed-reviewer PASS.
+  validation: No UI redesign or mechanical line movement; explicit GO/NO-GO ranking and focused regression matrix.
   commit: none
 
 ## Installed Runtime Slice
