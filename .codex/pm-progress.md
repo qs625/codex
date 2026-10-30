@@ -10,15 +10,15 @@ Keep only current delivery state and work with a concrete next action. Historica
 - id: fix-init-context-persistent-identity
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `fix/init-context-legacy-identity`
+  branch: `fix/init-context-tool-facts`
   task_type: installed_runtime_bugfix
   depends_on: installed Current-only Init Context release `1a0bc762…`; typed `ThreadReadResponse.effectiveInitContext`
-  files: backend legacy-only typed reconstruction/persistence boundary and effective-context tests
-  base_commit: `4e25d8e18`
+  files: authoritative Init Context tool-fact normalization for persisted `auditJson` / `inputSchema` shapes; frontend/backend focused tests
+  base_commit: `e56ca6741`
   status: implementation_in_progress
-  next_action: Owner extracts the existing legacy sections-to-typed-context reconstruction into one authoritative durable upgrade boundary, proves stable/reloadable identity, obtains reviewer PASS, and returns a tested commit for immediate Capsule delivery.
-  validation: Electron top-level response loss is fixed and merged at `4e25d8e18`. Remaining gap affects legacy-only started threads whose TurnContext lacks prepared typed identity; the fix must preserve real sections, produce an atomically retrievable item+identity, remain idempotent across reload/concurrent reads, and leave never-started threads as none.
-  commit: transport `7fb9f77ee4` / merge `4e25d8e18`; backend compatibility pending
+  next_action: Owner normalizes canonical tool name/description/schema from real persisted nested facts without losing raw audit or overriding newer typed fields, obtains reviewer PASS, and returns a tested commit for another Capsule delivery.
+  validation: Metadata passthrough and legacy identity recovery are installed in release `cb1d5c4c…`: `/self` returns exact context `6688ba84-…`, 12 sections, and 59 tool facts. Installed Tools UI nevertheless renders all 59 as `Unavailable tool name` because facts use nested `{auditJson:{name,description,parameters}, inputSchema:{status,schema}}` while the current display normalization expects top-level fields.
+  commit: transport `7fb9f77ee4` / merge `4e25d8e18`; legacy identity `37f1c3caaf` / merge `e56ca6741`; tool-fact compatibility pending
 
 - id: cleanup-workflow-context-budget-test
   owner: unassigned
