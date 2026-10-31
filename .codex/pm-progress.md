@@ -9,8 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round82 is installed-effective; another bounded tranche may be
-selected only while the goal window remains open and no delivery is in flight.
+- id: round83-self-command-desktop-api-type
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round83-self-command-desktop-api-type-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/useSelfCommandController.ts` and direct callers/tests only
+  base_commit: `3b3bf59d5`
+  status: dispatched
+  next_action: complete caller/test/preload/IPC/package inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round83-app-error-diagnostic-types
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round83-app-error-diagnostic-types-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/AppErrorBoundary.tsx` and direct callers/tests only
+  base_commit: `3b3bf59d5`
+  status: dispatched
+  next_action: independently audit `AppErrorDiagnosticContext` and `AppErrorDiagnosticRecord`; narrow only proven unconsumed exports, or return partial/clean NO-GO
+  validation: pending
+  commit: pending
+- id: round83-request-client-relaunch-dead-path
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round83-request-client-relaunch-dead-path-audit`
+  task_type: bounded dead-path deletion audit
+  depends_on: none
+  files: `apps/root-worker-prototype/electron/main.cjs` and direct registration/tests only
+  base_commit: `3b3bf59d5`
+  status: dispatched
+  next_action: re-prove zero caller/registration/dynamic/event usage for `requestClientRelaunch`; delete only that function with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
