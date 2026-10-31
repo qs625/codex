@@ -8,8 +8,6 @@ use mcp_types::COMPUTER_USE_MCP_SERVER_NAME;
 use mcp_types::ToolInfo as McpToolInfo;
 use tool_config::ToolsConfig;
 
-use crate::codex_app_tool_is_enabled;
-
 pub const DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD: usize = 100;
 
 pub struct McpToolExposure {
@@ -19,19 +17,12 @@ pub struct McpToolExposure {
 
 pub fn build_mcp_tool_exposure(
     all_mcp_tools: &[McpToolInfo],
-    connectors: Option<&[AppInfo]>,
-    explicitly_enabled_connectors: &[AppInfo],
+    _connectors: Option<&[AppInfo]>,
+    _explicitly_enabled_connectors: &[AppInfo],
     config: &Config,
     tools_config: &ToolsConfig,
 ) -> McpToolExposure {
     let mut deferred_tools = filter_non_codex_apps_mcp_tools_only(all_mcp_tools);
-    if let Some(connectors) = connectors {
-        deferred_tools.extend(filter_codex_apps_mcp_tools(
-            all_mcp_tools,
-            connectors,
-            config,
-        ));
-    }
 
     let should_defer = tools_config.search_tool
         && (config
@@ -46,12 +37,7 @@ pub fn build_mcp_tool_exposure(
         };
     }
 
-    let mut direct_tools = filter_always_direct_mcp_tools(all_mcp_tools);
-    direct_tools.extend(filter_codex_apps_mcp_tools(
-        all_mcp_tools,
-        explicitly_enabled_connectors,
-        config,
-    ));
+    let direct_tools = filter_always_direct_mcp_tools(all_mcp_tools);
     let direct_tool_names = direct_tools
         .iter()
         .map(McpToolInfo::canonical_tool_name)
@@ -76,31 +62,6 @@ fn filter_non_codex_apps_mcp_tools_only(mcp_tools: &[McpToolInfo]) -> Vec<McpToo
     mcp_tools
         .iter()
         .filter(|tool| tool.server_name != CODEX_APPS_MCP_SERVER_NAME)
-        .cloned()
-        .collect()
-}
-
-fn filter_codex_apps_mcp_tools(
-    mcp_tools: &[McpToolInfo],
-    connectors: &[AppInfo],
-    config: &Config,
-) -> Vec<McpToolInfo> {
-    let allowed: HashSet<&str> = connectors
-        .iter()
-        .map(|connector| connector.id.as_str())
-        .collect();
-
-    mcp_tools
-        .iter()
-        .filter(|tool| {
-            if tool.server_name != CODEX_APPS_MCP_SERVER_NAME {
-                return false;
-            }
-            let Some(connector_id) = tool.connector_id.as_deref() else {
-                return false;
-            };
-            allowed.contains(connector_id) && codex_app_tool_is_enabled(config, tool)
-        })
         .cloned()
         .collect()
 }
@@ -295,7 +256,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn directly_exposes_explicit_apps_without_deferred_overlap() {
+    async fn omits_codex_apps_from_small_direct_exposure() {
         let config = test_config().await;
         let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
         let mut mcp_tools = numbered_mcp_tools(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD - 1);
@@ -319,28 +280,16 @@ mod tests {
 
         let direct_tool_names = tool_names(&exposure.direct_tools);
         assert_eq!(
-            direct_tool_names,
-            HashSet::from(["mcp__codex_apps__calendar_create_event".to_string()])
+            direct_tool_names.len(),
+            DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD - 1
         );
-        assert_eq!(
-            exposure.deferred_tools.as_ref().map(Vec::len),
-            Some(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD - 1)
-        );
-        let deferred_tools = exposure
-            .deferred_tools
-            .as_ref()
-            .expect("large tool sets should be discoverable through tool_search");
-        let deferred_tool_names = tool_names(deferred_tools);
-        assert!(
-            direct_tool_names.is_disjoint(&deferred_tool_names),
-            "direct tools should not also be deferred: {direct_tool_names:?}"
-        );
-        assert!(!deferred_tool_names.contains("mcp__codex_apps__calendar_create_event"));
-        assert!(deferred_tool_names.contains("mcp__rmcp__tool_0"));
+        assert!(!direct_tool_names.contains("mcp__codex_apps__calendar_create_event"));
+        assert!(direct_tool_names.contains("mcp__rmcp__tool_0"));
+        assert!(exposure.deferred_tools.is_none());
     }
 
     #[tokio::test]
-    async fn always_defer_feature_preserves_explicit_apps() {
+    async fn always_defer_feature_still_omits_codex_apps() {
         let mut config = test_config().await;
         config
             .features
@@ -375,11 +324,7 @@ mod tests {
             &tools_config,
         );
 
-        let direct_tool_names = tool_names(&exposure.direct_tools);
-        assert_eq!(
-            direct_tool_names,
-            HashSet::from(["mcp__codex_apps__calendar_create_event".to_string()])
-        );
+        assert!(exposure.direct_tools.is_empty());
         let deferred_tools = exposure
             .deferred_tools
             .as_ref()

@@ -148,7 +148,7 @@ mod thread_processor_behavior_tests {
     fn validate_dynamic_tools_accepts_same_name_in_different_namespaces() {
         let tools = vec![
             ApiDynamicToolSpec {
-                namespace: Some("codex_app".to_string()),
+                namespace: Some("client_app".to_string()),
                 name: "my_tool".to_string(),
                 description: "test".to_string(),
                 input_schema: json!({
@@ -193,7 +193,7 @@ mod thread_processor_behavior_tests {
     fn validate_dynamic_tools_rejects_duplicate_name_in_same_namespace() {
         let tools = vec![
             ApiDynamicToolSpec {
-                namespace: Some("codex_app".to_string()),
+                namespace: Some("client_app".to_string()),
                 name: "my_tool".to_string(),
                 description: "test".to_string(),
                 input_schema: json!({
@@ -204,7 +204,7 @@ mod thread_processor_behavior_tests {
                 defer_loading: true,
             },
             ApiDynamicToolSpec {
-                namespace: Some("codex_app".to_string()),
+                namespace: Some("client_app".to_string()),
                 name: "my_tool".to_string(),
                 description: "test".to_string(),
                 input_schema: json!({
@@ -216,7 +216,7 @@ mod thread_processor_behavior_tests {
             },
         ];
         let err = validate_dynamic_tools(&tools).expect_err("duplicate name");
-        assert!(err.contains("codex_app"), "unexpected error: {err}");
+        assert!(err.contains("client_app"), "unexpected error: {err}");
         assert!(err.contains("my_tool"), "unexpected error: {err}");
     }
 
@@ -2110,6 +2110,24 @@ mod thread_processor_behavior_tests {
         let err = validate_dynamic_tools(&tools).expect_err("reserved namespace");
         assert!(err.contains("my_tool"), "unexpected error: {err}");
         assert!(err.contains("reserved"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn validate_dynamic_tools_rejects_codex_app_namespace() {
+        let tools = vec![ApiDynamicToolSpec {
+            namespace: Some("codex_app".to_string()),
+            name: "my_tool".to_string(),
+            description: "test".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+            defer_loading: true,
+        }];
+        let err = validate_dynamic_tools(&tools).expect_err("reserved codex_app namespace");
+        assert!(err.contains("codex_app"), "unexpected error: {err}");
+        assert!(err.contains("Morpheus"), "unexpected error: {err}");
     }
 
     #[test]

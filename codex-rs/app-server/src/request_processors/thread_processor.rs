@@ -534,6 +534,7 @@ fn validate_dynamic_tools(tools: &[ApiDynamicToolSpec]) -> Result<(), String> {
         "tool_search",
         "web",
     ];
+    const RESERVED_HOST_NAMESPACES: &[&str] = &["codex_app"];
 
     fn escape_identifier_for_error(value: &str) -> String {
         value.escape_default().to_string()
@@ -600,6 +601,11 @@ fn validate_dynamic_tools(tools: &[ApiDynamicToolSpec]) -> Result<(), String> {
             if namespace == "mcp" || namespace.starts_with("mcp__") {
                 return Err(format!(
                     "dynamic tool namespace is reserved for {name}: {namespace}"
+                ));
+            }
+            if RESERVED_HOST_NAMESPACES.contains(&namespace) {
+                return Err(format!(
+                    "dynamic tool namespace is reserved by Morpheus for {name}: {namespace}",
                 ));
             }
             if RESERVED_RESPONSES_NAMESPACES.contains(&namespace) {
