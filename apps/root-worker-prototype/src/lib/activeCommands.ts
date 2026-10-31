@@ -5,7 +5,7 @@ export type CommandExecutionItem = Extract<
   { type: "commandExecution" }
 >;
 
-export function normalizedCommandExecutionStatus(status: string) {
+function normalizedCommandExecutionStatus(status: string) {
   return status.trim().toLowerCase().replace(/[_-]/g, "");
 }
 
@@ -39,8 +39,9 @@ export function findActiveCommandItem(
   commandItemId: string,
 ) {
   return (
-    selectActiveCommandItems(thread).find((item) => item.id === commandItemId) ??
-    null
+    selectActiveCommandItems(thread).find(
+      (item) => item.id === commandItemId,
+    ) ?? null
   );
 }
 
