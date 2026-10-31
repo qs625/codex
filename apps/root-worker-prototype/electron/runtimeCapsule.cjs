@@ -542,7 +542,6 @@ module.exports = {
   computeRuntimeCapsulePreimage,
   computeRuntimeCapsuleReleaseId,
   createRuntimeCapsule,
-  resolveDeclaredPath,
   resolvePortableSymlinkTarget,
   validateRuntimeCapsuleManifest,
 };
