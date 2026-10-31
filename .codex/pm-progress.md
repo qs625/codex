@@ -9,44 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round73-active-commands-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round73-active-commands-audit`
-  task_type: `code-health`
-  depends_on: `8ce28a106`
-  files: `apps/root-worker-prototype/src/lib/activeCommands.ts`, direct tests only
+- id: `round73-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `802f349e4`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
   base_commit: `8ce28a106`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round73-workspace-tabs-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round73-workspace-tabs-audit`
-  task_type: `code-health`
-  depends_on: `8ce28a106`
-  files: `apps/root-worker-prototype/src/lib/workspaceTabs.ts`, direct tests only
-  base_commit: `8ce28a106`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round73-slash-menu-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round73-slash-menu-audit`
-  task_type: `code-health`
-  depends_on: `8ce28a106`
-  files: `apps/root-worker-prototype/src/lib/slashMenu.ts`, direct tests only
-  base_commit: `8ce28a106`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: build complete Capsule, request one restart, validate installed evidence, archive, clean staging, and synchronize fixed checkouts.
+  validation: All fixed reviewers PASS. Active commands 5/5, workspace tabs 11/11, slash menu 16/16, target strict checks, formatting, production builds, and diff checks PASS. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  commit: `c31ceb1a5`, `fd09b29d6`, `f87f15e97`; merged by current main `802f349e4`
 
 ## Installed Runtime Slice
 
