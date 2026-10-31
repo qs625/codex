@@ -850,3 +850,14 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round83 installed-effective addendum
+
+- `4af5b8a04` privatized `SelfCommandDesktopApi`; `18297cb9e` privatized the App error diagnostic context and record aliases. Fixed reviewers passed and preload/IPC, error-reporting, outer inferred structural contracts, and runtime behavior remain unchanged.
+- The `requestClientRelaunch` candidate closed as a clean stale NO-GO: ancestor `6606860c5a` had already deleted it, current/base product searches have zero matches, and live relaunch/recovery wiring remains intact.
+- Canonical combined tests 39/39, production build, applicable changed-file formatting, base/current formatting-equivalence for the pre-existing error-boundary drift, diff checks, manifest, executable, and deep strict signature validation passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `d92c1269d75c2e8bcff9428d0b89b98d19ff330b` activated as `sha256:93ec98a90e643a2850df7e5a9081614ae70042c4708ed1cc1b0dc091428c17b5`.
+- Restart `call_b166596405544359b5a95ced64cc7897` committed activation `b8cabe69-e7c8-4d16-943a-69300a8b10e3`; payload PID 46694 and app-server PID 46700 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
