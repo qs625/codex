@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- No active tranche. Round68 is installed-effective. Before the 10:00 cutoff,
-  select another bounded tranche only after all fixed checkouts are synchronized
-  and no delivery is in flight.
+- id: `round69-account-settings-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round69-account-settings-audit`
+  task_type: `code-health`
+  depends_on: `e0e5ed788`
+  files: `apps/root-worker-prototype/src/lib/accountSettings.ts`, direct tests only
+  base_commit: `e0e5ed788`
+  status: `in_progress`
+  next_action: complete caller inventory; make at most one proven behavior-neutral narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round69-context-usage-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round69-context-usage-audit`
+  task_type: `code-health`
+  depends_on: `e0e5ed788`
+  files: `apps/root-worker-prototype/src/lib/contextUsage.ts`, direct tests only
+  base_commit: `e0e5ed788`
+  status: `in_progress`
+  next_action: complete caller inventory; make at most one proven behavior-neutral narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round69-schedule-display-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round69-schedule-display-audit`
+  task_type: `code-health`
+  depends_on: `e0e5ed788`
+  files: `apps/root-worker-prototype/src/lib/scheduleDisplay.ts`, direct tests only
+  base_commit: `e0e5ed788`
+  status: `in_progress`
+  next_action: complete caller inventory; make at most one proven behavior-neutral narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
