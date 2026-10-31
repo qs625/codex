@@ -37,6 +37,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `28b9b2fb2` (merge `a7315d4d5`)
   pending_capsule_delivery: true
 
+- id: `round12-process-hardening-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round12-process-hardening-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round11 merge complete; checkout synchronized
+  files: `codex-rs/process-hardening`
+  base_commit: `300862e1a`
+  status: deving
+  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: Pending fixed-reviewer decision and target-crate verification.
+  commit: pending
+
+- id: `round12-stdio-uds-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round12-stdio-uds-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round11 merge complete; checkout synchronized
+  files: `codex-rs/stdio-to-uds`
+  base_commit: `300862e1a`
+  status: deving
+  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: Pending fixed-reviewer decision and target-crate verification.
+  commit: pending
+
+- id: `round12-browser-bounds-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round12-browser-bounds-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round11 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelBounds.cjs` and its direct test
+  base_commit: `300862e1a`
+  status: deving
+  next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: Pending fixed-reviewer decision and focused Electron verification.
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`
