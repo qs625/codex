@@ -15,7 +15,7 @@ type ConversationContentChangeScrollPlan = {
   shouldStickToBottom: boolean;
 };
 
-export type ConversationBottomFollowUpdate = {
+type ConversationBottomFollowUpdate = {
   shouldFollowBottom: boolean;
 };
 
