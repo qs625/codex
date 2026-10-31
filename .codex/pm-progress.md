@@ -9,42 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round77-app-dom-point-target-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round77-app-dom-point-target-audit`
-  task_type: `refactor-code-health`
-  depends_on: `75b68a165`
-  files: `apps/root-worker-prototype/src/lib/appDomAnnotation.ts`
+- id: `round77-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `0ee535cb0`
+  files: `apps/root-worker-prototype/src/lib/appDomAnnotation.ts`, `apps/root-worker-prototype/src/lib/composerDraft.ts`
   base_commit: `75b68a165`
-  status: `in_progress`
-  next_action: caller-complete audit; delete only the point hit-test export if fixed review confirms it has no contract or caller.
-  validation: reviewer-first, then focused annotation tests, target checks/build/format/diff if a code diff exists.
-  commit: pending
-- id: `round77-conversation-search-sync-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round77-conversation-search-sync-audit`
-  task_type: `refactor-code-health`
-  depends_on: `75b68a165`
-  files: `apps/root-worker-prototype/src/lib/conversationSearch.ts`
-  base_commit: `75b68a165`
-  status: `in_progress`
-  next_action: inventory the test-only synchronous search surface and preserve it if tests define a retained contract.
-  validation: reviewer-first, then focused search/conversation tests, target checks/build/format/diff if a code diff exists.
-  commit: pending
-- id: `round77-composer-consumption-types-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round77-composer-consumption-types-audit`
-  task_type: `refactor-code-health`
-  depends_on: `75b68a165`
-  files: `apps/root-worker-prototype/src/lib/composerDraft.ts`
-  base_commit: `75b68a165`
-  status: `in_progress`
-  next_action: narrow the two adjacent consumption result types only if complete inventory proves module-local ownership.
-  validation: reviewer-first, then focused composer tests, target checks/build/format/diff if a code diff exists.
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: batch these low-risk dead/type-only cleanups into the next complete Runtime Capsule before final closure.
+  validation: Fixed reviewers PASS. Canonical annotation/composer/send-flow tests 40/40, annotation browser regression 1/1, production build, changed-file formatting, and diff checks PASS. Full project typecheck remains baseline debt.
+  commit: `388daff4f`, `8c2d6b3e6`; merged by `0ee535cb0`
 
 ## Installed Runtime Slice
 
@@ -63,6 +39,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Retained Decisions and Debt
 
+- Round77 synchronous conversation search is a caller-complete clean NO-GO. The synchronous builder is the direct semantic oracle for async parity and is used by focused and conversation-projection tests to define Unicode/searchability/compaction behavior; removing or privatizing it would rewrite test intent.
 - Round76 thread selection policy is a caller-complete clean NO-GO. All production decisions, retry guards, compact convergence, loading projection, and retry-state types are live; the two zero-production-caller helpers are direct tested stale-selection and hydration contracts, while the remaining exported decision types have public/state-machine ambiguity.
 - Round76 terminal command focus is a caller-complete clean NO-GO. Both request types, all three runtime functions, and the sequencer state have production type/value callers and direct coverage for thread ownership, token freshness, availability, tab matching, monotonic sequencing, and stale-result protection.
 - Round76 thread-analysis command focus is a caller-complete clean NO-GO. Its resolver is live in App and RightPanel, its target type is imported and re-exported by RightPanel, and the command-only/null-thread/missing-command normalization plus Terminal handoff remain coherent.
