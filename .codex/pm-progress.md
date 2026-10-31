@@ -17,32 +17,46 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round13/Round14 installed-effective; checkout synchronized
   files: `codex-rs/windows-sandbox-rs`
   base_commit: `899c97c46`
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; rustfmt, crate tests 2/2, residual scan, and diff check pass. Windows cross-check is environment-blocked before crate code by missing C SDK headers.
+  commit: `c77c545de8` (merge `8219416e6`)
+  pending_capsule_delivery: true
+
+- id: `round16-cargo-bin-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round16-cargo-bin-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round15 merge complete; checkout synchronized
+  files: `codex-rs/utils/cargo-bin`
+  base_commit: `8219416e6`
   status: deving
   next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
   validation: pending
   commit: pending
 
-- id: `round15-sandboxing-api-surface`
+- id: `round16-absolute-path-surface`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round15-sandboxing-api-surface`
+  branch: `refactor/round16-absolute-path-surface`
   task_type: rust_leaf_private_surface_audit
-  depends_on: Round13/Round14 installed-effective; checkout synchronized
-  files: `codex-rs/sandboxing-api`
-  base_commit: `899c97c46`
+  depends_on: Round15 merge complete; checkout synchronized
+  files: `codex-rs/utils/absolute-path`
+  base_commit: `8219416e6`
   status: deving
   next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
   validation: pending
   commit: pending
 
-- id: `round15-browser-devtools-surface`
+- id: `round16-browser-preload-api-surface`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round15-browser-devtools-surface`
+  branch: `refactor/round16-browser-preload-api-surface`
   task_type: electron_private_surface_audit
-  depends_on: Round13/Round14 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelDevTools.cjs` and direct test
-  base_commit: `899c97c46`
+  depends_on: Round15 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelPreloadApi.cjs` and direct test
+  base_commit: `8219416e6`
   status: deving
   next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
   validation: pending
@@ -86,6 +100,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round13 Electron app lifecycle is a clean NO-GO: all ten exports have live main wiring, and every private helper participates in the relaunch/recovery/update chain.
 - Round14 linux-sandbox is a clean NO-GO: all private items have production callers and restricted constructors/accessors are used by sibling runtime or test modules; a tentative candidate was correctly withdrawn after residual scan.
 - Round14 Browser config is a clean NO-GO: both exports are live production contracts for session partitioning and WebContentsView preferences, with no private helper.
+- Round15 sandboxing-api is a clean NO-GO: private helpers have direct, function-item, trait, attribute, test, or platform callers, while low-frequency surfaces are public policy/schema contracts.
+- Round15 Browser DevTools is a clean NO-GO: the controller export, all returned methods, and both private helpers participate in live Browser lifecycle wiring.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
