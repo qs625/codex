@@ -9,32 +9,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round6-rust-identity-context-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round6-rust-identity-context-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round4/Round5 installed-effective
-  files: at most one bounded crate among client-identity, install-context, or jsonrpc-types
-  base_commit: `dca9ca62a`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
-  validation: pending
-  commit: pending
-
-- id: `round6-rust-api-leaf-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round6-rust-api-leaf-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round4/Round5 installed-effective
-  files: at most one bounded crate among auth-types, client-types, or feedback-api
-  base_commit: `dca9ca62a`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Public DTO/API evidence is a default NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round6-electron-private-surface`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -43,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round4/Round5 installed-effective
   files: one bounded Electron helper excluding all prior Round1-Round5 modules and protected runtime/startup areas
   base_commit: `dca9ca62a`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; focused tests 37/37, syntax/entry gate, production build, production-file Prettier, and diff check pass. Test-file Prettier retains pre-existing whole-file debt outside the touched hunk.
+  commit: `948eb8e4c` (merge `8656e865d`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -73,6 +48,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Generic namespaced dynamic tools currently lack a canonical `item/completed` projection. Their request, response submission, provider follow-up, and turn completion work; the unnamespaced path retains completed-item coverage. This is independent of the codex_apps removal.
 - Round4 frontend private-surface inventory is a clean NO-GO: remaining low-reference exports either have real production consumers, fall in explicit broad/UI/runtime exclusions, or are recent ownership hotspots. The fixed reviewer found no fresh safe candidate; no code or empty commit was produced.
 - Round5 leaf Rust inventory is a clean NO-GO: ansi-escape, arg0, and async-utils retain real public, cross-crate, function-item, cancellation, or platform-specific consumers. The fixed reviewer confirmed that the Windows/MSVC arg0 gate cannot be replaced with host-only evidence.
+- Round6 identity/context Rust inventory is a reviewer-confirmed structural NO-GO: private helpers have real callers, `InstallContext::from_exe` is an intentional public injectable detection API, and jsonrpc-types is re-exported wire/schema surface.
+- Round6 API leaf Rust inventory is a clean NO-GO: private helpers have production or direct-test callers, while the remaining auth/client/feedback items are public DTO, serde, transport, retry, or telemetry contracts.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
