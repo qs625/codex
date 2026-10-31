@@ -1888,10 +1888,6 @@ func permissionsStatus() {
   ])
 }
 
-func currentCursor() -> CGPoint {
-  CGEvent(source: nil)?.location ?? CGPoint.zero
-}
-
 let supportedDispatchModes = Set([
   "target-bound-background",
   "verified-foreground-fallback",
