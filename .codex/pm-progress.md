@@ -9,8 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round58 completed three caller-complete clean NO-GO audits with
-zero code diff; no review, merge, or Runtime Capsule is required.
+- id: `round59-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `runtime-capsule-delivery`
+  depends_on: `2b169f63e`, `d74c49c0a`
+  files: `installedArtifactUpdate.cjs`, `computerUse.cjs`
+  base_commit: `46ab5816f`
+  status: `pending_capsule_delivery`
+  next_action: build complete canonical Capsule, restart, and validate packaging/security/UI.
+  validation: both fixed reviewers PASS; updater 40/40, Capsule 2/2, focused Computer Use/MCP/overlay/native suites, CJS syntax, Swift parse, Electron entry, production builds, and diff checks pass.
+  commit: `a7d7dc373`, `54f279882`; merges `2b169f63e`, `d74c49c0a`
 
 ## Installed Runtime Slice
 
@@ -80,6 +90,9 @@ zero code diff; no review, merge, or Runtime Capsule is required.
 - Round58 Runtime restart intent is a caller-complete clean NO-GO. All five exports and forty-three private durable-state, claim, proof, activation/release identity, recovery, progress, and promise/callback helpers are live.
 - Round58 remote debugging proxy is a caller-complete clean NO-GO. All nine exports and all HTTP, WebSocket, frame, header/body rewrite, Target lifecycle, timer, session, and cleanup helpers have active callbacks or direct-test consumers.
 - Round58 Computer Use overlay is a caller-complete clean NO-GO. All three exports, class methods, private helpers, renderer string APIs, DOM selectors, workspace callbacks, timers, socket/native owner-lease, and normal-destroy reuse paths are live.
+- Round59 app-server client is a caller-complete clean NO-GO. All thirteen exports, thirty-one top-level helpers, and twenty-two lifecycle/wire/event/timer/request-correlation class methods have production, internal, prototype, or direct-test callers.
+- Round59 installed artifact updater removes only the zero-caller `COMPUTER_USE_HELPER_PAYLOAD_PATH_RELATIVE_PATH` constant/export in `a7d7dc373`; staging, verification, signing, manifest, worker, packaging, and cleanup behavior remain unchanged.
+- Round59 Computer Use manager removes only the zero-caller derived `shouldAllowComputerUseAction` export in `54f279882`; normalization, classification, runtime policy, permissions, side-effect, native dispatch, and exact-window gates remain unchanged.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
