@@ -45,10 +45,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round5 Electron merge; checkout synchronization
   files: `apps/root-worker-prototype/electron/terminalPanel.test.cjs` and only directly required production evidence
   base_commit: latest synchronized canonical
-  status: pending_sync
-  next_action: Reproduce the stale `isClientRelaunchNotification` assertion, establish the current routing contract, obtain independent review, and make the smallest test-only repair if production behavior is already correct.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Run canonical batch validation, then include in the Round4/Round5 complete Runtime Capsule.
+  validation: Fixed reviewer PASS after a P2 marker-ordering finding was repaired; terminalPanel tests 56/56, focused routing test, syntax/entry gate, and diff check pass. Target Prettier retains two pre-existing non-hunk formatting differences.
+  commit: `798b4a8f4` (merge `7e120cfc2`)
+  pending_capsule_delivery: true
 
 - id: `round4-rust-private-surface`
   owner: `/self/owner_dev_2`
