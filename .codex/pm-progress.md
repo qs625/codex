@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round46 closed with three caller-complete clean NO-GO audits
-and no code diff, review, test, merge, or Capsule obligation.
+- id: `round47-browser-panel-bounds`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round47-browser-panel-bounds`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round46 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelBounds.cjs` and direct tests/callers
+  base_commit: `d79712674`
+  status: in_progress
+  next_action: Complete caller/resize/display inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round47-local-directory-watch`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round47-local-directory-watch`
+  task_type: electron_filesystem_leaf_private_surface_audit
+  depends_on: Round46 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localDirectoryWatch.cjs` and direct tests/callers
+  base_commit: `d79712674`
+  status: in_progress
+  next_action: Complete caller/watcher/event inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round47-thread-config`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round47-thread-config`
+  task_type: electron_runtime_leaf_private_surface_audit
+  depends_on: Round46 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadConfig.cjs` and direct tests/callers
+  base_commit: `d79712674`
+  status: in_progress
+  next_action: Complete caller/config-wire inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
