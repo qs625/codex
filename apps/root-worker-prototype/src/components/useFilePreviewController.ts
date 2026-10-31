@@ -16,7 +16,7 @@ import {
 import { toErrorMessage } from "../lib/shared";
 import type { FileLocation, FilePreview } from "../types";
 
-export type FilePreviewBrowserResult =
+type FilePreviewBrowserResult =
   | { type: "ignored" }
   | { type: "unavailable"; message: string }
   | { type: "url"; url: string };
