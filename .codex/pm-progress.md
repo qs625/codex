@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No product tranche, review, merge, validation, or Runtime Capsule delivery is
-currently in flight.
+- id: `round20-backoff-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round20-backoff-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round19 closed; checkout synchronized
+  files: `codex-rs/utils/backoff`
+  base_commit: `62e823ab6`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round20-json-to-toml-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round20-json-to-toml-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round19 closed; checkout synchronized
+  files: `codex-rs/utils/json-to-toml`
+  base_commit: `62e823ab6`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round20-electron-file-targets-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round20-electron-file-targets-surface`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round19 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/fileTargets.cjs` and direct test
+  base_commit: `62e823ab6`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
