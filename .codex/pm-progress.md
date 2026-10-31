@@ -9,42 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round79-git-panel-view-model-type-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round79-git-panel-view-model-type-audit`
-  task_type: `refactor-code-health`
-  depends_on: `7fe95b914`
-  files: `apps/root-worker-prototype/src/lib/gitPanelView.ts`
+- id: `round79-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `7046951a7`
+  files: `apps/root-worker-prototype/src/lib/gitPanelView.ts`, `apps/root-worker-prototype/src/lib/conversationScroll.ts`, `apps/root-worker-prototype/src/lib/workflowProgress.ts`
   base_commit: `7fe95b914`
-  status: `in_progress`
-  next_action: narrow only the module-owned Git panel view-model type after fixed review.
-  validation: reviewer-first, then focused Git panel/RightPanel tests, target checks/build/format/diff.
-  commit: pending
-- id: `round79-conversation-scroll-plan-types-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round79-conversation-scroll-plan-types-audit`
-  task_type: `refactor-code-health`
-  depends_on: `7fe95b914`
-  files: `apps/root-worker-prototype/src/lib/conversationScroll.ts`
-  base_commit: `7fe95b914`
-  status: `in_progress`
-  next_action: narrow the two adjacent planner result types only after complete caller inventory.
-  validation: reviewer-first, then focused scroll/conversation tests, target checks/build/format/diff.
-  commit: pending
-- id: `round79-workflow-panel-view-model-type-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round79-workflow-panel-view-model-type-audit`
-  task_type: `refactor-code-health`
-  depends_on: `7fe95b914`
-  files: `apps/root-worker-prototype/src/lib/workflowProgress.ts`
-  base_commit: `7fe95b914`
-  status: `in_progress`
-  next_action: narrow only the module-owned workflow panel view-model type after fixed review.
-  validation: reviewer-first, then focused workflow/Panels tests, target checks/build/format/diff.
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: batch these low-risk type-only cleanups into the next complete Runtime Capsule before final closure.
+  validation: All fixed reviewers PASS. Canonical focused tests 224/224, target checks, production builds, formatting, and diff checks PASS. Full project typecheck remains baseline debt.
+  commit: `2c9302b70`, `9009fe910`, `63b0ad5cf`; merged by `7046951a7`
 
 ## Installed Runtime Slice
 
