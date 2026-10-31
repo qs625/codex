@@ -3617,7 +3617,7 @@ export function threadStatusClass(lifecycleStatus: ThreadLifecycleStatus) {
   }
 }
 
-export type TreeThreadLifecycleStatusClass =
+type TreeThreadLifecycleStatusClass =
   | "todo"
   | "doing"
   | "blocked"
