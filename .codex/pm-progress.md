@@ -9,31 +9,22 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round75-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `installed-effective-delivery`
-  depends_on: `4460f0032`
-  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
-  base_commit: `467ba3695`
-  status: `pending_capsule_delivery`
-  next_action: build complete Capsule, request one restart, validate installed evidence, archive, clean staging, and synchronize fixed checkouts.
-  validation: All fixed reviewers PASS. File-tree/controller 11/11, send payload/wire 35/35, terminal replay 7/7, target strict checks, changed-file formatting, production builds, and diff checks PASS. Full project typecheck and unrelated unchanged-file formatting remain baseline debt.
-  commit: `b53b43176`, `7c530ab37`, `002080f12`; merged by current main `4460f0032`
+No active tranche. Round75 is installed-effective; the next hourly refresh may
+select a new bounded tranche only while the goal window remains open and no
+delivery is in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:7b8c975c6d3a9f6bba72937d4cc0a0b705bb40f41a800931beb8a26f51ef9a43`
-  source_commit: `a84cb077a0e757a3329efbac384978209071beac`
+- release: `sha256:ef662036e67eb766c83a7ad0f867274bcb89b9cecccefecab0f1c49d73261765`
+  source_commit: `2a94ead61eaf5faa257a4e5447cddd6f58f67e6e`
   status: installed_effective
-  committed_at: `2026-11-01T04:01:41.779+08:00`
-  restart_request: `call_91bb8490c80649bdbd8bbacc04bb50d2`
-  activation: Launcher result `committed_active`; control activation ID `62800ab9-a49b-479a-8cae-7472f73d60dc`.
-  included_changes: Round74 privatizes the zero-external-caller Android endpoint normalizer, Browser URL result alias, and conversation scroll threshold without runtime changes.
-  build_validation: All fixed reviewers passed. Android payload 6/6, browser URL 5/5, conversation scroll 8/8, target strict checks, formatting, production builds, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T04:11:21.789+08:00`
+  restart_request: `call_1bd655ad691c4ee3ae42312005bec2fe`
+  activation: Launcher result `committed_active`; control activation ID `7e972b37-70f4-45f6-8a14-31cf13f7ce72`.
+  included_changes: Round75 privatizes the zero-external-caller `FileTreeLoadTracker`, `RunConfigOverride`, and `MAX_PENDING_TERMINAL_REPLAY_BYTES` boundaries without runtime changes.
+  build_validation: All fixed reviewers passed. File-tree/controller 11/11, send payload/wire 35/35, terminal replay 7/7, target strict checks, changed-file formatting, production builds, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors; unchanged direct test/wire files retain pre-existing formatting drift.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:85075df8653f4d6b03d565fff0e03054c50b0c43f7cc639bf611573aaaccc68b`. Payload PID 12669 and app-server PID 12673 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:7b8c975c6d3a9f6bba72937d4cc0a0b705bb40f41a800931beb8a26f51ef9a43`. Payload PID 15549 and app-server PID 15559 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

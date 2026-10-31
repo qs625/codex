@@ -792,3 +792,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+
+## Round75 installed-effective addendum
+
+- `b53b43176` privatized the zero-external-caller `FileTreeLoadTracker` type; `7c530ab37` privatized `RunConfigOverride`; `002080f12` privatized `MAX_PENDING_TERMINAL_REPLAY_BYTES`. All fixed reviewers passed, including incremental re-review after mechanical Prettier wrapping, and runtime behavior is unchanged.
+- File-tree/controller 11/11, send payload/wire 35/35, terminal replay 7/7, target strict checks, changed-file formatting, production builds, and diff checks passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors; unchanged direct test/wire files retain pre-existing formatting drift.
+- Canonical source `2a94ead61eaf5faa257a4e5447cddd6f58f67e6e` activated as `sha256:ef662036e67eb766c83a7ad0f867274bcb89b9cecccefecab0f1c49d73261765`.
+- Restart `call_1bd655ad691c4ee3ae42312005bec2fe` committed activation `7e972b37-70f4-45f6-8a14-31cf13f7ce72`; payload PID 15549 and app-server PID 15559 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Incoming and installed deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
