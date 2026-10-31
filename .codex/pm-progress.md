@@ -9,88 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round5-rust-file-git-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round5-rust-file-git-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round4 merge complete; checkout synchronized
-  files: at most one bounded crate among git-info, git-baseline, or file-search
-  base_commit: `ccd798947`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule after the independent terminal test debt is closed.
-  validation: Fixed reviewer PASS; targeted rustfmt, codex-git-info tests, and diff check pass.
-  commit: `a6755a0fe` (merge `23188b010`)
-  pending_capsule_delivery: true
-
-- id: `round5-electron-private-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round5-electron-private-surface`
-  task_type: electron_private_surface_audit
-  depends_on: Round4 merge complete; checkout synchronized
-  files: one bounded Electron helper excluding all prior Round1-Round4 modules and protected runtime/startup areas
-  base_commit: `ccd798947`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule after the independent terminal test debt is closed.
-  validation: Fixed reviewer PASS; replay-focused tests 8/8, syntax/entry gate, production build, and diff check pass. Full terminalPanel suite has one deterministic pre-existing stale main.cjs text assertion; target Prettier has two pre-existing non-hunk formatting differences.
-  commit: `6de34b684` (merge `8bc779943`)
-  pending_capsule_delivery: true
-
-- id: `round5-terminal-test-debt`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `fix/round5-terminal-test-debt`
-  task_type: test_contract_repair
-  depends_on: Round5 Electron merge; checkout synchronization
-  files: `apps/root-worker-prototype/electron/terminalPanel.test.cjs` and only directly required production evidence
-  base_commit: latest synchronized canonical
-  status: merged_pending_capsule
-  next_action: Run canonical batch validation, then include in the Round4/Round5 complete Runtime Capsule.
-  validation: Fixed reviewer PASS after a P2 marker-ordering finding was repaired; terminalPanel tests 56/56, focused routing test, syntax/entry gate, and diff check pass. Target Prettier retains two pre-existing non-hunk formatting differences.
-  commit: `798b4a8f4` (merge `7e120cfc2`)
-  pending_capsule_delivery: true
-
-- id: `round4-rust-private-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round4-rust-private-surface`
-  task_type: rust_private_surface_audit
-  depends_on: Round2/Round3 installed-effective
-  files: one bounded non-TUI Rust module outside plugin marketplace, schema, persistence, lifecycle/recovery, provider, and codex_apps
-  base_commit: `c57bfd248`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; targeted rustfmt, codex-features tests 47/47, and diff check pass.
-  commit: `34fb6ef94` (merge `173558893`)
-  pending_capsule_delivery: true
-
-- id: `round4-electron-private-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round4-electron-private-surface`
-  task_type: electron_private_surface_audit
-  depends_on: Round2/Round3 installed-effective
-  files: one bounded Electron helper module outside main, preload, Launcher, installedArtifactUpdate, threadCreateName, appServerClient, homeDefaults, and environment
-  base_commit: `c57bfd248`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; gitPanel focused tests, syntax/entry gate, target Prettier, production build, and diff check pass.
-  commit: `f799b8afd` (merge `c5736f9a3`)
-  pending_capsule_delivery: true
+No active tranche. Round4 and Round5 are installed-effective; start the next
+queue only after all clean development checkouts are synchronized to canonical.
 
 ## Installed Runtime Slice
 
-- release: `sha256:069deb3c418c9090d43d7144b507819ffb14e510fe5a9f39746939efcf989c72`
-  source_commit: `2d6527530ce9f91b37a734eccb97dcad54005edd`
+- release: `sha256:488c0df6f5cae403ecee6439de9fc54778e056b439d203e33cd90aed73b3cfda`
+  source_commit: `3f86f1c6cebf5ccb084b4d2d1dcf700c83fa3ea1`
   status: installed_effective
-  committed_at: `2026-10-31T18:27:10.690+08:00`
-  restart_request: `call_a69641bf28a3477c907b6a706b8edbd3`
-  activation: Launcher result `committed_active`; control activation ID `52b47762-b526-4712-a68b-47c0c7e39073`.
-  included_changes: Round2 narrows app-server client test-only exports and the voice transcript helper, and removes the unused TUI line-ending builder. Round3 privatizes Electron environment internals, removes the test-only run-config snapshot helper, and narrows the plugin marketplace parser to its parent module.
-  build_validation: Fixed reviewers passed all six tranches. Canonical Electron tests pass 66/66, frontend focused tests pass 9/9, TUI wrapping and plugin-service marketplace tests pass, production frontend and debug/release app-server builds pass, and packaging, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-10-31T18:55:05.838+08:00`
+  restart_request: `call_bc5b6b2bf96d40b9a841f428a3a39b5e`
+  activation: Launcher result `committed_active`; control activation ID `f2d96c44-5767-497e-8c86-e9d4de8de6cb`.
+  included_changes: Round4 privatizes the Electron git diff size limit and narrows the legacy feature lookup to its parent module. Round5 privatizes two terminal replay primitives, narrows four git-info operation helpers, and repairs the stale terminal routing source-contract test.
+  build_validation: Fixed reviewers passed all implemented tranches. Canonical gitPanel and terminalPanel suites, codex-features and codex-git-info tests, Electron entry gate, production frontend build, release app-server build, packaging, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, source commit exact, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries, executable `payload/Root Worker Runtime.app/Contents/MacOS/Root Worker Runtime`.
-  launcher: `externalCurrent`, `selected`, `activeLaunch`, payload registration, and committed selection all match this release; previous is `sha256:046097712421a7823f953299c09730e10bbe3f72604e51e4d4b155e7cad098fb`. Payload PID 46460 and app-server PID 46470 run from the new artifact.
+  launcher: `externalCurrent`, `selected`, `activeLaunch`, payload registration, and committed selection all match this release; previous is `sha256:069deb3c418c9090d43d7144b507819ffb14e510fe5a9f39746939efcf989c72`. Payload PID 59368 and app-server PID 59372 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

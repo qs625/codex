@@ -168,3 +168,35 @@ reported as retained risk rather than misrepresented as clean.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
   residue; this delivery does not claim it is clean.
+
+## November Goal Round 4 and Round 5 Installed Addendum
+
+- Round 4: `f799b8afd` makes the Electron git diff size limit private, while
+  retaining both internal guards; `34fb6ef94` narrows the legacy feature
+  lookup to its parent module.
+- Round 5: `6de34b684` makes two terminal replay primitives private while
+  retaining all internal replay behavior; `a6755a0fe` narrows four git-info
+  operation helpers to their parent module.
+- Terminal test debt: `798b4a8f4` updates the routing source-contract test
+  from the removed notification-based relaunch path to the current request
+  listener, preserves cache/filter/global-delivery ordering coverage, and
+  prevents missing-marker false passes.
+- Frontend and leaf-Rust inventories returned reviewer-confirmed clean NO-GO
+  rather than reopening recent ownership hotspots, public APIs, or
+  platform-specific gates.
+- Canonical gitPanel and terminalPanel suites, codex-features and
+  codex-git-info tests, Electron entry gate, production frontend build, and
+  the authoritative release packaging chain pass.
+- Installed release:
+  `sha256:488c0df6f5cae403ecee6439de9fc54778e056b439d203e33cd90aed73b3cfda`
+- Source commit: `3f86f1c6cebf5ccb084b4d2d1dcf700c83fa3ea1`
+- Restart: `call_bc5b6b2bf96d40b9a841f428a3a39b5e` →
+  `committed_active`; activation
+  `f2d96c44-5767-497e-8c86-e9d4de8de6cb`
+- Installed payload/app-server PIDs: 59368 / 59372
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
+  residue; this delivery does not claim it is clean.
