@@ -9,31 +9,22 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round74-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `installed-effective-delivery`
-  depends_on: `9b5c0ac48`
-  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
-  base_commit: `e63599a5d`
-  status: `pending_capsule_delivery`
-  next_action: build complete Capsule, request one restart, validate installed evidence, archive, clean staging, and synchronize fixed checkouts.
-  validation: All fixed reviewers PASS. Android payload 6/6, browser URL 5/5, conversation scroll 8/8, target strict checks, formatting, production builds, and diff checks PASS. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
-  commit: `4f80854bd`, `cfff2804f`, `e42ac6d57`; merged by current main `9b5c0ac48`
+- No active tranche. Round74 is installed-effective. Before the 10:00 cutoff,
+  select another bounded tranche only after all fixed checkouts are synchronized
+  and no delivery is in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:85075df8653f4d6b03d565fff0e03054c50b0c43f7cc639bf611573aaaccc68b`
-  source_commit: `173c3db7dc11559900232eb89bac59df45ee7279`
+- release: `sha256:7b8c975c6d3a9f6bba72937d4cc0a0b705bb40f41a800931beb8a26f51ef9a43`
+  source_commit: `a84cb077a0e757a3329efbac384978209071beac`
   status: installed_effective
-  committed_at: `2026-11-01T03:52:52.363+08:00`
-  restart_request: `call_9c28bfe0afb14635beb9f9295b267401`
-  activation: Launcher result `committed_active`; control activation ID `486f9da1-6242-480f-9e59-88c134582bd4`.
-  included_changes: Round73 privatizes the zero-external-caller command-status normalizer, workspace tab kind alias, and built-in slash command catalog without runtime changes.
-  build_validation: All fixed reviewers passed. Active commands 5/5, workspace tabs 11/11, slash menu 16/16, target strict checks, formatting, production builds, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T04:01:41.779+08:00`
+  restart_request: `call_91bb8490c80649bdbd8bbacc04bb50d2`
+  activation: Launcher result `committed_active`; control activation ID `62800ab9-a49b-479a-8cae-7472f73d60dc`.
+  included_changes: Round74 privatizes the zero-external-caller Android endpoint normalizer, Browser URL result alias, and conversation scroll threshold without runtime changes.
+  build_validation: All fixed reviewers passed. Android payload 6/6, browser URL 5/5, conversation scroll 8/8, target strict checks, formatting, production builds, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:a3049fa564999ab23ca58a836d8778178c2c2561b230f129e0fcac3171fc6dd6`. Payload PID 9116 and app-server PID 9122 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:85075df8653f4d6b03d565fff0e03054c50b0c43f7cc639bf611573aaaccc68b`. Payload PID 12669 and app-server PID 12673 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

@@ -782,3 +782,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+
+## Round74 installed-effective addendum
+
+- `4f80854bd` privatized the zero-external-caller Android endpoint normalizer; `cfff2804f` privatized the Browser URL result alias; `e42ac6d57` privatized the conversation scroll threshold. All fixed reviewers passed and runtime behavior is unchanged.
+- Android payload 6/6, browser URL 5/5, conversation scroll 8/8, target strict checks, formatting, production builds, and diff checks passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `a84cb077a0e757a3329efbac384978209071beac` activated as `sha256:7b8c975c6d3a9f6bba72937d4cc0a0b705bb40f41a800931beb8a26f51ef9a43`.
+- Restart `call_91bb8490c80649bdbd8bbacc04bb50d2` committed activation `62800ab9-a49b-479a-8cae-7472f73d60dc`; payload PID 12669 and app-server PID 12673 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
