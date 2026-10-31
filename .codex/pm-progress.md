@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None. Round30 closed as three caller-complete clean NO-GO audits.
+- id: `round31-electron-self-project`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round31-electron-self-project`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round30 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/selfProject.cjs` and direct tests/callers
+  base_commit: `edc953932`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round31-electron-self-project-thread`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round31-electron-self-project-thread`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round30 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/selfProjectThread.cjs` and direct tests/callers
+  base_commit: `edc953932`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round31-electron-thread-lifecycle-status`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round31-electron-thread-lifecycle-status`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round30 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadLifecycleStatus.cjs` and direct tests/callers
+  base_commit: `edc953932`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
