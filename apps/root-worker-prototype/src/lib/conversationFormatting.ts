@@ -1,6 +1,8 @@
 export function formatResponseItemDetails(sections: Array<[string, unknown]>) {
   return sections
-    .filter(([, value]) => value !== null && value !== undefined && value !== "")
+    .filter(
+      ([, value]) => value !== null && value !== undefined && value !== "",
+    )
     .map(([label, value]) => `${label}\n${formatUnknownValue(value)}`)
     .join("\n\n");
 }
@@ -82,7 +84,7 @@ export function previewInlineText(value: unknown, maxChars: number) {
     : text;
 }
 
-export type BoundedText = {
+type BoundedText = {
   text: string;
   truncated: boolean;
   omittedChars: number;
