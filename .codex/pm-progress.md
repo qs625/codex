@@ -23,32 +23,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `390657705` (merge `0655e6615`)
   pending_capsule_delivery: true
 
-- id: `round41-electron-lsp-client`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round41-electron-lsp-client`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round40 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/lsp/client.cjs` and direct tests/callers
-  base_commit: `4c6f8d44a`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round41-electron-browser-page-preload`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round41-electron-browser-page-preload`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round40 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPagePreload.cjs` and direct tests/callers
-  base_commit: `4c6f8d44a`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round41-electron-computer-use-overlay`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -57,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round40 merged; checkout synchronized
   files: `apps/root-worker-prototype/electron/computerUseOverlay.cjs` and direct tests/callers
   base_commit: `4c6f8d44a`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round40/41 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical overlay, Computer Use, native, and MCP suites pass; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `096a02de3` (merge `8fcef0de2`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -155,6 +130,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round38 Browser page annotation is a clean NO-GO: all eight exports and eight private helpers participate in main/preload wiring, typed bounds, or top-frame/generation trust gates.
 - Round40 LSP adapters is a clean NO-GO: its sole export, private constants, and all five adapter objects are consumed through production selection and dynamic adapter properties.
 - Round40 local HTML document is a clean NO-GO: all five exports, four registry closures, and private helpers participate in canonical containment, opaque identity, asset authority, or direct contracts.
+- Round41 LSP client is a clean NO-GO: all three exports and every prototype method have production, direct-test, internal, or process-callback callers.
+- Round41 Browser page preload is a clean NO-GO: it has no CommonJS exports, and all 28 internal functions, listeners, channels, markers, and bounds participate in the self-contained sandbox contract.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
