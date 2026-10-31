@@ -11,7 +11,7 @@ import remarkGfm from "remark-gfm";
 
 import { ZoomableImage } from "../components/ZoomableImage";
 
-export type UserLinkDisposition = "internal" | "external";
+type UserLinkDisposition = "internal" | "external";
 
 export type OpenUserLink = (
   target: string,
