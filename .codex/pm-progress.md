@@ -9,44 +9,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round44-browser-devtools`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round44-browser-devtools`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round43 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelDevTools.cjs` and direct tests/callers
-  base_commit: `ce7b66756`
-  status: in_progress
-  next_action: Complete caller/event inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round44-thread-create-name`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round44-thread-create-name`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round43 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/threadCreateName.cjs` and direct tests/callers
-  base_commit: `ce7b66756`
-  status: in_progress
-  next_action: Complete caller/rule inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round44-remote-debugging`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round44-remote-debugging`
-  task_type: electron_security_leaf_private_surface_audit
-  depends_on: Round43 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/remoteDebugging.cjs` and direct tests/callers
-  base_commit: `ce7b66756`
-  status: in_progress
-  next_action: Complete caller/env/CLI inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+No active work. Round44 closed with three caller-complete clean NO-GO audits
+and no code diff, review, test, merge, or Capsule obligation.
 
 ## Installed Runtime Slice
 
@@ -71,6 +35,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round43 LSP workspace roots is a caller-complete clean NO-GO. Its sole export and all four private helpers are live through manager defaults, adapter callbacks, Cargo workspace resolution, marker lookup, and direct tests; the earlier Cargo helper export narrowing is not repeated.
 - Round43 permission handlers is a caller-complete clean NO-GO. All three exports and Electron check/request callbacks are live through default-session and Browser-partition registration; ownership, classification, origin projection, ordering, and default grant/deny policy remain intact.
 - Round43 file preview languages is a caller-complete clean NO-GO. Its sole export owns the extension/case/fallback mapping used by main's text preview DTO and renderer editor/markdown selection; binary image/PDF boundaries remain owned by main and local preview paths.
+- Round44 Browser DevTools is a caller-complete clean NO-GO. Its controller export, two private helpers, all open/close methods, and Electron `destroyed` event chain are live through main, surface lifecycle, tab disposal, and direct tests.
+- Round44 thread create-name is a caller-complete clean NO-GO. Its sole export and `Chat` placeholder constant preserve the UI intent to `thread/start` then conditional durable `thread/name/set` contract, with direct tests covering trim, blank, chat, and project modes.
+- Round44 remote debugging is a caller-complete clean NO-GO. All exports and parse/apply helpers are live through startup, direct tests, env/CLI/CDP switch contracts, proxy setup, target waiting, and backend JSON requests; the prior proxy audit was not repeated.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
