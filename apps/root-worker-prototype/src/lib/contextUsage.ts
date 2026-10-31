@@ -46,7 +46,7 @@ export type ContextUsageToolBreakdownId =
   | "searchMedia"
   | "otherTools";
 
-export type ContextUsageToolBreakdownSummary = {
+type ContextUsageToolBreakdownSummary = {
   id: ContextUsageToolBreakdownId;
   label: string;
   description: string;
@@ -56,14 +56,14 @@ export type ContextUsageToolBreakdownSummary = {
   sharePercent: number;
 };
 
-export type ContextUsageTurnTrendCell = {
+type ContextUsageTurnTrendCell = {
   turnId: string;
   label: string;
   units: number;
   intensity: number;
 };
 
-export type ContextUsageTurnTrendRow = {
+type ContextUsageTurnTrendRow = {
   id: ContextUsageCategoryId;
   label: string;
   shortLabel: string;
