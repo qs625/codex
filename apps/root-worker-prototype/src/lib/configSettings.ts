@@ -7,7 +7,7 @@ import type {
   JsonConfigValue,
 } from "../types";
 
-export type ConfigFieldKind = "text" | "select";
+type ConfigFieldKind = "text" | "select";
 
 export type ConfigFieldDefinition = {
   keyPath: string;
