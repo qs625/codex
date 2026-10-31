@@ -655,6 +655,7 @@ async fn stream_once(
     let (mut stream, _attempt_context) = session
         .stream(
             &test_prompt(),
+            None,
             model_info,
             telemetry,
             None,
@@ -708,6 +709,7 @@ async fn stream_with_input(
     let (stream, _attempt_context) = session
         .stream(
             &prompt,
+            None,
             model_info,
             telemetry,
             None,
@@ -1036,6 +1038,7 @@ async fn request_local_http_fallback_does_not_change_another_session() -> anyhow
     let (stream_a, _attempt_context_a) = session_a
         .stream(
             &test_prompt(),
+            None,
             &model_info,
             &telemetry,
             None,
@@ -1048,6 +1051,7 @@ async fn request_local_http_fallback_does_not_change_another_session() -> anyhow
     let (stream_b, _attempt_context_b) = session_b
         .stream(
             &test_prompt(),
+            None,
             &model_info,
             &telemetry,
             None,
@@ -1082,6 +1086,7 @@ async fn next_request_uses_shared_http_cooldown_after_request_local_fallback() -
     let initial_stream = session
         .stream(
             &test_prompt(),
+            None,
             &model_info,
             &telemetry,
             None,
@@ -1122,6 +1127,7 @@ async fn http_fallback_failure_does_not_return_to_websocket() -> anyhow::Result<
     let initial_stream = session
         .stream(
             &test_prompt(),
+            None,
             &model_info,
             &telemetry,
             None,
