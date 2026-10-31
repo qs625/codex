@@ -50,7 +50,7 @@ type SlashSuggestionSection = {
   suggestions: ComposerSlashSuggestion[];
 };
 
-export const BUILT_IN_SLASH_COMMANDS: BuiltInSlashCommand[] = [
+const BUILT_IN_SLASH_COMMANDS: BuiltInSlashCommand[] = [
   {
     type: "command",
     commandId: "clear",
