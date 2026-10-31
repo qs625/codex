@@ -149,7 +149,6 @@ async function sendSelfCommandToThread({
 }
 
 module.exports = {
-  SELF_PROJECT_THREAD_NAME,
   ensureSelfProjectThread,
   isSelfProjectThread,
   sendSelfCommandToThread,
