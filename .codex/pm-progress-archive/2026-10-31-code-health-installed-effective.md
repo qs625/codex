@@ -861,3 +861,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round84 installed-effective addendum
+
+- `bcb164cfa` privatized `ThreadGoalActionKind`; `5cd3267a2` privatized `ConversationBuildState`; `bf44924bb` privatized `SidebarNavigationIndex`. All fixed reviewers passed, and controller, conversation projection, navigation, inferred structural, and runtime contracts remain unchanged.
+- Canonical combined focused tests 665/665, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict signature validation passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `72179b8fdc7b6dc30f4400cc0aaa88fdaa71fb00` activated as `sha256:ff05ec1c62a22a11dd8ee33f4797377294d55192b432ad5ad8ae409dce188c81`.
+- Restart `call_39f5f203b6b6401684cbc6b97f37a1a5` committed activation `65108a52-2079-4743-9a3d-ece3bd8751ea`; payload PID 49302 and app-server PID 49308 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

@@ -9,55 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: round84-thread-goal-action-kind
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round84-thread-goal-action-kind-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/useThreadGoalController.ts` and direct callers/tests only
-  base_commit: `4e8e45a36`
-  status: merged_pending_capsule_delivery
-  next_action: include in the Round84 canonical Runtime Capsule and complete installed-state validation
-  validation: caller-complete inventory and fixed reviewer PASS; owner focused tests/build PASS; canonical combined suite 665/665 PASS; production build PASS (435 modules, only the existing >500 kB chunk warning); `git diff --check` PASS
-  commit: owner `bcb164cfafecd56125471c367f5c61550a4230c3`; merge `91055186d`
-- id: round84-conversation-build-state
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round84-conversation-build-state-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/conversation.ts` and direct callers/tests only
-  base_commit: `4e8e45a36`
-  status: merged_pending_capsule_delivery
-  next_action: include in the Round84 canonical Runtime Capsule and complete installed-state validation
-  validation: caller-complete inventory and fixed reviewer PASS; owner conversation core/UI 186/186 PASS and build PASS; canonical combined suite 665/665 PASS; production build PASS (435 modules, only the existing >500 kB chunk warning); `git diff --check` PASS
-  commit: owner `5cd3267a2e37e310bdcb5bcd8ce0bbc88ff57419`; merge `86144bb1b`
-- id: round84-sidebar-navigation-index
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round84-sidebar-navigation-index-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/thread.ts` and direct App/tests only
-  base_commit: `4e8e45a36`
-  status: merged_pending_capsule_delivery
-  next_action: include in the Round84 canonical Runtime Capsule and complete installed-state validation
-  validation: caller-complete inventory and fixed reviewer PASS; owner thread navigation/performance and RightPanel tests PASS plus build PASS; canonical combined suite 665/665 PASS; production build PASS (435 modules, only the existing >500 kB chunk warning); `git diff --check` PASS
-  commit: owner `bf44924bb1457a40990baf1d19d803fbbc0dcca8`; merge `61b377bfd`
+None. Round84 is installed-effective; no tranche is currently in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:93ec98a90e643a2850df7e5a9081614ae70042c4708ed1cc1b0dc091428c17b5`
-  source_commit: `d92c1269d75c2e8bcff9428d0b89b98d19ff330b`
+- release: `sha256:ff05ec1c62a22a11dd8ee33f4797377294d55192b432ad5ad8ae409dce188c81`
+  source_commit: `72179b8fdc7b6dc30f4400cc0aaa88fdaa71fb00`
   status: installed_effective
-  committed_at: `2026-11-01T05:42:53.281+08:00`
-  restart_request: `call_b166596405544359b5a95ced64cc7897`
-  activation: Launcher result `committed_active`; control activation ID `b8cabe69-e7c8-4d16-943a-69300a8b10e3`.
-  included_changes: Round83 privatizes `SelfCommandDesktopApi` and the App error diagnostic context/record types while preserving preload/IPC, error-reporting, and inferred structural contracts. A stale `requestClientRelaunch` candidate closed as a clean NO-GO because ancestor `6606860c5a` had already deleted it.
-  build_validation: All required fixed reviewers passed. Canonical combined tests 39/39, production build, applicable changed-file formatting, base/current formatting-equivalence, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T05:55:37.779+08:00`
+  restart_request: `call_39f5f203b6b6401684cbc6b97f37a1a5`
+  activation: Launcher result `committed_active`; control activation ID `65108a52-2079-4743-9a3d-ece3bd8751ea`.
+  included_changes: Round84 privatizes `ThreadGoalActionKind`, `ConversationBuildState`, and `SidebarNavigationIndex` while preserving controller, conversation projection, navigation, inferred structural, and runtime contracts.
+  build_validation: All required fixed reviewers passed. Canonical combined tests 665/665, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:082b88525ecb665ab697e73e604488da348fa8f6fe18597a9e044469bc0818b8`. Payload PID 46694 and app-server PID 46700 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:93ec98a90e643a2850df7e5a9081614ae70042c4708ed1cc1b0dc091428c17b5`. Payload PID 49302 and app-server PID 49308 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
