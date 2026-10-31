@@ -37,45 +37,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `5b1d04553` (merge `aac9de453`)
   pending_capsule_delivery: true
 
-- id: `round35-electron-local-markdown-image`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round35-electron-local-markdown-image`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round34 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/localMarkdownImage.cjs` and direct tests/callers
-  base_commit: `50f3b27dd`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round35-electron-thread-snapshots`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round35-electron-thread-snapshots`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round34 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/threadSnapshots.cjs` and direct tests/callers
-  base_commit: `50f3b27dd`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round35-electron-git-panel-parsing`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round35-electron-git-panel-parsing`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round34 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/gitPanelParsing.cjs` and direct tests/callers
-  base_commit: `50f3b27dd`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
 ## Installed Runtime Slice
 
 - release: `sha256:f7486c2ccf1261ab68a33327c7f15b74dc4876666561cf3b56599540364cdb92`
@@ -160,6 +121,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round33 Browser navigation state is a clean NO-GO: all 11 exports and both private helpers participate in navigation, timeout, redirect, URL safety, race, or direct contract-test paths.
 - Round33 local file preview is a clean NO-GO: all four exports are production or internal/direct-test contracts for PDF MIME, opaque URLs, protocol authority, and preview projection.
 - Round34 terminal replay is a clean NO-GO: all ten exports and three private helpers participate in panel re-exports, bounded replay storage, sequence/cache reconciliation, truncation, or cleanup.
+- Round35 local Markdown image is a clean NO-GO: all exports and private items participate in IPC, path security, Windows path compatibility, MIME/signature validation, size bounds, or typed errors.
+- Round35 thread snapshots is a clean NO-GO: both exports and all private helpers participate in persisted/live normalization, merge authority, item matching, or ordering.
+- Round35 Git panel parsing is a clean NO-GO: all 15 exports are production-used or whole-object re-exported, and all private graph helpers are live parsing dependencies.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
