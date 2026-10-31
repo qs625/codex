@@ -12,7 +12,7 @@ export type ConversationSearchResult = {
   preview: string;
 };
 
-export type ConversationSearchQueryIssue = {
+type ConversationSearchQueryIssue = {
   type: "too_long";
   maxChars: number;
 };
