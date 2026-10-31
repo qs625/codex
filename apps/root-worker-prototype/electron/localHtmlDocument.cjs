@@ -217,7 +217,6 @@ module.exports = {
   createLocalHtmlDocumentRegistry,
   localHtmlDocumentKind,
   persistedProjectRoot,
-  persistedThreadParentId,
   resolveLocalHtmlDocument,
   sameLocalHtmlDocumentTarget,
 };
