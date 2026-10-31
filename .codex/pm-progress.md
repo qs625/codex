@@ -9,8 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round83 is installed-effective; another bounded tranche may be
-selected only while the goal window remains open and no delivery is in flight.
+- id: round84-thread-goal-action-kind
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round84-thread-goal-action-kind-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/useThreadGoalController.ts` and direct callers/tests only
+  base_commit: `4e8e45a36`
+  status: dispatched
+  next_action: complete caller/test/package inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round84-conversation-build-state
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round84-conversation-build-state-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/conversation.ts` and direct callers/tests only
+  base_commit: `4e8e45a36`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round84-sidebar-navigation-index
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round84-sidebar-navigation-index-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/thread.ts` and direct App/tests only
+  base_commit: `4e8e45a36`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
