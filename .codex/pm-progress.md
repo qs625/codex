@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- No active tranche. Round69 is installed-effective. Before the 10:00 cutoff,
-  select another bounded tranche only after all fixed checkouts are synchronized
-  and no delivery is in flight.
+- id: `round70-config-settings-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round70-config-settings-audit`
+  task_type: `code-health`
+  depends_on: `abf7e5b49`
+  files: `apps/root-worker-prototype/src/lib/configSettings.ts`, direct tests only
+  base_commit: `abf7e5b49`
+  status: `in_progress`
+  next_action: complete caller inventory and at most one proven narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round70-panel-sizing-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round70-panel-sizing-audit`
+  task_type: `code-health`
+  depends_on: `abf7e5b49`
+  files: `apps/root-worker-prototype/src/lib/panelSizing.ts`, direct tests only
+  base_commit: `abf7e5b49`
+  status: `in_progress`
+  next_action: complete caller inventory and at most one proven narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round70-workflow-progress-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round70-workflow-progress-audit`
+  task_type: `code-health`
+  depends_on: `abf7e5b49`
+  files: `apps/root-worker-prototype/src/lib/workflowProgress.ts`, direct tests only
+  base_commit: `abf7e5b49`
+  status: `in_progress`
+  next_action: complete caller inventory and at most one proven narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
