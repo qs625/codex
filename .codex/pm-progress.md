@@ -9,30 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round61-capsule-legacy-export`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round61-capsule-legacy-export`
-  task_type: `refactor-code-health`
-  depends_on: `round60-installed-effective`
-  files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs`
-  base_commit: `fb2bcfa36`
-  status: `in_progress`
-  next_action: caller-complete `LEGACY_PROHIBITED_PROCESS_BEHAVIORS` export audit; one bounded narrowing or clean NO-GO.
-  validation: pending
-  commit: pending
-- id: `round61-main-relaunch-cleanup`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round61-main-relaunch-cleanup`
-  task_type: `refactor-code-health`
-  depends_on: `round60-installed-effective`
-  files: `apps/root-worker-prototype/electron/main.cjs`
-  base_commit: `fb2bcfa36`
-  status: `in_progress`
-  next_action: caller-complete private `requestClientRelaunch` audit; delete only if zero-caller, otherwise clean NO-GO.
-  validation: pending
-  commit: pending
+- id: `round61-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `f0f11249c`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
+  base_commit: `483d93510`
+  status: `pending_capsule_delivery`
+  next_action: build the complete Runtime Capsule from canonical, request one restart, validate control/process/manifest/UI evidence, archive the delivery, and synchronize clean fixed checkouts.
+  validation: Fixed reviewer PASS; Runtime Capsule 2/2, related CJS syntax, Electron entry, production build, and `git diff --check` PASS.
+  commit: `f0f11249c`; merged by `efb4624379`
 
 ## Installed Runtime Slice
 
@@ -108,6 +96,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round60 Terminal panel is a caller-complete clean NO-GO. All thirty-three exports and forty private helpers are live; seven `terminalReplay` compatibility re-exports preserve whole-object identity and remain directly tested.
 - Round60 Runtime Capsule privatizes only the zero-caller `CAPSULE_SCHEMA_VERSION` export in `8d76739f2`; the constant and internal schema-2 creation/validation, hashing, and manifest behavior remain unchanged.
 - Round60 workspace privatizes only the zero-caller `MORPHEUS_SOURCE_INSTRUCTION_FILE_NAME` export in `eacd5f485`; the constant still owns the source-workspace instruction path, while source detection, packaged fallback, operational workspace, and `/self` eligibility remain unchanged.
+- Round61 Runtime Capsule privatizes only the zero-caller `LEGACY_PROHIBITED_PROCESS_BEHAVIORS` export in `f0f11249c`; the constant and internal legacy manifest validation remain unchanged.
+- Round61 `requestClientRelaunch` is a stale-candidate clean NO-GO: ancestor commit `6606860c5a` already removed it, and the current base has no definition or caller. Existing `appRelaunch` / `fullRelaunch` wiring remains live and unchanged; do not repeat this audit.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
