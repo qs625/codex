@@ -31,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round38 merged; checkout synchronized
   files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs` and direct tests/callers
   base_commit: `862446519`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round38/39 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical Capsule/packager/worker suites, syntax, Electron entry gate, production build, app-server debug build, residual scan, and exact diff checks pass.
+  commit: `4bfb883ea` (merge `8f788439b`)
+  pending_capsule_delivery: true
 
 - id: `round39-electron-computer-use-overlay-bridge`
   owner: `/self/owner_dev_2`
@@ -44,10 +45,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round38 merged; checkout synchronized
   files: `apps/root-worker-prototype/electron/computerUseOverlayBridge.cjs` and direct tests/callers
   base_commit: `862446519`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round38/39 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical overlay and MCP integration suites, syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `ad5992928` (merge `80bf9345c`)
+  pending_capsule_delivery: true
 
 - id: `round39-electron-lsp-workspace-roots`
   owner: `/self/owner_dev_3`
@@ -57,10 +59,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round38 merged; checkout synchronized
   files: `apps/root-worker-prototype/electron/lsp/workspaceRoots.cjs` and direct tests/callers
   base_commit: `862446519`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round38/39 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical workspace-root/manager suites pass 15/15; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `6f13727d5` (merge `8af5f6e38`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
