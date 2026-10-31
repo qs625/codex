@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None. Round29 closed as three caller-complete clean NO-GO audits.
+- id: `round30-electron-main-entry-guard`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round30-electron-main-entry-guard`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round29 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/mainEntryGuard.cjs` and entry tests/callers
+  base_commit: `26d5b17d8`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round30-electron-payload-launch`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round30-electron-payload-launch`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round29 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/payloadLaunch.cjs` and direct tests/callers
+  base_commit: `26d5b17d8`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round30-electron-bootstrap-runtime-recovery`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round30-electron-bootstrap-runtime-recovery`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round29 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/bootstrapRuntimeRecovery.cjs` and direct tests/callers
+  base_commit: `26d5b17d8`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
