@@ -82,22 +82,6 @@ async function ensureDefaultWorkspace(env = process.env, options = {}) {
   return workspace;
 }
 
-function ensureDefaultWorkspaceSync(env = process.env, options = {}) {
-  const workspace = resolveDefaultWorkspace(env, options);
-  if (!workspace) {
-    return null;
-  }
-  fsSync.mkdirSync(workspace, { recursive: true });
-  if (
-    !env.ROOT_WORKER_WORKSPACE &&
-    isPackagedApp(options) &&
-    path.basename(workspace) === PACKAGED_SOURCE_WORKSPACE_DIR_NAME
-  ) {
-    ensureMorpheusSourceInstructionSync(env, workspace, options);
-  }
-  return workspace;
-}
-
 function ensureMorpheusSourceInstructionSync(
   env = process.env,
   workspace,
@@ -185,7 +169,6 @@ function currentResourcesPath() {
 
 module.exports = {
   ensureDefaultWorkspace,
-  ensureDefaultWorkspaceSync,
   ensureWorkspaceExists,
   ensureWorkspaceExistsSync,
   ensureMorpheusSourceInstructionSync,
