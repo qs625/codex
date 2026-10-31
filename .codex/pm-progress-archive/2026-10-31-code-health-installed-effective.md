@@ -819,3 +819,14 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Rounds79-80 installed-effective addendum
+
+- Round79 `2c9302b70` privatized `GitPanelViewModel`; `9009fe910` privatized the two conversation-scroll planner result types; `63b0ad5cf` privatized `WorkflowPanelViewModel`. Fixed reviewers passed, including incremental review after mechanical Git guard formatting.
+- Round80 `dd6d78114` privatized the context-usage tool-breakdown and trend detail types; `d056cc311` privatized thread-analysis monitor/schedule detail types; `cf4257e03` privatized the context-inspector UI-action type. Outer public structural contracts and runtime behavior remain unchanged.
+- Canonical Round79 tests 224/224, Round80 tests 184/184, context-inspector browser regression 1/1, target checks, production builds, formatting/diff checks, manifest, executable, and deep strict signature validation passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `fb066001225c1956b01e06d89122156ec26338bf` activated as `sha256:7b720b187898373efc5b045e91e45f7fa37f7d0af78b01f33323c51fa34defdb`.
+- Restart `call_894a82b469d4412ba921cde254ee215d` committed activation `cd034533-0cb7-4d71-8ebe-0bd5ce20a61f`; payload PID 32136 and app-server PID 32140 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
