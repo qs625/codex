@@ -9,55 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: round81-conversation-formatting-bounded-text
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round81-conversation-formatting-bounded-text-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/conversationFormatting.ts` and direct callers/tests only
-  base_commit: `905d4369d`
-  status: merged_pending_capsule_delivery
-  next_action: include in the next complete Runtime Capsule and verify installed-effective identity
-  validation: fixed reviewer PASS; canonical combined focused tests 217/217, browser regression 1/1, target checks, production build, Prettier, and diff checks pass
-  commit: `7bed0cdc3e6c24e42757043ee8c9df8eb3c3f853` merged by `4885d880e`
-- id: round81-slash-menu-suggestion-types
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round81-slash-menu-suggestion-types-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/slashMenu.ts` and direct callers/tests only
-  base_commit: `905d4369d`
-  status: merged_pending_capsule_delivery
-  next_action: include in the next complete Runtime Capsule and verify installed-effective identity
-  validation: fixed reviewer PASS; canonical combined focused tests 217/217, browser regression 1/1, target checks, production build, Prettier, and diff checks pass
-  commit: `56f2517cd8e48fb11cb1ae137a101852248fd65b` merged by `31ac90141`
-- id: round81-browser-annotation-detail-types
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round81-browser-annotation-detail-types-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/browserAnnotation.ts` and direct App/Browser/composer callers/tests only
-  base_commit: `905d4369d`
-  status: merged_pending_capsule_delivery
-  next_action: include in the next complete Runtime Capsule and verify installed-effective identity
-  validation: fixed reviewer PASS; canonical combined focused tests 217/217, browser regression 1/1, target checks, production build, Prettier, and diff checks pass
-  commit: `369fc40a1ba45980aa1a699cc43e54d381fc9913` merged by `7213e4afd`
+No active tranche. Round81 is installed-effective; another bounded tranche may be
+selected only while the goal window remains open and no delivery is in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:7b720b187898373efc5b045e91e45f7fa37f7d0af78b01f33323c51fa34defdb`
-  source_commit: `fb066001225c1956b01e06d89122156ec26338bf`
+- release: `sha256:f209db43b28c0fb52dd815ea834140b284972ddbcfb53f596fa370d81f394c66`
+  source_commit: `5ad9d42e0eddc3a9d7f8ef849a937728426e41ae`
   status: installed_effective
-  committed_at: `2026-11-01T05:01:48.627+08:00`
-  restart_request: `call_894a82b469d4412ba921cde254ee215d`
-  activation: Launcher result `committed_active`; control activation ID `cd034533-0cb7-4d71-8ebe-0bd5ce20a61f`.
-  included_changes: Round79 privatizes the Git panel view-model, two conversation-scroll planner result types, and workflow panel view-model; Round80 privatizes context-usage detail types, thread-analysis nested detail types, and the context-inspector UI-action type without runtime behavior changes.
-  build_validation: All fixed reviewers passed. Canonical Round79 tests 224/224, Round80 tests 184/184, context-inspector browser regression 1/1, target checks, production builds, changed-file formatting/diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T05:17:13.930+08:00`
+  restart_request: `call_087db80767234aa7be8168c87680c5cf`
+  activation: Launcher result `committed_active`; control activation ID `613270d4-8ce4-4681-bc76-f6bf2962723a`.
+  included_changes: Round81 privatizes `BoundedText`, the skill/workflow slash suggestion detail types, and four Browser/App annotation source/key/event detail types while preserving outer structural contracts and runtime behavior.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 217/217, App annotation browser regression 1/1, target strict checks, production build, changed-file formatting/diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:74b36e3581260788c3c09775c0b41a7da7d29d9f41e43540a6f10317f94d4dbb`. Payload PID 32136 and app-server PID 32140 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:7b720b187898373efc5b045e91e45f7fa37f7d0af78b01f33323c51fa34defdb`. Payload PID 37738 and app-server PID 37860 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
