@@ -9,8 +9,30 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round60 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+- id: `round61-capsule-legacy-export`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round61-capsule-legacy-export`
+  task_type: `refactor-code-health`
+  depends_on: `round60-installed-effective`
+  files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs`
+  base_commit: `fb2bcfa36`
+  status: `in_progress`
+  next_action: caller-complete `LEGACY_PROHIBITED_PROCESS_BEHAVIORS` export audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
+- id: `round61-main-relaunch-cleanup`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round61-main-relaunch-cleanup`
+  task_type: `refactor-code-health`
+  depends_on: `round60-installed-effective`
+  files: `apps/root-worker-prototype/electron/main.cjs`
+  base_commit: `fb2bcfa36`
+  status: `in_progress`
+  next_action: caller-complete private `requestClientRelaunch` audit; delete only if zero-caller, otherwise clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
