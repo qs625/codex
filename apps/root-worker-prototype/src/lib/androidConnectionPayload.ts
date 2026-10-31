@@ -18,7 +18,7 @@ type AndroidConnectionPayloadFields = {
   token?: string;
 };
 
-export function normalizeAndroidConnectionEndpoint(endpoint: string) {
+function normalizeAndroidConnectionEndpoint(endpoint: string) {
   return endpoint.trim();
 }
 
