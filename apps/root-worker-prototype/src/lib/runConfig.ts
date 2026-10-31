@@ -10,7 +10,7 @@ export type RunConfigSelection = {
   autoCompactTokenLimit: number | null;
 };
 
-export type RunConfigDisplaySummary = {
+type RunConfigDisplaySummary = {
   modelLabel: string;
   reasoningLabel: string;
   speedLabel: string | null;
