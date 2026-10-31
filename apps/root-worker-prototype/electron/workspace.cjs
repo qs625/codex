@@ -174,7 +174,6 @@ module.exports = {
   isPackagedApp,
   morpheusSourceInstructionPath,
   removeMorpheusSourceInstructionIfManagedSync,
-  isSourceWorkspaceSync,
   resolveDefaultWorkspace,
   resolveOperationalWorkspace,
   resolvePrototypeMorpheusHome,
