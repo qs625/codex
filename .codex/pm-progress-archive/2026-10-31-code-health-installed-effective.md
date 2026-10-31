@@ -200,3 +200,32 @@ reported as retained risk rather than misrepresented as clean.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
   residue; this delivery does not claim it is clean.
+
+## November Goal Round 6 through Round 8 Installed Addendum
+
+- Electron surface narrowing: `948eb8e4c` privatizes the Browser URL
+  comparator, `0f7bc783f` privatizes attached-tab synchronization, and
+  `7b158e7d0` privatizes the Computer Use target mismatch helper. All
+  definitions and internal calls remain unchanged.
+- Rust surface narrowing: `e08b9c298` restricts the file-subscription
+  unsubscribe tool and fields to their parent module; `ebe5bbd4c` makes the
+  feedback capacity constructor private.
+- Six bounded Rust inventory groups returned clean NO-GO rather than changing
+  public DTO, serde/wire, platform, auth/storage, lifecycle, or history
+  contracts.
+- Canonical Browser, Computer Use, MCP bridge, file-subscription, and feedback
+  suites pass; Electron entry gate, production frontend build, and the
+  authoritative release packaging chain pass.
+- Installed release:
+  `sha256:ebfe45318c64af8bb4aacd348efc78882bc151f148228e99f8f3506f36aa9951`
+- Source commit: `07c0981515c71561b757c31fa225d6d10f4a3b5d`
+- Restart: `call_521699a92ad04348a1a8f529c4a6de41` →
+  `committed_active`; activation
+  `be09c541-1546-43be-b1e8-6ecdc258d695`
+- Installed payload/app-server PIDs: 70557 / 70565
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
+  residue; this delivery does not claim it is clean.
