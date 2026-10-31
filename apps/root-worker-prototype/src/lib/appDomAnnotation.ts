@@ -113,24 +113,6 @@ export function appAnnotationTargetFromEvent(
   return target && isAnnotatableElement(target) ? target : null;
 }
 
-export function appAnnotationTargetFromPoint(
-  x: number,
-  y: number,
-  documentRef: Document = document,
-): HTMLElement | null {
-  let target = documentRef.elementFromPoint(x, y);
-  while (target instanceof documentRef.defaultView!.HTMLElement) {
-    if (isProtectedAnnotationNode(target)) {
-      return null;
-    }
-    if (isAnnotatableElement(target)) {
-      return target;
-    }
-    target = target.parentElement;
-  }
-  return null;
-}
-
 export function describeAppAnnotationElement(
   element: HTMLElement,
 ): AppDomAnnotationDescriptor {
