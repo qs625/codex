@@ -54,7 +54,7 @@ impl CodexFeedback {
         Self::with_capacity(DEFAULT_MAX_BYTES)
     }
 
-    pub(crate) fn with_capacity(max_bytes: usize) -> Self {
+    fn with_capacity(max_bytes: usize) -> Self {
         Self {
             inner: Arc::new(FeedbackInner::new(max_bytes)),
         }
