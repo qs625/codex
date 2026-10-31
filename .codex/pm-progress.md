@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round43 closed with three caller-complete clean NO-GO audits
-and no code diff, review, test, merge, or Capsule obligation.
+- id: `round44-browser-devtools`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round44-browser-devtools`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round43 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelDevTools.cjs` and direct tests/callers
+  base_commit: `ce7b66756`
+  status: in_progress
+  next_action: Complete caller/event inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round44-thread-create-name`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round44-thread-create-name`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round43 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadCreateName.cjs` and direct tests/callers
+  base_commit: `ce7b66756`
+  status: in_progress
+  next_action: Complete caller/rule inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round44-remote-debugging`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round44-remote-debugging`
+  task_type: electron_security_leaf_private_surface_audit
+  depends_on: Round43 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/remoteDebugging.cjs` and direct tests/callers
+  base_commit: `ce7b66756`
+  status: in_progress
+  next_action: Complete caller/env/CLI inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
