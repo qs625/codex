@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No product tranche, review, merge, validation, or Runtime Capsule delivery is
-currently in flight.
+- id: `round13-uds-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round13-uds-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round11/Round12 installed-effective; checkout synchronized
+  files: `codex-rs/uds`
+  base_commit: `b00af6978`
+  status: deving
+  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round13-keyring-store-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round13-keyring-store-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round11/Round12 installed-effective; checkout synchronized
+  files: `codex-rs/keyring-store`
+  base_commit: `b00af6978`
+  status: deving
+  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round13-app-lifecycle-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round13-app-lifecycle-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round11/Round12 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/appLifecycle.cjs` and direct test
+  base_commit: `b00af6978`
+  status: deving
+  next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
