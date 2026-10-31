@@ -6,7 +6,7 @@ use std::process::Command;
 
 use crate::GitToolingError;
 
-pub(crate) fn ensure_git_repository(path: &Path) -> Result<(), GitToolingError> {
+pub(super) fn ensure_git_repository(path: &Path) -> Result<(), GitToolingError> {
     match run_git_for_stdout(
         path,
         vec![
@@ -28,7 +28,7 @@ pub(crate) fn ensure_git_repository(path: &Path) -> Result<(), GitToolingError> 
     }
 }
 
-pub(crate) fn resolve_head(path: &Path) -> Result<Option<String>, GitToolingError> {
+pub(super) fn resolve_head(path: &Path) -> Result<Option<String>, GitToolingError> {
     match run_git_for_stdout(
         path,
         vec![
@@ -44,7 +44,7 @@ pub(crate) fn resolve_head(path: &Path) -> Result<Option<String>, GitToolingErro
     }
 }
 
-pub(crate) fn resolve_repository_root(path: &Path) -> Result<PathBuf, GitToolingError> {
+pub(super) fn resolve_repository_root(path: &Path) -> Result<PathBuf, GitToolingError> {
     let root = run_git_for_stdout(
         path,
         vec![
@@ -56,7 +56,7 @@ pub(crate) fn resolve_repository_root(path: &Path) -> Result<PathBuf, GitTooling
     Ok(PathBuf::from(root))
 }
 
-pub(crate) fn run_git_for_stdout<I, S>(
+pub(super) fn run_git_for_stdout<I, S>(
     dir: &Path,
     args: I,
     env: Option<&[(OsString, OsString)]>,
