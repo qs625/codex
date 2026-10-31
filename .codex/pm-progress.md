@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- No active tranche. Round70 is installed-effective. Before the 10:00 cutoff,
-  select another bounded tranche only after all fixed checkouts are synchronized
-  and no delivery is in flight.
+- id: `round71-terminal-display-preferences-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round71-terminal-display-preferences-audit`
+  task_type: `code-health`
+  depends_on: `ad527c262`
+  files: `apps/root-worker-prototype/src/lib/terminalDisplayPreferences.ts`, direct tests only
+  base_commit: `ad527c262`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round71-related-thread-context-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round71-related-thread-context-audit`
+  task_type: `code-health`
+  depends_on: `ad527c262`
+  files: `apps/root-worker-prototype/src/lib/relatedThreadContext.ts`, direct tests only
+  base_commit: `ad527c262`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round71-run-config-update-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round71-run-config-update-audit`
+  task_type: `code-health`
+  depends_on: `ad527c262`
+  files: `apps/root-worker-prototype/src/lib/runConfigUpdate.ts`, direct tests only
+  base_commit: `ad527c262`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
