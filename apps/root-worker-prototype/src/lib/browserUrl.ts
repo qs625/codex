@@ -1,4 +1,4 @@
-export type BrowserUrlResult =
+type BrowserUrlResult =
   | {
       ok: true;
       url: string;
