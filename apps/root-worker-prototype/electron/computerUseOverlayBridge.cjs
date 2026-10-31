@@ -296,5 +296,4 @@ module.exports = {
   COMPUTER_USE_OVERLAY_SOCKET_ENV,
   createComputerUseOverlayBridgeClient,
   createComputerUseOverlayBridgeServer,
-  defaultComputerUseOverlaySocketPath,
 };
