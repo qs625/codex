@@ -9,30 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round63-capsule-symlink-export`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round63-capsule-symlink-export`
-  task_type: `refactor-code-health`
-  depends_on: `round62-installed-effective`
-  files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs`
-  base_commit: `1d7d5d1b0`
-  status: `in_progress`
-  next_action: caller-complete `resolvePortableSymlinkTarget` export audit; one bounded narrowing or clean NO-GO.
-  validation: pending
-  commit: pending
-- id: `round63-workspace-content-export`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round63-workspace-content-export`
-  task_type: `refactor-code-health`
-  depends_on: `round62-installed-effective`
-  files: `apps/root-worker-prototype/electron/workspace.cjs`
-  base_commit: `1d7d5d1b0`
-  status: `in_progress`
-  next_action: caller-complete `morpheusSourceInstructionContent` export audit; one bounded narrowing or clean NO-GO.
-  validation: pending
-  commit: pending
+- id: `round63-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `8fb57abaf`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
+  base_commit: `7d8b54322`
+  status: `pending_capsule_delivery`
+  next_action: build the complete Runtime Capsule from canonical, request one restart, validate control/process/manifest/UI evidence, archive the delivery, and synchronize clean fixed checkouts.
+  validation: Both fixed reviewers PASS; Runtime Capsule 2/2, workspace/self 28/28, related CJS syntax/content assertion, Electron entry, production builds, and `git diff --check` PASS.
+  commit: `b5269397c`, `bb30c9c59`; merged by `f10af001f`, `8fb57abaf`
 
 ## Installed Runtime Slice
 
@@ -112,6 +100,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round61 `requestClientRelaunch` is a stale-candidate clean NO-GO: ancestor commit `6606860c5a` already removed it, and the current base has no definition or caller. Existing `appRelaunch` / `fullRelaunch` wiring remains live and unchanged; do not repeat this audit.
 - Round62 Runtime Capsule privatizes only the zero-caller `computeRuntimeCapsulePreimage` export in `150e00876`; the function and internal canonical preimage/release-ID/SHA-256 chain remain unchanged.
 - Round62 workspace privatizes only the zero-caller `MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME` export in `cd1bcd9fc`; the constant and internal `MORPHEUS_HOME/instructions` path assembly remain unchanged.
+- Round63 Runtime Capsule privatizes only the zero-caller `resolvePortableSymlinkTarget` export in `b5269397c`; the function and internal collect/validate symlink security chain remain unchanged.
+- Round63 workspace privatizes only the zero-caller `morpheusSourceInstructionContent` export in `bb30c9c59`; the function, managed instruction template, interpolation, and internal write path remain unchanged.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
