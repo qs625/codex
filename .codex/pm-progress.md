@@ -17,36 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round36/37 installed-effective; checkout synchronized
   files: `apps/root-worker-prototype/electron/installedArtifactUpdate.cjs` and direct tests/callers
   base_commit: `a23bb97b2`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round38-electron-remote-debugging-proxy`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round38-electron-remote-debugging-proxy`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round36/37 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/remoteDebuggingProxy.cjs` and direct tests/callers
-  base_commit: `a23bb97b2`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round38-electron-browser-page-annotation`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round38-electron-browser-page-annotation`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round36/37 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPageAnnotation.cjs` and direct tests/callers
-  base_commit: `a23bb97b2`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical artifact/worker/lifecycle suites, syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `b729a06c2` (merge `6fb9e65e4`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -137,6 +112,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round35 Git panel parsing is a clean NO-GO: all 15 exports are production-used or whole-object re-exported, and all private graph helpers are live parsing dependencies.
 - Round37 LSP status is a clean NO-GO: all five exports have direct production lifecycle callers and direct tests; the module has no private helper.
 - Round37 LSP file target is a clean NO-GO: its class export, factories, projection methods, manager re-export identity, and instance shape are all live contracts.
+- Round38 remote debugging proxy is a clean NO-GO: all nine exports and 47 top-level/closure functions have production, direct-test, or lifecycle/security callers.
+- Round38 Browser page annotation is a clean NO-GO: all eight exports and eight private helpers participate in main/preload wiring, typed bounds, or top-frame/generation trust gates.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
