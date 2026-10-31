@@ -9,8 +9,30 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round61 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+- id: `round62-capsule-preimage-export`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round62-capsule-preimage-export`
+  task_type: `refactor-code-health`
+  depends_on: `round61-installed-effective`
+  files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs`
+  base_commit: `89158410a`
+  status: `in_progress`
+  next_action: caller-complete `computeRuntimeCapsulePreimage` export audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
+- id: `round62-workspace-instructions-dir-export`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round62-workspace-instructions-dir-export`
+  task_type: `refactor-code-health`
+  depends_on: `round61-installed-effective`
+  files: `apps/root-worker-prototype/electron/workspace.cjs`
+  base_commit: `89158410a`
+  status: `in_progress`
+  next_action: caller-complete `MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME` export audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
