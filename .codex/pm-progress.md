@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No product tranche, review, merge, validation, or Runtime Capsule delivery is
-currently in flight.
+- id: `round19-approval-presets-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round19-approval-presets-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round17/Round18 installed-effective; checkout synchronized
+  files: `codex-rs/utils/approval-presets`
+  base_commit: `0c81c7123`
+  status: dispatched
+  next_action: Complete caller inventory; implement only certain behavior-preserving deletion or visibility narrowing; fixed reviewer before validation.
+  validation: pending
+  commit: pending
+
+- id: `round19-elapsed-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round19-elapsed-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round17/Round18 installed-effective; checkout synchronized
+  files: `codex-rs/utils/elapsed`
+  base_commit: `0c81c7123`
+  status: dispatched
+  next_action: Complete caller inventory; implement only certain behavior-preserving deletion or visibility narrowing; fixed reviewer before validation.
+  validation: pending
+  commit: pending
+
+- id: `round19-main-browser-tab-url-helper`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round19-main-browser-tab-url-helper`
+  task_type: electron_dead_helper_audit
+  depends_on: Round17/Round18 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/main.cjs`
+  base_commit: `0c81c7123`
+  status: dispatched
+  next_action: Re-prove `browserPanelTabIsAtUrl` has zero callers, then delete only it and any import made certainly unused; fixed reviewer before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
