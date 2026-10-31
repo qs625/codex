@@ -45,36 +45,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round11 merge complete; checkout synchronized
   files: `codex-rs/process-hardening`
   base_commit: `300862e1a`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: Pending fixed-reviewer decision and target-crate verification.
-  commit: pending
-
-- id: `round12-stdio-uds-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round12-stdio-uds-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round11 merge complete; checkout synchronized
-  files: `codex-rs/stdio-to-uds`
-  base_commit: `300862e1a`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: Pending fixed-reviewer decision and target-crate verification.
-  commit: pending
-
-- id: `round12-browser-bounds-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round12-browser-bounds-surface`
-  task_type: electron_private_surface_audit
-  depends_on: Round11 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelBounds.cjs` and its direct test
-  base_commit: `300862e1a`
-  status: deving
-  next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: Pending fixed-reviewer decision and focused Electron verification.
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Run canonical combined validation and include in the Round11/Round12 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; scoped rustfmt, codex-process-hardening tests 2/2, production cargo check, residual caller scan, and diff check pass.
+  commit: `c86ccda6f0` (merge `7ef04767b`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -108,6 +83,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round9 requirements Rust inventory is a clean NO-GO: all private helpers have direct, test, function-item, macro, cfg, or schema-attribute callers; remaining public items carry config, policy, serde, or platform contracts.
 - Round10 hooks/templates Rust inventory is a clean NO-GO: private helpers all have direct, attribute, cfg, macro, or test callers; remaining surfaces carry hook execution, event, schema, or template contracts.
 - Round11 Electron `requestClientRelaunch` is a clean NO-GO because commit `6606860c5a` had already deleted the helper and is an ancestor of the audited base; current relaunch wiring remains live and unchanged.
+- Round12 stdio-to-uds is a clean NO-GO: the only production named surfaces are the cross-crate public `run` contract and the runtime-owned binary entrypoint; relay ownership remains inside anonymous async blocks.
+- Round12 Browser bounds is a clean NO-GO: both exports have live `main.cjs` consumers and focused tests, while the sole private sequence normalizer has a direct production caller.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
