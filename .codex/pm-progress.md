@@ -17,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round34/35 installed-effective; checkout synchronized
   files: `apps/root-worker-prototype/electron/runtimeLaunchState.cjs` and direct tests/callers
   base_commit: `cffe4485d`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical recovery suites, syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `6557c7b62` (merge `8cc07c6e05`)
+  pending_capsule_delivery: true
 
 - id: `round36-electron-runtime-restart-intent`
   owner: `/self/owner_dev_2`
@@ -30,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round34/35 installed-effective; checkout synchronized
   files: `apps/root-worker-prototype/electron/runtimeRestartIntent.cjs` and direct tests/callers
   base_commit: `cffe4485d`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical recovery suites, syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `0b8d2340d` (merge `f8ba83c235`)
+  pending_capsule_delivery: true
 
 - id: `round36-electron-thread-auto-resume`
   owner: `/self/owner_dev_3`
@@ -43,10 +45,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round34/35 installed-effective; checkout synchronized
   files: `apps/root-worker-prototype/electron/threadAutoResume.cjs` and direct tests/callers
   base_commit: `cffe4485d`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical recovery suites pass, including 77/77 auto-resume-focused cases; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `535c382d2` (merge `9033540cda`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
