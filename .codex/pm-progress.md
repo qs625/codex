@@ -9,18 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round67-computer-use-final-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round67-computer-use-final-audit`
-  task_type: `refactor-code-health`
-  depends_on: `round66-installed-effective`
-  files: `apps/root-worker-prototype/electron/computerUse.cjs`
-  base_commit: `0bdf7fa46`
-  status: `in_progress`
-  next_action: final caller-complete export/private inventory; one bounded narrowing or clean NO-GO.
-  validation: pending
-  commit: pending
+- id: `round67-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `b572681fd9`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
+  base_commit: `2dfef2bb4`
+  status: `pending_capsule_delivery`
+  next_action: build the complete Runtime Capsule from canonical, request one restart, validate control/process/manifest/UI evidence, archive the delivery, and synchronize clean fixed checkouts.
+  validation: Fixed reviewer PASS; Computer Use/MCP/native/service suites, related JS syntax, Swift parse, Electron entry, production build, and `git diff --check` PASS.
+  commit: `4830ec8c8`; merged by `b572681fd9`
 
 ## Installed Runtime Slice
 
@@ -108,6 +108,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round65 workspace privatizes only the zero-caller `isSourceWorkspaceSync` export in `3c213b89c`; the predicate and both internal source-workspace resolution calls remain unchanged.
 - Round66 installed artifact updater privatizes only the zero-caller `buildRuntimeSources` export in `9d2aac61c`; the function and internal update orchestration call remain unchanged. Its final caller-complete audit is closed; do not repeat unless callers or contract materially change.
 - Round66 workspace final audit is a caller-complete clean NO-GO. All nine remaining exports, four private functions, and four private constants are live through production, direct lifecycle tests, worker/package consumers, or internal workspace/instruction chains. Do not repeat unless callers or module boundary materially change.
+- Round67 Computer Use privatizes only the zero-caller `normalizeModifiers` export in `4830ec8c8`; the function and internal trace/keyboard/hotkey normalization calls remain unchanged. Its final caller-complete audit is closed; do not repeat unless callers or module contract materially change.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
