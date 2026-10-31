@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None.
+- id: `round38-electron-installed-artifact-update`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round38-electron-installed-artifact-update`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round36/37 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/installedArtifactUpdate.cjs` and direct tests/callers
+  base_commit: `a23bb97b2`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round38-electron-remote-debugging-proxy`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round38-electron-remote-debugging-proxy`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round36/37 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/remoteDebuggingProxy.cjs` and direct tests/callers
+  base_commit: `a23bb97b2`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round38-electron-browser-page-annotation`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round38-electron-browser-page-annotation`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round36/37 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPageAnnotation.cjs` and direct tests/callers
+  base_commit: `a23bb97b2`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
