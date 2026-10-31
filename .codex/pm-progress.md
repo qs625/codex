@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No product tranche, review, merge, validation, or Runtime Capsule delivery is
-currently in flight.
+- id: `round24-rustls-provider-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round24-rustls-provider-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round22/Round23 installed-effective; checkout synchronized
+  files: `codex-rs/utils/rustls-provider`
+  base_commit: `0b2ba8059`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round24-pty-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round24-pty-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round22/Round23 installed-effective; checkout synchronized
+  files: `codex-rs/utils/pty`
+  base_commit: `0b2ba8059`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round24-electron-local-html-document`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round24-electron-local-html-document`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round22/Round23 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localHtmlDocument.cjs` and direct test
+  base_commit: `0b2ba8059`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
