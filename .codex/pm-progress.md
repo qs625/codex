@@ -23,32 +23,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `a6422224b7` (merge `1cf995e31`)
   pending_capsule_delivery: true
 
-- id: `round18-string-utils-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round18-string-utils-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round17 merge complete; checkout synchronized
-  files: `codex-rs/utils/string`
-  base_commit: `157c2aa38`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round18-image-utils-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round18-image-utils-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round17 merge complete; checkout synchronized
-  files: `codex-rs/utils/image`
-  base_commit: `157c2aa38`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round18-browser-tabs-surface`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -57,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round17 merge complete; checkout synchronized
   files: `apps/root-worker-prototype/electron/browserPanelTabs.cjs` and direct test
   base_commit: `157c2aa38`
-  status: deving
-  next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Run canonical combined validation and include in the Round17/Round18 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; focused tests 11/11, syntax, Electron entry gate, production build, residual scan, and diff check pass.
+  commit: `11f020e82b` (merge `8debb1114`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -106,6 +81,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round16 absolute-path is a clean NO-GO: private helpers have live validation/platform callers, `absolutize_from` requires parent visibility, and remaining types are public serde/schema/path contracts.
 - Round17 home-dir is a clean NO-GO: all private items support MORPHEUS_HOME resolution/error behavior and public functions have broad cross-crate consumers.
 - Round17 Browser security is a clean NO-GO: all six exports and four private helpers participate in the live navigation/normalization/security decision chain.
+- Round18 string utils is a clean NO-GO: private modules/helpers are already at minimum visibility with real callers; remaining functions and re-exports are public contracts.
+- Round18 image utils is a clean NO-GO: all private cache/format/decode helpers have live callers, while error and processing surfaces are cross-crate public contracts.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
