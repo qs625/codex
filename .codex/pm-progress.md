@@ -9,88 +9,22 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round10-rust-auth-client-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round10-rust-auth-client-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round9 merge complete; checkout synchronized
-  files: at most one bounded crate among login, chatgpt, or client-identity
-  base_commit: `cbf44ccfb`
-  status: merged_pending_capsule
-  next_action: Close the independent keyring store-key test debt, then include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; target server tests 13/13 and diff check pass. Full codex-login suite is blocked by the independently reproduced keyring home-directory hash assertion.
-  commit: `907174142` (merge `5ea9a4394`)
-  pending_capsule_delivery: true
-
-- id: `round10-electron-private-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round10-electron-private-surface`
-  task_type: electron_private_surface_audit
-  depends_on: Round9 merge complete; checkout synchronized
-  files: one bounded Electron helper excluding all prior Round1-Round9 modules and protected runtime/startup areas
-  base_commit: `cbf44ccfb`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule after keyring test debt closes.
-  validation: Fixed reviewer PASS; focused tests 8/8 including symlink escape and canonical containment, syntax/entry gate, production build, and diff check pass. Target-file Prettier retains pre-existing debt.
-  commit: `99bc0f3b2` (merge `8686a73c0`)
-  pending_capsule_delivery: true
-
-- id: `round10-login-keyring-test-debt`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `fix/round10-login-keyring-test-debt`
-  task_type: test_contract_repair
-  depends_on: Round10 login merge; checkout synchronization
-  files: login auth storage test and only directly required production evidence
-  base_commit: latest synchronized canonical
-  status: merged_pending_capsule
-  next_action: Run canonical batch validation, then include in the Round9/Round10 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; exact test 1/1, auth storage tests 16/16, complete codex-login suite 115/115, target rustfmt, and diff check pass.
-  commit: `91ffa3da5` (merge `715b822b5`)
-  pending_capsule_delivery: true
-
-- id: `round9-rust-telemetry-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round9-rust-telemetry-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round6-Round8 installed-effective
-  files: at most one bounded crate among metrics-api, otel, or otel-init
-  base_commit: `b11a56b59`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; scoped rustfmt, codex-otel tests, residual caller scan, and diff check pass.
-  commit: `a762b51cc` (merge `8289a8c8c`)
-  pending_capsule_delivery: true
-
-- id: `round9-electron-private-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round9-electron-private-surface`
-  task_type: electron_private_surface_audit
-  depends_on: Round6-Round8 installed-effective
-  files: one bounded Electron helper excluding all prior Round1-Round8 modules and protected runtime/startup areas
-  base_commit: `b11a56b59`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; Overlay and MCP focused suites, syntax/entry gate, production build, and diff check pass. Target-file Prettier retains pre-existing whole-file debt.
-  commit: `8b5dc71ac` (merge `64730b646`)
-  pending_capsule_delivery: true
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight. The next bounded code-health tranche may be selected only
+after all three fixed development checkouts are synchronized to canonical.
 
 ## Installed Runtime Slice
 
-- release: `sha256:ebfe45318c64af8bb4aacd348efc78882bc151f148228e99f8f3506f36aa9951`
-  source_commit: `07c0981515c71561b757c31fa225d6d10f4a3b5d`
+- release: `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`
+  source_commit: `aead8795220c53acad927a5ab76bb47272b28e38`
   status: installed_effective
-  committed_at: `2026-10-31T19:22:45.130+08:00`
-  restart_request: `call_521699a92ad04348a1a8f529c4a6de41`
-  activation: Launcher result `committed_active`; control activation ID `be09c541-1546-43be-b1e8-6ecdc258d695`.
-  included_changes: Round6 privatizes the Browser URL comparator; Round7 privatizes Browser attached-tab synchronization and narrows the file-subscription unsubscribe tool to its parent module; Round8 privatizes the Computer Use target mismatch helper and the feedback capacity constructor.
-  build_validation: Fixed reviewers passed all five tranches. Canonical Browser, Computer Use, MCP bridge, file-subscription, and feedback suites pass; Electron entry gate, production frontend build, release app-server build, packaging, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-10-31T19:50:00.664+08:00`
+  restart_request: `call_80f1989fa0bf40b382e1a1ffb55714e4`
+  activation: Launcher result `committed_active`; control activation ID `31a4434a-6ecd-4bf3-b350-5961ebbe603b`.
+  included_changes: Round9 privatizes OTEL Statsig configuration constants and the Electron overlay socket-path validator. Round10 privatizes the local-HTML containment helper and login API-key exchange helper; the independent login keyring golden test now matches the Morpheus home fixture and guards legacy-key separation.
+  build_validation: Fixed reviewers passed all production tranches and the independent test repair. Canonical codex-login and codex-otel tests, Electron overlay/local-HTML/MCP suites, Electron entry gate, production frontend build, release app-server build, packaging, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, source commit exact, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries, executable `payload/Root Worker Runtime.app/Contents/MacOS/Root Worker Runtime`.
-  launcher: `externalCurrent`, `selected`, `activeLaunch`, payload registration, and committed selection all match this release; previous is `sha256:488c0df6f5cae403ecee6439de9fc54778e056b439d203e33cd90aed73b3cfda`. Payload PID 70557 and app-server PID 70565 run from the new artifact.
+  launcher: `externalCurrent`, `selected`, `activeLaunch`, payload registration, and committed selection all match this release; previous is `sha256:ebfe45318c64af8bb4aacd348efc78882bc151f148228e99f8f3506f36aa9951`. Payload PID 83337 and app-server PID 83350 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

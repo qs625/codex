@@ -229,3 +229,37 @@ reported as retained risk rather than misrepresented as clean.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
   residue; this delivery does not claim it is clean.
+
+## November Goal Round 9 and Round 10 Installed Addendum
+
+- Round 9: `a762b51cc` makes the three OTEL Statsig configuration constants
+  module-private; `8b5dc71ac` makes the Electron overlay socket-path validator
+  module-private. Values, exporter behavior, validation, filesystem checks,
+  error projection, and logging remain unchanged.
+- Round 10: `907174142` makes the login API-key exchange helper
+  module-private; `99bc0f3b2` makes the local-HTML root-containment helper
+  module-private while preserving both canonical and symlink containment
+  gates.
+- Independent login test debt: `91ffa3da5` updates the keyring store-key
+  golden for the `~/.morpheus` fixture and asserts separation from the legacy
+  `~/.codex` key. Production key derivation is unchanged.
+- Requirements and hooks/templates inventories returned reviewer-confirmed
+  clean NO-GO rather than narrowing live private helpers or public config,
+  policy, serde, platform, hook, event, schema, or template contracts.
+- All production tranches and the test repair received fixed-reviewer PASS.
+  Canonical codex-login and codex-otel tests, Electron overlay/local-HTML/MCP
+  suites, Electron entry gate, production frontend build, and the
+  authoritative release packaging chain pass.
+- Installed release:
+  `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`
+- Source commit: `aead8795220c53acad927a5ab76bb47272b28e38`
+- Restart: `call_80f1989fa0bf40b382e1a1ffb55714e4` →
+  `committed_active`; activation
+  `31a4434a-6ecd-4bf3-b350-5961ebbe603b`
+- Installed payload/app-server PIDs: 83337 / 83350
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
+  residue; this delivery does not claim it is clean.
