@@ -264,7 +264,7 @@ export type ContextInspectorUiState = {
   expandedKeys: ReadonlySet<string>;
 };
 
-export type ContextInspectorUiAction =
+type ContextInspectorUiAction =
   | { type: "resetItem"; itemId: string }
   | { type: "setMode"; sectionKey: string; mode: ContextInspectorMode }
   | { type: "toggleDisclosure"; disclosureKey: string }
