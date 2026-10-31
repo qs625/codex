@@ -80,7 +80,6 @@ async function closeBrowserPanelTabLifecycle(
 module.exports = {
   closeBrowserPanelTabLifecycle,
   isBrowserPanelTabAlreadyAttached,
-  nextBrowserTabIdAfterClose,
   shouldAttachBrowserPanelView,
   shouldDetachAttachedBrowserPanelView,
 };
