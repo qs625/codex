@@ -7,11 +7,7 @@ const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { EventEmitter } = require("node:events");
 const { buildDesktopEnvironment } = require("./environment.cjs");
-const {
-  ensureMorpheusHomeDefaults,
-  findDefaultCompactPromptSeedPath,
-  findDefaultConfigSeedPath,
-} = require("./homeDefaults.cjs");
+const { ensureMorpheusHomeDefaults } = require("./homeDefaults.cjs");
 const {
   ensureMorpheusSourceInstructionSync,
   ensureWorkspaceExistsSync,
@@ -521,9 +517,6 @@ module.exports = {
   buildAppServerEnvironment,
   buildDefaultAppServerCommand,
   buildMobileConnectionLaunch,
-  ensureMorpheusHomeDefaults,
-  findDefaultConfigSeedPath,
-  findDefaultCompactPromptSeedPath,
   findPackagedAppServerBinaryPath,
   findPackagedComputerUseHelper,
   prepareAppServerWorkspace,
