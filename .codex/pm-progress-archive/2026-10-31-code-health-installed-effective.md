@@ -116,3 +116,29 @@ in flight. Canonical retained only the explicitly protected user-owned
 The installed Round 8 payload and app-server were still running from the
 recorded release. Historical Launcher supervision remained `degraded` and was
 reported as retained risk rather than misrepresented as clean.
+
+## November Goal Round 1 Installed Addendum
+
+- User-requested product removal: `0f852ec7d` removes host-owned
+  `codex_apps` tools from native new-turn direct, deferred, and tool-search
+  exposure and rejects new `codex_app` dynamic namespaces. Backend
+  plugin/connector auth infrastructure, generic MCP, Computer Use, old history,
+  and external `codex_cli` remain.
+- Frontend cleanup: `7aba2ab9e` deletes the zero-caller `MoreIcon`.
+- Rust cleanup: `a5cff9dc3` deletes the zero-caller
+  `AppCommand::shutdown()` wrapper while retaining replay semantics.
+- Installed release:
+  `sha256:046097712421a7823f953299c09730e10bbe3f72604e51e4d4b155e7cad098fb`
+- Source commit: `3e777cc468c37d65cb94466ceb908d9de32d66b5`
+- Restart: `call_2838288aba5d4aad8b5e0adc8c44765b` →
+  `committed_active`; activation
+  `9cf99a3f-9700-4f47-9de4-74e0f42f4759`
+- Installed payload/app-server PIDs: 35143 / 35469
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  cwd file tree, and RightPanel restored.
+- Installed deferred discovery: a `tool_search` query for Codex Apps/Gmail/
+  Calendar returned no `mcp__codex_apps__*` tools; generic Computer Use
+  remained discoverable.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`.
