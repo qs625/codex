@@ -481,3 +481,36 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 36 and Round 37 Installed Addendum
+
+- `6557c7b62` removes the unused CommonJS export of
+  `readLauncherFailureEvidence`; its implementation and three internal callers
+  remain.
+- `0b8d2340d` removes the unused CommonJS export of
+  `recoverPendingRuntimeRestarts`; both internal recovery paths remain.
+- `535c382d2` deletes the zero-caller `isActiveLifecycleStatus` helper/export;
+  the actual auto-resume target gate and recovery state machine are unchanged.
+- `2cd16c293` deletes the zero-caller main-process review-image marker/export;
+  the independent guest-preload marker and all security paths remain live.
+- Round37 LSP status and file-target audits are caller-complete clean NO-GO
+  results.
+- All four code changes received fixed-reviewer PASS. Canonical recovery and
+  review-image suites, syntax, Electron entry gate, app-server debug/release
+  builds, production build, packaging, manifest, executable, and deep strict
+  code-sign checks pass.
+- Installed release:
+  `sha256:18429d174d2ee73e1f7200c149e8210271baa5c07ccca21dd45895717cbb865c`
+- Source commit: `4c39cd3e8da038458a1940bb05023bf150c89b23`
+- Restart: `call_1fde9998d38e4d668e8491a2dc675af2` →
+  `committed_active`; activation
+  `531997d6-77c4-4888-92e6-5486c13bb0eb`
+- Installed payload/app-server PIDs: 40025 / 40029
+- Manifest: schema 2, exact source commit, `darwin-arm64`,
+  `cooperative-observed-v1`, 293 entries, and prohibited
+  daemonize/double-fork/setsid/process-group-escape behavior.
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

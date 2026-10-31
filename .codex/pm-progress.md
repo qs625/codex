@@ -9,74 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round36-electron-runtime-launch-state`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round36-electron-runtime-launch-state`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round34/35 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/runtimeLaunchState.cjs` and direct tests/callers
-  base_commit: `cffe4485d`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical recovery suites, syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `6557c7b62` (merge `8cc07c6e05`)
-  pending_capsule_delivery: true
-
-- id: `round36-electron-runtime-restart-intent`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round36-electron-runtime-restart-intent`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round34/35 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/runtimeRestartIntent.cjs` and direct tests/callers
-  base_commit: `cffe4485d`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical recovery suites, syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `0b8d2340d` (merge `f8ba83c235`)
-  pending_capsule_delivery: true
-
-- id: `round36-electron-thread-auto-resume`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round36-electron-thread-auto-resume`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round34/35 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/threadAutoResume.cjs` and direct tests/callers
-  base_commit: `cffe4485d`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical recovery suites pass, including 77/77 auto-resume-focused cases; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `535c382d2` (merge `9033540cda`)
-  pending_capsule_delivery: true
-
-- id: `round37-electron-review-image-preview`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round37-electron-review-image-preview`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round36 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/reviewImagePreview.cjs` and direct tests/callers
-  base_commit: `acfd5b326`
-  status: merged_pending_capsule
-  next_action: Include in the Round36/37 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; focused review-image tests pass 14/14; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `2cd16c293` (merge `062e3fcbf`)
-  pending_capsule_delivery: true
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:88b9fe28b37cf95ec67bf62a618e4916eeb33e8464ff0c140a02ebc95ee21f28`
-  source_commit: `38e403bd0f224814b622cd04acc41cfc07d415b2`
+- release: `sha256:18429d174d2ee73e1f7200c149e8210271baa5c07ccca21dd45895717cbb865c`
+  source_commit: `4c39cd3e8da038458a1940bb05023bf150c89b23`
   status: installed_effective
-  committed_at: `2026-10-31T23:00:12.279+08:00`
-  restart_request: `call_056c542139834d81b28430f979186936`
-  activation: Launcher result `committed_active`; control activation ID `bf7955d5-849c-4d58-b333-76e95375a3e7`.
-  included_changes: Round34 deletes the zero-caller Electron `ensureDefaultWorkspaceSync` helper/export and narrows `invokeLauncherRequest` to an internal-only function. Round34 terminal replay and all three Round35 leaves produced caller-complete clean NO-GO audits.
-  build_validation: Fixed reviewers passed both Round34 changes. Canonical focused suites, syntax, Electron entry gate, app-server debug/release builds, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-10-31T23:20:59.418+08:00`
+  restart_request: `call_1fde9998d38e4d668e8491a2dc675af2`
+  activation: Launcher result `committed_active`; control activation ID `531997d6-77c4-4888-92e6-5486c13bb0eb`.
+  included_changes: Round36 narrows two unused Electron CommonJS exports and deletes one zero-caller lifecycle helper/export. Round37 deletes one zero-caller main-process review-image marker/export; its two LSP audits are clean NO-GO.
+  build_validation: Fixed reviewers passed all four code changes. Canonical recovery and review-image suites, syntax, Electron entry gate, app-server debug/release builds, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:f7486c2ccf1261ab68a33327c7f15b74dc4876666561cf3b56599540364cdb92`. Payload PID 34277 and app-server PID 34284 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:88b9fe28b37cf95ec67bf62a618e4916eeb33e8464ff0c140a02ebc95ee21f28`. Payload PID 40025 and app-server PID 40029 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
