@@ -22,7 +22,7 @@ export type ContextUsageCategoryId =
   | "llmMessages"
   | "reasoning";
 
-export type ContextUsageCategorySummary = {
+type ContextUsageCategorySummary = {
   id: ContextUsageCategoryId;
   label: string;
   shortLabel: string;
