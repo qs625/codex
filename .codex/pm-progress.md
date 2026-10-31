@@ -2,13 +2,51 @@
 
 ## Current Goal
 
-The bounded, behavior-preserving Morpheus code-health goal scheduled through
-`2026-10-31 10:00 Asia/Shanghai` completed its final audit. All accepted work
-is merged, installed-effective, and validated; no delivery work remains.
+Continue bounded, behavior-preserving Morpheus code cleanup and health work
+through `2026-11-01 10:00 Asia/Shanghai`. Every tranche must have explicit
+scope, independent review, relevant validation, and risk-appropriate Runtime
+Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None.
+- id: `round1-electron-main-dead-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round1-electron-main-dead-surface`
+  task_type: dead_surface_audit_and_narrowing
+  depends_on: none
+  files: `apps/root-worker-prototype/electron/main.cjs` only unless one directly coupled test is required
+  base_commit: `e7c3b6c0995d96ba27aa556a190aafb922e22dbe`
+  status: assigned
+  next_action: Revalidate the previously discovered zero-caller relaunch/browser helper candidates, implement at most one coherent deletion, obtain fixed-reviewer PASS, then validate.
+  validation: pending
+  commit: pending
+
+- id: `round1-frontend-dead-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round1-frontend-dead-surface`
+  task_type: frontend_surface_audit_and_narrowing
+  depends_on: none
+  files: bounded frontend helper/module outside retained NO-GO areas
+  base_commit: `e7c3b6c0995d96ba27aa556a190aafb922e22dbe`
+  status: assigned
+  next_action: Inventory a fresh zero-caller helper/export or redundant wrapper, implement at most one minimal deletion/narrowing, obtain fixed-reviewer PASS, then validate.
+  validation: pending
+  commit: pending
+
+- id: `round1-rust-dead-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round1-rust-dead-surface`
+  task_type: rust_surface_audit_and_narrowing
+  depends_on: none
+  files: bounded Rust module outside schema, persistence, and lifecycle state machines
+  base_commit: `e7c3b6c0995d96ba27aa556a190aafb922e22dbe`
+  status: assigned
+  next_action: Inventory a fresh private zero-caller method/wrapper or needless clone, implement at most one minimal behavior-preserving cleanup, obtain fixed-reviewer PASS, then validate.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
