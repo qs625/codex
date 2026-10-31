@@ -17,32 +17,46 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round11/Round12 installed-effective; checkout synchronized
   files: `codex-rs/uds`
   base_commit: `b00af6978`
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; rustfmt, 5 UDS tests, host check, Windows MSVC cross-check, residual scan, and diff check pass.
+  commit: `83e8406988` (merge `5bfac1939`)
+  pending_capsule_delivery: true
+
+- id: `round14-apply-patch-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round14-apply-patch-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round13 merge complete; checkout synchronized
+  files: `codex-rs/apply-patch`
+  base_commit: `5bfac1939`
   status: deving
   next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
   validation: pending
   commit: pending
 
-- id: `round13-keyring-store-surface`
+- id: `round14-linux-sandbox-surface`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round13-keyring-store-surface`
+  branch: `refactor/round14-linux-sandbox-surface`
   task_type: rust_leaf_private_surface_audit
-  depends_on: Round11/Round12 installed-effective; checkout synchronized
-  files: `codex-rs/keyring-store`
-  base_commit: `b00af6978`
+  depends_on: Round13 merge complete; checkout synchronized
+  files: `codex-rs/linux-sandbox`
+  base_commit: `5bfac1939`
   status: deving
   next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
   validation: pending
   commit: pending
 
-- id: `round13-app-lifecycle-surface`
+- id: `round14-browser-config-surface`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round13-app-lifecycle-surface`
+  branch: `refactor/round14-browser-config-surface`
   task_type: electron_private_surface_audit
-  depends_on: Round11/Round12 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/appLifecycle.cjs` and direct test
-  base_commit: `b00af6978`
+  depends_on: Round13 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelConfig.cjs` and direct test
+  base_commit: `5bfac1939`
   status: deving
   next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
   validation: pending
@@ -82,6 +96,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round11 Electron `requestClientRelaunch` is a clean NO-GO because commit `6606860c5a` had already deleted the helper and is an ancestor of the audited base; current relaunch wiring remains live and unchanged.
 - Round12 stdio-to-uds is a clean NO-GO: the only production named surfaces are the cross-crate public `run` contract and the runtime-owned binary entrypoint; relay ownership remains inside anonymous async blocks.
 - Round12 Browser bounds is a clean NO-GO: both exports have live `main.cjs` consumers and focused tests, while the sole private sequence normalizer has a direct production caller.
+- Round13 keyring-store is a clean NO-GO: it has no independent private helpers and its credential errors, backend types, traits, and shared test mock all have real cross-crate consumers.
+- Round13 Electron app lifecycle is a clean NO-GO: all ten exports have live main wiring, and every private helper participates in the relaunch/recovery/update chain.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
