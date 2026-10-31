@@ -1831,6 +1831,5 @@ module.exports = {
   createRuntimeRestartIntentStore,
   evaluateRuntimeRestartProof,
   MAX_REQUEST_ID_BYTES,
-  recoverPendingRuntimeRestarts,
   recoverRuntimeRestartAfterThreadTerminal,
 };
