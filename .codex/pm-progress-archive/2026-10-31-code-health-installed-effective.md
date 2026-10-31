@@ -79,3 +79,29 @@ canonical merge is `4ec7105e11da33a3f37631c9a8b5bac3422839a3`.
 - Installed payload/app-server PIDs: 37770 / 37774
 - Renderer: new artifact URL, Electron 37.10.3, zero console errors or warnings
 - Launcher supervision still retains historical `degraded` evidence from old Computer Use process-group residue.
+
+## Round 8 Installed Addendum
+
+- Electron export narrowing: `561a935ab` removes the zero-caller public
+  `CHAT_PLACEHOLDER_NAME` export while preserving the private constant and its
+  internal placeholder comparison.
+- Independent Rust test repairs: `b2aa4fcc6` aligns six WebSocket stale-retry
+  stream calls with the current prepared-tools argument; `089860546` restores
+  the model-service lib test target by fully qualifying the fake result type.
+- Root Worker test-debt closure: `ed9c3246c`, `b122be9ea`, `8b4c33d9a`, and
+  `872dff379` align compact identity, generic Init Context, compact-tools, and
+  child-lifecycle expectations with the durable-state/zero-row Conversation
+  contract. The full canonical `thread.test.ts` suite passes 348/348.
+- Installed release:
+  `sha256:cda83fe70bb9824aa5bf586795f14da2c317c413d17da48cb40b60aa6225371d`
+- Source commit: `bd1d63edcffa83b4f773dd0c9eaee57ab9bc0d73`
+- Restart: `call_e9fbdc97ab6f4aeea64ef21ec7c92d87` →
+  `committed_active`; activation
+  `bfc75e65-8e31-4b25-9913-7040940ec6aa`
+- Installed payload/app-server PIDs: 46999 / 47003
+- Renderer: final artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  cwd file tree, and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
+  residue; this delivery does not claim it is clean.
