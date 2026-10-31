@@ -22,19 +22,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   validation: pending
   commit: pending
 
-- id: `round71-related-thread-context-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round71-related-thread-context-audit`
-  task_type: `code-health`
-  depends_on: `ad527c262`
-  files: `apps/root-worker-prototype/src/lib/relatedThreadContext.ts`, direct tests only
-  base_commit: `ad527c262`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round71-run-config-update-audit`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
@@ -65,6 +52,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Retained Decisions and Debt
 
+- Round71 related-thread context is a caller-complete clean NO-GO. Its context type, derivation, activity-text limit, lifecycle label, and all private message/line/truncation helpers have production, test, type-only, or internal consumers; selection, ordering, bounds, and model-visible/UI projection ownership are coherent.
 - Round70 panel sizing is a caller-complete clean NO-GO. `ResizablePanel`, both default width ratios, `widthFromRatio`, `clampPanelWidth`, and all four private min/max ratio constants have production, test, type-only, or internal consumers. Geometry and controller ownership are coherent; do not repeat absent caller or contract changes.
 - Round42 Electron LSP manager is a caller-complete clean NO-GO. All three exports, nine prototype methods, constructor injections, cache lifecycle callbacks, and main/preload IPC paths have production, internal, or direct-test consumers; no reflective or generated consumer gap was found.
 - Round42 installed artifact worker is a caller-complete clean NO-GO. The file is a `worker_threads` path entry; its top-level `run` chain, `serializeError`, wire schema, and five-file bundle/source-copy compatibility contract are all live.
