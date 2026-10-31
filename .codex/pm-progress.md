@@ -17,10 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: one small not-previously-audited Rust module selected after caller/history inventory
   base_commit: `ef8f4664f`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in Round89 canonical validation and installed delivery
+  validation: caller/feature/macro/generated/history inventory and fixed reviewer PASS; owner validation PASS; canonical codex-otel tests (2 unit + 5 integration), crate check, and diff check PASS
+  commit: owner `6dc7e35b1940e9d4d119b69e1a881a6554e10921`; merge `9cb4a9e08`
 - id: round89-renderer-hook-boundary-audit
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,10 +29,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: one not-previously-audited hook or independent renderer controller module selected by the owner
   base_commit: `ef8f4664f`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in Round89 canonical validation and installed delivery
+  validation: caller/history/package inventory and fixed reviewer PASS; owner validation PASS; canonical markdown 5/5, browser regression 1/1 without retry, production build (435 modules; only the existing >500 kB chunk warning), and diff check PASS
+  commit: owner `3ffaa085c80adfb7f909e65adcb26d7de30241fe`; merge `0880c1398`
 - id: round89-tooling-helper-audit
   owner: owner_dev_3
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -41,10 +41,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: one not-previously-audited non-runtime helper under `apps/root-worker-prototype/scripts/` selected by the owner
   base_commit: `ef8f4664f`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in Round89 canonical validation and installed delivery
+  validation: caller/dynamic/package/history inventory and fixed reviewer PASS; owner validation PASS; canonical Node tests 14/14, syntax check, production build (435 modules; only the existing >500 kB chunk warning), and diff check PASS
+  commit: owner `08a0ea6df782c8ffa12b8eb5b1d4b42960d04b39`; merge `755a3b184`
 
 ## Installed Runtime Slice
 
