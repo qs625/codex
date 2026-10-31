@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round4 and Round5 are installed-effective; start the next
-queue only after all clean development checkouts are synchronized to canonical.
+- id: `round6-rust-identity-context-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round6-rust-identity-context-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round4/Round5 installed-effective
+  files: at most one bounded crate among client-identity, install-context, or jsonrpc-types
+  base_commit: `dca9ca62a`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
+
+- id: `round6-rust-api-leaf-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round6-rust-api-leaf-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round4/Round5 installed-effective
+  files: at most one bounded crate among auth-types, client-types, or feedback-api
+  base_commit: `dca9ca62a`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Public DTO/API evidence is a default NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round6-electron-private-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round6-electron-private-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round4/Round5 installed-effective
+  files: one bounded Electron helper excluding all prior Round1-Round5 modules and protected runtime/startup areas
+  base_commit: `dca9ca62a`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
