@@ -9,44 +9,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round21-oss-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round21-oss-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round20 closed; checkout synchronized
-  files: `codex-rs/utils/oss`
-  base_commit: `4c448e534`
-  status: dispatched
-  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round21-readiness-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round21-readiness-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round20 closed; checkout synchronized
-  files: `codex-rs/utils/readiness`
-  base_commit: `4c448e534`
-  status: dispatched
-  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round21-electron-file-preview-languages`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round21-electron-file-preview-languages`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round20 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/filePreviewLanguages.cjs` and direct test
-  base_commit: `4c448e534`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
@@ -100,6 +64,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round20 backoff is a clean NO-GO: both private constants are already at minimum visibility with production callers, while the public backoff function is consumed by three crates and re-exported.
 - Round20 json-to-toml is a clean NO-GO: it has no production-private item, and its sole converter is a recursive cross-crate public contract with app-server and MCP-server consumers.
 - Round20 Electron file targets is a clean NO-GO: all three exports and the sole private resolver have live main, file-write, internal, or direct-test callers.
+- Round21 OSS utilities is a clean NO-GO: both public provider helpers have TUI and exec production consumers, and the crate has no private item to narrow.
+- Round21 readiness is a clean NO-GO: all private constants/helpers have live state-machine callers, while the trait, flag, token, and error surfaces are public compatibility contracts.
+- Round21 Electron file preview languages is a clean NO-GO: its sole export is called by main's preview projection and covered by direct mapping tests; there is no private helper.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
