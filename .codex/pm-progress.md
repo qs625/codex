@@ -41,10 +41,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/electron/main.cjs` and direct registration/tests only
   base_commit: `3b3bf59d5`
-  status: dispatched
-  next_action: re-prove zero caller/registration/dynamic/event usage for `requestClientRelaunch`; delete only that function with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: completed_no_go
+  next_action: none; remove during Round83 progress compaction
+  validation: current/base search and ancestor proof confirm the function was already deleted by `6606860c5a`; live relaunch/recovery wiring remains intact
+  commit: none
 
 ## Installed Runtime Slice
 
@@ -63,6 +63,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Retained Decisions and Debt
 
+- Round83 `requestClientRelaunch` is a stale candidate and clean NO-GO. The dead function was already deleted by ancestor `6606860c5a`; current/base product search has zero matches while the live `appRelaunch`/`fullRelaunch` recovery wiring remains intact. Do not repeat absent source-history changes.
 - Round77 synchronous conversation search is a caller-complete clean NO-GO. The synchronous builder is the direct semantic oracle for async parity and is used by focused and conversation-projection tests to define Unicode/searchability/compaction behavior; removing or privatizing it would rewrite test intent.
 - Round76 thread selection policy is a caller-complete clean NO-GO. All production decisions, retry guards, compact convergence, loading projection, and retry-state types are live; the two zero-production-caller helpers are direct tested stale-selection and hydration contracts, while the remaining exported decision types have public/state-machine ambiguity.
 - Round76 terminal command focus is a caller-complete clean NO-GO. Both request types, all three runtime functions, and the sequencer state have production type/value callers and direct coverage for thread ownership, token freshness, availability, tab matching, monotonic sequencing, and stale-result protection.
