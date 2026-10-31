@@ -9,31 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round57-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `runtime-capsule-delivery`
-  depends_on: `3663fe697`
-  files: `apps/root-worker-prototype/electron/threadAutoResume.cjs`
-  base_commit: `a3706c7b1`
-  status: `pending_capsule_delivery`
-  next_action: build complete canonical Capsule, restart, and validate recovery-capable installed runtime.
-  validation: fixed reviewer PASS; recovery tests 77/77, syntax, CommonJS export gate, production build, and diff check pass.
-  commit: `a4ba8659b`; merge `3663fe697`
+No active work. Round57 is installed-effective; synchronize clean development
+checkouts before selecting the next fresh tranche.
 
 ## Installed Runtime Slice
 
-- release: `sha256:6082180e900c54c5bb0bb6d4e7d2180a270318b4651af48e9fc1bd10d81114f1`
-  source_commit: `1766816d3a0e424d659051ead4df9027a9f9fa95`
+- release: `sha256:973b4753ccc575764f96f6b59c14f1d337d72b28e9a3d7fa1c920d4c0e181d91`
+  source_commit: `1f024c9bd7453999a09d94aff687c507101e9702`
   status: installed_effective
-  committed_at: `2026-11-01T01:17:11.395+08:00`
-  restart_request: `call_5e089258c48a46879a0ef3bad8874830`
-  activation: Launcher result `committed_active`; control activation ID `30f348e1-34ed-4c40-9db1-42fd17c6a750`.
-  included_changes: Round55 privatizes the zero-caller Runtime Capsule manifest filename export and records two caller-complete clean NO-GO audits.
-  build_validation: Fixed reviewer passed. Runtime Capsule 2/2, Runtime Launcher 4/4, syntax, Electron entry gate, production build, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-11-01T01:29:34.032+08:00`
+  restart_request: `call_88ed96158720468197b66ef88d634231`
+  activation: Launcher result `committed_active`; control activation ID `aa88f07f-158d-49bf-8a72-778d885bbe96`.
+  included_changes: Round57 removes one zero-caller auto-resume lifecycle helper/export and records two caller-complete clean NO-GO audits.
+  build_validation: Fixed reviewer passed. Recovery tests 77/77, syntax, CommonJS export gate, production build, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:6927a1388cff7f2ba4f3ec217d88f30cbd42611a8ef8079890c17cc4a06c66e4`. Payload PID 69091 and app-server PID 69096 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:6082180e900c54c5bb0bb6d4e7d2180a270318b4651af48e9fc1bd10d81114f1`. Payload PID 71345 and app-server PID 71349 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

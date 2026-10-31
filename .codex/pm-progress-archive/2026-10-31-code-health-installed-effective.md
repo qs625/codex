@@ -616,3 +616,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, sidebars and Tools, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+## Round57 installed-effective addendum
+
+- `a4ba8659b` removed the zero-caller auto-resume completed-final lifecycle helper and export; the fixed reviewer passed.
+- `gitPanel.cjs` and `runtimeLaunchState.cjs` completed caller-complete clean NO-GO audits.
+- Recovery tests 77/77, syntax, CommonJS export gate, production build, manifest, executable, and deep strict signature validation passed.
+- Canonical source `1f024c9bd7453999a09d94aff687c507101e9702` activated as `sha256:973b4753ccc575764f96f6b59c14f1d337d72b28e9a3d7fa1c920d4c0e181d91`.
+- Restart `call_88ed96158720468197b66ef88d634231` committed activation `aa88f07f-158d-49bf-8a72-778d885bbe96`; payload PID 71345 and app-server PID 71349 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, sidebars and Tools, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
