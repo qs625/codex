@@ -9,46 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round17-path-utils-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round17-path-utils-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round15/Round16 installed-effective; checkout synchronized
-  files: `codex-rs/utils/path-utils`
-  base_commit: `dc7cbc9b5`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; rustfmt, tests 6/6, all-target check, residual scan, and diff check pass.
-  commit: `a6422224b7` (merge `1cf995e31`)
-  pending_capsule_delivery: true
-
-- id: `round18-browser-tabs-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round18-browser-tabs-surface`
-  task_type: electron_private_surface_audit
-  depends_on: Round17 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelTabs.cjs` and direct test
-  base_commit: `157c2aa38`
-  status: merged_pending_capsule
-  next_action: Run canonical combined validation and include in the Round17/Round18 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; focused tests 11/11, syntax, Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `11f020e82b` (merge `8debb1114`)
-  pending_capsule_delivery: true
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:d9d91f93902d80672becebb00e103cb7d3b66256944612c05ebac13a5594f31a`
-  source_commit: `42a72f749aafd8264177a5e44327dff7918e105e`
+- release: `sha256:e9ed08d58f9168a3f923bbcc59ea96216bcf6d5dfa79c4482fcc3aa0d4c17647`
+  source_commit: `1ee31f2add43fea01ad49723611450c1b056406c`
   status: installed_effective
-  committed_at: `2026-10-31T20:53:45.311+08:00`
-  restart_request: `call_4d21d52b881446e3887bb6b24ad456c5`
-  activation: Launcher result `committed_active`; control activation ID `bb8c57f5-b026-4137-9fe9-ce3e74077339`.
-  included_changes: Round15 narrows the internal Windows sandbox spawn-ready helper. Round16 deletes the zero-production-caller preload API mirror and its mirror-only test; the real self-contained preload remains unchanged.
-  build_validation: Fixed reviewers passed both changes. Canonical Windows sandbox tests 2/2, real preload VM tests 7/7, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass. Windows cross-check remains environment-blocked before crate code by missing C SDK headers.
+  committed_at: `2026-10-31T21:13:09.037+08:00`
+  restart_request: `call_f7f09287c68147faa84336907f8f9d10`
+  activation: Launcher result `committed_active`; control activation ID `cc92a737-2063-4239-8a31-06addd35cf32`.
+  included_changes: Round17 privatizes the path-utils env module while retaining the public `is_wsl` re-export. Round18 privatizes Browser tab close-selection logic and migrates branch coverage to the public lifecycle API.
+  build_validation: Fixed reviewers passed both changes. Canonical path-utils tests 6/6, Browser tabs tests 11/11, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous is `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`. Payload PID 4566 and app-server PID 4575 run from the new artifact.
+  launcher: New release is external current; previous is `sha256:d9d91f93902d80672becebb00e103cb7d3b66256944612c05ebac13a5594f31a`. Payload PID 9601 and app-server PID 9606 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

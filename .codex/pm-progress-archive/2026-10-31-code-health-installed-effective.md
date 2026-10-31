@@ -336,3 +336,25 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 17 and Round 18 Installed Addendum
+
+- `a6422224b7` makes the path-utils `env` module private while preserving the
+  public `is_wsl` re-export and all cross-crate callers.
+- `11f020e82b` makes Browser tab close-selection private and moves the unique
+  previous-neighbor branch coverage from a white-box helper test to the public
+  tab lifecycle API. Production logic is unchanged.
+- Both changes received fixed-reviewer PASS. Canonical path-utils tests 6/6,
+  Browser tabs tests 11/11, Electron entry gate, and production build pass.
+- Installed release:
+  `sha256:e9ed08d58f9168a3f923bbcc59ea96216bcf6d5dfa79c4482fcc3aa0d4c17647`
+- Source commit: `1ee31f2add43fea01ad49723611450c1b056406c`
+- Restart: `call_f7f09287c68147faa84336907f8f9d10` →
+  `committed_active`; activation
+  `cc92a737-2063-4239-8a31-06addd35cf32`
+- Installed payload/app-server PIDs: 9601 / 9606
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
