@@ -9,8 +9,30 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round62 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+- id: `round63-capsule-symlink-export`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round63-capsule-symlink-export`
+  task_type: `refactor-code-health`
+  depends_on: `round62-installed-effective`
+  files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs`
+  base_commit: `1d7d5d1b0`
+  status: `in_progress`
+  next_action: caller-complete `resolvePortableSymlinkTarget` export audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
+- id: `round63-workspace-content-export`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round63-workspace-content-export`
+  task_type: `refactor-code-health`
+  depends_on: `round62-installed-effective`
+  files: `apps/root-worker-prototype/electron/workspace.cjs`
+  base_commit: `1d7d5d1b0`
+  status: `in_progress`
+  next_action: caller-complete `morpheusSourceInstructionContent` export audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
