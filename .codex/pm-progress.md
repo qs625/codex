@@ -9,44 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round69-account-settings-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round69-account-settings-audit`
-  task_type: `code-health`
-  depends_on: `e0e5ed788`
-  files: `apps/root-worker-prototype/src/lib/accountSettings.ts`, direct tests only
+- id: `round69-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `c8343b494`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
   base_commit: `e0e5ed788`
-  status: `in_progress`
-  next_action: complete caller inventory; make at most one proven behavior-neutral narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round69-context-usage-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round69-context-usage-audit`
-  task_type: `code-health`
-  depends_on: `e0e5ed788`
-  files: `apps/root-worker-prototype/src/lib/contextUsage.ts`, direct tests only
-  base_commit: `e0e5ed788`
-  status: `in_progress`
-  next_action: complete caller inventory; make at most one proven behavior-neutral narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round69-schedule-display-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round69-schedule-display-audit`
-  task_type: `code-health`
-  depends_on: `e0e5ed788`
-  files: `apps/root-worker-prototype/src/lib/scheduleDisplay.ts`, direct tests only
-  base_commit: `e0e5ed788`
-  status: `in_progress`
-  next_action: complete caller inventory; make at most one proven behavior-neutral narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
-  validation: pending
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: build one complete Runtime Capsule, request one restart, validate control/process/manifest/UI evidence, archive Round69, clean the rebuildable staging output, and synchronize clean fixed checkouts.
+  validation: All three fixed reviewers PASS. Account settings 5/5, context usage 15/15, schedule display 8/8, schedule target strict typecheck, production builds, formatting/diff checks PASS. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  commit: `0f9e5327a`, `c86e94751`, `738335154`; merged by `8eac3c6ae`, `006529301`, `c8343b494`
 
 ## Installed Runtime Slice
 
