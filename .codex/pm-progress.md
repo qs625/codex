@@ -9,9 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round75 is installed-effective; the next hourly refresh may
-select a new bounded tranche only while the goal window remains open and no
-delivery is in flight.
+- id: `round77-app-dom-point-target-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round77-app-dom-point-target-audit`
+  task_type: `refactor-code-health`
+  depends_on: `75b68a165`
+  files: `apps/root-worker-prototype/src/lib/appDomAnnotation.ts`
+  base_commit: `75b68a165`
+  status: `in_progress`
+  next_action: caller-complete audit; delete only the point hit-test export if fixed review confirms it has no contract or caller.
+  validation: reviewer-first, then focused annotation tests, target checks/build/format/diff if a code diff exists.
+  commit: pending
+- id: `round77-conversation-search-sync-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round77-conversation-search-sync-audit`
+  task_type: `refactor-code-health`
+  depends_on: `75b68a165`
+  files: `apps/root-worker-prototype/src/lib/conversationSearch.ts`
+  base_commit: `75b68a165`
+  status: `in_progress`
+  next_action: inventory the test-only synchronous search surface and preserve it if tests define a retained contract.
+  validation: reviewer-first, then focused search/conversation tests, target checks/build/format/diff if a code diff exists.
+  commit: pending
+- id: `round77-composer-consumption-types-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round77-composer-consumption-types-audit`
+  task_type: `refactor-code-health`
+  depends_on: `75b68a165`
+  files: `apps/root-worker-prototype/src/lib/composerDraft.ts`
+  base_commit: `75b68a165`
+  status: `in_progress`
+  next_action: narrow the two adjacent consumption result types only if complete inventory proves module-local ownership.
+  validation: reviewer-first, then focused composer tests, target checks/build/format/diff if a code diff exists.
+  commit: pending
 
 ## Installed Runtime Slice
 
