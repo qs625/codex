@@ -157,7 +157,6 @@ function waitForBrowserPanelNavigationResult(
 module.exports = {
   browserPanelLoadErrorMessage,
   browserPanelNavigationTimeoutMessage,
-  browserPanelUrlsEqual,
   browserPanelUrlIsSafeCommittedHttpUrl,
   shouldAcceptBrowserPanelCommittedNavigation,
   shouldCompleteBrowserPanelStoppedNavigation,

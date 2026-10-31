@@ -10,7 +10,6 @@ const {
   browserPanelLoadErrorMessage,
   browserPanelNavigationTimeoutMessage,
   browserPanelUrlIsSafeCommittedHttpUrl,
-  browserPanelUrlsEqual,
   shouldAcceptBrowserPanelCommittedNavigation,
   shouldCompleteBrowserPanelStoppedNavigation,
   shouldCompleteBrowserPanelTimedOutNavigation,
@@ -73,17 +72,6 @@ function committedNavigationState(overrides = {}) {
     ...overrides,
   };
 }
-
-test("browserPanelUrlsEqual compares normalized URL hrefs", () => {
-  assert.equal(
-    browserPanelUrlsEqual("https://example.com", "https://example.com/"),
-    true,
-  );
-  assert.equal(
-    browserPanelUrlsEqual("https://example.com/docs", "https://example.com/"),
-    false,
-  );
-});
 
 test("shouldDeferBrowserPanelFailure defers in-flight ERR_FAILED before target commits", () => {
   assert.equal(
