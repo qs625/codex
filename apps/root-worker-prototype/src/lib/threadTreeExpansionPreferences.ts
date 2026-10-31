@@ -3,7 +3,7 @@ const THREAD_TREE_EXPANSION_STORAGE_KEY =
 const THREAD_TREE_EXPANSION_SCHEMA_VERSION = 1;
 export const MAX_THREAD_TREE_EXPANSION_PREFERENCES = 512;
 
-export type ThreadTreeExpansionPreference = {
+type ThreadTreeExpansionPreference = {
   threadId: string;
   expanded: boolean;
   updatedAt: number;
