@@ -9,7 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round89 is installed-effective and archived.
+- id: round90-rust-local-boundary-audit
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round90-rust-local-boundary-audit`
+  task_type: bounded Rust caller-complete visibility/dead-path audit
+  depends_on: none
+  files: one small Rust module outside telemetry selected after caller/history inventory
+  base_commit: `a4d5c81e9`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
+- id: round90-renderer-utility-boundary-audit
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round90-renderer-utility-boundary-audit`
+  task_type: bounded renderer utility caller-complete audit
+  depends_on: none
+  files: one not-previously-audited renderer utility module selected by the owner
+  base_commit: `a4d5c81e9`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
+- id: round90-node-tooling-boundary-audit
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round90-node-tooling-boundary-audit`
+  task_type: bounded Electron-independent Node tooling caller-complete audit
+  depends_on: none
+  files: one not-previously-audited non-packaging Node tooling module selected by the owner
+  base_commit: `a4d5c81e9`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
