@@ -29,8 +29,7 @@ export const TERMINAL_FONT_FAMILIES = [
   },
 ] as const;
 
-export type TerminalFontFamilyId =
-  (typeof TERMINAL_FONT_FAMILIES)[number]["id"];
+type TerminalFontFamilyId = (typeof TERMINAL_FONT_FAMILIES)[number]["id"];
 
 export type TerminalDisplayPreferences = {
   fontFamily: TerminalFontFamilyId;
