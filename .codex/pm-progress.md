@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No product tranche, review, merge, validation, or Runtime Capsule delivery is
-currently in flight.
+- id: `round21-oss-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round21-oss-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round20 closed; checkout synchronized
+  files: `codex-rs/utils/oss`
+  base_commit: `4c448e534`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round21-readiness-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round21-readiness-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round20 closed; checkout synchronized
+  files: `codex-rs/utils/readiness`
+  base_commit: `4c448e534`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round21-electron-file-preview-languages`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round21-electron-file-preview-languages`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round20 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/filePreviewLanguages.cjs` and direct test
+  base_commit: `4c448e534`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
