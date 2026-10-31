@@ -31,7 +31,7 @@ type ContextUsageCategorySummary = {
   sharePercent: number;
 };
 
-export type LoadedSkillSummary = {
+type LoadedSkillSummary = {
   name: string;
   path: string;
   kind: ThreadSkill["kind"];
