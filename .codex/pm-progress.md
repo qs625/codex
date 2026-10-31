@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None.
+- id: `round40-electron-lsp-adapters`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round40-electron-lsp-adapters`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round38/39 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/lsp/adapters.cjs` and direct tests/callers
+  base_commit: `a5d36e6b6`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round40-electron-local-html-document`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round40-electron-local-html-document`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round38/39 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localHtmlDocument.cjs` and direct tests/callers
+  base_commit: `a5d36e6b6`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round40-electron-computer-use`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round40-electron-computer-use`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round38/39 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/computerUse.cjs` and direct tests/callers
+  base_commit: `a5d36e6b6`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
