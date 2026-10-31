@@ -5,7 +5,7 @@ export type ActiveVoiceSession = {
   status: VoiceCaptureStatus;
 };
 
-export type PendingVoiceStop = {
+type PendingVoiceStop = {
   nextSession: ActiveVoiceSession;
   nextStatus: VoiceCaptureStatus;
   nextMessage: string | null;
