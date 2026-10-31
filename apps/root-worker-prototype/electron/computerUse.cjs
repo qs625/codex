@@ -4896,5 +4896,4 @@ module.exports = {
   runNativeComputerUseAppHost,
   runNativeComputerUseService,
   nativeComputerUseServiceSocketPath,
-  shouldAllowComputerUseAction: (action) => classifyComputerUseAction(normalizeAction(action)),
 };
