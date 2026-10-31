@@ -752,3 +752,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+
+## Round71 installed-effective addendum
+
+- `56e719cc6` privatized the zero-external-caller `TerminalFontFamilyId` type; the fixed reviewer passed and runtime behavior is unchanged. Related-thread context and run-config update closed as caller-complete clean NO-GOs.
+- Terminal preferences/TerminalPanel 29/29, formatting, production build, and diff checks passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `4e24601eaa11febb3b0b791459f1c79d1f53b559` activated as `sha256:c7ab8b4c507bb41b2cf883ce0098baac417221756a327ffb2a024cc5e9291989`.
+- Restart `call_f4f26f6b847244b383c7fdc79ef9844f` committed activation `ba72705d-1333-41dc-9cb7-70376cbaaa34`; payload PID 4445 and app-server PID 4454 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.

@@ -9,31 +9,22 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round71-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `installed-effective-delivery`
-  depends_on: `8df62a99a`
-  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
-  base_commit: `ad527c262`
-  status: `pending_capsule_delivery`
-  next_action: build complete Capsule, request one restart, validate installed evidence, archive, clean staging, and synchronize fixed checkouts.
-  validation: Fixed reviewer PASS. Terminal preferences/TerminalPanel 29/29, formatting, production build, and diff checks PASS. Related-thread context and run-config update are clean zero-diff NO-GOs. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
-  commit: `56e719cc6`; merged by `8df62a99a`
+- No active tranche. Round71 is installed-effective. Before the 10:00 cutoff,
+  select another bounded tranche only after all fixed checkouts are synchronized
+  and no delivery is in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:1318cf9b87d910822b923701364771603fe5b5bfc9b5923c65e1a1561bc57ec4`
-  source_commit: `f26dc844e1dd8c84570ad132a503571af7d83b44`
+- release: `sha256:c7ab8b4c507bb41b2cf883ce0098baac417221756a327ffb2a024cc5e9291989`
+  source_commit: `4e24601eaa11febb3b0b791459f1c79d1f53b559`
   status: installed_effective
-  committed_at: `2026-11-01T03:25:54.902+08:00`
-  restart_request: `call_8c276b9d2e6345e994a0e69bcfb75f3a`
-  activation: Launcher result `committed_active`; control activation ID `6e9a675c-c5ca-4cbe-bb4c-c372a6ef5e78`.
-  included_changes: Round70 privatizes the zero-external-caller `ConfigFieldKind` and `WorkflowStageStatus` TypeScript types without runtime changes; panel sizing closed as a clean NO-GO.
-  build_validation: Fixed reviewers passed. Config settings 22/22, workflow progress 8/8, workflow target strict typecheck, formatting, production builds, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T03:34:59.679+08:00`
+  restart_request: `call_f4f26f6b847244b383c7fdc79ef9844f`
+  activation: Launcher result `committed_active`; control activation ID `ba72705d-1333-41dc-9cb7-70376cbaaa34`.
+  included_changes: Round71 privatizes the zero-external-caller `TerminalFontFamilyId` TypeScript type without runtime changes; related-thread context and run-config update closed as clean NO-GOs.
+  build_validation: Fixed reviewer passed. Terminal preferences/TerminalPanel 29/29, formatting, production build, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:c43fab8e41e05f2cba206ea108fb51b57f74d665fd40e2d27bd9e281857a4ac0`. Payload PID 1495 and app-server PID 1499 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:1318cf9b87d910822b923701364771603fe5b5bfc9b5923c65e1a1561bc57ec4`. Payload PID 4445 and app-server PID 4454 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
