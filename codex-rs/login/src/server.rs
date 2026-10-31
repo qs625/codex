@@ -1118,7 +1118,7 @@ fn html_escape(input: &str) -> String {
 }
 
 /// Exchanges an authenticated ID token for an API-key style access token.
-pub(crate) async fn obtain_api_key(
+async fn obtain_api_key(
     issuer: &str,
     client_id: &str,
     id_token: &str,
