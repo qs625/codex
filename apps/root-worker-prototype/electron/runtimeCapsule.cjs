@@ -538,6 +538,5 @@ module.exports = {
   collectRuntimeCapsuleEntries,
   computeRuntimeCapsuleReleaseId,
   createRuntimeCapsule,
-  resolvePortableSymlinkTarget,
   validateRuntimeCapsuleManifest,
 };
