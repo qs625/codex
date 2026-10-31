@@ -9,7 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None. Round84 is installed-effective; no tranche is currently in flight.
+- id: round85-runtime-restart-progress-status
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round85-runtime-restart-progress-status-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts` and direct callers/tests only
+  base_commit: `698012914`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the status alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round85-workflow-status-tone
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round85-workflow-status-tone-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/workflowProgress.ts` and direct callers/tests only
+  base_commit: `698012914`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the tone alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round85-conversation-virtual-layout
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round85-conversation-virtual-layout-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/conversationVirtualization.ts` and direct callers/tests only
+  base_commit: `698012914`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the layout alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
