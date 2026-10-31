@@ -911,3 +911,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round89 installed-effective addendum
+
+- `6dc7e35b1` privatized the OTLP timeout resolver; `3ffaa085c` privatized `UserLinkDisposition`; `08a0ea6df` removed the zero-consumer `waitForFileExists` CommonJS export while retaining its function and internal DMG call. All fixed reviewers passed, and public structural contracts, function bodies, DMG behavior, UI, and runtime behavior remain unchanged.
+- Canonical codex-otel tests (2 unit + 5 integration), crate check, Markdown tests 5/5, DMG tooling tests 14/14, browser regression 1/1 without retry, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict signature validation passed. The owner browser run had one pre-existing timing flake before a passing retry; canonical validation passed on its first run. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `6ca340d78956f1499c506592d0effbf32e3a1a39` activated as `sha256:5e005f0ebe122c2729fb89c5b18ea9bc28a4f7f58bb821f7bfb4471f1e3bbd5f`.
+- Restart `call_26e692d1308e412bb25849d7f23b5812` committed activation `16f02f9d-2115-4b92-b822-18d401415bb5`; payload PID 78249 and app-server PID 78260 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

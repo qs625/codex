@@ -9,55 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: round89-rust-local-boundary-audit
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round89-rust-local-boundary-audit`
-  task_type: bounded Rust caller-complete visibility/dead-path audit
-  depends_on: none
-  files: one small not-previously-audited Rust module selected after caller/history inventory
-  base_commit: `ef8f4664f`
-  status: merged_pending_capsule_delivery
-  next_action: include in Round89 canonical validation and installed delivery
-  validation: caller/feature/macro/generated/history inventory and fixed reviewer PASS; owner validation PASS; canonical codex-otel tests (2 unit + 5 integration), crate check, and diff check PASS
-  commit: owner `6dc7e35b1940e9d4d119b69e1a881a6554e10921`; merge `9cb4a9e08`
-- id: round89-renderer-hook-boundary-audit
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round89-renderer-hook-boundary-audit`
-  task_type: bounded renderer hook/controller caller-complete audit
-  depends_on: none
-  files: one not-previously-audited hook or independent renderer controller module selected by the owner
-  base_commit: `ef8f4664f`
-  status: merged_pending_capsule_delivery
-  next_action: include in Round89 canonical validation and installed delivery
-  validation: caller/history/package inventory and fixed reviewer PASS; owner validation PASS; canonical markdown 5/5, browser regression 1/1 without retry, production build (435 modules; only the existing >500 kB chunk warning), and diff check PASS
-  commit: owner `3ffaa085c80adfb7f909e65adcb26d7de30241fe`; merge `0880c1398`
-- id: round89-tooling-helper-audit
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round89-tooling-helper-audit`
-  task_type: bounded Root Worker build-tooling caller-complete audit
-  depends_on: none
-  files: one not-previously-audited non-runtime helper under `apps/root-worker-prototype/scripts/` selected by the owner
-  base_commit: `ef8f4664f`
-  status: merged_pending_capsule_delivery
-  next_action: include in Round89 canonical validation and installed delivery
-  validation: caller/dynamic/package/history inventory and fixed reviewer PASS; owner validation PASS; canonical Node tests 14/14, syntax check, production build (435 modules; only the existing >500 kB chunk warning), and diff check PASS
-  commit: owner `08a0ea6df782c8ffa12b8eb5b1d4b42960d04b39`; merge `755a3b184`
+No active tranche. Round89 is installed-effective and archived.
 
 ## Installed Runtime Slice
 
-- release: `sha256:5ab175708803037eb729a250771623a5ac745355f5950b1374ca981f357adb87`
-  source_commit: `e73f0a4bcd5d61d6248aa6c4b7b918d2b9f56148`
+- release: `sha256:5e005f0ebe122c2729fb89c5b18ea9bc28a4f7f58bb821f7bfb4471f1e3bbd5f`
+  source_commit: `6ca340d78956f1499c506592d0effbf32e3a1a39`
   status: installed_effective
-  committed_at: `2026-11-01T06:53:47.537+08:00`
-  restart_request: `call_87428c8471fc468ea80faf30de23dc74`
-  activation: Launcher result `committed_active`; control activation ID `ffc86fa4-cd23-4e4b-9e64-7f33a4546269`.
-  included_changes: Round88 privatizes `AppAnnotationController` while preserving the hook's inferred return shape, state, renderer behavior, browser regression, UI, and runtime behavior. `ActiveVoiceSession` and the Electron helper screen closed as clean NO-GOs.
-  build_validation: Fixed reviewer passed. Canonical AppAnnotation tests 11/11, browser regression 1/1, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T07:12:50.428+08:00`
+  restart_request: `call_26e692d1308e412bb25849d7f23b5812`
+  activation: Launcher result `committed_active`; control activation ID `16f02f9d-2115-4b92-b822-18d401415bb5`.
+  included_changes: Round89 privatizes the OTLP timeout resolver and `UserLinkDisposition`, and removes the zero-consumer `waitForFileExists` CommonJS export while preserving all function bodies, public structural contracts, DMG behavior, UI, and runtime behavior.
+  build_validation: All fixed reviewers passed. Canonical codex-otel tests (2 unit + 5 integration), crate check, Markdown 5/5, DMG tooling 14/14, browser regression 1/1 without retry, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:8a9a10704409f1d8b3dfb898d339581b721d3816edf36bb3dd4316d005d88869`. Payload PID 70200 and app-server PID 70210 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:5ab175708803037eb729a250771623a5ac745355f5950b1374ca981f357adb87`. Payload PID 78249 and app-server PID 78260 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
