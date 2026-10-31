@@ -239,11 +239,9 @@ function normalizeSequence(value) {
 
 module.exports = {
   MAX_TERMINAL_REPLAY_BYTES,
-  appendBoundedTerminalReplay,
   appendCommandOutputCache,
   appendTerminalOutput,
   applyCommandOutputCacheToDescriptor,
-  createBoundedTerminalReplay,
   createTerminalReplayState,
   deleteCommandOutputCache,
   materializeTerminalReplay,
