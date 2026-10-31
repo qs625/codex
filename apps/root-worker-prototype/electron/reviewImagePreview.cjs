@@ -6,7 +6,6 @@ const { constants } = require("node:fs");
 const { randomUUID } = require("node:crypto");
 
 const REVIEW_IMAGE_VERSION = 1;
-const REVIEW_IMAGE_MARKER = "data-morpheus-review-image";
 const REVIEW_IMAGE_GUEST_COMMAND_CHANNEL =
   "codex:browser-page:review-image-command";
 const REVIEW_IMAGE_GUEST_EVENT_CHANNEL =
@@ -359,6 +358,5 @@ module.exports = {
   REVIEW_IMAGE_GUEST_COMMAND_CHANNEL,
   REVIEW_IMAGE_GUEST_EVENT_CHANNEL,
   REVIEW_IMAGE_HOST_EVENT_CHANNEL,
-  REVIEW_IMAGE_MARKER,
   REVIEW_IMAGE_VERSION,
 };
