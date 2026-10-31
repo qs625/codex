@@ -1,4 +1,4 @@
-export const CONVERSATION_STICK_TO_BOTTOM_THRESHOLD_PX = 24;
+const CONVERSATION_STICK_TO_BOTTOM_THRESHOLD_PX = 24;
 
 export type ConversationScrollMetrics = {
   scrollHeight: number;
