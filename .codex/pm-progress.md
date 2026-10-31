@@ -30,10 +30,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: round1 Electron tranche closed with no diff
   files: host-owned `codex_apps` MCP registration/exposure path and directly coupled tests; exact set pending inventory
   base_commit: `e7c3b6c0995d96ba27aa556a190aafb922e22dbe`
-  status: assigned_discovery
-  next_action: Map the host-owned `codex_apps` MCP tool registration, discovery, deferred exposure, invocation, and plugin/connectors dependencies; propose the smallest complete removal and implement only if the boundary is coherent.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Build a complete canonical Runtime Capsule, restart once, and verify installed new-turn direct/deferred/tool_search exposure excludes codex_apps while generic MCP remains available.
+  validation: Fixed reviewer final PASS after preventing a namespaced-round-trip coverage regression. Canonical exposure 5/5, namespace unit/integration, hidden dynamic tool, `client_app` namespaced round-trip, old-history replay, production frontend build, and debug app-server build pass.
+  commit: `0f852ec7d` (merge `14d0eec21`)
+  pending_capsule_delivery: true
 
 - id: `round1-frontend-dead-surface`
   owner: `/self/owner_dev`
