@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- No active tranche. Round73 is installed-effective. Before the 10:00 cutoff,
-  select another bounded tranche only after all fixed checkouts are synchronized
-  and no delivery is in flight.
+- id: `round74-android-connection-payload-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round74-android-connection-payload-audit`
+  task_type: `code-health`
+  depends_on: `e63599a5d`
+  files: `apps/root-worker-prototype/src/lib/androidConnectionPayload.ts`, direct tests only
+  base_commit: `e63599a5d`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round74-browser-url-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round74-browser-url-audit`
+  task_type: `code-health`
+  depends_on: `e63599a5d`
+  files: `apps/root-worker-prototype/src/lib/browserUrl.ts`, direct tests only
+  base_commit: `e63599a5d`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round74-conversation-scroll-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round74-conversation-scroll-audit`
+  task_type: `code-health`
+  depends_on: `e63599a5d`
+  files: `apps/root-worker-prototype/src/lib/conversationScroll.ts`, direct tests only
+  base_commit: `e63599a5d`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
