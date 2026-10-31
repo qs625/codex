@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round47 closed with three caller-complete clean NO-GO audits
-and no code diff, review, test, merge, or Capsule obligation.
+- id: `round48-browser-panel-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round48-browser-panel-surface`
+  task_type: electron_controller_private_surface_audit
+  depends_on: Round47 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelSurface.cjs` and direct tests/callers
+  base_commit: `2fdac0ffc`
+  status: in_progress
+  next_action: Complete caller/view-lifecycle inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round48-local-file-preview`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round48-local-file-preview`
+  task_type: electron_security_leaf_private_surface_audit
+  depends_on: Round47 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localFilePreview.cjs` and direct tests/callers
+  base_commit: `2fdac0ffc`
+  status: in_progress
+  next_action: Complete caller/path/protocol inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round48-thread-read-response`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round48-thread-read-response`
+  task_type: electron_runtime_leaf_private_surface_audit
+  depends_on: Round47 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadReadResponse.cjs` and direct tests/callers
+  base_commit: `2fdac0ffc`
+  status: in_progress
+  next_action: Complete caller/typed-response inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
