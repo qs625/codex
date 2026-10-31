@@ -2,7 +2,7 @@ export type ScheduleOccurrence = {
   startsAt: string;
 };
 
-export type ScheduleOccurrenceOptions = {
+type ScheduleOccurrenceOptions = {
   now?: Date | string | number;
   nextFireAt?: string | null;
   limit?: number;
