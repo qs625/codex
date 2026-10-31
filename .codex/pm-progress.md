@@ -17,8 +17,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/electron/main.cjs` only unless one directly coupled test is required
   base_commit: `e7c3b6c0995d96ba27aa556a190aafb922e22dbe`
-  status: assigned
-  next_action: Revalidate the previously discovered zero-caller relaunch/browser helper candidates, implement at most one coherent deletion, obtain fixed-reviewer PASS, then validate.
+  status: closed_no_go_already_satisfied
+  next_action: None. Both candidates and the coupled import were already deleted by ancestor `6606860c5`; real relaunch and Browser navigation helpers remain live.
+  validation: Repository inventory and Git -S history confirm no current definitions/callers and a clean checkout; no implementation, review, test, or Capsule work is required.
+  commit: none
+
+- id: `remove-codex-apps-mcp-tools`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `feature/remove-codex-apps-mcp-tools`
+  task_type: product_surface_removal
+  depends_on: round1 Electron tranche closed with no diff
+  files: host-owned `codex_apps` MCP registration/exposure path and directly coupled tests; exact set pending inventory
+  base_commit: `e7c3b6c0995d96ba27aa556a190aafb922e22dbe`
+  status: assigned_discovery
+  next_action: Map the host-owned `codex_apps` MCP tool registration, discovery, deferred exposure, invocation, and plugin/connectors dependencies; propose the smallest complete removal and implement only if the boundary is coherent.
   validation: pending
   commit: pending
 
