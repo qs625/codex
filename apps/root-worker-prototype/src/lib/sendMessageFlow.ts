@@ -4,7 +4,7 @@ import type { Thread, Turn } from "../types";
 
 export type SendMessagePayload = ReturnType<typeof buildSendMessagePayload>;
 
-export type ThreadMessageSubmissionAttempt = {
+type ThreadMessageSubmissionAttempt = {
   draft: ComposerDraft;
 };
 
