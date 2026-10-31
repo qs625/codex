@@ -9,9 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Rounds79-80 are installed-effective; the next hourly refresh
-may select a new bounded tranche only while the goal window remains open and no
-delivery is in flight.
+- id: round81-conversation-formatting-bounded-text
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round81-conversation-formatting-bounded-text-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/conversationFormatting.ts` and direct callers/tests only
+  base_commit: `905d4369d`
+  status: dispatched
+  next_action: complete caller/test/package-surface inventory; make only a proven type-only narrowing, obtain fixed reviewer PASS, then validate and commit, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round81-slash-menu-suggestion-types
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round81-slash-menu-suggestion-types-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/slashMenu.ts` and direct callers/tests only
+  base_commit: `905d4369d`
+  status: dispatched
+  next_action: audit `SkillSlashSuggestion` and `WorkflowSlashSuggestion`; narrow only independently unconsumed exports, obtain fixed reviewer PASS, then validate and commit, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round81-browser-annotation-detail-types
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round81-browser-annotation-detail-types-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/browserAnnotation.ts` and direct App/Browser/composer callers/tests only
+  base_commit: `905d4369d`
+  status: dispatched
+  next_action: audit four source/key/event detail types; narrow only independently unconsumed exports, obtain fixed reviewer PASS, then validate and commit, or return clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
