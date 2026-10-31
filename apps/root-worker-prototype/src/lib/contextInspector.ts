@@ -258,7 +258,7 @@ function validateStructuredContext(
 
 export type ContextInspectorMode = "structured" | "exact";
 
-export type ContextInspectorUiState = {
+type ContextInspectorUiState = {
   itemId: string;
   modes: Record<string, ContextInspectorMode>;
   expandedKeys: ReadonlySet<string>;
