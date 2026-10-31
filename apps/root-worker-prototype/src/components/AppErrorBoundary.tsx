@@ -13,7 +13,7 @@ export const APP_ERROR_DIAGNOSTICS_STORAGE_KEY =
 export const APP_ERROR_DIAGNOSTICS_LIMIT = 5;
 const MAX_DIAGNOSTIC_TEXT_LENGTH = 4000;
 
-export type AppErrorDiagnosticContext = {
+type AppErrorDiagnosticContext = {
   selectedThreadId?: string | null;
   rightPanelView?: string | null;
   activeWorkspaceTabId?: string | null;
@@ -26,7 +26,7 @@ export type AppErrorDiagnosticContext = {
   isLoadingThread?: boolean;
 };
 
-export type AppErrorDiagnosticRecord = {
+type AppErrorDiagnosticRecord = {
   timestamp: string;
   message: string;
   stack: string | null;
