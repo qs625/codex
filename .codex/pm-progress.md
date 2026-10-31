@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None.
+- id: `round2-electron-module-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round2-electron-module-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round1 installed-effective
+  files: one bounded Electron helper module excluding main, preload, Launcher, and prior thread-name areas
+  base_commit: `8c42d41c735b034e6f24848197dae3892a2bd387`
+  status: assigned
+  next_action: Inventory fresh zero-caller helper/export or single-call pass-through and implement at most one coherent deletion/narrowing after fixed review.
+  validation: pending
+  commit: pending
+
+- id: `round2-frontend-module-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round2-frontend-module-surface`
+  task_type: frontend_private_surface_audit
+  depends_on: Round1 installed-effective
+  files: one bounded non-UI-contract frontend utility/module outside retained broad NO-GO areas
+  base_commit: `8c42d41c735b034e6f24848197dae3892a2bd387`
+  status: assigned
+  next_action: Inventory fresh zero-caller helper/export or redundant pass-through and implement at most one minimal deletion/narrowing after fixed review.
+  validation: pending
+  commit: pending
+
+- id: `round2-rust-module-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round2-rust-module-surface`
+  task_type: rust_private_surface_audit
+  depends_on: Round1 installed-effective
+  files: one bounded Rust module outside TUI app-command, schema, persistence, and lifecycle/recovery
+  base_commit: `8c42d41c735b034e6f24848197dae3892a2bd387`
+  status: assigned
+  next_action: Inventory fresh private dead surface or provably needless work and implement at most one minimal behavior-preserving cleanup after fixed review.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
