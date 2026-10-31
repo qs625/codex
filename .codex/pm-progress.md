@@ -9,6 +9,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
+- id: `round5-rust-leaf-utility-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round5-rust-leaf-utility-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round4 merge complete; checkout synchronized
+  files: at most one bounded leaf utility crate among ansi-escape, arg0, or async-utils
+  base_commit: `ccd798947`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
+
+- id: `round5-rust-file-git-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round5-rust-file-git-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round4 merge complete; checkout synchronized
+  files: at most one bounded crate among git-info, git-baseline, or file-search
+  base_commit: `ccd798947`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
+
+- id: `round5-electron-private-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round5-electron-private-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round4 merge complete; checkout synchronized
+  files: one bounded Electron helper excluding all prior Round1-Round4 modules and protected runtime/startup areas
+  base_commit: `ccd798947`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
+
 - id: `round4-rust-private-surface`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
