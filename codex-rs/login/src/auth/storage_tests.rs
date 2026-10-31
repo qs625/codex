@@ -287,8 +287,10 @@ fn keyring_auth_storage_compute_store_key_for_home_directory() -> anyhow::Result
     let codex_home = PathBuf::from("~/.morpheus");
 
     let key = compute_store_key(codex_home.as_path())?;
+    let legacy_key = compute_store_key(Path::new("~/.codex"))?;
 
-    assert_eq!(key, "cli|940db7b1d0e4eb40");
+    assert_eq!(key, "cli|5ff9f5a35d7497ce");
+    assert_ne!(key, legacy_key);
     Ok(())
 }
 
