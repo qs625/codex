@@ -22,19 +22,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   validation: pending
   commit: pending
 
-- id: `round72-file-preview-memory-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round72-file-preview-memory-audit`
-  task_type: `code-health`
-  depends_on: `5573325ae`
-  files: `apps/root-worker-prototype/src/lib/filePreviewMemory.ts`, direct tests only
-  base_commit: `5573325ae`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round72-renderer-recovery-audit`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
@@ -65,6 +52,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Retained Decisions and Debt
 
+- Round72 file-preview memory is a caller-complete clean NO-GO. Its root-keyed memory type, project preview update/save guard/read/restore functions all have production, direct-test, or controller-test consumers; immutable cache, save identity, root switching, and visibility ownership are coherent.
 - Round71 run-config update is a caller-complete clean NO-GO. `RunConfigUpdateGate`, both public methods, `applyRunConfigUpdate`, and the pending-thread ownership state have production and direct-test consumers; merge, omission/null precedence, persist-before-publish, and per-thread overlap semantics remain coherent.
 - Round71 related-thread context is a caller-complete clean NO-GO. Its context type, derivation, activity-text limit, lifecycle label, and all private message/line/truncation helpers have production, test, type-only, or internal consumers; selection, ordering, bounds, and model-visible/UI projection ownership are coherent.
 - Round70 panel sizing is a caller-complete clean NO-GO. `ResizablePanel`, both default width ratios, `widthFromRatio`, `clampPanelWidth`, and all four private min/max ratio constants have production, test, type-only, or internal consumers. Geometry and controller ownership are coherent; do not repeat absent caller or contract changes.
