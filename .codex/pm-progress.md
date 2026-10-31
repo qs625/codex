@@ -9,44 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round51-home-defaults`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round51-home-defaults`
-  task_type: electron_config_leaf_private_surface_audit
-  depends_on: Round50 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/homeDefaults.cjs` and direct tests/callers
-  base_commit: `3417297c7`
-  status: in_progress
-  next_action: Complete caller/env/path/platform inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round51-payload-launch`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round51-payload-launch`
-  task_type: electron_runtime_security_leaf_private_surface_audit
-  depends_on: Round50 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/payloadLaunch.cjs` and direct tests/callers
-  base_commit: `3417297c7`
-  status: in_progress
-  next_action: Complete caller/process/event inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round51-turn-start`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round51-turn-start`
-  task_type: electron_runtime_leaf_private_surface_audit
-  depends_on: Round50 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/turnStart.cjs` and direct tests/callers
-  base_commit: `3417297c7`
-  status: in_progress
-  next_action: Complete caller/request/config inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+- id: `round51-installed-delivery`
+  owner: `/self`
+  checkout: `~/.morpheus/source_workspace`
+  branch: `main`
+  task_type: runtime_capsule_delivery
+  depends_on: merges `e141515d9` and `1660b5056`; fixed reviewer PASS for both changes
+  files: canonical Runtime Capsule and installed-state evidence
+  base_commit: `1660b5056`
+  status: pending_capsule_delivery
+  next_action: Commit progress compaction, build the complete canonical Capsule, restart once, and verify control/release/process/UI state.
+  validation: Home defaults 60/60, payload launch 6/6, runtime launcher 4/4, syntax, Electron entry gate, and production builds pass.
+  commit: `3072ce639` and `670213fb6` merged
 
 ## Installed Runtime Slice
 
@@ -92,6 +66,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round50 Browser panel tabs is a caller-complete clean NO-GO. All four exports and the private close-selection helper are live through exact tab/view create/select/close/dispose/reattach lifecycle, surface ownership, renderer IPC, direct tests, and generated assertions; the earlier helper export privatization is not repeated.
 - Round50 file targets is a caller-complete clean NO-GO. All three exports and the private path resolver are live through open/read/write IPC, local-link classification, cwd/workspace and file URL resolution, Windows/UNC semantics, preload APIs, renderer controllers, and direct tests.
 - Round50 turn input is a caller-complete clean NO-GO. Its sole export and both private helpers are live at the composer-to-app-server `UserInput` boundary; skill/text/annotation/image ordering, identity fallback, bounds, omission/null, and Rust wire keys are all contractually consumed.
+- Round51 home defaults privatizes only the zero-caller `findDefaultConfigSeedPath` export in `3072ce639`; its definition and internal seed lookup remain live and unchanged.
+- Round51 payload launch removes only the zero-caller `GENERATION_ENVIRONMENT_KEYS` export in `670213fb6`; the internal mapping, single-instance generation guard, hidden event callbacks, and launch semantics remain unchanged.
+- Round51 turn start is a caller-complete clean NO-GO. All four exports, both private resolvers, input forwarding, runtime cache, resume precedence, thread overlay, and omission-versus-null service-tier wire semantics are live.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
