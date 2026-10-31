@@ -20,7 +20,7 @@ export function buildVoiceDraft(state: VoiceDraftState): string {
   return `${state.baseDraft}${separator}${transcript}`;
 }
 
-export function buildVoiceTranscript(
+function buildVoiceTranscript(
   committedSegments: string[],
   liveSegment: string,
 ): string {
