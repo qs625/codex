@@ -9,44 +9,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round20-backoff-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round20-backoff-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round19 closed; checkout synchronized
-  files: `codex-rs/utils/backoff`
-  base_commit: `62e823ab6`
-  status: dispatched
-  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round20-json-to-toml-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round20-json-to-toml-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round19 closed; checkout synchronized
-  files: `codex-rs/utils/json-to-toml`
-  base_commit: `62e823ab6`
-  status: dispatched
-  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round20-electron-file-targets-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round20-electron-file-targets-surface`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round19 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/fileTargets.cjs` and direct test
-  base_commit: `62e823ab6`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
@@ -97,6 +61,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round19 approval-presets is a clean NO-GO: the crate consists only of a cross-crate public preset type, five production-consumed public fields, and a production/test/cfg-consumed public constructor.
 - Round19 elapsed is a clean NO-GO: its sole private formatter is already module-private with a production caller, while the public duration formatter is consumed cross-crate as a function item.
 - Round19 main Browser-tab URL helper is already-completed evidence, not a fresh candidate: ancestor `6606860c5a` removed the helper and its main import; the remaining equality helper has real module-local callers.
+- Round20 backoff is a clean NO-GO: both private constants are already at minimum visibility with production callers, while the public backoff function is consumed by three crates and re-exported.
+- Round20 json-to-toml is a clean NO-GO: it has no production-private item, and its sole converter is a recursive cross-crate public contract with app-server and MCP-server consumers.
+- Round20 Electron file targets is a clean NO-GO: all three exports and the sole private resolver have live main, file-write, internal, or direct-test callers.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
