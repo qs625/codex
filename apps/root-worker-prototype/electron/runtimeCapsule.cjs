@@ -536,7 +536,6 @@ module.exports = {
   PROCESS_SUPERVISION_CONTRACT,
   PROHIBITED_PROCESS_BEHAVIORS,
   collectRuntimeCapsuleEntries,
-  computeRuntimeCapsulePreimage,
   computeRuntimeCapsuleReleaseId,
   createRuntimeCapsule,
   resolvePortableSymlinkTarget,
