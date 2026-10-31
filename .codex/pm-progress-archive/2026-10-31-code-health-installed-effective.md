@@ -711,3 +711,14 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, sidebars and Tools, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+
+## Round67 installed-effective addendum
+
+- `4830ec8c8` privatized the zero-caller Computer Use modifier-normalization export; the fixed reviewer passed.
+- `computerUse.cjs` completed its final caller-complete audit; remaining exports, manager methods, callbacks, private helpers, and constants are live.
+- Computer Use/MCP/native/service suites, related JS syntax, Swift parse, Electron entry, production build, manifest, executable, and deep strict signature validation passed.
+- Canonical source `3096f62e9181e25150b47075eb970545a978cfb4` activated as `sha256:2c8c4f7e4649cf90ad109f417def95c609a444f1016d8601dfe23ca13f74e004`.
+- Restart `call_85c3e2a37a9b4ae0bac0b3bf49eb2fc0` committed activation `ffaf1d1f-6f54-4511-9787-a407653c4684`; payload PID 92795 and app-server PID 92799 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, sidebars and Tools, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.

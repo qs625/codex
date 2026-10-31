@@ -9,31 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round67-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `installed-effective-delivery`
-  depends_on: `b572681fd9`
-  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
-  base_commit: `2dfef2bb4`
-  status: `pending_capsule_delivery`
-  next_action: build the complete Runtime Capsule from canonical, request one restart, validate control/process/manifest/UI evidence, archive the delivery, and synchronize clean fixed checkouts.
-  validation: Fixed reviewer PASS; Computer Use/MCP/native/service suites, related JS syntax, Swift parse, Electron entry, production build, and `git diff --check` PASS.
-  commit: `4830ec8c8`; merged by `b572681fd9`
+No active work. Round67 is installed-effective; synchronize clean development
+checkouts before selecting the next fresh tranche.
 
 ## Installed Runtime Slice
 
-- release: `sha256:c70b2abb8980f046d3c88b0b53659cc0f988d96d0107444b9d606e4e0cfa6b29`
-  source_commit: `b598d2aff924f264b4d086318b678af91277de30`
+- release: `sha256:2c8c4f7e4649cf90ad109f417def95c609a444f1016d8601dfe23ca13f74e004`
+  source_commit: `3096f62e9181e25150b47075eb970545a978cfb4`
   status: installed_effective
-  committed_at: `2026-11-01T02:45:20.128+08:00`
-  restart_request: `call_1c833b62cb624bd49c612e3a7ffa0166`
-  activation: Launcher result `committed_active`; control activation ID `5bd8c7ad-5912-4749-989b-3701bf71bc96`.
-  included_changes: Round66 privatizes one zero-caller updater export and closes final updater/workspace module audits.
-  build_validation: Fixed reviewer passed. Updater/worker/package/native-helper/codesign suites, related CJS syntax, Electron entry, production build, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-11-01T02:54:30.260+08:00`
+  restart_request: `call_85c3e2a37a9b4ae0bac0b3bf49eb2fc0`
+  activation: Launcher result `committed_active`; control activation ID `ffaf1d1f-6f54-4511-9787-a407653c4684`.
+  included_changes: Round67 privatizes one zero-caller Computer Use export and closes its final module audit.
+  build_validation: Fixed reviewer passed. Computer Use/MCP/native/service suites, related JS syntax, Swift parse, Electron entry, production build, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:0e9eaff2de574a9888aff6e08d642d9a1e12bfeb765d30a54886d3f9f7638282`. Payload PID 91326 and app-server PID 91333 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:c70b2abb8980f046d3c88b0b53659cc0f988d96d0107444b9d606e4e0cfa6b29`. Payload PID 92795 and app-server PID 92799 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
