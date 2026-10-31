@@ -9,31 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round51-installed-delivery`
-  owner: `/self`
-  checkout: `~/.morpheus/source_workspace`
-  branch: `main`
-  task_type: runtime_capsule_delivery
-  depends_on: merges `e141515d9` and `1660b5056`; fixed reviewer PASS for both changes
-  files: canonical Runtime Capsule and installed-state evidence
-  base_commit: `1660b5056`
-  status: pending_capsule_delivery
-  next_action: Commit progress compaction, build the complete canonical Capsule, restart once, and verify control/release/process/UI state.
-  validation: Home defaults 60/60, payload launch 6/6, runtime launcher 4/4, syntax, Electron entry gate, and production builds pass.
-  commit: `3072ce639` and `670213fb6` merged
+No active work. Round51 is installed-effective; synchronize all clean development
+checkouts before selecting the next fresh tranche.
 
 ## Installed Runtime Slice
 
-- release: `sha256:0d534d809f631b8c1db842c9de73175c7d0a302a7f3863f19d0d6ed829919838`
-  source_commit: `709a137749d3c41756376ee94422e291712f3453`
+- release: `sha256:14cf5d8511bfa59161d3dd006b3e7f4069e89a3a9c807fcf3a68b2812d3dff5c`
+  source_commit: `af0ce02a4cf33f4b0ac733cf1a4db2eecbbe9231`
   status: installed_effective
-  committed_at: `2026-11-01T00:09:39.572+08:00`
-  restart_request: `call_68bcbb59c13d40dda88b806f82199637`
-  activation: Launcher result `committed_active`; control activation ID `e6e37448-40c5-4eee-aa87-8c5ac272ab89`.
-  included_changes: Round42 removes one zero-caller native Swift cursor helper and records two caller-complete clean NO-GO audits.
-  build_validation: Fixed review passed. Native 18/18, Computer Use, installed artifact 40/40, mac app/capsule packaging, Electron entry gate, production build, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-11-01T00:41:56.027+08:00`
+  restart_request: `call_c31cd690b19143d39c689bd1b9330dd8`
+  activation: Launcher result `committed_active`; control activation ID `4077a689-191d-49cc-937d-f8030ab19bdb`.
+  included_changes: Round51 narrows two zero-caller Electron CommonJS exports and records one caller-complete clean NO-GO audit.
+  build_validation: Fixed reviewers passed both changes. Home defaults 60/60, payload launch 6/6, runtime launcher 4/4, syntax, Electron entry gate, production builds, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:50c2e3ed965b0b2f318904ef6c5207362f5b21dc91d16a36b8bf7a43c34948fb`. Payload PID 54392 and app-server PID 54401 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:0d534d809f631b8c1db842c9de73175c7d0a302a7f3863f19d0d6ed829919838`. Payload PID 62033 and app-server PID 62042 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

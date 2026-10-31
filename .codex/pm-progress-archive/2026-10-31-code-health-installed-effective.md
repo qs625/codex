@@ -586,3 +586,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; deep strict signature verification passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored Projects, `/self`, active Goal, conversation, and RightPanel, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+## Round51 installed-effective addendum
+
+- `3072ce639` privatized the zero-caller config seed lookup export; `670213fb6` removed the zero-caller payload generation key export. Both fixed reviewers passed.
+- `turnStart.cjs` completed a caller-complete clean NO-GO audit.
+- Home defaults 60/60, payload launch 6/6, runtime launcher 4/4, syntax, Electron entry, and production build validation passed.
+- Canonical source `af0ce02a4cf33f4b0ac733cf1a4db2eecbbe9231` activated as `sha256:14cf5d8511bfa59161d3dd006b3e7f4069e89a3a9c807fcf3a68b2812d3dff5c`.
+- Launcher committed activation `4077a689-191d-49cc-937d-f8030ab19bdb`; payload PID 62033 and app-server PID 62042 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; deep strict signature verification passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal and RightPanel, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
