@@ -9,44 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round74-android-connection-payload-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round74-android-connection-payload-audit`
-  task_type: `code-health`
-  depends_on: `e63599a5d`
-  files: `apps/root-worker-prototype/src/lib/androidConnectionPayload.ts`, direct tests only
+- id: `round74-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `9b5c0ac48`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
   base_commit: `e63599a5d`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round74-browser-url-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round74-browser-url-audit`
-  task_type: `code-health`
-  depends_on: `e63599a5d`
-  files: `apps/root-worker-prototype/src/lib/browserUrl.ts`, direct tests only
-  base_commit: `e63599a5d`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round74-conversation-scroll-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round74-conversation-scroll-audit`
-  task_type: `code-health`
-  depends_on: `e63599a5d`
-  files: `apps/root-worker-prototype/src/lib/conversationScroll.ts`, direct tests only
-  base_commit: `e63599a5d`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: build complete Capsule, request one restart, validate installed evidence, archive, clean staging, and synchronize fixed checkouts.
+  validation: All fixed reviewers PASS. Android payload 6/6, browser URL 5/5, conversation scroll 8/8, target strict checks, formatting, production builds, and diff checks PASS. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  commit: `4f80854bd`, `cfff2804f`, `e42ac6d57`; merged by current main `9b5c0ac48`
 
 ## Installed Runtime Slice
 
