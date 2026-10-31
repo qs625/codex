@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No product tranche, review, merge, validation, or Runtime Capsule delivery is
-currently in flight.
+- id: `round22-sleep-inhibitor-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round22-sleep-inhibitor-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round21 closed; checkout synchronized
+  files: `codex-rs/utils/sleep-inhibitor`
+  base_commit: `974e47745`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round22-stream-parser-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round22-stream-parser-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round21 closed; checkout synchronized
+  files: `codex-rs/utils/stream-parser`
+  base_commit: `974e47745`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round22-electron-local-file-write`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round22-electron-local-file-write`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round21 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localFileWrite.cjs` and direct test
+  base_commit: `974e47745`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
