@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round2 and Round3 are installed-effective; the next queue
-refresh may start Round4 after all clean development checkouts are synchronized
-to canonical.
+- id: `round4-frontend-private-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round4-frontend-private-surface`
+  task_type: frontend_private_surface_audit
+  depends_on: Round2/Round3 installed-effective
+  files: one bounded frontend utility outside icons, voice input, run-config, and retained broad NO-GO areas
+  base_commit: `c57bfd248`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
+
+- id: `round4-rust-private-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round4-rust-private-surface`
+  task_type: rust_private_surface_audit
+  depends_on: Round2/Round3 installed-effective
+  files: one bounded non-TUI Rust module outside plugin marketplace, schema, persistence, lifecycle/recovery, provider, and codex_apps
+  base_commit: `c57bfd248`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
+
+- id: `round4-electron-private-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round4-electron-private-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round2/Round3 installed-effective
+  files: one bounded Electron helper module outside main, preload, Launcher, installedArtifactUpdate, threadCreateName, appServerClient, homeDefaults, and environment
+  base_commit: `c57bfd248`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
