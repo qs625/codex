@@ -611,10 +611,6 @@ function normalizeAutoResumeOccurrenceId(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function isCompletedFinalLifecycleStatus(status) {
-  return status?.type === "final" && status.result?.type === "completed";
-}
-
 function isAutoResumeTargetLifecycleStatus(status) {
   return (
     status?.type === "active" &&
@@ -729,7 +725,6 @@ module.exports = {
   createThreadAutoResumeCoordinator,
   hasDurableRuntimeRestartRecovery,
   isAutoResumeTargetLifecycleStatus,
-  isCompletedFinalLifecycleStatus,
   isAutoResumeEligibleThread,
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
