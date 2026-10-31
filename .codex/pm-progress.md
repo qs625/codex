@@ -9,18 +9,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: round88-lib-boundary-audit
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round88-lib-boundary-audit`
-  task_type: bounded caller-complete API-boundary audit
-  depends_on: none
-  files: one not-previously-audited module under `apps/root-worker-prototype/src/lib/`, selected by the owner after history/caller inventory
-  base_commit: `06a39e4df`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
 - id: round88-renderer-boundary-audit
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,22 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: one not-previously-audited module under `apps/root-worker-prototype/src/components/` or an independent renderer controller, selected by the owner
   base_commit: `06a39e4df`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
-- id: round88-electron-helper-audit
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round88-electron-helper-audit`
-  task_type: bounded caller-complete Electron helper audit
-  depends_on: none
-  files: one independent not-previously-audited helper/module under `apps/root-worker-prototype/electron/`, selected by the owner
-  base_commit: `06a39e4df`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: deliver the Round88 canonical Runtime Capsule and complete installed-state validation
+  validation: caller/history/package inventory and fixed reviewer PASS; owner validation PASS; canonical AppAnnotation 11/11, browser regression 1/1, production build (435 modules; only the existing >500 kB chunk warning), and diff check PASS
+  commit: owner `784597bb1fb71a1a01fb686251d1a135c2e2dcc1`; merge `89cb6994f`
 
 ## Installed Runtime Slice
 
@@ -63,6 +39,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Retained Decisions and Debt
 
+- Round88 `ActiveVoiceSession` is a caller-complete clean NO-GO. `useVoiceRealtimeController.ts` imports the alias by name and uses it in an exported helper parameter and hook session ref; privatizing it would break the current module contract.
+- Round88 Electron helper screening is a caller-complete clean NO-GO. Low-reference exports were already covered by retained audits or still have production, direct-test, compatibility, dynamic, IPC, event, package, or security contracts. The remaining `threadCreateName` helper has a live main IPC caller and direct tests; Computer Use single-reference names remain inside the previously audited native/dynamic security boundary.
 - Round83 `requestClientRelaunch` is a stale candidate and clean NO-GO. The dead function was already deleted by ancestor `6606860c5a`; current/base product search has zero matches while the live `appRelaunch`/`fullRelaunch` recovery wiring remains intact. Do not repeat absent source-history changes.
 - Round77 synchronous conversation search is a caller-complete clean NO-GO. The synchronous builder is the direct semantic oracle for async parity and is used by focused and conversation-projection tests to define Unicode/searchability/compaction behavior; removing or privatizing it would rewrite test intent.
 - Round76 thread selection policy is a caller-complete clean NO-GO. All production decisions, retry guards, compact convergence, loading projection, and retry-state types are live; the two zero-production-caller helpers are direct tested stale-selection and hydration contracts, while the remaining exported decision types have public/state-machine ambiguity.
