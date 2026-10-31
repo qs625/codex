@@ -5,12 +5,10 @@ const { readSource, sourceSlice } = require("./sourceAssertions.cjs");
 const {
   closeBrowserPanelTabLifecycle,
   isBrowserPanelTabAlreadyAttached,
-  nextBrowserTabIdAfterClose,
   shouldAttachBrowserPanelView,
   shouldDetachAttachedBrowserPanelView,
 } = require("./browserPanelTabs.cjs");
 
-const tabs = [{ id: "tab-a" }, { id: "tab-b" }, { id: "tab-c" }];
 const mainSource = readSource("main.cjs");
 const surfaceSource = readSource("browserPanelSurface.cjs");
 
@@ -72,25 +70,6 @@ function createCloseLifecycleHooks(events, options = {}) {
     },
   };
 }
-
-test("nextBrowserTabIdAfterClose keeps active tab when closing background tab", () => {
-  assert.equal(nextBrowserTabIdAfterClose(tabs, "tab-a", "tab-b"), "tab-a");
-});
-
-test("nextBrowserTabIdAfterClose selects the next neighbor for active middle tab", () => {
-  assert.equal(nextBrowserTabIdAfterClose(tabs, "tab-b", "tab-b"), "tab-c");
-});
-
-test("nextBrowserTabIdAfterClose selects previous neighbor for active last tab", () => {
-  assert.equal(nextBrowserTabIdAfterClose(tabs, "tab-c", "tab-c"), "tab-b");
-});
-
-test("nextBrowserTabIdAfterClose returns null when the last tab closes", () => {
-  assert.equal(
-    nextBrowserTabIdAfterClose([{ id: "tab-a" }], "tab-a", "tab-a"),
-    null,
-  );
-});
 
 test("shouldDetachAttachedBrowserPanelView skips destroyed windows and tabs", () => {
   assert.equal(
@@ -299,6 +278,26 @@ test("closeBrowserPanelTabLifecycle passes the active closing tab to detach", as
   );
 
   assert.deepEqual(detached, ["tab-a"]);
+});
+
+test("closeBrowserPanelTabLifecycle selects the previous neighbor when closing the active last tab", async () => {
+  const panel = createPanel({
+    tabIds: ["tab-a", "tab-b", "tab-c"],
+    activeTabId: "tab-c",
+  });
+
+  assert.equal(
+    await closeBrowserPanelTabLifecycle(panel, "tab-c", {
+      detachAttachedView: () => {},
+      disposeTab: async () => {},
+      createTab: () => {},
+      attachActiveView: () => {},
+    }),
+    true,
+  );
+
+  assert.deepEqual(panel.tabs, [{ id: "tab-a" }, { id: "tab-b" }]);
+  assert.equal(panel.activeTabId, "tab-b");
 });
 
 test("closeBrowserPanelTabLifecycle leaves the active visible tab alone when closing background", async () => {
