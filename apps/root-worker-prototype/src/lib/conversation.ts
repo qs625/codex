@@ -52,7 +52,7 @@ import {
   toolCategoryForName,
 } from "./conversationToolPresentation";
 
-export type ConversationBuildState = {
+type ConversationBuildState = {
   threadId: string | null;
   author: string | null;
   flatItems: ConversationFlatItemState[];
