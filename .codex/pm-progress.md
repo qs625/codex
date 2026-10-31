@@ -9,46 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round13-uds-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round13-uds-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round11/Round12 installed-effective; checkout synchronized
-  files: `codex-rs/uds`
-  base_commit: `b00af6978`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; rustfmt, 5 UDS tests, host check, Windows MSVC cross-check, residual scan, and diff check pass.
-  commit: `83e8406988` (merge `5bfac1939`)
-  pending_capsule_delivery: true
-
-- id: `round14-apply-patch-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round14-apply-patch-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round13 merge complete; checkout synchronized
-  files: `codex-rs/apply-patch`
-  base_commit: `5bfac1939`
-  status: merged_pending_capsule
-  next_action: Run canonical combined validation and include in the Round13/Round14 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; rustfmt, complete apply-patch tests, production check, residual scan, and diff check pass.
-  commit: `ce30268e8b` (merge `89fbedf8f`)
-  pending_capsule_delivery: true
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
 - release: `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`
   source_commit: `aead8795220c53acad927a5ab76bb47272b28e38`
   status: installed_effective
-  committed_at: `2026-10-31T20:19:40.626+08:00`
-  restart_request: `call_dc9a20538b4a4077a4103643432ee791`
-  activation: Launcher result `committed_active`; control activation ID `228c63c8-1698-469f-94b9-f1b6270ce2b8`.
-  included_changes: Round9/Round10 changes remain installed. Round11 narrows one test-only exec-server helper and one shell-utils parser helper; Round12 narrows the Linux/Android process-hardening implementation helper.
-  build_validation: Fixed reviewers passed all three new tranches. Canonical codex-exec-server, codex-shell-utils, and codex-process-hardening tests pass; production checks, packaging, manifest, executable, and deep strict code-sign checks pass.
-  manifest: Installed artifact retains original source commit `aead87952`; the validated candidate from canonical `981dc29d0` produced the identical content-addressed release ID, proving the visibility-only changes do not alter Runtime bytes. Schema 2, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries, executable `payload/Root Worker Runtime.app/Contents/MacOS/Root Worker Runtime`.
-  launcher: `externalCurrent`, `selected`, `activeLaunch`, payload registration, and committed selection all match this release; previous is `sha256:ebfe45318c64af8bb4aacd348efc78882bc151f148228e99f8f3506f36aa9951`. Payload PID 93883 and app-server PID 93887 run from the artifact.
+  committed_at: `2026-10-31T20:37:38.728+08:00`
+  restart_request: `call_5427b281f78248e39090f93c0c37c5da`
+  activation: Launcher result `committed_active`; control activation ID `7f40cf67-078b-4357-8943-343b07274b6c`.
+  included_changes: Round9–Round12 changes remain installed. Round13 narrows the Windows UDS listener wrapper; Round14 narrows the private apply-patch CLI helper.
+  build_validation: Fixed reviewers passed both new tranches. Canonical codex-uds and codex-apply-patch tests pass, including Windows UDS cross-check and the complete apply-patch matrix; packaging, manifest, executable, and deep strict code-sign checks pass.
+  manifest: Installed artifact retains original source commit `aead87952`; the validated candidate from canonical `78e768143` produced the identical content-addressed release ID, proving the visibility-only changes do not alter Runtime bytes. Schema 2, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
+  launcher: New committed activation runs the same verified release. Payload PID 99937 and app-server PID 99941 run from the artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

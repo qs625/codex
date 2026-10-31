@@ -288,3 +288,26 @@ reported as retained risk rather than misrepresented as clean.
   RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 13 and Round 14 Installed Addendum
+
+- `83e8406988` makes the Windows UDS listener wrapper module-private;
+  `ce30268e8b` makes the private apply-patch CLI helper module-private.
+  Function bodies, callers, UDS behavior, patch grammar, filesystem mutation,
+  exit codes, and public APIs are unchanged.
+- Both changes received fixed-reviewer PASS. Canonical UDS and apply-patch
+  suites pass, including a Windows MSVC UDS cross-check.
+- Canonical candidate source: `78e768143ae2766293b7fa8180f39f6c42219aa7`.
+  Packaging again produced the existing content-addressed release
+  `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`;
+  the installed artifact retains original source provenance
+  `aead8795220c53acad927a5ab76bb47272b28e38`.
+- Restart: `call_5427b281f78248e39090f93c0c37c5da` →
+  `committed_active`; activation
+  `7f40cf67-078b-4357-8943-343b07274b6c`
+- Installed payload/app-server PIDs: 99937 / 99941
+- Renderer: artifact URL, Electron 37.10.3, document complete, zero console
+  errors or warnings; Projects, `/self`, active Goal, conversation, and
+  RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
