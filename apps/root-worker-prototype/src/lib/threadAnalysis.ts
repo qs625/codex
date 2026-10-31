@@ -32,7 +32,7 @@ type InternalMonitorSummary = MonitorSummary & {
   nextFireAt?: string | null;
 };
 
-export type MonitorSection = {
+type MonitorSection = {
   kind: MonitorKind;
   title: string;
   emptyLabel: string;
@@ -68,7 +68,7 @@ export type ScheduleAgendaGroup = {
   items: ScheduleAgendaItem[];
 };
 
-export type ScheduleAgendaItem = {
+type ScheduleAgendaItem = {
   id: string;
   subscriptionId: string | null;
   label: string;
