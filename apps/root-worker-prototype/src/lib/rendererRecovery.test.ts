@@ -5,7 +5,6 @@ import {
   isSafeRendererRecoverySearch,
   pickRendererRetryThread,
   rendererContextThreadId,
-  rendererRetryThreadIdFromSearch,
 } from "./rendererRecovery";
 
 test("safe renderer recovery is explicit in the renderer URL", () => {
@@ -22,15 +21,17 @@ test("safe renderer recovery is explicit in the renderer URL", () => {
 
 test("renderer retry thread override is explicit and bounded", () => {
   assert.equal(
-    rendererRetryThreadIdFromSearch(
+    rendererContextThreadId(
       "?rendererRetryThreadId=thread-large&rendererGeneration=3",
+      null,
     ),
     "thread-large",
   );
-  assert.equal(rendererRetryThreadIdFromSearch("?rendererRecovery=safe"), null);
+  assert.equal(rendererContextThreadId("?rendererRecovery=safe", null), null);
   assert.equal(
-    rendererRetryThreadIdFromSearch(
+    rendererContextThreadId(
       `?rendererRetryThreadId=${"x".repeat(1_000)}`,
+      null,
     )?.length,
     240,
   );
@@ -53,8 +54,8 @@ test("renderer retry preserves crash context until bootstrap selects the thread"
   const search = "?rendererRetryThreadId=thread-crashed&rendererGeneration=3";
   assert.equal(rendererContextThreadId(search, null), "thread-crashed");
   assert.equal(
-    rendererContextThreadId(search, "thread-crashed"),
-    "thread-crashed",
+    rendererContextThreadId(search, "thread-selected"),
+    "thread-selected",
   );
   assert.equal(
     rendererContextThreadId(

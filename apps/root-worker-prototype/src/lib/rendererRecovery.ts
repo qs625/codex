@@ -2,7 +2,7 @@ export function isSafeRendererRecoverySearch(search: string) {
   return new URLSearchParams(search).get("rendererRecovery") === "safe";
 }
 
-export function rendererRetryThreadIdFromSearch(search: string) {
+function rendererRetryThreadIdFromSearch(search: string) {
   const threadId = new URLSearchParams(search).get("rendererRetryThreadId");
   return threadId?.slice(0, 240) || null;
 }
