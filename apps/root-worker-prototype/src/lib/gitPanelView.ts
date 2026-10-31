@@ -7,7 +7,7 @@ export type GitChange = GitSnapshot["changes"][number];
 export type GitGraphItem = GitSnapshot["graph"][number];
 export type GitGraphCommit = Extract<GitGraphItem, { type: "commit" }>;
 
-export type GitPanelViewModel = {
+type GitPanelViewModel = {
   stagedChanges: GitChange[];
   unstagedChanges: GitChange[];
   changeCount: number;
@@ -49,9 +49,7 @@ export function buildGitPanelViewModel(
   };
 }
 
-export function isGitGraphCommit(
-  item: GitGraphItem,
-): item is GitGraphCommit {
+export function isGitGraphCommit(item: GitGraphItem): item is GitGraphCommit {
   return item.type === "commit";
 }
 
