@@ -230,7 +230,7 @@ mod platform {
             .map_err(|err| io::Error::other(format!("blocking socket task failed: {err}")))?
     }
 
-    pub(super) struct WindowsUnixListener(uds_windows::UnixListener);
+    struct WindowsUnixListener(uds_windows::UnixListener);
 
     impl From<uds_windows::UnixListener> for WindowsUnixListener {
         fn from(listener: uds_windows::UnixListener) -> Self {
