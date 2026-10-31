@@ -9,8 +9,30 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round63 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+- id: `round64-browser-security`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round64-browser-security`
+  task_type: `refactor-code-health`
+  depends_on: `round63-installed-effective`
+  files: `apps/root-worker-prototype/electron/browserPanelSecurity.cjs`
+  base_commit: `481ceff40`
+  status: `in_progress`
+  next_action: caller-complete six-export and private-helper audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
+- id: `round64-workspace-ensure-export`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round64-workspace-ensure-export`
+  task_type: `refactor-code-health`
+  depends_on: `round63-installed-effective`
+  files: `apps/root-worker-prototype/electron/workspace.cjs`
+  base_commit: `481ceff40`
+  status: `in_progress`
+  next_action: caller-complete `ensureWorkspaceExists` export audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
