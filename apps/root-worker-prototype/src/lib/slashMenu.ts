@@ -17,12 +17,12 @@ export type BuiltInSlashCommand = {
   draftText?: string;
 };
 
-export type SkillSlashSuggestion = {
+type SkillSlashSuggestion = {
   type: "skill";
   skill: ThreadSkill;
 };
 
-export type WorkflowSlashSuggestion = {
+type WorkflowSlashSuggestion = {
   type: "workflow";
   workflow: WorkflowSummary;
   draftText: string;
