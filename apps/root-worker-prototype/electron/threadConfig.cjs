@@ -113,7 +113,6 @@ function readObject(value) {
 }
 
 module.exports = {
-  CHAT_COMPAT_CWD_BASENAME,
   buildChatCompatCwd,
   buildCreateThreadStartParams,
   buildSelfCommandThreadStartParams,

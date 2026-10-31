@@ -2,7 +2,6 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
-  CHAT_COMPAT_CWD_BASENAME,
   buildChatCompatCwd,
   buildCreateThreadStartParams,
   buildSelfCommandThreadStartParams,
@@ -113,7 +112,7 @@ test("withRealtimeConversationFeature replaces non-object realtime values", () =
 test("buildChatCompatCwd uses a stable recognizable basename", () => {
   assert.equal(
     buildChatCompatCwd("/tmp/root-worker"),
-    `/tmp/root-worker/${CHAT_COMPAT_CWD_BASENAME}`,
+    "/tmp/root-worker/.my-codex-root-worker-chat-cwd",
   );
 });
 
