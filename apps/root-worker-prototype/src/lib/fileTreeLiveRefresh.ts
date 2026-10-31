@@ -1,6 +1,6 @@
 import type { FileTreeEntry } from "../types";
 
-export type FileTreeLoadTracker = {
+type FileTreeLoadTracker = {
   generations: Map<string, number>;
   loading: Set<string>;
   nextGeneration: number;
@@ -97,7 +97,10 @@ export function fileTreeDirectoriesToRefresh({
   root: string;
 }): string[] {
   const loadedByComparablePath = new Map(
-    loadedDirectories.map((directory) => [comparablePath(directory), directory]),
+    loadedDirectories.map((directory) => [
+      comparablePath(directory),
+      directory,
+    ]),
   );
   const refresh = new Set<string>();
   let sawChangeInsideRoot = false;
@@ -108,7 +111,10 @@ export function fileTreeDirectoriesToRefresh({
     sawChangeInsideRoot = true;
     const comparableChangedPath = comparablePath(changedPath);
     if (comparableChangedPath === comparablePath(root)) {
-      for (const [comparableLoadedPath, loadedDirectory] of loadedByComparablePath) {
+      for (const [
+        comparableLoadedPath,
+        loadedDirectory,
+      ] of loadedByComparablePath) {
         if (isSameOrDescendant(root, comparableLoadedPath)) {
           refresh.add(loadedDirectory);
         }
