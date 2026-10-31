@@ -20,7 +20,7 @@ export type ToolInspectorResult =
   | { kind: "error"; code: string | null; message: string; details: unknown }
   | { kind: "unknown"; value: unknown };
 
-export type ToolInspectorViewModel = {
+type ToolInspectorViewModel = {
   id: string;
   name: string;
   status: string;
