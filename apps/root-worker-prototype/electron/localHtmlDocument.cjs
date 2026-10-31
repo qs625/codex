@@ -216,7 +216,6 @@ function createLocalHtmlDocumentRegistry({
 module.exports = {
   createLocalHtmlDocumentRegistry,
   localHtmlDocumentKind,
-  pathIsWithinRoot,
   persistedProjectRoot,
   persistedThreadParentId,
   resolveLocalHtmlDocument,
