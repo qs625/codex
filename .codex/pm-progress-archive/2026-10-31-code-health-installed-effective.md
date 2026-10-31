@@ -881,3 +881,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round86 installed-effective addendum
+
+- `7f452cf3e` privatized `TreeThreadLifecycleStatusClass`; `ed60f1c1a` privatized `ThreadTreeSelectionRevealState`; `e9edab5a6` privatized `ConversationSearchQueryIssue`. All fixed reviewers passed, and outer structural contracts, lifecycle aggregation, reveal ownership, search parity, compaction, performance, UI, and runtime behavior remain unchanged.
+- Canonical combined focused tests 620/620, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict signature validation passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `f2aa8fd2c96ecf284fdfb804430019160c2df1f8` activated as `sha256:74a9601d0ebf972576c33dc3322ecdc34dfbea9c3f63ad0be4f7a6d659e1c77c`.
+- Restart `call_8c4d1c84efc04721ba15457269144db8` committed activation `d1a49470-0c2a-4f40-92a4-ca2006bcda18`; payload PID 56932 and app-server PID 56936 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

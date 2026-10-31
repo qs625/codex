@@ -9,55 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: round86-tree-lifecycle-status-class
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round86-tree-lifecycle-status-class-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/thread.ts` and direct callers/tests only
-  base_commit: `9ddcca830`
-  status: merged_pending_capsule_delivery
-  next_action: include in the Round86 canonical Runtime Capsule and complete installed-state validation
-  validation: caller-complete inventory and fixed reviewer PASS; owner thread/navigation/sidebar/performance 359/359, production build, format-equivalence, and diff checks PASS; canonical combined suite 620/620 PASS and production build PASS (435 modules, only the existing >500 kB chunk warning)
-  commit: owner `7f452cf3eb9518cae44c26f655c00cedec09b54d`; merge `787b7d2cf`
-- id: round86-thread-tree-selection-reveal-state
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round86-thread-tree-selection-reveal-state-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/threadTreeExpansionPreferences.ts` and direct callers/tests only
-  base_commit: `9ddcca830`
-  status: merged_pending_capsule_delivery
-  next_action: include in the Round86 canonical Runtime Capsule and complete installed-state validation
-  validation: caller-complete inventory and fixed reviewer PASS; owner expansion 10/10 plus App/sidebar/AgentTree 362/362, target strict TypeScript, production build, Prettier, and diff checks PASS; canonical combined suite 620/620 PASS and production build PASS
-  commit: owner `ed60f1c1aafcbad1edaf3448b1e16fe4bc4f0b77`; merge `8aff964cf`
-- id: round86-conversation-search-query-issue
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round86-conversation-search-query-issue-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/conversationSearch.ts` and direct callers/tests only
-  base_commit: `9ddcca830`
-  status: merged_pending_capsule_delivery
-  next_action: include in the Round86 canonical Runtime Capsule and complete installed-state validation
-  validation: caller-complete inventory and fixed reviewer PASS; owner search/core/UI/compaction/performance tests, target strict TypeScript, production build, Prettier, and diff checks PASS; canonical combined suite 620/620 PASS and production build PASS
-  commit: owner `e9edab5a60b57d16d00ba9d01a9b57604db4d7a0`; merge `2eba7fddd`
+None. Round86 is installed-effective; no tranche is currently in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:51c123aca7eb9ae30941801109287a9ac73a29fa592c3b2dd12ddc78dc4633ba`
-  source_commit: `9f565b954be3347b0187fffce44552c93d774a79`
+- release: `sha256:74a9601d0ebf972576c33dc3322ecdc34dfbea9c3f63ad0be4f7a6d659e1c77c`
+  source_commit: `f2aa8fd2c96ecf284fdfb804430019160c2df1f8`
   status: installed_effective
-  committed_at: `2026-11-01T06:10:14.052+08:00`
-  restart_request: `call_3ca218dd500546d38c068bc5b89f81e6`
-  activation: Launcher result `committed_active`; control activation ID `860be544-1a68-444a-ad46-5108d599e5c6`.
-  included_changes: Round85 privatizes `RuntimeRestartProgressStatus`, `WorkflowStatusTone`, and `ConversationVirtualLayout` while preserving outer structural contracts, restart/workflow projections, virtualization algorithms, performance, UI, and runtime behavior.
-  build_validation: All required fixed reviewers passed. Canonical combined tests 346/346, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T06:23:05.006+08:00`
+  restart_request: `call_8c4d1c84efc04721ba15457269144db8`
+  activation: Launcher result `committed_active`; control activation ID `d1a49470-0c2a-4f40-92a4-ca2006bcda18`.
+  included_changes: Round86 privatizes `TreeThreadLifecycleStatusClass`, `ThreadTreeSelectionRevealState`, and `ConversationSearchQueryIssue` while preserving outer structural contracts, lifecycle aggregation, reveal ownership, search parity, compaction, performance, UI, and runtime behavior.
+  build_validation: All required fixed reviewers passed. Canonical combined tests 620/620, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:ff05ec1c62a22a11dd8ee33f4797377294d55192b432ad5ad8ae409dce188c81`. Payload PID 54232 and app-server PID 54236 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:51c123aca7eb9ae30941801109287a9ac73a29fa592c3b2dd12ddc78dc4633ba`. Payload PID 56932 and app-server PID 56936 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
