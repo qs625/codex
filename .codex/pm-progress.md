@@ -15,38 +15,13 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   branch: `refactor/round22-sleep-inhibitor-surface`
   task_type: rust_leaf_private_surface_audit
   depends_on: Round21 closed; checkout synchronized
-  files: `codex-rs/utils/sleep-inhibitor`
+  files: `codex-rs/utils/sleep-inhibitor/src/linux_inhibitor.rs`
   base_commit: `974e47745`
-  status: dispatched
-  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round22-stream-parser-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round22-stream-parser-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round21 closed; checkout synchronized
-  files: `codex-rs/utils/stream-parser`
-  base_commit: `974e47745`
-  status: dispatched
-  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round22-electron-local-file-write`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round22-electron-local-file-write`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round21 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/localFileWrite.cjs` and direct test
-  base_commit: `974e47745`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; owner and canonical tests 4/4, all-target host check, rustfmt, residual scan, and diff check pass. Linux std target is not installed locally, so direct Linux cross-check remains unavailable.
+  commit: `c1cabd535` (merge `481327bf5`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -103,6 +78,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round21 OSS utilities is a clean NO-GO: both public provider helpers have TUI and exec production consumers, and the crate has no private item to narrow.
 - Round21 readiness is a clean NO-GO: all private constants/helpers have live state-machine callers, while the trait, flag, token, and error surfaces are public compatibility contracts.
 - Round21 Electron file preview languages is a clean NO-GO: its sole export is called by main's preview projection and covered by direct mapping tests; there is no private helper.
+- Round22 stream parser is a clean NO-GO: all private state-machine pieces have live callers and its documented public parsers are consumed or re-exported across crates.
+- Round22 Electron local file write is a clean NO-GO: its sole export is the live implementation of the public write-file IPC handler, with no private helper to narrow.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
