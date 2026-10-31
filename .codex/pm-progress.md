@@ -17,23 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round6-Round8 installed-effective
   files: at most one bounded crate among metrics-api, otel, or otel-init
   base_commit: `b11a56b59`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; telemetry/public API semantics are NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round9-rust-requirements-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round9-rust-requirements-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round6-Round8 installed-effective
-  files: at most one bounded crate among cloud-requirements, config-requirements, or config-permissions
-  base_commit: `b11a56b59`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; config/policy semantics are NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; scoped rustfmt, codex-otel tests, residual caller scan, and diff check pass.
+  commit: `a762b51cc` (merge `8289a8c8c`)
+  pending_capsule_delivery: true
 
 - id: `round9-electron-private-surface`
   owner: `/self/owner_dev_3`
@@ -43,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round6-Round8 installed-effective
   files: one bounded Electron helper excluding all prior Round1-Round8 modules and protected runtime/startup areas
   base_commit: `b11a56b59`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; Overlay and MCP focused suites, syntax/entry gate, production build, and diff check pass. Target-file Prettier retains pre-existing whole-file debt.
+  commit: `8b5dc71ac` (merge `64730b646`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -77,6 +66,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round6 API leaf Rust inventory is a clean NO-GO: private helpers have production or direct-test callers, while the remaining auth/client/feedback items are public DTO, serde, transport, retry, or telemetry contracts.
 - Round7 auth/storage Rust inventory is a reviewer-confirmed structural NO-GO: private helpers and platform backends have real consumers, while the low-reference AWS and LM Studio items are intentional public APIs.
 - Round8 service API Rust inventory is a reviewer-confirmed structural NO-GO: the three crates are public contract layers, private helpers have real callers, and low-reference partial network config DTOs remain public serde/config compatibility surface.
+- Round9 requirements Rust inventory is a clean NO-GO: all private helpers have direct, test, function-item, macro, cfg, or schema-attribute callers; remaining public items carry config, policy, serde, or platform contracts.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
