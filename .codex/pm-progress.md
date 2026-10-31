@@ -9,6 +9,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
+- id: `round7-rust-auth-storage-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round7-rust-auth-storage-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round6 merge complete; checkout synchronized
+  files: at most one bounded crate among aws-auth, keyring-store, or lmstudio
+  base_commit: `23fa14343`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
+
+- id: `round7-rust-file-service-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round7-rust-file-service-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round6 merge complete; checkout synchronized
+  files: at most one bounded crate among file-system, file-watcher, or file-subscription
+  base_commit: `23fa14343`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if lifecycle or watch semantics are involved.
+  validation: pending
+  commit: pending
+
+- id: `round7-electron-private-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round7-electron-private-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round6 merge complete; checkout synchronized
+  files: one bounded Electron helper excluding all prior Round1-Round6 modules and protected runtime/startup areas
+  base_commit: `23fa14343`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  validation: pending
+  commit: pending
+
 - id: `round6-electron-private-surface`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
