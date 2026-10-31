@@ -2,25 +2,13 @@
 
 ## Current Goal
 
-Continue bounded, behavior-preserving Morpheus code-health work through
-`2026-10-31 10:00 Asia/Shanghai`. Start another bounded tranche only when no
-merge, Capsule, restart, or installed acceptance work is in flight. At 10:00,
-stop new work and complete the final audit and report.
+The bounded, behavior-preserving Morpheus code-health goal scheduled through
+`2026-10-31 10:00 Asia/Shanghai` completed its final audit. All accepted work
+is merged, installed-effective, and validated; no delivery work remains.
 
 ## Active Work
 
-- id: `code-health-2026-10-31-close`
-  owner: `/self`
-  checkout: `~/.morpheus/source_workspace`
-  branch: `main`
-  task_type: scheduled_goal_close
-  depends_on: installed Runtime Capsule `sha256:cda83fe70bb9824aa5bf586795f14da2c317c413d17da48cb40b60aa6225371d`
-  files: `.codex/pm-progress.md`
-  base_commit: `bd1d63edcffa83b4f773dd0c9eaee57ab9bc0d73`
-  status: awaiting_10am_close
-  next_action: At 10:00 confirm no active owner, command, merge, Capsule, restart, or installed acceptance work remains; report retained NO-GO decisions and historical Launcher risk; then complete the Goal.
-  validation: Round8 is merged, fully validated, installed-effective, and accepted in the Electron renderer. No new code-health tranche may start.
-  commit: none
+None.
 
 ## Installed Runtime Slice
 

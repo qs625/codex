@@ -105,3 +105,14 @@ canonical merge is `4ec7105e11da33a3f37631c9a8b5bac3422839a3`.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
   residue; this delivery does not claim it is clean.
+
+## Final Completion Audit
+
+At `2026-10-31 10:00 Asia/Shanghai`, every fixed owner and reviewer was final,
+all three clean development checkouts matched canonical commit `8d9b9d551`,
+and no command, merge, Capsule build, restart, or installed acceptance remained
+in flight. Canonical retained only the explicitly protected user-owned
+`generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/` untracked directory.
+The installed Round 8 payload and app-server were still running from the
+recorded release. Historical Launcher supervision remained `degraded` and was
+reported as retained risk rather than misrepresented as clean.
