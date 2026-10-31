@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None.
+- id: `round36-electron-runtime-launch-state`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round36-electron-runtime-launch-state`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round34/35 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/runtimeLaunchState.cjs` and direct tests/callers
+  base_commit: `cffe4485d`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round36-electron-runtime-restart-intent`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round36-electron-runtime-restart-intent`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round34/35 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/runtimeRestartIntent.cjs` and direct tests/callers
+  base_commit: `cffe4485d`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round36-electron-thread-auto-resume`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round36-electron-thread-auto-resume`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round34/35 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadAutoResume.cjs` and direct tests/callers
+  base_commit: `cffe4485d`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
