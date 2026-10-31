@@ -26,7 +26,7 @@ import type {
   VoiceCaptureStatus,
 } from "../types";
 
-export type VoiceRealtimeNotification =
+type VoiceRealtimeNotification =
   | {
       method: "thread/realtime/started";
       notification: ThreadRealtimeStartedNotification;
