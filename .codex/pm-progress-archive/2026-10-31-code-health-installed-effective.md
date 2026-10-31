@@ -514,3 +514,37 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 38 and Round 39 Installed Addendum
+
+- `b729a06c2` removes the unused CommonJS export of the Computer Use native
+  helper executable filename; its definition and internal path construction
+  remain.
+- `4bfb883ea` removes the unused CommonJS export of the Capsule declared-path
+  resolver; symlink containment validation keeps its internal caller.
+- `ad5992928` removes the unused CommonJS export of the overlay socket-path
+  helper; the server keeps the same private default path.
+- `6f13727d5` removes the unused CommonJS export of the Cargo workspace-root
+  helper; the Rust adapter injection and workspace/crate fallback remain.
+- Round38 remote-debugging proxy and Browser page annotation audits are
+  caller-complete clean NO-GO results.
+- All four code changes received fixed-reviewer PASS. Canonical
+  artifact/worker/lifecycle, Capsule/packager, overlay/MCP, and LSP suites;
+  syntax; Electron entry gate; app-server debug/release builds; production
+  build; packaging; manifest; executable; and deep strict code-sign checks
+  pass.
+- Installed release:
+  `sha256:d0633bfc18511747e4513b5f480bfa3c30f0d607cc18679173db3a6cfb1b8d2e`
+- Source commit: `79df27129a22f3d1ace5169faeb20e7388c8418c`
+- Restart: `call_e2da42372c274b60b82df4890e07810c` →
+  `committed_active`; activation
+  `cb64e835-f6ab-4ed4-92fc-22b9913e3943`
+- Installed payload/app-server PIDs: 46463 / 46467
+- Manifest: schema 2, exact source commit, `darwin-arm64`,
+  `cooperative-observed-v1`, 293 entries, and prohibited
+  daemonize/double-fork/setsid/process-group-escape behavior.
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

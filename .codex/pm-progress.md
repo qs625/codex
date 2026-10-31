@@ -9,74 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round38-electron-installed-artifact-update`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round38-electron-installed-artifact-update`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round36/37 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/installedArtifactUpdate.cjs` and direct tests/callers
-  base_commit: `a23bb97b2`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical artifact/worker/lifecycle suites, syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `b729a06c2` (merge `6fb9e65e4`)
-  pending_capsule_delivery: true
-
-- id: `round39-electron-runtime-capsule`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round39-electron-runtime-capsule`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round38 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs` and direct tests/callers
-  base_commit: `862446519`
-  status: merged_pending_capsule
-  next_action: Include in the Round38/39 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical Capsule/packager/worker suites, syntax, Electron entry gate, production build, app-server debug build, residual scan, and exact diff checks pass.
-  commit: `4bfb883ea` (merge `8f788439b`)
-  pending_capsule_delivery: true
-
-- id: `round39-electron-computer-use-overlay-bridge`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round39-electron-computer-use-overlay-bridge`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round38 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/computerUseOverlayBridge.cjs` and direct tests/callers
-  base_commit: `862446519`
-  status: merged_pending_capsule
-  next_action: Include in the Round38/39 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical overlay and MCP integration suites, syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `ad5992928` (merge `80bf9345c`)
-  pending_capsule_delivery: true
-
-- id: `round39-electron-lsp-workspace-roots`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round39-electron-lsp-workspace-roots`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round38 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/lsp/workspaceRoots.cjs` and direct tests/callers
-  base_commit: `862446519`
-  status: merged_pending_capsule
-  next_action: Include in the Round38/39 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical workspace-root/manager suites pass 15/15; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `6f13727d5` (merge `8af5f6e38`)
-  pending_capsule_delivery: true
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:18429d174d2ee73e1f7200c149e8210271baa5c07ccca21dd45895717cbb865c`
-  source_commit: `4c39cd3e8da038458a1940bb05023bf150c89b23`
+- release: `sha256:d0633bfc18511747e4513b5f480bfa3c30f0d607cc18679173db3a6cfb1b8d2e`
+  source_commit: `79df27129a22f3d1ace5169faeb20e7388c8418c`
   status: installed_effective
-  committed_at: `2026-10-31T23:20:59.418+08:00`
-  restart_request: `call_1fde9998d38e4d668e8491a2dc675af2`
-  activation: Launcher result `committed_active`; control activation ID `531997d6-77c4-4888-92e6-5486c13bb0eb`.
-  included_changes: Round36 narrows two unused Electron CommonJS exports and deletes one zero-caller lifecycle helper/export. Round37 deletes one zero-caller main-process review-image marker/export; its two LSP audits are clean NO-GO.
-  build_validation: Fixed reviewers passed all four code changes. Canonical recovery and review-image suites, syntax, Electron entry gate, app-server debug/release builds, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-10-31T23:40:46.887+08:00`
+  restart_request: `call_e2da42372c274b60b82df4890e07810c`
+  activation: Launcher result `committed_active`; control activation ID `cb64e835-f6ab-4ed4-92fc-22b9913e3943`.
+  included_changes: Round38 narrows one unused installed-artifact CommonJS export and records two clean NO-GO audits. Round39 narrows three unused exports while preserving Capsule path validation, overlay socket defaults, and Cargo workspace discovery.
+  build_validation: Fixed reviewers passed all four code changes. Canonical artifact/worker/lifecycle, Capsule/packager, overlay/MCP, and LSP suites; syntax; Electron entry gate; app-server debug/release builds; production build; packaging; manifest; executable; and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:88b9fe28b37cf95ec67bf62a618e4916eeb33e8464ff0c140a02ebc95ee21f28`. Payload PID 40025 and app-server PID 40029 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:18429d174d2ee73e1f7200c149e8210271baa5c07ccca21dd45895717cbb865c`. Payload PID 46463 and app-server PID 46467 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
