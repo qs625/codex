@@ -9,31 +9,22 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round70-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `installed-effective-delivery`
-  depends_on: `baf81a345`
-  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
-  base_commit: `abf7e5b49`
-  status: `pending_capsule_delivery`
-  next_action: build one complete Runtime Capsule, request one restart, validate installed evidence, archive Round70, clean staging, and synchronize fixed checkouts.
-  validation: Fixed reviewers PASS. Config settings 22/22, workflow progress 8/8, workflow target strict typecheck, formatting, production builds, and diff checks PASS. Panel sizing is a clean zero-diff NO-GO. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
-  commit: `194c6a441`, `7368febfb`; merged after `d31378d2b` by current main `baf81a345`
+- No active tranche. Round70 is installed-effective. Before the 10:00 cutoff,
+  select another bounded tranche only after all fixed checkouts are synchronized
+  and no delivery is in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:c43fab8e41e05f2cba206ea108fb51b57f74d665fd40e2d27bd9e281857a4ac0`
-  source_commit: `5d36bef330e38dc3e9662b8385328f5d73b8701b`
+- release: `sha256:1318cf9b87d910822b923701364771603fe5b5bfc9b5923c65e1a1561bc57ec4`
+  source_commit: `f26dc844e1dd8c84570ad132a503571af7d83b44`
   status: installed_effective
-  committed_at: `2026-11-01T03:17:31.523+08:00`
-  restart_request: `call_55f919d2aac446af8fe8f9155b067d54`
-  activation: Launcher result `committed_active`; control activation ID `e53074bb-cb4a-4f3c-ac3f-89609d905f66`.
-  included_changes: Round69 privatizes the zero-external-caller `OpenAiAuthState`, `ContextUsageCategorySummary`, and `ScheduleOccurrenceOptions` TypeScript types without runtime changes.
-  build_validation: All three fixed reviewers passed. Account settings 5/5, context usage 15/15, schedule display 8/8, schedule target strict typecheck, production builds, formatting/diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T03:25:54.902+08:00`
+  restart_request: `call_8c276b9d2e6345e994a0e69bcfb75f3a`
+  activation: Launcher result `committed_active`; control activation ID `6e9a675c-c5ca-4cbe-bb4c-c372a6ef5e78`.
+  included_changes: Round70 privatizes the zero-external-caller `ConfigFieldKind` and `WorkflowStageStatus` TypeScript types without runtime changes; panel sizing closed as a clean NO-GO.
+  build_validation: Fixed reviewers passed. Config settings 22/22, workflow progress 8/8, workflow target strict typecheck, formatting, production builds, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:e911e42bfd2ef423d0a0ad58c4bf058ecb7e36bd980edbf386cd9ba6b9c3eed9`. Payload PID 99475 and app-server PID 99484 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:c43fab8e41e05f2cba206ea108fb51b57f74d665fd40e2d27bd9e281857a4ac0`. Payload PID 1495 and app-server PID 1499 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

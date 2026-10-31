@@ -742,3 +742,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+
+## Round70 installed-effective addendum
+
+- `194c6a441` privatized the zero-external-caller `ConfigFieldKind` type; `7368febfb` privatized `WorkflowStageStatus`. Fixed reviewers passed and runtime behavior is unchanged. Panel sizing closed as a caller-complete clean NO-GO.
+- Config settings 22/22, workflow progress 8/8, workflow target strict typecheck, formatting, production builds, and diff checks passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `f26dc844e1dd8c84570ad132a503571af7d83b44` activated as `sha256:1318cf9b87d910822b923701364771603fe5b5bfc9b5923c65e1a1561bc57ec4`.
+- Restart `call_8c276b9d2e6345e994a0e69bcfb75f3a` committed activation `6e9a675c-c5ca-4cbe-bb4c-c372a6ef5e78`; payload PID 1495 and app-server PID 1499 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
