@@ -356,7 +356,6 @@ module.exports = {
   createReviewImageAssetRegistry,
   normalizeReviewImageRequest,
   resolveTrustedReviewImage,
-  ReviewImageError,
   REVIEW_IMAGE_GUEST_COMMAND_CHANNEL,
   REVIEW_IMAGE_GUEST_EVENT_CHANNEL,
   REVIEW_IMAGE_HOST_EVENT_CHANNEL,
