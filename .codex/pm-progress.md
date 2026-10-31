@@ -9,6 +9,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
+- id: `round8-rust-service-api-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round8-rust-service-api-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round7 merge complete; checkout synchronized
+  files: at most one bounded crate among network-proxy-api, openai-files-api, or permissions-service-api
+  base_commit: `ed7da0147`
+  status: in_progress
+  next_action: Inventory callers and select at most one private deletion or visibility narrowing; public API/DTO surface is NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round8-rust-history-usage-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round8-rust-history-usage-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round7 merge complete; checkout synchronized
+  files: at most one bounded crate among message-history, context-usage, or feedback
+  base_commit: `ed7da0147`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; persistence/history semantics are NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round8-electron-private-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round8-electron-private-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round7 merge complete; checkout synchronized
+  files: one bounded Electron helper excluding all prior Round1-Round7 modules and protected runtime/startup areas
+  base_commit: `ed7da0147`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation.
+  validation: pending
+  commit: pending
+
 - id: `round7-rust-file-service-surface`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
