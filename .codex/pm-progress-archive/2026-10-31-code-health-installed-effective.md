@@ -606,3 +606,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; prohibited daemonize, double-fork, setsid, and process-group escape behavior remains declared.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored Projects, `/self`, active Goal, conversation, and RightPanel, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+## Round55 installed-effective addendum
+
+- `52d489c75` privatized the zero-caller Runtime Capsule manifest filename export; the fixed reviewer passed.
+- `terminalReplay.cjs` and `computerUseOverlayBridge.cjs` completed caller-complete clean NO-GO audits.
+- Runtime Capsule 2/2, Runtime Launcher 4/4, syntax, Electron entry, production build, manifest, executable, and deep strict signature validation passed.
+- Canonical source `1766816d3a0e424d659051ead4df9027a9f9fa95` activated as `sha256:6082180e900c54c5bb0bb6d4e7d2180a270318b4651af48e9fc1bd10d81114f1`.
+- Restart `call_5e089258c48a46879a0ef3bad8874830` committed activation `30f348e1-34ed-4c40-9db1-42fd17c6a750`; payload PID 69091 and app-server PID 69096 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, sidebars and Tools, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
