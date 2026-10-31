@@ -64,7 +64,7 @@ impl RunnerTransport {
         write_frame(&mut self.pipe_write, &spawn_request)
     }
 
-    pub(crate) fn read_spawn_ready(&mut self) -> Result<()> {
+    fn read_spawn_ready(&mut self) -> Result<()> {
         wait_for_complete_frame(&self.pipe_read, RUNNER_SPAWN_READY_TIMEOUT)?;
         let msg = read_frame(&mut self.pipe_read)?
             .ok_or_else(|| anyhow::anyhow!("runner pipe closed before spawn_ready"))?;
