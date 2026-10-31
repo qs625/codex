@@ -1,6 +1,6 @@
 //! Path normalization, symlink resolution, and atomic writes shared across Codex crates.
 
-pub(crate) mod env;
+mod env;
 pub use env::is_wsl;
 
 use codex_utils_absolute_path::AbsolutePathBuf;
