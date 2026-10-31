@@ -5,7 +5,7 @@ type TerminalReplayState = {
   hasSequenceGap: boolean;
 };
 
-export const MAX_PENDING_TERMINAL_REPLAY_BYTES = 1024 * 1024;
+const MAX_PENDING_TERMINAL_REPLAY_BYTES = 1024 * 1024;
 
 export type RenderedTerminalReplay = {
   tabId: string;
