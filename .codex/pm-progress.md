@@ -18,7 +18,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   files: `codex-rs/utils/pty`
   base_commit: `0b2ba8059`
   status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
+  next_action: Include in the Round24/Round25 complete Runtime Capsule.
   validation: Fixed reviewer PASS; owner and canonical tests 16/16, check, rustfmt, residual scan, and diff check pass. Windows runtime tests were not run locally; the cfg code is unchanged and crate visibility remains sufficient.
   commit: `05a7b73da` (merge `3e9c684a5`)
   pending_capsule_delivery: true
@@ -32,23 +32,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   files: `apps/root-worker-prototype/electron/localHtmlDocument.cjs` and direct test
   base_commit: `0b2ba8059`
   status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
+  next_action: Include in the Round24/Round25 complete Runtime Capsule.
   validation: Fixed reviewer PASS; focused tests 8/8, syntax, Electron entry gate, production build, residual scan, and diff check pass.
   commit: `b9cd69bae` (merge `77d412246`)
   pending_capsule_delivery: true
-
-- id: `round25-fuzzy-match-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round25-fuzzy-match-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round24 merge complete; checkout synchronized
-  files: `codex-rs/utils/fuzzy-match`
-  base_commit: `e3fd84abe`
-  status: dispatched
-  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
 
 - id: `round25-cli-utils-surface`
   owner: `/self/owner_dev_2`
@@ -58,10 +45,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round24 merge complete; checkout synchronized
   files: `codex-rs/utils/cli`
   base_commit: `e3fd84abe`
-  status: dispatched
-  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round24/Round25 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; owner and canonical tests 16/16, check, rustfmt, residual scan, and diff check pass.
+  commit: `581310e31` (merge `237aeea6a`)
+  pending_capsule_delivery: true
 
 - id: `round25-electron-review-image-preview`
   owner: `/self/owner_dev_3`
@@ -71,10 +59,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round24 merge complete; checkout synchronized
   files: `apps/root-worker-prototype/electron/reviewImagePreview.cjs` and direct test
   base_commit: `e3fd84abe`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round24/Round25 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; focused tests 9/9, syntax, Electron entry gate, production build, residual scan, and diff check pass.
+  commit: `44e001ee8` (merge `08a763217`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -136,6 +125,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round23 output truncation is a clean NO-GO: it has no private production helper or restricted visibility; all public functions and re-exports have real consumers.
 - Round23 sandbox summary is a clean NO-GO: both production functions are explicit public re-exports with live call chains or compatibility obligations, and exact wording is consumed by TUI classification.
 - Round24 rustls provider is a clean NO-GO: its sole public initializer has multiple cross-crate production consumers, while its function-local `Once` is already the narrow global idempotency boundary.
+- Round25 fuzzy match is a clean NO-GO: its sole production function is public and consumed by five TUI modules; the remaining functions are live test-harness entries.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
