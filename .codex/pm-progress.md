@@ -17,10 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/sendMessageFlow.ts` and direct callers/tests only
   base_commit: `721e979d2`
-  status: dispatched
-  next_action: complete caller/test/package/generated/dynamic inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in a complete Runtime Capsule and verify installed-effective identity
+  validation: fixed reviewer PASS; canonical combined focused tests 193/193, production build, applicable changed-file Prettier, and diff checks pass
+  commit: `b26efbea2ef1482376e54e1afeacced40d81ed11` merged by `8b711eae9`
 - id: round82-file-preview-browser-result-type
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,10 +29,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/useFilePreviewController.ts` and direct callers/tests only
   base_commit: `721e979d2`
-  status: dispatched
-  next_action: complete caller/test/preload/IPC/package inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in a complete Runtime Capsule and verify installed-effective identity
+  validation: fixed reviewer PASS; canonical combined focused tests 193/193, production build, applicable changed-file Prettier, and diff checks pass
+  commit: `c8cce8d41914576151aeaae7fa9dafd4cd8073cc` merged by `6cf58d081`
 - id: round82-voice-realtime-notification-type
   owner: owner_dev_3
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -41,10 +41,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.ts` and direct callers/tests only
   base_commit: `721e979d2`
-  status: dispatched
-  next_action: complete caller/test/preload/IPC/package inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in a complete Runtime Capsule and verify installed-effective identity
+  validation: fixed reviewer PASS; canonical combined focused tests 193/193, production build, diff checks, and base/current formatting-equivalence check pass; target file retains pre-existing formatting debt
+  commit: `50606ac8d75684dae17840336afd30a646109c4e` merged by `c2748a7c5`
 
 ## Installed Runtime Slice
 
