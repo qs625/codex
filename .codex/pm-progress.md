@@ -23,6 +23,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `b729a06c2` (merge `6fb9e65e4`)
   pending_capsule_delivery: true
 
+- id: `round39-electron-runtime-capsule`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round39-electron-runtime-capsule`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round38 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs` and direct tests/callers
+  base_commit: `862446519`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round39-electron-computer-use-overlay-bridge`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round39-electron-computer-use-overlay-bridge`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round38 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/computerUseOverlayBridge.cjs` and direct tests/callers
+  base_commit: `862446519`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round39-electron-lsp-workspace-roots`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round39-electron-lsp-workspace-roots`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round38 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/lsp/workspaceRoots.cjs` and direct tests/callers
+  base_commit: `862446519`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:18429d174d2ee73e1f7200c149e8210271baa5c07ccca21dd45895717cbb865c`
