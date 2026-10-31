@@ -284,9 +284,20 @@ test("terminal routing caches before filtering panels and preserves global deliv
     listenerStart,
   );
   const listenerSource = mainSource.slice(listenerStart, listenerEnd);
+  const requestEnd = mainSource.indexOf(
+    'appServerClient.on("status"',
+    listenerEnd,
+  );
+  const requestSource = mainSource.slice(listenerEnd, requestEnd);
 
   assert.notEqual(routeStart, -1);
   assert.notEqual(routeEnd, -1);
+  assert.notEqual(listenerStart, -1);
+  assert.notEqual(listenerEnd, -1);
+  assert.notEqual(requestEnd, -1);
+  assert.match(routeSource, /cacheTerminalNotification\(notification\)/);
+  assert.match(routeSource, /isTerminalRelevantNotification\(notification\)/);
+  assert.match(routeSource, /terminalPanelsByWindowId\.values\(\)/);
   assert.ok(
     routeSource.indexOf("cacheTerminalNotification(notification)") <
       routeSource.indexOf("isTerminalRelevantNotification(notification)"),
@@ -295,10 +306,43 @@ test("terminal routing caches before filtering panels and preserves global deliv
     routeSource.indexOf("isTerminalRelevantNotification(notification)") <
       routeSource.indexOf("terminalPanelsByWindowId.values()"),
   );
+  assert.match(listenerSource, /normalizeNotification\(notification\)/);
   assert.match(listenerSource, /routeTerminalNotification/);
-  assert.match(listenerSource, /isClientRelaunchNotification/);
+  assert.match(
+    listenerSource,
+    /normalizedNotification\.method === "command\/exec\/started"/,
+  );
+  assert.ok(
+    listenerSource.indexOf("normalizeNotification(notification)") <
+      listenerSource.indexOf(
+        "routeTerminalNotification(normalizedNotification)",
+      ),
+  );
+  assert.ok(
+    listenerSource.indexOf(
+      "routeTerminalNotification(normalizedNotification)",
+    ) <
+      listenerSource.indexOf(
+        'normalizedNotification.method === "command/exec/started"',
+      ),
+  );
+  assert.ok(
+    listenerSource.indexOf(
+      'normalizedNotification.method === "command/exec/started"',
+    ) < listenerSource.indexOf('broadcast("codex:notification"'),
+  );
   assert.match(listenerSource, /broadcast\("codex:notification"/);
   assert.doesNotMatch(listenerSource, /isTerminalRelevantNotification/);
+  assert.match(requestSource, /isClientRelaunchNotification\(request\)/);
+  assert.match(requestSource, /isApprovalServerRequest\(request\)/);
+  assert.ok(
+    requestSource.indexOf("isClientRelaunchNotification(request)") <
+      requestSource.indexOf("isApprovalServerRequest(request)"),
+  );
+  assert.ok(
+    requestSource.indexOf("isApprovalServerRequest(request)") <
+      requestSource.indexOf('broadcast("codex:request"'),
+  );
 });
 
 test("merge restores live sessions and marks missing sessions lost", () => {
