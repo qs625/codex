@@ -548,3 +548,31 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 40 and Round 41 Installed Addendum
+
+- `390657705` removes the unused CommonJS export of the packaged Computer Use
+  native-resource path; its definition and resolver use remain unchanged.
+- `096a02de3` deletes the zero-caller private overlay `errorMessage` helper;
+  no export, controller surface, renderer global, or behavior path changed.
+- Round40 LSP adapters and local HTML document, plus Round41 LSP client and
+  Browser page preload, are caller-complete clean NO-GO audits.
+- Both code changes received fixed-reviewer PASS. Canonical Computer Use,
+  overlay, native, and MCP suites; syntax; Electron entry gate; release
+  app-server build; production build; packaging; manifest; executable; and
+  deep strict code-sign checks pass.
+- Installed release:
+  `sha256:50c2e3ed965b0b2f318904ef6c5207362f5b21dc91d16a36b8bf7a43c34948fb`
+- Source commit: `8df5786e100e93d0908095e853f989827aae6206`
+- Restart: `call_a4232732a7ce445a9aacf0f1ec053d46` →
+  `committed_active`; activation
+  `33421633-b3d8-4ad0-b7a5-2b67f8cb3d21`
+- Installed payload/app-server PIDs: 49758 / 49763
+- Manifest: schema 2, exact source commit, `darwin-arm64`,
+  `cooperative-observed-v1`, 293 entries, and prohibited
+  daemonize/double-fork/setsid/process-group-escape behavior.
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

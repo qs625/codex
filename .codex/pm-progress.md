@@ -9,46 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round40-electron-computer-use`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round40-electron-computer-use`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round38/39 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/computerUse.cjs` and direct tests/callers
-  base_commit: `a5d36e6b6`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical Computer Use, overlay, native, and MCP suites pass; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `390657705` (merge `0655e6615`)
-  pending_capsule_delivery: true
-
-- id: `round41-electron-computer-use-overlay`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round41-electron-computer-use-overlay`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round40 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/computerUseOverlay.cjs` and direct tests/callers
-  base_commit: `4c6f8d44a`
-  status: merged_pending_capsule
-  next_action: Include in the Round40/41 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; canonical overlay, Computer Use, native, and MCP suites pass; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
-  commit: `096a02de3` (merge `8fcef0de2`)
-  pending_capsule_delivery: true
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:d0633bfc18511747e4513b5f480bfa3c30f0d607cc18679173db3a6cfb1b8d2e`
-  source_commit: `79df27129a22f3d1ace5169faeb20e7388c8418c`
+- release: `sha256:50c2e3ed965b0b2f318904ef6c5207362f5b21dc91d16a36b8bf7a43c34948fb`
+  source_commit: `8df5786e100e93d0908095e853f989827aae6206`
   status: installed_effective
-  committed_at: `2026-10-31T23:40:46.887+08:00`
-  restart_request: `call_e2da42372c274b60b82df4890e07810c`
-  activation: Launcher result `committed_active`; control activation ID `cb64e835-f6ab-4ed4-92fc-22b9913e3943`.
-  included_changes: Round38 narrows one unused installed-artifact CommonJS export and records two clean NO-GO audits. Round39 narrows three unused exports while preserving Capsule path validation, overlay socket defaults, and Cargo workspace discovery.
-  build_validation: Fixed reviewers passed all four code changes. Canonical artifact/worker/lifecycle, Capsule/packager, overlay/MCP, and LSP suites; syntax; Electron entry gate; app-server debug/release builds; production build; packaging; manifest; executable; and deep strict code-sign checks pass.
+  committed_at: `2026-10-31T23:59:41.340+08:00`
+  restart_request: `call_a4232732a7ce445a9aacf0f1ec053d46`
+  activation: Launcher result `committed_active`; control activation ID `33421633-b3d8-4ad0-b7a5-2b67f8cb3d21`.
+  included_changes: Round40 narrows one unused Computer Use resource-path export and records two clean NO-GO audits. Round41 deletes one zero-caller overlay helper and records two clean NO-GO audits.
+  build_validation: Fixed reviewers passed both code changes. Canonical Computer Use, overlay, native, and MCP suites; syntax; Electron entry gate; release app-server build; production build; packaging; manifest; executable; and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:18429d174d2ee73e1f7200c149e8210271baa5c07ccca21dd45895717cbb865c`. Payload PID 46463 and app-server PID 46467 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:d0633bfc18511747e4513b5f480bfa3c30f0d607cc18679173db3a6cfb1b8d2e`. Payload PID 49758 and app-server PID 49763 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
