@@ -59,7 +59,7 @@ pub(crate) enum PtyMasterHandle {
     },
 }
 
-pub struct PtyHandles {
+pub(crate) struct PtyHandles {
     pub _slave: Option<Box<dyn SlavePty + Send>>,
     pub(crate) _master: PtyMasterHandle,
 }
