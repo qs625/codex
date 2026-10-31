@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- No active tranche. Round74 is installed-effective. Before the 10:00 cutoff,
-  select another bounded tranche only after all fixed checkouts are synchronized
-  and no delivery is in flight.
+- id: `round75-file-tree-live-refresh-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round75-file-tree-live-refresh-audit`
+  task_type: `code-health`
+  depends_on: `467ba3695`
+  files: `apps/root-worker-prototype/src/lib/fileTreeLiveRefresh.ts`, direct tests only
+  base_commit: `467ba3695`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round75-send-message-payload-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round75-send-message-payload-audit`
+  task_type: `code-health`
+  depends_on: `467ba3695`
+  files: `apps/root-worker-prototype/src/lib/sendMessagePayload.ts`, direct tests only
+  base_commit: `467ba3695`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round75-terminal-replay-reconciliation-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round75-terminal-replay-reconciliation-audit`
+  task_type: `code-health`
+  depends_on: `467ba3695`
+  files: `apps/root-worker-prototype/src/lib/terminalReplayReconciliation.ts`, direct tests only
+  base_commit: `467ba3695`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
