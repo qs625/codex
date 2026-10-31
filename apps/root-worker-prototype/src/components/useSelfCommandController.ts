@@ -27,7 +27,7 @@ type SelfCommandAction =
   | { type: "submitSucceeded" }
   | { type: "unavailableInBrowser" };
 
-export type SelfCommandDesktopApi = {
+type SelfCommandDesktopApi = {
   getSelfProject?: () => Promise<{ project: SelfCommandProject | null }>;
   startSelfCommand?: (payload: { text: string }) => Promise<{
     thread: unknown;
