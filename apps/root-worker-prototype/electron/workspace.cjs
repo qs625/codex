@@ -173,7 +173,6 @@ module.exports = {
   ensureWorkspaceExistsSync,
   ensureMorpheusSourceInstructionSync,
   isPackagedApp,
-  MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME,
   morpheusSourceInstructionContent,
   morpheusSourceInstructionPath,
   removeMorpheusSourceInstructionIfManagedSync,
