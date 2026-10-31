@@ -286,7 +286,7 @@ mod api {
             )))
         }
 
-        pub(crate) async fn task_text(&self, id: TaskId) -> Result<TaskText> {
+        pub(super) async fn task_text(&self, id: TaskId) -> Result<TaskText> {
             let (details, body, _ct) = self
                 .details_with_body(&id.0)
                 .await
