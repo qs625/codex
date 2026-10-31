@@ -15,7 +15,7 @@ export type BrowserAnnotationSelection = {
   bounds: BrowserAnnotationElement["rect"];
 };
 
-export type BrowserDomAnnotationSource = {
+type BrowserDomAnnotationSource = {
   type: "browser_dom";
   browserTabId: string;
   annotationSessionId: string;
@@ -25,7 +25,7 @@ export type BrowserDomAnnotationSource = {
   };
 };
 
-export type AppDomAnnotationSource = {
+type AppDomAnnotationSource = {
   type: "app_dom";
   surface: "morpheus_app";
 };
@@ -61,7 +61,7 @@ export type ConversationAnnotationDraft =
   | BrowserAnnotationDraft
   | AppDomAnnotationDraft;
 
-export type BrowserAnnotationKey = {
+type BrowserAnnotationKey = {
   annotationSessionId: string;
   browserTabId: string;
   threadId: string;
@@ -109,7 +109,7 @@ export function browserAnnotationEventMatchesGeneration({
     : eventGeneration === enabledGeneration;
 }
 
-export type BrowserAnnotationSelectedEvent = {
+type BrowserAnnotationSelectedEvent = {
   version: 1;
   type: "editing" | "selected";
   generation: number;
