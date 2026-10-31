@@ -1,14 +1,14 @@
 export const ANNOTATION_EDITOR_GAP = 8;
 export const ANNOTATION_VIEWPORT_MARGIN = 12;
 
-export type AnnotationRect = {
+type AnnotationRect = {
   x: number;
   y: number;
   width: number;
   height: number;
 };
 
-export type AnnotationEditorPlacement = {
+type AnnotationEditorPlacement = {
   left: number;
   top: number;
   arrowLeft: number;
@@ -32,11 +32,7 @@ export function positionAnnotationEditor({
     ANNOTATION_VIEWPORT_MARGIN,
     viewportWidth - editorWidth - ANNOTATION_VIEWPORT_MARGIN,
   );
-  const left = clamp(
-    target.x,
-    ANNOTATION_VIEWPORT_MARGIN,
-    maxLeft,
-  );
+  const left = clamp(target.x, ANNOTATION_VIEWPORT_MARGIN, maxLeft);
   const below = target.y + target.height + ANNOTATION_EDITOR_GAP;
   const fitsBelow =
     below + editorHeight <= viewportHeight - ANNOTATION_VIEWPORT_MARGIN;
@@ -48,11 +44,7 @@ export function positionAnnotationEditor({
     ANNOTATION_VIEWPORT_MARGIN,
     viewportHeight - editorHeight - ANNOTATION_VIEWPORT_MARGIN,
   );
-  const top = clamp(
-    desiredTop,
-    ANNOTATION_VIEWPORT_MARGIN,
-    maxTop,
-  );
+  const top = clamp(desiredTop, ANNOTATION_VIEWPORT_MARGIN, maxTop);
   const targetCenter = target.x + target.width / 2;
   const arrowLeft = clamp(
     targetCenter - left - 8,
