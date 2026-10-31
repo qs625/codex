@@ -15,7 +15,7 @@ pub(crate) enum MarketplaceSource {
     },
 }
 
-pub(crate) fn parse_marketplace_source(
+pub(super) fn parse_marketplace_source(
     source: &str,
     explicit_ref: Option<String>,
 ) -> Result<MarketplaceSource, MarketplaceAddError> {
