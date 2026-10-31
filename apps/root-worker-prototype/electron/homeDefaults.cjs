@@ -156,5 +156,4 @@ function currentResourcesPath() {
 
 module.exports = {
   ensureMorpheusHomeDefaults,
-  findDefaultCompactPromptSeedPath,
 };
