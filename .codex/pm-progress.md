@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round48 closed with three caller-complete clean NO-GO audits
-and no code diff, review, test, merge, or Capsule obligation.
+- id: `round49-review-image-preview`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round49-review-image-preview`
+  task_type: electron_security_leaf_private_surface_audit
+  depends_on: Round48 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/reviewImagePreview.cjs` and direct tests/callers
+  base_commit: `23c3a6952`
+  status: in_progress
+  next_action: Complete caller/image/path/MIME inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round49-restart-recovery-prompts`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round49-restart-recovery-prompts`
+  task_type: electron_runtime_leaf_private_surface_audit
+  depends_on: Round48 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/restartRecoveryPrompts.cjs` and direct tests/callers
+  base_commit: `23c3a6952`
+  status: in_progress
+  next_action: Complete caller/prompt/status inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round49-thread-snapshots`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round49-thread-snapshots`
+  task_type: electron_runtime_leaf_private_surface_audit
+  depends_on: Round48 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadSnapshots.cjs` and direct tests/callers
+  base_commit: `23c3a6952`
+  status: in_progress
+  next_action: Complete caller/turn-item merge inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
