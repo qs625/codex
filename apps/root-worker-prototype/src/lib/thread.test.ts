@@ -8489,7 +8489,7 @@ test("active compact head rejects missing-turn user item at compact boundary", (
   );
 });
 
-test("active compact thread rejects untimed missing command but keeps later child output", () => {
+test("active compact thread rejects untimed command but keeps later child lifecycle state", () => {
   const threadAfterUser = {
     ...makeThread(),
     lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
@@ -8543,13 +8543,7 @@ test("active compact thread rejects untimed missing command but keeps later chil
   );
   assert.deepEqual(
     entries.map((entry) => entry.id),
-    [
-      "compact-1",
-      "compact-1:summary",
-      "ctx-1",
-      "user-after-compact",
-      "child-after-compact",
-    ],
+    ["compact-1", "compact-1:summary", "ctx-1", "user-after-compact"],
   );
 });
 
@@ -9273,7 +9267,7 @@ test("late child completion remains an authoritative old-turn fact after compact
   );
   assert.deepEqual(
     buildConversationState(lateCompletionThread).cells.map((cell) => cell.id),
-    ["compact-1", "old-child-completion"],
+    ["compact-1"],
   );
 });
 
@@ -11623,16 +11617,7 @@ test("collab status item notifications target the recipient thread", () => {
       completedAtMs: 3_000,
     },
   ]);
-  assert.deepEqual(
-    entries.map((entry) => [entry.kind, entry.toolName, entry.text]),
-    [
-      [
-        "tool",
-        "/root/worker subagent completion",
-        "/root/worker • completed • done",
-      ],
-    ],
-  );
+  assert.deepEqual(entries, []);
 });
 
 test("collab status completion notifications join the active parent turn", () => {
@@ -11796,7 +11781,7 @@ test("collab status item completion updates an existing synthetic recipient turn
   ]);
 });
 
-test("child completion synthetic turn moves before later parent messages", () => {
+test("child completion state stays ordered before later parent messages", () => {
   const parentThread: Thread = {
     ...makeThread(),
     turns: [
@@ -11852,12 +11837,12 @@ test("child completion synthetic turn moves before later parent messages", () =>
 
   assert.equal(updated.turns.length, 1);
   assert.deepEqual(
+    updated.turns[0]?.items.map((item) => item.id),
+    ["user-1", "subagent-complete", "agent-after-child"],
+  );
+  assert.deepEqual(
     buildConversationEntries(updated).map((entry) => entry.text),
-    [
-      "wait for worker",
-      "/root/worker • completed • done",
-      "continuing after worker",
-    ],
+    ["wait for worker", "continuing after worker"],
   );
 });
 
@@ -11916,8 +11901,12 @@ test("turn lifecycle updates preserve live child completion items", () => {
 
   assert.equal(updated.turns[0]?.status, "completed");
   assert.deepEqual(
+    updated.turns[0]?.items.map((item) => item.id),
+    ["user-1", "subagent-complete"],
+  );
+  assert.deepEqual(
     buildConversationEntries(updated).map((entry) => entry.text),
-    ["run worker", "/root/worker • completed • done"],
+    ["run worker"],
   );
 });
 
@@ -12104,12 +12093,12 @@ test("terminal child status does not hide restored conversation history or keep 
   });
 
   assert.deepEqual(
+    updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["user-1", "agent-1", "child-shutdown"],
+  );
+  assert.deepEqual(
     buildConversationEntries(updated).map((entry) => entry.text),
-    [
-      "please fix this",
-      "I fixed it.",
-      "/root/worker/tester • shutdown • completed",
-    ],
+    ["please fix this", "I fixed it."],
   );
   assert.equal(getThreadPresenceLabel(updated), "Done");
   assert.equal(threadDisplayStatusClass(updated), "done");
@@ -12167,8 +12156,12 @@ test("initialized live child completion preserves existing assistant messages", 
 
   assert.ok(updated);
   assert.deepEqual(
+    updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["user-1", "agent-1", "child-complete"],
+  );
+  assert.deepEqual(
     buildConversationEntries(updated).map((entry) => entry.text),
-    ["run worker", "Worker is running.", "/root/worker • completed • done"],
+    ["run worker", "Worker is running."],
   );
 });
 
