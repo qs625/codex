@@ -457,7 +457,6 @@ module.exports = {
   buildLauncherRecoveryRecordParams,
   recoverLauncherStateAtStartup,
   recoverPayloadRuntimeFailureIfPresent,
-  readLauncherFailureEvidence,
   recordLauncherRecovery,
   recordLauncherRecoveryIfPresent,
   writePayloadFailureEvidence,
