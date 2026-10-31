@@ -30,6 +30,9 @@ delivery is in flight.
 
 ## Retained Decisions and Debt
 
+- Round76 thread selection policy is a caller-complete clean NO-GO. All production decisions, retry guards, compact convergence, loading projection, and retry-state types are live; the two zero-production-caller helpers are direct tested stale-selection and hydration contracts, while the remaining exported decision types have public/state-machine ambiguity.
+- Round76 terminal command focus is a caller-complete clean NO-GO. Both request types, all three runtime functions, and the sequencer state have production type/value callers and direct coverage for thread ownership, token freshness, availability, tab matching, monotonic sequencing, and stale-result protection.
+- Round76 thread-analysis command focus is a caller-complete clean NO-GO. Its resolver is live in App and RightPanel, its target type is imported and re-exported by RightPanel, and the command-only/null-thread/missing-command normalization plus Terminal handoff remain coherent.
 - Round72 approval requests is a caller-complete clean NO-GO. All three public functions are statically consumed by the production approval controller, and the private request types, method constants, and fifteen classification/response helpers all have internal callers; approval ordering and wire/UI ownership remain coherent.
 - Round72 file-preview memory is a caller-complete clean NO-GO. Its root-keyed memory type, project preview update/save guard/read/restore functions all have production, direct-test, or controller-test consumers; immutable cache, save identity, root switching, and visibility ownership are coherent.
 - Round71 run-config update is a caller-complete clean NO-GO. `RunConfigUpdateGate`, both public methods, `applyRunConfigUpdate`, and the pending-thread ownership state have production and direct-test consumers; merge, omission/null precedence, persist-before-publish, and per-thread overlap semantics remain coherent.

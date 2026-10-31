@@ -802,3 +802,9 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Incoming and installed deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+
+## Round76 clean-audit addendum
+
+- Terminal command focus, thread-analysis command focus, and thread selection policy completed caller-complete audits as clean NO-GOs. Their production/type callers, direct contract tests, ownership, and state invariants leave no evidence-backed single export narrowing or dead-path deletion.
+- A repeated client lifecycle status screen found no source or caller change since its prior closure and was stopped without code changes; it is not added as a new retained decision.
+- All four audits ended with clean worktrees and no commits. No product diff, review/build requirement, Runtime Capsule delivery, or installed-state change resulted.
