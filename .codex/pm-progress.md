@@ -23,32 +23,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `c77c545de8` (merge `8219416e6`)
   pending_capsule_delivery: true
 
-- id: `round16-cargo-bin-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round16-cargo-bin-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round15 merge complete; checkout synchronized
-  files: `codex-rs/utils/cargo-bin`
-  base_commit: `8219416e6`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round16-absolute-path-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round16-absolute-path-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round15 merge complete; checkout synchronized
-  files: `codex-rs/utils/absolute-path`
-  base_commit: `8219416e6`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round16-browser-preload-api-surface`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -57,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round15 merge complete; checkout synchronized
   files: `apps/root-worker-prototype/electron/browserPanelPreloadApi.cjs` and direct test
   base_commit: `8219416e6`
-  status: deving
-  next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Run canonical combined validation and include in the Round15/Round16 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; real preload VM tests 7/7, syntax, Electron entry gate, production build, residual scan, and diff check pass.
+  commit: `2adb8161d` (merge `3194303b5`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -102,6 +77,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round14 Browser config is a clean NO-GO: both exports are live production contracts for session partitioning and WebContentsView preferences, with no private helper.
 - Round15 sandboxing-api is a clean NO-GO: private helpers have direct, function-item, trait, attribute, test, or platform callers, while low-frequency surfaces are public policy/schema contracts.
 - Round15 Browser DevTools is a clean NO-GO: the controller export, all returned methods, and both private helpers participate in live Browser lifecycle wiring.
+- Round16 cargo-bin is a clean NO-GO: all three private helpers are already module-private with production callers; remaining surfaces are public macro and cross-crate contracts.
+- Round16 absolute-path is a clean NO-GO: private helpers have live validation/platform callers, `absolutize_from` requires parent visibility, and remaining types are public serde/schema/path contracts.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
