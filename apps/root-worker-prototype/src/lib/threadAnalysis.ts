@@ -77,7 +77,7 @@ type ScheduleAgendaItem = {
   timeLabel: string;
 };
 
-export type ThreadAnalysisOptions = {
+type ThreadAnalysisOptions = {
   now?: Date | string | number;
   agendaLimit?: number;
   agendaHorizonDays?: number;
