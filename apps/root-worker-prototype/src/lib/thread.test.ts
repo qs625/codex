@@ -6023,7 +6023,7 @@ test("backend-shaped reload rejects replayed compact completion without a provis
   );
 });
 
-test("newer completed-only compact notification creates the live display pair", () => {
+test("newer completed-only compact notification hides tools but keeps the live display pair", () => {
   const compactTools = {
     ...makeInitializationToolsItem("compact-tools", '[{"name":"exec"}]'),
     kind: "compactionTools" as const,
@@ -6072,12 +6072,7 @@ test("newer completed-only compact notification creates the live display pair", 
   );
   assert.deepEqual(
     buildConversationState(withFreshInitContext).cells.map((cell) => cell.id),
-    [
-      "compact-current",
-      "compact-current:summary",
-      "fresh-context",
-      "compact-tools:section:0",
-    ],
+    ["compact-current", "compact-current:summary", "fresh-context"],
   );
   assert.equal(
     buildConversationState(withFreshInitContext).cells[1]?.entries[0]?.text,
