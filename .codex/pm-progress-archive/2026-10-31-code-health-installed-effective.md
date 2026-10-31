@@ -142,3 +142,29 @@ reported as retained risk rather than misrepresented as clean.
   remained discoverable.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`.
+
+## November Goal Round 2 and Round 3 Installed Addendum
+
+- Round 2: `7b3afb9cc` removes three test-only app-server client
+  re-exports, `bcc77b99d` makes the voice transcript helper module-private,
+  and `29154ee47` removes the zero-caller TUI line-ending builder.
+- Round 3: `a8ea60d15` makes two Electron environment implementation details
+  private, `f946e3b35` removes the test-only run-config snapshot helper, and
+  `15fc8b522` narrows the plugin marketplace parser to its parent module.
+- All six tranches received independent fixed-reviewer PASS. Canonical
+  Electron tests pass 66/66, frontend focused tests pass 9/9, TUI wrapping and
+  plugin-service marketplace tests pass, and the production frontend plus
+  debug/release app-server builds pass.
+- Installed release:
+  `sha256:069deb3c418c9090d43d7144b507819ffb14e510fe5a9f39746939efcf989c72`
+- Source commit: `2d6527530ce9f91b37a734eccb97dcad54005edd`
+- Restart: `call_a69641bf28a3477c907b6a706b8edbd3` →
+  `committed_active`; activation
+  `52b47762-b526-4712-a68b-47c0c7e39073`
+- Installed payload/app-server PIDs: 46460 / 46470
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
+  residue; this delivery does not claim it is clean.
