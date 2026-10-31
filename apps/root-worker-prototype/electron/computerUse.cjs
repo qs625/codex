@@ -4897,6 +4897,5 @@ module.exports = {
   runNativeComputerUseAppHost,
   runNativeComputerUseService,
   nativeComputerUseServiceSocketPath,
-  targetMismatch,
   shouldAllowComputerUseAction: (action) => classifyComputerUseAction(normalizeAction(action)),
 };
