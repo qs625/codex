@@ -23,45 +23,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `5c281a980` (merge `f024bb1ba`)
   pending_capsule_delivery: true
 
-- id: `round33-electron-browser-panel-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round33-electron-browser-panel-surface`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round32 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelSurface.cjs` and direct tests/callers
-  base_commit: `7a73ab562`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round33-electron-browser-navigation-state`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round33-electron-browser-navigation-state`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round32 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelNavigationState.cjs` and direct tests/callers
-  base_commit: `7a73ab562`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round33-electron-local-file-preview`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round33-electron-local-file-preview`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round32 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/localFilePreview.cjs` and direct tests/callers
-  base_commit: `7a73ab562`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
 ## Installed Runtime Slice
 
 - release: `sha256:8ceeeb5917f02d47aca4561f351633fd53a035a08d91689aeb5c2296c222bcfb`
@@ -142,6 +103,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round31 thread lifecycle status is a clean NO-GO: the production normalizer, private final-status normalizer, and direct-test Done-boundary export are all live contract surfaces.
 - Round32 turn start is a clean NO-GO: all exports and private helpers participate in live turn-start request, runtime overlay, resume, or service-tier precedence semantics.
 - Round32 local directory watch is a clean NO-GO: both exports, all coordinator methods, and private closures/state participate in watch, debounce, stale-event filtering, error, or cleanup behavior.
+- Round33 Browser panel surface is a clean NO-GO: all 15 exports have production callers and the private attached-tab helper has three bookkeeping callers.
+- Round33 Browser navigation state is a clean NO-GO: all 11 exports and both private helpers participate in navigation, timeout, redirect, URL safety, race, or direct contract-test paths.
+- Round33 local file preview is a clean NO-GO: all four exports are production or internal/direct-test contracts for PDF MIME, opaque URLs, protocol authority, and preview projection.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
