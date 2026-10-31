@@ -51,32 +51,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `535c382d2` (merge `9033540cda`)
   pending_capsule_delivery: true
 
-- id: `round37-electron-lsp-status`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round37-electron-lsp-status`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round36 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/lsp/status.cjs` and direct tests/callers
-  base_commit: `acfd5b326`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round37-electron-lsp-file-target`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round37-electron-lsp-file-target`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round36 merged; checkout synchronized
-  files: `apps/root-worker-prototype/electron/lsp/fileTarget.cjs` and direct tests/callers
-  base_commit: `acfd5b326`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round37-electron-review-image-preview`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -85,10 +59,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round36 merged; checkout synchronized
   files: `apps/root-worker-prototype/electron/reviewImagePreview.cjs` and direct tests/callers
   base_commit: `acfd5b326`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round36/37 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; focused review-image tests pass 14/14; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `2cd16c293` (merge `062e3fcbf`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -177,6 +152,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round35 local Markdown image is a clean NO-GO: all exports and private items participate in IPC, path security, Windows path compatibility, MIME/signature validation, size bounds, or typed errors.
 - Round35 thread snapshots is a clean NO-GO: both exports and all private helpers participate in persisted/live normalization, merge authority, item matching, or ordering.
 - Round35 Git panel parsing is a clean NO-GO: all 15 exports are production-used or whole-object re-exported, and all private graph helpers are live parsing dependencies.
+- Round37 LSP status is a clean NO-GO: all five exports have direct production lifecycle callers and direct tests; the module has no private helper.
+- Round37 LSP file target is a clean NO-GO: its class export, factories, projection methods, manager re-export identity, and instance shape are all live contracts.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
