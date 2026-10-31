@@ -424,6 +424,26 @@ function makeEmptyInitContextItem(
   };
 }
 
+function makeCompactionInitContextItem(
+  id: string,
+): Extract<ThreadItem, { type: "injectedContext" }> {
+  return {
+    ...makeInitContextItem(id),
+    kind: "compactionBoundary",
+    injectionReason: "compaction",
+  };
+}
+
+function makeEmptyCompactionInitContextItem(
+  id: string,
+): Extract<ThreadItem, { type: "injectedContext" }> {
+  return {
+    ...makeEmptyInitContextItem(id),
+    kind: "compactionBoundary",
+    injectionReason: "compaction",
+  };
+}
+
 function makeInitializationToolsItem(
   id: string,
   text = "[]",
@@ -4690,7 +4710,7 @@ test("upsertThread accepts source-proven compact snapshots", () => {
         ]),
         makeTurn("turn-compact", [
           makeCompactItem("compact-1"),
-          makeInitContextItem("ctx-1"),
+          makeCompactionInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
         ]),
       ],
@@ -4953,7 +4973,7 @@ test("upsertThread normalizes source-proven compact snapshots at the marker", ()
         makeTurn("turn-compact", [
           makeAgentMessage("compact-summary", "summarizing old context"),
           makeCompactItem("compact-1"),
-          makeInitContextItem("ctx-1"),
+          makeCompactionInitContextItem("ctx-1"),
           makeAgentMessage("after-compact", "continued"),
         ]),
       ],
@@ -5014,7 +5034,7 @@ test("mergeThreadSnapshot accepts source-proven same-turn compact history", () =
         makeTurn("turn-compact", [
           makeUserMessage("user-compact", "trigger compact"),
           makeCompactItem("compact-1"),
-          makeInitContextItem("ctx-1"),
+          makeCompactionInitContextItem("ctx-1"),
           makeAgentMessage("assistant-after-compact", "visible after compact"),
           makeCommandExecution({
             id: "cmd-after-compact",
@@ -5509,6 +5529,8 @@ test("typed provisional compact summary streams before the first marker commits"
     {
       type: "injectedContext",
       id: "compact-context",
+      kind: "compactionBoundary",
+      injectionReason: "compaction",
       title: "Compact Context",
       preview: "Compaction tools",
       sections: [{ label: "Tools", text: "[]" }],
@@ -5663,7 +5685,7 @@ test("typed provisional compact summary streams before the first marker commits"
   const withPostCompactContext = updateThreadItem(
     markerCompleted,
     "turn-compact",
-    makeInitContextItem("post-compact-context"),
+    makeCompactionInitContextItem("post-compact-context"),
   );
   const withPostCompactMessage = updateThreadItem(
     withPostCompactContext,
@@ -5735,6 +5757,8 @@ test("typed compact start repairs a snapshot marker without duplicating its plac
     {
       type: "injectedContext",
       id: "compact-context",
+      kind: "compactionBoundary",
+      injectionReason: "compaction",
       title: "Compact Context",
       preview: "Compaction tools",
       sections: [{ label: "Tools", text: "[]" }],
@@ -5765,7 +5789,7 @@ test("later provisional compact immediately replaces committed primary and retra
       makeTurn("turn-compact", [
         { ...makeCompactItem("compact-a"), completedAtMs: 1_000 },
         makeAgentMessage("compact-a:summary", "summary a"),
-        makeInitContextItem("context-a"),
+        makeCompactionInitContextItem("context-a"),
         makeAgentMessage("agent-a", "output a"),
       ]),
     ],
@@ -5877,7 +5901,7 @@ test("latest provisional compact hides an older provisional summary until rollba
   const withContinuation = updateThreadItem(
     secondStreamed,
     "turn-compact",
-    makeInitContextItem("context-b"),
+    makeCompactionInitContextItem("context-b"),
   );
   const withLateFirstSummary = updateThreadItem(
     withContinuation,
@@ -6079,7 +6103,7 @@ test("newer completed-only compact notification creates the live display pair", 
   const withFreshInitContext = updateThreadItem(
     duplicateCompleted,
     "turn-current-compact",
-    makeInitContextItem("fresh-context"),
+    makeCompactionInitContextItem("fresh-context"),
     { completedAtMs: 13_001 },
   );
 
@@ -6817,7 +6841,7 @@ test("timestamp-free server snapshot commits a matching local provisional compac
       makeTurn("turn-compact", [
         makeCompactItem("compact-1"),
         makeAgentMessage("compact-1:summary", "summary"),
-        makeInitContextItem("ctx-1"),
+        makeCompactionInitContextItem("ctx-1"),
         makeAgentMessage("after-compact", "continued"),
       ]),
     ],
@@ -7248,7 +7272,7 @@ test("compact-triggering turn keeps same-turn output after compact even when thr
         ...makeTurn("turn-compact", [
           makeUserMessage("user-compact", "trigger compact"),
           makeCompactItem("compact-1"),
-          makeInitContextItem("ctx-1"),
+          makeCompactionInitContextItem("ctx-1"),
         ]),
         status: "running" as const,
         completedAt: null,
@@ -7396,7 +7420,7 @@ test("updateThreadItem preserves live init context notifications after compact",
   const updated = updateThreadItem(
     thread,
     "turn-compact",
-    makeInitContextItem("init-after-compact"),
+    makeCompactionInitContextItem("init-after-compact"),
   );
 
   assert.deepEqual(
@@ -7864,7 +7888,7 @@ test("source-proven compact snapshots prune items before a late marker", () => {
               completedAtMs: 12_000,
             },
             makeAgentMessage("compact-1:summary", "compact summary"),
-            makeInitContextItem("ctx-1"),
+            makeCompactionInitContextItem("ctx-1"),
           ]),
           status: "running" as const,
           completedAt: null,
@@ -7919,7 +7943,7 @@ test("source-proven compact snapshots drop same-turn output before a late marker
               completedAtMs: 12_000,
             },
             makeAgentMessage("compact-1:summary", "compact summary"),
-            makeInitContextItem("ctx-1"),
+            makeCompactionInitContextItem("ctx-1"),
           ]),
           status: "running" as const,
           completedAt: null,
@@ -8039,7 +8063,7 @@ test("active compact head keeps strictly later follow-up user item visible", () 
       makeTurn("turn-compact", [
         compact,
         makeAgentMessage("compact-1:summary", "compact summary"),
-        makeInitContextItem("ctx-1"),
+        makeCompactionInitContextItem("ctx-1"),
       ]),
     ],
     stats: { compactionCount: 1 },
@@ -8136,7 +8160,7 @@ test("recovered compact running turn keeps live assistant after post-compact use
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
-          makeEmptyInitContextItem("ctx-1"),
+          makeEmptyCompactionInitContextItem("ctx-1"),
           makeUserMessage("user-after-compact", "continue after restart"),
         ]),
         status: "running" as const,
@@ -8180,7 +8204,7 @@ test("recovered compact running turn keeps live tool output after post-compact u
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
-          makeEmptyInitContextItem("ctx-1"),
+          makeEmptyCompactionInitContextItem("ctx-1"),
           makeUserMessage("user-after-compact", "continue after restart"),
         ]),
         status: "running" as const,
@@ -8227,7 +8251,7 @@ test("recovered compact running turn keeps later live visible items after post-c
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
-          makeEmptyInitContextItem("ctx-1"),
+          makeEmptyCompactionInitContextItem("ctx-1"),
           makeUserMessage("user-after-compact", "continue after restart"),
         ]),
         status: "running" as const,
@@ -8343,7 +8367,7 @@ test("recovered compact thread keeps snapshotted second live user turn and later
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
-          makeEmptyInitContextItem("ctx-1"),
+          makeEmptyCompactionInitContextItem("ctx-1"),
           makeUserMessage("user-recovery", "recover after restart"),
         ]),
         status: "running" as const,
@@ -8418,7 +8442,7 @@ test("recovered compact thread accepts second live user turn snapshot", () => {
             ...makeCompactItem("compact-1"),
             completedAtMs: 12_000,
           },
-          makeEmptyInitContextItem("ctx-1"),
+          makeEmptyCompactionInitContextItem("ctx-1"),
           makeUserMessage("user-recovery", "recover after restart"),
         ]),
         status: "running" as const,
@@ -8525,7 +8549,7 @@ test("active compact thread rejects untimed missing command but keeps later chil
           completedAtMs: 12_000,
         },
         makeAgentMessage("compact-1:summary", "compact summary"),
-        makeInitContextItem("ctx-1"),
+        makeCompactionInitContextItem("ctx-1"),
       ]),
       {
         ...makeTurn("turn-user", [
@@ -8904,7 +8928,7 @@ test("late compact turn snapshot preserves existing live follow-up cells", () =>
         completedAtMs: 2_000,
       },
       makeAgentMessage("compact-1:summary", "compact summary"),
-      makeInitContextItem("ctx-1"),
+      makeCompactionInitContextItem("ctx-1"),
     ]),
     startedAt: null,
     completedAt: null,
@@ -9351,7 +9375,7 @@ test("conversation and right-panel analysis project only the active compact segm
             status: "completed",
           },
           makeCompactItem("compact-1"),
-          makeInitContextItem("ctx-1"),
+          makeCompactionInitContextItem("ctx-1"),
           {
             type: "fileChange" as const,
             id: "same-turn-post-compact-file",
