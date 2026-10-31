@@ -9,30 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round66-updater-final-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round66-updater-final-audit`
-  task_type: `refactor-code-health`
-  depends_on: `round65-installed-effective`
-  files: `apps/root-worker-prototype/electron/installedArtifactUpdate.cjs`
-  base_commit: `68ca63ca4`
-  status: `in_progress`
-  next_action: final caller-complete export/private inventory; one bounded narrowing or clean NO-GO.
-  validation: pending
-  commit: pending
-- id: `round66-workspace-final-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round66-workspace-final-audit`
-  task_type: `refactor-code-health`
-  depends_on: `round65-installed-effective`
-  files: `apps/root-worker-prototype/electron/workspace.cjs`
-  base_commit: `68ca63ca4`
-  status: `in_progress`
-  next_action: final caller-complete remaining-export/private inventory; one bounded narrowing or clean NO-GO.
-  validation: pending
-  commit: pending
+- id: `round66-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `e7a775c31d`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
+  base_commit: `6875256f0`
+  status: `pending_capsule_delivery`
+  next_action: build the complete Runtime Capsule from canonical, request one restart, validate control/process/manifest/UI evidence, archive the delivery, and synchronize clean fixed checkouts.
+  validation: Fixed reviewer PASS; updater/worker/package/native-helper/codesign suites, related CJS syntax, Electron entry, production build, and `git diff --check` PASS.
+  commit: `9d2aac61c`; merged by `e7a775c31d`
 
 ## Installed Runtime Slice
 
@@ -118,6 +106,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round64 workspace privatizes only the zero-caller async `ensureWorkspaceExists` export in `5762ad27d`; the function, recursive mkdir, return path, error propagation, and internal `ensureDefaultWorkspace` call remain unchanged.
 - Round65 Runtime Capsule final audit is a caller-complete clean NO-GO. All six remaining exports have production packaging/updater or direct-test consumers, and every private constant/helper is live in manifest, entry, symlink, canonical-preimage, validation, ordering, or security chains. Do not repeat unless callers or contract materially change.
 - Round65 workspace privatizes only the zero-caller `isSourceWorkspaceSync` export in `3c213b89c`; the predicate and both internal source-workspace resolution calls remain unchanged.
+- Round66 installed artifact updater privatizes only the zero-caller `buildRuntimeSources` export in `9d2aac61c`; the function and internal update orchestration call remain unchanged. Its final caller-complete audit is closed; do not repeat unless callers or contract materially change.
+- Round66 workspace final audit is a caller-complete clean NO-GO. All nine remaining exports, four private functions, and four private constants are live through production, direct lifecycle tests, worker/package consumers, or internal workspace/instruction chains. Do not repeat unless callers or module boundary materially change.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
