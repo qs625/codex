@@ -385,5 +385,4 @@ module.exports = {
   isMountedVolumeOutput,
   shouldUseFinderLayout,
   toAppleScriptString,
-  waitForFileExists,
 };
