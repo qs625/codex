@@ -17,10 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/threadAnalysis.ts` and direct callers/tests only
   base_commit: `d309dba0e`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the options alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round87 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner ThreadAnalysis/RightPanel tests, production build, format-equivalence, and diff checks PASS; canonical combined suite 395/395 PASS and production build PASS (435 modules, only the existing >500 kB chunk warning)
+  commit: owner `be6f3ba9f0ec10dd472ec5e33a2b5ab563d81048`; merge `9d7042fd5`
 - id: round87-context-inspector-ui-state
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,10 +29,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/contextInspector.ts` and direct callers/tests only
   base_commit: `d309dba0e`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the UI-state alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round87 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner ContextInspector 10/10, RightPanel 125/125, target strict TypeScript, production build, format-equivalence, and diff checks PASS; canonical combined suite 395/395 PASS and production build PASS
+  commit: owner `c4196c9e88959a93faf3d0247254a8b838b647c9`; merge `4b15cc2c2`
 - id: round87-conversation-bottom-follow-update
   owner: owner_dev_3
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -41,10 +41,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/conversationScroll.ts` and direct callers/tests only
   base_commit: `d309dba0e`
-  status: dispatched
-  next_action: complete caller/test/package/generated/prior-change inventory; narrow only the bottom-follow update alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round87 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete and Round79 history inventory plus fixed reviewer PASS; owner scroll/conversation/search/virtualization/core/compaction/performance tests, target strict TypeScript, production build, Prettier, and diff checks PASS; canonical combined suite 395/395 PASS and production build PASS
+  commit: owner `2a9f233f4babce4a7bf3de9c9f3917dbd5f5600a`; merge `5a8fa1af2`
 
 ## Installed Runtime Slice
 
