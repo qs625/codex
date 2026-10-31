@@ -9,44 +9,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round28-electron-thread-create-name`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round28-electron-thread-create-name`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round26 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/threadCreateName.cjs` and direct test
-  base_commit: `0009d4f16`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round28-electron-thread-read-response`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round28-electron-thread-read-response`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round26 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/threadReadResponse.cjs` and direct test
-  base_commit: `0009d4f16`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round28-electron-preload-subscriptions`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round28-electron-preload-subscriptions`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round26 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/preloadSubscriptions.cjs` and direct tests/callers
-  base_commit: `0009d4f16`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+None. Round28 closed as three caller-complete clean NO-GO audits.
 
 ## Installed Runtime Slice
 
@@ -114,6 +77,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round27 environment is a clean NO-GO: both exports have production or direct-test callers, every private helper/state item participates in PATH composition, and macOS/non-macOS behavior remains directly covered.
 - Round27 home defaults is a clean NO-GO: the production entry and all private helpers are live; the two otherwise unimported finder exports are intentional CommonJS owner APIs whose external consumers cannot be safely excluded.
 - Round27 source assertions is a clean NO-GO: all three exports are live test infrastructure with direct structure-test callers, and the module has no private helper.
+- Round28 thread-create naming is a clean NO-GO: the sole export is live production/test wiring, and its private placeholder constant implements required chat-name fallback.
+- Round28 thread-read response is a clean NO-GO: its sole export is live IPC/hydration wiring, and the whole-response spread intentionally preserves current and future top-level metadata.
+- Round28 preload subscriptions is a clean NO-GO: its sole export is live direct-test infrastructure, while the packaged preload must remain sandbox-self-contained and cannot require the helper.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
