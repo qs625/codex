@@ -59,10 +59,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: round2 Electron merged; checkout sync required
   files: one bounded Electron helper module excluding all prior Round1/Round2 areas
   base_commit: latest synchronized canonical
-  status: pending_sync
-  next_action: Synchronize, inventory one fresh dead or over-exported private surface, and implement at most one minimal cleanup after fixed review.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round2/Round3 batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; environment tests 6/6, syntax/entry gates, Prettier, production build, and diff check pass.
+  commit: `a8ea60d15` (merge `a7bc8fd82`)
+  pending_capsule_delivery: true
 
 - id: `round3-frontend-private-surface`
   owner: `/self/owner_dev`
@@ -72,10 +73,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: round2 frontend merged; checkout sync required
   files: one bounded frontend utility outside prior and retained NO-GO areas
   base_commit: latest synchronized canonical
-  status: pending_sync
-  next_action: Synchronize, inventory one fresh dead or over-exported private surface, and implement at most one minimal cleanup after fixed review.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round2/Round3 batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS after final formatted-diff review; run-config tests 7/7, Prettier, production build, and diff check pass. Full TypeScript check retains unrelated baseline errors.
+  commit: `f946e3b35` (merge `daae2446a`)
+  pending_capsule_delivery: true
 
 - id: `round3-rust-private-surface`
   owner: `/self/owner_dev_2`
@@ -85,10 +87,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: round2 Rust merged; checkout sync required
   files: one bounded non-TUI Rust module outside schema/persistence/lifecycle
   base_commit: latest synchronized canonical
-  status: pending_sync
-  next_action: Synchronize, inventory one fresh private dead surface or needless work, and implement at most one minimal cleanup after fixed review.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round2/Round3 batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; plugin-service marketplace tests, scoped rustfmt, app-server debug build, and diff check pass.
+  commit: `15fc8b522` (merge `3486cf75d`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
