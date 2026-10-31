@@ -236,5 +236,4 @@ module.exports = {
   buildRunInvocation,
   escapePowerShellPath,
   packagePlatformApp,
-  preparePlatformPackageResources,
 };
