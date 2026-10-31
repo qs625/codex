@@ -17,7 +17,7 @@ pub(crate) struct LinuxSleepInhibitor {
     missing_backend_logged: bool,
 }
 
-pub(crate) use LinuxSleepInhibitor as SleepInhibitor;
+pub(super) use LinuxSleepInhibitor as SleepInhibitor;
 
 #[derive(Debug, Default)]
 enum InhibitState {
