@@ -21,6 +21,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   next_action: batch these low-risk type-only cleanups into the next complete Runtime Capsule before final closure.
   validation: All fixed reviewers PASS. Canonical focused tests 224/224, target checks, production builds, formatting, and diff checks PASS. Full project typecheck remains baseline debt.
   commit: `2c9302b70`, `9009fe910`, `63b0ad5cf`; merged by `7046951a7`
+- id: `round80-context-usage-detail-types-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round80-context-usage-detail-types-audit`
+  task_type: `refactor-code-health`
+  depends_on: `b5e73438e`
+  files: `apps/root-worker-prototype/src/lib/contextUsage.ts`
+  base_commit: `b5e73438e`
+  status: `in_progress`
+  next_action: narrow only module-owned tool-breakdown and trend detail types after fixed review.
+  validation: reviewer-first, then focused context-usage/consumer tests, target checks/build/format/diff.
+  commit: pending
+- id: `round80-thread-analysis-section-types-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round80-thread-analysis-section-types-audit`
+  task_type: `refactor-code-health`
+  depends_on: `b5e73438e`
+  files: `apps/root-worker-prototype/src/lib/threadAnalysis.ts`
+  base_commit: `b5e73438e`
+  status: `in_progress`
+  next_action: narrow only module-owned monitor/schedule nested detail types after complete caller inventory.
+  validation: reviewer-first, then focused thread-analysis/RightPanel tests, target checks/build/format/diff.
+  commit: pending
+- id: `round80-context-inspector-ui-action-type-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round80-context-inspector-ui-action-type-audit`
+  task_type: `refactor-code-health`
+  depends_on: `b5e73438e`
+  files: `apps/root-worker-prototype/src/lib/contextInspector.ts`
+  base_commit: `b5e73438e`
+  status: `in_progress`
+  next_action: narrow only the UI action type if consumers rely on structural inference.
+  validation: reviewer-first, then focused context-inspector/consumer tests, target checks/build/format/diff.
+  commit: pending
 
 ## Installed Runtime Slice
 
