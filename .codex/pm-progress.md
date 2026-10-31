@@ -43,10 +43,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: bounded frontend helper/module outside retained NO-GO areas
   base_commit: `e7c3b6c0995d96ba27aa556a190aafb922e22dbe`
-  status: assigned
-  next_action: Inventory a fresh zero-caller helper/export or redundant wrapper, implement at most one minimal deletion/narrowing, obtain fixed-reviewer PASS, then validate.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next complete Runtime Capsule with the inserted product removal.
+  validation: Fixed reviewer PASS; adjacent icon consumer test 11/11, Prettier, production build, and diff check pass. Full `tsc --noEmit` remains blocked by unrelated baseline App/annotation/test errors.
+  commit: `7aba2ab9e` (merge `dfa381a48`)
+  pending_capsule_delivery: true
 
 - id: `round1-rust-dead-surface`
   owner: `/self/owner_dev_2`
@@ -56,10 +57,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: bounded Rust module outside schema, persistence, and lifecycle state machines
   base_commit: `e7c3b6c0995d96ba27aa556a190aafb922e22dbe`
-  status: assigned
-  next_action: Inventory a fresh private zero-caller method/wrapper or needless clone, implement at most one minimal behavior-preserving cleanup, obtain fixed-reviewer PASS, then validate.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next complete Runtime Capsule with the inserted product removal.
+  validation: Fixed reviewer PASS; pending replay focused test and codex-cli build pass. Full TUI lib suite is blocked by a pre-existing stack overflow; stable rustfmt cannot apply the repository nightly import grouping, while the target file has no format diff.
+  commit: `a5cff9dc3` (merge `4ff953b96`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
