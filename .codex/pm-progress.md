@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round50 closed with three caller-complete clean NO-GO audits
-and no code diff, review, test, merge, or Capsule obligation.
+- id: `round51-home-defaults`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round51-home-defaults`
+  task_type: electron_config_leaf_private_surface_audit
+  depends_on: Round50 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/homeDefaults.cjs` and direct tests/callers
+  base_commit: `3417297c7`
+  status: in_progress
+  next_action: Complete caller/env/path/platform inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round51-payload-launch`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round51-payload-launch`
+  task_type: electron_runtime_security_leaf_private_surface_audit
+  depends_on: Round50 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/payloadLaunch.cjs` and direct tests/callers
+  base_commit: `3417297c7`
+  status: in_progress
+  next_action: Complete caller/process/event inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round51-turn-start`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round51-turn-start`
+  task_type: electron_runtime_leaf_private_surface_audit
+  depends_on: Round50 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/turnStart.cjs` and direct tests/callers
+  base_commit: `3417297c7`
+  status: in_progress
+  next_action: Complete caller/request/config inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
