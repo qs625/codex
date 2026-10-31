@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round44 closed with three caller-complete clean NO-GO audits
-and no code diff, review, test, merge, or Capsule obligation.
+- id: `round45-local-markdown-image`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round45-local-markdown-image`
+  task_type: electron_security_leaf_private_surface_audit
+  depends_on: Round44 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localMarkdownImage.cjs` and direct tests/callers
+  base_commit: `722790b17`
+  status: in_progress
+  next_action: Complete caller/path/protocol inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round45-browser-panel-config`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round45-browser-panel-config`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round44 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelConfig.cjs` and direct tests/callers
+  base_commit: `722790b17`
+  status: in_progress
+  next_action: Complete caller/env/config inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round45-system-notification`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round45-system-notification`
+  task_type: electron_platform_leaf_private_surface_audit
+  depends_on: Round44 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/systemNotification.cjs` and direct tests/callers
+  base_commit: `722790b17`
+  status: in_progress
+  next_action: Complete caller/event/platform inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
