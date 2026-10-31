@@ -9,8 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round81 is installed-effective; another bounded tranche may be
-selected only while the goal window remains open and no delivery is in flight.
+- id: round82-message-submission-attempt-type
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round82-message-submission-attempt-type-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/sendMessageFlow.ts` and direct callers/tests only
+  base_commit: `721e979d2`
+  status: dispatched
+  next_action: complete caller/test/package/generated/dynamic inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round82-file-preview-browser-result-type
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round82-file-preview-browser-result-type-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/useFilePreviewController.ts` and direct callers/tests only
+  base_commit: `721e979d2`
+  status: dispatched
+  next_action: complete caller/test/preload/IPC/package inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round82-voice-realtime-notification-type
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round82-voice-realtime-notification-type-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.ts` and direct callers/tests only
+  base_commit: `721e979d2`
+  status: dispatched
+  next_action: complete caller/test/preload/IPC/package inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
