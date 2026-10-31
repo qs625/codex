@@ -214,7 +214,6 @@ function normalizeString(value) {
 module.exports = {
   createRuntimeLauncher,
   invokeLauncher,
-  invokeLauncherRequest,
   normalizeSelectionResult,
   normalizeStatusResult,
   resolveRuntimeLauncherPath,
