@@ -55,7 +55,7 @@ export type WorkflowRunView = {
   timeline: WorkflowTimelineItem[];
 };
 
-export type WorkflowPanelViewModel = {
+type WorkflowPanelViewModel = {
   selectedRun: WorkflowRunView | null;
   runs: WorkflowRunView[];
   availableWorkflows: WorkflowSummary[];
