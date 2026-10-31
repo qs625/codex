@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- No active tranche. Round72 is installed-effective. Before the 10:00 cutoff,
-  select another bounded tranche only after all fixed checkouts are synchronized
-  and no delivery is in flight.
+- id: `round73-active-commands-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round73-active-commands-audit`
+  task_type: `code-health`
+  depends_on: `8ce28a106`
+  files: `apps/root-worker-prototype/src/lib/activeCommands.ts`, direct tests only
+  base_commit: `8ce28a106`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round73-workspace-tabs-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round73-workspace-tabs-audit`
+  task_type: `code-health`
+  depends_on: `8ce28a106`
+  files: `apps/root-worker-prototype/src/lib/workspaceTabs.ts`, direct tests only
+  base_commit: `8ce28a106`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round73-slash-menu-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round73-slash-menu-audit`
+  task_type: `code-health`
+  depends_on: `8ce28a106`
+  files: `apps/root-worker-prototype/src/lib/slashMenu.ts`, direct tests only
+  base_commit: `8ce28a106`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
