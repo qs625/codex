@@ -9,32 +9,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round40-electron-lsp-adapters`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round40-electron-lsp-adapters`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round38/39 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/lsp/adapters.cjs` and direct tests/callers
-  base_commit: `a5d36e6b6`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round40-electron-local-html-document`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round40-electron-local-html-document`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round38/39 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/localHtmlDocument.cjs` and direct tests/callers
-  base_commit: `a5d36e6b6`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round40-electron-computer-use`
   owner: `/self/owner_dev_3`
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -43,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round38/39 installed-effective; checkout synchronized
   files: `apps/root-worker-prototype/electron/computerUse.cjs` and direct tests/callers
   base_commit: `a5d36e6b6`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; canonical Computer Use, overlay, native, and MCP suites pass; syntax, Electron entry gate, production build, residual scan, and exact diff checks pass.
+  commit: `390657705` (merge `0655e6615`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -139,6 +114,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round37 LSP file target is a clean NO-GO: its class export, factories, projection methods, manager re-export identity, and instance shape are all live contracts.
 - Round38 remote debugging proxy is a clean NO-GO: all nine exports and 47 top-level/closure functions have production, direct-test, or lifecycle/security callers.
 - Round38 Browser page annotation is a clean NO-GO: all eight exports and eight private helpers participate in main/preload wiring, typed bounds, or top-frame/generation trust gates.
+- Round40 LSP adapters is a clean NO-GO: its sole export, private constants, and all five adapter objects are consumed through production selection and dynamic adapter properties.
+- Round40 local HTML document is a clean NO-GO: all five exports, four registry closures, and private helpers participate in canonical containment, opaque identity, asset authority, or direct contracts.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
