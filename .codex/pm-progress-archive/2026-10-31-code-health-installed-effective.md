@@ -658,3 +658,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, sidebars and Tools, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+
+## Round62 installed-effective addendum
+
+- `150e00876` privatized the zero-caller Runtime Capsule preimage export; `cd1bcd9fc` privatized the zero-caller Morpheus-home instructions-directory export. Both fixed reviewers passed.
+- Runtime Capsule 2/2, workspace/self 28/28, related CJS syntax and path assertions, Electron entry, production builds, manifest, executable, and deep strict signature validation passed.
+- Canonical source `c5623c94f336444546ac453cae4066baeed0c275` activated as `sha256:5ea1d9ba26ba0ab1eea8f911543d555b64b2ffd2b7a4b29b731eb37647976254`.
+- Restart `call_c03bb9c8e18a441894a1488e6b5a5e9d` committed activation `985cac95-ec9b-45d8-a3ae-86fe0f3d7e06`; payload PID 82805 and app-server PID 82809 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, sidebars and Tools, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
