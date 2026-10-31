@@ -23,6 +23,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `c1cabd535` (merge `481327bf5`)
   pending_capsule_delivery: true
 
+- id: `round23-output-truncation-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round23-output-truncation-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round22 merge complete; checkout synchronized
+  files: `codex-rs/utils/output-truncation`
+  base_commit: `6d30c1930`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round23-sandbox-summary-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round23-sandbox-summary-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round22 merge complete; checkout synchronized
+  files: `codex-rs/utils/sandbox-summary`
+  base_commit: `6d30c1930`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round23-electron-local-markdown-image`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round23-electron-local-markdown-image`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round22 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localMarkdownImage.cjs` and direct test
+  base_commit: `6d30c1930`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:e9ed08d58f9168a3f923bbcc59ea96216bcf6d5dfa79c4482fcc3aa0d4c17647`
