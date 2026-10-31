@@ -9,19 +9,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round5-rust-leaf-utility-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round5-rust-leaf-utility-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round4 merge complete; checkout synchronized
-  files: at most one bounded leaf utility crate among ansi-escape, arg0, or async-utils
-  base_commit: `ccd798947`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
-  validation: pending
-  commit: pending
-
 - id: `round5-rust-file-git-surface`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -30,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round4 merge complete; checkout synchronized
   files: at most one bounded crate among git-info, git-baseline, or file-search
   base_commit: `ccd798947`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule after the independent terminal test debt is closed.
+  validation: Fixed reviewer PASS; targeted rustfmt, codex-git-info tests, and diff check pass.
+  commit: `a6755a0fe` (merge `23188b010`)
+  pending_capsule_delivery: true
 
 - id: `round5-electron-private-surface`
   owner: `/self/owner_dev_3`
@@ -43,8 +31,22 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round4 merge complete; checkout synchronized
   files: one bounded Electron helper excluding all prior Round1-Round4 modules and protected runtime/startup areas
   base_commit: `ccd798947`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule after the independent terminal test debt is closed.
+  validation: Fixed reviewer PASS; replay-focused tests 8/8, syntax/entry gate, production build, and diff check pass. Full terminalPanel suite has one deterministic pre-existing stale main.cjs text assertion; target Prettier has two pre-existing non-hunk formatting differences.
+  commit: `6de34b684` (merge `8bc779943`)
+  pending_capsule_delivery: true
+
+- id: `round5-terminal-test-debt`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `fix/round5-terminal-test-debt`
+  task_type: test_contract_repair
+  depends_on: Round5 Electron merge; checkout synchronization
+  files: `apps/root-worker-prototype/electron/terminalPanel.test.cjs` and only directly required production evidence
+  base_commit: latest synchronized canonical
+  status: pending_sync
+  next_action: Reproduce the stale `isClientRelaunchNotification` assertion, establish the current routing contract, obtain independent review, and make the smallest test-only repair if production behavior is already correct.
   validation: pending
   commit: pending
 
@@ -100,6 +102,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - The 34-item `thread.test.ts` baseline debt is closed; the canonical suite passes 348/348.
 - Generic namespaced dynamic tools currently lack a canonical `item/completed` projection. Their request, response submission, provider follow-up, and turn completion work; the unnamespaced path retains completed-item coverage. This is independent of the codex_apps removal.
 - Round4 frontend private-surface inventory is a clean NO-GO: remaining low-reference exports either have real production consumers, fall in explicit broad/UI/runtime exclusions, or are recent ownership hotspots. The fixed reviewer found no fresh safe candidate; no code or empty commit was produced.
+- Round5 leaf Rust inventory is a clean NO-GO: ansi-escape, arg0, and async-utils retain real public, cross-crate, function-item, cancellation, or platform-specific consumers. The fixed reviewer confirmed that the Windows/MSVC arg0 gate cannot be replaced with host-only evidence.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
