@@ -9,44 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round75-file-tree-live-refresh-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round75-file-tree-live-refresh-audit`
-  task_type: `code-health`
-  depends_on: `467ba3695`
-  files: `apps/root-worker-prototype/src/lib/fileTreeLiveRefresh.ts`, direct tests only
+- id: `round75-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `4460f0032`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
   base_commit: `467ba3695`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round75-send-message-payload-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round75-send-message-payload-audit`
-  task_type: `code-health`
-  depends_on: `467ba3695`
-  files: `apps/root-worker-prototype/src/lib/sendMessagePayload.ts`, direct tests only
-  base_commit: `467ba3695`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round75-terminal-replay-reconciliation-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round75-terminal-replay-reconciliation-audit`
-  task_type: `code-health`
-  depends_on: `467ba3695`
-  files: `apps/root-worker-prototype/src/lib/terminalReplayReconciliation.ts`, direct tests only
-  base_commit: `467ba3695`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: build complete Capsule, request one restart, validate installed evidence, archive, clean staging, and synchronize fixed checkouts.
+  validation: All fixed reviewers PASS. File-tree/controller 11/11, send payload/wire 35/35, terminal replay 7/7, target strict checks, changed-file formatting, production builds, and diff checks PASS. Full project typecheck and unrelated unchanged-file formatting remain baseline debt.
+  commit: `b53b43176`, `7c530ab37`, `002080f12`; merged by current main `4460f0032`
 
 ## Installed Runtime Slice
 
