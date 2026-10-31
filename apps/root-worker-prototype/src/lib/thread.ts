@@ -686,7 +686,7 @@ export function getThreadAncestorIds(threads: Thread[], threadId: string) {
   return ancestorIds;
 }
 
-export type SidebarNavigationIndex = {
+type SidebarNavigationIndex = {
   expandableThreadIds: string[];
   parentThreadIdByThreadId: ReadonlyMap<string, string | null>;
   projectIdByThreadId: ReadonlyMap<string, string>;
