@@ -17,10 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/thread.ts` and direct callers/tests only
   base_commit: `9ddcca830`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the lifecycle status-class alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round86 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner thread/navigation/sidebar/performance 359/359, production build, format-equivalence, and diff checks PASS; canonical combined suite 620/620 PASS and production build PASS (435 modules, only the existing >500 kB chunk warning)
+  commit: owner `7f452cf3eb9518cae44c26f655c00cedec09b54d`; merge `787b7d2cf`
 - id: round86-thread-tree-selection-reveal-state
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,10 +29,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/threadTreeExpansionPreferences.ts` and direct callers/tests only
   base_commit: `9ddcca830`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the reveal-state alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round86 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner expansion 10/10 plus App/sidebar/AgentTree 362/362, target strict TypeScript, production build, Prettier, and diff checks PASS; canonical combined suite 620/620 PASS and production build PASS
+  commit: owner `ed60f1c1aafcbad1edaf3448b1e16fe4bc4f0b77`; merge `8aff964cf`
 - id: round86-conversation-search-query-issue
   owner: owner_dev_3
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -41,10 +41,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/conversationSearch.ts` and direct callers/tests only
   base_commit: `9ddcca830`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the query-issue alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round86 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner search/core/UI/compaction/performance tests, target strict TypeScript, production build, Prettier, and diff checks PASS; canonical combined suite 620/620 PASS and production build PASS
+  commit: owner `e9edab5a60b57d16d00ba9d01a9b57604db4d7a0`; merge `2eba7fddd`
 
 ## Installed Runtime Slice
 
