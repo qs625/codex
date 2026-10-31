@@ -649,7 +649,7 @@ mod tests {
         async fn refresh(
             &self,
             _context: ExternalAuthRefreshContext,
-        ) -> Result<ExternalAuthTokens, ExternalAuthRefreshError> {
+        ) -> std::result::Result<ExternalAuthTokens, ExternalAuthRefreshError> {
             Err(ExternalAuthRefreshError::transient(std::io::Error::other(
                 "external auth became unavailable",
             )))
