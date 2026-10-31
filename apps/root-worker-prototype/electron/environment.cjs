@@ -142,8 +142,6 @@ function usableShell(shell) {
 }
 
 module.exports = {
-  MACOS_COMMON_PATHS,
   buildDesktopEnvironment,
   buildDesktopPath,
-  readLoginShellPathSync,
 };
