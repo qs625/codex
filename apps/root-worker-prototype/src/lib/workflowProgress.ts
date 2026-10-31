@@ -31,7 +31,7 @@ export type WorkflowTimelineItem = {
   updatedAt: number;
 };
 
-export type WorkflowStatusTone =
+type WorkflowStatusTone =
   | "running"
   | "completed"
   | "failed"
