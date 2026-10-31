@@ -9,9 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Rounds77-78 are installed-effective; the next hourly refresh
-may select a new bounded tranche only while the goal window remains open and no
-delivery is in flight.
+- id: `round79-git-panel-view-model-type-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round79-git-panel-view-model-type-audit`
+  task_type: `refactor-code-health`
+  depends_on: `7fe95b914`
+  files: `apps/root-worker-prototype/src/lib/gitPanelView.ts`
+  base_commit: `7fe95b914`
+  status: `in_progress`
+  next_action: narrow only the module-owned Git panel view-model type after fixed review.
+  validation: reviewer-first, then focused Git panel/RightPanel tests, target checks/build/format/diff.
+  commit: pending
+- id: `round79-conversation-scroll-plan-types-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round79-conversation-scroll-plan-types-audit`
+  task_type: `refactor-code-health`
+  depends_on: `7fe95b914`
+  files: `apps/root-worker-prototype/src/lib/conversationScroll.ts`
+  base_commit: `7fe95b914`
+  status: `in_progress`
+  next_action: narrow the two adjacent planner result types only after complete caller inventory.
+  validation: reviewer-first, then focused scroll/conversation tests, target checks/build/format/diff.
+  commit: pending
+- id: `round79-workflow-panel-view-model-type-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round79-workflow-panel-view-model-type-audit`
+  task_type: `refactor-code-health`
+  depends_on: `7fe95b914`
+  files: `apps/root-worker-prototype/src/lib/workflowProgress.ts`
+  base_commit: `7fe95b914`
+  status: `in_progress`
+  next_action: narrow only the module-owned workflow panel view-model type after fixed review.
+  validation: reviewer-first, then focused workflow/Panels tests, target checks/build/format/diff.
+  commit: pending
 
 ## Installed Runtime Slice
 
