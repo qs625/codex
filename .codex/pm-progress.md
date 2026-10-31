@@ -9,8 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round56 completed three caller-complete clean NO-GO audits with
-zero code diff; no review, merge, or Runtime Capsule is required.
+- id: `round57-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `runtime-capsule-delivery`
+  depends_on: `3663fe697`
+  files: `apps/root-worker-prototype/electron/threadAutoResume.cjs`
+  base_commit: `a3706c7b1`
+  status: `pending_capsule_delivery`
+  next_action: build complete canonical Capsule, restart, and validate recovery-capable installed runtime.
+  validation: fixed reviewer PASS; recovery tests 77/77, syntax, CommonJS export gate, production build, and diff check pass.
+  commit: `a4ba8659b`; merge `3663fe697`
 
 ## Installed Runtime Slice
 
@@ -74,6 +84,9 @@ zero code diff; no review, merge, or Runtime Capsule is required.
 - Round56 Runtime Launcher wrapper is a caller-complete clean NO-GO. All six exports and five private helpers have main, packaging-script, direct-test, status/request, normalization, path-resolution, or typed-error callers.
 - Round56 source assertions is a caller-complete clean NO-GO. All three exports are consumed by Browser source-structure tests, and `sourceIndex` is also an internal dependency of `sourceSlice`; the TypeScript renderer helper is a separate module boundary.
 - Round56 thread list is a caller-complete clean NO-GO. Both exports have bootstrap, recovery, self-command, local-context, callback/DI, pagination, and direct-test callers; the metadata-only `useStateDbOnly` wire contract remains intact.
+- Round57 Git panel wrapper is a caller-complete clean NO-GO. All nineteen exports, including fifteen identity-preserving parser re-exports, and all twenty-seven private execution/content/diff/error helpers have production, IPC callback, compatibility, direct-test, or internal callers.
+- Round57 Runtime launch state is a caller-complete clean NO-GO. All six exports and the entire evidence read/claim/deliver/release/consume, identity, classification, timestamp, numeric, and string helper chain are live recovery contracts.
+- Round57 thread auto-resume removes only the zero-caller `isCompletedFinalLifecycleStatus` helper and export in `a4ba8659b`; the active-running eligibility gate and all occurrence, fanout, retry, cancellation, error, and reload behavior remain unchanged.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
