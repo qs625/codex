@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round6 through Round8 are installed-effective; synchronize
-all clean development checkouts before the next queue refresh.
+- id: `round9-rust-telemetry-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round9-rust-telemetry-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round6-Round8 installed-effective
+  files: at most one bounded crate among metrics-api, otel, or otel-init
+  base_commit: `b11a56b59`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; telemetry/public API semantics are NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round9-rust-requirements-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round9-rust-requirements-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round6-Round8 installed-effective
+  files: at most one bounded crate among cloud-requirements, config-requirements, or config-permissions
+  base_commit: `b11a56b59`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; config/policy semantics are NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round9-electron-private-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round9-electron-private-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round6-Round8 installed-effective
+  files: one bounded Electron helper excluding all prior Round1-Round8 modules and protected runtime/startup areas
+  base_commit: `b11a56b59`
+  status: in_progress
+  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
