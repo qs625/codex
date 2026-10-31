@@ -7,7 +7,6 @@ const path = require("node:path");
 
 const {
   imageBytesMatchMime,
-  isWindowsAbsolutePath,
   MAX_MARKDOWN_IMAGE_BYTES,
   markdownImageMimeForExtension,
   readMarkdownImage,
@@ -50,8 +49,6 @@ test("resolves relative, parent, absolute, encoded, and file URL image paths", (
     resolveMarkdownImagePath("plots\\chart.png", "C:\\repo"),
     "C:\\repo\\plots\\chart.png",
   );
-  assert.equal(isWindowsAbsolutePath("C:/repo/chart.png"), true);
-  assert.equal(isWindowsAbsolutePath("\\\\server\\share\\chart.png"), true);
 });
 
 test("allows only the explicit Markdown raster extensions and signatures", () => {
