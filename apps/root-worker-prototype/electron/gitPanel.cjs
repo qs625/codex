@@ -494,7 +494,6 @@ async function readCommitUnifiedDiff(root, hash, file) {
 
 module.exports = {
   ...gitPanelParsing,
-  GIT_DIFF_TEXT_MAX_BYTES,
   readGitFileDiff,
   readGitCommitFileDiff,
   readGitCommitFiles,
