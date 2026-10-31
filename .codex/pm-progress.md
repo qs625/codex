@@ -9,31 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round70-config-settings-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round70-config-settings-audit`
-  task_type: `code-health`
-  depends_on: `abf7e5b49`
-  files: `apps/root-worker-prototype/src/lib/configSettings.ts`, direct tests only
+- id: `round70-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `baf81a345`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
   base_commit: `abf7e5b49`
-  status: `in_progress`
-  next_action: complete caller inventory and at most one proven narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round70-workflow-progress-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round70-workflow-progress-audit`
-  task_type: `code-health`
-  depends_on: `abf7e5b49`
-  files: `apps/root-worker-prototype/src/lib/workflowProgress.ts`, direct tests only
-  base_commit: `abf7e5b49`
-  status: `in_progress`
-  next_action: complete caller inventory and at most one proven narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
-  validation: pending
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: build one complete Runtime Capsule, request one restart, validate installed evidence, archive Round70, clean staging, and synchronize fixed checkouts.
+  validation: Fixed reviewers PASS. Config settings 22/22, workflow progress 8/8, workflow target strict typecheck, formatting, production builds, and diff checks PASS. Panel sizing is a clean zero-diff NO-GO. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  commit: `194c6a441`, `7368febfb`; merged after `d31378d2b` by current main `baf81a345`
 
 ## Installed Runtime Slice
 
