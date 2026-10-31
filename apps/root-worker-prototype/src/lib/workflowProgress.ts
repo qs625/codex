@@ -5,7 +5,7 @@ import type {
   WorkflowSummary,
 } from "../types";
 
-export type WorkflowStageStatus =
+type WorkflowStageStatus =
   | "completed"
   | "current"
   | "failed"
