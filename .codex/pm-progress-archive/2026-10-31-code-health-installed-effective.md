@@ -358,3 +358,27 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 22 and Round 23 Installed Addendum
+
+- `c1cabd535` narrows the Linux sleep-inhibitor backend alias from crate-wide
+  to direct-parent visibility; the public wrapper and lifecycle are unchanged.
+- `399f69973` privatizes the Markdown-image Windows absolute-path helper and
+  removes redundant white-box assertions while retaining public resolver
+  coverage for drive, UNC, and Windows-base paths.
+- Both changes received fixed-reviewer PASS. Canonical sleep-inhibitor tests
+  4/4, all-target host check, Markdown-image tests 6/6, Electron entry gate,
+  and production build pass. The local toolchain lacks a Linux std target, so
+  the cfg-gated alias-only change has no direct Linux cross-check.
+- Installed release:
+  `sha256:651913562806aae5850b1c1a4c94a0613d4888ea815055601995e8a5970bee27`
+- Source commit: `225af604b740cb4cfcb2bc9f34b61e356af20ea3`
+- Restart: `call_e5f11b31006c4066862b742ddd33c680` →
+  `committed_active`; activation
+  `ea55b2e7-44ba-4c8a-8023-509eb02970eb`
+- Installed payload/app-server PIDs: 15710 / 15714
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

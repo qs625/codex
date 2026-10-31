@@ -9,46 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round22-sleep-inhibitor-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round22-sleep-inhibitor-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round21 closed; checkout synchronized
-  files: `codex-rs/utils/sleep-inhibitor/src/linux_inhibitor.rs`
-  base_commit: `974e47745`
-  status: merged_pending_capsule
-  next_action: Include in the Round22/Round23 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; owner and canonical tests 4/4, all-target host check, rustfmt, residual scan, and diff check pass. Linux std target is not installed locally, so direct Linux cross-check remains unavailable.
-  commit: `c1cabd535` (merge `481327bf5`)
-  pending_capsule_delivery: true
-
-- id: `round23-electron-local-markdown-image`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round23-electron-local-markdown-image`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round22 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/localMarkdownImage.cjs` and direct test
-  base_commit: `6d30c1930`
-  status: merged_pending_capsule
-  next_action: Include in the Round22/Round23 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; focused tests 6/6, syntax, Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `399f69973` (merge `8510a05f6`)
-  pending_capsule_delivery: true
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:e9ed08d58f9168a3f923bbcc59ea96216bcf6d5dfa79c4482fcc3aa0d4c17647`
-  source_commit: `1ee31f2add43fea01ad49723611450c1b056406c`
+- release: `sha256:651913562806aae5850b1c1a4c94a0613d4888ea815055601995e8a5970bee27`
+  source_commit: `225af604b740cb4cfcb2bc9f34b61e356af20ea3`
   status: installed_effective
-  committed_at: `2026-10-31T21:13:09.037+08:00`
-  restart_request: `call_f7f09287c68147faa84336907f8f9d10`
-  activation: Launcher result `committed_active`; control activation ID `cc92a737-2063-4239-8a31-06addd35cf32`.
-  included_changes: Round17 privatizes the path-utils env module while retaining the public `is_wsl` re-export. Round18 privatizes Browser tab close-selection logic and migrates branch coverage to the public lifecycle API.
-  build_validation: Fixed reviewers passed both changes. Canonical path-utils tests 6/6, Browser tabs tests 11/11, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-10-31T21:39:13.514+08:00`
+  restart_request: `call_e5f11b31006c4066862b742ddd33c680`
+  activation: Launcher result `committed_active`; control activation ID `ea55b2e7-44ba-4c8a-8023-509eb02970eb`.
+  included_changes: Round22 narrows the Linux sleep-inhibitor backend alias to its direct parent. Round23 privatizes the Markdown-image Windows absolute-path helper and removes redundant white-box assertions.
+  build_validation: Fixed reviewers passed both changes. Canonical sleep-inhibitor tests 4/4, all-target host check, Markdown-image tests 6/6, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass. Linux std target was unavailable for a direct cross-check of the cfg-gated alias-only change.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous is `sha256:d9d91f93902d80672becebb00e103cb7d3b66256944612c05ebac13a5594f31a`. Payload PID 9601 and app-server PID 9606 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:e9ed08d58f9168a3f923bbcc59ea96216bcf6d5dfa79c4482fcc3aa0d4c17647`. Payload PID 15710 and app-server PID 15714 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
