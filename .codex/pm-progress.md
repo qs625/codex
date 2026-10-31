@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No product tranche, review, merge, validation, or Runtime Capsule delivery is
-currently in flight.
+- id: `round26-electron-system-notification`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round26-electron-system-notification`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round24/Round25 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/systemNotification.cjs` and direct test
+  base_commit: `5546d5c1e`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round26-electron-remote-debugging`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round26-electron-remote-debugging`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round24/Round25 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/remoteDebugging.cjs` and direct test
+  base_commit: `5546d5c1e`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round26-electron-thread-config`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round26-electron-thread-config`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round24/Round25 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadConfig.cjs` and direct test
+  base_commit: `5546d5c1e`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
