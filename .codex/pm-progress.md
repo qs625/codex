@@ -51,6 +51,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `535c382d2` (merge `9033540cda`)
   pending_capsule_delivery: true
 
+- id: `round37-electron-lsp-status`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round37-electron-lsp-status`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round36 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/lsp/status.cjs` and direct tests/callers
+  base_commit: `acfd5b326`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round37-electron-lsp-file-target`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round37-electron-lsp-file-target`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round36 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/lsp/fileTarget.cjs` and direct tests/callers
+  base_commit: `acfd5b326`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round37-electron-review-image-preview`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round37-electron-review-image-preview`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round36 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/reviewImagePreview.cjs` and direct tests/callers
+  base_commit: `acfd5b326`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:88b9fe28b37cf95ec67bf62a618e4916eeb33e8464ff0c140a02ebc95ee21f28`
