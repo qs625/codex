@@ -15,7 +15,7 @@ const TOOL_CHARS_PER_LINE = 84;
 const ATTACHMENT_BLOCK_HEIGHT = 176;
 const INTER_AGENT_IMAGE_HEIGHT = 220;
 
-export type ConversationVirtualLayout = {
+type ConversationVirtualLayout = {
   heights: number[];
   offsets: number[];
   totalHeight: number;
