@@ -169,7 +169,6 @@ function currentResourcesPath() {
 
 module.exports = {
   ensureDefaultWorkspace,
-  ensureWorkspaceExists,
   ensureWorkspaceExistsSync,
   ensureMorpheusSourceInstructionSync,
   isPackagedApp,
