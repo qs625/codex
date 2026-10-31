@@ -1076,10 +1076,6 @@ function pointInOverlayBounds(point, bounds) {
   );
 }
 
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function supersededOverlayResult() {
   return {
     available: true,
