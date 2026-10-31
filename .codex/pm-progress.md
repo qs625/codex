@@ -9,8 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round66 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+- id: `round67-computer-use-final-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round67-computer-use-final-audit`
+  task_type: `refactor-code-health`
+  depends_on: `round66-installed-effective`
+  files: `apps/root-worker-prototype/electron/computerUse.cjs`
+  base_commit: `0bdf7fa46`
+  status: `in_progress`
+  next_action: final caller-complete export/private inventory; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
