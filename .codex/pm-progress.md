@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- No active tranche. Round71 is installed-effective. Before the 10:00 cutoff,
-  select another bounded tranche only after all fixed checkouts are synchronized
-  and no delivery is in flight.
+- id: `round72-approval-requests-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round72-approval-requests-audit`
+  task_type: `code-health`
+  depends_on: `5573325ae`
+  files: `apps/root-worker-prototype/src/lib/approvalRequests.ts`, direct tests only
+  base_commit: `5573325ae`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round72-file-preview-memory-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round72-file-preview-memory-audit`
+  task_type: `code-health`
+  depends_on: `5573325ae`
+  files: `apps/root-worker-prototype/src/lib/filePreviewMemory.ts`, direct tests only
+  base_commit: `5573325ae`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round72-renderer-recovery-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round72-renderer-recovery-audit`
+  task_type: `code-health`
+  depends_on: `5573325ae`
+  files: `apps/root-worker-prototype/src/lib/rendererRecovery.ts`, direct tests only
+  base_commit: `5573325ae`
+  status: `in_progress`
+  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
