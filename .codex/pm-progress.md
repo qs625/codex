@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None.
+- id: `round42-electron-lsp-manager`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round42-electron-lsp-manager`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round40/41 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/lsp/manager.cjs` and direct tests/callers
+  base_commit: `cbd7a128e`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round42-electron-installed-artifact-worker`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round42-electron-installed-artifact-worker`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round40/41 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/installedArtifactUpdateWorker.cjs` and direct tests/callers
+  base_commit: `cbd7a128e`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round42-electron-computer-use-native-swift`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round42-electron-computer-use-native-swift`
+  task_type: native_leaf_private_surface_audit
+  depends_on: Round40/41 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/computerUseMacNative.swift` and direct tests/callers
+  base_commit: `cbd7a128e`
+  status: in_progress
+  next_action: Complete function/type/callback inventory; make at most one evidence-backed unreachable deletion or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
