@@ -297,5 +297,4 @@ module.exports = {
   createComputerUseOverlayBridgeClient,
   createComputerUseOverlayBridgeServer,
   defaultComputerUseOverlaySocketPath,
-  validateOverlaySocketPath,
 };
