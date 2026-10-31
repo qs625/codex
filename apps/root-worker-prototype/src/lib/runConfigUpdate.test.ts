@@ -1,11 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import {
-  applyRunConfigUpdate,
-  RunConfigUpdateGate,
-  snapshotThreadRunConfig,
-} from "./runConfigUpdate";
+import { applyRunConfigUpdate, RunConfigUpdateGate } from "./runConfigUpdate";
 import {
   applyRunConfigOverride,
   applyRunConfigSelectionToThread,
@@ -154,20 +150,15 @@ test("Apply publishes the run config only after persistence acknowledges", async
       currentOverride = selection;
     },
     setThreadSelection: (selection) => {
-      currentThread = applyRunConfigSelectionToThread(
-        currentThread,
-        selection,
-      );
+      currentThread = applyRunConfigSelectionToThread(currentThread, selection);
     },
   });
 
   assert.equal(currentOverride, undefined);
-  assert.deepEqual(snapshotThreadRunConfig(currentThread), {
-    model: "gpt-5",
-    modelProvider: "openai",
-    reasoningEffort: "medium",
-    serviceTier: null,
-  });
+  assert.equal(currentThread.model, "gpt-5");
+  assert.equal(currentThread.modelProvider, "openai");
+  assert.equal(currentThread.reasoningEffort, "medium");
+  assert.equal(currentThread.serviceTier, null);
 
   acknowledge();
   await update;

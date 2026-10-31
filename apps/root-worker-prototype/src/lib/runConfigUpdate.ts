@@ -1,6 +1,5 @@
 import type { RunConfigSelection } from "./runConfig";
 import type { ThreadRunConfigSelection } from "./sendMessagePayload";
-import type { Thread } from "../types";
 
 export class RunConfigUpdateGate {
   private readonly pendingThreadIds = new Set<string>();
@@ -21,19 +20,6 @@ export class RunConfigUpdateGate {
       this.pendingThreadIds.delete(threadId);
     }
   }
-}
-
-export function snapshotThreadRunConfig(
-  thread: Thread,
-): ThreadRunConfigSelection {
-  return {
-    model: thread.model,
-    modelProvider: thread.modelProvider,
-    reasoningEffort: thread.reasoningEffort,
-    ...(Object.hasOwn(thread, "serviceTier")
-      ? { serviceTier: thread.serviceTier ?? null }
-      : {}),
-  };
 }
 
 export async function applyRunConfigUpdate({
