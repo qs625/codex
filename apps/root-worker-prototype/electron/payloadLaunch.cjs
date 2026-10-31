@@ -79,7 +79,6 @@ function sameGeneration(candidate, expected) {
 }
 
 module.exports = {
-  GENERATION_ENVIRONMENT_KEYS,
   createPayloadLaunchGuard,
   readLaunchGeneration,
   sameGeneration,
