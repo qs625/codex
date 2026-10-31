@@ -17,10 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: one small Rust module outside telemetry selected after caller/history inventory
   base_commit: `a4d5c81e9`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in Round90 canonical validation and installed delivery
+  validation: caller/re-export/feature/macro/generated/history inventory and fixed reviewer PASS; owner validation PASS; canonical cloud-tasks tests and client check PASS after recovering from a no-space validation interruption by cleaning 57.4 GiB of idle dev-2 Cargo cache; existing V8/WebRTC linker stderr warning retained; base/current rustfmt-equivalence isolates pre-existing import order drift
+  commit: owner `16a892917df819fb2f116f280f981833db122b94`; merge `085e85c0b`
 - id: round90-renderer-utility-boundary-audit
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,10 +29,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: one not-previously-audited renderer utility module selected by the owner
   base_commit: `a4d5c81e9`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in Round90 canonical validation and installed delivery
+  validation: caller/history/package inventory and fixed reviewer PASS; owner validation PASS; canonical ContextUsage/RightPanel combined suite and production build (435 modules; only the existing >500 kB chunk warning) PASS
+  commit: owner `3345460bf0228b0a37c5293c5db7c5cc2c9a4d59`; merge `786f1ce33`
 - id: round90-node-tooling-boundary-audit
   owner: owner_dev_3
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -41,10 +41,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: one not-previously-audited non-packaging Node tooling module selected by the owner
   base_commit: `a4d5c81e9`
-  status: auditing
-  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in Round90 canonical validation and installed delivery
+  validation: caller/dynamic/package/file-entry/history inventory and fixed reviewer PASS; owner validation PASS; canonical Node tests 8/8, syntax check, and production build (435 modules; only the existing >500 kB chunk warning) PASS
+  commit: owner `cf646ed46173add07b19e5fe5c1aa78cb2d7c2d8`; merge `7e72b0a2a`
 
 ## Installed Runtime Slice
 
