@@ -9,55 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: round82-message-submission-attempt-type
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round82-message-submission-attempt-type-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/sendMessageFlow.ts` and direct callers/tests only
-  base_commit: `721e979d2`
-  status: merged_pending_capsule_delivery
-  next_action: include in a complete Runtime Capsule and verify installed-effective identity
-  validation: fixed reviewer PASS; canonical combined focused tests 193/193, production build, applicable changed-file Prettier, and diff checks pass
-  commit: `b26efbea2ef1482376e54e1afeacced40d81ed11` merged by `8b711eae9`
-- id: round82-file-preview-browser-result-type
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round82-file-preview-browser-result-type-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/useFilePreviewController.ts` and direct callers/tests only
-  base_commit: `721e979d2`
-  status: merged_pending_capsule_delivery
-  next_action: include in a complete Runtime Capsule and verify installed-effective identity
-  validation: fixed reviewer PASS; canonical combined focused tests 193/193, production build, applicable changed-file Prettier, and diff checks pass
-  commit: `c8cce8d41914576151aeaae7fa9dafd4cd8073cc` merged by `6cf58d081`
-- id: round82-voice-realtime-notification-type
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round82-voice-realtime-notification-type-audit`
-  task_type: bounded type-export narrowing audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.ts` and direct callers/tests only
-  base_commit: `721e979d2`
-  status: merged_pending_capsule_delivery
-  next_action: include in a complete Runtime Capsule and verify installed-effective identity
-  validation: fixed reviewer PASS; canonical combined focused tests 193/193, production build, diff checks, and base/current formatting-equivalence check pass; target file retains pre-existing formatting debt
-  commit: `50606ac8d75684dae17840336afd30a646109c4e` merged by `c2748a7c5`
+No active tranche. Round82 is installed-effective; another bounded tranche may be
+selected only while the goal window remains open and no delivery is in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:f209db43b28c0fb52dd815ea834140b284972ddbcfb53f596fa370d81f394c66`
-  source_commit: `5ad9d42e0eddc3a9d7f8ef849a937728426e41ae`
+- release: `sha256:082b88525ecb665ab697e73e604488da348fa8f6fe18597a9e044469bc0818b8`
+  source_commit: `7128d866f04422b61622a9f1c55377a16c6b9f1e`
   status: installed_effective
-  committed_at: `2026-11-01T05:17:13.930+08:00`
-  restart_request: `call_087db80767234aa7be8168c87680c5cf`
-  activation: Launcher result `committed_active`; control activation ID `613270d4-8ce4-4681-bc76-f6bf2962723a`.
-  included_changes: Round81 privatizes `BoundedText`, the skill/workflow slash suggestion detail types, and four Browser/App annotation source/key/event detail types while preserving outer structural contracts and runtime behavior.
-  build_validation: All fixed reviewers passed. Canonical combined focused tests 217/217, App annotation browser regression 1/1, target strict checks, production build, changed-file formatting/diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T05:30:50.789+08:00`
+  restart_request: `call_ea36ec8123cc49baa7599abb7f586c99`
+  activation: Launcher result `committed_active`; control activation ID `e5fa2d69-b525-47c4-b4be-5ecd218325b1`.
+  included_changes: Round82 privatizes the message-submission attempt, file-preview browser result, and voice-realtime notification detail types while preserving outer inferred structural contracts and runtime behavior.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 193/193, production build, applicable changed-file formatting, base/current formatting-equivalence, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:7b720b187898373efc5b045e91e45f7fa37f7d0af78b01f33323c51fa34defdb`. Payload PID 37738 and app-server PID 37860 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:f209db43b28c0fb52dd815ea834140b284972ddbcfb53f596fa370d81f394c66`. Payload PID 42913 and app-server PID 42949 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

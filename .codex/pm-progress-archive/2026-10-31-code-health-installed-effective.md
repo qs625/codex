@@ -840,3 +840,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round82 installed-effective addendum
+
+- `b26efbea2` privatized `ThreadMessageSubmissionAttempt`; `c8cce8d41` privatized `FilePreviewBrowserResult`; `50606ac8d` privatized `VoiceRealtimeNotification`. All fixed reviewers passed and outer inferred structural contracts plus runtime behavior remain unchanged.
+- Canonical combined focused tests 193/193, production build, applicable changed-file formatting, base/current formatting-equivalence for the pre-existing voice-controller drift, diff checks, manifest, executable, and deep strict signature validation passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `7128d866f04422b61622a9f1c55377a16c6b9f1e` activated as `sha256:082b88525ecb665ab697e73e604488da348fa8f6fe18597a9e044469bc0818b8`.
+- Restart `call_ea36ec8123cc49baa7599abb7f586c99` committed activation `e5fa2d69-b525-47c4-b4be-5ecd218325b1`; payload PID 42913 and app-server PID 42949 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
