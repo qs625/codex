@@ -193,7 +193,7 @@ pub(crate) fn build_async_http_client(
         .map_err(|error| Box::new(error) as Box<dyn Error>)
 }
 
-pub(crate) fn resolve_otlp_timeout(signal_var: &str) -> Duration {
+fn resolve_otlp_timeout(signal_var: &str) -> Duration {
     if let Some(timeout) = read_timeout_env(signal_var) {
         return timeout;
     }
