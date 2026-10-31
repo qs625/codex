@@ -23,6 +23,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `a6422224b7` (merge `1cf995e31`)
   pending_capsule_delivery: true
 
+- id: `round18-string-utils-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round18-string-utils-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round17 merge complete; checkout synchronized
+  files: `codex-rs/utils/string`
+  base_commit: `157c2aa38`
+  status: deving
+  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round18-image-utils-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round18-image-utils-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round17 merge complete; checkout synchronized
+  files: `codex-rs/utils/image`
+  base_commit: `157c2aa38`
+  status: deving
+  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round18-browser-tabs-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round18-browser-tabs-surface`
+  task_type: electron_private_surface_audit
+  depends_on: Round17 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelTabs.cjs` and direct test
+  base_commit: `157c2aa38`
+  status: deving
+  next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: pending
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:d9d91f93902d80672becebb00e103cb7d3b66256944612c05ebac13a5594f31a`
