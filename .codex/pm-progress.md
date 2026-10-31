@@ -17,23 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round9 merge complete; checkout synchronized
   files: at most one bounded crate among login, chatgpt, or client-identity
   base_commit: `cbf44ccfb`
-  status: in_progress
-  next_action: Inventory callers and select at most one private deletion or visibility narrowing; auth/client public semantics are NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round10-rust-hooks-template-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round10-rust-hooks-template-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round9 merge complete; checkout synchronized
-  files: at most one bounded crate among hooks, hooks-api, or collaboration-mode-templates
-  base_commit: `cbf44ccfb`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; hook/template public behavior is NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Close the independent keyring store-key test debt, then include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; target server tests 13/13 and diff check pass. Full codex-login suite is blocked by the independently reproduced keyring home-directory hash assertion.
+  commit: `907174142` (merge `5ea9a4394`)
+  pending_capsule_delivery: true
 
 - id: `round10-electron-private-surface`
   owner: `/self/owner_dev_3`
@@ -43,8 +31,22 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round9 merge complete; checkout synchronized
   files: one bounded Electron helper excluding all prior Round1-Round9 modules and protected runtime/startup areas
   base_commit: `cbf44ccfb`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation.
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule after keyring test debt closes.
+  validation: Fixed reviewer PASS; focused tests 8/8 including symlink escape and canonical containment, syntax/entry gate, production build, and diff check pass. Target-file Prettier retains pre-existing debt.
+  commit: `99bc0f3b2` (merge `8686a73c0`)
+  pending_capsule_delivery: true
+
+- id: `round10-login-keyring-test-debt`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `fix/round10-login-keyring-test-debt`
+  task_type: test_contract_repair
+  depends_on: Round10 login merge; checkout synchronization
+  files: login auth storage test and only directly required production evidence
+  base_commit: latest synchronized canonical
+  status: pending_sync
+  next_action: Prove why the home-directory store-key hash varies, preserve the intended key derivation contract, and make the smallest test-only repair if production behavior is correct.
   validation: pending
   commit: pending
 
@@ -106,6 +108,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round7 auth/storage Rust inventory is a reviewer-confirmed structural NO-GO: private helpers and platform backends have real consumers, while the low-reference AWS and LM Studio items are intentional public APIs.
 - Round8 service API Rust inventory is a reviewer-confirmed structural NO-GO: the three crates are public contract layers, private helpers have real callers, and low-reference partial network config DTOs remain public serde/config compatibility surface.
 - Round9 requirements Rust inventory is a clean NO-GO: all private helpers have direct, test, function-item, macro, cfg, or schema-attribute callers; remaining public items carry config, policy, serde, or platform contracts.
+- Round10 hooks/templates Rust inventory is a clean NO-GO: private helpers all have direct, attribute, cfg, macro, or test callers; remaining surfaces carry hook execution, event, schema, or template contracts.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
