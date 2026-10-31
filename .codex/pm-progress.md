@@ -9,31 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round42-installed-delivery`
-  owner: `/self`
-  checkout: `~/.morpheus/source_workspace`
-  branch: `main`
-  task_type: runtime_capsule_delivery
-  depends_on: Round42 native Swift merge `8274e95d0`; fixed reviewer PASS; focused validation PASS
-  files: canonical Runtime Capsule and installed-state evidence
-  base_commit: `8274e95d0`
-  status: pending_capsule_delivery
-  next_action: Commit Round42 progress compaction, build the complete canonical Capsule, restart once, and verify control/release/process/UI state.
-  validation: Native 18/18, Computer Use, installed artifact 40/40, mac app/capsule packaging, Electron entry gate, and production build pass.
-  commit: `69b5f7011` merged by `8274e95d0`
+No active work. Before the next tranche, fast-forward all three clean development
+checkouts to canonical main and select only a fresh, non-overlapping bounded scope.
 
 ## Installed Runtime Slice
 
-- release: `sha256:50c2e3ed965b0b2f318904ef6c5207362f5b21dc91d16a36b8bf7a43c34948fb`
-  source_commit: `8df5786e100e93d0908095e853f989827aae6206`
+- release: `sha256:0d534d809f631b8c1db842c9de73175c7d0a302a7f3863f19d0d6ed829919838`
+  source_commit: `709a137749d3c41756376ee94422e291712f3453`
   status: installed_effective
-  committed_at: `2026-10-31T23:59:41.340+08:00`
-  restart_request: `call_a4232732a7ce445a9aacf0f1ec053d46`
-  activation: Launcher result `committed_active`; control activation ID `33421633-b3d8-4ad0-b7a5-2b67f8cb3d21`.
-  included_changes: Round40 narrows one unused Computer Use resource-path export and records two clean NO-GO audits. Round41 deletes one zero-caller overlay helper and records two clean NO-GO audits.
-  build_validation: Fixed reviewers passed both code changes. Canonical Computer Use, overlay, native, and MCP suites; syntax; Electron entry gate; release app-server build; production build; packaging; manifest; executable; and deep strict code-sign checks pass.
+  committed_at: `2026-11-01T00:09:39.572+08:00`
+  restart_request: `call_68bcbb59c13d40dda88b806f82199637`
+  activation: Launcher result `committed_active`; control activation ID `e6e37448-40c5-4eee-aa87-8c5ac272ab89`.
+  included_changes: Round42 removes one zero-caller native Swift cursor helper and records two caller-complete clean NO-GO audits.
+  build_validation: Fixed review passed. Native 18/18, Computer Use, installed artifact 40/40, mac app/capsule packaging, Electron entry gate, production build, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:d0633bfc18511747e4513b5f480bfa3c30f0d607cc18679173db3a6cfb1b8d2e`. Payload PID 49758 and app-server PID 49763 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:50c2e3ed965b0b2f318904ef6c5207362f5b21dc91d16a36b8bf7a43c34948fb`. Payload PID 54392 and app-server PID 54401 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

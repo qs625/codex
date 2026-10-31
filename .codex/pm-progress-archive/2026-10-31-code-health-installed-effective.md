@@ -576,3 +576,13 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+## Round42 installed-effective addendum
+
+- `69b5f7011` removed the zero-caller native Swift `currentCursor()` helper; fixed reviewer PASS.
+- `electron/lsp/manager.cjs` and `installedArtifactUpdateWorker.cjs` completed caller-complete clean NO-GO audits.
+- Focused native, Computer Use, installed artifact, mac packaging, Electron entry, and production build validation passed.
+- Canonical source `709a137749d3c41756376ee94422e291712f3453` activated as `sha256:0d534d809f631b8c1db842c9de73175c7d0a302a7f3863f19d0d6ed829919838`.
+- Launcher committed activation `e6e37448-40c5-4eee-aa87-8c5ac272ab89`; payload PID 54392 and app-server PID 54401 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; deep strict signature verification passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored Projects, `/self`, active Goal, conversation, and RightPanel, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
