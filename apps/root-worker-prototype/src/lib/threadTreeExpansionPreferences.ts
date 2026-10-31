@@ -14,7 +14,7 @@ export type ThreadTreeExpansionPreferences = {
   entries: ThreadTreeExpansionPreference[];
 };
 
-export type ThreadTreeSelectionRevealState = {
+type ThreadTreeSelectionRevealState = {
   selectedThreadId: string | null;
   revealedThreadIds: string[];
   revealedProjectIds: string[];
