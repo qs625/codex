@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Before the next tranche, fast-forward all three clean development
-checkouts to canonical main and select only a fresh, non-overlapping bounded scope.
+- id: `round43-lsp-workspace-roots`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round43-lsp-workspace-roots`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round42 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/lsp/workspaceRoots.cjs` and direct tests/callers
+  base_commit: `67e7bbd8e`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round43-permission-handlers`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round43-permission-handlers`
+  task_type: electron_security_leaf_private_surface_audit
+  depends_on: Round42 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/permissionHandlers.cjs` and direct tests/callers
+  base_commit: `67e7bbd8e`
+  status: in_progress
+  next_action: Complete callback/registration caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round43-file-preview-languages`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round43-file-preview-languages`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round42 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/filePreviewLanguages.cjs` and direct tests/callers
+  base_commit: `67e7bbd8e`
+  status: in_progress
+  next_action: Complete caller/mapping inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
