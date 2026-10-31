@@ -9,7 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round87 is installed-effective and archived.
+- id: round88-lib-boundary-audit
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round88-lib-boundary-audit`
+  task_type: bounded caller-complete API-boundary audit
+  depends_on: none
+  files: one not-previously-audited module under `apps/root-worker-prototype/src/lib/`, selected by the owner after history/caller inventory
+  base_commit: `06a39e4df`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
+- id: round88-renderer-boundary-audit
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round88-renderer-boundary-audit`
+  task_type: bounded caller-complete renderer/controller boundary audit
+  depends_on: none
+  files: one not-previously-audited module under `apps/root-worker-prototype/src/components/` or an independent renderer controller, selected by the owner
+  base_commit: `06a39e4df`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
+- id: round88-electron-helper-audit
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round88-electron-helper-audit`
+  task_type: bounded caller-complete Electron helper audit
+  depends_on: none
+  files: one independent not-previously-audited helper/module under `apps/root-worker-prototype/electron/`, selected by the owner
+  base_commit: `06a39e4df`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
