@@ -6,12 +6,12 @@ export type ConversationScrollMetrics = {
   scrollTop: number;
 };
 
-export type ConversationHeightChangeScrollPlan = {
+type ConversationHeightChangeScrollPlan = {
   scrollTopAdjustment: number;
   shouldStickToBottom: boolean;
 };
 
-export type ConversationContentChangeScrollPlan = {
+type ConversationContentChangeScrollPlan = {
   shouldStickToBottom: boolean;
 };
 
