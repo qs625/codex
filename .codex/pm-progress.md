@@ -17,23 +17,23 @@ stop new work and complete the final audit and report.
   depends_on: six canonical E0061 failures observed during auth validation
   files: `codex-rs/model-service/tests/responses_websocket_stale_retry.rs`
   base_commit: latest canonical after synchronization
-  status: in_progress
-  next_action: Adapt six fixtures to the real ninth argument without changing production or assertions; fixed-review then run the integration test.
-  validation: pending
-  commit: pending
+  status: merged
+  next_action: None; pure test repair needs no Capsule.
+  validation: Fixed reviewer PASS; targeted integration target 16/16, rustfmt and diff check pass.
+  commit: `b2aa4fcc6`
 
-- id: `diagnose-thread-suite-baseline`
+- id: `repair-thread-compact-context-fixtures`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
   branch: `test/diagnose-thread-suite-baseline`
-  task_type: test_debt_diagnosis
+  task_type: stale_test_fixture_repair
   depends_on: 34 canonical baseline failures A/B-proven independent of Round7 deletion
   files: `apps/root-worker-prototype/src/lib/thread.test.ts` and at most one shared test fixture
   base_commit: latest canonical after synchronization
-  status: in_progress
-  next_action: Classify failure families and repair at most one common fixture/API drift root; return NO-GO if production semantics would need to change.
-  validation: pending
-  commit: pending
+  status: merged
+  next_action: None; pure test repair reduced baseline failures from 34 to 14.
+  validation: Fixed reviewer PASS after three rounds; full thread suite improves from 314/348 to 334/348; production build and diff check pass.
+  commit: `ed9c3246c`
 
 - id: `round8-electron-surface`
   owner: `/self/owner_dev`
@@ -43,8 +43,35 @@ stop new work and complete the final audit and report.
   depends_on: auth fix installed-effective; checkout must synchronize first
   files: bounded 1–2 file Electron candidate excluding retained and prior Round7 areas
   base_commit: latest canonical after synchronization
+  status: merged_pending_capsule
+  next_action: Include the one-line export narrowing in the next complete Runtime Capsule.
+  validation: Fixed reviewer PASS; threadCreateName 3/3, syntax/entry gates, Prettier, production build, inventory and diff check pass.
+  commit: `561a935ab`
+  pending_capsule_delivery: true
+
+- id: `repair-model-client-auth-fake-result`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `test/repair-model-client-auth-fake-result`
+  task_type: test_compile_repair
+  depends_on: lib-target alias error exposed after WebSocket repair
+  files: `codex-rs/model-service/src/client/model_client.rs` test module only
+  base_commit: synchronized canonical
+  status: merged
+  next_action: None; pure test repair needs no Capsule.
+  validation: Fixed reviewer PASS; model-service lib target lists 211 tests, focused test passes, rustfmt and diff check pass.
+  commit: `089860546`
+
+- id: `repair-thread-generic-init-context-expectations`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `test/repair-thread-generic-init-context-expectations`
+  task_type: stale_test_expectation_repair
+  depends_on: compact fixture repair reduced 34 failures to 14 and isolated six generic Init Context failures
+  files: `apps/root-worker-prototype/src/lib/thread.test.ts`
+  base_commit: latest canonical after synchronization
   status: in_progress
-  next_action: Find at most one evidence-backed deletion/narrowing, fixed-review it, then validate; return NO-GO if none is safe.
+  next_action: Repair at most one shared fixture/assertion drift root across the six generic cases; leave compact-tools and child-lifecycle families untouched.
   validation: pending
   commit: pending
 
@@ -82,7 +109,7 @@ stop new work and complete the final audit and report.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
 - Terminal standalone raw 8-bit C1 compatibility remains NO-GO without a concrete legacy producer and byte contract.
-- `thread.test.ts` has 34 canonical baseline failures in Init Context/compact/child-completion cases. Restoring the deleted RunConfig label helpers produces the identical failure set, so they are independent debt.
+- `thread.test.ts` baseline debt is reduced from 34 failures to 14 after typing 21 compact fixtures. Remaining debt is six generic Init Context expectations, one compact-tools visibility assertion, and seven child-lifecycle projection assertions.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
