@@ -9,31 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: round88-renderer-boundary-audit
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round88-renderer-boundary-audit`
-  task_type: bounded caller-complete renderer/controller boundary audit
-  depends_on: none
-  files: one not-previously-audited module under `apps/root-worker-prototype/src/components/` or an independent renderer controller, selected by the owner
-  base_commit: `06a39e4df`
-  status: merged_pending_capsule_delivery
-  next_action: deliver the Round88 canonical Runtime Capsule and complete installed-state validation
-  validation: caller/history/package inventory and fixed reviewer PASS; owner validation PASS; canonical AppAnnotation 11/11, browser regression 1/1, production build (435 modules; only the existing >500 kB chunk warning), and diff check PASS
-  commit: owner `784597bb1fb71a1a01fb686251d1a135c2e2dcc1`; merge `89cb6994f`
+No active tranche. Round88 is installed-effective and archived.
 
 ## Installed Runtime Slice
 
-- release: `sha256:8a9a10704409f1d8b3dfb898d339581b721d3816edf36bb3dd4316d005d88869`
-  source_commit: `86ee0540c3760151a52d47383315450f3fccedee`
+- release: `sha256:5ab175708803037eb729a250771623a5ac745355f5950b1374ca981f357adb87`
+  source_commit: `e73f0a4bcd5d61d6248aa6c4b7b918d2b9f56148`
   status: installed_effective
-  committed_at: `2026-11-01T06:37:02.851+08:00`
-  restart_request: `call_73db4d3d45fe451aa424f2b31096612b`
-  activation: Launcher result `committed_active`; control activation ID `13d453a7-f42c-494b-a636-c4e481ed4d19`.
-  included_changes: Round87 privatizes `ThreadAnalysisOptions`, `ContextInspectorUiState`, and `ConversationBottomFollowUpdate` while preserving outer inferred structural contracts, analysis, inspector, scroll, UI, and runtime behavior.
-  build_validation: All required fixed reviewers passed. Canonical combined tests 395/395, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T06:53:47.537+08:00`
+  restart_request: `call_87428c8471fc468ea80faf30de23dc74`
+  activation: Launcher result `committed_active`; control activation ID `ffc86fa4-cd23-4e4b-9e64-7f33a4546269`.
+  included_changes: Round88 privatizes `AppAnnotationController` while preserving the hook's inferred return shape, state, renderer behavior, browser regression, UI, and runtime behavior. `ActiveVoiceSession` and the Electron helper screen closed as clean NO-GOs.
+  build_validation: Fixed reviewer passed. Canonical AppAnnotation tests 11/11, browser regression 1/1, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:74a9601d0ebf972576c33dc3322ecdc34dfbea9c3f63ad0be4f7a6d659e1c77c`. Payload PID 61548 and app-server PID 61559 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:8a9a10704409f1d8b3dfb898d339581b721d3816edf36bb3dd4316d005d88869`. Payload PID 70200 and app-server PID 70210 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

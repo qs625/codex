@@ -901,3 +901,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round88 installed-effective addendum
+
+- `784597bb1` privatized `AppAnnotationController` while preserving the hook's inferred return shape and all renderer/UI/runtime behavior. The `ActiveVoiceSession` candidate and Electron helper screening closed as caller-complete clean NO-GOs because the remaining surfaces have live module, IPC, test, compatibility, dynamic, package, or security contracts.
+- The fixed reviewer passed. Canonical AppAnnotation tests 11/11, browser regression 1/1, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict signature validation passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `e73f0a4bcd5d61d6248aa6c4b7b918d2b9f56148` activated as `sha256:5ab175708803037eb729a250771623a5ac745355f5950b1374ca981f357adb87`.
+- Restart `call_87428c8471fc468ea80faf30de23dc74` committed activation `ffc86fa4-cd23-4e4b-9e64-7f33a4546269`; payload PID 70200 and app-server PID 70210 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
