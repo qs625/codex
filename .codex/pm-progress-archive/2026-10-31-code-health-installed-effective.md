@@ -732,3 +732,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
+
+## Round69 installed-effective addendum
+
+- `0f9e5327a` privatized the zero-external-caller `OpenAiAuthState` type; `c86e94751` privatized `ContextUsageCategorySummary`; `738335154` privatized `ScheduleOccurrenceOptions`. All fixed reviewers passed, and runtime output/behavior is unchanged.
+- Account settings 5/5, context usage 15/15, schedule display 8/8, schedule target strict typecheck, production builds, formatting/diff checks passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `5d36bef330e38dc3e9662b8385328f5d73b8701b` activated as `sha256:c43fab8e41e05f2cba206ea108fb51b57f74d665fd40e2d27bd9e281857a4ac0`.
+- Restart `call_55f919d2aac446af8fe8f9155b067d54` committed activation `e53074bb-cb4a-4f3c-ac3f-89609d905f66`; payload PID 99475 and app-server PID 99484 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this tranche does not claim it is clean.
