@@ -17,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round9/Round10 installed-effective; checkout synchronized
   files: at most one bounded crate among exec-server or execpolicy
   base_commit: `9fb428a5a`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: Pending fixed-reviewer decision and target-crate verification.
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; scoped rustfmt, codex-exec-server tests, production cargo check, residual caller scan, and diff check pass.
+  commit: `d8632489b5` (merge `b82fda121`)
+  pending_capsule_delivery: true
 
 - id: `round11-rust-shell-leaf-surface`
   owner: `/self/owner_dev_2`
@@ -28,25 +29,13 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   branch: `refactor/round11-rust-shell-leaf-surface`
   task_type: rust_leaf_private_surface_audit
   depends_on: Round9/Round10 installed-effective; checkout synchronized
-  files: at most one bounded crate among shell-command or shell-escalation
+  files: `codex-rs/shell-utils`
   base_commit: `9fb428a5a`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: Pending fixed-reviewer decision and target-crate verification.
-  commit: pending
-
-- id: `round11-electron-main-dead-helper`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round11-electron-main-dead-helper`
-  task_type: electron_dead_private_surface
-  depends_on: Round9/Round10 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/main.cjs` and only a directly required source-contract test
-  base_commit: `9fb428a5a`
-  status: deving
-  next_action: Revalidate the zero-caller `requestClientRelaunch` evidence; delete only if reviewer confirms the bounded contract.
-  validation: Pending fixed-reviewer decision and focused Electron verification.
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; scoped rustfmt, codex-shell-utils tests 138/138, residual caller scan, and diff check pass.
+  commit: `28b9b2fb2` (merge `a7315d4d5`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -79,6 +68,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round8 service API Rust inventory is a reviewer-confirmed structural NO-GO: the three crates are public contract layers, private helpers have real callers, and low-reference partial network config DTOs remain public serde/config compatibility surface.
 - Round9 requirements Rust inventory is a clean NO-GO: all private helpers have direct, test, function-item, macro, cfg, or schema-attribute callers; remaining public items carry config, policy, serde, or platform contracts.
 - Round10 hooks/templates Rust inventory is a clean NO-GO: private helpers all have direct, attribute, cfg, macro, or test callers; remaining surfaces carry hook execution, event, schema, or template contracts.
+- Round11 Electron `requestClientRelaunch` is a clean NO-GO because commit `6606860c5a` had already deleted the helper and is an ancestor of the audited base; current relaunch wiring remains live and unchanged.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
