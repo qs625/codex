@@ -9,8 +9,30 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round67 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+- id: `round68-voice-capture-state`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: `refactor/round68-voice-capture-state`
+  task_type: `refactor-code-health`
+  depends_on: `round67-installed-effective`
+  files: `apps/root-worker-prototype/src/lib/voiceCaptureState.ts`
+  base_commit: `a37d6f575`
+  status: `in_progress`
+  next_action: final caller-complete runtime/type audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
+- id: `round68-thread-tree-preferences`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round68-thread-tree-preferences`
+  task_type: `refactor-code-health`
+  depends_on: `round67-installed-effective`
+  files: `apps/root-worker-prototype/src/lib/threadTreeExpansionPreferences.ts`
+  base_commit: `a37d6f575`
+  status: `in_progress`
+  next_action: final caller-complete runtime/type/private audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
