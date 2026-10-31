@@ -808,3 +808,14 @@ reported as retained risk rather than misrepresented as clean.
 - Terminal command focus, thread-analysis command focus, and thread selection policy completed caller-complete audits as clean NO-GOs. Their production/type callers, direct contract tests, ownership, and state invariants leave no evidence-backed single export narrowing or dead-path deletion.
 - A repeated client lifecycle status screen found no source or caller change since its prior closure and was stopped without code changes; it is not added as a new retained decision.
 - All four audits ended with clean worktrees and no commits. No product diff, review/build requirement, Runtime Capsule delivery, or installed-state change resulted.
+
+## Rounds77-78 installed-effective addendum
+
+- Round77 `388daff4f` deleted the zero-caller `appAnnotationTargetFromPoint`; `8c2d6b3e6` privatized the module-owned composer consumption result types. Synchronous conversation search closed as a caller-complete clean NO-GO because it is the async parity oracle and a direct search/compaction contract.
+- Round78 `9a90b3105` privatized `AnnotationRect` and `AnnotationEditorPlacement`; `b34b53cbd` privatized `ToolInspectorViewModel`; `7fa5add06` privatized `RunConfigDisplaySummary`. Fixed reviewers passed, including incremental review after mechanical annotation-geometry formatting.
+- Canonical Round77 tests 40/40, Round78 tests 114/114, annotation browser regression 1/1, target strict checks, production builds, formatting/diff checks, manifest, executable, and deep strict signature validation passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors; the unchanged tool-inspector file retains pre-existing formatting drift outside its modifier change.
+- Canonical source `00bfe431759ae4cf06145add7331661a4fc95e4d` activated as `sha256:74b36e3581260788c3c09775c0b41a7da7d29d9f41e43540a6f10317f94d4dbb`.
+- Restart `call_47fac5894245457eabaabafbf0b9d073` committed activation `e6c03760-2e4c-4028-9e02-894853ec1b9c`; payload PID 26017 and app-server PID 26031 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

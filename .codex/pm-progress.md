@@ -9,31 +9,22 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round77-round78-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `installed-effective-delivery`
-  depends_on: `7d0e072e8`
-  files: `apps/root-worker-prototype/src/lib/appDomAnnotation.ts`, `apps/root-worker-prototype/src/lib/composerDraft.ts`, `apps/root-worker-prototype/src/lib/annotationGeometry.ts`, `apps/root-worker-prototype/src/lib/toolInspector.ts`, `apps/root-worker-prototype/src/lib/runConfig.ts`
-  base_commit: `75b68a165`
-  status: `pending_capsule_delivery`
-  next_action: build one complete canonical Capsule, request one restart, verify installed manifest/signature/process/control/UI, archive, clean staging, and synchronize fixed checkouts.
-  validation: All fixed reviewers PASS. Canonical Round77 tests 40/40 and Round78 tests 114/114, annotation browser regressions 1/1, production builds, changed-file formatting/diff checks PASS. Full project typecheck remains baseline debt.
-  commit: `388daff4f`, `8c2d6b3e6`, `9a90b3105`, `b34b53cbd`, `7fa5add06`; merged by `7d0e072e8`
+No active tranche. Rounds77-78 are installed-effective; the next hourly refresh
+may select a new bounded tranche only while the goal window remains open and no
+delivery is in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:ef662036e67eb766c83a7ad0f867274bcb89b9cecccefecab0f1c49d73261765`
-  source_commit: `2a94ead61eaf5faa257a4e5447cddd6f58f67e6e`
+- release: `sha256:74b36e3581260788c3c09775c0b41a7da7d29d9f41e43540a6f10317f94d4dbb`
+  source_commit: `00bfe431759ae4cf06145add7331661a4fc95e4d`
   status: installed_effective
-  committed_at: `2026-11-01T04:11:21.789+08:00`
-  restart_request: `call_1bd655ad691c4ee3ae42312005bec2fe`
-  activation: Launcher result `committed_active`; control activation ID `7e972b37-70f4-45f6-8a14-31cf13f7ce72`.
-  included_changes: Round75 privatizes the zero-external-caller `FileTreeLoadTracker`, `RunConfigOverride`, and `MAX_PENDING_TERMINAL_REPLAY_BYTES` boundaries without runtime changes.
-  build_validation: All fixed reviewers passed. File-tree/controller 11/11, send payload/wire 35/35, terminal replay 7/7, target strict checks, changed-file formatting, production builds, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors; unchanged direct test/wire files retain pre-existing formatting drift.
+  committed_at: `2026-11-01T04:38:58.727+08:00`
+  restart_request: `call_47fac5894245457eabaabafbf0b9d073`
+  activation: Launcher result `committed_active`; control activation ID `e6c03760-2e4c-4028-9e02-894853ec1b9c`.
+  included_changes: Round77 removes the zero-caller App DOM point helper and privatizes two composer consumption result types; Round78 privatizes annotation geometry types, the tool-inspector view-model type, and the run-config display-summary type without runtime behavior changes.
+  build_validation: All fixed reviewers passed. Canonical Round77 tests 40/40, Round78 tests 114/114, annotation browser regression 1/1, target checks, production builds, changed-file formatting/diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors; the unchanged tool-inspector file retains pre-existing formatting drift outside the one-line modifier change.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:7b8c975c6d3a9f6bba72937d4cc0a0b705bb40f41a800931beb8a26f51ef9a43`. Payload PID 15549 and app-server PID 15559 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:ef662036e67eb766c83a7ad0f867274bcb89b9cecccefecab0f1c49d73261765`. Payload PID 26017 and app-server PID 26031 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
