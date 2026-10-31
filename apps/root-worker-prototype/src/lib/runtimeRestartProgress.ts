@@ -4,7 +4,7 @@ import type {
   RuntimeRestartRecoveryProof,
 } from "../types";
 
-export type RuntimeRestartProgressStatus =
+type RuntimeRestartProgressStatus =
   | "active"
   | "completed"
   | "degraded"
