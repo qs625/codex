@@ -4,7 +4,7 @@ import type { GoalComposerCommand } from "../lib/composerDraft";
 import { toErrorMessage } from "../lib/shared";
 import type { ThreadGoal } from "../types";
 
-export type ThreadGoalActionKind = "set" | "pause" | "resume" | "clear";
+type ThreadGoalActionKind = "set" | "pause" | "resume" | "clear";
 
 type ThreadGoalControllerDependencies = {
   applyGoal: (threadId: string, goal: ThreadGoal | null) => void;
