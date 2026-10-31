@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None. Round32 is installed-effective and Round33 closed as clean NO-GO audits.
+- id: `round34-electron-workspace`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round34-electron-workspace`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round32 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/workspace.cjs` and direct tests/callers
+  base_commit: `d385126e5`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round34-electron-runtime-launcher`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round34-electron-runtime-launcher`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round32 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/runtimeLauncher.cjs` and direct tests/callers
+  base_commit: `d385126e5`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round34-electron-terminal-replay`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round34-electron-terminal-replay`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round32 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/terminalReplay.cjs` and direct tests/callers
+  base_commit: `d385126e5`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
