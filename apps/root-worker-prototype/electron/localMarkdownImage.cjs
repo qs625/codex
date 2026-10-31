@@ -199,7 +199,6 @@ function markdownImageFailure(error) {
 
 module.exports = {
   imageBytesMatchMime,
-  isWindowsAbsolutePath,
   MAX_MARKDOWN_IMAGE_BYTES,
   markdownImageMimeForExtension,
   readMarkdownImage,
