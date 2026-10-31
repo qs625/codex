@@ -4881,7 +4881,6 @@ function currentResourcesPath() {
 }
 
 module.exports = {
-  MAC_NATIVE_RESOURCE_RELATIVE_PATH,
   MAC_NATIVE_HELPER_EXECUTABLE_FILE,
   buildAgentCursorPath,
   createComputerUseManager,
