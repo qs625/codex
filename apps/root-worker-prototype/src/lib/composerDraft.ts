@@ -11,13 +11,13 @@ export type ComposerDraft = {
 
 export type ComposerDraftsByThreadId = Record<string, ComposerDraft>;
 
-export type SubmittedComposerDraftConsumption = {
+type SubmittedComposerDraftConsumption = {
   remainingDraft: ComposerDraft | null;
   consumedImages: ComposerImage[];
   consumedAnnotations: ConversationAnnotationDraft[];
 };
 
-export type ComposerDraftStoreConsumption = {
+type ComposerDraftStoreConsumption = {
   draftsByThreadId: ComposerDraftsByThreadId;
   consumedImages: ComposerImage[];
   consumedAnnotations: ConversationAnnotationDraft[];
