@@ -12,6 +12,5 @@ function resolveInitialThreadName(payload) {
 }
 
 module.exports = {
-  CHAT_PLACEHOLDER_NAME,
   resolveInitialThreadName,
 };
