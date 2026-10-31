@@ -17,10 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/useSelfCommandController.ts` and direct callers/tests only
   base_commit: `3b3bf59d5`
-  status: dispatched
-  next_action: complete caller/test/preload/IPC/package inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in a complete Runtime Capsule and verify installed-effective identity
+  validation: fixed reviewer PASS; canonical combined tests 39/39, production build, applicable changed-file Prettier, and diff checks pass
+  commit: `4af5b8a04b527ee690c9dacf86b122c3fd22998d` merged by `71d5e5194`
 - id: round83-app-error-diagnostic-types
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,10 +29,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/AppErrorBoundary.tsx` and direct callers/tests only
   base_commit: `3b3bf59d5`
-  status: dispatched
-  next_action: independently audit `AppErrorDiagnosticContext` and `AppErrorDiagnosticRecord`; narrow only proven unconsumed exports, or return partial/clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in a complete Runtime Capsule and verify installed-effective identity
+  validation: fixed reviewer PASS; canonical combined tests 39/39, production build, diff checks, and base/current formatting-equivalence evidence pass; target file retains pre-existing formatting debt
+  commit: `18297cb9e1a7ebe98ce5e93fe3d6e5c0bdc09388` merged by `a88900a2e`
 - id: round83-request-client-relaunch-dead-path
   owner: owner_dev_3
   checkout: `~/.morpheus/source_workspace-dev-3`
