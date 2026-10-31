@@ -9,8 +9,30 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round64 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+- id: `round65-capsule-final-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `refactor/round65-capsule-final-audit`
+  task_type: `refactor-code-health`
+  depends_on: `round64-installed-effective`
+  files: `apps/root-worker-prototype/electron/runtimeCapsule.cjs`
+  base_commit: `1bba5f5f1`
+  status: `in_progress`
+  next_action: final caller-complete remaining-export and private-helper audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
+- id: `round65-workspace-source-check-export`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/round65-workspace-source-check-export`
+  task_type: `refactor-code-health`
+  depends_on: `round64-installed-effective`
+  files: `apps/root-worker-prototype/electron/workspace.cjs`
+  base_commit: `1bba5f5f1`
+  status: `in_progress`
+  next_action: caller-complete `isSourceWorkspaceSync` export audit; one bounded narrowing or clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
