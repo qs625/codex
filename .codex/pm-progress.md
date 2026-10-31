@@ -9,44 +9,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round19-approval-presets-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round19-approval-presets-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round17/Round18 installed-effective; checkout synchronized
-  files: `codex-rs/utils/approval-presets`
-  base_commit: `0c81c7123`
-  status: dispatched
-  next_action: Complete caller inventory; implement only certain behavior-preserving deletion or visibility narrowing; fixed reviewer before validation.
-  validation: pending
-  commit: pending
-
-- id: `round19-elapsed-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round19-elapsed-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round17/Round18 installed-effective; checkout synchronized
-  files: `codex-rs/utils/elapsed`
-  base_commit: `0c81c7123`
-  status: dispatched
-  next_action: Complete caller inventory; implement only certain behavior-preserving deletion or visibility narrowing; fixed reviewer before validation.
-  validation: pending
-  commit: pending
-
-- id: `round19-main-browser-tab-url-helper`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round19-main-browser-tab-url-helper`
-  task_type: electron_dead_helper_audit
-  depends_on: Round17/Round18 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/main.cjs`
-  base_commit: `0c81c7123`
-  status: dispatched
-  next_action: Re-prove `browserPanelTabIsAtUrl` has zero callers, then delete only it and any import made certainly unused; fixed reviewer before validation.
-  validation: pending
-  commit: pending
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
@@ -94,6 +58,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round17 Browser security is a clean NO-GO: all six exports and four private helpers participate in the live navigation/normalization/security decision chain.
 - Round18 string utils is a clean NO-GO: private modules/helpers are already at minimum visibility with real callers; remaining functions and re-exports are public contracts.
 - Round18 image utils is a clean NO-GO: all private cache/format/decode helpers have live callers, while error and processing surfaces are cross-crate public contracts.
+- Round19 approval-presets is a clean NO-GO: the crate consists only of a cross-crate public preset type, five production-consumed public fields, and a production/test/cfg-consumed public constructor.
+- Round19 elapsed is a clean NO-GO: its sole private formatter is already module-private with a production caller, while the public duration formatter is consumed cross-crate as a function item.
+- Round19 main Browser-tab URL helper is already-completed evidence, not a fresh candidate: ancestor `6606860c5a` removed the helper and its main import; the remaining equality helper has real module-local callers.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
