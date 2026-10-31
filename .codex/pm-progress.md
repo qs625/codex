@@ -9,19 +9,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round8-rust-service-api-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round8-rust-service-api-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round7 merge complete; checkout synchronized
-  files: at most one bounded crate among network-proxy-api, openai-files-api, or permissions-service-api
-  base_commit: `ed7da0147`
-  status: in_progress
-  next_action: Inventory callers and select at most one private deletion or visibility narrowing; public API/DTO surface is NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round8-rust-history-usage-surface`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -30,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round7 merge complete; checkout synchronized
   files: at most one bounded crate among message-history, context-usage, or feedback
   base_commit: `ed7da0147`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; persistence/history semantics are NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round6-Round8 batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; scoped rustfmt, codex-feedback tests, and diff check pass.
+  commit: `ebe5bbd4c` (merge `bb56ffb2a`)
+  pending_capsule_delivery: true
 
 - id: `round8-electron-private-surface`
   owner: `/self/owner_dev_3`
@@ -43,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round7 merge complete; checkout synchronized
   files: one bounded Electron helper excluding all prior Round1-Round7 modules and protected runtime/startup areas
   base_commit: `ed7da0147`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the Round6-Round8 batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; Computer Use and MCP bridge focused suites, syntax/entry gate, production build, and diff check pass. Target-file Prettier retains pre-existing whole-file debt.
+  commit: `7b158e7d0` (merge `456bd0647`)
+  pending_capsule_delivery: true
 
 - id: `round7-rust-file-service-surface`
   owner: `/self/owner_dev_2`
@@ -118,6 +107,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round6 identity/context Rust inventory is a reviewer-confirmed structural NO-GO: private helpers have real callers, `InstallContext::from_exe` is an intentional public injectable detection API, and jsonrpc-types is re-exported wire/schema surface.
 - Round6 API leaf Rust inventory is a clean NO-GO: private helpers have production or direct-test callers, while the remaining auth/client/feedback items are public DTO, serde, transport, retry, or telemetry contracts.
 - Round7 auth/storage Rust inventory is a reviewer-confirmed structural NO-GO: private helpers and platform backends have real consumers, while the low-reference AWS and LM Studio items are intentional public APIs.
+- Round8 service API Rust inventory is a reviewer-confirmed structural NO-GO: the three crates are public contract layers, private helpers have real callers, and low-reference partial network config DTOs remain public serde/config compatibility surface.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
