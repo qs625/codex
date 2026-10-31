@@ -601,13 +601,6 @@ impl<'a> RtOptions<'a> {
         }
     }
 
-    pub fn line_ending(self, line_ending: textwrap::LineEnding) -> Self {
-        RtOptions {
-            line_ending,
-            ..self
-        }
-    }
-
     pub fn width(self, width: usize) -> Self {
         RtOptions { width, ..self }
     }
