@@ -22,19 +22,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   validation: pending
   commit: pending
 
-- id: `round70-panel-sizing-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round70-panel-sizing-audit`
-  task_type: `code-health`
-  depends_on: `abf7e5b49`
-  files: `apps/root-worker-prototype/src/lib/panelSizing.ts`, direct tests only
-  base_commit: `abf7e5b49`
-  status: `in_progress`
-  next_action: complete caller inventory and at most one proven narrowing, fixed-reviewer PASS before validation, or close as clean NO-GO.
-  validation: pending
-  commit: pending
-
 - id: `round70-workflow-progress-audit`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
@@ -65,6 +52,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Retained Decisions and Debt
 
+- Round70 panel sizing is a caller-complete clean NO-GO. `ResizablePanel`, both default width ratios, `widthFromRatio`, `clampPanelWidth`, and all four private min/max ratio constants have production, test, type-only, or internal consumers. Geometry and controller ownership are coherent; do not repeat absent caller or contract changes.
 - Round42 Electron LSP manager is a caller-complete clean NO-GO. All three exports, nine prototype methods, constructor injections, cache lifecycle callbacks, and main/preload IPC paths have production, internal, or direct-test consumers; no reflective or generated consumer gap was found.
 - Round42 installed artifact worker is a caller-complete clean NO-GO. The file is a `worker_threads` path entry; its top-level `run` chain, `serializeError`, wire schema, and five-file bundle/source-copy compatibility contract are all live.
 - Round42 native Swift audit removed only zero-caller `currentCursor()` in `69b5f7011`. Fixed review passed; selectors, delegates, closures, C callbacks, dynamic symbols, library probes, AX/WindowServer evidence, permissions, recipient proof, dispatch, screenshots, typed errors, and timeouts remain unchanged.
