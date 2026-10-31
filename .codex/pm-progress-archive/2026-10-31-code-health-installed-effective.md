@@ -311,3 +311,28 @@ reported as retained risk rather than misrepresented as clean.
   RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 15 and Round 16 Installed Addendum
+
+- `c77c545de8` makes the Windows sandbox spawn-ready read helper
+  module-private without changing transport, timeout, process, cleanup, or
+  error behavior.
+- `2adb8161d` deletes the zero-production-caller Browser preload API mirror and
+  its mirror-only test (106 lines). The real self-contained `preload.cjs` is
+  unchanged and remains protected by the sandbox VM test.
+- Both changes received fixed-reviewer PASS. Canonical Windows sandbox tests,
+  real preload VM tests 7/7, Electron entry gate, and production build pass.
+  Windows cross-target compilation is environment-blocked in third-party
+  dependencies by missing C SDK headers before crate code.
+- Installed release:
+  `sha256:d9d91f93902d80672becebb00e103cb7d3b66256944612c05ebac13a5594f31a`
+- Source commit: `42a72f749aafd8264177a5e44327dff7918e105e`
+- Restart: `call_4d21d52b881446e3887bb6b24ad456c5` →
+  `committed_active`; activation
+  `bb8c57f5-b026-4137-9fe9-ce3e74077339`
+- Installed payload/app-server PIDs: 4566 / 4575
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

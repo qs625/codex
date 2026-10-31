@@ -9,46 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round15-windows-sandbox-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round15-windows-sandbox-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round13/Round14 installed-effective; checkout synchronized
-  files: `codex-rs/windows-sandbox-rs`
-  base_commit: `899c97c46`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; rustfmt, crate tests 2/2, residual scan, and diff check pass. Windows cross-check is environment-blocked before crate code by missing C SDK headers.
-  commit: `c77c545de8` (merge `8219416e6`)
-  pending_capsule_delivery: true
-
-- id: `round16-browser-preload-api-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round16-browser-preload-api-surface`
-  task_type: electron_private_surface_audit
-  depends_on: Round15 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelPreloadApi.cjs` and direct test
-  base_commit: `8219416e6`
-  status: merged_pending_capsule
-  next_action: Run canonical combined validation and include in the Round15/Round16 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; real preload VM tests 7/7, syntax, Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `2adb8161d` (merge `3194303b5`)
-  pending_capsule_delivery: true
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`
-  source_commit: `aead8795220c53acad927a5ab76bb47272b28e38`
+- release: `sha256:d9d91f93902d80672becebb00e103cb7d3b66256944612c05ebac13a5594f31a`
+  source_commit: `42a72f749aafd8264177a5e44327dff7918e105e`
   status: installed_effective
-  committed_at: `2026-10-31T20:37:38.728+08:00`
-  restart_request: `call_5427b281f78248e39090f93c0c37c5da`
-  activation: Launcher result `committed_active`; control activation ID `7f40cf67-078b-4357-8943-343b07274b6c`.
-  included_changes: Round9–Round12 changes remain installed. Round13 narrows the Windows UDS listener wrapper; Round14 narrows the private apply-patch CLI helper.
-  build_validation: Fixed reviewers passed both new tranches. Canonical codex-uds and codex-apply-patch tests pass, including Windows UDS cross-check and the complete apply-patch matrix; packaging, manifest, executable, and deep strict code-sign checks pass.
-  manifest: Installed artifact retains original source commit `aead87952`; the validated candidate from canonical `78e768143` produced the identical content-addressed release ID, proving the visibility-only changes do not alter Runtime bytes. Schema 2, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New committed activation runs the same verified release. Payload PID 99937 and app-server PID 99941 run from the artifact.
+  committed_at: `2026-10-31T20:53:45.311+08:00`
+  restart_request: `call_4d21d52b881446e3887bb6b24ad456c5`
+  activation: Launcher result `committed_active`; control activation ID `bb8c57f5-b026-4137-9fe9-ce3e74077339`.
+  included_changes: Round15 narrows the internal Windows sandbox spawn-ready helper. Round16 deletes the zero-production-caller preload API mirror and its mirror-only test; the real self-contained preload remains unchanged.
+  build_validation: Fixed reviewers passed both changes. Canonical Windows sandbox tests 2/2, real preload VM tests 7/7, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass. Windows cross-check remains environment-blocked before crate code by missing C SDK headers.
+  manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
+  launcher: New release is external current; previous is `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`. Payload PID 4566 and app-server PID 4575 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
