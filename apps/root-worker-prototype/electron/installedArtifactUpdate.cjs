@@ -1698,7 +1698,6 @@ module.exports = {
   GENERATED_SOURCE_DIR_NAMES,
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
-  buildRuntimeSources,
   clearExtendedAttributes,
   materializeInstalledArtifactWorkerBundle,
   materializeStableComputerUseHelperApp,
