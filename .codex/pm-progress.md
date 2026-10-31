@@ -45,10 +45,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round10 login merge; checkout synchronization
   files: login auth storage test and only directly required production evidence
   base_commit: latest synchronized canonical
-  status: pending_sync
-  next_action: Prove why the home-directory store-key hash varies, preserve the intended key derivation contract, and make the smallest test-only repair if production behavior is correct.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Run canonical batch validation, then include in the Round9/Round10 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; exact test 1/1, auth storage tests 16/16, complete codex-login suite 115/115, target rustfmt, and diff check pass.
+  commit: `91ffa3da5` (merge `715b822b5`)
+  pending_capsule_delivery: true
 
 - id: `round9-rust-telemetry-surface`
   owner: `/self/owner_dev`
