@@ -9,18 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round72-renderer-recovery-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round72-renderer-recovery-audit`
-  task_type: `code-health`
-  depends_on: `5573325ae`
-  files: `apps/root-worker-prototype/src/lib/rendererRecovery.ts`, direct tests only
+- id: `round72-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `c4ae563af`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
   base_commit: `5573325ae`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: build complete Capsule, request one restart, validate installed evidence, archive, clean staging, and synchronize fixed checkouts.
+  validation: Fixed reviewer PASS after one P3 test correction. Renderer recovery 4/4, target strict typecheck, production build, and diff checks PASS. Approval requests and file-preview memory are clean zero-diff NO-GOs. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  commit: `68015995f`; merged by `c4ae563af`
 
 ## Installed Runtime Slice
 
