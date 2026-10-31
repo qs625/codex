@@ -9,7 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None. Round28 closed as three caller-complete clean NO-GO audits.
+- id: `round29-electron-permission-handlers`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round29-electron-permission-handlers`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round28 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/permissionHandlers.cjs` and direct test/callers
+  base_commit: `ea5632f46`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round29-electron-restart-recovery-prompts`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round29-electron-restart-recovery-prompts`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round28 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/restartRecoveryPrompts.cjs` and direct test/callers
+  base_commit: `ea5632f46`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round29-electron-thread-list`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round29-electron-thread-list`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round28 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadList.cjs` and direct tests/callers
+  base_commit: `ea5632f46`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
