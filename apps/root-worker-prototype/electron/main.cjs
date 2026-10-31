@@ -150,10 +150,7 @@ const {
   ensureSelfProjectThread,
   sendSelfCommandToThread,
 } = require("./selfProjectThread.cjs");
-const {
-  buildTurnInput,
-  readTurnStartResponse,
-} = require("./turnInput.cjs");
+const { buildTurnInput } = require("./turnInput.cjs");
 const {
   applyThreadRuntimeOverlay,
   buildTurnStartParams,

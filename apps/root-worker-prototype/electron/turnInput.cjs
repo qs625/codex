@@ -121,15 +121,6 @@ function boundedString(value, maxLength) {
   return typeof value === "string" ? value.slice(0, maxLength) : "";
 }
 
-function readTurnStartResponse(response) {
-  const turn = response?.turn;
-  if (!turn || typeof turn !== "object") {
-    throw new TypeError("turn/start response must include a turn");
-  }
-  return turn;
-}
-
 module.exports = {
   buildTurnInput,
-  readTurnStartResponse,
 };

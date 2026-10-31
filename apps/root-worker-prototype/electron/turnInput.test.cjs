@@ -1,10 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const {
-  buildTurnInput,
-  readTurnStartResponse,
-} = require("./turnInput.cjs");
+const { buildTurnInput } = require("./turnInput.cjs");
 const { buildTurnStartParams } = require("./turnStart.cjs");
 
 test("buildTurnInput uses app-server image url field", () => {
@@ -348,13 +345,4 @@ test("buildTurnInput binds multiple App and mixed annotations to the exact wire 
   );
   assert.equal(input[0].comment, "");
   assert.equal(input[0].selections.length, 1);
-});
-
-test("readTurnStartResponse unwraps the real turn/start response shape", () => {
-  const turn = { id: "turn-1", status: "completed" };
-  assert.equal(readTurnStartResponse({ turn }), turn);
-  assert.throws(
-    () => readTurnStartResponse(turn),
-    /turn\/start response must include a turn/,
-  );
 });
