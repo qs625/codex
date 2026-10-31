@@ -9,18 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round71-terminal-display-preferences-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round71-terminal-display-preferences-audit`
-  task_type: `code-health`
-  depends_on: `ad527c262`
-  files: `apps/root-worker-prototype/src/lib/terminalDisplayPreferences.ts`, direct tests only
+- id: `round71-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `8df62a99a`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
   base_commit: `ad527c262`
-  status: `in_progress`
-  next_action: caller-complete inventory and at most one fixed-reviewed narrowing, or clean NO-GO.
-  validation: pending
-  commit: pending
+  status: `pending_capsule_delivery`
+  next_action: build complete Capsule, request one restart, validate installed evidence, archive, clean staging, and synchronize fixed checkouts.
+  validation: Fixed reviewer PASS. Terminal preferences/TerminalPanel 29/29, formatting, production build, and diff checks PASS. Related-thread context and run-config update are clean zero-diff NO-GOs. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  commit: `56e719cc6`; merged by `8df62a99a`
 
 ## Installed Runtime Slice
 
