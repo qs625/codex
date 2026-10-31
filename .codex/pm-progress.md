@@ -9,7 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None. Round85 is installed-effective; no tranche is currently in flight.
+- id: round86-tree-lifecycle-status-class
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round86-tree-lifecycle-status-class-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/thread.ts` and direct callers/tests only
+  base_commit: `9ddcca830`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the lifecycle status-class alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round86-thread-tree-selection-reveal-state
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round86-thread-tree-selection-reveal-state-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/threadTreeExpansionPreferences.ts` and direct callers/tests only
+  base_commit: `9ddcca830`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the reveal-state alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round86-conversation-search-query-issue
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round86-conversation-search-query-issue-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/conversationSearch.ts` and direct callers/tests only
+  base_commit: `9ddcca830`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the query-issue alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
