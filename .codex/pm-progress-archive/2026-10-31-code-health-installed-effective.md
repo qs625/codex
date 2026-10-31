@@ -263,3 +263,28 @@ reported as retained risk rather than misrepresented as clean.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z` from old Computer Use helper/process-group
   residue; this delivery does not claim it is clean.
+
+## November Goal Round 11 and Round 12 Installed Addendum
+
+- `d8632489b5` makes the exec-server pending-request count test helper private;
+  `28b9b2fb2` makes the shell-utils PowerShell parser implementation private;
+  `c86ccda6f0` makes the Linux/Android process-hardening implementation helper
+  private. Function bodies, cfg gates, callers, process safety, parser, and
+  runtime behavior are unchanged.
+- All three changes received fixed-reviewer PASS. Canonical target-crate tests
+  and production checks pass.
+- Canonical candidate source: `981dc29d02910b42984bd580fdd2233294173571`.
+  Packaging produced the same content-addressed release
+  `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`
+  as the installed Round9/Round10 artifact because these visibility-only
+  changes do not alter Runtime bytes. The installed artifact manifest therefore
+  retains its original source provenance `aead8795220c53acad927a5ab76bb47272b28e38`.
+- Restart: `call_dc9a20538b4a4077a4103643432ee791` →
+  `committed_active`; activation
+  `228c63c8-1698-469f-94b9-f1b6270ce2b8`
+- Installed payload/app-server PIDs: 93883 / 93887
+- Renderer: artifact URL, Electron 37.10.3, document complete, zero console
+  errors or warnings; Projects, `/self`, active Goal, conversation, and
+  RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

@@ -9,60 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round11-rust-exec-leaf-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round11-rust-exec-leaf-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round9/Round10 installed-effective; checkout synchronized
-  files: at most one bounded crate among exec-server or execpolicy
-  base_commit: `9fb428a5a`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; scoped rustfmt, codex-exec-server tests, production cargo check, residual caller scan, and diff check pass.
-  commit: `d8632489b5` (merge `b82fda121`)
-  pending_capsule_delivery: true
-
-- id: `round11-rust-shell-leaf-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round11-rust-shell-leaf-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round9/Round10 installed-effective; checkout synchronized
-  files: `codex-rs/shell-utils`
-  base_commit: `9fb428a5a`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; scoped rustfmt, codex-shell-utils tests 138/138, residual caller scan, and diff check pass.
-  commit: `28b9b2fb2` (merge `a7315d4d5`)
-  pending_capsule_delivery: true
-
-- id: `round12-process-hardening-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round12-process-hardening-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round11 merge complete; checkout synchronized
-  files: `codex-rs/process-hardening`
-  base_commit: `300862e1a`
-  status: merged_pending_capsule
-  next_action: Run canonical combined validation and include in the Round11/Round12 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; scoped rustfmt, codex-process-hardening tests 2/2, production cargo check, residual caller scan, and diff check pass.
-  commit: `c86ccda6f0` (merge `7ef04767b`)
-  pending_capsule_delivery: true
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
 - release: `sha256:eb91752d2f05cb83f6bd2d43128fb416a16e50e1ddefa07411ce8baec2906382`
   source_commit: `aead8795220c53acad927a5ab76bb47272b28e38`
   status: installed_effective
-  committed_at: `2026-10-31T19:50:00.664+08:00`
-  restart_request: `call_80f1989fa0bf40b382e1a1ffb55714e4`
-  activation: Launcher result `committed_active`; control activation ID `31a4434a-6ecd-4bf3-b350-5961ebbe603b`.
-  included_changes: Round9 privatizes OTEL Statsig configuration constants and the Electron overlay socket-path validator. Round10 privatizes the local-HTML containment helper and login API-key exchange helper; the independent login keyring golden test now matches the Morpheus home fixture and guards legacy-key separation.
-  build_validation: Fixed reviewers passed all production tranches and the independent test repair. Canonical codex-login and codex-otel tests, Electron overlay/local-HTML/MCP suites, Electron entry gate, production frontend build, release app-server build, packaging, manifest, executable, and deep strict code-sign checks pass.
-  manifest: Schema 2, source commit exact, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries, executable `payload/Root Worker Runtime.app/Contents/MacOS/Root Worker Runtime`.
-  launcher: `externalCurrent`, `selected`, `activeLaunch`, payload registration, and committed selection all match this release; previous is `sha256:ebfe45318c64af8bb4aacd348efc78882bc151f148228e99f8f3506f36aa9951`. Payload PID 83337 and app-server PID 83350 run from the new artifact.
+  committed_at: `2026-10-31T20:19:40.626+08:00`
+  restart_request: `call_dc9a20538b4a4077a4103643432ee791`
+  activation: Launcher result `committed_active`; control activation ID `228c63c8-1698-469f-94b9-f1b6270ce2b8`.
+  included_changes: Round9/Round10 changes remain installed. Round11 narrows one test-only exec-server helper and one shell-utils parser helper; Round12 narrows the Linux/Android process-hardening implementation helper.
+  build_validation: Fixed reviewers passed all three new tranches. Canonical codex-exec-server, codex-shell-utils, and codex-process-hardening tests pass; production checks, packaging, manifest, executable, and deep strict code-sign checks pass.
+  manifest: Installed artifact retains original source commit `aead87952`; the validated candidate from canonical `981dc29d0` produced the identical content-addressed release ID, proving the visibility-only changes do not alter Runtime bytes. Schema 2, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries, executable `payload/Root Worker Runtime.app/Contents/MacOS/Root Worker Runtime`.
+  launcher: `externalCurrent`, `selected`, `activeLaunch`, payload registration, and committed selection all match this release; previous is `sha256:ebfe45318c64af8bb4aacd348efc78882bc151f148228e99f8f3506f36aa9951`. Payload PID 93883 and app-server PID 93887 run from the artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
