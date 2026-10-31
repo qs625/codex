@@ -9,8 +9,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round57 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+No active work. Round58 completed three caller-complete clean NO-GO audits with
+zero code diff; no review, merge, or Runtime Capsule is required.
 
 ## Installed Runtime Slice
 
@@ -77,6 +77,9 @@ checkouts before selecting the next fresh tranche.
 - Round57 Git panel wrapper is a caller-complete clean NO-GO. All nineteen exports, including fifteen identity-preserving parser re-exports, and all twenty-seven private execution/content/diff/error helpers have production, IPC callback, compatibility, direct-test, or internal callers.
 - Round57 Runtime launch state is a caller-complete clean NO-GO. All six exports and the entire evidence read/claim/deliver/release/consume, identity, classification, timestamp, numeric, and string helper chain are live recovery contracts.
 - Round57 thread auto-resume removes only the zero-caller `isCompletedFinalLifecycleStatus` helper and export in `a4ba8659b`; the active-running eligibility gate and all occurrence, fanout, retry, cancellation, error, and reload behavior remain unchanged.
+- Round58 Runtime restart intent is a caller-complete clean NO-GO. All five exports and forty-three private durable-state, claim, proof, activation/release identity, recovery, progress, and promise/callback helpers are live.
+- Round58 remote debugging proxy is a caller-complete clean NO-GO. All nine exports and all HTTP, WebSocket, frame, header/body rewrite, Target lifecycle, timer, session, and cleanup helpers have active callbacks or direct-test consumers.
+- Round58 Computer Use overlay is a caller-complete clean NO-GO. All three exports, class methods, private helpers, renderer string APIs, DOM selectors, workspace callbacks, timers, socket/native owner-lease, and normal-destroy reuse paths are live.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
