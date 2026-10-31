@@ -9,32 +9,23 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round68-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `installed-effective-delivery`
-  depends_on: `4d40964fe`
-  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
-  base_commit: `12899182c`
-  status: `pending_capsule_delivery`
-  next_action: build the complete Runtime Capsule from canonical, request one restart, validate control/process/manifest/UI evidence, archive the delivery, and synchronize clean fixed checkouts.
-  validation: Both fixed reviewers PASS; voice 13/13 and preferences/AgentTree 21/21, target strict typecheck, production builds, and diff checks PASS. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
-  commit: `c78954043`, `b92266304`; merged by `c0853502d`, `4d40964fe`
+- No active tranche. Round68 is installed-effective. Before the 10:00 cutoff,
+  select another bounded tranche only after all fixed checkouts are synchronized
+  and no delivery is in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:2c8c4f7e4649cf90ad109f417def95c609a444f1016d8601dfe23ca13f74e004`
-  source_commit: `3096f62e9181e25150b47075eb970545a978cfb4`
+- release: `sha256:e911e42bfd2ef423d0a0ad58c4bf058ecb7e36bd980edbf386cd9ba6b9c3eed9`
+  source_commit: `3e67264a0e916b79209148065b90eeb20cfa56dc`
   status: installed_effective
-  committed_at: `2026-11-01T02:54:30.260+08:00`
-  restart_request: `call_85c3e2a37a9b4ae0bac0b3bf49eb2fc0`
-  activation: Launcher result `committed_active`; control activation ID `ffaf1d1f-6f54-4511-9787-a407653c4684`.
-  included_changes: Round67 privatizes one zero-caller Computer Use export and closes its final module audit.
-  build_validation: Fixed reviewer passed. Computer Use/MCP/native/service suites, related JS syntax, Swift parse, Electron entry, production build, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-11-01T03:05:32.148+08:00`
+  restart_request: `call_fbc98daed82d4212bedf5401ee23856e`
+  activation: Launcher result `committed_active`; control activation ID `bd6fadec-5b2d-4e5c-a4b9-78a586c1c78b`.
+  included_changes: Round68 privatizes the zero-external-caller `PendingVoiceStop` and `ThreadTreeExpansionPreference` TypeScript types without runtime changes.
+  build_validation: Both fixed reviewers passed. Voice 13/13, preferences/AgentTree 21/21, target strict typecheck, production builds, diff checks, manifest, executable, and deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:c70b2abb8980f046d3c88b0b53659cc0f988d96d0107444b9d606e4e0cfa6b29`. Payload PID 92795 and app-server PID 92799 run from the new artifact.
-  installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
+  launcher: New release is external current; previous generation is `sha256:2c8c4f7e4649cf90ad109f417def95c609a444f1016d8601dfe23ca13f74e004`. Payload PID 96790 and app-server PID 96799 run from the new artifact.
+  installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
 ## Retained Decisions and Debt
