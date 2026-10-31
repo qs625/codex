@@ -73,6 +73,5 @@ async function pathExists(candidatePath) {
 }
 
 module.exports = {
-  findCargoWorkspaceRoot,
   resolveWorkspaceRoot,
 };
