@@ -3900,7 +3900,7 @@ test("codex cli project external root item notifications keep assistant messages
   );
 });
 
-test("injected init context item notifications create visible conversation entries", () => {
+test("injected initialization context notifications stay out of Conversation", () => {
   const updated = updateThreadItem(
     makeThread(),
     "turn-1",
@@ -3917,29 +3917,10 @@ test("injected init context item notifications create visible conversation entri
   const entries = buildConversationEntries(updated);
   assert.equal(updated.turns[0]?.status, "completed");
 
-  assert.deepEqual(
-    entries.map((entry) => ({
-      id: entry.id,
-      kind: entry.kind,
-      text: entry.text,
-      injectedContext: entry.injectedContext,
-    })),
-    [
-      {
-        id: "ctx-1",
-        kind: "context",
-        text: "Workspace • Instructions",
-        injectedContext: {
-          title: "Init Context",
-          preview: "Workspace • Instructions",
-          sections: [
-            { label: "Workspace", text: "/tmp/project" },
-            { label: "Instructions", text: "全程使用中文" },
-          ],
-        },
-      },
-    ],
-  );
+  assert.deepEqual(updated.turns[0]?.items, [
+    { ...makeInitContextItem("ctx-1"), completedAtMs: 2_000 },
+  ]);
+  assert.deepEqual(entries, []);
 });
 
 test("injected init context notification merges with existing init snapshot", () => {
@@ -3972,24 +3953,12 @@ test("injected init context notification merges with existing init snapshot", ()
     },
   );
 
-  const entries = buildConversationEntries(updated);
-
   assert.equal(updated.turns.length, 1);
   assert.equal(updated.turns[0]?.status, "completed");
-  assert.deepEqual(
-    entries
-      .filter((entry) => entry.kind === "context")
-      .map((entry) => [entry.id, entry.injectedContext?.sections]),
-    [
-      [
-        "ctx-notification",
-        [
-          { label: "Workspace", text: "/tmp/project" },
-          { label: "Instructions", text: "全程使用中文" },
-        ],
-      ],
-    ],
-  );
+  assert.deepEqual(updated.turns[0]?.items, [
+    { ...makeInitContextItem("ctx-notification"), completedAtMs: 2_000 },
+  ]);
+  assert.deepEqual(buildConversationEntries(updated), []);
 });
 
 test("mergeThreadSnapshot drops equivalent init context from later snapshots", () => {
@@ -4068,12 +4037,8 @@ test("upsertThread merges start response and started notification init context s
     turns: [],
   });
 
-  const initContextEntries = buildConversationEntries(
-    threads[0] ?? null,
-  ).filter((entry) => entry.kind === "context");
-
-  assert.equal(initContextEntries.length, 1);
   assert.deepEqual(threads[0]?.turns, [startedNotificationTurn]);
+  assert.deepEqual(buildConversationEntries(threads[0] ?? null), []);
 });
 
 test("mergeThreadSnapshot drops stale duplicate init context already in thread state", () => {
@@ -4108,20 +4073,7 @@ test("mergeThreadSnapshot drops stale duplicate init context already in thread s
   });
 
   assert.deepEqual(merged.turns, [canonicalTurn]);
-  assert.deepEqual(
-    buildConversationEntries(merged)
-      .filter((entry) => entry.kind === "context")
-      .map((entry) => [entry.id, entry.injectedContext?.sections]),
-    [
-      [
-        "ctx-canonical",
-        [
-          { label: "Workspace", text: "/tmp/project" },
-          { label: "Instructions", text: "全程使用中文" },
-        ],
-      ],
-    ],
-  );
+  assert.deepEqual(buildConversationEntries(merged), []);
 });
 
 test("mergeThreadSnapshot keeps one completed init context after first user turn", () => {
@@ -4163,11 +4115,15 @@ test("mergeThreadSnapshot keeps one completed init context after first user turn
       turns: [userTurn],
     },
   );
-  const initContextEntries = buildConversationEntries(merged).filter((entry) =>
-    entry.kind === "context",
+  assert.deepEqual(
+    buildConversationEntries(merged).map((entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      role: entry.role,
+      text: entry.text,
+    })),
+    [{ id: "user-1", kind: "message", role: "user", text: "hello" }],
   );
-
-  assert.equal(initContextEntries.length, 1);
   assert.deepEqual(
     merged.turns.flatMap((turn) =>
       turn.items
@@ -9548,10 +9504,8 @@ test("mergeThreadSnapshot preserves init context when a started snapshot omits t
     turns: [],
   });
 
-  assert.deepEqual(
-    buildConversationEntries(merged).map((entry) => entry.id),
-    ["ctx-1"],
-  );
+  assert.deepEqual(merged.turns, [initContextTurn]);
+  assert.deepEqual(buildConversationEntries(merged), []);
 });
 
 test("mergeThreadSnapshot preserves same-content in-flight items with different ids", () => {
