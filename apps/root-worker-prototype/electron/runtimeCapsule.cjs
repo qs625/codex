@@ -533,7 +533,6 @@ function sha256(value) {
 }
 
 module.exports = {
-  LEGACY_PROHIBITED_PROCESS_BEHAVIORS,
   PROCESS_SUPERVISION_CONTRACT,
   PROHIBITED_PROCESS_BEHAVIORS,
   collectRuntimeCapsuleEntries,
