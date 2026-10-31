@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round45 closed with three caller-complete clean NO-GO audits
-and no code diff, review, test, merge, or Capsule obligation.
+- id: `round46-browser-navigation-state`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round46-browser-navigation-state`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round45 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelNavigationState.cjs` and direct tests/callers
+  base_commit: `46e318ea1`
+  status: in_progress
+  next_action: Complete caller/event inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round46-local-file-write`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round46-local-file-write`
+  task_type: electron_security_leaf_private_surface_audit
+  depends_on: Round45 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localFileWrite.cjs` and direct tests/callers
+  base_commit: `46e318ea1`
+  status: in_progress
+  next_action: Complete caller/path/filesystem inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round46-thread-lifecycle-status`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round46-thread-lifecycle-status`
+  task_type: electron_runtime_leaf_private_surface_audit
+  depends_on: Round45 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadLifecycleStatus.cjs` and direct tests/callers
+  base_commit: `46e318ea1`
+  status: in_progress
+  next_action: Complete caller/status-wire inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
