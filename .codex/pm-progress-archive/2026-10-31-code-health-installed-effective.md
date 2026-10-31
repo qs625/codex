@@ -405,3 +405,26 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 26 and Round 27 Installed Addendum
+
+- `6294d43ee` removes the Electron-side CommonJS export of the chat-compat cwd
+  basename while retaining the internal constant, production caller, and
+  stable path behavior.
+- Round27 audited environment, home-defaults, and source-assertions leaves.
+  All three are caller-complete clean NO-GO results with no code change.
+- Round26 received fixed-reviewer PASS. Canonical thread-config tests pass
+  11/11; Electron entry gate, production build, packaging, manifest,
+  executable, and deep strict code-sign checks pass.
+- Installed release:
+  `sha256:8ceeeb5917f02d47aca4561f351633fd53a035a08d91689aeb5c2296c222bcfb`
+- Source commit: `57a7329a3de90b9b27ec76eb0346cca6cbd45ac0`
+- Restart: `call_6e95b2fd510d443ea68060b937ec2fa9` →
+  `committed_active`; activation
+  `d004e662-1fa3-4832-b3bc-b272b3838e89`
+- Installed payload/app-server PIDs: 25002 / 25006
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

@@ -9,32 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round26-electron-thread-config`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round26-electron-thread-config`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round24/Round25 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/threadConfig.cjs` and direct test
-  base_commit: `5546d5c1e`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; focused tests 11/11, syntax, Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `6294d43ee` (merge `daba198b8`)
-  pending_capsule_delivery: true
+None. Round26/Round27 are closed and the latest code-bearing change is
+installed-effective.
 
 ## Installed Runtime Slice
 
-- release: `sha256:6d4995187d87e4fd0047aaed8089ba4722eb062a56f4527b00fb18e485104a8b`
-  source_commit: `1383f3b6ed434a418677a58dc7b20c02d24a1d0d`
+- release: `sha256:8ceeeb5917f02d47aca4561f351633fd53a035a08d91689aeb5c2296c222bcfb`
+  source_commit: `57a7329a3de90b9b27ec76eb0346cca6cbd45ac0`
   status: installed_effective
-  committed_at: `2026-10-31T22:01:34.971+08:00`
-  restart_request: `call_166960882ead4ed68c31c86321715820`
-  activation: Launcher result `committed_active`; control activation ID `c7102d7f-4f27-4fc3-8715-18f57b2f9936`.
-  included_changes: Round24 narrows the PTY handle bundle to crate visibility and privatizes the persisted-parent helper. Round25 privatizes the CLI env-display module while retaining its public re-export and privatizes the review-image error class.
-  build_validation: Fixed reviewers passed all four changes. Canonical PTY and CLI tests 32/32, checks, local HTML and review-image tests 17/17, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass. Windows PTY runtime tests were not run locally; no Windows logic changed.
+  committed_at: `2026-10-31T22:17:29.502+08:00`
+  restart_request: `call_6e95b2fd510d443ea68060b937ec2fa9`
+  activation: Launcher result `committed_active`; control activation ID `d004e662-1fa3-4832-b3bc-b272b3838e89`.
+  included_changes: Round26 privatizes the Electron chat-compat cwd basename export while retaining the internal constant and stable path behavior. Round27 produced three caller-complete clean NO-GO audits and no code change.
+  build_validation: The fixed reviewer passed Round26. Canonical thread-config tests pass 11/11; syntax, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:651913562806aae5850b1c1a4c94a0613d4888ea815055601995e8a5970bee27`. Payload PID 21584 and app-server PID 21590 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:6d4995187d87e4fd0047aaed8089ba4722eb062a56f4527b00fb18e485104a8b`. Payload PID 25002 and app-server PID 25006 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
