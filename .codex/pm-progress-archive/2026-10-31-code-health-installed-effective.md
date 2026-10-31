@@ -451,3 +451,33 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 34 and Round 35 Installed Addendum
+
+- `479e9cc93` deletes the zero-caller Electron
+  `ensureDefaultWorkspaceSync` helper/export while preserving environment,
+  packaged-source, fallback, `/self`, and instruction lifecycle behavior.
+- `5b1d04553` removes only the zero-caller CommonJS export of
+  `invokeLauncherRequest`; its function body and both internal launcher
+  selection/arming callers remain unchanged.
+- Round34 terminal replay and Round35 local Markdown image, thread snapshots,
+  and Git panel parsing are caller-complete clean NO-GO audits.
+- Both Round34 changes received fixed-reviewer PASS. Canonical focused suites,
+  syntax, Electron entry gate, app-server debug/release builds, production
+  build, packaging, manifest, executable, and deep strict code-sign checks
+  pass.
+- Installed release:
+  `sha256:88b9fe28b37cf95ec67bf62a618e4916eeb33e8464ff0c140a02ebc95ee21f28`
+- Source commit: `38e403bd0f224814b622cd04acc41cfc07d415b2`
+- Restart: `call_056c542139834d81b28430f979186936` →
+  `committed_active`; activation
+  `bf7955d5-849c-4d58-b333-76e95375a3e7`
+- Installed payload/app-server PIDs: 34277 / 34284
+- Manifest: schema 2, exact source commit, `darwin-arm64`,
+  `cooperative-observed-v1`, 293 entries, and prohibited
+  daemonize/double-fork/setsid/process-group-escape behavior.
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

@@ -9,46 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round34-electron-workspace`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round34-electron-workspace`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round32 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/workspace.cjs` and direct tests/callers
-  base_commit: `d385126e5`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; caller suites, syntax, entry guard, app-server debug build, canonical Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `479e9cc93` (merge `f512f531d`)
-  pending_capsule_delivery: true
-
-- id: `round34-electron-runtime-launcher`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round34-electron-runtime-launcher`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round32 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/runtimeLauncher.cjs` and direct tests/callers
-  base_commit: `d385126e5`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; focused tests 4/4, syntax, canonical Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `5b1d04553` (merge `aac9de453`)
-  pending_capsule_delivery: true
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:f7486c2ccf1261ab68a33327c7f15b74dc4876666561cf3b56599540364cdb92`
-  source_commit: `203c6b48283f7988b5a0f4ab1d1575c2d9db6d46`
+- release: `sha256:88b9fe28b37cf95ec67bf62a618e4916eeb33e8464ff0c140a02ebc95ee21f28`
+  source_commit: `38e403bd0f224814b622cd04acc41cfc07d415b2`
   status: installed_effective
-  committed_at: `2026-10-31T22:45:08.858+08:00`
-  restart_request: `call_8c29066794bd4b64a9d798c0c423cb38`
-  activation: Launcher result `committed_active`; control activation ID `5712399a-a6ac-42f2-9f4e-cd48f208b928`.
-  included_changes: Round32 deletes the dead Electron `readTurnStartResponse` helper/export, its stale main import, and its helper-only test. Round33 produced three caller-complete clean NO-GO audits.
-  build_validation: The fixed reviewer passed Round32. Canonical turn-input tests pass 7/7; syntax, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-10-31T23:00:12.279+08:00`
+  restart_request: `call_056c542139834d81b28430f979186936`
+  activation: Launcher result `committed_active`; control activation ID `bf7955d5-849c-4d58-b333-76e95375a3e7`.
+  included_changes: Round34 deletes the zero-caller Electron `ensureDefaultWorkspaceSync` helper/export and narrows `invokeLauncherRequest` to an internal-only function. Round34 terminal replay and all three Round35 leaves produced caller-complete clean NO-GO audits.
+  build_validation: Fixed reviewers passed both Round34 changes. Canonical focused suites, syntax, Electron entry gate, app-server debug/release builds, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:8ceeeb5917f02d47aca4561f351633fd53a035a08d91689aeb5c2296c222bcfb`. Payload PID 31330 and app-server PID 31336 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:f7486c2ccf1261ab68a33327c7f15b74dc4876666561cf3b56599540364cdb92`. Payload PID 34277 and app-server PID 34284 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
