@@ -1,4 +1,4 @@
-export type WorkspaceObjectTabKind =
+type WorkspaceObjectTabKind =
   | "conversation"
   | "file"
   | "diff"
