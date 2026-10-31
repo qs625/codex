@@ -31,7 +31,7 @@ type AppAnnotationRecord = {
   element: HTMLElement | null;
 };
 
-export type AppAnnotationController = {
+type AppAnnotationController = {
   action: ReactNode;
   overlays: ReactNode;
 };
