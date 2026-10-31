@@ -871,3 +871,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round85 installed-effective addendum
+
+- `8392f0afe` privatized `RuntimeRestartProgressStatus`; `de7a48f25` privatized `WorkflowStatusTone`; `d7b1b128f` privatized `ConversationVirtualLayout`. All fixed reviewers passed, and outer structural contracts, restart/workflow projections, virtualization algorithms, performance, UI, and runtime behavior remain unchanged.
+- Canonical combined focused tests 346/346, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict signature validation passed. Full project typecheck remains blocked by pre-existing unrelated App/annotation/fixture errors.
+- Canonical source `9f565b954be3347b0187fffce44552c93d774a79` activated as `sha256:51c123aca7eb9ae30941801109287a9ac73a29fa592c3b2dd12ddc78dc4633ba`.
+- Restart `call_3ca218dd500546d38c068bc5b89f81e6` committed activation `860be544-1a68-444a-ad46-5108d599e5c6`; payload PID 54232 and app-server PID 54236 run from the new artifact.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
