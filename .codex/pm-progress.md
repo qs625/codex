@@ -9,8 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round59 is installed-effective; synchronize clean development
-checkouts before selecting the next fresh tranche.
+- id: `round60-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `d2281fb1c`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
+  base_commit: `d2281fb1c`
+  status: `pending_capsule_delivery`
+  next_action: build the complete Runtime Capsule from canonical, request one restart, validate control/process/manifest/UI evidence, archive the delivery, and synchronize clean fixed checkouts.
+  validation: Both fixed reviewers PASS; Runtime Capsule 2/2, Runtime Launcher Cargo 79, workspace/self/LSP focused tests, CJS syntax, Electron entry, production build, and `git diff --check` PASS.
+  commit: `8d76739f2`, `eacd5f485`; merged by `589a8c4ce`, `d2281fb1c`
 
 ## Installed Runtime Slice
 
@@ -83,6 +93,9 @@ checkouts before selecting the next fresh tranche.
 - Round59 app-server client is a caller-complete clean NO-GO. All thirteen exports, thirty-one top-level helpers, and twenty-two lifecycle/wire/event/timer/request-correlation class methods have production, internal, prototype, or direct-test callers.
 - Round59 installed artifact updater removes only the zero-caller `COMPUTER_USE_HELPER_PAYLOAD_PATH_RELATIVE_PATH` constant/export in `a7d7dc373`; staging, verification, signing, manifest, worker, packaging, and cleanup behavior remain unchanged.
 - Round59 Computer Use manager removes only the zero-caller derived `shouldAllowComputerUseAction` export in `54f279882`; normalization, classification, runtime policy, permissions, side-effect, native dispatch, and exact-window gates remain unchanged.
+- Round60 Terminal panel is a caller-complete clean NO-GO. All thirty-three exports and forty private helpers are live; seven `terminalReplay` compatibility re-exports preserve whole-object identity and remain directly tested.
+- Round60 Runtime Capsule privatizes only the zero-caller `CAPSULE_SCHEMA_VERSION` export in `8d76739f2`; the constant and internal schema-2 creation/validation, hashing, and manifest behavior remain unchanged.
+- Round60 workspace privatizes only the zero-caller `MORPHEUS_SOURCE_INSTRUCTION_FILE_NAME` export in `eacd5f485`; the constant still owns the source-workspace instruction path, while source detection, packaged fallback, operational workspace, and `/self` eligibility remain unchanged.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
