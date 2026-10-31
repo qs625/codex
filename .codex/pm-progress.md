@@ -9,54 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round77-capsule-delivery`
+- id: `round77-round78-capsule-delivery`
   owner: `owner_main`
   checkout: `source_workspace`
   branch: `main`
   task_type: `installed-effective-delivery`
-  depends_on: `0ee535cb0`
-  files: `apps/root-worker-prototype/src/lib/appDomAnnotation.ts`, `apps/root-worker-prototype/src/lib/composerDraft.ts`
+  depends_on: `7d0e072e8`
+  files: `apps/root-worker-prototype/src/lib/appDomAnnotation.ts`, `apps/root-worker-prototype/src/lib/composerDraft.ts`, `apps/root-worker-prototype/src/lib/annotationGeometry.ts`, `apps/root-worker-prototype/src/lib/toolInspector.ts`, `apps/root-worker-prototype/src/lib/runConfig.ts`
   base_commit: `75b68a165`
   status: `pending_capsule_delivery`
-  next_action: batch these low-risk dead/type-only cleanups into the next complete Runtime Capsule before final closure.
-  validation: Fixed reviewers PASS. Canonical annotation/composer/send-flow tests 40/40, annotation browser regression 1/1, production build, changed-file formatting, and diff checks PASS. Full project typecheck remains baseline debt.
-  commit: `388daff4f`, `8c2d6b3e6`; merged by `0ee535cb0`
-- id: `round78-annotation-geometry-types-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round78-annotation-geometry-types-audit`
-  task_type: `refactor-code-health`
-  depends_on: `561f006e9`
-  files: `apps/root-worker-prototype/src/lib/annotationGeometry.ts`
-  base_commit: `561f006e9`
-  status: `in_progress`
-  next_action: narrow only module-owned geometry input/result types after fixed review.
-  validation: reviewer-first, then focused annotation/browser tests, target checks/build/format/diff.
-  commit: pending
-- id: `round78-tool-inspector-view-model-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round78-tool-inspector-view-model-audit`
-  task_type: `refactor-code-health`
-  depends_on: `561f006e9`
-  files: `apps/root-worker-prototype/src/lib/toolInspector.ts`
-  base_commit: `561f006e9`
-  status: `in_progress`
-  next_action: narrow the view-model type only if all consumers rely on structural inference.
-  validation: reviewer-first, then focused inspector/consumer tests, target checks/build/format/diff.
-  commit: pending
-- id: `round78-run-config-summary-type-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round78-run-config-summary-type-audit`
-  task_type: `refactor-code-health`
-  depends_on: `561f006e9`
-  files: `apps/root-worker-prototype/src/lib/runConfig.ts`
-  base_commit: `561f006e9`
-  status: `in_progress`
-  next_action: narrow only the display-summary type after complete caller and package-surface inventory.
-  validation: reviewer-first, then focused run-config/send/panel tests, target checks/build/format/diff.
-  commit: pending
+  next_action: build one complete canonical Capsule, request one restart, verify installed manifest/signature/process/control/UI, archive, clean staging, and synchronize fixed checkouts.
+  validation: All fixed reviewers PASS. Canonical Round77 tests 40/40 and Round78 tests 114/114, annotation browser regressions 1/1, production builds, changed-file formatting/diff checks PASS. Full project typecheck remains baseline debt.
+  commit: `388daff4f`, `8c2d6b3e6`, `9a90b3105`, `b34b53cbd`, `7fa5add06`; merged by `7d0e072e8`
 
 ## Installed Runtime Slice
 
