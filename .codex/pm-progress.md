@@ -9,8 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round49 closed with three caller-complete clean NO-GO audits
-and no code diff, review, test, merge, or Capsule obligation.
+- id: `round50-browser-panel-tabs`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round50-browser-panel-tabs`
+  task_type: electron_controller_private_surface_audit
+  depends_on: Round49 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPanelTabs.cjs` and direct tests/callers
+  base_commit: `df18c357a`
+  status: in_progress
+  next_action: Complete caller/tab-view lifecycle inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round50-file-targets`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round50-file-targets`
+  task_type: electron_security_leaf_private_surface_audit
+  depends_on: Round49 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/fileTargets.cjs` and direct tests/callers
+  base_commit: `df18c357a`
+  status: in_progress
+  next_action: Complete caller/path/URL/platform inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round50-turn-input`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round50-turn-input`
+  task_type: electron_runtime_leaf_private_surface_audit
+  depends_on: Round49 closed; checkout synchronized
+  files: `apps/root-worker-prototype/electron/turnInput.cjs` and direct tests/callers
+  base_commit: `df18c357a`
+  status: in_progress
+  next_action: Complete caller/typed-input inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
