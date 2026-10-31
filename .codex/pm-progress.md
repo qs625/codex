@@ -9,31 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round59-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: `main`
-  task_type: `runtime-capsule-delivery`
-  depends_on: `2b169f63e`, `d74c49c0a`
-  files: `installedArtifactUpdate.cjs`, `computerUse.cjs`
-  base_commit: `46ab5816f`
-  status: `pending_capsule_delivery`
-  next_action: build complete canonical Capsule, restart, and validate packaging/security/UI.
-  validation: both fixed reviewers PASS; updater 40/40, Capsule 2/2, focused Computer Use/MCP/overlay/native suites, CJS syntax, Swift parse, Electron entry, production builds, and diff checks pass.
-  commit: `a7d7dc373`, `54f279882`; merges `2b169f63e`, `d74c49c0a`
+No active work. Round59 is installed-effective; synchronize clean development
+checkouts before selecting the next fresh tranche.
 
 ## Installed Runtime Slice
 
-- release: `sha256:973b4753ccc575764f96f6b59c14f1d337d72b28e9a3d7fa1c920d4c0e181d91`
-  source_commit: `1f024c9bd7453999a09d94aff687c507101e9702`
+- release: `sha256:a6c649d76b724204c126e4250e94728deb217d9eb7afd369e373cf01302a29a5`
+  source_commit: `aedc206478020b8d51d0effac94c9d86cf3098ed`
   status: installed_effective
-  committed_at: `2026-11-01T01:29:34.032+08:00`
-  restart_request: `call_88ed96158720468197b66ef88d634231`
-  activation: Launcher result `committed_active`; control activation ID `aa88f07f-158d-49bf-8a72-778d885bbe96`.
-  included_changes: Round57 removes one zero-caller auto-resume lifecycle helper/export and records two caller-complete clean NO-GO audits.
-  build_validation: Fixed reviewer passed. Recovery tests 77/77, syntax, CommonJS export gate, production build, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-11-01T01:42:28.605+08:00`
+  restart_request: `call_f55d8834f4ec4d1cac307efe1a2778b7`
+  activation: Launcher result `committed_active`; control activation ID `1bb9671b-8b0c-481f-b7f8-8936248df4eb`.
+  included_changes: Round59 removes two zero-caller updater/Computer Use surfaces and records one caller-complete clean NO-GO audit.
+  build_validation: Both fixed reviewers passed. Updater 40/40, Capsule 2/2, focused Computer Use/MCP/overlay/native suites, CJS syntax, Swift parse, Electron entry, production builds, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:6082180e900c54c5bb0bb6d4e7d2180a270318b4651af48e9fc1bd10d81114f1`. Payload PID 71345 and app-server PID 71349 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:973b4753ccc575764f96f6b59c14f1d337d72b28e9a3d7fa1c920d4c0e181d91`. Payload PID 75530 and app-server PID 75534 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
