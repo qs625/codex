@@ -9,44 +9,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round46-browser-navigation-state`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round46-browser-navigation-state`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round45 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelNavigationState.cjs` and direct tests/callers
-  base_commit: `46e318ea1`
-  status: in_progress
-  next_action: Complete caller/event inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round46-local-file-write`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round46-local-file-write`
-  task_type: electron_security_leaf_private_surface_audit
-  depends_on: Round45 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/localFileWrite.cjs` and direct tests/callers
-  base_commit: `46e318ea1`
-  status: in_progress
-  next_action: Complete caller/path/filesystem inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round46-thread-lifecycle-status`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round46-thread-lifecycle-status`
-  task_type: electron_runtime_leaf_private_surface_audit
-  depends_on: Round45 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/threadLifecycleStatus.cjs` and direct tests/callers
-  base_commit: `46e318ea1`
-  status: in_progress
-  next_action: Complete caller/status-wire inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+No active work. Round46 closed with three caller-complete clean NO-GO audits
+and no code diff, review, test, merge, or Capsule obligation.
 
 ## Installed Runtime Slice
 
@@ -77,6 +41,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round45 local Markdown image is a caller-complete clean NO-GO. All five exports and private path/error/failure helpers are live through renderer/preload/main IPC, filesystem and MIME/signature validation, byte/race limits, typed errors, direct tests, and generated-source assertions; the earlier private helper narrowing is not repeated.
 - Round45 Browser panel config is a caller-complete clean NO-GO. Both exports are live through WebContentsView security preferences, absolute preload validation, stable partition identity, protocol/permission session wiring, diagnostics, and direct tests.
 - Round45 system notification is a caller-complete clean NO-GO. Both exports, its text normalizer, and length constants are live through renderer/preload/main IPC, Electron constructor/show handling, typed invalid/unavailable/failure/success results, and direct tests.
+- Round46 Browser navigation state is a caller-complete clean NO-GO. All eleven exports, two private helpers, and Electron navigation/loading/failure/destroy event chains are live through exact webContents state projection and extensive direct/generated-source tests; the earlier URL comparison export narrowing is not repeated.
+- Round46 local file write is a caller-complete clean NO-GO. Its sole export is the renderer/preload/main IPC write endpoint; validation, target parsing delegation, before/write/after filesystem ordering, UTF-8 result projection, and direct tests are all live.
+- Round46 thread lifecycle status is a caller-complete clean NO-GO. Both exports, final-result normalizer, legacy/current wire strings, notification/list/read/collab projections, and renderer taxonomy consumers are all live.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
