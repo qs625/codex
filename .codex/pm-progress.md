@@ -9,8 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active work. Round51 is installed-effective; synchronize all clean development
-checkouts before selecting the next fresh tranche.
+- id: `round52-53-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `runtime-capsule-delivery`
+  depends_on: `b5d31dda4`, `2388501b7`
+  files: `homeDefaults.cjs`, `selfProjectThread.cjs`
+  base_commit: `06c37a743`
+  status: `pending_capsule_delivery`
+  next_action: build a complete canonical Capsule, restart, and validate installed identity/UI.
+  validation: both diffs fixed-reviewer PASS; focused tests 60/60 and 23/23, CJS syntax, Electron entry gate, production builds, and diff checks pass.
+  commit: `103ed913d`, `651d7e321`; merges `b5d31dda4`, `2388501b7`
 
 ## Installed Runtime Slice
 
@@ -59,6 +69,12 @@ checkouts before selecting the next fresh tranche.
 - Round51 home defaults privatizes only the zero-caller `findDefaultConfigSeedPath` export in `3072ce639`; its definition and internal seed lookup remain live and unchanged.
 - Round51 payload launch removes only the zero-caller `GENERATION_ENVIRONMENT_KEYS` export in `670213fb6`; the internal mapping, single-instance generation guard, hidden event callbacks, and launch semantics remain unchanged.
 - Round51 turn start is a caller-complete clean NO-GO. All four exports, both private resolvers, input forwarding, runtime cache, resume precedence, thread overlay, and omission-versus-null service-tier wire semantics are live.
+- Round52 home defaults privatizes only the zero-caller `findDefaultCompactPromptSeedPath` export in `103ed913d`; the function, internal call, explicit/packaged/source fallback, I/O, and return behavior remain unchanged.
+- Round52 environment is a caller-complete clean NO-GO. Both exports and all private PATH, shell-probe, cache, platform, split/join, and dedup helpers have production, direct-test, or internal consumers; the module is also an installed worker-bundle asset.
+- Round52 preload subscriptions is a caller-complete clean NO-GO and confirms the earlier Round28 boundary. Its sole export is a direct-test seam; the packaged preload must remain sandbox-self-contained, and all five IPC subscriptions have live sender, renderer, and cleanup paths.
+- Round53 self project thread privatizes only the zero-caller `SELF_PROJECT_THREAD_NAME` export in `651d7e321`; the constant and all `/self` identity, rename, materialization, reuse, cleanup, IPC, recovery, and result behavior remain unchanged.
+- Round53 self project is a caller-complete clean NO-GO. All five exports and the private persisted-record reader are live through production, direct tests, managed-only identity checks, invalid-file fallback, and workspace eligibility call sites.
+- Round53 main entry guard is a caller-complete clean NO-GO. Its sole export is the package entry chain; direct tests lock failure evidence, logging, single exit, load-once behavior, and lazy require ordering.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
