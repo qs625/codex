@@ -368,7 +368,7 @@ impl RpcClient {
     }
 
     #[cfg(test)]
-    pub(crate) async fn pending_request_count(&self) -> usize {
+    async fn pending_request_count(&self) -> usize {
         self.pending.lock().await.len()
     }
 }
