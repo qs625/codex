@@ -1,6 +1,6 @@
 import type { Account, GetAccountResponse, LoginAccountResponse } from "../types";
 
-export type OpenAiAuthState = {
+type OpenAiAuthState = {
   status: "authenticated" | "required" | "notRequired" | "unknown";
   label: string;
   detail: string;
