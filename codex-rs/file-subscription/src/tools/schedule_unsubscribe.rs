@@ -25,9 +25,9 @@ struct ScheduleUnsubscribeArgs {
     subscription_id: String,
 }
 
-pub(crate) struct ScheduleUnsubscribeTool {
-    pub(crate) thread_id: ThreadId,
-    pub(crate) registry: Arc<FsSubscriptionRegistry>,
+pub(super) struct ScheduleUnsubscribeTool {
+    pub(super) thread_id: ThreadId,
+    pub(super) registry: Arc<FsSubscriptionRegistry>,
 }
 
 impl ToolExecutor<ToolCall> for ScheduleUnsubscribeTool {
