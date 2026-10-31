@@ -4888,7 +4888,6 @@ module.exports = {
   createMacNativeComputerUseClientWithAdapters,
   classifyComputerUseAction,
   normalizeAction,
-  normalizeModifiers,
   resolveMacNativeComputerUseBackend,
   resolveMacNativeComputerUseExecutablePath,
   resolveMacNativeComputerUseScriptPath,
