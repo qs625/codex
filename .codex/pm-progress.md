@@ -17,36 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round31 closed; checkout synchronized
   files: `apps/root-worker-prototype/electron/turnInput.cjs` and direct tests/callers
   base_commit: `d2d81d748`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round32-electron-turn-start`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round32-electron-turn-start`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round31 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/turnStart.cjs` and direct tests/callers
-  base_commit: `d2d81d748`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round32-electron-local-directory-watch`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round32-electron-local-directory-watch`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round31 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/localDirectoryWatch.cjs` and direct tests/callers
-  base_commit: `d2d81d748`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; owner/canonical focused tests 7/7, syntax, Electron entry gate, production build, residual scan, and diff check pass.
+  commit: `5c281a980` (merge `f024bb1ba`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -126,6 +101,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round31 self-project is a clean NO-GO: all exports and private items participate in source-only `/self` materialization, managed cleanup, or system-thread persistence.
 - Round31 self-project thread is a clean NO-GO: all functions participate in global `/self` identity, thread materialization, duplicate cleanup, or command delivery; its otherwise unimported name constant is intentional CommonJS API.
 - Round31 thread lifecycle status is a clean NO-GO: the production normalizer, private final-status normalizer, and direct-test Done-boundary export are all live contract surfaces.
+- Round32 turn start is a clean NO-GO: all exports and private helpers participate in live turn-start request, runtime overlay, resume, or service-tier precedence semantics.
+- Round32 local directory watch is a clean NO-GO: both exports, all coordinator methods, and private closures/state participate in watch, debounce, stale-event filtering, error, or cleanup behavior.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
