@@ -9,30 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round68-voice-capture-state`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/round68-voice-capture-state`
-  task_type: `refactor-code-health`
-  depends_on: `round67-installed-effective`
-  files: `apps/root-worker-prototype/src/lib/voiceCaptureState.ts`
-  base_commit: `a37d6f575`
-  status: `in_progress`
-  next_action: final caller-complete runtime/type audit; one bounded narrowing or clean NO-GO.
-  validation: pending
-  commit: pending
-- id: `round68-thread-tree-preferences`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/round68-thread-tree-preferences`
-  task_type: `refactor-code-health`
-  depends_on: `round67-installed-effective`
-  files: `apps/root-worker-prototype/src/lib/threadTreeExpansionPreferences.ts`
-  base_commit: `a37d6f575`
-  status: `in_progress`
-  next_action: final caller-complete runtime/type/private audit; one bounded narrowing or clean NO-GO.
-  validation: pending
-  commit: pending
+- id: `round68-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: `main`
+  task_type: `installed-effective-delivery`
+  depends_on: `4d40964fe`
+  files: `.codex/pm-progress.md`, `.codex/pm-progress-archive/2026-10-31-code-health-installed-effective.md`
+  base_commit: `12899182c`
+  status: `pending_capsule_delivery`
+  next_action: build the complete Runtime Capsule from canonical, request one restart, validate control/process/manifest/UI evidence, archive the delivery, and synchronize clean fixed checkouts.
+  validation: Both fixed reviewers PASS; voice 13/13 and preferences/AgentTree 21/21, target strict typecheck, production builds, and diff checks PASS. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  commit: `c78954043`, `b92266304`; merged by `c0853502d`, `4d40964fe`
 
 ## Installed Runtime Slice
 
@@ -121,6 +109,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round66 installed artifact updater privatizes only the zero-caller `buildRuntimeSources` export in `9d2aac61c`; the function and internal update orchestration call remain unchanged. Its final caller-complete audit is closed; do not repeat unless callers or contract materially change.
 - Round66 workspace final audit is a caller-complete clean NO-GO. All nine remaining exports, four private functions, and four private constants are live through production, direct lifecycle tests, worker/package consumers, or internal workspace/instruction chains. Do not repeat unless callers or module boundary materially change.
 - Round67 Computer Use privatizes only the zero-caller `normalizeModifiers` export in `4830ec8c8`; the function and internal trace/keyboard/hotkey normalization calls remain unchanged. Its final caller-complete audit is closed; do not repeat unless callers or module contract materially change.
+- Round68 voice capture privatizes only the zero-caller `PendingVoiceStop` type in `c78954043`; the type shape, returned projection, promise identity, stop sequencing, and all runtime code remain unchanged.
+- Round68 thread-tree preferences privatizes only the zero-caller `ThreadTreeExpansionPreference` type in `b92266304`; the aggregate shape, 512-entry cap, storage format/order, expansion/collapse, and selection-reveal behavior remain unchanged. The module final audit is closed absent caller/type-publication changes.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
