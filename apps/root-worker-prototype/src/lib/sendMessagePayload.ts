@@ -3,7 +3,7 @@ import type { RunConfigSelection } from "./runConfig";
 import type { Thread } from "../types";
 import type { ConversationAnnotationDraft } from "./browserAnnotation";
 
-export type RunConfigOverride = RunConfigSelection;
+type RunConfigOverride = RunConfigSelection;
 export type ConversationAnnotationPayload =
   ConversationAnnotationDraft extends infer Annotation
     ? Annotation extends ConversationAnnotationDraft
