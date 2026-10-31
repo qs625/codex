@@ -17,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round32 installed-effective; checkout synchronized
   files: `apps/root-worker-prototype/electron/workspace.cjs` and direct tests/callers
   base_commit: `d385126e5`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; caller suites, syntax, entry guard, app-server debug build, canonical Electron entry gate, production build, residual scan, and diff check pass.
+  commit: `479e9cc93` (merge `f512f531d`)
+  pending_capsule_delivery: true
 
 - id: `round34-electron-runtime-launcher`
   owner: `/self/owner_dev_2`
@@ -30,23 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round32 installed-effective; checkout synchronized
   files: `apps/root-worker-prototype/electron/runtimeLauncher.cjs` and direct tests/callers
   base_commit: `d385126e5`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round34-electron-terminal-replay`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round34-electron-terminal-replay`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round32 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/terminalReplay.cjs` and direct tests/callers
-  base_commit: `d385126e5`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; focused tests 4/4, syntax, canonical Electron entry gate, production build, residual scan, and diff check pass.
+  commit: `5b1d04553` (merge `aac9de453`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -131,6 +120,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round33 Browser panel surface is a clean NO-GO: all 15 exports have production callers and the private attached-tab helper has three bookkeeping callers.
 - Round33 Browser navigation state is a clean NO-GO: all 11 exports and both private helpers participate in navigation, timeout, redirect, URL safety, race, or direct contract-test paths.
 - Round33 local file preview is a clean NO-GO: all four exports are production or internal/direct-test contracts for PDF MIME, opaque URLs, protocol authority, and preview projection.
+- Round34 terminal replay is a clean NO-GO: all ten exports and three private helpers participate in panel re-exports, bounded replay storage, sequence/cache reconciliation, truncation, or cleanup.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
