@@ -9,9 +9,44 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No product tranche, review, merge, validation, or Runtime Capsule delivery is
-currently in flight. The next bounded code-health tranche may be selected only
-after all three fixed development checkouts are synchronized to canonical.
+- id: `round11-rust-exec-leaf-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round11-rust-exec-leaf-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round9/Round10 installed-effective; checkout synchronized
+  files: at most one bounded crate among exec-server or execpolicy
+  base_commit: `9fb428a5a`
+  status: deving
+  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: Pending fixed-reviewer decision and target-crate verification.
+  commit: pending
+
+- id: `round11-rust-shell-leaf-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round11-rust-shell-leaf-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round9/Round10 installed-effective; checkout synchronized
+  files: at most one bounded crate among shell-command or shell-escalation
+  base_commit: `9fb428a5a`
+  status: deving
+  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
+  validation: Pending fixed-reviewer decision and target-crate verification.
+  commit: pending
+
+- id: `round11-electron-main-dead-helper`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round11-electron-main-dead-helper`
+  task_type: electron_dead_private_surface
+  depends_on: Round9/Round10 installed-effective; checkout synchronized
+  files: `apps/root-worker-prototype/electron/main.cjs` and only a directly required source-contract test
+  base_commit: `9fb428a5a`
+  status: deving
+  next_action: Revalidate the zero-caller `requestClientRelaunch` evidence; delete only if reviewer confirms the bounded contract.
+  validation: Pending fixed-reviewer decision and focused Electron verification.
+  commit: pending
 
 ## Installed Runtime Slice
 
