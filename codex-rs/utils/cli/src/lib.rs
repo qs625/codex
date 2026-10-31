@@ -1,6 +1,6 @@
 mod approval_mode_cli_arg;
 mod config_override;
-pub(crate) mod format_env_display;
+mod format_env_display;
 mod resume_command;
 mod sandbox_mode_cli_arg;
 mod shared_options;
