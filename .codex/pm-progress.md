@@ -37,6 +37,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `5b1d04553` (merge `aac9de453`)
   pending_capsule_delivery: true
 
+- id: `round35-electron-local-markdown-image`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round35-electron-local-markdown-image`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round34 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/localMarkdownImage.cjs` and direct tests/callers
+  base_commit: `50f3b27dd`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round35-electron-thread-snapshots`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round35-electron-thread-snapshots`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round34 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/threadSnapshots.cjs` and direct tests/callers
+  base_commit: `50f3b27dd`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round35-electron-git-panel-parsing`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round35-electron-git-panel-parsing`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round34 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/gitPanelParsing.cjs` and direct tests/callers
+  base_commit: `50f3b27dd`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:f7486c2ccf1261ab68a33327c7f15b74dc4876666561cf3b56599540364cdb92`
