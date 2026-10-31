@@ -9,44 +9,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round31-electron-self-project`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round31-electron-self-project`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round30 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/selfProject.cjs` and direct tests/callers
-  base_commit: `edc953932`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round31-electron-self-project-thread`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round31-electron-self-project-thread`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round30 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/selfProjectThread.cjs` and direct tests/callers
-  base_commit: `edc953932`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
-
-- id: `round31-electron-thread-lifecycle-status`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round31-electron-thread-lifecycle-status`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round30 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/threadLifecycleStatus.cjs` and direct tests/callers
-  base_commit: `edc953932`
-  status: dispatched
-  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
-  validation: pending
-  commit: pending
+None. Round31 closed as three caller-complete clean NO-GO audits.
 
 ## Installed Runtime Slice
 
@@ -123,6 +86,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round30 main-entry guard is a clean NO-GO: its sole export is the real package entry guard and owns durable failure evidence plus fail-fast exit behavior.
 - Round30 payload launch is a clean NO-GO: all functions and closures participate in generation-proof validation and single-instance activation; the otherwise unimported key map is an intentional CommonJS surface.
 - Round30 bootstrap recovery is a clean NO-GO: both exports and the private recovery closure participate in ordering, retry scheduling, durable proof, and failed-result re-entry.
+- Round31 self-project is a clean NO-GO: all exports and private items participate in source-only `/self` materialization, managed cleanup, or system-thread persistence.
+- Round31 self-project thread is a clean NO-GO: all functions participate in global `/self` identity, thread materialization, duplicate cleanup, or command delivery; its otherwise unimported name constant is intentional CommonJS API.
+- Round31 thread lifecycle status is a clean NO-GO: the production normalizer, private final-status normalizer, and direct-test Done-boundary export are all live contract surfaces.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
