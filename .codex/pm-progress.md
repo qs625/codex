@@ -23,6 +23,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `6294d43ee` (merge `daba198b8`)
   pending_capsule_delivery: true
 
+- id: `round27-electron-environment`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round27-electron-environment`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round26 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/environment.cjs` and direct test
+  base_commit: `20e472008`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round27-electron-home-defaults`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round27-electron-home-defaults`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round26 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/homeDefaults.cjs`
+  base_commit: `20e472008`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round27-electron-source-assertions`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round27-electron-source-assertions`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round26 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/sourceAssertions.cjs`
+  base_commit: `20e472008`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:6d4995187d87e4fd0047aaed8089ba4722eb062a56f4527b00fb18e485104a8b`
