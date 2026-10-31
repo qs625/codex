@@ -9,44 +9,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round50-browser-panel-tabs`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round50-browser-panel-tabs`
-  task_type: electron_controller_private_surface_audit
-  depends_on: Round49 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelTabs.cjs` and direct tests/callers
-  base_commit: `df18c357a`
-  status: in_progress
-  next_action: Complete caller/tab-view lifecycle inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round50-file-targets`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round50-file-targets`
-  task_type: electron_security_leaf_private_surface_audit
-  depends_on: Round49 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/fileTargets.cjs` and direct tests/callers
-  base_commit: `df18c357a`
-  status: in_progress
-  next_action: Complete caller/path/URL/platform inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round50-turn-input`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round50-turn-input`
-  task_type: electron_runtime_leaf_private_surface_audit
-  depends_on: Round49 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/turnInput.cjs` and direct tests/callers
-  base_commit: `df18c357a`
-  status: in_progress
-  next_action: Complete caller/typed-input inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
+No active work. Round50 closed with three caller-complete clean NO-GO audits
+and no code diff, review, test, merge, or Capsule obligation.
 
 ## Installed Runtime Slice
 
@@ -89,6 +53,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round49 review image preview is a caller-complete clean NO-GO. All seven exports, path/containment/stable-FD/signature helpers, size and handle limits, guest/host/version channels, renderer/preload/main consumers, and security/source-assertion tests are live; two prior export narrowings are not repeated.
 - Round49 restart recovery prompts is a caller-complete clean NO-GO. All three exports and the private string guard are live through main, runtime launch state, thread auto-resume, direct tests, and recovery evidence/phase/fallback ordering.
 - Round49 thread snapshots is a caller-complete clean NO-GO. All eighteen functions are called internally or externally; normalization is production-live, while merge is retained as a direct contract boundary with extensive ordering, identity, deduplication, usage, active-state, compaction, and dynamic-tool tests.
+- Round50 Browser panel tabs is a caller-complete clean NO-GO. All four exports and the private close-selection helper are live through exact tab/view create/select/close/dispose/reattach lifecycle, surface ownership, renderer IPC, direct tests, and generated assertions; the earlier helper export privatization is not repeated.
+- Round50 file targets is a caller-complete clean NO-GO. All three exports and the private path resolver are live through open/read/write IPC, local-link classification, cwd/workspace and file URL resolution, Windows/UNC semantics, preload APIs, renderer controllers, and direct tests.
+- Round50 turn input is a caller-complete clean NO-GO. Its sole export and both private helpers are live at the composer-to-app-server `UserInput` boundary; skill/text/annotation/image ordering, identity fallback, bounds, omission/null, and Rust wire keys are all contractually consumed.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
