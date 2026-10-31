@@ -9,32 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round32-electron-turn-input`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round32-electron-turn-input`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round31 closed; checkout synchronized
-  files: `apps/root-worker-prototype/electron/turnInput.cjs` and direct tests/callers
-  base_commit: `d2d81d748`
-  status: merged_pending_capsule
-  next_action: Include in the next batched complete Runtime Capsule.
-  validation: Fixed reviewer PASS; owner/canonical focused tests 7/7, syntax, Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `5c281a980` (merge `f024bb1ba`)
-  pending_capsule_delivery: true
+None. Round32 is installed-effective and Round33 closed as clean NO-GO audits.
 
 ## Installed Runtime Slice
 
-- release: `sha256:8ceeeb5917f02d47aca4561f351633fd53a035a08d91689aeb5c2296c222bcfb`
-  source_commit: `57a7329a3de90b9b27ec76eb0346cca6cbd45ac0`
+- release: `sha256:f7486c2ccf1261ab68a33327c7f15b74dc4876666561cf3b56599540364cdb92`
+  source_commit: `203c6b48283f7988b5a0f4ab1d1575c2d9db6d46`
   status: installed_effective
-  committed_at: `2026-10-31T22:17:29.502+08:00`
-  restart_request: `call_6e95b2fd510d443ea68060b937ec2fa9`
-  activation: Launcher result `committed_active`; control activation ID `d004e662-1fa3-4832-b3bc-b272b3838e89`.
-  included_changes: Round26 privatizes the Electron chat-compat cwd basename export while retaining the internal constant and stable path behavior. Round27 produced three caller-complete clean NO-GO audits and no code change.
-  build_validation: The fixed reviewer passed Round26. Canonical thread-config tests pass 11/11; syntax, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
+  committed_at: `2026-10-31T22:45:08.858+08:00`
+  restart_request: `call_8c29066794bd4b64a9d798c0c423cb38`
+  activation: Launcher result `committed_active`; control activation ID `5712399a-a6ac-42f2-9f4e-cd48f208b928`.
+  included_changes: Round32 deletes the dead Electron `readTurnStartResponse` helper/export, its stale main import, and its helper-only test. Round33 produced three caller-complete clean NO-GO audits.
+  build_validation: The fixed reviewer passed Round32. Canonical turn-input tests pass 7/7; syntax, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:6d4995187d87e4fd0047aaed8089ba4722eb062a56f4527b00fb18e485104a8b`. Payload PID 25002 and app-server PID 25006 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:8ceeeb5917f02d47aca4561f351633fd53a035a08d91689aeb5c2296c222bcfb`. Payload PID 31330 and app-server PID 31336 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

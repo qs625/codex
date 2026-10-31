@@ -428,3 +428,26 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 32 and Round 33 Installed Addendum
+
+- `5c281a980` deletes the dead Electron `readTurnStartResponse` helper/export,
+  its stale main import, and the helper-only test. Typed turn input construction
+  and ordering are unchanged.
+- Round33 audited Browser panel surface, Browser navigation state, and local
+  file preview. All three are caller-complete clean NO-GO results.
+- Round32 received fixed-reviewer PASS. Canonical turn-input tests pass 7/7;
+  syntax, Electron entry gate, production build, packaging, manifest,
+  executable, and deep strict code-sign checks pass.
+- Installed release:
+  `sha256:f7486c2ccf1261ab68a33327c7f15b74dc4876666561cf3b56599540364cdb92`
+- Source commit: `203c6b48283f7988b5a0f4ab1d1575c2d9db6d46`
+- Restart: `call_8c29066794bd4b64a9d798c0c423cb38` →
+  `committed_active`; activation
+  `5712399a-a6ac-42f2-9f4e-cd48f208b928`
+- Installed payload/app-server PIDs: 31330 / 31336
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
