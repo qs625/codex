@@ -9,7 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-No active tranche. Round88 is installed-effective and archived.
+- id: round89-rust-local-boundary-audit
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round89-rust-local-boundary-audit`
+  task_type: bounded Rust caller-complete visibility/dead-path audit
+  depends_on: none
+  files: one small not-previously-audited Rust module selected after caller/history inventory
+  base_commit: `ef8f4664f`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
+- id: round89-renderer-hook-boundary-audit
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round89-renderer-hook-boundary-audit`
+  task_type: bounded renderer hook/controller caller-complete audit
+  depends_on: none
+  files: one not-previously-audited hook or independent renderer controller module selected by the owner
+  base_commit: `ef8f4664f`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
+- id: round89-tooling-helper-audit
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round89-tooling-helper-audit`
+  task_type: bounded Root Worker build-tooling caller-complete audit
+  depends_on: none
+  files: one not-previously-audited non-runtime helper under `apps/root-worker-prototype/scripts/` selected by the owner
+  base_commit: `ef8f4664f`
+  status: auditing
+  next_action: return one evidence-backed GO with fixed reviewer PASS and validation, or a clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
