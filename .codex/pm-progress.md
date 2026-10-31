@@ -37,6 +37,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `b9cd69bae` (merge `77d412246`)
   pending_capsule_delivery: true
 
+- id: `round25-fuzzy-match-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round25-fuzzy-match-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round24 merge complete; checkout synchronized
+  files: `codex-rs/utils/fuzzy-match`
+  base_commit: `e3fd84abe`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round25-cli-utils-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round25-cli-utils-surface`
+  task_type: rust_leaf_private_surface_audit
+  depends_on: Round24 merge complete; checkout synchronized
+  files: `codex-rs/utils/cli`
+  base_commit: `e3fd84abe`
+  status: dispatched
+  next_action: Caller-complete inventory; at most one certain deletion or visibility narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
+- id: `round25-electron-review-image-preview`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round25-electron-review-image-preview`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round24 merge complete; checkout synchronized
+  files: `apps/root-worker-prototype/electron/reviewImagePreview.cjs` and direct test
+  base_commit: `e3fd84abe`
+  status: dispatched
+  next_action: Caller-complete export/private-helper inventory; at most one certain deletion or narrowing; fixed review before validation.
+  validation: pending
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:651913562806aae5850b1c1a4c94a0613d4888ea815055601995e8a5970bee27`
