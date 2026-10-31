@@ -9,74 +9,21 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round24-pty-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round24-pty-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round22/Round23 installed-effective; checkout synchronized
-  files: `codex-rs/utils/pty`
-  base_commit: `0b2ba8059`
-  status: merged_pending_capsule
-  next_action: Include in the Round24/Round25 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; owner and canonical tests 16/16, check, rustfmt, residual scan, and diff check pass. Windows runtime tests were not run locally; the cfg code is unchanged and crate visibility remains sufficient.
-  commit: `05a7b73da` (merge `3e9c684a5`)
-  pending_capsule_delivery: true
-
-- id: `round24-electron-local-html-document`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round24-electron-local-html-document`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round22/Round23 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/localHtmlDocument.cjs` and direct test
-  base_commit: `0b2ba8059`
-  status: merged_pending_capsule
-  next_action: Include in the Round24/Round25 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; focused tests 8/8, syntax, Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `b9cd69bae` (merge `77d412246`)
-  pending_capsule_delivery: true
-
-- id: `round25-cli-utils-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round25-cli-utils-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round24 merge complete; checkout synchronized
-  files: `codex-rs/utils/cli`
-  base_commit: `e3fd84abe`
-  status: merged_pending_capsule
-  next_action: Include in the Round24/Round25 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; owner and canonical tests 16/16, check, rustfmt, residual scan, and diff check pass.
-  commit: `581310e31` (merge `237aeea6a`)
-  pending_capsule_delivery: true
-
-- id: `round25-electron-review-image-preview`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round25-electron-review-image-preview`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round24 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/reviewImagePreview.cjs` and direct test
-  base_commit: `e3fd84abe`
-  status: merged_pending_capsule
-  next_action: Include in the Round24/Round25 complete Runtime Capsule.
-  validation: Fixed reviewer PASS; focused tests 9/9, syntax, Electron entry gate, production build, residual scan, and diff check pass.
-  commit: `44e001ee8` (merge `08a763217`)
-  pending_capsule_delivery: true
+No product tranche, review, merge, validation, or Runtime Capsule delivery is
+currently in flight.
 
 ## Installed Runtime Slice
 
-- release: `sha256:651913562806aae5850b1c1a4c94a0613d4888ea815055601995e8a5970bee27`
-  source_commit: `225af604b740cb4cfcb2bc9f34b61e356af20ea3`
+- release: `sha256:6d4995187d87e4fd0047aaed8089ba4722eb062a56f4527b00fb18e485104a8b`
+  source_commit: `1383f3b6ed434a418677a58dc7b20c02d24a1d0d`
   status: installed_effective
-  committed_at: `2026-10-31T21:39:13.514+08:00`
-  restart_request: `call_e5f11b31006c4066862b742ddd33c680`
-  activation: Launcher result `committed_active`; control activation ID `ea55b2e7-44ba-4c8a-8023-509eb02970eb`.
-  included_changes: Round22 narrows the Linux sleep-inhibitor backend alias to its direct parent. Round23 privatizes the Markdown-image Windows absolute-path helper and removes redundant white-box assertions.
-  build_validation: Fixed reviewers passed both changes. Canonical sleep-inhibitor tests 4/4, all-target host check, Markdown-image tests 6/6, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass. Linux std target was unavailable for a direct cross-check of the cfg-gated alias-only change.
+  committed_at: `2026-10-31T22:01:34.971+08:00`
+  restart_request: `call_166960882ead4ed68c31c86321715820`
+  activation: Launcher result `committed_active`; control activation ID `c7102d7f-4f27-4fc3-8715-18f57b2f9936`.
+  included_changes: Round24 narrows the PTY handle bundle to crate visibility and privatizes the persisted-parent helper. Round25 privatizes the CLI env-display module while retaining its public re-export and privatizes the review-image error class.
+  build_validation: Fixed reviewers passed all four changes. Canonical PTY and CLI tests 32/32, checks, local HTML and review-image tests 17/17, Electron entry gate, production build, packaging, manifest, executable, and deep strict code-sign checks pass. Windows PTY runtime tests were not run locally; no Windows logic changed.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:e9ed08d58f9168a3f923bbcc59ea96216bcf6d5dfa79c4482fcc3aa0d4c17647`. Payload PID 15710 and app-server PID 15714 run from the new artifact.
+  launcher: New release is external current; previous generation is `sha256:651913562806aae5850b1c1a4c94a0613d4888ea815055601995e8a5970bee27`. Payload PID 21584 and app-server PID 21590 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. Projects, `/self`, active Goal, conversation, and RightPanel restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

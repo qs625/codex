@@ -382,3 +382,26 @@ reported as retained risk rather than misrepresented as clean.
   and RightPanel restored.
 - Launcher supervision still retains historical `degraded` evidence observed
   at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## November Goal Round 24 and Round 25 Installed Addendum
+
+- `05a7b73da` narrows the internal PTY handle bundle to crate visibility;
+  `b9cd69bae` privatizes the persisted-thread-parent helper.
+- `581310e31` privatizes the CLI env-display module while retaining its public
+  function re-export; `44e001ee8` privatizes the review-image error class.
+- All four changes received fixed-reviewer PASS. Canonical PTY and CLI suites
+  pass 32/32 with checks; local HTML and review-image suites pass 17/17;
+  Electron entry gate and production build pass. Windows PTY runtime tests were
+  not run locally, but no Windows logic changed.
+- Installed release:
+  `sha256:6d4995187d87e4fd0047aaed8089ba4722eb062a56f4527b00fb18e485104a8b`
+- Source commit: `1383f3b6ed434a418677a58dc7b20c02d24a1d0d`
+- Restart: `call_166960882ead4ed68c31c86321715820` →
+  `committed_active`; activation
+  `c7102d7f-4f27-4fc3-8715-18f57b2f9936`
+- Installed payload/app-server PIDs: 21584 / 21590
+- Renderer: new artifact URL, Electron 37.10.3, document complete, zero
+  console errors or warnings; Projects, `/self`, active Goal, conversation,
+  and RightPanel restored.
+- Launcher supervision still retains historical `degraded` evidence observed
+  at `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
