@@ -17,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round1 installed-effective
   files: one bounded Electron helper module excluding main, preload, Launcher, and prior thread-name areas
   base_commit: `8c42d41c735b034e6f24848197dae3892a2bd387`
-  status: assigned
-  next_action: Inventory fresh zero-caller helper/export or single-call pass-through and implement at most one coherent deletion/narrowing after fixed review.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; app-server client tests 60/60, syntax/entry gates, production build, and diff check pass. Whole-file Prettier remains blocked by pre-existing CJS formatting debt; touched lines match formatter output.
+  commit: `7b3afb9cc` (merge `11a1e216c`)
+  pending_capsule_delivery: true
 
 - id: `round2-frontend-module-surface`
   owner: `/self/owner_dev`
@@ -30,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round1 installed-effective
   files: one bounded non-UI-contract frontend utility/module outside retained broad NO-GO areas
   base_commit: `8c42d41c735b034e6f24848197dae3892a2bd387`
-  status: assigned
-  next_action: Inventory fresh zero-caller helper/export or redundant pass-through and implement at most one minimal deletion/narrowing after fixed review.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; voice input tests 2/2, Prettier, production build, and diff check pass. Full TypeScript check retains unrelated baseline errors.
+  commit: `bcc77b99d` (merge `686282242`)
+  pending_capsule_delivery: true
 
 - id: `round2-rust-module-surface`
   owner: `/self/owner_dev_2`
@@ -43,8 +45,48 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round1 installed-effective
   files: one bounded Rust module outside TUI app-command, schema, persistence, and lifecycle/recovery
   base_commit: `8c42d41c735b034e6f24848197dae3892a2bd387`
-  status: assigned
-  next_action: Inventory fresh private dead surface or provably needless work and implement at most one minimal behavior-preserving cleanup after fixed review.
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; targeted rustfmt, wrapping tests, codex-cli build, and diff check pass.
+  commit: `29154ee47` (merge `c2875d5d5`)
+  pending_capsule_delivery: true
+
+- id: `round3-electron-private-surface`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round3-electron-private-surface`
+  task_type: electron_private_surface_audit
+  depends_on: round2 Electron merged; checkout sync required
+  files: one bounded Electron helper module excluding all prior Round1/Round2 areas
+  base_commit: latest synchronized canonical
+  status: pending_sync
+  next_action: Synchronize, inventory one fresh dead or over-exported private surface, and implement at most one minimal cleanup after fixed review.
+  validation: pending
+  commit: pending
+
+- id: `round3-frontend-private-surface`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round3-frontend-private-surface`
+  task_type: frontend_private_surface_audit
+  depends_on: round2 frontend merged; checkout sync required
+  files: one bounded frontend utility outside prior and retained NO-GO areas
+  base_commit: latest synchronized canonical
+  status: pending_sync
+  next_action: Synchronize, inventory one fresh dead or over-exported private surface, and implement at most one minimal cleanup after fixed review.
+  validation: pending
+  commit: pending
+
+- id: `round3-rust-private-surface`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round3-rust-private-surface`
+  task_type: rust_private_surface_audit
+  depends_on: round2 Rust merged; checkout sync required
+  files: one bounded non-TUI Rust module outside schema/persistence/lifecycle
+  base_commit: latest synchronized canonical
+  status: pending_sync
+  next_action: Synchronize, inventory one fresh private dead surface or needless work, and implement at most one minimal cleanup after fixed review.
   validation: pending
   commit: pending
 
