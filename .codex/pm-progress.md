@@ -17,10 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/useThreadGoalController.ts` and direct callers/tests only
   base_commit: `4e8e45a36`
-  status: dispatched
-  next_action: complete caller/test/package inventory; narrow only with caller-complete evidence, fixed reviewer PASS, and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round84 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner focused tests/build PASS; canonical combined suite 665/665 PASS; production build PASS (435 modules, only the existing >500 kB chunk warning); `git diff --check` PASS
+  commit: owner `bcb164cfafecd56125471c367f5c61550a4230c3`; merge `91055186d`
 - id: round84-conversation-build-state
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,10 +29,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/conversation.ts` and direct callers/tests only
   base_commit: `4e8e45a36`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round84 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner conversation core/UI 186/186 PASS and build PASS; canonical combined suite 665/665 PASS; production build PASS (435 modules, only the existing >500 kB chunk warning); `git diff --check` PASS
+  commit: owner `5cd3267a2e37e310bdcb5bcd8ce0bbc88ff57419`; merge `86144bb1b`
 - id: round84-sidebar-navigation-index
   owner: owner_dev_3
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -41,10 +41,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/thread.ts` and direct App/tests only
   base_commit: `4e8e45a36`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round84 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner thread navigation/performance and RightPanel tests PASS plus build PASS; canonical combined suite 665/665 PASS; production build PASS (435 modules, only the existing >500 kB chunk warning); `git diff --check` PASS
+  commit: owner `bf44924bb1457a40990baf1d19d803fbbc0dcca8`; merge `61b377bfd`
 
 ## Installed Runtime Slice
 
