@@ -9,19 +9,6 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round4-frontend-private-surface`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round4-frontend-private-surface`
-  task_type: frontend_private_surface_audit
-  depends_on: Round2/Round3 installed-effective
-  files: one bounded frontend utility outside icons, voice input, run-config, and retained broad NO-GO areas
-  base_commit: `c57bfd248`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
-  validation: pending
-  commit: pending
-
 - id: `round4-rust-private-surface`
   owner: `/self/owner_dev_2`
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -30,10 +17,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round2/Round3 installed-effective
   files: one bounded non-TUI Rust module outside plugin marketplace, schema, persistence, lifecycle/recovery, provider, and codex_apps
   base_commit: `c57bfd248`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; targeted rustfmt, codex-features tests 47/47, and diff check pass.
+  commit: `34fb6ef94` (merge `173558893`)
+  pending_capsule_delivery: true
 
 - id: `round4-electron-private-surface`
   owner: `/self/owner_dev_3`
@@ -43,10 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round2/Round3 installed-effective
   files: one bounded Electron helper module outside main, preload, Launcher, installedArtifactUpdate, threadCreateName, appServerClient, homeDefaults, and environment
   base_commit: `c57bfd248`
-  status: in_progress
-  next_action: Inventory callers and select at most one deletion or visibility narrowing; fixed reviewer PASS before validation. Return NO-GO if no strong candidate exists.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Include in the next batched complete Runtime Capsule.
+  validation: Fixed reviewer PASS; gitPanel focused tests, syntax/entry gate, target Prettier, production build, and diff check pass.
+  commit: `f799b8afd` (merge `c5736f9a3`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -71,6 +60,7 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Terminal standalone raw 8-bit C1 compatibility remains NO-GO without a concrete legacy producer and byte contract.
 - The 34-item `thread.test.ts` baseline debt is closed; the canonical suite passes 348/348.
 - Generic namespaced dynamic tools currently lack a canonical `item/completed` projection. Their request, response submission, provider follow-up, and turn completion work; the unnamespaced path retains completed-item coverage. This is independent of the codex_apps removal.
+- Round4 frontend private-surface inventory is a clean NO-GO: remaining low-reference exports either have real production consumers, fall in explicit broad/UI/runtime exclusions, or are recent ownership hotspots. The fixed reviewer found no fresh safe candidate; no code or empty commit was produced.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
