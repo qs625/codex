@@ -143,5 +143,4 @@ module.exports = {
   openBrowserPanelDevToolsForSurface,
   rememberBrowserPanelAttachedTab,
   showBrowserPanelSurface,
-  updateBrowserPanelAttachedTabId,
 };
