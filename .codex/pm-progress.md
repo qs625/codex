@@ -17,10 +17,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts` and direct callers/tests only
   base_commit: `698012914`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the status alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round85 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner focused tests 18/18, production build, Prettier, and diff checks PASS; canonical combined suite 346/346 PASS and production build PASS (435 modules, only the existing >500 kB chunk warning)
+  commit: owner `8392f0afe02adf27800aa7ea1b049f999f546a1a`; merge `73d8919cd`
 - id: round85-workflow-status-tone
   owner: owner_dev_2
   checkout: `~/.morpheus/source_workspace-dev-2`
@@ -29,10 +29,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/workflowProgress.ts` and direct callers/tests only
   base_commit: `698012914`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the tone alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round85 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner workflow 8/8, RightPanel, production build, Prettier, and diff checks PASS; canonical combined suite 346/346 PASS and production build PASS (435 modules, only the existing >500 kB chunk warning)
+  commit: owner `de7a48f25e5166035273a6f854ac148f6aa38be0`; merge `eace50314`
 - id: round85-conversation-virtual-layout
   owner: owner_dev_3
   checkout: `~/.morpheus/source_workspace-dev-3`
@@ -41,10 +41,10 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/conversationVirtualization.ts` and direct callers/tests only
   base_commit: `698012914`
-  status: dispatched
-  next_action: complete caller/test/package/generated inventory; narrow only the layout alias export with fixed reviewer PASS and validation, or return clean NO-GO
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule_delivery
+  next_action: include in the Round85 canonical Runtime Capsule and complete installed-state validation
+  validation: caller-complete inventory and fixed reviewer PASS; owner virtualization/conversation/performance tests, target strict TypeScript, production build, Prettier, and diff checks PASS; canonical combined suite 346/346 PASS and production build PASS (435 modules, only the existing >500 kB chunk warning)
+  commit: owner `d7b1b128f2ffb8b65b53b23d31f5410a63691c89`; merge `fcea4d48a`
 
 ## Installed Runtime Slice
 
