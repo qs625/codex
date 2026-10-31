@@ -31,36 +31,11 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   depends_on: Round13 merge complete; checkout synchronized
   files: `codex-rs/apply-patch`
   base_commit: `5bfac1939`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round14-linux-sandbox-surface`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round14-linux-sandbox-surface`
-  task_type: rust_leaf_private_surface_audit
-  depends_on: Round13 merge complete; checkout synchronized
-  files: `codex-rs/linux-sandbox`
-  base_commit: `5bfac1939`
-  status: deving
-  next_action: Complete caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round14-browser-config-surface`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round14-browser-config-surface`
-  task_type: electron_private_surface_audit
-  depends_on: Round13 merge complete; checkout synchronized
-  files: `apps/root-worker-prototype/electron/browserPanelConfig.cjs` and direct test
-  base_commit: `5bfac1939`
-  status: deving
-  next_action: Complete export/caller inventory; produce one reviewed bounded change or clean NO-GO.
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: Run canonical combined validation and include in the Round13/Round14 complete Runtime Capsule.
+  validation: Fixed reviewer PASS; rustfmt, complete apply-patch tests, production check, residual scan, and diff check pass.
+  commit: `ce30268e8b` (merge `89fbedf8f`)
+  pending_capsule_delivery: true
 
 ## Installed Runtime Slice
 
@@ -98,6 +73,8 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 - Round12 Browser bounds is a clean NO-GO: both exports have live `main.cjs` consumers and focused tests, while the sole private sequence normalizer has a direct production caller.
 - Round13 keyring-store is a clean NO-GO: it has no independent private helpers and its credential errors, backend types, traits, and shared test mock all have real cross-crate consumers.
 - Round13 Electron app lifecycle is a clean NO-GO: all ten exports have live main wiring, and every private helper participates in the relaunch/recovery/update chain.
+- Round14 linux-sandbox is a clean NO-GO: all private items have production callers and restricted constructors/accessors are used by sibling runtime or test modules; a tentative candidate was correctly withdrawn after residual scan.
+- Round14 Browser config is a clean NO-GO: both exports are live production contracts for session partitioning and WebContentsView preferences, with no private helper.
 - External ChatGPT refresh liveness is closed: same-owner token rotation succeeds; owner mismatch, invalid JWT, and client rejection remain permanent typed failures and now reach terminal failed turn without attempt 2; transport/channel/timeout errors remain transient.
 - Canonical has the user-owned untracked path `generated_images/01a166ef-42a9-7a00-b0c1-981baefbcdb3/`; do not delete, overwrite, or commit it.
 
