@@ -9,44 +9,18 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: `round42-electron-lsp-manager`
-  owner: `/self/owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round42-electron-lsp-manager`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round40/41 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/lsp/manager.cjs` and direct tests/callers
-  base_commit: `cbd7a128e`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round42-electron-installed-artifact-worker`
-  owner: `/self/owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round42-electron-installed-artifact-worker`
-  task_type: electron_leaf_private_surface_audit
-  depends_on: Round40/41 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/installedArtifactUpdateWorker.cjs` and direct tests/callers
-  base_commit: `cbd7a128e`
-  status: in_progress
-  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
-  validation: pending
-  commit: pending
-
-- id: `round42-electron-computer-use-native-swift`
-  owner: `/self/owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round42-electron-computer-use-native-swift`
-  task_type: native_leaf_private_surface_audit
-  depends_on: Round40/41 installed-effective; checkout synchronized
-  files: `apps/root-worker-prototype/electron/computerUseMacNative.swift` and direct tests/callers
-  base_commit: `cbd7a128e`
-  status: in_progress
-  next_action: Complete function/type/callback inventory; make at most one evidence-backed unreachable deletion or return clean NO-GO.
-  validation: pending
-  commit: pending
+- id: `round42-installed-delivery`
+  owner: `/self`
+  checkout: `~/.morpheus/source_workspace`
+  branch: `main`
+  task_type: runtime_capsule_delivery
+  depends_on: Round42 native Swift merge `8274e95d0`; fixed reviewer PASS; focused validation PASS
+  files: canonical Runtime Capsule and installed-state evidence
+  base_commit: `8274e95d0`
+  status: pending_capsule_delivery
+  next_action: Commit Round42 progress compaction, build the complete canonical Capsule, restart once, and verify control/release/process/UI state.
+  validation: Native 18/18, Computer Use, installed artifact 40/40, mac app/capsule packaging, Electron entry gate, and production build pass.
+  commit: `69b5f7011` merged by `8274e95d0`
 
 ## Installed Runtime Slice
 
@@ -65,6 +39,9 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Retained Decisions and Debt
 
+- Round42 Electron LSP manager is a caller-complete clean NO-GO. All three exports, nine prototype methods, constructor injections, cache lifecycle callbacks, and main/preload IPC paths have production, internal, or direct-test consumers; no reflective or generated consumer gap was found.
+- Round42 installed artifact worker is a caller-complete clean NO-GO. The file is a `worker_threads` path entry; its top-level `run` chain, `serializeError`, wire schema, and five-file bundle/source-copy compatibility contract are all live.
+- Round42 native Swift audit removed only zero-caller `currentCursor()` in `69b5f7011`. Fixed review passed; selectors, delegates, closures, C callbacks, dynamic symbols, library probes, AX/WindowServer evidence, permissions, recipient proof, dispatch, screenshots, typed errors, and timeouts remain unchanged.
 - Browser preload handshake deduplication is closed NO-GO in the current scope. `preload.cjs` is a sandbox-loadable self-contained artifact; local `require()` extraction broke four preload sandbox tests. Revisit only with an explicit bundling/codegen design and packaged sandbox validation.
 - Pure deletion of `latestPlansByThreadId` is NO-GO because plan-before-thread followed by an authoritative snapshot without a plan can lose the update.
 - Broad Workspace-tabs, hydration, composer/send, Browser/Terminal/workspace, main, and RightPanel refactors remain NO-GO without a smaller evidence-backed boundary.
