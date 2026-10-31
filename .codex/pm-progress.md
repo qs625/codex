@@ -9,7 +9,42 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-None. Round86 is installed-effective; no tranche is currently in flight.
+- id: round87-thread-analysis-options
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round87-thread-analysis-options-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/threadAnalysis.ts` and direct callers/tests only
+  base_commit: `d309dba0e`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the options alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round87-context-inspector-ui-state
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round87-context-inspector-ui-state-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/contextInspector.ts` and direct callers/tests only
+  base_commit: `d309dba0e`
+  status: dispatched
+  next_action: complete caller/test/package/generated inventory; narrow only the UI-state alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
+- id: round87-conversation-bottom-follow-update
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round87-conversation-bottom-follow-update-audit`
+  task_type: bounded type-export narrowing audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/conversationScroll.ts` and direct callers/tests only
+  base_commit: `d309dba0e`
+  status: dispatched
+  next_action: complete caller/test/package/generated/prior-change inventory; narrow only the bottom-follow update alias export with fixed reviewer PASS and validation, or return clean NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
