@@ -23,6 +23,45 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
   commit: `390657705` (merge `0655e6615`)
   pending_capsule_delivery: true
 
+- id: `round41-electron-lsp-client`
+  owner: `/self/owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round41-electron-lsp-client`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round40 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/lsp/client.cjs` and direct tests/callers
+  base_commit: `4c6f8d44a`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round41-electron-browser-page-preload`
+  owner: `/self/owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round41-electron-browser-page-preload`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round40 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/browserPagePreload.cjs` and direct tests/callers
+  base_commit: `4c6f8d44a`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
+- id: `round41-electron-computer-use-overlay`
+  owner: `/self/owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round41-electron-computer-use-overlay`
+  task_type: electron_leaf_private_surface_audit
+  depends_on: Round40 merged; checkout synchronized
+  files: `apps/root-worker-prototype/electron/computerUseOverlay.cjs` and direct tests/callers
+  base_commit: `4c6f8d44a`
+  status: in_progress
+  next_action: Complete caller inventory; make at most one evidence-backed deletion/narrowing or return clean NO-GO.
+  validation: pending
+  commit: pending
+
 ## Installed Runtime Slice
 
 - release: `sha256:d0633bfc18511747e4513b5f480bfa3c30f0d607cc18679173db3a6cfb1b8d2e`
