@@ -615,10 +615,6 @@ function isCompletedFinalLifecycleStatus(status) {
   return status?.type === "final" && status.result?.type === "completed";
 }
 
-function isActiveLifecycleStatus(status) {
-  return status?.type === "active";
-}
-
 function isAutoResumeTargetLifecycleStatus(status) {
   return (
     status?.type === "active" &&
@@ -734,7 +730,6 @@ module.exports = {
   hasDurableRuntimeRestartRecovery,
   isAutoResumeTargetLifecycleStatus,
   isCompletedFinalLifecycleStatus,
-  isActiveLifecycleStatus,
   isAutoResumeEligibleThread,
   mergeAutoResumeResults,
   pickAutoResumeCandidates,
