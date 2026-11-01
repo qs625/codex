@@ -12,7 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-No active tranche. Round93 is merged, canonically validated, and archived.
+- id: round94-rust-boundary-audit
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round94-rust-boundary-audit`
+  task_type: bounded Rust caller-complete production/internal boundary audit
+  depends_on: none
+  files: one not-previously-audited Rust leaf/local module selected after inventory
+  base_commit: `35e113947`
+  status: in_progress
+  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
+  validation: pending
+  commit: pending
+- id: round94-new-thread-draft-debt
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round94-new-thread-draft-debt`
+  task_type: production App clear-project replacement NewThreadDraft debt audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/App.tsx`
+  base_commit: `35e113947`
+  status: in_progress
+  next_action: prove behavior-equivalent current-contract construction or close NO-GO, fixed review, then focused/full validation
+  validation: pending
+  commit: pending
+- id: round94-annotation-union-debt
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round94-annotation-union-debt`
+  task_type: production AppAnnotation reopen union-narrowing debt audit
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/AppAnnotation.tsx`
+  base_commit: `35e113947`
+  status: in_progress
+  next_action: prove existing app_dom branch can be typed without runtime change or close NO-GO, fixed review, then focused/full validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
