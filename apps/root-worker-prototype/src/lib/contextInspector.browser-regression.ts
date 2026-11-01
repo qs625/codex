@@ -67,9 +67,7 @@ test(
         1,
       );
 
-      await page
-        .getByRole("button", { name: "Exact", exact: true })
-        .click();
+      await page.getByRole("button", { name: "Exact", exact: true }).click();
       assert.equal(
         await page
           .getByRole("button", { name: "Exact", exact: true })
@@ -83,27 +81,35 @@ test(
       });
       await tool.click();
       assert.equal(await tool.getAttribute("aria-expanded"), "true");
+      const toolDetailsText = await page
+        .locator(".context-inspector-tool-details")
+        .textContent();
+      assert.ok(toolDetailsText);
       assert.match(
-        await page.locator(".context-inspector-tool-details").textContent(),
+        toolDetailsText,
         /Send a follow-up message to another agent/,
       );
       await page.getByRole("button", { name: /Input schema/ }).click();
       const schema = page.getByLabel("Input JSON Schema");
       await schema.waitFor();
-      assert.match(await schema.textContent(), /target/);
-      assert.match(await schema.textContent(), /required/);
-      assert.match(await schema.textContent(), /Allowed values/);
-      assert.match(await schema.textContent(), /Default/);
-      assert.match(await schema.textContent(), /Array items/);
-      assert.match(await schema.textContent(), /One Of/);
-      assert.match(await schema.textContent(), /Additional properties/);
+      const schemaText = await schema.textContent();
+      assert.ok(schemaText);
+      assert.match(schemaText, /target/);
+      assert.match(schemaText, /required/);
+      assert.match(schemaText, /Allowed values/);
+      assert.match(schemaText, /Default/);
+      assert.match(schemaText, /Array items/);
+      assert.match(schemaText, /One Of/);
+      assert.match(schemaText, /Additional properties/);
       assert.equal(await schema.locator("pre").count(), 0);
       await page.setViewportSize({ width: 360, height: 700 });
       const viewportFit = await page.evaluate(() => ({
         documentWidth: document.documentElement.scrollWidth,
         viewportWidth: innerWidth,
         offenders: [...document.querySelectorAll<HTMLElement>("body *")]
-          .filter((element) => element.getBoundingClientRect().right > innerWidth)
+          .filter(
+            (element) => element.getBoundingClientRect().right > innerWidth,
+          )
           .slice(0, 5)
           .map((element) => ({
             className: element.className,
@@ -128,9 +134,7 @@ test(
         .getByRole("button", { name: "Structured", exact: true })
         .click();
       assert.equal(await skill.getAttribute("aria-expanded"), "true");
-      await page
-        .getByRole("button", { name: "Exact", exact: true })
-        .click();
+      await page.getByRole("button", { name: "Exact", exact: true }).click();
 
       await page.evaluate(() =>
         window.contextInspectorHarness.setItemId("context-2"),
