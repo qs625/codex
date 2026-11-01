@@ -44,8 +44,20 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/workspaceObjectDrag.ts`
   base_commit: `46bf52172`
+  status: no_go
+  next_action: none; a sound repair requires a coherent payload-union, consumer-routing, and test decision for legacy kind-only browser/terminal values
+  validation: caller-complete inventory proved legacy kind-only values and unbound routing are required, while the authoritative union requires kind-specific identities; no single-file repair preserves both
+  commit: none
+- id: round101-voice-realtime-test-fixtures
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round101-voice-realtime-test-fixtures`
+  task_type: voice realtime test-fixture type-debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.test.ts`
+  base_commit: `46bf52172`
   status: dispatched
-  next_action: inventory DataTransfer type-list compatibility, payload producers/consumers, and all kind-specific required fields; implement only a behavior-preserving repair after fixed reviewer PASS, otherwise close as NO-GO
+  next_action: inventory timer-callback and MediaStreamTrack fixture ownership; repair only test typing without changing values or assertions after fixed reviewer PASS, otherwise close as NO-GO
   validation: pending
   commit: pending
 
