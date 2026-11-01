@@ -13,7 +13,7 @@ import type {
 } from "../types";
 import { isChatCompatCwd } from "./chatCompat";
 
-export function pickInitialThread(threads: Thread[]) {
+function pickInitialThread(threads: Thread[]) {
   return (
     [...threads].sort((left, right) => right.updatedAt - left.updatedAt)[0] ??
     null
@@ -800,7 +800,7 @@ export function getProjectThreadLabel(thread: Thread) {
   return projectCwd ? projectLabelFromCwd(projectCwd) : "root";
 }
 
-export function isProjectRootThread(thread: Thread) {
+function isProjectRootThread(thread: Thread) {
   const projectCwd = normalizeProjectCwd(thread.cwd);
   return (
     isRootThread(thread) && projectCwd !== null && !isChatCompatCwd(projectCwd)
