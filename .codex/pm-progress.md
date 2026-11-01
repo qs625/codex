@@ -12,7 +12,31 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round126-app-annotation-helper-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch
+  `refactor/round126-app-annotation-helper-surface`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/appDomAnnotation.ts` only plus read-only
+  caller inventory; base_commit `5e56e9b53`; status `in_progress`;
+  next_action audit `isProtectedAnnotationNode` and `isAnnotatableElement` for
+  safe module-private narrowing or explicit per-symbol NO-GO; validation
+  pending; commit pending.
+- `round126-thread-tree-label-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round126-thread-tree-label-surface`; task_type `code_health`;
+  depends_on `none`; files `apps/root-worker-prototype/src/lib/thread.ts` only
+  plus read-only caller inventory; base_commit `5e56e9b53`; status
+  `in_progress`; next_action audit `getTreeNodeLabel` and
+  `getTreeNodeSubtitle` for safe module-private narrowing or explicit
+  per-symbol NO-GO; validation pending; commit pending.
+- `round126-built-in-slash-command-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round126-built-in-slash-command-surface`; task_type `code_health`;
+  depends_on `none`; files `apps/root-worker-prototype/src/lib/slashMenu.ts`
+  only plus read-only caller inventory; base_commit `5e56e9b53`; status
+  `in_progress`; next_action audit `BuiltInSlashCommand` for safe
+  module-private narrowing or explicit NO-GO; validation pending; commit
+  pending.
 
 ## Installed Runtime Slice
 
