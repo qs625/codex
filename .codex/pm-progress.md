@@ -12,9 +12,29 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round107 is merged and verified with byte-identical production dist,
-  so no Runtime Capsule delivery is required; the installed Round101 Runtime
-  remains current.
+- `round108-config-settings-export-inventory`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round108-config-settings-exports`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/configSettings.ts` plus caller/tests;
+  base_commit `ff2498ed7`; status `in_progress`; next_action caller-complete
+  inventory, then narrow exports only if both constants are module-private;
+  validation pending; commit pending.
+- `round108-thread-lifetime-export-inventory`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round108-thread-lifetime-export`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/threadAnalysis.ts` plus caller/tests;
+  base_commit `ff2498ed7`; status `in_progress`; next_action caller-complete
+  inventory, then narrow export only if the formatter is module-private;
+  validation pending; commit pending.
+- `round108-conversation-overscan-export-inventory`; owner `owner_dev_3`;
+  checkout `source_workspace-dev-3`; branch
+  `refactor/round108-conversation-overscan-export`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/conversationVirtualization.ts` plus
+  caller/tests; base_commit `ff2498ed7`; status `in_progress`; next_action
+  caller-complete inventory, then narrow export only if the constant is
+  module-private; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
