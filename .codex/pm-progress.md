@@ -12,7 +12,31 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round120-goal-update-type-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round120-goal-update-types`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
+  base_commit `b280eb711`; status `in_progress`; next_action audit
+  `ThreadGoalUpdateAction` and `ThreadGoalUpdateSource` with their aggregate
+  owner for one safe narrowing group or explicit NO-GO; validation pending;
+  commit pending.
+- `round120-agent-module-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round120-agent-module-visibility`;
+  task_type `code_health`; depends_on `none`; files
+  `codex-rs/thread-service/src/agent/mod.rs` only plus read-only caller
+  inventory; base_commit `b280eb711`; status `in_progress`; next_action audit
+  `agent_resolver`, `job_tools`, and `spawn_support` module visibility for one
+  safe narrowing group or explicit per-module NO-GO; validation pending;
+  commit pending.
+- `round120-composer-empty-draft-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round120-composer-empty-draft-surface`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/composerDraft.ts` only plus read-only
+  caller inventory; base_commit `b280eb711`; status `in_progress`; next_action
+  audit `EMPTY_COMPOSER_DRAFT` and adjacent public/private surface for one
+  smallest export narrowing or explicit NO-GO; validation pending; commit
+  pending.
 
 ## Installed Runtime Slice
 
