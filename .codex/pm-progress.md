@@ -12,7 +12,28 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round115-thread-skill-type-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round115-thread-skill-types`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
+  base_commit `9ba5a5092`; status `in_progress`; next_action audit
+  `ThreadSkillKind` and its direct aggregate owner for one evidence-backed
+  visibility narrowing, otherwise explicit NO-GO; validation pending; commit
+  pending.
+- `round115-external-agent-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round115-external-agent-surface`;
+  task_type `code_health`; depends_on `none`; files
+  `codex-rs/thread-service/src/agent/external.rs` only plus read-only caller
+  inventory; base_commit `9ba5a5092`; status `in_progress`; next_action audit
+  private/restricted/test-only surface for one caller-complete group or
+  explicit NO-GO; validation pending; commit pending.
+- `round115-browser-url-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch `refactor/round115-browser-url-surface`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/browserUrl.ts` only plus read-only caller
+  inventory; base_commit `9ba5a5092`; status `in_progress`; next_action audit
+  exported/private surface for one smallest deletion or visibility narrowing,
+  otherwise explicit NO-GO; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
