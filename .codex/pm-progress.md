@@ -12,51 +12,41 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round134-attempts-list-visibility`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round134-attempts-list-visibility`; task_type `code_health`;
-  depends_on `round134-cloud-tasks-client-audit`; files
-  `codex-rs/cloud-tasks-client/src/http.rs` only plus read-only caller guards;
-  base_commit `a528439a6`; status `merged_pending_capsule_delivery`;
-  next_action build an authoritative canonical Runtime Capsule, restart, and
-  verify installed identity; validation fixed reviewer Final PASS before
-  checks, cloud-tasks-client/downstream/mock checks, focused sibling-attempt
-  test, non-release app-server build, and caller/API/schema/generated/diff
-  guards pass; target rustfmt reports only exact-base import-order debt; commit
-  `10dd8c8b6`, merge `8d15b591f`.
+None.
 
 ## Installed Runtime Slice
 
 - release: `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
-  source_commit: `6faf4ab04149ad72e407194e618a8c95675ba345`
+  source_commit: `8ab0bfc963db4a2cda025aed222c4098affd4d41`
   status: installed_effective
-  committed_at: `2026-11-01T15:59:07.170Z`
-  restart_request: `call_f109b05d6ee34bf3b7ed8654bb4b6c07`
+  committed_at: `2026-11-01T16:31:08.892Z`
+  restart_request: `call_878b942f95f241a5aa23ed3354e4df19`
   activation: Launcher result `committed_active`; control activation ID
-  `e2b23ec5-5a6c-4ff6-ba5b-2eed11051a62`.
-  included_changes: Round133 makes
-  `shell-utils::powershell_parser::PowershellParseOutcome` private. Its parser
-  variants, derive, process cache/retry, request/response validation, outcome
-  mapping, command tokens, classification, approval, and security behavior
-  remain unchanged. No public API, schema, protocol, persistence, or
-  state-machine contract changes.
+  `6172d606-88e9-430a-b75e-cc3cb96c7fba`.
+  included_changes: Round134 narrows
+  `cloud-tasks-client::http::api::Attempts::list` from `pub(crate)` to
+  `pub(super)`. The sole direct-parent caller and all request, auth, header,
+  error, attempt projection, sorting, public API, wire, and security behavior
+  remain unchanged. No schema, protocol, persistence, or state-machine
+  contract changes.
   build_validation: The fixed reviewer passed before validation. Canonical
-  shell-utils tests pass 138/138; shell-utils Cargo check, the non-release
-  app-server build, formatting, caller/API/schema/generated/diff guards pass.
-  Windows-only parser-process tests were not executed on macOS and are not
-  claimed as native Windows runtime evidence. Production frontend build passes
-  with 435 modules and only the existing >500 kB chunk warning; release
-  app-server build and deep strict code-sign verification pass.
+  cloud-tasks-client, cloud-tasks, and mock-client checks pass; the focused
+  sibling-attempt test and non-release app-server build pass. Caller/API/
+  schema/generated/diff guards pass. Target rustfmt reports only an exact-base
+  import-order difference, so no unrelated formatting was applied. Production
+  frontend build passes with 435 modules and only the existing >500 kB chunk
+  warning; release app-server build and deep strict code-sign verification
+  pass.
   The release app-server hash is
   `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
   manifest: Incoming candidate
-  `capsule-1793548664947-db51db19b115bfbf` records the exact source commit,
+  `capsule-1793550587266-cb9fcd957cfa8610` records the exact source commit,
   schema 2, target `darwin-arm64`, and 293 entries.
   launcher: The new release is external current, selected, committed, and the
-  running active launch. Launch instance `34361-1793548749396` is running with
-  payload PID 85993, process group 85993, and app-server PID 85997 from the
+  running active launch. Launch instance `34361-1793550671218` is running with
+  payload PID 99081, process group 99081, and app-server PID 99085 from the
   active artifact.
-  installed_validation: PID 85993 owns the `127.0.0.1:9222` CDP listener.
+  installed_validation: PID 99081 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces

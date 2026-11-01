@@ -1883,3 +1883,55 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round134 installed-effective addendum
+
+- `10dd8c8b6` narrows
+  `cloud-tasks-client::http::api::Attempts::list` from `pub(crate)` to
+  `pub(super)`. Its sole caller is the direct parent `http` façade; bare
+  private would be too narrow, while parent-only visibility is sufficient.
+  The nested module remains private and has no re-export, qualified external,
+  trait/UFCS, macro, test-support, schema, generated, or cross-language seam.
+  HTTP request, auth, headers, error mapping, attempt/status/diff/message/time
+  projection, sorting, public API, wire, and security behavior remain
+  unchanged. The fixed reviewer passed before validation.
+- Canonical cloud-tasks-client, cloud-tasks, and mock-client checks pass; the
+  focused `collect_attempt_diffs_includes_sibling_attempts` test and
+  non-release app-server build pass. Caller/API/schema/generated/diff guards
+  pass. Target rustfmt reports only an import-order difference reproduced on
+  exact-base source, so the tranche correctly avoided unrelated formatting.
+- The first owner app-server link attempt completed Rust compilation but failed
+  with ENOSPC when only about 561 MiB remained. PM used the documented
+  build-cache procedure to clean only the idle dev and dev-2 Cargo targets,
+  reclaiming 17.2 GiB and 22.6 GiB respectively. Source, Git files, the active
+  dev-3 target, user assets, node_modules, dist, and Runtime artifacts were not
+  touched. The exact app-server build rerun then passed.
+- Message-history closed as caller-complete NO-GO: it has no crate/super
+  visibility items, every private helper is live in persistence, locking,
+  permissions, identity, trimming, or direct tests, and its public entrypoints
+  have TUI consumers. Realtime-webrtc also closed as structural NO-GO:
+  `native` is a direct crate-root child, so `pub(crate)` to `pub(super)` would
+  not narrow access, while private would break the parent wrapper; real
+  narrowing would require forbidden state-machine/module restructuring.
+- Canonical source `8ab0bfc963db4a2cda025aed222c4098affd4d41` produced incoming
+  candidate `capsule-1793550587266-cb9fcd957cfa8610`, schema 2, target
+  `darwin-arm64`, with 293 entries and exact source identity. Production
+  frontend build passes with 435 modules and only the existing >500 kB
+  warning; release app-server build and deep strict code-sign verification
+  pass. The visibility-only change is runtime-byte-identical to Round133, so
+  release identity remains
+  `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
+  and the app-server hash remains
+  `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
+- Restart `call_878b942f95f241a5aa23ed3354e4df19` committed activation
+  `6172d606-88e9-430a-b75e-cc3cb96c7fba` at
+  `2026-11-01T16:31:08.892Z`. Launch instance
+  `34361-1793550671218` runs payload PID/PGID 99081 and app-server PID 99085
+  from the active artifact. PID 99081 owns the CDP listener. The attached
+  renderer loads from the active artifact, reports Electron 37.10.3 and
+  complete DOM, and has zero console errors or warnings. `/self`, the active
+  Goal, project navigation, composer, Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
