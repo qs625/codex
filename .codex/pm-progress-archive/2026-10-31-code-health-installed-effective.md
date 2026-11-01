@@ -1152,3 +1152,32 @@ reported as retained risk rather than misrepresented as clean.
 - Canonical focused tests pass 488/488. Full frontend typecheck remains exactly at the four known diagnostics across the three retained contract files. Production frontend build passes with 435 modules and only the existing >500 kB chunk warning. Diff and target-symbol checks pass.
 - The merged change is type-only and exact TypeScript transpilation is unchanged. No Runtime Capsule or restart is required; installed Round111 release `sha256:d88d258340d9bb6511ab8034b508742a5af7d957b1924bfbe36a2104ef0488ea` remains current.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains outside the current launch. This round does not claim supervision or host process state is clean.
+
+## Round117 merged code-health addendum
+
+- `c8d6de74be` makes `ApprovalRequestKind` module-private while preserving the
+  exported `ApprovalRequest` aggregate, exact `commandExecution | fileChange |
+  permissions` union, indexed-access precision, and all IPC/runtime semantics.
+  The fixed reviewer passed twice, including a focused re-review of the
+  Prettier-canonical single-line layout.
+- `thread-service/src/agent/role.rs` closed NO-GO because its crate-local
+  role-application re-export serves next-turn mutation, native spawn, and
+  integration callers, and its private test module owns cross-component
+  role-to-skill discovery coverage. `runtimeRestartProgress.ts` also closed
+  NO-GO because every export/helper is live and the separate runtime,
+  lifecycle, bootstrap-proof, and supervision projections preserve distinct
+  installation safety semantics. Neither audit produced a diff, review,
+  validation run, or empty commit.
+- Focused frontend tests pass 84/84. Full frontend typecheck remains exactly at
+  the four known diagnostics across the three retained contract files.
+  Production frontend build passes with 435 modules and only the existing
+  >500 kB chunk warning. Diff and schema/protocol guards pass.
+- The merged change is type-only and exact TypeScript transpilation is
+  unchanged. No Runtime Capsule or restart is required; installed Round111
+  release
+  `sha256:d88d258340d9bb6511ab8034b508742a5af7d957b1924bfbe36a2104ef0488ea`
+  remains current.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This round does not claim supervision or host
+  process state is clean.

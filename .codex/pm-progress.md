@@ -12,29 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round117-approval-type-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round117-approval-types`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
-  base_commit `16c1de1f7`; status `in_progress`; next_action audit
-  `ApprovalRequestKind` and its aggregate owner for one safe narrowing or
-  explicit NO-GO; validation pending; commit pending.
-- `round117-agent-role-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round117-agent-role-surface`;
-  task_type `code_health`; depends_on `none`; files
-  `codex-rs/thread-service/src/agent/role.rs` only plus read-only caller
-  inventory; base_commit `16c1de1f7`; status `in_progress`; next_action audit
-  private/restricted/test surface for one caller-complete group or explicit
-  NO-GO; validation pending; commit pending.
-- `round117-runtime-restart-progress`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round117-runtime-restart-progress`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts` only plus
-  read-only caller inventory; base_commit `16c1de1f7`; status `in_progress`;
-  next_action audit exported/private surface for one smallest deletion or
-  visibility narrowing, otherwise explicit NO-GO; validation pending; commit
-  pending.
+None.
 
 ## Installed Runtime Slice
 
@@ -75,6 +53,16 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round117 `thread-service/src/agent/role.rs` is a caller-complete NO-GO. Its
+  crate-local role-application re-export serves next-turn mutation, native
+  spawn, and integration-test callers, while its private test module verifies
+  role-to-plugin/skill discovery. Both surfaces already have minimum necessary
+  visibility.
+- Round117 `runtimeRestartProgress.ts` is a caller-complete NO-GO. All three
+  exports and eight private projection helpers are live. Distinct runtime,
+  lifecycle, bootstrap-proof, and supervision paths preserve proof authority,
+  conservative outcome ranking, request identity, fallback, and stale-evidence
+  semantics and cannot be merged safely.
 - Round116 `thread-service/src/agent/job_tools.rs` is a caller-complete NO-GO.
   The file is the complete `SessionAgentJobCaller` dynamic adapter: all seven
   trait methods and its capability downcast helper are live in durable job
