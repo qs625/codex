@@ -69,7 +69,6 @@ test("annotation teardown includes both ready and pending tabs without duplicate
 test("projects a bounded browser selection without raw DOM", () => {
   const selection = browserAnnotationSelectionFromEvent({
     version: 1,
-    revision: 1,
     type: "selected",
     action: "prompt",
     generation: 3,
@@ -117,18 +116,12 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   assert.doesNotMatch(panelSource, /className="browser-annotation-composer"/);
   assert.doesNotMatch(panelSource, /<select[\s\S]*Choose a thread/);
   assert.match(panelSource, /className="browser-thread-binding"/);
-  assert.match(
-    panelSource,
-    /data-thread-id=\{activeRelatedThreadId \?\? ""\}/,
-  );
+  assert.match(panelSource, /data-thread-id=\{activeRelatedThreadId \?\? ""\}/);
   assert.match(
     panelSource,
     /Thread: \{relatedThreadContext\?\.title \?\? "No thread"\}/,
   );
-  assert.match(
-    panelSource,
-    /\{annotationEnabled \|\| annotationError \? \(/,
-  );
+  assert.match(panelSource, /\{annotationEnabled \|\| annotationError \? \(/);
   assert.match(
     controllerSource,
     /payload\.event\.action === "prompt"[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)/,
