@@ -13,7 +13,7 @@ export type RenderedTerminalReplay = {
   hasSequenceGap: boolean;
 };
 
-export type PendingTerminalReplay<T> = {
+type PendingTerminalReplay<T> = {
   tabId: string | null;
   chunks: Array<{ bytes: Uint8Array; tab: T }>;
   totalBytes: number;
