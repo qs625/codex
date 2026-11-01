@@ -453,7 +453,7 @@ type ThreadContextUsageSkill = {
   loadCount: number;
 };
 
-export type ThreadContextUsageToolBucket = {
+type ThreadContextUsageToolBucket = {
   input: number;
   output: number;
 };
@@ -919,11 +919,7 @@ export type ThreadRealtimeClosedNotification = {
   reason: string | null;
 };
 
-export type ThreadPlanStepStatus =
-  | "pending"
-  | "inProgress"
-  | "blocked"
-  | "completed";
+type ThreadPlanStepStatus = "pending" | "inProgress" | "blocked" | "completed";
 
 export type ThreadPlanStep = {
   step: string;
@@ -948,7 +944,7 @@ export type TreeNode = {
   children: TreeNode[];
 };
 
-export type SidebarStatusClass =
+type SidebarStatusClass =
   | "todo"
   | "doing"
   | "blocked"
@@ -974,7 +970,7 @@ export type SidebarProjectNode = {
   duplicateRootThreadIds: string[];
 };
 
-export type SidebarChatGroup = {
+type SidebarChatGroup = {
   id: "chat";
   statusClass: SidebarStatusClass;
   updatedAt: number;
@@ -1222,7 +1218,7 @@ export type JsonConfigValue =
   | JsonConfigValue[]
   | { [key: string]: JsonConfigValue | undefined };
 
-export type ConfigLayerSource =
+type ConfigLayerSource =
   | { type: "mdm"; domain: string; key: string }
   | { type: "system"; file: string }
   | { type: "user"; file: string; profile: string | null }
