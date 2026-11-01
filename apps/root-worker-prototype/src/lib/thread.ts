@@ -132,9 +132,7 @@ type SidebarProjectRootGroup = {
   candidates: Thread[];
 };
 
-function buildProjectAgentSidebarContext(
-  threads: Thread[],
-): {
+function buildProjectAgentSidebarContext(threads: Thread[]): {
   inventory: ProjectAgentSidebarInventory;
   treeIndex: SidebarTreeIndex;
 } {
@@ -212,10 +210,7 @@ function buildSidebarProjectNode(
     rootThread,
     withProjectRootLabel,
   );
-  const projectTreeChildren = [
-    ...projectTree.children,
-    ...duplicateRootTrees,
-  ];
+  const projectTreeChildren = [...projectTree.children, ...duplicateRootTrees];
   const finalProjectTree = {
     ...projectTree,
     descendantCount: descendantCountFromChildren(projectTreeChildren),
@@ -767,13 +762,11 @@ export function threadSidebarSelectionReveal({
   const projectId = navigationIndex.projectIdByThreadId.get(threadId) ?? null;
   const ancestorIds: string[] = [];
   const visited = new Set([threadId]);
-  let parentId =
-    navigationIndex.parentThreadIdByThreadId.get(threadId) ?? null;
+  let parentId = navigationIndex.parentThreadIdByThreadId.get(threadId) ?? null;
   while (parentId && !visited.has(parentId)) {
     visited.add(parentId);
     ancestorIds.push(parentId);
-    parentId =
-      navigationIndex.parentThreadIdByThreadId.get(parentId) ?? null;
+    parentId = navigationIndex.parentThreadIdByThreadId.get(parentId) ?? null;
   }
   const projectRootId =
     projectId === null
@@ -1880,8 +1873,7 @@ function threadItemOrderTimestampMs(item: ThreadItem) {
 }
 
 export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
-  const nextSpecifiedActiveCommandItems =
-    next.activeCommandItems !== undefined;
+  const nextSpecifiedActiveCommandItems = next.activeCommandItems !== undefined;
   let normalizedNext = normalizeThreadSnapshot(next);
   if (!existing || existing.id !== normalizedNext.id) {
     return normalizedNext;
@@ -1893,9 +1885,7 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
     };
   }
 
-  const existingCompactBoundary = findLatestCompactItemPosition(
-    existing.turns,
-  );
+  const existingCompactBoundary = findLatestCompactItemPosition(existing.turns);
   const snapshotCompactBoundary = findLatestCompactItemPosition(
     normalizedNext.turns,
   );
@@ -2128,13 +2118,9 @@ function validCompactionCount(value: number) {
   return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
 
-function compactionCountEvidence(
-  stats: Thread["stats"] | null | undefined,
-) {
+function compactionCountEvidence(stats: Thread["stats"] | null | undefined) {
   const value = stats?.compactionCount;
-  return typeof value === "number" &&
-    Number.isFinite(value) &&
-    value >= 0
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? Math.floor(value)
     : null;
 }
@@ -3032,13 +3018,11 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
     };
   }
 
-  if (
-    existing.type === "imageGeneration" &&
-    next.type === "imageGeneration"
-  ) {
+  if (existing.type === "imageGeneration" && next.type === "imageGeneration") {
     if (
+      existing.status !== null &&
       isTerminalImageGenerationStatus(existing.status) &&
-      !isTerminalImageGenerationStatus(next.status)
+      (next.status === null || !isTerminalImageGenerationStatus(next.status))
     ) {
       return {
         ...existing,
@@ -3049,8 +3033,7 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
       ...existing,
       ...next,
       ...timestamps,
-      arguments:
-        next.arguments === null ? existing.arguments : next.arguments,
+      arguments: next.arguments === null ? existing.arguments : next.arguments,
       revisedPrompt: next.revisedPrompt ?? existing.revisedPrompt,
       result:
         next.arguments === null && existing.result
@@ -3837,13 +3820,8 @@ function buildSidebarRootTree(
   rootThread: Thread,
   mapRoot: (node: TreeNode) => TreeNode,
 ): TreeNode {
-  const selectedRootId = selectIndexedSubtreeRootId(
-    treeIndex,
-    rootThread.id,
-  );
-  return mapRoot(
-    buildSidebarTreeNode(treeIndex, selectedRootId),
-  );
+  const selectedRootId = selectIndexedSubtreeRootId(treeIndex, rootThread.id);
+  return mapRoot(buildSidebarTreeNode(treeIndex, selectedRootId));
 }
 
 function selectIndexedSubtreeRootId(
@@ -3898,8 +3876,7 @@ function buildSidebarTreeNode(
 ): TreeNode {
   const thread = treeIndex.threadById.get(threadId) ?? null;
   const childIds = [...(treeIndex.childIdsByParent.get(threadId) ?? [])].sort(
-    (left, right) =>
-      compareTreeThreadIds(treeIndex.threadById, left, right),
+    (left, right) => compareTreeThreadIds(treeIndex.threadById, left, right),
   );
 
   const children = childIds.map((childId) =>
