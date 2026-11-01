@@ -12,43 +12,43 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round111-frontend-aggregate-subtypes`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch
-  `refactor/round111-frontend-aggregate-subtypes`; task_type `code_health`;
-  depends_on `none`; files `apps/root-worker-prototype/src/types.ts` plus
-  callers; base_commit `b3e66e9ef`; status `in_progress`; next_action audit
-  eight same-file aggregate subtypes and narrow only non-contract exports;
-  validation pending; commit pending.
-- `round111-unused-thread-constructor`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round111-unused-thread-constructor`; task_type `code_health`;
-  depends_on `round110-unused-test-support`; files
-  `codex-rs/thread-service/src/thread/manager.rs` plus constructor callers/tests;
-  base_commit `b3e66e9ef`; status `in_progress`; next_action prove the newly
-  zero-consumer test constructor is dead without disturbing live constructor
-  chains; validation pending; commit pending.
-- `round111-tool-inspector-guard-export`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round111-tool-inspector-guard-export`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/toolInspector.ts` plus callers/tests;
-  base_commit `b3e66e9ef`; status `in_progress`; next_action caller-complete
-  inventory and narrow export only if the guard is module-private; validation
-  pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:3d79629e196210d2f2d8ae0522e9a5bcb82b6fca8a9c6ef5e9653d708400acbd`
-  source_commit: `c925e100b1c90506acc49f8feae4d24ac4047f49`
+- release: `sha256:d88d258340d9bb6511ab8034b508742a5af7d957b1924bfbe36a2104ef0488ea`
+  source_commit: `6458a649274e3424e262d14cc99e3adf79d50df5`
   status: installed_effective
-  committed_at: `2026-11-01T06:55:39.765Z`
-  restart_request: `call_24eeaffbed954d7e85c967d853f38964`
-  activation: Launcher result `committed_active`; control activation ID `f0860206-4af4-4c60-aca8-e2da9b10722c`.
-  included_changes: Round101 makes the non-empty artifact-summary fallback explicit, preserves nullable image-generation terminal rollback semantics with explicit guards, and narrows voice transport cleanup to its actual getTracks/stop capability while removing test fixture type escapes. Artifact display, merge truth table, voice cleanup/timer behavior, schemas, APIs, and wire values remain unchanged.
-  build_validation: All fixed reviewers passed. Canonical combined focused tests 554/554, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest hash/file verification, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck improved from 84 diagnostics across 16 files to 77 diagnostics across 14 files; all Round101 GO targets have zero diagnostics, while the explicit conversation-system NO-GO remains.
-  manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round100 `sha256:c785008d5ba0bc501da59bc88dee17289be31956029975251c884b6595c0b857`. Payload PID 18127 and app-server PID 18132 run from the new artifact.
-  installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
+  committed_at: `2026-11-01T09:04:30.000Z`
+  restart_request: `call_4444b1df5c3245d89c6350b4f7d3681a`
+  activation: Launcher result `committed_active`; control activation ID
+  `fd4f1449-9019-4778-83dd-f92f10c8ea5a`.
+  included_changes: Round111 narrows eight aggregate-only frontend subtype
+  exports and the module-owned `isInspectableToolItem` guard, and deletes the
+  zero-consumer `ThreadService::with_models_provider_for_tests` constructor
+  plus state owned only by that constructor. Aggregate shapes, tool
+  classification and selection, live constructor chains, APIs, schemas, IPC,
+  and runtime behavior remain unchanged.
+  build_validation: All three fixed reviewers passed. Canonical frontend
+  focused tests pass 466/466; full frontend typecheck remains at the four known
+  diagnostics across three retained contract files; production frontend build
+  passes with 435 modules and only the existing >500 kB chunk warning.
+  `thread-service --features test-support --lib` check, all 39 manager tests
+  with `RUST_MIN_STACK=8388608`, non-release app-server build, Capsule build,
+  diff checks, and installed deep strict code-sign verification pass. The
+  seven-file frontend dist is byte-identical to Round110.
+  manifest: Schema 2, exact source commit, target `darwin-arm64`,
+  cooperative-observed-v1 supervision contract with all four prohibited
+  behaviors, 293 entries, executable payload, and executable app-server entry.
+  launcher: New release is external current, selected, committed, and the
+  running active launch; external previous is Round101
+  `sha256:3d79629e196210d2f2d8ae0522e9a5bcb82b6fca8a9c6ef5e9653d708400acbd`.
+  Launch instance `34361-1793523872277` is running with payload PID 76391,
+  process group 76391, and app-server PID 76397 from the new artifact.
+  installed_validation: PID 76391 owns the `127.0.0.1:9222` CDP listener.
+  Attached renderer URL resolves inside the new artifact; UA contains Electron
+  37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
+  the active Goal, project navigation, composer, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
 
 ## Retained Decisions and Debt
