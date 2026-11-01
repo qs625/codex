@@ -12,29 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round116-token-usage-type-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round116-token-usage-types`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
-  base_commit `c360e7740`; status `in_progress`; next_action audit
-  `TokenUsageBreakdown` and its direct aggregate owner for one safe visibility
-  narrowing or explicit NO-GO; validation pending; commit pending.
-- `round116-agent-job-tools-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round116-agent-job-tools`;
-  task_type `code_health`; depends_on `none`; files
-  `codex-rs/thread-service/src/agent/job_tools.rs` only plus read-only caller
-  inventory; base_commit `c360e7740`; status `in_progress`; next_action audit
-  private/restricted/test surface for one caller-complete group or explicit
-  NO-GO; validation pending; commit pending.
-- `round116-client-lifecycle-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round116-client-lifecycle-surface`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/clientLifecycleStatus.ts` only plus
-  read-only caller inventory; base_commit `c360e7740`; status `in_progress`;
-  next_action audit exported/private surface for one smallest deletion or
-  visibility narrowing, otherwise explicit NO-GO; validation pending; commit
-  pending.
+None.
 
 ## Installed Runtime Slice
 
@@ -75,6 +53,14 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round116 `thread-service/src/agent/job_tools.rs` is a caller-complete NO-GO.
+  The file is the complete `SessionAgentJobCaller` dynamic adapter: all seven
+  trait methods and its capability downcast helper are live in durable job
+  state, worker lifecycle, result attribution, concurrency, cancellation, and
+  status subscription.
+- Round116 `clientLifecycleStatus.ts` is a caller-complete NO-GO. Its sole
+  export is the typed Runtime Capsule failure projection used by `App.tsx` and
+  direct tests; the module has no additional helper or type surface to narrow.
 - Round115 `thread-service/src/agent/external.rs` is a caller-complete NO-GO.
   Registry state, three provider transports, JSON-RPC/SSE parsers, external
   tool envelopes, cancellation, terminal ordering, restore facts, and the
