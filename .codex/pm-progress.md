@@ -12,57 +12,45 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round130-code-mode-tool-name-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round130-code-mode-tool-name-visibility`; task_type `code_health`;
-  depends_on `none`; files
-  `codex-rs/thread-service/src/code_mode_turn_bridge.rs` only plus read-only
-  caller inventory; base_commit `71ab0e664`; status `in_progress`;
-  next_action narrow the module-only `PUBLIC_TOOL_NAME` constant to private
-  after fixed reviewer PASS, then run focused validation; validation pending;
-  commit pending.
+None.
 
 ## Installed Runtime Slice
 
 - release: `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`
-  source_commit: `cf83fa07e4d846239edd6625913b9b2878ae18eb`
+  source_commit: `d9677fbfe6b1df7976ef3d9f7aa0e5b6fbda6133`
   status: installed_effective
-  committed_at: `2026-11-01T14:17:32.988Z`
-  restart_request: `call_70a871aac53b4084893e3cd57cbde948`
+  committed_at: `2026-11-01T14:43:41.611Z`
+  restart_request: `call_eb9f85f61231422c93ac5987c8354f66`
   activation: Launcher result `committed_active`; control activation ID
-  `acba64a1-5ad5-442f-a8b4-6ee2fd4fd042`.
-  included_changes: Round129 makes
-  `ConfigManager::current_cloud_requirements`, `is_exec_tool_name`, and
-  `Session::thread_wait_current_window` private. Their only callers remain in
-  the same file and implementation boundary. Cloud-requirement locking and
-  fallback, code-mode nested-exec guarding, and poll-event timeout/backoff,
-  wakeup, routing, metadata, and liveness behavior remain unchanged.
-  build_validation: All three fixed reviewers passed before validation.
-  Canonical poll-event backoff coverage passes 1/1, cloud-requirement
-  start/fork/resume coverage passes 3/3, and feature-requirement conflict
-  coverage passes 2/2. Combined thread-service/app-server Cargo check and the
-  non-release app-server build pass. Owner formatting, caller, diff, symbol,
-  API/schema/protocol/generated guards pass. The wider poll-event filter
-  remains 8/12 because four user-input wake tests encounter the existing
-  `NoActiveTurn` runtime race; the directly affected helper/backoff test passes.
-  Production frontend build passes with 435 modules and only the existing
-  >500 kB chunk warning; release app-server build and deep strict code-sign
-  verification pass.
+  `fe190468-9f09-4808-81ad-d924c6ddbeb3`.
+  included_changes: Round130 makes the thread-service bridge's module-only
+  `PUBLIC_TOOL_NAME` constant private. Its canonical delegated value, exec
+  predicate, notify display name, self-invocation error, nested call-id prefix,
+  nested-tool behavior, API, schema, protocol, state, and lifecycle behavior
+  remain unchanged.
+  build_validation: The fixed reviewer passed before validation. Canonical
+  bridge focused tests pass 2/2, thread-service Cargo check passes, and the
+  non-release app-server build passes. Owner formatting, caller, exact-diff,
+  API/schema/protocol/generated guards pass. A wider `code_mode` filter also
+  selects an unrelated trace test whose disabled test tool does not dispatch
+  `get_goal`; the exact target module passes. Production frontend build passes
+  with 435 modules and only the existing >500 kB chunk warning; release
+  app-server build and deep strict code-sign verification pass.
   The release app-server hash remains
   `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
   manifest: Incoming candidate
-  `capsule-1793542593105-1ea59ac1dc74bb21` records the exact source commit;
+  `capsule-1793544155566-3ffa45c5b1f75188` records the exact source commit;
   schema 2, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
-  The visibility-only Rust changes produce byte-identical runtime content, so
+  The visibility-only Rust change produces byte-identical runtime content, so
   content-addressed release identity remains Round128. launcher: The release is
   external current, selected, committed, and the running active launch;
   external previous is Round127
   `sha256:1e0e025890169f5f3ab309070214074c85b1741744c9bfef0f4f9743e3d0ed8c`.
-  Launch instance `34361-1793542655238` is running with payload PID 97350,
-  process group 97350, and app-server PID 97354 from the active artifact.
-  installed_validation: PID 97350 owns the `127.0.0.1:9222` CDP listener.
+  Launch instance `34361-1793544223810` is running with payload PID 40778,
+  process group 40778, and app-server PID 40782 from the active artifact.
+  installed_validation: PID 40778 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces

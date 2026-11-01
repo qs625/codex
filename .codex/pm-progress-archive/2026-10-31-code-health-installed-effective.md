@@ -1704,3 +1704,47 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round130 installed-effective addendum
+
+- `4a94ec1e67` makes the module-only
+  `code_mode_turn_bridge::PUBLIC_TOOL_NAME` constant private. Its four reads
+  remain in the defining file; the private module has no import, re-export,
+  cfg, macro, string, test-support, schema, protocol, generated, or
+  cross-language consumer. The constant still delegates to
+  `codex_code_mode_api::PUBLIC_TOOL_NAME`; exec matching, notify naming,
+  self-invocation error text, nested call IDs, and nested-tool behavior remain
+  unchanged. The fixed reviewer passed before validation.
+- Canonical bridge focused tests pass 2/2, thread-service Cargo check passes,
+  the non-release app-server build passes, and formatting/caller/diff/API/
+  schema/protocol/generated guards pass. A wider `code_mode` filter selects an
+  unrelated trace test whose disabled test tool does not dispatch `get_goal`;
+  the exact target module passes. Frontend production build passes with 435
+  modules and the existing chunk-size warning; release app-server build and
+  deep strict code-sign verification pass.
+- Frontend/Electron screening found no fresh eligible candidate after retained
+  decisions; its only same-file export hits are the Round76 thread-selection
+  types already closed as public/state-machine ambiguous. App-server screening
+  could not complete caller inventory because its audit command surface
+  stalled, so it closed as NO-GO without code changes rather than relying on
+  incomplete evidence.
+- Canonical source `d9677fbfe6b1df7976ef3d9f7aa0e5b6fbda6133` produced incoming
+  candidate `capsule-1793544155566-3ffa45c5b1f75188`. The visibility-only Rust
+  change is runtime-byte-identical, so content-addressed release identity
+  remains
+  `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`
+  and app-server hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
+  The incoming manifest records the exact Round130 source commit.
+- Restart `call_eb9f85f61231422c93ac5987c8354f66` committed activation
+  `fe190468-9f09-4808-81ad-d924c6ddbeb3` at
+  `2026-11-01T14:43:41.611Z`. Launch instance
+  `34361-1793544223810` runs payload PID/PGID 40778 and app-server PID 40782.
+  PID 40778 owns the CDP listener. The attached renderer loads from the active
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
