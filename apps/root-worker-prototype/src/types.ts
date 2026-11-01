@@ -399,9 +399,9 @@ export type ThreadSkill = {
   kind: ThreadSkillKind;
 };
 
-export type WorkflowSource = "home" | "project";
+type WorkflowSource = "home" | "project";
 
-export type WorkflowInputSpec = {
+type WorkflowInputSpec = {
   type: string;
   description?: string | null;
 };
