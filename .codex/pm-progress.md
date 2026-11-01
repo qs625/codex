@@ -12,8 +12,30 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round104 is merged and verified with no Runtime Capsule delivery
-  required; the installed Round101 Runtime remains current.
+- id: `round105-conversation-presentation-artifact-fixture`
+  owner: `owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round105-conversation-presentation-artifact-fixture`
+  task_type: `test-debt repair`
+  depends_on: `Round104 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/conversationPresentation.test.ts`
+  base_commit: `54d4042b5287f56c12a6fce195a66896a5868930`
+  status: `dispatching`
+  next_action: `Inventory artifact omission versus null semantics in the presentation fixture and authoritative contract, obtain fixed reviewer PASS for any GO, and validate.`
+  validation: `pending`
+  commit: `pending`
+- id: `round105-workflow-progress-lifecycle-fixture`
+  owner: `owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round105-workflow-progress-lifecycle-fixture`
+  task_type: `test-debt repair`
+  depends_on: `Round104 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/workflowProgress.test.ts`
+  base_commit: `54d4042b5287f56c12a6fce195a66896a5868930`
+  status: `dispatching`
+  next_action: `Inventory the legacy complete lifecycle fixture against the current final-result contract and assertions, obtain fixed reviewer PASS for any GO, and validate.`
+  validation: `pending`
+  commit: `pending`
 
 ## Installed Runtime Slice
 
