@@ -12,7 +12,30 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round113-frontend-origin-source-types`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round113-origin-source-types`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
+  base_commit `5a9775af2`; status `in_progress`; next_action audit the
+  `ThreadOrigin` / `SessionSource` neighborhood and change at most one coherent
+  aggregate-only group; validation pending; commit pending.
+- `round113-thread-manager-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round113-thread-manager-surface`;
+  task_type `code_health`; depends_on `none`; files
+  `codex-rs/thread-service/src/thread/manager.rs` only plus read-only caller
+  inventory; base_commit `5a9775af2`; status `in_progress`; next_action audit
+  residual helper/visibility surface outside the constructor chain already
+  handled in Rounds110-111 and change at most one proven group; validation
+  pending; commit pending.
+- `round113-thread-analysis-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round113-thread-analysis-surface`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/threadAnalysis.ts` only plus read-only
+  caller inventory; base_commit `5a9775af2`; status `in_progress`; next_action
+  audit exported/private surface for one smallest coherent dead deletion or
+  visibility narrowing, otherwise explicit NO-GO; validation pending; commit
+  pending.
 
 ## Installed Runtime Slice
 
