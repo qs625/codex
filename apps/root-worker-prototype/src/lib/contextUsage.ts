@@ -928,7 +928,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "collabAgentStatusUpdate") {
-    units.toolCalls += estimateObjectUnits(item.status) + 24;
+    units.toolCalls += 24;
     return;
   }
 
