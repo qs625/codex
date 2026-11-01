@@ -20,8 +20,8 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
   base_commit: `f7eb51d5d`
-  status: blocked
-  next_action: preserve the reviewed test-only diff while the independent production optional-to-nullable boundary defect is fixed and merged; then sync/rebase safely, continue newly exposed same-file fixture repairs, re-review, and validate
+  status: in_progress
+  next_action: commit the preserved reviewed test-only diff, merge canonical production fix `e156edc8e`, continue newly exposed same-file fixture repairs, obtain final full-diff re-review, and validate
   validation: initial fixed reviewer PASS; focused tests 125/125 PASS; full typecheck exposed the separate production boundary defect
   commit: pending
 - id: round98-right-panel-context-null-normalization
@@ -32,10 +32,10 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/RightPanel.tsx`
   base_commit: `4ed9e2f7a`
-  status: in_progress
-  next_action: prove caller and child contracts, normalize omitted `contextInspectorItem` to the existing empty-state `null` at the `ContextInspectorPanel` boundary without widening types or changing UI, and obtain fixed reviewer PASS before validation
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: include the renderer change in Round98 combined canonical validation and risk-appropriate Capsule delivery after the dependent test tranche closes
+  validation: fixed reviewer Final PASS; RightPanel tests 125/125; production diagnostic gone; production build, Prettier, and diff check PASS
+  commit: `8714a3bf0`; merged as `e156edc8e`
 
 ## Installed Runtime Slice
 
