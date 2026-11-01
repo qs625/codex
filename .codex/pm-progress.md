@@ -20,7 +20,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round104 merged and verified`
   files: `apps/root-worker-prototype/src/lib/conversationPresentation.test.ts`
   base_commit: `54d4042b5287f56c12a6fce195a66896a5868930`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory artifact omission versus null semantics in the presentation fixture and authoritative contract, obtain fixed reviewer PASS for any GO, and validate.`
   validation: `pending`
   commit: `pending`
@@ -32,7 +32,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round104 merged and verified`
   files: `apps/root-worker-prototype/src/lib/workflowProgress.test.ts`
   base_commit: `54d4042b5287f56c12a6fce195a66896a5868930`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory the legacy complete lifecycle fixture against the current final-result contract and assertions, obtain fixed reviewer PASS for any GO, and validate.`
   validation: `pending`
   commit: `pending`
