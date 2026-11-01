@@ -1,6 +1,7 @@
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use protocol::ThreadId;
+use protocol::error::CodexErr;
 use std::sync::Arc;
 use tool_service_api::FunctionCallError;
 
@@ -15,21 +16,18 @@ pub(crate) async fn resolve_agent_target(
         return session
             .resolve_agent_thread_id_for_turn(turn, thread_id)
             .await
-            .map_err(|err| match err {
-                protocol::error::CodexErr::UnsupportedOperation(message) => {
-                    FunctionCallError::RespondToModel(message)
-                }
-                other => FunctionCallError::RespondToModel(other.to_string()),
-            });
+            .map_err(agent_target_error);
     }
 
     session
         .resolve_agent_reference_for_turn(turn, target)
         .await
-        .map_err(|err| match err {
-            protocol::error::CodexErr::UnsupportedOperation(message) => {
-                FunctionCallError::RespondToModel(message)
-            }
-            other => FunctionCallError::RespondToModel(other.to_string()),
-        })
+        .map_err(agent_target_error)
+}
+
+fn agent_target_error(err: CodexErr) -> FunctionCallError {
+    match err {
+        CodexErr::UnsupportedOperation(message) => FunctionCallError::RespondToModel(message),
+        other => FunctionCallError::RespondToModel(other.to_string()),
+    }
 }
