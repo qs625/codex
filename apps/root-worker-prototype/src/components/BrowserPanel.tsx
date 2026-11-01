@@ -346,7 +346,7 @@ export function BrowserPanel({
   onOpenBrowserTabInWorkspace,
   onBrowserTabIdsChange,
   onWorkspaceBrowserTabBound,
-  activeBrowserTabId,
+  activeBrowserTabId = null,
   focusBrowserTabRequest,
   detachedBrowserTabIds = [],
   threads = [],
@@ -687,8 +687,16 @@ export function BrowserPanel({
             closeIssuedHandle(event);
             return;
           }
+          const blobBytes =
+            asset.bytes.buffer instanceof ArrayBuffer
+              ? new Uint8Array(
+                  asset.bytes.buffer,
+                  asset.bytes.byteOffset,
+                  asset.bytes.byteLength,
+                )
+              : Uint8Array.from(asset.bytes);
           const objectUrl = URL.createObjectURL(
-            new Blob([asset.bytes], { type: asset.mimeType }),
+            new Blob([blobBytes], { type: asset.mimeType }),
           );
           if (
             requestEpoch !== reviewImageRequestEpochRef.current ||
