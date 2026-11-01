@@ -12,7 +12,28 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None.
+- `round140-chatgpt-audit`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/chatgpt/src/**` read-only plus complete
+  workspace callers; base_commit `9497e329b`; status `in_progress`; next_action
+  return one caller-complete deletion/dependency/visibility candidate or
+  explicit NO-GO; validation not applicable; commit pending only after
+  candidate selection.
+- `round140-cloud-tasks-audit`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/cloud-tasks/src/**` read-only plus complete
+  workspace/dynamic callers; base_commit `9497e329b`; status `in_progress`;
+  next_action return one caller-complete deletion/dependency/visibility
+  candidate or explicit NO-GO; validation not applicable; commit pending only
+  after candidate selection.
+- `round140-compact-service-residual-audit`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
+  depends_on `round139-compact-replacement-history-deletion`; files
+  `codex-rs/compact-service/**`, its API boundary, workspace registration and
+  thread-service dependency read-only; base_commit `9497e329b`; status
+  `in_progress`; next_action determine whether remaining memory-bundle crate/
+  dependency surface is dead as one coherent deletion or explicitly retain it;
+  validation not applicable; commit pending only after candidate selection.
 
 ## Installed Runtime Slice
 
