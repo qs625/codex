@@ -1247,9 +1247,3 @@ function formatDraftValue(
   }
   return field.options?.find((option) => option.value === value)?.label ?? value;
 }
-
-export function countDirtySettingsFields(fields: ConfigFieldState[]) {
-  return fields.filter(
-    (field) => !field.isUnsupported && field.draftValue !== field.effectiveValue,
-  ).length;
-}
