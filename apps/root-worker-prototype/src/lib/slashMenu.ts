@@ -7,7 +7,7 @@ export type ComposerSlashCommandId =
   | "goalResume"
   | "goalCancel";
 
-export type BuiltInSlashCommand = {
+type BuiltInSlashCommand = {
   type: "command";
   commandId: ComposerSlashCommandId;
   token: string;
