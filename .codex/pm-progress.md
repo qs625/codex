@@ -20,7 +20,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round101 installed-effective`
   files: `apps/root-worker-prototype/src/lib/conversation.test.ts`
   base_commit: `2afd9432839fd9212ab1de8a082a33887914b6ee`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory each diagnostic cluster, align fixtures to current production contracts without casts or assertion weakening, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -32,7 +32,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round101 installed-effective`
   files: `apps/root-worker-prototype/src/lib/thread.test.ts`
   base_commit: `2afd9432839fd9212ab1de8a082a33887914b6ee`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory stale command fields, lifecycle literals, widened fixture unions, and the missing ThreadUpdate name; use only existing authoritative contracts, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -44,7 +44,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round101 installed-effective`
   files: `apps/root-worker-prototype/src/lib/threadAnalysis.test.ts`
   base_commit: `2afd9432839fd9212ab1de8a082a33887914b6ee`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Prove stale commandActions fields are behaviorally unconsumed and resolve the idle lifecycle fixture from authoritative semantics; obtain fixed reviewer PASS and validate.`
   validation: `pending`
   commit: `pending`
