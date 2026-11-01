@@ -12,42 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round92-rust-boundary-audit
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round92-rust-boundary-audit`
-  task_type: bounded Rust caller-complete boundary audit
-  depends_on: none
-  files: one not-previously-audited Rust leaf/local module selected after inventory
-  base_commit: `1bed3d93d`
-  status: in_progress
-  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
-  validation: pending
-  commit: pending
-- id: round92-renderer-boundary-audit
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round92-renderer-boundary-audit`
-  task_type: bounded renderer utility/type caller-complete audit
-  depends_on: none
-  files: one not-previously-audited renderer utility/type module selected after inventory
-  base_commit: `1bed3d93d`
-  status: in_progress
-  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
-  validation: pending
-  commit: pending
-- id: round92-ts-test-debt
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round92-ts-test-debt`
-  task_type: single-file existing TypeScript test/fixture typecheck debt repair
-  depends_on: none
-  files: one App annotation, NewThreadDraft, or fixture test file selected after production-contract inventory
-  base_commit: `1bed3d93d`
-  status: in_progress
-  next_action: owner isolates one existing error, repairs the fixture without weakening assertions, fixed review, then focused validation
-  validation: pending
-  commit: pending
+No active tranche. Round92 is merged, canonically validated, and archived.
 
 ## Installed Runtime Slice
 
