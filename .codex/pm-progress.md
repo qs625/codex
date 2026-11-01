@@ -12,7 +12,26 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None.
+- `round138-secrets-audit`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/secrets/src/**` read-only plus complete
+  workspace callers; base_commit `7ae5e2126`; status `in_progress`; next_action
+  return one caller-complete deletion/visibility candidate or explicit NO-GO;
+  validation not applicable; commit pending only after candidate selection.
+- `round138-uds-audit`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/uds/src/**` read-only plus complete
+  workspace callers and platform seams; base_commit `7ae5e2126`; status
+  `in_progress`; next_action return one caller-complete deletion/visibility
+  candidate or explicit NO-GO; validation not applicable; commit pending only
+  after candidate selection.
+- `round138-state-cli-audit`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/state-cli/src/**` read-only plus complete
+  callers and platform seams; base_commit `7ae5e2126`; status `in_progress`;
+  next_action return one caller-complete deletion/visibility candidate or
+  explicit NO-GO; validation not applicable; commit pending only after
+  candidate selection.
 
 ## Installed Runtime Slice
 
