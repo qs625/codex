@@ -1,6 +1,6 @@
 import { normalizeLegacyAppDomSelectionIdentity } from "./appDomAnnotation";
 
-export type ConversationUserInputContent = Array<{
+type ConversationUserInputContent = Array<{
   type: string;
   text?: string;
   image_url?: string;
