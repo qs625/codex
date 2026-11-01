@@ -12,7 +12,31 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round127-send-message-submission-gate-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch
+  `refactor/round127-send-message-submission-gate-surface`; task_type
+  `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/sendMessageFlow.ts` only plus read-only
+  caller inventory; base_commit `dcfbb23e6`; status `in_progress`;
+  next_action audit `ThreadMessageSubmissionGate` for safe module-private
+  narrowing or explicit NO-GO; validation pending; commit pending.
+- `round127-thread-root-selection-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round127-thread-root-selection-surface`; task_type `code_health`;
+  depends_on `none`; files `apps/root-worker-prototype/src/lib/thread.ts` only
+  plus read-only caller inventory; base_commit `dcfbb23e6`; status
+  `in_progress`; next_action audit `pickInitialThread` and
+  `isProjectRootThread` for safe module-private narrowing or explicit
+  per-symbol NO-GO; validation pending; commit pending.
+- `round127-computer-use-dead-policy-helper`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round127-computer-use-dead-policy-helper`; task_type
+  `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/electron/computerUse.cjs` only plus read-only
+  caller inventory; base_commit `dcfbb23e6`; status `in_progress`;
+  next_action audit zero-reference `unsupportedTargetBoundPolicy` for safe
+  deletion or explicit NO-GO while preserving all Computer Use policy and
+  security behavior; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
