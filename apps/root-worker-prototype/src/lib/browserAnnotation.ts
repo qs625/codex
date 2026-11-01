@@ -160,9 +160,7 @@ export function browserAnnotationSelectionFromEvent(
   };
 }
 
-export function browserAnnotationElementSummary(
-  element: BrowserAnnotationElement,
-) {
+function browserAnnotationElementSummary(element: BrowserAnnotationElement) {
   return (
     element.name ||
     element.attributes["aria-label"] ||
