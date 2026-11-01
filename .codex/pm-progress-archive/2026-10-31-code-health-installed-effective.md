@@ -1986,3 +1986,40 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round136 installed-effective addendum
+
+- `2007fcfdb` narrows
+  `CONNECTOR_DIRECTORY_DISK_CACHE_SCHEMA_VERSION` from `pub(crate)` to private.
+  Its only callers are the same-module load validation and write
+  serialization paths, so private is the narrowest sufficient visibility.
+  The value remains `1`; cache schema, persisted JSON, path, serialization,
+  direct write, fallback, stale deletion, errors, ordering, public API, and
+  generated/wire behavior remain unchanged. The fixed reviewer passed before
+  validation, and canonical merge commit is `fa7210847`.
+- Connectors-api tests pass 8/8. Four exact cache focused tests, connectors-api
+  and connectors checks, target formatting, non-release app-server build, and
+  caller/schema/generated/Cargo/diff guards pass. External-agent-sessions and
+  stream-parser closed as caller-complete NO-GOs because their restricted
+  seams have live sibling callers or direct-child equivalent visibility.
+- Canonical source `fa7210847044cc68682f1cd6697d372463966d4d` produced incoming
+  activation `cdacb72a-f0f3-4bec-a6a4-138bbf4bebb0`, schema 2, target
+  `darwin-arm64`, with 293 entries and exact source identity. Production
+  frontend build, release app-server build, packaging, and deep strict
+  code-sign verification pass. The visibility-only change is byte-identical to
+  Round135, so release identity remains
+  `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
+  and the app-server hash remains
+  `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
+- Restart `call_1409637cf9b647a48da0f478856eb761` committed activation
+  `f7cb594b-17bc-4e8b-8bed-97e8f89283f6` at
+  `2026-11-01T17:30:12.500Z`. Launch instance
+  `34361-1793554215034` runs payload PID/PGID 15686 and app-server PID 15690
+  from the active artifact. PID 15686 owns the CDP listener. The attached
+  renderer loads from the active artifact, reports Electron 37.10.3 and
+  complete DOM, and has zero console errors or warnings. `/self`, the active
+  Goal, project navigation, composer, Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.

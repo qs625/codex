@@ -12,50 +12,38 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round136-connectors-cache-schema-visibility`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round136-cache-schema-visibility`;
-  task_type `code_health_refactor`; depends_on `round136-connectors-api-audit`;
-  files `codex-rs/connectors-api/src/directory_cache.rs`; base_commit
-  `f05721386`; status `queued_for_sync_and_implementation`; next_action
-  fast-forward to canonical, narrow
-  `CONNECTOR_DIRECTORY_DISK_CACHE_SCHEMA_VERSION` from `pub(crate)` to private,
-  obtain fixed reviewer PASS before validation, run focused connectors cache
-  regression/check/build and caller/schema/diff guards, then commit; validation
-  pending; commit pending. Preserve schema value, persisted JSON, cache path,
-  load/write/fallback/deletion/error behavior, connector ordering, public DTOs,
-  and generated/wire contracts.
+- None.
 
 ## Installed Runtime Slice
 
 - release: `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
-  source_commit: `e1a9d9ec96d15bc1f74d125df9c877cc54bd6989`
+  source_commit: `fa7210847044cc68682f1cd6697d372463966d4d`
   status: installed_effective
-  committed_at: `2026-11-01T17:00:45.616Z`
-  restart_request: `call_1a8d1fbb1c1649c9a536c85efd03bfc9`
+  committed_at: `2026-11-01T17:30:12.500Z`
+  restart_request: `call_1409637cf9b647a48da0f478856eb761`
   activation: Launcher result `committed_active`; control activation ID
-  `cb2b1812-508e-4982-a656-544e8fec19eb`.
-  included_changes: Round135 narrows `PidBackend::new` and
-  `PidBackend::new_update_loop` from `pub(crate)` to `pub(super)`. Raw backend
-  construction is now limited to the direct parent backend subtree while root
-  callers continue through factories. PID ownership, daemon restart/update,
-  command, managed updater, public API, and platform behavior remain unchanged.
-  build_validation: The fixed reviewer passed before validation. Canonical
-  daemon focused/full tests pass 22/22; all-targets daemon check, CLI check and
-  debug build, non-release app-server build, formatting, and caller/API/cfg/
-  schema/generated/diff guards pass. Validation ran on macOS/Unix; no separate
-  Windows runtime evidence is claimed. Production frontend build passes with
-  435 modules and only the existing >500 kB chunk warning; release app-server
-  build and deep strict code-sign verification pass.
+  `f7cb594b-17bc-4e8b-8bed-97e8f89283f6`.
+  included_changes: Round136 narrows
+  `CONNECTOR_DIRECTORY_DISK_CACHE_SCHEMA_VERSION` from `pub(crate)` to private.
+  The value and same-module load/write callers remain unchanged. Cache schema,
+  persistence, path, serialization, fallback, stale deletion, errors,
+  connector ordering, public API, and generated/wire behavior remain unchanged.
+  build_validation: The fixed reviewer passed before validation.
+  Connectors-api tests pass 8/8; four exact cache focused tests, connectors
+  checks, target formatting, non-release app-server build, and caller/schema/
+  generated/Cargo/diff guards pass. Production frontend, release app-server,
+  packaging, and deep strict code-sign verification pass.
   The release app-server hash is
   `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
-  manifest: Incoming candidate
-  `capsule-1793552365721-b3f08c77aa6b810e` records the exact source commit,
-  schema 2, target `darwin-arm64`, and 293 entries.
+  manifest: Incoming candidate activation
+  `cdacb72a-f0f3-4bec-a6a4-138bbf4bebb0` records the exact source commit,
+  schema 2, target `darwin-arm64`, and 293 entries. The visibility-only change
+  is byte-identical to Round135, so the content-addressed release is unchanged.
   launcher: The new release is external current, selected, committed, and the
-  running active launch. Launch instance `34361-1793552447891` is running with
-  payload PID 5775, process group 5775, and app-server PID 5779 from the
+  running active launch. Launch instance `34361-1793554215034` is running with
+  payload PID 15686, process group 15686, and app-server PID 15690 from the
   active artifact.
-  installed_validation: PID 5775 owns the `127.0.0.1:9222` CDP listener.
+  installed_validation: PID 15686 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
