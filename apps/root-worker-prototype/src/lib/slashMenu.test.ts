@@ -348,7 +348,11 @@ test("goal family commands are displayed as subcommands", () => {
 
   assert.deepEqual(
     suggestions.map((suggestion) =>
-      suggestion.type === "command" ? suggestion.label : suggestion.skill.name,
+      suggestion.type === "command"
+        ? suggestion.label
+        : suggestion.type === "skill"
+          ? suggestion.skill.name
+          : suggestion.workflow.name,
     ),
     ["/goal <objective>", "/goal pause", "/goal resume", "/goal cancel"],
   );
@@ -363,7 +367,11 @@ test("filters goal subcommands from a secondary query", () => {
 
   assert.deepEqual(
     suggestions.map((suggestion) =>
-      suggestion.type === "command" ? suggestion.label : suggestion.skill.name,
+      suggestion.type === "command"
+        ? suggestion.label
+        : suggestion.type === "skill"
+          ? suggestion.skill.name
+          : suggestion.workflow.name,
     ),
     ["/goal pause"],
   );
