@@ -53,11 +53,15 @@ export function createProjectResourcesController({
   }
 
   async function loadInitial() {
-    if (!identity.cwd) {
+    const requestCwd = identity.cwd;
+    if (!requestCwd) {
       return;
     }
     const requestGeneration = generation;
-    const requestIdentity = identity;
+    const requestIdentity = {
+      cwd: requestCwd,
+      selectionKey: identity.selectionKey,
+    };
     const [skillsResult, workflowsResult] = await Promise.allSettled([
       listSkills(requestIdentity.cwd),
       listWorkflows(requestIdentity.cwd),
@@ -82,11 +86,15 @@ export function createProjectResourcesController({
   }
 
   async function refreshSkills() {
-    if (!identity.cwd) {
+    const requestCwd = identity.cwd;
+    if (!requestCwd) {
       return;
     }
     const requestGeneration = generation;
-    const requestIdentity = identity;
+    const requestIdentity = {
+      cwd: requestCwd,
+      selectionKey: identity.selectionKey,
+    };
     try {
       const skills = await listSkills(requestIdentity.cwd);
       if (isCurrent(requestGeneration, requestIdentity)) {
