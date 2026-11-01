@@ -7,7 +7,7 @@ export function formatResponseItemDetails(sections: Array<[string, unknown]>) {
     .join("\n\n");
 }
 
-export function formatUnknownValue(value: unknown) {
+function formatUnknownValue(value: unknown) {
   if (typeof value === "string") {
     return value;
   }
@@ -62,7 +62,7 @@ export function formatMillisecondsDuration(totalMilliseconds: number) {
   return `${formatDurationNumber(seconds)}s`;
 }
 
-export function formatDurationNumber(value: number) {
+function formatDurationNumber(value: number) {
   if (Number.isInteger(value)) {
     return value.toString();
   }
