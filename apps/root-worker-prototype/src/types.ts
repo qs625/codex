@@ -684,12 +684,12 @@ export type RuntimeRestartRecoveryProof = {
   requestedByThreadId?: string | null;
 };
 
-export type RunReasoningEffortOption = {
+type RunReasoningEffortOption = {
   reasoningEffort: string;
   description: string;
 };
 
-export type RunModelServiceTier = {
+type RunModelServiceTier = {
   id: string;
   name: string;
   description: string;
@@ -727,10 +727,7 @@ export type AgentTypeListResponse = {
   data: AgentTypeOption[];
 };
 
-export type ThreadProviderModelSelectionMode =
-  | "catalog"
-  | "providerDefault"
-  | "none";
+type ThreadProviderModelSelectionMode = "catalog" | "providerDefault" | "none";
 
 export type ThreadProviderDescriptor = {
   id: string;
