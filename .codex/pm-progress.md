@@ -12,56 +12,23 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round94-rust-boundary-audit
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round94-rust-boundary-audit`
-  task_type: bounded Rust caller-complete production/internal boundary audit
-  depends_on: none
-  files: one not-previously-audited Rust leaf/local module selected after inventory
-  base_commit: `35e113947`
-  status: in_progress
-  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
-  validation: pending
-  commit: pending
-- id: round94-new-thread-draft-debt
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round94-new-thread-draft-debt`
-  task_type: production App clear-project replacement NewThreadDraft debt audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/App.tsx`
-  base_commit: `35e113947`
-  status: in_progress
-  next_action: prove behavior-equivalent current-contract construction or close NO-GO, fixed review, then focused/full validation
-  validation: pending
-  commit: pending
-- id: round94-annotation-union-debt
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round94-annotation-union-debt`
-  task_type: production AppAnnotation reopen union-narrowing debt audit
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/AppAnnotation.tsx`
-  base_commit: `35e113947`
-  status: in_progress
-  next_action: prove existing app_dom branch can be typed without runtime change or close NO-GO, fixed review, then focused/full validation
-  validation: pending
-  commit: pending
+None. Round94 is installed-effective; the next bounded tranche has not been
+selected.
 
 ## Installed Runtime Slice
 
-- release: `sha256:c5a9271ef134f62b4bf166227b999fd9712fe169802370e6acc0a05b54378aae`
-  source_commit: `f8fc0f672e4bb1f5a8a1f56b86ea67287565e777`
+- release: `sha256:87ee71332549f405725e549e412dbc8b22125b7f3b89b6e1d77e059abd618bd5`
+  source_commit: `4377a52651c55b23bf8e4709023e67c5484e0e3f`
   status: installed_effective
-  committed_at: `2026-11-01T11:00:50.502+08:00`
-  restart_request: `call_6d8bca8f80944324a0a4bcaa45a73219`
-  activation: Launcher result `committed_active`; control activation ID `7b57ca2e-f30f-4098-912c-8feb619dd94a`.
-  included_changes: Round90 narrows `Tasks::task_text` to its direct parent module, privatizes the module-owned `LoadedSkillSummary` alias, and removes the zero-consumer `preparePlatformPackageResources` CommonJS export while preserving function bodies, structural contracts, packaging behavior, UI, and runtime behavior.
-  build_validation: All fixed reviewers passed. Canonical cloud-tasks tests/client check, ContextUsage/RightPanel suites, Node tooling 8/8, syntax check, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. A no-space interruption was environmental and recovered by cleaning 57.4 GiB of idle dev-2 Cargo cache. Full project typecheck remains blocked only by pre-existing unrelated App/new-thread/annotation/browser/AgentTree fixture errors; the existing V8/WebRTC duplicate-symbol linker stderr warning remains.
+  committed_at: `2026-11-01T04:40:02.490Z`
+  restart_request: `call_5785ca8aa7d14e5ba0e78bb403670d1f`
+  activation: Launcher result `committed_active`; control activation ID `81c160b8-77e8-4d4b-aed7-706e83a157a9`.
+  included_changes: Round94 narrows `DenialLogger::on_child_spawn` to its direct parent, reuses the canonical blank chat-draft builder for clear-project replacement, and expresses the existing App DOM annotation gate as a private type predicate. Runtime branches, archive/replacement ordering, IPC projection, annotation selection/session state, and sandbox behavior remain unchanged.
+  build_validation: All fixed reviewers passed. Canonical CLI focused tests/check/build, Panels plus AppAnnotation tests 50/50, AppAnnotation browser regression 1/1, Electron thread-create/config tests 14/14, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. The existing V8/WebRTC duplicate-symbol linker stderr warning remains. Full project typecheck is still not clean, although the target stale NewThreadDraft and AppAnnotation nested-union errors are gone.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, and the running active launch; previous generation is `sha256:5e005f0ebe122c2729fb89c5b18ea9bc28a4f7f58bb821f7bfb4471f1e3bbd5f`. Payload PID 34375 and app-server PID 34441 run from the new artifact.
+  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round90 `sha256:c5a9271ef134f62b4bf166227b999fd9712fe169802370e6acc0a05b54378aae`. Payload PID 85940 and app-server PID 85953 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
+  operational_notes: Before the Capsule build, 100.4 GiB of idle dev-1 Cargo cache was removed to recover disk space. This was rebuildable cache only; source and user assets were untouched. Git synchronization does not require immediate cache hydration.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
 ## Retained Decisions and Debt
