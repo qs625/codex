@@ -12,28 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round115-thread-skill-type-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round115-thread-skill-types`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
-  base_commit `9ba5a5092`; status `in_progress`; next_action audit
-  `ThreadSkillKind` and its direct aggregate owner for one evidence-backed
-  visibility narrowing, otherwise explicit NO-GO; validation pending; commit
-  pending.
-- `round115-external-agent-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round115-external-agent-surface`;
-  task_type `code_health`; depends_on `none`; files
-  `codex-rs/thread-service/src/agent/external.rs` only plus read-only caller
-  inventory; base_commit `9ba5a5092`; status `in_progress`; next_action audit
-  private/restricted/test-only surface for one caller-complete group or
-  explicit NO-GO; validation pending; commit pending.
-- `round115-browser-url-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch `refactor/round115-browser-url-surface`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/browserUrl.ts` only plus read-only caller
-  inventory; base_commit `9ba5a5092`; status `in_progress`; next_action audit
-  exported/private surface for one smallest deletion or visibility narrowing,
-  otherwise explicit NO-GO; validation pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
@@ -74,6 +53,15 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round115 `thread-service/src/agent/external.rs` is a caller-complete NO-GO.
+  Registry state, three provider transports, JSON-RPC/SSE parsers, external
+  tool envelopes, cancellation, terminal ordering, restore facts, and the
+  test-only parser/reconnect seams all have live callers or wire obligations.
+- Round115 `browserUrl.ts` is a caller-complete NO-GO. Its sole export serves
+  two production navigation paths, direct tests, and source assertions; every
+  private helper participates in scheme parsing, protocol allowlisting, or
+  local-host fallback security. The only safe type surface was already
+  privatized historically.
 - Round114 `thread-service/src/agent/control.rs` is a caller-complete NO-GO.
   Every private, restricted, and test-only helper has a real caller in
   external dispatch/history, native lifecycle, directory/security resolution,
