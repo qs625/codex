@@ -2350,19 +2350,6 @@ function isSideEffectAction(action) {
   ].includes(action?.type);
 }
 
-function unsupportedTargetBoundPolicy(action) {
-  if (!isUnsupportedTargetBoundAction(action)) {
-    return null;
-  }
-  return {
-    ...classifyComputerUseAction(action),
-    kind: "target-bound-action-unsupported",
-    allowed: false,
-    reason:
-      "This action has no safe target-bound implementation; no application was activated and no native input was dispatched.",
-  };
-}
-
 function isUnsupportedTargetBoundAction(action) {
   return [
     "doubleClick",
