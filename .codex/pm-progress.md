@@ -12,7 +12,30 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round112-frontend-aggregate-type-screen`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round112-frontend-aggregate-types`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
+  base_commit `f6c59316a`; status `in_progress`; next_action screen remaining
+  exported aggregate-only aliases not covered by Round111 and change at most
+  one coherent group; validation pending; commit pending.
+- `round112-thread-test-support-screen`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round112-thread-test-support`; task_type `code_health`;
+  depends_on `none`; files `codex-rs/thread-service/src/test_support.rs` only
+  plus read-only caller inventory; base_commit `f6c59316a`; status
+  `in_progress`; next_action screen remaining low-reference test-support
+  helpers and change at most one caller-complete zero-consumer or over-visible
+  group; validation pending; commit pending.
+- `round112-context-usage-surface-screen`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round112-context-usage-surface`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/contextUsage.ts` only plus read-only
+  caller inventory; base_commit `f6c59316a`; status `in_progress`; next_action
+  audit exported and private surface for a smallest coherent deletion or
+  visibility narrowing, otherwise close as explicit NO-GO; validation pending;
+  commit pending.
 
 ## Installed Runtime Slice
 
