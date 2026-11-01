@@ -53,7 +53,7 @@ mod live_thread_presentation;
 mod mailbox;
 mod mention_syntax;
 mod original_image_detail;
-pub(crate) mod utils;
+mod utils;
 pub use mention_syntax::PLUGIN_TEXT_MENTION_SIGIL;
 pub use mention_syntax::TOOL_MENTION_SIGIL;
 pub use utils::path_utils;
@@ -62,7 +62,7 @@ pub mod personality_migration;
 mod prompt_debug;
 #[doc(hidden)]
 pub use prompt_debug::build_prompt_input;
-pub(crate) mod mentions {
+mod mentions {
     pub(crate) use crate::turn_plugin_mentions::collect_explicit_plugin_mentions;
     pub(crate) use skill_service_api::build_connector_slug_counts;
     pub(crate) use skill_service_api::build_skill_name_counts;
@@ -110,7 +110,7 @@ pub use agents_md::DEFAULT_AGENTS_MD_FILENAME;
 pub use agents_md::LOCAL_AGENTS_MD_FILENAME;
 mod rollout;
 pub mod runtime_shell_model;
-pub(crate) mod runtime_shell_snapshot;
+mod runtime_shell_snapshot;
 pub mod spawn;
 pub(crate) mod state_db_bridge;
 pub(crate) use state_db_bridge::StateDbHandle;
