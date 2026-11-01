@@ -12,42 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round93-rust-boundary-audit
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round93-rust-boundary-audit`
-  task_type: bounded Rust caller-complete production/internal boundary audit
-  depends_on: none
-  files: one not-previously-audited Rust leaf/local module selected after inventory
-  base_commit: `31074dc8f`
-  status: in_progress
-  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
-  validation: pending
-  commit: pending
-- id: round93-agenttree-fixture-debt
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round93-agenttree-fixture-debt`
-  task_type: single-file AgentTree test fixture typecheck debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/AgentTree.test.tsx`
-  base_commit: `31074dc8f`
-  status: in_progress
-  next_action: align fixture with current production type without weakening assertions, fixed review, then focused/full typecheck validation
-  validation: pending
-  commit: pending
-- id: round93-annotation-browser-fixture-debt
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round93-annotation-browser-fixture-debt`
-  task_type: single-file AppAnnotation browser-regression nullable-contract debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/AppAnnotation.browser-regression.ts`
-  base_commit: `31074dc8f`
-  status: in_progress
-  next_action: make null explicitly fail while preserving text assertions, fixed review, then browser/full typecheck validation
-  validation: pending
-  commit: pending
+No active tranche. Round93 is merged, canonically validated, and archived.
 
 ## Installed Runtime Slice
 
