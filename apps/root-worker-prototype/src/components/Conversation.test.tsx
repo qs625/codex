@@ -344,18 +344,11 @@ test("thinking status remains accessible and uses static visual feedback", () =>
 function artifactEntry(
   overrides: Partial<NonNullable<ConversationEntry["artifact"]>> = {},
 ): ConversationEntry {
-  const artifact = {
+  const { source, ...artifact } = {
     title: "Inline artifact",
     mimeType: "text/html",
     content: "<main><h1>Hello</h1><script>window.bad = true</script></main>",
     ...overrides,
-  };
-  artifact.source ??= {
-    type: "inline",
-    content: artifact.content,
-    mimeType: artifact.mimeType,
-    language: artifact.language,
-    truncated: artifact.truncated,
   };
   return {
     id: "artifact-1",
@@ -365,7 +358,16 @@ function artifactEntry(
     text: `${artifact.title} • ${artifact.mimeType}`,
     timestamp: "09:41",
     attachments: [],
-    artifact,
+    artifact: {
+      ...artifact,
+      source: source ?? {
+        type: "inline",
+        content: artifact.content,
+        mimeType: artifact.mimeType,
+        language: artifact.language,
+        truncated: artifact.truncated,
+      },
+    },
   };
 }
 
@@ -506,7 +508,26 @@ test("tool row renders an init context section entry", () => {
 test("conversation renders live active command anchor without active output tail", () => {
   const thread = {
     id: "thread-1",
+    sessionId: "session-1",
+    forkedFromId: null,
+    preview: "",
+    ephemeral: false,
+    modelProvider: "openai",
+    model: "gpt-5",
+    reasoningEffort: null,
+    createdAt: 1,
     updatedAt: 1,
+    lifecycleStatus: { type: "active", activeFlags: ["running"] },
+    path: null,
+    cwd: "/tmp/project",
+    cliVersion: "test",
+    source: "cli",
+    threadSource: null,
+    agentNickname: null,
+    agentRole: null,
+    gitInfo: null,
+    name: null,
+    skills: [],
     turns: [],
     activeCommandItems: [
       {
@@ -522,7 +543,7 @@ test("conversation renders live active command anchor without active output tail
         durationMs: null,
       },
     ],
-  } as Thread;
+  } satisfies Thread;
   const entries = buildConversationEntries(thread);
 
   assert.deepEqual(
