@@ -144,7 +144,7 @@ const RUNTIME_REFRESHABLE_CONFIG_KEY_PREFIXES = [
   "tools",
   "hooks",
 ];
-export const SUPPORTED_CONFIG_FIELDS: ConfigFieldDefinition[] = [
+const SUPPORTED_CONFIG_FIELDS: ConfigFieldDefinition[] = [
   {
     keyPath: "model",
     label: "Default model",
@@ -241,12 +241,11 @@ export const SUPPORTED_CONFIG_FIELDS: ConfigFieldDefinition[] = [
   },
 ];
 
-export const CONFIG_SECTION_LABELS: Record<SettingsFieldSection["id"], string> =
-  {
-    defaults: "Thread Defaults",
-    execution: "Execution",
-    desktop: "Desktop",
-  };
+const CONFIG_SECTION_LABELS: Record<SettingsFieldSection["id"], string> = {
+  defaults: "Thread Defaults",
+  execution: "Execution",
+  desktop: "Desktop",
+};
 
 export function buildSettingsConfigState(
   response: ConfigReadResponse,
