@@ -12,64 +12,43 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round123-config-field-type-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round123-config-field-type`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/configSettings.ts` only plus read-only
-  caller inventory; base_commit `2eb36e566`; status `in_progress`; next_action
-  audit `ConfigFieldDefinition` for safe module-private narrowing or explicit
-  NO-GO; validation pending; commit pending.
-- `round123-root-module-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round123-root-module-visibility`; task_type `code_health`;
-  depends_on `none`; files `codex-rs/thread-service/src/lib.rs` only plus
-  read-only caller inventory; base_commit `2eb36e566`; status `in_progress`;
-  next_action audit `utils`, inline `mentions`, and `runtime_shell_snapshot`
-  crate-root child visibility for the smallest safe narrowing or explicit
-  per-module NO-GO; validation pending; commit pending.
-- `round123-conversation-scroll-type-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round123-conversation-scroll-type`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/conversationScroll.ts` only plus
-  read-only caller inventory; base_commit `2eb36e566`; status `in_progress`;
-  next_action audit `ConversationScrollMetrics` for safe module-private
-  narrowing or explicit NO-GO; validation pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:707ba8779905671b02ee21ab9e63a4aa23815cea972806c155e1050c98ee40ad`
-  source_commit: `f3486c0ad6c9fa3db3367c4f27e90f68a31778da`
+- release: `sha256:3b29b0389ea7f7bc5c3f1f794c9efb84a20f9776d1f79bd86b1d152d6ce7f2a8`
+  source_commit: `a800e6a9c1c0c6f7f93fa86befbc2522ad1af245`
   status: installed_effective
-  committed_at: `2026-11-01T11:25:02.078Z`
-  restart_request: `call_98f8cd49128b4b66a791fc49830e482d`
+  committed_at: `2026-11-01T11:42:10.082Z`
+  restart_request: `call_1d937381317945b9a0adb61966c61d59`
   activation: Launcher result `committed_active`; control activation ID
-  `81064b81-99b0-4097-b0cc-d3285e0f82f8`.
-  included_changes: Round122 narrows the terminal display preference helper
-  type and three internal crate-root modules. Terminal preference inference,
-  public mention/prompt re-exports, code-mode/prompt behavior, APIs, schemas,
-  IPC, persistence, security boundaries, and runtime behavior remain
-  unchanged.
-  build_validation: Both changed tranches' fixed reviewers passed. Terminal
-  preference/TerminalPanel focused tests pass 29/29;
+  `c91d8e74-0b44-41bd-b6ed-d6015e1b9531`.
+  included_changes: Round123 narrows two frontend helper types and three
+  internal crate-root modules. Config field and conversation-scroll inference,
+  public path-utils re-export, mention collection, shell snapshot lifecycle,
+  APIs, schemas, IPC, persistence, security boundaries, and runtime behavior
+  remain unchanged.
+  build_validation: All three fixed reviewers passed. Config settings/
+  SettingsPanel focused tests pass 28/28; conversation scroll/controller
+  focused tests pass;
   full frontend typecheck remains at the four known diagnostics across three
   retained contract files; production frontend build passes with 435 modules
-  and only the existing >500 kB chunk warning. Two focused code-mode tests and
-  one prompt-manager test,
-  `cargo check -p thread-service`, non-release app-server build, authoritative
-  release Capsule build, diff checks, and installed deep strict code-sign
-  verification pass. Frontend runtime emit is unchanged, and the
+  and only the existing >500 kB chunk warning. Six path-utils tests, two
+  mention/skill-count tests, one shell-snapshot test, the thread-service Cargo
+  check, non-release app-server build, authoritative release Capsule
+  build, diff checks, and installed deep strict code-sign verification pass.
+  Both frontend runtime emits are unchanged, and the
   release app-server hash remains
   `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
   manifest: Schema 2, exact source commit, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
   launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round121
-  `sha256:58f2bd2b3b79fa318b3c81eaf9f86e28c56e284632506ffd04977e804a9ee76e`.
-  Launch instance `34361-1793532304307` is running with payload PID 11870,
-  process group 11870, and app-server PID 11883 from the new artifact.
-  installed_validation: PID 11870 owns the `127.0.0.1:9222` CDP listener.
+  running active launch; external previous is Round122
+  `sha256:707ba8779905671b02ee21ab9e63a4aa23815cea972806c155e1050c98ee40ad`.
+  Launch instance `34361-1793533332310` is running with payload PID 16841,
+  process group 16841, and app-server PID 16846 from the new artifact.
+  installed_validation: PID 16841 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the new artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces

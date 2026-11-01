@@ -1391,3 +1391,50 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round123 installed-effective addendum
+
+- `26600a7aa7` makes `ConfigFieldDefinition` module-private while preserving
+  the exported `ConfigFieldState` intersection, builders, field catalog,
+  literal and optional precision, ordering, filtering, Settings UI, and config
+  wire. `6d73383612` makes `ConversationScrollMetrics` module-private while
+  preserving the 24-pixel threshold, metrics shape, auto-follow/unread
+  transitions, exported function inference, and controller/UI behavior.
+- `71f7df17d3` makes `utils`, inline `mentions`, and
+  `runtime_shell_snapshot` private crate-root children while preserving
+  crate-descendant access, the public `path_utils` re-export, internal mention
+  re-exports and collection, and ShellSnapshot model/session/state/manager/
+  agent-control semantics. All three fixed reviewers passed.
+- Config settings/SettingsPanel focused tests pass 28/28; conversation
+  scroll/controller focused tests pass. Full frontend typecheck remains at
+  four diagnostics across the three retained contract files; production
+  frontend builds pass with 435 modules and only the existing >500 kB chunk
+  warning; both exact runtime emits are unchanged. Six path-utils tests, two
+  mention/skill-count tests, one shell-snapshot test, the thread-service Cargo
+  check, and the non-release app-server build pass. Full lib.rs
+  rustfmt still reports existing recursive module-tree/import-order drift,
+  while the three target declarations pass isolated formatting and no broad
+  format churn was introduced.
+- Canonical source `a800e6a9c1c0c6f7f93fa86befbc2522ad1af245` produced complete
+  Runtime Capsule
+  `sha256:3b29b0389ea7f7bc5c3f1f794c9efb84a20f9776d1f79bd86b1d152d6ce7f2a8`.
+  Manifest schema 2 has 293 entries, exact source identity, target
+  `darwin-arm64`, executable payload/app-server entries, and the
+  `cooperative-observed-v1` contract with all four prohibited behaviors.
+  Installed deep strict code-sign verification passes. The release app-server
+  hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
+- Restart `call_1d937381317945b9a0adb61966c61d59` committed activation
+  `c91d8e74-0b44-41bd-b6ed-d6015e1b9531` at
+  `2026-11-01T11:42:10.082Z`. The new release is external current, selected,
+  committed, and active; Round122 is external previous. Launch instance
+  `34361-1793533332310` runs payload PID 16841, PGID 16841, and app-server PID
+  16846 from the new artifact.
+- PID 16841 owns the CDP listener. The attached renderer loads from the new
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Init Context, and Browser/Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
