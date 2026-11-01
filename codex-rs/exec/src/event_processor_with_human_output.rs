@@ -39,7 +39,7 @@ pub(crate) struct EventProcessorWithHumanOutput {
 }
 
 impl EventProcessorWithHumanOutput {
-    pub(crate) fn create_with_ansi(
+    pub(super) fn create_with_ansi(
         with_ansi: bool,
         config: &Config,
         last_message_path: Option<PathBuf>,
