@@ -410,6 +410,12 @@ function getWorkspaceTabThread(
   return threads.find((thread) => thread.id === tab.threadId) ?? null;
 }
 
+function isAppDomAnnotationDraft(
+  annotation: ConversationAnnotationDraft,
+): annotation is AppDomAnnotationDraft {
+  return annotation.source.type === "app_dom";
+}
+
 function App() {
   const [workspace, setWorkspace] = useState("");
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -2092,7 +2098,7 @@ function App() {
   }
 
   function reopenDraftAnnotation(annotation: ConversationAnnotationDraft) {
-    if (annotation.source.type === "app_dom") {
+    if (isAppDomAnnotationDraft(annotation)) {
       setAppAnnotationReopenRequest((current) => ({
         annotation,
         token: (current?.token ?? 0) + 1,
