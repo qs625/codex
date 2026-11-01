@@ -12,7 +12,29 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round118-run-model-type-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round118-run-model-types`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
+  base_commit `61547a1f7`; status `in_progress`; next_action audit
+  `RunReasoningEffortOption`, `RunModelServiceTier`, and
+  `ThreadProviderModelSelectionMode` with their direct aggregate owners for one
+  safe narrowing group or explicit NO-GO; validation pending; commit pending.
+- `round118-agent-resolver-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round118-agent-resolver-surface`;
+  task_type `code_health`; depends_on `none`; files
+  `codex-rs/thread-service/src/agent/agent_resolver.rs` only plus read-only
+  caller inventory; base_commit `61547a1f7`; status `in_progress`; next_action
+  audit the resolver and duplicated error projection for one behavior-identical
+  simplification or explicit NO-GO; validation pending; commit pending.
+- `round118-annotation-geometry-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round118-annotation-geometry-surface`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/annotationGeometry.ts` only plus read-only
+  caller inventory; base_commit `61547a1f7`; status `in_progress`; next_action
+  audit the two exported constants and remaining surface for one smallest
+  visibility narrowing or explicit NO-GO; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
