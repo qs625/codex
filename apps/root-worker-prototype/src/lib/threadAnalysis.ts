@@ -220,10 +220,6 @@ function countThreadCompactions(thread: Thread | null) {
   );
 }
 
-export function hasActiveMonitors(thread: Thread | null) {
-  return buildMonitorSections(thread, {}).totalCount > 0;
-}
-
 function buildMonitorSections(
   thread: Thread | null,
   options: ThreadAnalysisOptions,
