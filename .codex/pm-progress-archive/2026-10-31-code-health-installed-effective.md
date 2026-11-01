@@ -1181,3 +1181,46 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This round does not claim supervision or host
   process state is clean.
+
+## Round118 installed-effective addendum
+
+- `daf472ea35` makes `RunReasoningEffortOption`, `RunModelServiceTier`, and
+  `ThreadProviderModelSelectionMode` module-private while preserving exported
+  run-model/provider aggregates, exact structures, literal unions, and
+  optional semantics. `6ed57cdc21` makes the two annotation geometry constants
+  module-private while preserving their values and every placement calculation.
+  Both fixed reviewers passed.
+- `4fabfe3fd6` extracts one private `agent_target_error` helper for the two
+  identical agent-target resolver projections. UUID precedence, reference
+  fallback, root registration, await ordering, raw `UnsupportedOperation`
+  messages, and all other error strings remain unchanged. The fixed reviewer
+  passed.
+- Frontend focused suites pass 98/98. Full typecheck remains exactly at four
+  diagnostics across the three retained contract files. Production build
+  passes with 435 modules and only the existing >500 kB chunk warning. Six
+  focused resolver tests pass with `RUST_MIN_STACK=16777216`, and the
+  non-release app-server build passes. Diff, symbol, package, schema, and
+  protocol guards pass. The frontend changes preserve exact runtime emit or
+  complete production dist bytes.
+- Because the resolver cleanup changes the production Rust binary identity,
+  canonical source `a29cc4fc6240cca2ef6bbafcf6c2de61ab2ed1fc` produced a
+  complete Runtime Capsule:
+  `sha256:c78fa14a1a0917a0cc2197b89c09a5a778c28817e817cdf367ab1d31dedbdc3f`.
+  Manifest schema 2 has 293 entries, exact source identity, target
+  `darwin-arm64`, executable payload/app-server, and the
+  `cooperative-observed-v1` contract with all four prohibited behaviors.
+  Installed deep strict code-sign verification passes.
+- Restart `call_54271d6a327a4962bdbee1a0d4835311` committed activation
+  `74398643-f8c4-4a30-ac2c-a1504bea5c76` at
+  `2026-11-01T10:21:57.348Z`. The new release is external current, selected,
+  committed, and active; Round111 is external previous. Launch instance
+  `34361-1793528519625` runs payload PID 97126, PGID 97126, and app-server PID
+  97130 from the new artifact.
+- PID 97126 owns the CDP listener. The attached renderer loads from the new
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  and Browser/Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.

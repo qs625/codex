@@ -12,65 +12,44 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round118-run-model-type-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round118-run-model-types`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
-  base_commit `61547a1f7`; status `in_progress`; next_action audit
-  `RunReasoningEffortOption`, `RunModelServiceTier`, and
-  `ThreadProviderModelSelectionMode` with their direct aggregate owners for one
-  safe narrowing group or explicit NO-GO; validation pending; commit pending.
-- `round118-agent-resolver-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round118-agent-resolver-surface`;
-  task_type `code_health`; depends_on `none`; files
-  `codex-rs/thread-service/src/agent/agent_resolver.rs` only plus read-only
-  caller inventory; base_commit `61547a1f7`; status `in_progress`; next_action
-  audit the resolver and duplicated error projection for one behavior-identical
-  simplification or explicit NO-GO; validation pending; commit pending.
-- `round118-annotation-geometry-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round118-annotation-geometry-surface`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/annotationGeometry.ts` only plus read-only
-  caller inventory; base_commit `61547a1f7`; status `in_progress`; next_action
-  audit the two exported constants and remaining surface for one smallest
-  visibility narrowing or explicit NO-GO; validation pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:d88d258340d9bb6511ab8034b508742a5af7d957b1924bfbe36a2104ef0488ea`
-  source_commit: `6458a649274e3424e262d14cc99e3adf79d50df5`
+- release: `sha256:c78fa14a1a0917a0cc2197b89c09a5a778c28817e817cdf367ab1d31dedbdc3f`
+  source_commit: `a29cc4fc6240cca2ef6bbafcf6c2de61ab2ed1fc`
   status: installed_effective
-  committed_at: `2026-11-01T09:04:30.000Z`
-  restart_request: `call_4444b1df5c3245d89c6350b4f7d3681a`
+  committed_at: `2026-11-01T10:21:57.348Z`
+  restart_request: `call_54271d6a327a4962bdbee1a0d4835311`
   activation: Launcher result `committed_active`; control activation ID
-  `fd4f1449-9019-4778-83dd-f92f10c8ea5a`.
-  included_changes: Round111 narrows eight aggregate-only frontend subtype
-  exports and the module-owned `isInspectableToolItem` guard, and deletes the
-  zero-consumer `ThreadService::with_models_provider_for_tests` constructor
-  plus state owned only by that constructor. Aggregate shapes, tool
-  classification and selection, live constructor chains, APIs, schemas, IPC,
-  and runtime behavior remain unchanged.
+  `74398643-f8c4-4a30-ac2c-a1504bea5c76`.
+  included_changes: Rounds112-118 narrow eleven aggregate-only frontend
+  subtype exports and two module-owned annotation geometry constants, and
+  deduplicate the local agent-target error projection. Aggregate shapes,
+  geometry values, resolver routing/error semantics, APIs, schemas, IPC,
+  persistence, security boundaries, and runtime behavior remain unchanged.
   build_validation: All three fixed reviewers passed. Canonical frontend
-  focused tests pass 466/466; full frontend typecheck remains at the four known
-  diagnostics across three retained contract files; production frontend build
-  passes with 435 modules and only the existing >500 kB chunk warning.
-  `thread-service --features test-support --lib` check, all 39 manager tests
-  with `RUST_MIN_STACK=8388608`, non-release app-server build, Capsule build,
-  diff checks, and installed deep strict code-sign verification pass. The
-  seven-file frontend dist is byte-identical to Round110.
+  focused tests pass 98/98 for Round118; full frontend typecheck remains at the
+  four known diagnostics across three retained contract files; production
+  frontend build passes with 435 modules and only the existing >500 kB chunk
+  warning. Six focused thread-service resolver tests pass with
+  `RUST_MIN_STACK=16777216`; non-release app-server build, authoritative
+  release Capsule build, diff checks, and installed deep strict code-sign
+  verification pass. Both Round118 frontend changes preserve runtime emit or
+  complete production dist bytes.
   manifest: Schema 2, exact source commit, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
   launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round101
-  `sha256:3d79629e196210d2f2d8ae0522e9a5bcb82b6fca8a9c6ef5e9653d708400acbd`.
-  Launch instance `34361-1793523872277` is running with payload PID 76391,
-  process group 76391, and app-server PID 76397 from the new artifact.
-  installed_validation: PID 76391 owns the `127.0.0.1:9222` CDP listener.
+  running active launch; external previous is Round111
+  `sha256:d88d258340d9bb6511ab8034b508742a5af7d957b1924bfbe36a2104ef0488ea`.
+  Launch instance `34361-1793528519625` is running with payload PID 97126,
+  process group 97126, and app-server PID 97130 from the new artifact.
+  installed_validation: PID 97126 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the new artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
-  the active Goal, project navigation, composer, and both asides restored.
+  the active Goal, project navigation, composer, and Browser/Terminal surfaces
+  restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
 
 ## Retained Decisions and Debt
