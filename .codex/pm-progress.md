@@ -12,55 +12,21 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round96-conversation-measurement-batcher
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round96-conversation-measurement-batcher`
-  task_type: bounded ConversationVirtualList initialized-ref nullability repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/ConversationVirtualList.tsx`
-  base_commit: `8c665e41c`
-  status: in_progress
-  next_action: prove render-time batcher initialization and preserve StrictMode/RAF/measurement ownership while removing the nullable prop mismatch; fixed review before validation
-  validation: pending
-  commit: pending
-- id: round96-conversation-open-state
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round96-conversation-open-state`
-  task_type: bounded Conversation optional-open boolean contract repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/Conversation.tsx`
-  base_commit: `8c665e41c`
-  status: in_progress
-  next_action: inventory ToolRow open-state consumers and prove the existing undefined/collapsed equivalence before repairing the required-boolean call; fixed review before validation
-  validation: pending
-  commit: pending
-- id: round96-typed-lazy-right-panel
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round96-typed-lazy-right-panel`
-  task_type: App lazy RightPanel export typing and unsafe-cast debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/App.tsx`
-  base_commit: `8c665e41c`
-  status: in_progress
-  next_action: replace the local untyped lazy-export boundary with a sound mapping that preserves chunking and all three component identities/props; fixed review before validation
-  validation: pending
-  commit: pending
+None. Round96 is installed-effective; the next bounded tranche has not been
+selected.
 
 ## Installed Runtime Slice
 
-- release: `sha256:5305c39537ac51d1083c10ebd5d9add6af6894f1db4f8d6308d117d2a2f337ef`
-  source_commit: `9fd38ee1cf195d63b4810053bfaa0234b74e8a27`
+- release: `sha256:66994630563bbc3ec87ac1058cbc0515a80d09320a7b6469646ee6ad2c881100`
+  source_commit: `1638001aee7e9bffab1a28f4aa687549883d2079`
   status: installed_effective
-  committed_at: `2026-11-01T04:56:53.718Z`
-  restart_request: `call_c51b1f36932948d9bbd624c13205078f`
-  activation: Launcher result `committed_active`; control activation ID `c6c44729-d4c1-460d-a09f-0a493b86573e`.
-  included_changes: Round95 gives App annotation reopen the same sound outer-union narrowing as its controller, separates required and nullable error-diagnostic truncation without changing values, normalizes omitted BrowserPanel tab identity to the existing null representation, supplies Blob with an ArrayBuffer-backed exact byte view, and removes one stale annotation event fixture field. Annotation state ordering, persisted diagnostics, Browser selection, image bytes/MIME/lifecycle, IPC, schema, and security behavior remain unchanged.
-  build_validation: All fixed reviewers passed. Canonical combined focused tests 192/192, AppAnnotation browser regression 1/1, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck is still not clean, but all Round95 target errors are gone; remaining errors are the known App callback implicit-any and Conversation/Panels/virtual-list fixture debts.
+  committed_at: `2026-11-01T05:12:02.375Z`
+  restart_request: `call_7b6a19189b814f27917fab6aa23c03a1`
+  activation: Launcher result `committed_active`; control activation ID `45395011-6829-4beb-a539-a65be9b2b3b8`.
+  included_changes: Round96 replaces the unsafe lazy RightPanel export cast with a sound literal-key overload, makes Conversation tool-group collapsed truthiness explicit at its required-boolean boundary, and passes ConversationVirtualList children the same render-initialized measurement batcher through a proven non-null local owner. Dynamic import/chunking, component props, tool-row display, batcher identity, RAF/ResizeObserver/cleanup ordering, and virtualization behavior remain unchanged.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 238/238, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains non-clean, but App.tsx now has no errors and the Round96 Conversation and ConversationVirtualList target errors are gone; remaining failures are known Conversation/Panels fixture and Panels production union debts.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round94 `sha256:87ee71332549f405725e549e412dbc8b22125b7f3b89b6e1d77e059abd618bd5`. Payload PID 89161 and app-server PID 89165 run from the new artifact.
+  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round95 `sha256:5305c39537ac51d1083c10ebd5d9add6af6894f1db4f8d6308d117d2a2f337ef`. Payload PID 94191 and app-server PID 94215 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
