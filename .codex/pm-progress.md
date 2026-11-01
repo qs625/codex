@@ -12,7 +12,25 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round135-app-server-daemon-audit`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/app-server-daemon/src/**` read-only plus
+  caller inventory; base_commit `aca2ccade`; status `in_progress`; next_action
+  return one caller-complete deletion/visibility candidate or explicit NO-GO;
+  validation not applicable; commit pending only if a candidate is selected.
+- `round135-aws-auth-audit`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/aws-auth/src/**` read-only plus caller
+  inventory; base_commit `aca2ccade`; status `in_progress`; next_action return
+  one caller-complete deletion/visibility candidate or explicit NO-GO;
+  validation not applicable; commit pending only if a candidate is selected.
+- `round135-sleep-inhibitor-audit`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/utils/sleep-inhibitor/src/**` read-only
+  plus caller inventory; base_commit `aca2ccade`; status `in_progress`;
+  next_action return one caller-complete deletion/visibility candidate or
+  explicit NO-GO; validation not applicable; commit pending only if a
+  candidate is selected.
 
 ## Installed Runtime Slice
 
