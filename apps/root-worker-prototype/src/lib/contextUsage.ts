@@ -38,7 +38,7 @@ type LoadedSkillSummary = {
   loadCount: number;
 };
 
-export type ContextUsageToolBreakdownId =
+type ContextUsageToolBreakdownId =
   | "applyPatch"
   | "fileOperations"
   | "commands"
