@@ -20,7 +20,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round103 merged and verified`
   files: `apps/root-worker-prototype/src/lib/fileTreeLiveRefresh.test.ts`
   base_commit: `4e0c1ac163ade6cf50e6dde8176c110c71e2677c`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory three nullable timer or sequence values, prove required runtime state without fallbacks, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -32,7 +32,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round103 merged and verified`
   files: `apps/root-worker-prototype/src/lib/slashMenu.test.ts`
   base_commit: `4e0c1ac163ade6cf50e6dde8176c110c71e2677c`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory suggestion discriminants and skill-only assertions, narrow through authoritative union evidence, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -44,7 +44,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round103 merged and verified`
   files: `apps/root-worker-prototype/src/testFixtures/appAnnotationHarness.tsx`
   base_commit: `4e0c1ac163ade6cf50e6dde8176c110c71e2677c`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory Browser/App selection discriminants before reading App-only ordinal and comment fields, preserve harness output, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
