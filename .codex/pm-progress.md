@@ -12,25 +12,18 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round136-connectors-api-audit`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/connectors-api/src/**` read-only plus
-  caller inventory; base_commit `963ba09b2`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only if a candidate is selected.
-- `round136-external-agent-sessions-audit`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/external-agent-sessions/src/**` read-only
-  plus caller inventory; base_commit `963ba09b2`; status `in_progress`;
-  next_action return one caller-complete deletion/visibility candidate or
-  explicit NO-GO; validation not applicable; commit pending only if a
-  candidate is selected.
-- `round136-stream-parser-audit`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/utils/stream-parser/src/**` read-only plus
-  caller inventory; base_commit `963ba09b2`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only if a candidate is selected.
+- `round136-connectors-cache-schema-visibility`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round136-cache-schema-visibility`;
+  task_type `code_health_refactor`; depends_on `round136-connectors-api-audit`;
+  files `codex-rs/connectors-api/src/directory_cache.rs`; base_commit
+  `f05721386`; status `queued_for_sync_and_implementation`; next_action
+  fast-forward to canonical, narrow
+  `CONNECTOR_DIRECTORY_DISK_CACHE_SCHEMA_VERSION` from `pub(crate)` to private,
+  obtain fixed reviewer PASS before validation, run focused connectors cache
+  regression/check/build and caller/schema/diff guards, then commit; validation
+  pending; commit pending. Preserve schema value, persisted JSON, cache path,
+  load/write/fallback/deletion/error behavior, connector ordering, public DTOs,
+  and generated/wire contracts.
 
 ## Installed Runtime Slice
 
@@ -71,6 +64,15 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round136 `external-agent-sessions/src/**` is a caller-complete NO-GO. All
+  private helpers are live; every `pub(super)` seam serves a sibling module and
+  cannot become private without breaking callers. The apparently lookup-unused
+  ledger fields are Serde-owned durable schema, so deletion is outside a
+  behavior-preserving visibility tranche.
+- Round136 `utils/stream-parser/src/**` is a caller-complete NO-GO. The only
+  restricted production surface is in a crate-root direct child and has live
+  sibling callers; `pub(crate)` to `pub(super)` would not narrow effective
+  reachability, while private visibility would break `proposed_plan`.
 - Round122 `ThreadTreeExpansionPreferences` and
   `MAX_THREAD_TREE_EXPANSION_PREFERENCES` are caller-complete NO-GOs. The
   focused test directly imports the type for fixture shape and the runtime
