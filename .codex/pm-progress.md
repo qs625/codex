@@ -12,9 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-No active code-health tranche. Round98 is installed-effective; select the next
-bounded tranche from the authoritative 100-diagnostic / 22-file TypeScript
-baseline only after checkout synchronization and fresh caller inventory.
+- id: round99-browser-annotation-event-type
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round99-browser-annotation-event-type`
+  task_type: production preload-event type ownership repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/useBrowserAnnotationController.ts`
+  base_commit: `dc711294c`
+  status: in_progress
+  next_action: derive the controller event payload from the authoritative subscribe API without casts or schema changes, preserve generation buffering and delivery behavior, and obtain fixed reviewer PASS before validation
+  validation: pending
+  commit: pending
+- id: round99-project-resources-identity-narrowing
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round99-project-resources-identity-narrowing`
+  task_type: production async identity/control-flow narrowing repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/useProjectResourcesController.ts`
+  base_commit: `dc711294c`
+  status: in_progress
+  next_action: freeze a proven non-null cwd for each request while preserving generation and selection-key fencing, error policy, and publication ordering; fixed review before validation
+  validation: pending
+  commit: pending
+- id: round99-thread-analysis-numeric-narrowing
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round99-thread-analysis-numeric-narrowing`
+  task_type: production numeric validity/control-flow narrowing repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/threadAnalysis.ts`
+  base_commit: `dc711294c`
+  status: in_progress
+  next_action: express explicit finite-number proofs for nullable timestamps and durable compaction counts while preserving clamping and event-derived fallback semantics; fixed review before validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
