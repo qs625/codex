@@ -380,11 +380,6 @@ export type ConversationArtifactSource =
       fallbackContent?: string | null;
     };
 
-export type ResponseItem = {
-  type: string;
-  [key: string]: unknown;
-};
-
 export type Turn = {
   id: string;
   items: ThreadItem[];
@@ -1294,11 +1289,6 @@ export type GetAccountResponse = {
   requiresOpenaiAuth: boolean;
 };
 
-export type LoginAccountParams =
-  | { type: "apiKey"; apiKey: string }
-  | { type: "chatgpt"; codexStreamlinedLogin?: boolean }
-  | { type: "chatgptDeviceCode" };
-
 export type LoginAccountResponse =
   | { type: "apiKey" }
   | { type: "chatgpt"; loginId: string; authUrl: string }
@@ -1308,10 +1298,6 @@ export type LoginAccountResponse =
       verificationUrl: string;
       userCode: string;
     };
-
-export type CancelLoginAccountResponse = {
-  status: "canceled" | "notFound";
-};
 
 export type AccountLoginCompletedNotification = {
   loginId: string | null;
