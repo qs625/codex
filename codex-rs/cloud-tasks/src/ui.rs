@@ -101,7 +101,7 @@ fn overlay_content(area: Rect) -> Rect {
     overlay_block().inner(area)
 }
 
-pub fn draw_new_task_page(frame: &mut Frame, area: Rect, app: &mut App) {
+fn draw_new_task_page(frame: &mut Frame, area: Rect, app: &mut App) {
     let title_spans = {
         let mut spans: Vec<ratatui::text::Span> = vec!["New Task".magenta().bold()];
         if let Some(id) = app
@@ -466,7 +466,7 @@ fn draw_diff_overlay(frame: &mut Frame, area: Rect, app: &mut App) {
     }
 }
 
-pub fn draw_apply_modal(frame: &mut Frame, area: Rect, app: &mut App) {
+fn draw_apply_modal(frame: &mut Frame, area: Rect, app: &mut App) {
     use ratatui::widgets::Wrap;
     let inner = overlay_outer(area);
     let title = Line::from("Apply Changes?".magenta().bold());
@@ -890,7 +890,7 @@ fn draw_centered_spinner(
 
 // Styling helpers for diff rendering live inline where used.
 
-pub fn draw_env_modal(frame: &mut Frame, area: Rect, app: &mut App) {
+fn draw_env_modal(frame: &mut Frame, area: Rect, app: &mut App) {
     use ratatui::widgets::Wrap;
 
     // Use shared overlay geometry and padding.
@@ -990,7 +990,7 @@ pub fn draw_env_modal(frame: &mut Frame, area: Rect, app: &mut App) {
     frame.render_stateful_widget(list, rows[2], &mut list_state);
 }
 
-pub fn draw_best_of_modal(frame: &mut Frame, area: Rect, app: &mut App) {
+fn draw_best_of_modal(frame: &mut Frame, area: Rect, app: &mut App) {
     use ratatui::widgets::Wrap;
 
     let inner = overlay_outer(area);
