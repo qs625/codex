@@ -530,10 +530,7 @@ export type ThreadLifecycleStatus =
 
 export type JsonRpcRequestId = string | number;
 
-export type ApprovalRequestKind =
-  | "commandExecution"
-  | "fileChange"
-  | "permissions";
+type ApprovalRequestKind = "commandExecution" | "fileChange" | "permissions";
 
 export type ApprovalDecision =
   | "accept"
