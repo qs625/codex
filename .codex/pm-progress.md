@@ -12,60 +12,43 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round131-state-delete-logs-visibility`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch
-  `refactor/round131-state-delete-logs-visibility`; task_type `code_health`;
-  depends_on `none`; files `codex-rs/state/src/runtime/logs.rs` only plus
-  read-only caller inventory; base_commit `7749f07fc`; status `in_progress`;
-  next_action narrow the same-file-only `StateRuntime::delete_logs_before`
-  method to private after fixed reviewer PASS, then run focused validation;
-  validation pending; commit pending.
-- `round131-model-legacy-event-visibility`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round131-model-legacy-event-visibility`; task_type `code_health`;
-  depends_on `none`; files `codex-rs/model-service/src/adapters.rs` only plus
-  read-only caller inventory; base_commit `7749f07fc`; status `in_progress`;
-  next_action narrow the same-file-only `map_legacy_response_event` function
-  to private after fixed reviewer PASS, then run focused validation; validation
-  pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`
-  source_commit: `d9677fbfe6b1df7976ef3d9f7aa0e5b6fbda6133`
+- release: `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
+  source_commit: `4a5b9c6cdf00c23a8722053408475081d0877ecf`
   status: installed_effective
-  committed_at: `2026-11-01T14:43:41.611Z`
-  restart_request: `call_eb9f85f61231422c93ac5987c8354f66`
+  committed_at: `2026-11-01T15:08:46.440Z`
+  restart_request: `call_c43b12bd89874701a589d9fbf6825e4e`
   activation: Launcher result `committed_active`; control activation ID
-  `fe190468-9f09-4808-81ad-d924c6ddbeb3`.
-  included_changes: Round130 makes the thread-service bridge's module-only
-  `PUBLIC_TOOL_NAME` constant private. Its canonical delegated value, exec
-  predicate, notify display name, self-invocation error, nested call-id prefix,
-  nested-tool behavior, API, schema, protocol, state, and lifecycle behavior
-  remain unchanged.
-  build_validation: The fixed reviewer passed before validation. Canonical
-  bridge focused tests pass 2/2, thread-service Cargo check passes, and the
-  non-release app-server build passes. Owner formatting, caller, exact-diff,
-  API/schema/protocol/generated guards pass. A wider `code_mode` filter also
-  selects an unrelated trace test whose disabled test tool does not dispatch
-  `get_goal`; the exact target module passes. Production frontend build passes
-  with 435 modules and only the existing >500 kB chunk warning; release
-  app-server build and deep strict code-sign verification pass.
-  The release app-server hash remains
-  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
+  `8166f2d8-c2dd-4600-be5f-71ba6d3b4e70`.
+  included_changes: Round131 makes
+  `StateRuntime::delete_logs_before` and `map_legacy_response_event` private.
+  Log retention cutoff/SQL/pool/error/checkpoint ordering and both legacy model
+  response streams' variant mapping, payload ownership, ordering, and error
+  behavior remain unchanged. No schema, migration, persistence, provider,
+  protocol, API, or state-machine contract changes.
+  build_validation: Both fixed reviewers passed before validation. Canonical
+  state logs tests pass 23/23; the complete model-service suite passes; state
+  and model-service Cargo checks and the non-release app-server build pass.
+  Owner formatting, caller, exact-diff, SQL/schema/migration/API/protocol/
+  generated guards pass. Production frontend build passes with 435 modules and
+  only the existing >500 kB chunk warning; release app-server build and deep
+  strict code-sign verification pass.
+  The release app-server hash is
+  `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
   manifest: Incoming candidate
-  `capsule-1793544155566-3ffa45c5b1f75188` records the exact source commit;
+  `capsule-1793545645983-217629c5d9c9b166` records the exact source commit;
   schema 2, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
-  The visibility-only Rust change produces byte-identical runtime content, so
-  content-addressed release identity remains Round128. launcher: The release is
-  external current, selected, committed, and the running active launch;
-  external previous is Round127
-  `sha256:1e0e025890169f5f3ab309070214074c85b1741744c9bfef0f4f9743e3d0ed8c`.
-  Launch instance `34361-1793544223810` is running with payload PID 40778,
-  process group 40778, and app-server PID 40782 from the active artifact.
-  installed_validation: PID 40778 owns the `127.0.0.1:9222` CDP listener.
+  launcher: The new release is external current, selected, committed, and the
+  running active launch; external previous is Round130
+  `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`.
+  Launch instance `34361-1793545728671` is running with payload PID 62334,
+  process group 62334, and app-server PID 62338 from the active artifact.
+  installed_validation: PID 62334 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces

@@ -1748,3 +1748,42 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round131 installed-effective addendum
+
+- `491906faf1` makes `StateRuntime::delete_logs_before` private. Its only
+  caller remains same-file startup log maintenance. The 10-day cutoff,
+  `DELETE FROM logs WHERE ts < ?`, logs pool, sqlx error propagation,
+  rows-affected handling, and subsequent PASSIVE WAL checkpoint ordering remain
+  unchanged. `5ffad3957a` makes `map_legacy_response_event` private. Both
+  same-file legacy response streams still use the identical mapper; event
+  variants, payload ownership, stream ordering, and error mapping remain
+  unchanged. Both fixed reviewers passed before validation.
+- Canonical state logs tests pass 23/23; the complete model-service suite
+  passes; state/model-service Cargo checks and the non-release app-server build
+  pass. Formatting, caller, exact-diff, SQL/schema/migration/API/protocol/
+  generated guards pass. Production frontend build passes with 435 modules and
+  the existing chunk-size warning; release app-server build and deep strict
+  code-sign verification pass.
+- The requested `codex-rs/core/src` audit scope does not exist in the current
+  filesystem or Git tree. It closed as explicit NO-GO without substituting a
+  different crate or changing code.
+- Canonical source `4a5b9c6cdf00c23a8722053408475081d0877ecf` produced complete
+  Runtime Capsule
+  `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
+  through incoming candidate `capsule-1793545645983-217629c5d9c9b166`.
+  Its manifest records the exact source commit. Installed app-server hash is
+  `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
+- Restart `call_c43b12bd89874701a589d9fbf6825e4e` committed activation
+  `8166f2d8-c2dd-4600-be5f-71ba6d3b4e70` at
+  `2026-11-01T15:08:46.440Z`. The new release is external current, selected,
+  committed, and active; Round130 is external previous. Launch instance
+  `34361-1793545728671` runs payload PID/PGID 62334 and app-server PID 62338.
+  PID 62334 owns the CDP listener. The attached renderer loads from the new
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
