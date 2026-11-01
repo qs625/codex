@@ -17,10 +17,12 @@ candidates close as explicit NO-GO.
   `refactor/round133-powershell-outcome-visibility`; task_type `code_health`;
   depends_on `round133-shell-utils-audit`; files
   `codex-rs/shell-utils/src/powershell_parser.rs` only plus read-only caller
-  guards; base_commit `66104852e`; status `in_progress`; next_action narrow
-  `PowershellParseOutcome` from `pub(super)` to private, obtain fixed reviewer
-  PASS before validation, then run shell-utils/check/app-server build guards;
-  validation pending; commit pending.
+  guards; base_commit `66104852e`; status `merged_pending_capsule_delivery`;
+  next_action build an authoritative canonical Runtime Capsule, restart, and
+  verify installed identity; validation fixed reviewer Final PASS before tests,
+  shell-utils 138/138, Cargo check, non-release app-server build, formatting,
+  caller/API/schema/generated/diff guards all pass; Windows-only parser-process
+  tests were not executed on macOS; commit `b98dcc560`, merge `756298ac3`.
 
 ## Installed Runtime Slice
 
