@@ -12,25 +12,32 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round139-realtime-audit`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/realtime/src/**` read-only plus complete
-  workspace callers; base_commit `3d6d99e91`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only after candidate selection.
-- `round139-ollama-audit`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/ollama/src/**` read-only plus complete
-  workspace callers; base_commit `3d6d99e91`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only after candidate selection.
-- `round139-compact-service-audit`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/compact-service/src/**` read-only plus
-  complete workspace callers; base_commit `3d6d99e91`; status `in_progress`;
-  next_action return one caller-complete deletion/visibility candidate or
-  explicit NO-GO; validation not applicable; commit pending only after
-  candidate selection.
+- `round139-realtime-startup-visibility`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round139-realtime-startup-visibility`;
+  task_type `code_health_refactor`; depends_on `round139-realtime-audit`; files
+  `codex-rs/realtime/src/startup_context.rs`; base_commit `2f4efd064`; status
+  `queued_for_implementation`; next_action make exactly seven startup-context
+  internal constants private, fixed reviewer PASS before validation, focused
+  realtime/wire/consumer validation, then commit; validation/commit pending.
+- `round139-ollama-dead-pending`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round139-ollama-dead-pending`;
+  task_type `code_health_refactor`; depends_on `round139-ollama-audit`; files
+  `codex-rs/ollama/src/client.rs`; base_commit `2f4efd064`; status
+  `queued_for_implementation`; next_action delete only the unread empty
+  `_pending` local and sole `VecDeque` import, fixed reviewer PASS before
+  validation, focused Ollama validation, then commit; validation/commit pending.
+- `round139-compact-replacement-history-deletion`; owner `owner_dev_3`;
+  checkout `source_workspace-dev-3`; branch
+  `refactor/round139-compact-replacement-history`; task_type
+  `code_health_refactor`; depends_on `round139-compact-service-audit`; files
+  `codex-rs/compact-service/src/lib.rs`,
+  `codex-rs/compact-service/src/replacement_history.rs`,
+  `codex-rs/compact-service/src/tests.rs`, and
+  `codex-rs/compact-service/Cargo.toml`; base_commit `2f4efd064`; status
+  `queued_for_implementation`; next_action delete only the zero-production-
+  caller replacement-history slice, its self-tests and now-unused protocol
+  dependency, fixed reviewer PASS before validation, focused compact/runtime
+  validation, then commit; validation/commit pending.
 
 ## Installed Runtime Slice
 
