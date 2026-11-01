@@ -482,14 +482,14 @@ function getChatThreadLabel(thread: Thread) {
   return thread.name?.trim() || "Chat";
 }
 
-export function getTreeNodeLabel(thread: Thread) {
+function getTreeNodeLabel(thread: Thread) {
   if (isRootThread(thread)) {
     return getThreadPath(thread);
   }
   return getThreadLabel(thread);
 }
 
-export function getTreeNodeSubtitle(thread: Thread) {
+function getTreeNodeSubtitle(thread: Thread) {
   return thread.agentRole ?? getAgentRoleLabel(thread);
 }
 
