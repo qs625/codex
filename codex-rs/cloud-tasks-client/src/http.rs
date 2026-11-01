@@ -398,7 +398,7 @@ mod api {
             }
         }
 
-        pub(crate) async fn list(&self, task: TaskId, turn_id: String) -> Result<Vec<TurnAttempt>> {
+        pub(super) async fn list(&self, task: TaskId, turn_id: String) -> Result<Vec<TurnAttempt>> {
             let resp = self
                 .backend
                 .list_sibling_turns(&task.0, &turn_id)
