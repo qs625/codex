@@ -273,9 +273,11 @@ test("submitThreadMessage owns one pending attempt across repeated submit trigge
   const gate = createThreadMessageSubmissionGate();
   const draft = makeDraft();
   const calls: string[] = [];
-  let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
+  const sendState: {
+    resolve: ((response: { turn?: Turn | null }) => void) | null;
+  } = { resolve: null };
   const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
-    resolveSend = resolve;
+    sendState.resolve = resolve;
   });
   const attempt = beginThreadMessageSubmission(gate, draft);
   assert.ok(attempt);
@@ -299,7 +301,8 @@ test("submitThreadMessage owns one pending attempt across repeated submit trigge
   assert.deepEqual(calls, ["send"]);
   assert.equal(buttonAttempt, null);
 
-  resolveSend?.({});
+  assert.ok(sendState.resolve);
+  sendState.resolve({});
   assert.equal(await keyboardAttempt, true);
   assert.deepEqual(calls, ["send", "consume"]);
 
@@ -312,9 +315,11 @@ test("a rejected duplicate does not settle the accepted submission UI policy", a
   const draft = makeDraft();
   let isSending = false;
   let error: string | null = "existing error";
-  let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
+  const sendState: {
+    resolve: ((response: { turn?: Turn | null }) => void) | null;
+  } = { resolve: null };
   const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
-    resolveSend = resolve;
+    sendState.resolve = resolve;
   });
   const startSubmission = () => {
     const attempt = beginThreadMessageSubmission(gate, draft);
@@ -344,7 +349,8 @@ test("a rejected duplicate does not settle the accepted submission UI policy", a
   assert.equal(isSending, true);
   assert.equal(error, "transport still pending");
 
-  resolveSend?.({});
+  assert.ok(sendState.resolve);
+  sendState.resolve({});
   assert.equal(await firstSubmission, true);
   assert.equal(isSending, false);
 });
@@ -385,9 +391,11 @@ test("submitThreadMessage consumes an equivalent new draft reference after accep
   let drafts: ComposerDraftsByThreadId = {
     "cp-http-api-root": submittedDraft,
   };
-  let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
+  const sendState: {
+    resolve: ((response: { turn?: Turn | null }) => void) | null;
+  } = { resolve: null };
   const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
-    resolveSend = resolve;
+    sendState.resolve = resolve;
   });
   const attempt = beginThreadMessageSubmission(gate, submittedDraft);
   assert.ok(attempt);
@@ -411,7 +419,8 @@ test("submitThreadMessage consumes an equivalent new draft reference after accep
       images: [...submittedDraft.images],
     },
   };
-  resolveSend?.({});
+  assert.ok(sendState.resolve);
+  sendState.resolve({});
 
   assert.equal(await submission, true);
   assert.equal(drafts["cp-http-api-root"], undefined);
@@ -428,9 +437,11 @@ test("submitThreadMessage preserves content appended while the request is pendin
   let drafts: ComposerDraftsByThreadId = {
     "cp-http-api-root": submittedDraft,
   };
-  let resolveSend: ((response: { turn?: Turn | null }) => void) | null = null;
+  const sendState: {
+    resolve: ((response: { turn?: Turn | null }) => void) | null;
+  } = { resolve: null };
   const pendingSend = new Promise<{ turn?: Turn | null }>((resolve) => {
-    resolveSend = resolve;
+    sendState.resolve = resolve;
   });
   const attempt = beginThreadMessageSubmission(gate, submittedDraft);
   assert.ok(attempt);
@@ -453,7 +464,8 @@ test("submitThreadMessage preserves content appended while the request is pendin
     images: [...submittedDraft.images, addedImage],
   };
   drafts = { "cp-http-api-root": newerDraft };
-  resolveSend?.({});
+  assert.ok(sendState.resolve);
+  sendState.resolve({});
 
   assert.equal(await submission, true);
   assert.deepEqual(drafts["cp-http-api-root"], {
