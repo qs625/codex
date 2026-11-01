@@ -81,6 +81,7 @@ function makeSubagentThread(
   cwd: string,
   name: string,
   parentThreadId: string,
+  depth = 1,
 ): Thread {
   return {
     ...makeThread(id, cwd, name),
@@ -88,7 +89,10 @@ function makeSubagentThread(
       subAgent: {
         thread_spawn: {
           parent_thread_id: parentThreadId,
+          depth,
           agent_path: `/${name}`,
+          agent_nickname: name,
+          agent_role: null,
         },
       },
     },
@@ -271,21 +275,25 @@ function renderConversationPanel(
       onOpenLocalFile={() => {}}
       onNavigateToAgent={() => {}}
       onPauseGoal={() => {}}
-      onRemoveDraftBrowserAnnotation={() => {}}
+      onRemoveDraftAnnotation={() => {}}
       onRemoveDraftImage={() => {}}
       onRemoveDraftSkill={() => {}}
-      onReopenDraftBrowserAnnotation={() => {}}
+      onReopenDraftAnnotation={() => {}}
       onRespondApproval={() => {}}
       onResumeGoal={() => {}}
       onRunSlashCommand={() => {}}
       onSelectInjectedContext={() => {}}
+      onSelectToolTransaction={() => {}}
       onSendMessage={() => {}}
+      inspectableToolTransactionIds={new Set()}
+      isToolInspectorOpen={false}
       onStopTurn={() => {}}
       onToggleVoiceCapture={() => {}}
       onUpdateRunConfig={() => {}}
       selectedThread={selectedThread}
       selectedThreadId={selectedThread?.id ?? null}
       selectedInjectedContextItemId={null}
+      selectedToolTransactionId={null}
       voiceCaptureMessage={null}
       voiceCaptureStatus="idle"
       {...options}
@@ -732,6 +740,7 @@ test("SidebarPanel indents project subagents relative to the project header", ()
           "/work/alpha",
           "reviewer",
           "owner-alpha",
+          2,
         ),
       ),
     ],
@@ -1291,15 +1300,18 @@ test("ProjectSection delete calls project archive without selecting the row", ()
     collapsedProjectSet: new Set(),
     collapsedSet: new Set(),
     deletingThreadIds: new Set(),
-    onArchiveProjectThread: (threadId: string) =>
-      archivedThreadIds.push(threadId),
-    onOpenMenu: () => {},
-    onSelectProject: (_projectId: string, threadId: string) =>
-      selectedThreadIds.push(threadId),
-    onSelectThread: () => {},
-    onToggleProject: () => {},
-    onToggleTreeNode: () => {},
+    onArchiveProjectThread: (threadId: string) => {
+      archivedThreadIds.push(threadId);
+    },
+    onOpenMenu: (_menu) => {},
+    onSelectProject: (_projectId: string, threadId: string) => {
+      selectedThreadIds.push(threadId);
+    },
+    onSelectThread: (_threadId) => {},
+    onToggleProject: (_projectId) => {},
+    onToggleTreeNode: (_threadId) => {},
     project,
+    selectedProjectId: null,
     selectedThreadId: null,
   });
   const deleteButton = findElementByAriaLabel(element, "Delete project alpha");
