@@ -12,68 +12,45 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round125-settings-dirty-count-dead-code`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round125-settings-dirty-count`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/components/SettingsPanel.tsx` only plus
-  read-only caller inventory; base_commit `b649011ee`; status `in_progress`;
-  next_action caller-complete audit `countDirtySettingsFields`, delete only if
-  no runtime, test, source-assertion, dynamic, package, or declaration seam;
-  validation pending; commit pending.
-- `round125-thread-capitalize-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round125-thread-capitalize`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/thread.ts` only plus read-only caller
-  inventory; base_commit `b649011ee`; status `in_progress`; next_action audit
-  `capitalize` for safe module-private narrowing or explicit NO-GO; validation
-  pending; commit pending.
-- `round125-focused-scroll-attempt-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round125-focused-scroll-attempts`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/components/ConversationVirtualList.tsx`
-  only plus read-only caller inventory; base_commit `b649011ee`; status
-  `in_progress`; next_action audit
-  `MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS` for safe module-private narrowing or
-  explicit NO-GO; validation pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:cb49542d9a4a1e0b4d1e3dd95a4754cffdbbc29faadfc951d7f728450b146657`
-  source_commit: `9c0548c624521abce0330f0513d9511fe9d83170`
+- release: `sha256:a1c710e20a4efa974a22c5d3c8bd8d9618c548058a2f7859a5a8963427c81aa7`
+  source_commit: `608f7c33149945321ea8dd621382844198ca7c36`
   status: installed_effective
-  committed_at: `2026-11-01T12:02:00.633Z`
-  restart_request: `call_7a7fd05372e44c3eab89b5c24f570d48`
+  committed_at: `2026-11-01T12:20:48.240Z`
+  restart_request: `call_8f2d5daac9de4d7d8d70620182b5fd05`
   activation: Launcher result `committed_active`; control activation ID
-  `6e104fd3-e65e-4f55-b705-1730eb0e726c`.
-  included_changes: Round124 makes `ContextUsageCategoryId` and
-  `PendingTerminalReplay` module-private and makes the `web_search`,
-  `agents_md`, and `state_db_bridge` crate-root child modules private.
-  Exported inferred shapes, public and crate-local re-exports, category
-  literals/order/colors, terminal replay identity/bounds/reconciliation,
-  APIs, schemas, IPC, persistence, security boundaries, and runtime behavior
-  remain unchanged.
-  build_validation: All three fixed reviewers passed. Context usage/
-  RightPanel focused tests pass 140/140; terminal replay/TerminalPanel focused
-  tests pass 28/28;
+  `584fae03-00ba-406b-9c54-6989e8df0190`.
+  included_changes: Round125 deletes the zero-caller
+  `countDirtySettingsFields` export and makes `capitalize` and
+  `MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS` module-private. Settings behavior,
+  status labels, sidebar/project/thread ordering, focused-scroll retry limit
+  and measurement behavior, APIs, schemas, IPC, persistence, security
+  boundaries, and user-visible behavior remain unchanged.
+  build_validation: All three fixed reviewers passed. Settings/config focused
+  tests pass 28/28; thread/sidebar focused tests pass 359/359;
+  Conversation/scroll/virtualization focused tests pass;
   full frontend typecheck remains at the four known diagnostics across three
   retained contract files; production frontend build passes with 435 modules
-  and only the existing >500 kB chunk warning. Both frontend runtime emits are
-  unchanged. The thread-service Cargo check, focused web-search, AGENTS,
-  instruction-order/shared-budget, StateDB init and feedback lookup tests,
-  non-release app-server build, authoritative release Capsule build, diff
-  checks, and installed deep strict code-sign verification pass.
+  and only the existing >500 kB chunk warning. Exact-base builds prove the two
+  export narrowings produce byte-identical dist; removing the dead Settings
+  export changes the shipped SettingsPanel chunk and its hashed references,
+  so a complete authoritative Capsule was built and installed. Diff, symbol,
+  package/schema/protocol guards and installed deep strict code-sign
+  verification pass.
   The release app-server hash remains
   `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
   manifest: Schema 2, exact source commit, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
   launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round123
-  `sha256:3b29b0389ea7f7bc5c3f1f794c9efb84a20f9776d1f79bd86b1d152d6ce7f2a8`.
-  Launch instance `34361-1793534522865` is running with payload PID 21200,
-  process group 21200, and app-server PID 21213 from the new artifact.
-  installed_validation: PID 21200 owns the `127.0.0.1:9222` CDP listener.
+  running active launch; external previous is Round124
+  `sha256:cb49542d9a4a1e0b4d1e3dd95a4754cffdbbc29faadfc951d7f728450b146657`.
+  Launch instance `34361-1793535650460` is running with payload PID 26379,
+  process group 26379, and app-server PID 26384 from the new artifact.
+  installed_validation: PID 26379 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the new artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces

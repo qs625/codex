@@ -1486,3 +1486,50 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round125 installed-effective addendum
+
+- `5dde5e9984` deletes the zero-caller `countDirtySettingsFields` export after
+  confirming no production, test, source-assertion, dynamic, package,
+  declaration, generated, schema, or protocol seam. Its original introduction
+  had no later caller and its deletion removes no initialization side effect.
+- `493a1756ce` makes the module-only `capitalize` helper private while
+  preserving its implementation, status-label caller, sidebar/project/thread
+  ordering, and UI. `e07d192765` makes
+  `MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS` private while preserving value 3, its
+  planner default, bounded retry, measurement completion, priority-scroll
+  suppression, and conversation UI. All three fixed reviewers passed before
+  validation.
+- Settings/config focused tests pass 28/28; thread/sidebar focused tests pass
+  359/359; Conversation/scroll/virtualization focused tests pass. Full
+  frontend typecheck remains at four diagnostics across the three retained
+  contract files; production frontend builds pass with 435 modules and only
+  the existing >500 kB chunk warning. Exact-base builds prove the two export
+  narrowings produce byte-identical dist. Removing the dead Settings export
+  changes the SettingsPanel chunk and its hashed references, so the merged
+  tranche was delivered rather than recorded as runtime-zero-diff. Target
+  formatting passes where the base is clean; SettingsPanel and thread retain
+  exact-base Prettier drift without broad formatting churn.
+- Canonical source `608f7c33149945321ea8dd621382844198ca7c36` produced complete
+  Runtime Capsule
+  `sha256:a1c710e20a4efa974a22c5d3c8bd8d9618c548058a2f7859a5a8963427c81aa7`.
+  Manifest schema 2 has 293 entries, exact build source identity, target
+  `darwin-arm64`, executable payload/app-server entries, and the
+  `cooperative-observed-v1` contract with all four prohibited behaviors.
+  Installed deep strict code-sign verification passes. The release app-server
+  hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
+- Restart `call_8f2d5daac9de4d7d8d70620182b5fd05` committed activation
+  `584fae03-00ba-406b-9c54-6989e8df0190` at
+  `2026-11-01T12:20:48.240Z`. The new release is external current, selected,
+  committed, and active; Round124 is external previous. Launch instance
+  `34361-1793535650460` runs payload PID 26379, PGID 26379, and app-server PID
+  26384 from the new artifact.
+- PID 26379 owns the CDP listener. The attached renderer loads from the new
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
