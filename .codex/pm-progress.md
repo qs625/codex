@@ -12,55 +12,22 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round98-right-panel-fixture-debt
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round98-right-panel-fixture-debt`
-  task_type: bounded RightPanel test-fixture contract repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
-  base_commit: `f7eb51d5d`
-  status: in_progress
-  next_action: merge canonical TerminalPanel fix `c87fed816`, repair the seven remaining same-file fixtures, obtain final fixed-reviewer PASS over the complete test diff, and validate against the newly inventoried full TypeScript baseline
-  validation: initial fixed reviewer PASS; focused tests 125/125 PASS; stage commit and prior canonical merge clean
-  commit: stage `655b68548`; canonical merge `442749489`
-- id: round98-right-panel-context-null-normalization
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round98-right-panel-context-null-normalization`
-  task_type: production optional-to-nullable component-boundary repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/RightPanel.tsx`
-  base_commit: `4ed9e2f7a`
-  status: merged_pending_capsule
-  next_action: include the renderer change in Round98 combined canonical validation and risk-appropriate Capsule delivery after the dependent test tranche closes
-  validation: fixed reviewer Final PASS; RightPanel tests 125/125; production diagnostic gone; production build, Prettier, and diff check PASS
-  commit: `8714a3bf0`; merged as `e156edc8e`
-- id: round98-terminal-panel-type-debt
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round98-terminal-panel-type-debt`
-  task_type: bounded production TerminalPanel type-contract repair
-  depends_on: round98-right-panel-context-null-normalization
-  files: `apps/root-worker-prototype/src/components/TerminalPanel.tsx`
-  base_commit: `85470a2a4`
-  status: merged_pending_capsule
-  next_action: include the production renderer change in Round98 combined canonical validation and Capsule delivery after the dependent test tranche closes
-  validation: fixed reviewer Final PASS; TerminalPanel/replay tests 28/28; target diagnostics gone; production build, Prettier, and diff check PASS
-  commit: `ab7b8fc76`; merged as `c87fed816`
+No active code-health tranche. Round98 is installed-effective; select the next
+bounded tranche from the authoritative 100-diagnostic / 22-file TypeScript
+baseline only after checkout synchronization and fresh caller inventory.
 
 ## Installed Runtime Slice
 
-- release: `sha256:92e7f103aacacc4478f5332f38d165aedb7e86acecbe9edc14c529c2d0520468`
-  source_commit: `b064b4cb90578929b658127b5e440cf25256b27f`
+- release: `sha256:ac5e5fcd3191d3379d82e8cfd3f05badb0c739af74e6e972dfc28c187d3bf728`
+  source_commit: `b35a228364a6de5979b8c20e88107cd2d4310af2`
   status: installed_effective
-  committed_at: `2026-11-01T05:27:32.082Z`
-  restart_request: `call_3d97e5e82249469eb5b5d8ec8e984421`
-  activation: Launcher result `committed_active`; control activation ID `1914271e-22c1-4bc1-bf65-172894f306cb`.
-  included_changes: Round97 aligns Panels and Conversation test fixtures with current contracts without casts or weakened assertions, and gives the composer App DOM annotation branch a sound file-private outer-union predicate. Fixture values, assertions, ordinal sorting, comment fallback, DOM, and remove/reopen callbacks remain unchanged.
-  build_validation: All fixed reviewers passed. Canonical combined focused tests 121/121, AppAnnotation browser regression 1/1, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains non-clean, but all Round97 Conversation/Panels fixture and Panels ordinal errors are gone; remaining diagnostics are confined to known `RightPanel.test.tsx` fixture debt.
+  committed_at: `2026-11-01T06:00:57.250Z`
+  restart_request: `call_957bd9c5dd7046b4a30520005dc0fb81`
+  activation: Launcher result `committed_active`; control activation ID `2b8ea71c-9887-48e0-8545-f79b0340065d`.
+  included_changes: Round98 normalizes omitted RightPanel context items to the existing nullable child boundary, repairs TerminalPanel's derived tab type and explicit null/click-handler control-flow boundaries, and aligns all RightPanel test fixtures with current contracts. Context identity, empty/unavailable UI, terminal replay/focus/IPC/async ordering, fixture values, and 708 assertions remain unchanged.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 153/153, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains non-clean at an authoritative 100 diagnostics across 22 files; `RightPanel.tsx`, `TerminalPanel.tsx`, and `RightPanel.test.tsx` have zero diagnostics and no non-target diagnostic was added by the fixture tranche.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round96 `sha256:66994630563bbc3ec87ac1058cbc0515a80d09320a7b6469646ee6ad2c881100`. Payload PID 97034 and app-server PID 97040 run from the new artifact.
+  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round97 `sha256:92e7f103aacacc4478f5332f38d165aedb7e86acecbe9edc14c529c2d0520468`. Payload PID 4352 and app-server PID 4426 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
