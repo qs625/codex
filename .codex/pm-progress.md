@@ -12,7 +12,23 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round132-rollout-session-meta-visibility`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch
+  `refactor/round132-rollout-session-meta-visibility`; task_type `code_health`;
+  depends_on `none`; files `codex-rs/rollout/src/metadata.rs` only plus
+  read-only caller inventory; base_commit `0cbde5099`; status `in_progress`;
+  next_action narrow `builder_from_session_meta` to private after fixed
+  reviewer PASS, then run focused validation; validation pending; commit
+  pending.
+- `round132-memory-phase1-failure-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round132-memory-phase1-failure-visibility`; task_type
+  `code_health`; depends_on `none`; files
+  `codex-rs/memory-service/src/write/phase1.rs` only plus read-only caller
+  inventory; base_commit `0cbde5099`; status `in_progress`; next_action narrow
+  `phase1::result::failed` from crate visibility to parent-module visibility
+  after fixed reviewer PASS, then run focused validation; validation pending;
+  commit pending.
 
 ## Installed Runtime Slice
 
