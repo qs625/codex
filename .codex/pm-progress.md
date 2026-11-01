@@ -12,7 +12,25 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None.
+- `round139-realtime-audit`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/realtime/src/**` read-only plus complete
+  workspace callers; base_commit `3d6d99e91`; status `in_progress`; next_action
+  return one caller-complete deletion/visibility candidate or explicit NO-GO;
+  validation not applicable; commit pending only after candidate selection.
+- `round139-ollama-audit`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/ollama/src/**` read-only plus complete
+  workspace callers; base_commit `3d6d99e91`; status `in_progress`; next_action
+  return one caller-complete deletion/visibility candidate or explicit NO-GO;
+  validation not applicable; commit pending only after candidate selection.
+- `round139-compact-service-audit`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/compact-service/src/**` read-only plus
+  complete workspace callers; base_commit `3d6d99e91`; status `in_progress`;
+  next_action return one caller-complete deletion/visibility candidate or
+  explicit NO-GO; validation not applicable; commit pending only after
+  candidate selection.
 
 ## Installed Runtime Slice
 
