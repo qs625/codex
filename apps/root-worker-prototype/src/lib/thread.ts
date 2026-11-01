@@ -20,14 +20,6 @@ export function pickInitialThread(threads: Thread[]) {
   );
 }
 
-export function pickInitialRootThread(threads: Thread[]) {
-  return pickInitialThread(
-    threads.filter(
-      (thread) => isRootThread(thread) && getThreadPath(thread) === "/root",
-    ),
-  );
-}
-
 export function buildAgentTree(
   threads: Thread[],
   selectedTreeRootId: string | null,
@@ -421,13 +413,6 @@ export function mergeDefaultCollapsedProjectIds(
     : nextCollapsedProjectIds;
 }
 
-export function buildTodoItems(
-  threads: Thread[],
-  filter: TaskFilter,
-): TodoCardItem[] {
-  return filterTodoItems(buildTodoCardItems(threads), filter);
-}
-
 export function buildCurrentThreadTodoItems(
   threads: Thread[],
   selectedThreadId: string | null,
@@ -539,13 +524,6 @@ export function getParentThreadId(thread: Thread): string | null {
 
 export function isRootThread(thread: Thread) {
   return !getParentThreadId(thread);
-}
-
-export function getTreeRootThreadId(threads: Thread[], threadId: string) {
-  return getTreeRootThreadIdFromIndex(
-    new Map(threads.map((thread) => [thread.id, thread])),
-    threadId,
-  );
 }
 
 export function selectThreadTreeSession(
