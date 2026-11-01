@@ -507,12 +507,12 @@ export type ThreadLifecycleActiveFlag =
   | "waitingOnApproval"
   | "waitingOnUserInput";
 
-export type ThreadLifecycleWaitReason =
+type ThreadLifecycleWaitReason =
   | "child"
   | "command"
   | "eventSubscription";
 
-export type ThreadLifecycleFinalStatus =
+type ThreadLifecycleFinalStatus =
   | { type: "completed"; lastAgentMessage?: string | null }
   | { type: "errored"; message?: string | null }
   | { type: "interrupted" }
