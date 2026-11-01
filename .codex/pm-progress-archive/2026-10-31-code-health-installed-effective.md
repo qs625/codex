@@ -1561,3 +1561,55 @@ reported as retained risk rather than misrepresented as clean.
   The installed-effective release remains Round125
   `sha256:a1c710e20a4efa974a22c5d3c8bd8d9618c548058a2f7859a5a8963427c81aa7`
   from source `608f7c33149945321ea8dd621382844198ca7c36`.
+
+## Round127 installed-effective addendum
+
+- `9809455fce` makes `ThreadMessageSubmissionGate` module-private while
+  preserving the public factory's inferred return shape, WeakSet identity,
+  pending-attempt single-flight gate, accepted/failed draft ownership,
+  send/apply/consume ordering, error recovery, and UI. `0d5952486` makes
+  `pickInitialThread` and `isProjectRootThread` module-private while preserving
+  updated-at ordering, empty fallback, normalized project cwd and chat-compat
+  exclusion, bootstrap/sidebar selection, completion notification, and UI.
+- `e4d78b9c9e` deletes the unreachable `unsupportedTargetBoundPolicy` helper.
+  The symbol had only its definition, no call, registration, export, object
+  property, dynamic/string access, test, source assertion, or initialization
+  side effect. Historical evidence shows its two policy-entry calls were
+  removed earlier. Adjacent unsupported-action detection, classification,
+  evidence, target-bound enforcement, risk confirmation, native dispatch,
+  trace, error and UI paths remain unchanged. All three fixed reviewers passed
+  before validation.
+- Send-message focused tests pass 10/10; thread/AgentTree/sidebar focused tests
+  pass 364/364; canonical combined coverage passes 369/369. Computer Use and
+  macOS native focused suites and syntax checks pass. Full frontend typecheck
+  remains at the same four diagnostics across `conversation.ts`,
+  `sendMessagePayload.ts`, and `workspaceObjectDrag.ts`; production build
+  passes with 435 modules and only the existing >500 kB warning. Exact-base
+  builds prove all three TypeScript export narrowings are runtime/dist
+  byte-identical. The Electron helper deletion changes shipped
+  `computerUse.cjs`, so full Capsule delivery was required.
+- Canonical source `9076e887f43ebfd75e99beeb7e33acbedfbe7b5e` produced complete
+  Runtime Capsule
+  `sha256:1e0e025890169f5f3ab309070214074c85b1741744c9bfef0f4f9743e3d0ed8c`.
+  Manifest schema 2 has 293 entries, exact source identity, target
+  `darwin-arm64`, executable payload/app-server entries, and the
+  `cooperative-observed-v1` contract with all four prohibited behaviors.
+  Installed deep strict code-sign verification passes. The release app-server
+  hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
+- Restart `call_02a8d3c95eb54ac8b891ae234b1e327e` committed activation
+  `f8bf1455-b0cd-41b9-9235-076250d67b8e` at
+  `2026-11-01T12:51:45.842Z`. The new release is external current, selected,
+  committed, and active; Round125 is external previous. Launch instance
+  `34361-1793537508075` runs payload PID 46368, PGID 46368, and app-server PID
+  46372 from the new artifact.
+- PID 46368 owns the CDP listener. The attached renderer loads from the new
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Browser, and Terminal surfaces restored. Installed
+  `computer.permissions_status` returns `ok: true`, stable helper identity,
+  Accessibility trusted, and Screen Recording granted.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.

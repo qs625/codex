@@ -12,79 +12,53 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round127-send-message-submission-gate-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch
-  `refactor/round127-send-message-submission-gate-surface`; task_type
-  `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/sendMessageFlow.ts` only plus read-only
-  caller inventory; base_commit `dcfbb23e6`; status `in_progress`;
-  next_action audit `ThreadMessageSubmissionGate` for safe module-private
-  narrowing or explicit NO-GO; validation pending; commit pending.
-- `round127-thread-root-selection-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round127-thread-root-selection-surface`; task_type `code_health`;
-  depends_on `none`; files `apps/root-worker-prototype/src/lib/thread.ts` only
-  plus read-only caller inventory; base_commit `dcfbb23e6`; status
-  `in_progress`; next_action audit `pickInitialThread` and
-  `isProjectRootThread` for safe module-private narrowing or explicit
-  per-symbol NO-GO; validation pending; commit pending.
-- `round127-computer-use-dead-policy-helper`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round127-computer-use-dead-policy-helper`; task_type
-  `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/electron/computerUse.cjs` only plus read-only
-  caller inventory; base_commit `dcfbb23e6`; status `in_progress`;
-  next_action audit zero-reference `unsupportedTargetBoundPolicy` for safe
-  deletion or explicit NO-GO while preserving all Computer Use policy and
-  security behavior; validation pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:a1c710e20a4efa974a22c5d3c8bd8d9618c548058a2f7859a5a8963427c81aa7`
-  source_commit: `608f7c33149945321ea8dd621382844198ca7c36`
+- release: `sha256:1e0e025890169f5f3ab309070214074c85b1741744c9bfef0f4f9743e3d0ed8c`
+  source_commit: `9076e887f43ebfd75e99beeb7e33acbedfbe7b5e`
   status: installed_effective
-  committed_at: `2026-11-01T12:20:48.240Z`
-  restart_request: `call_8f2d5daac9de4d7d8d70620182b5fd05`
+  committed_at: `2026-11-01T12:51:45.842Z`
+  restart_request: `call_02a8d3c95eb54ac8b891ae234b1e327e`
   activation: Launcher result `committed_active`; control activation ID
-  `584fae03-00ba-406b-9c54-6989e8df0190`.
-  included_changes: Round125 deletes the zero-caller
-  `countDirtySettingsFields` export and makes `capitalize` and
-  `MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS` module-private. Settings behavior,
-  status labels, sidebar/project/thread ordering, focused-scroll retry limit
-  and measurement behavior, APIs, schemas, IPC, persistence, security
-  boundaries, and user-visible behavior remain unchanged.
-  build_validation: All three fixed reviewers passed. Settings/config focused
-  tests pass 28/28; thread/sidebar focused tests pass 359/359;
-  Conversation/scroll/virtualization focused tests pass;
-  full frontend typecheck remains at the four known diagnostics across three
-  retained contract files; production frontend build passes with 435 modules
-  and only the existing >500 kB chunk warning. Exact-base builds prove the two
-  export narrowings produce byte-identical dist; removing the dead Settings
-  export changes the shipped SettingsPanel chunk and its hashed references,
-  so a complete authoritative Capsule was built and installed. Diff, symbol,
-  package/schema/protocol guards and installed deep strict code-sign
-  verification pass.
+  `f8bf1455-b0cd-41b9-9235-076250d67b8e`.
+  included_changes: Round127 deletes the unreachable
+  `unsupportedTargetBoundPolicy` helper and makes
+  `ThreadMessageSubmissionGate`, `pickInitialThread`, and
+  `isProjectRootThread` module-private. The deletion removes no initialization
+  side effect or reachable policy path. Submission gating, thread selection
+  and project-root identity, Computer Use classification, confirmation,
+  target-bound enforcement, native dispatch, evidence, trace, errors, APIs,
+  schemas, IPC, persistence, security boundaries, recovery liveness, and UI
+  behavior remain unchanged.
+  build_validation: All three fixed reviewers passed before validation.
+  Canonical send-message/thread/AgentTree/sidebar focused tests pass 369/369;
+  Computer Use and macOS native focused suites plus syntax checks pass.
+  Owner current/exact-base builds prove the three TypeScript export narrowings
+  produce byte-identical production dist. Full frontend typecheck remains at
+  the same four known diagnostics across three retained contract files.
+  Production frontend build passes with 435 modules and only the existing
+  >500 kB chunk warning. The dead Electron helper removal changes the shipped
+  `computerUse.cjs`, so a complete authoritative Capsule was built and
+  installed. Diff, symbol, package/schema/protocol/security guards and
+  installed deep strict code-sign verification pass.
   The release app-server hash remains
   `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
   manifest: Schema 2, exact source commit, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
   launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round124
-  `sha256:cb49542d9a4a1e0b4d1e3dd95a4754cffdbbc29faadfc951d7f728450b146657`.
-  Launch instance `34361-1793535650460` is running with payload PID 26379,
-  process group 26379, and app-server PID 26384 from the new artifact.
-  installed_validation: PID 26379 owns the `127.0.0.1:9222` CDP listener.
+  running active launch; external previous is Round125
+  `sha256:a1c710e20a4efa974a22c5d3c8bd8d9618c548058a2f7859a5a8963427c81aa7`.
+  Launch instance `34361-1793537508075` is running with payload PID 46368,
+  process group 46368, and app-server PID 46372 from the new artifact.
+  installed_validation: PID 46368 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the new artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
-  restored.
-  merged_only_after_install: Round126 is merged on main after this installed
-  source commit. It makes five frontend declarations module-private without
-  changing implementation or callers. Canonical and exact-base production
-  builds both pass with 435 modules, and their dist trees are byte-identical,
-  so Round126 is runtime-zero-diff and intentionally requires no new Capsule
-  or restart.
+  restored. Installed `computer.permissions_status` returns `ok: true`, stable
+  helper identity, Accessibility trusted, and Screen Recording granted.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
 
 ## Retained Decisions and Debt
