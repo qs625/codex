@@ -12,64 +12,41 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round120-goal-update-type-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round120-goal-update-types`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
-  base_commit `b280eb711`; status `in_progress`; next_action audit
-  `ThreadGoalUpdateAction` and `ThreadGoalUpdateSource` with their aggregate
-  owner for one safe narrowing group or explicit NO-GO; validation pending;
-  commit pending.
-- `round120-agent-module-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round120-agent-module-visibility`;
-  task_type `code_health`; depends_on `none`; files
-  `codex-rs/thread-service/src/agent/mod.rs` only plus read-only caller
-  inventory; base_commit `b280eb711`; status `in_progress`; next_action audit
-  `agent_resolver`, `job_tools`, and `spawn_support` module visibility for one
-  safe narrowing group or explicit per-module NO-GO; validation pending;
-  commit pending.
-- `round120-composer-empty-draft-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round120-composer-empty-draft-surface`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/composerDraft.ts` only plus read-only
-  caller inventory; base_commit `b280eb711`; status `in_progress`; next_action
-  audit `EMPTY_COMPOSER_DRAFT` and adjacent public/private surface for one
-  smallest export narrowing or explicit NO-GO; validation pending; commit
-  pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:c78fa14a1a0917a0cc2197b89c09a5a778c28817e817cdf367ab1d31dedbdc3f`
-  source_commit: `a29cc4fc6240cca2ef6bbafcf6c2de61ab2ed1fc`
+- release: `sha256:00d3b0901d3d7e5dbfee834c00607645533862ef87fea38e2d3b7b0cc55207f7`
+  source_commit: `646a4e2228e3475238151c3c275401c6033e0707`
   status: installed_effective
-  committed_at: `2026-11-01T10:21:57.348Z`
-  restart_request: `call_54271d6a327a4962bdbee1a0d4835311`
+  committed_at: `2026-11-01T10:49:45.741Z`
+  restart_request: `call_ab1c9f4faa6249c9bd42d4464f642217`
   activation: Launcher result `committed_active`; control activation ID
-  `74398643-f8c4-4a30-ac2c-a1504bea5c76`.
-  included_changes: Rounds112-118 narrow eleven aggregate-only frontend
-  subtype exports and two module-owned annotation geometry constants, and
-  deduplicate the local agent-target error projection. Aggregate shapes,
-  geometry values, resolver routing/error semantics, APIs, schemas, IPC,
-  persistence, security boundaries, and runtime behavior remain unchanged.
+  `1997c62f-3981-4c7e-b227-85ed9b4ad34c`.
+  included_changes: Round120 narrows two aggregate-only goal-update subtypes,
+  three agent child modules, and the composer empty-draft singleton to their
+  minimum module boundaries. Aggregate shapes, Rust descendant access,
+  singleton identity, APIs, schemas, IPC, persistence, security boundaries,
+  and runtime behavior remain unchanged.
   build_validation: All three fixed reviewers passed. Canonical frontend
-  focused tests pass 98/98 for Round118; full frontend typecheck remains at the
-  four known diagnostics across three retained contract files; production
-  frontend build passes with 435 modules and only the existing >500 kB chunk
-  warning. Six focused thread-service resolver tests pass with
-  `RUST_MIN_STACK=16777216`; non-release app-server build, authoritative
+  focused suites pass 540/540 and 43/43 for the two frontend tranches; full
+  frontend typecheck remains at the four known diagnostics across three
+  retained contract files; production frontend builds pass with 435 modules
+  and only the existing >500 kB chunk warning. The focused spawn-support test,
+  `cargo check -p thread-service`, non-release app-server build, authoritative
   release Capsule build, diff checks, and installed deep strict code-sign
-  verification pass. Both Round118 frontend changes preserve runtime emit or
-  complete production dist bytes.
+  verification pass. Frontend runtime emit/dist bytes are unchanged, and the
+  release app-server hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
   manifest: Schema 2, exact source commit, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
   launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round111
-  `sha256:d88d258340d9bb6511ab8034b508742a5af7d957b1924bfbe36a2104ef0488ea`.
-  Launch instance `34361-1793528519625` is running with payload PID 97126,
-  process group 97126, and app-server PID 97130 from the new artifact.
-  installed_validation: PID 97126 owns the `127.0.0.1:9222` CDP listener.
+  running active launch; external previous is Round118
+  `sha256:c78fa14a1a0917a0cc2197b89c09a5a778c28817e817cdf367ab1d31dedbdc3f`.
+  Launch instance `34361-1793530187968` is running with payload PID 4284,
+  process group 4284, and app-server PID 4289 from the new artifact.
+  installed_validation: PID 4284 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the new artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
