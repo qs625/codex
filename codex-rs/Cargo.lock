@@ -4131,18 +4131,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "compact-service"
-version = "0.0.0"
-dependencies = [
- "codex-utils-absolute-path",
- "codex-utils-output-truncation",
- "compact-service-api",
- "pretty_assertions",
- "tempfile",
- "tokio",
-]
-
-[[package]]
 name = "compact-service-api"
 version = "0.0.0"
 dependencies = [
@@ -13488,7 +13476,6 @@ dependencies = [
  "codex-workflow-api",
  "command-service",
  "command-service-api",
- "compact-service",
  "compact-service-api",
  "config-service",
  "core_test_support",
