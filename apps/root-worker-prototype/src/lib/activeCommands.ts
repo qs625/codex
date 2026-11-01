@@ -14,7 +14,7 @@ export function isRunningCommandExecutionStatus(status: string) {
   return normalized === "running" || normalized === "inprogress";
 }
 
-export function isCommandExecutionItem(
+function isCommandExecutionItem(
   item: ThreadItem,
 ): item is CommandExecutionItem {
   return item.type === "commandExecution";
@@ -53,7 +53,7 @@ export function countActiveCommandItemsWithProcess(
   ).length;
 }
 
-export function dedupeCommandExecutionItems(items: ThreadItem[]) {
+function dedupeCommandExecutionItems(items: ThreadItem[]) {
   const itemsById = new Map<string, CommandExecutionItem>();
   for (const item of items) {
     if (isCommandExecutionItem(item)) {
