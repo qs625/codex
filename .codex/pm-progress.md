@@ -12,8 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round102 is merged and verified with no Runtime Capsule delivery
-  required; the installed Round101 Runtime remains current.
+- id: `round103-context-inspector-browser-regression`
+  owner: `owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round103-context-inspector-browser-regression`
+  task_type: `test-debt repair`
+  depends_on: `Round102 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/contextInspector.browser-regression.ts`
+  base_commit: `5d0696a7a590394953658f546880c1d0a0cf5e21`
+  status: `dispatching`
+  next_action: `Inventory nullable browser text reads and their runtime guards, preserve exact browser assertions, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
+- id: `round103-composer-draft-fixtures`
+  owner: `owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round103-composer-draft-fixtures`
+  task_type: `test-debt repair`
+  depends_on: `Round102 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/composerDraft.test.ts`
+  base_commit: `5d0696a7a590394953658f546880c1d0a0cf5e21`
+  status: `dispatching`
+  next_action: `Inventory Browser/App annotation draft fixtures against the authoritative composer contract, preserve values and assertions, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
+- id: `round103-send-message-flow-callbacks`
+  owner: `owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round103-send-message-flow-callbacks`
+  task_type: `test-debt repair`
+  depends_on: `Round102 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/sendMessageFlow.test.ts`
+  base_commit: `5d0696a7a590394953658f546880c1d0a0cf5e21`
+  status: `dispatching`
+  next_action: `Inventory four callback fixtures and synchronous mutation/control-flow assumptions, preserve ordering and assertions, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
 
 ## Installed Runtime Slice
 
