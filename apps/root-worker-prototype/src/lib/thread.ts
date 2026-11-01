@@ -1690,7 +1690,7 @@ function dropLegacyOrphanCommandOutputPlaceholders(items: ThreadItem[]) {
   return items.filter((item) => !isLegacyOrphanCommandOutputPlaceholder(item));
 }
 
-export function mergeTurn(existing: Turn, next: Turn): Turn {
+function mergeTurn(existing: Turn, next: Turn): Turn {
   const existingItems = existing.items.map(normalizeThreadItemSnapshot);
   const nextItems = next.items.map(normalizeThreadItemSnapshot);
   const mergedItems = mergeTurnItemsFromSnapshot(
@@ -2460,7 +2460,7 @@ function allocationSafeValuesEqual(left: unknown, right: unknown): boolean {
   return true;
 }
 
-export function normalizeThreadCompactionState(thread: Thread): Thread {
+function normalizeThreadCompactionState(thread: Thread): Thread {
   const latestActiveSubscriptionTurn = thread.turns
     .filter(isActiveSubscriptionsTurn)
     .at(-1);
@@ -2897,7 +2897,7 @@ export function applyOrQueueInitializedThreadUpdate(
   );
 }
 
-export function isTurnInFlight(turn: Turn) {
+function isTurnInFlight(turn: Turn) {
   return turn.status === "running" || turn.status === "inProgress";
 }
 
