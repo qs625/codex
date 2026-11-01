@@ -12,8 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round100 is installed-effective; the next bounded tranche has not yet
-  been selected.
+- id: round101-conversation-projection-contract
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round101-conversation-projection-contract`
+  task_type: production conversation display projection type-debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/conversation.ts`
+  base_commit: `46bf52172`
+  status: dispatched
+  next_action: inventory both authoritative item/source contracts and all display callers; implement only behavior-preserving single-file repairs after fixed reviewer PASS, otherwise close as NO-GO
+  validation: pending
+  commit: pending
+- id: round101-thread-null-identity-boundary
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round101-thread-null-identity-boundary`
+  task_type: production thread identity/control-flow type-debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/thread.ts`
+  base_commit: `46bf52172`
+  status: dispatched
+  next_action: inventory the two nullable identities, required-string consumer boundary, replay/live callers, and existing guards; implement only a behavior-preserving repair after fixed reviewer PASS, otherwise close as NO-GO
+  validation: pending
+  commit: pending
+- id: round101-workspace-object-drag-discriminants
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round101-workspace-object-drag-discriminants`
+  task_type: production DOM drag compatibility and discriminated-payload type-debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/workspaceObjectDrag.ts`
+  base_commit: `46bf52172`
+  status: dispatched
+  next_action: inventory DataTransfer type-list compatibility, payload producers/consumers, and all kind-specific required fields; implement only a behavior-preserving repair after fixed reviewer PASS, otherwise close as NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
