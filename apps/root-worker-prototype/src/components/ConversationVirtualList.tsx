@@ -295,8 +295,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   const measurementBatcherRef = useRef<ReturnType<
     typeof createConversationCellMeasurementBatcher
   > | null>(null);
-  if (measurementBatcherRef.current === null) {
-    measurementBatcherRef.current = createConversationCellMeasurementBatcher({
+  let measurementBatcher = measurementBatcherRef.current;
+  if (measurementBatcher === null) {
+    measurementBatcher = createConversationCellMeasurementBatcher({
       cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
       measure: (element) =>
         element.isConnected
@@ -306,6 +307,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         handleCellMeasurementsRef.current(measurements),
       requestFrame: (callback) => window.requestAnimationFrame(callback),
     });
+    measurementBatcherRef.current = measurementBatcher;
   }
 
   function markPendingInternalScrollTop(
@@ -388,9 +390,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   );
   const indexedCellsById = useMemo(
     () =>
-      new Map(
-        cells.map((cell, index) => [cell.id, { cell, index }] as const),
-      ),
+      new Map(cells.map((cell, index) => [cell.id, { cell, index }] as const)),
     [cells],
   );
   layoutRef.current = layout;
@@ -666,9 +666,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     [layout, viewport],
   );
 
-  function handleCellMeasurements(
-    measurements: ConversationCellMeasurement[],
-  ) {
+  function handleCellMeasurements(measurements: ConversationCellMeasurement[]) {
     const container = containerRef.current;
     const metrics = container
       ? {
@@ -774,7 +772,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
               key={conversationCellInstanceKey(conversationKey, cell.id)}
               cellId={cell.id}
               highlighted={cell.id === highlightedCellId}
-              measurementBatcher={measurementBatcherRef.current}
+              measurementBatcher={measurementBatcher}
               searchCurrent={cell.id === searchCurrentCellId}
               searchMatch={searchMatchCellIds.has(cell.id)}
               top={layout.offsets[index] ?? 0}
@@ -878,10 +876,7 @@ function renderConversationCell(
 
   if (cell.kind === "artifact") {
     return (
-      <ArtifactRow
-        entry={cell.entries[0]}
-        onOpenUserLink={onOpenArtifactUrl}
-      />
+      <ArtifactRow entry={cell.entries[0]} onOpenUserLink={onOpenArtifactUrl} />
     );
   }
 
