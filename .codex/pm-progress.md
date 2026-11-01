@@ -12,7 +12,29 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round123-config-field-type-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round123-config-field-type`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/configSettings.ts` only plus read-only
+  caller inventory; base_commit `2eb36e566`; status `in_progress`; next_action
+  audit `ConfigFieldDefinition` for safe module-private narrowing or explicit
+  NO-GO; validation pending; commit pending.
+- `round123-root-module-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round123-root-module-visibility`; task_type `code_health`;
+  depends_on `none`; files `codex-rs/thread-service/src/lib.rs` only plus
+  read-only caller inventory; base_commit `2eb36e566`; status `in_progress`;
+  next_action audit `utils`, inline `mentions`, and `runtime_shell_snapshot`
+  crate-root child visibility for the smallest safe narrowing or explicit
+  per-module NO-GO; validation pending; commit pending.
+- `round123-conversation-scroll-type-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round123-conversation-scroll-type`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/conversationScroll.ts` only plus
+  read-only caller inventory; base_commit `2eb36e566`; status `in_progress`;
+  next_action audit `ConversationScrollMetrics` for safe module-private
+  narrowing or explicit NO-GO; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
