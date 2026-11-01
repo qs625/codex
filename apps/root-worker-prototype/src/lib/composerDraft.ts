@@ -52,7 +52,7 @@ export function annotationOnlyComposerDraft(
   };
 }
 
-export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
+const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   text: "",
   skills: [],
   images: [],
