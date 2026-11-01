@@ -9,55 +9,20 @@ Capsule delivery. Stop new work at 10:00 and complete the final audit.
 
 ## Active Work
 
-- id: round90-rust-local-boundary-audit
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round90-rust-local-boundary-audit`
-  task_type: bounded Rust caller-complete visibility/dead-path audit
-  depends_on: none
-  files: one small Rust module outside telemetry selected after caller/history inventory
-  base_commit: `a4d5c81e9`
-  status: merged_pending_capsule_delivery
-  next_action: include in Round90 canonical validation and installed delivery
-  validation: caller/re-export/feature/macro/generated/history inventory and fixed reviewer PASS; owner validation PASS; canonical cloud-tasks tests and client check PASS after recovering from a no-space validation interruption by cleaning 57.4 GiB of idle dev-2 Cargo cache; existing V8/WebRTC linker stderr warning retained; base/current rustfmt-equivalence isolates pre-existing import order drift
-  commit: owner `16a892917df819fb2f116f280f981833db122b94`; merge `085e85c0b`
-- id: round90-renderer-utility-boundary-audit
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round90-renderer-utility-boundary-audit`
-  task_type: bounded renderer utility caller-complete audit
-  depends_on: none
-  files: one not-previously-audited renderer utility module selected by the owner
-  base_commit: `a4d5c81e9`
-  status: merged_pending_capsule_delivery
-  next_action: include in Round90 canonical validation and installed delivery
-  validation: caller/history/package inventory and fixed reviewer PASS; owner validation PASS; canonical ContextUsage/RightPanel combined suite and production build (435 modules; only the existing >500 kB chunk warning) PASS
-  commit: owner `3345460bf0228b0a37c5293c5db7c5cc2c9a4d59`; merge `786f1ce33`
-- id: round90-node-tooling-boundary-audit
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round90-node-tooling-boundary-audit`
-  task_type: bounded Electron-independent Node tooling caller-complete audit
-  depends_on: none
-  files: one not-previously-audited non-packaging Node tooling module selected by the owner
-  base_commit: `a4d5c81e9`
-  status: merged_pending_capsule_delivery
-  next_action: include in Round90 canonical validation and installed delivery
-  validation: caller/dynamic/package/file-entry/history inventory and fixed reviewer PASS; owner validation PASS; canonical Node tests 8/8, syntax check, and production build (435 modules; only the existing >500 kB chunk warning) PASS
-  commit: owner `cf646ed46173add07b19e5fe5c1aa78cb2d7c2d8`; merge `7e72b0a2a`
+No active tranche. Round90 is installed-effective and archived.
 
 ## Installed Runtime Slice
 
-- release: `sha256:5e005f0ebe122c2729fb89c5b18ea9bc28a4f7f58bb821f7bfb4471f1e3bbd5f`
-  source_commit: `6ca340d78956f1499c506592d0effbf32e3a1a39`
+- release: `sha256:c5a9271ef134f62b4bf166227b999fd9712fe169802370e6acc0a05b54378aae`
+  source_commit: `f8fc0f672e4bb1f5a8a1f56b86ea67287565e777`
   status: installed_effective
-  committed_at: `2026-11-01T07:12:50.428+08:00`
-  restart_request: `call_26e692d1308e412bb25849d7f23b5812`
-  activation: Launcher result `committed_active`; control activation ID `16f02f9d-2115-4b92-b822-18d401415bb5`.
-  included_changes: Round89 privatizes the OTLP timeout resolver and `UserLinkDisposition`, and removes the zero-consumer `waitForFileExists` CommonJS export while preserving all function bodies, public structural contracts, DMG behavior, UI, and runtime behavior.
-  build_validation: All fixed reviewers passed. Canonical codex-otel tests (2 unit + 5 integration), crate check, Markdown 5/5, DMG tooling 14/14, browser regression 1/1 without retry, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains blocked only by pre-existing unrelated App/annotation/fixture errors.
+  committed_at: `2026-11-01T11:00:50.502+08:00`
+  restart_request: `call_6d8bca8f80944324a0a4bcaa45a73219`
+  activation: Launcher result `committed_active`; control activation ID `7b57ca2e-f30f-4098-912c-8feb619dd94a`.
+  included_changes: Round90 narrows `Tasks::task_text` to its direct parent module, privatizes the module-owned `LoadedSkillSummary` alias, and removes the zero-consumer `preparePlatformPackageResources` CommonJS export while preserving function bodies, structural contracts, packaging behavior, UI, and runtime behavior.
+  build_validation: All fixed reviewers passed. Canonical cloud-tasks tests/client check, ContextUsage/RightPanel suites, Node tooling 8/8, syntax check, production build (435 modules; only the existing >500 kB chunk warning), diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. A no-space interruption was environmental and recovered by cleaning 57.4 GiB of idle dev-2 Cargo cache. Full project typecheck remains blocked only by pre-existing unrelated App/new-thread/annotation/browser/AgentTree fixture errors; the existing V8/WebRTC duplicate-symbol linker stderr warning remains.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current; previous generation is `sha256:5ab175708803037eb729a250771623a5ac745355f5950b1374ca981f357adb87`. Payload PID 78249 and app-server PID 78260 run from the new artifact.
+  launcher: New release is external current, selected, and the running active launch; previous generation is `sha256:5e005f0ebe122c2729fb89c5b18ea9bc28a4f7f58bb821f7bfb4471f1e3bbd5f`. Payload PID 34375 and app-server PID 34441 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
