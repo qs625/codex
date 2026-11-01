@@ -12,42 +12,8 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: `round102-conversation-test-fixtures`
-  owner: `owner_dev`
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round102-conversation-test-fixtures`
-  task_type: `test-debt repair`
-  depends_on: `Round101 installed-effective`
-  files: `apps/root-worker-prototype/src/lib/conversation.test.ts`
-  base_commit: `2afd9432839fd9212ab1de8a082a33887914b6ee`
-  status: `in_progress`
-  next_action: `Inventory each diagnostic cluster, align fixtures to current production contracts without casts or assertion weakening, obtain fixed reviewer PASS, and validate.`
-  validation: `pending`
-  commit: `pending`
-- id: `round102-thread-test-contracts`
-  owner: `owner_dev_2`
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round102-thread-test-contracts`
-  task_type: `test-debt repair`
-  depends_on: `Round101 installed-effective`
-  files: `apps/root-worker-prototype/src/lib/thread.test.ts`
-  base_commit: `2afd9432839fd9212ab1de8a082a33887914b6ee`
-  status: `in_progress`
-  next_action: `Inventory stale command fields, lifecycle literals, widened fixture unions, and the missing ThreadUpdate name; use only existing authoritative contracts, obtain fixed reviewer PASS, and validate.`
-  validation: `pending`
-  commit: `pending`
-- id: `round102-thread-analysis-test-fixtures`
-  owner: `owner_dev_3`
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round102-thread-analysis-test-fixtures`
-  task_type: `test-debt repair`
-  depends_on: `Round101 installed-effective`
-  files: `apps/root-worker-prototype/src/lib/threadAnalysis.test.ts`
-  base_commit: `2afd9432839fd9212ab1de8a082a33887914b6ee`
-  status: `in_progress`
-  next_action: `Prove stale commandActions fields are behaviorally unconsumed and resolve the idle lifecycle fixture from authoritative semantics; obtain fixed reviewer PASS and validate.`
-  validation: `pending`
-  commit: `pending`
+- None. Round102 is merged and verified with no Runtime Capsule delivery
+  required; the installed Round101 Runtime remains current.
 
 ## Installed Runtime Slice
 
@@ -66,6 +32,12 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round102 confirmed a pre-existing cross-layer contract drift: generated
+  `app-server-protocol/schema/typescript/ThreadItem.ts` still declares
+  `commandActions` while the current frontend `ThreadItem.commandExecution`
+  contract and its production consumers do not. Round102 changed only
+  frontend test fixtures and did not modify generated or production contracts.
+  Any repair requires a separate schema ownership and generation audit.
 - Round101 workspace-object drag is a caller-complete single-file NO-GO.
   Legacy raw browser/terminal values intentionally produce kind-only payloads,
   and consumers use missing identity to select unbound routing, while the
