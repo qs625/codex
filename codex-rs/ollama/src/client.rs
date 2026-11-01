@@ -4,7 +4,6 @@ use futures::stream::BoxStream;
 use semver::Version;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
-use std::collections::VecDeque;
 use std::io;
 
 use crate::parser::pull_events_from_value;
@@ -174,7 +173,6 @@ impl OllamaClient {
 
         let mut stream = resp.bytes_stream();
         let mut buf = BytesMut::new();
-        let _pending: VecDeque<PullEvent> = VecDeque::new();
 
         // Using an async stream adaptor backed by unfold-like manual loop.
         let s = async_stream::stream! {
