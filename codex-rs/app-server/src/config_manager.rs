@@ -79,7 +79,7 @@ impl ConfigManager {
             .unwrap_or_default()
     }
 
-    pub(crate) fn current_cloud_requirements(&self) -> CloudRequirementsLoader {
+    fn current_cloud_requirements(&self) -> CloudRequirementsLoader {
         self.cloud_requirements
             .read()
             .map(|guard| guard.clone())
