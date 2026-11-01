@@ -20,9 +20,9 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
   base_commit: `f7eb51d5d`
-  status: blocked
-  next_action: preserve clean stage commit `655b68548` and merge `442749489`; resume the seven remaining same-file fixture repairs only after the newly exposed TerminalPanel production diagnostics are fixed and merged
-  validation: initial fixed reviewer PASS; focused tests 125/125 PASS; full typecheck exposed additional eligible fixtures and a separate TerminalPanel production tranche
+  status: in_progress
+  next_action: merge canonical TerminalPanel fix `c87fed816`, repair the seven remaining same-file fixtures, obtain final fixed-reviewer PASS over the complete test diff, and validate against the newly inventoried full TypeScript baseline
+  validation: initial fixed reviewer PASS; focused tests 125/125 PASS; stage commit and prior canonical merge clean
   commit: stage `655b68548`; canonical merge `442749489`
 - id: round98-right-panel-context-null-normalization
   owner: owner_dev
@@ -44,10 +44,10 @@ candidates close as explicit NO-GO.
   depends_on: round98-right-panel-context-null-normalization
   files: `apps/root-worker-prototype/src/components/TerminalPanel.tsx`
   base_commit: `85470a2a4`
-  status: in_progress
-  next_action: inventory the complete TerminalPanel diagnostic set and authoritative Electron/terminal replay/focus/callback contracts, repair the smallest coherent local typing and control-flow boundaries without casts or behavior changes, and obtain fixed reviewer PASS before validation
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: include the production renderer change in Round98 combined canonical validation and Capsule delivery after the dependent test tranche closes
+  validation: fixed reviewer Final PASS; TerminalPanel/replay tests 28/28; target diagnostics gone; production build, Prettier, and diff check PASS
+  commit: `ab7b8fc76`; merged as `c87fed816`
 
 ## Installed Runtime Slice
 
