@@ -66,6 +66,7 @@ import {
   updateThreadTurnLifecycle,
   upsertThread,
   upsertThreadMetadataPreservingTurns,
+  type ThreadUpdate,
 } from "./thread";
 import { CHAT_COMPAT_CWD_BASENAME } from "./chatCompat";
 import type {
@@ -4824,7 +4825,6 @@ test("upsertThread preserves active commands in source-proven compact snapshots"
     processId: "process-1",
     source: "agent",
     status: "inProgress",
-    commandActions: [{ type: "unknown", command: "cargo test" }],
   });
   const thread = upsertThread(
     [],
@@ -5303,7 +5303,7 @@ test("compact lifecycle preserves authoritative history and projects one stable 
       ]),
       makeTurn("turn-compact", []),
     ],
-  };
+  } satisfies Thread;
 
   const started = updateThreadItem(
     original,
@@ -6370,7 +6370,7 @@ test("authoritative hydration keeps newer live active command state", () => {
   const activeRead = {
     ...makeThread(),
     lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
-  };
+  } satisfies Thread;
   const omittedRead = { ...activeRead, activeCommandItems: undefined };
   const emptyRead = { ...activeRead, activeCommandItems: [] };
   const olderRead = {
@@ -11509,7 +11509,12 @@ test("normalizing active subscription current state updates same-length items", 
   assert.deepEqual(thread.activeSubscriptionItems, [updatedSchedule]);
 });
 
-for (const terminalStatus of ["completed", "errored", "shutdown", "notFound"]) {
+for (const terminalStatus of [
+  "completed",
+  "errored",
+  "shutdown",
+  "notFound",
+] satisfies Array<Parameters<typeof collabAgentLifecycleState>[0]>) {
   test(`updateThreadItem preserves repeated terminal collab status updates for ${terminalStatus}`, () => {
     const thread = updateThreadItem(makeThread(), "turn-1", {
       type: "collabAgentStatusUpdate",
