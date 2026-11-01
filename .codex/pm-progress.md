@@ -12,72 +12,33 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round100-context-usage-lifecycle-projection
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round100-context-usage-lifecycle-projection`
-  task_type: production lifecycle projection type-debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/contextUsage.ts`
-  base_commit: `ec483584a`
-  status: dispatched
-  next_action: inventory the authoritative collab lifecycle field and every projection caller; implement only a behavior-preserving single-file repair after fixed reviewer PASS, otherwise close as NO-GO
-  validation: pending
-  commit: pending
-- id: round100-runtime-restart-supervision-projection
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round100-runtime-restart-supervision-projection`
-  task_type: production Launcher supervision projection type-debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts`
-  base_commit: `ec483584a`
-  status: dispatched
-  next_action: inventory the authoritative supervision state and unobserved handling; implement only a behavior-preserving single-file repair after fixed reviewer PASS, otherwise close as NO-GO
-  validation: pending
-  commit: pending
-- id: round100-send-message-thread-snapshot
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round100-send-message-thread-snapshot`
-  task_type: production send-payload/thread snapshot type-debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/sendMessagePayload.ts`
-  base_commit: `ec483584a`
-  status: no_go
-  next_action: none; a sound fix requires a separate cross-file decision between nullable authoritative Thread provider identity and a distinct transient run-config/send snapshot type
-  validation: caller-complete inventory proved that tests and production require explicit provider-neutral `null`, while `Thread.modelProvider` remains required `string`; no single-file repair satisfies both contracts
-  commit: none
-- id: round100-voice-realtime-timer-ownership
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round100-voice-realtime-timer-ownership`
-  task_type: production renderer timer ownership type-debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.ts`
-  base_commit: `ec483584a`
-  status: dispatched
-  next_action: inventory the renderer timer authority and complete cleanup lifecycle; implement only a behavior-preserving single-file repair after fixed reviewer PASS, otherwise close as NO-GO
-  validation: pending
-  commit: pending
+- None. Round100 is installed-effective; the next bounded tranche has not yet
+  been selected.
 
 ## Installed Runtime Slice
 
-- release: `sha256:823bc42d20f06e8967d309f62b0d75fe3f8c49a16bafaee80fc1cec00a1b889f`
-  source_commit: `6b86cf2eb209f0c2715a3ae63c955940bb0418bc`
+- release: `sha256:c785008d5ba0bc501da59bc88dee17289be31956029975251c884b6595c0b857`
+  source_commit: `8ab44ee307ac750c87e39f2e291849fbdb7893a6`
   status: installed_effective
-  committed_at: `2026-11-01T06:18:36.687Z`
-  restart_request: `call_1034b21920c24669ab62061ed7a4ff08`
-  activation: Launcher result `committed_active`; control activation ID `37026a25-35d1-4241-bb13-b4e67d5b8575`.
-  included_changes: Round99 derives Browser annotation payload ownership from the authoritative subscribe callback, snapshots project-resource request identity after proving a non-null cwd, and adds explicit finite-number proofs for thread lifetime and durable compaction counts. Event shape, buffering/delivery, async generation/cwd/selection fencing, publication/error ordering, numeric clamping, and fallback semantics remain unchanged.
-  build_validation: All fixed reviewers passed. Canonical combined focused tests 60/60, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest hash/file verification, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck improved from 100 diagnostics across 22 files to 90 diagnostics across 19 files; all three Round99 production targets have zero diagnostics.
+  committed_at: `2026-11-01T06:37:04.698Z`
+  restart_request: `call_06498b8d545a4a4e99ceb5ebd86007b7`
+  activation: Launcher result `committed_active`; control activation ID `8c7cc4b1-42db-4438-be9a-15e6bd92a4f1`.
+  included_changes: Round100 removes a dead legacy collab-status read while preserving its fixed usage estimate, explicitly preserves prior restart progress for legal unobserved supervision, and binds voice wait timers to the renderer's numeric DOM timer authority. Context-usage values, restart evidence/phase/UI, voice timing/race/cleanup behavior, APIs, schemas, and wire values remain unchanged.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 198/198, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest hash/file verification, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck improved from 90 diagnostics across 19 files to 84 diagnostics across 16 files; all three Round100 GO production targets have zero diagnostics.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round98 `sha256:ac5e5fcd3191d3379d82e8cfd3f05badb0c739af74e6e972dfc28c187d3bf728`. Payload PID 9166 and app-server PID 9170 run from the new artifact.
+  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round99 `sha256:823bc42d20f06e8967d309f62b0d75fe3f8c49a16bafaee80fc1cec00a1b889f`. Payload PID 14170 and app-server PID 14180 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
 
 ## Retained Decisions and Debt
 
+- Round100 send-message thread snapshot is a caller-complete NO-GO in the
+  single-file scope. Authoritative `Thread.modelProvider` requires `string`,
+  while run-config selection, production send behavior, and tests require an
+  explicit provider-neutral `null`. A sound repair must either make the
+  authoritative Thread field nullable with a complete consumer/IPC audit or
+  introduce a distinct transient run-config/send snapshot type; casts,
+  omission, fallback, or an incomplete Thread are forbidden.
 - Round91 Electron-independent Node/tooling screening is a caller-complete clean NO-GO. The Computer Use MCP exports have production/file-entry/direct-test consumers and retained integration contracts; the overlay helper is a file entry; OpenAI Docs sample helpers have internal callers; `sourceAssertions.cjs` exports have direct CJS test consumers. The only newly found low-reference exports were in excluded Electron runtime scope.
 - Round88 `ActiveVoiceSession` is a caller-complete clean NO-GO. `useVoiceRealtimeController.ts` imports the alias by name and uses it in an exported helper parameter and hook session ref; privatizing it would break the current module contract.
 - Round88 Electron helper screening is a caller-complete clean NO-GO. Low-reference exports were already covered by retained audits or still have production, direct-test, compatibility, dynamic, IPC, event, package, or security contracts. The remaining `threadCreateName` helper has a live main IPC caller and direct tests; Computer Use single-reference names remain inside the previously audited native/dynamic security boundary.
