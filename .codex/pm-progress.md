@@ -20,7 +20,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round102 merged and verified`
   files: `apps/root-worker-prototype/src/lib/contextInspector.browser-regression.ts`
   base_commit: `5d0696a7a590394953658f546880c1d0a0cf5e21`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory nullable browser text reads and their runtime guards, preserve exact browser assertions, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -32,7 +32,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round102 merged and verified`
   files: `apps/root-worker-prototype/src/lib/composerDraft.test.ts`
   base_commit: `5d0696a7a590394953658f546880c1d0a0cf5e21`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory Browser/App annotation draft fixtures against the authoritative composer contract, preserve values and assertions, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -44,7 +44,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round102 merged and verified`
   files: `apps/root-worker-prototype/src/lib/sendMessageFlow.test.ts`
   base_commit: `5d0696a7a590394953658f546880c1d0a0cf5e21`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory four callback fixtures and synchronous mutation/control-flow assumptions, preserve ordering and assertions, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
