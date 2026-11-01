@@ -38,6 +38,7 @@ import type { Thread } from "../types";
 type TerminalPanelState = Awaited<
   ReturnType<Window["codexDesktop"]["getTerminalState"]>
 >;
+type TerminalPanelTabState = TerminalPanelState["tabs"][number];
 type TerminalSize = { rows: number; cols: number };
 
 /*
@@ -197,6 +198,7 @@ export function TerminalPanel({
     const request = pendingTerminalFocusRequestRef.current;
     const terminal = terminalRef.current;
     if (
+      !request ||
       !shouldApplyTerminalViewportFocusRequest({
         request,
         lastAppliedToken: lastAppliedTerminalFocusTokenRef.current,
@@ -306,6 +308,7 @@ export function TerminalPanel({
 
   useEffect(() => {
     if (
+      !focusCommandRequest ||
       !isTerminalCommandFocusRequestForThread(focusCommandRequest, thread?.id)
     ) {
       return;
@@ -1048,7 +1051,7 @@ export function TerminalPanel({
               className="browser-icon-button browser-new-tab-button"
               aria-label="New shell terminal"
               title="New shell"
-              onClick={createTerminal}
+              onClick={() => createTerminal()}
             >
               <PlusIcon />
             </button>
@@ -1079,7 +1082,7 @@ export function TerminalPanel({
                   : "Terminal session is not available."}
             </p>
             {isManagerVariant ? (
-              <button type="button" onClick={createTerminal}>
+              <button type="button" onClick={() => createTerminal()}>
                 New shell
               </button>
             ) : null}
@@ -1189,7 +1192,8 @@ function writeTerminalStatusMarker(
 
   const previous = markerRef.current;
   if (
-    previous?.tabId === tab.id &&
+    previous &&
+    previous.tabId === tab.id &&
     previous.generation === tab.generation &&
     previous.status === tab.status &&
     previous.exitCode === tab.exitCode
