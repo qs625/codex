@@ -12,27 +12,15 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round133-ansi-escape-audit`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
-  depends_on `round133-auth-audit-no-go`; files
-  `codex-rs/ansi-escape/src/**` read-only plus caller inventory; base_commit
-  `cb896268b`; status `in_progress`; next_action return one caller-complete
-  deletion/visibility candidate or explicit NO-GO; validation not applicable;
-  commit pending only if a candidate is selected.
-- `round133-shell-utils-audit`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
-  depends_on `round133-shell-audit-no-go`; files
-  `codex-rs/shell-utils/src/**` read-only plus caller inventory; base_commit
-  `cb896268b`; status `in_progress`; next_action return one caller-complete
-  deletion/visibility candidate or explicit NO-GO; validation not applicable;
-  commit pending only if a candidate is selected.
-- `round133-install-context-audit`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
-  depends_on `round133-file-search-audit-no-go`; files
-  `codex-rs/install-context/src/**` read-only plus caller inventory;
-  base_commit `cb896268b`; status `in_progress`; next_action return one
-  caller-complete deletion/visibility candidate or explicit NO-GO; validation
-  not applicable; commit pending only if a candidate is selected.
+- `round133-powershell-outcome-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round133-powershell-outcome-visibility`; task_type `code_health`;
+  depends_on `round133-shell-utils-audit`; files
+  `codex-rs/shell-utils/src/powershell_parser.rs` only plus read-only caller
+  guards; base_commit `66104852e`; status `in_progress`; next_action narrow
+  `PowershellParseOutcome` from `pub(super)` to private, obtain fixed reviewer
+  PASS before validation, then run shell-utils/check/app-server build guards;
+  validation pending; commit pending.
 
 ## Installed Runtime Slice
 
