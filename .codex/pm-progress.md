@@ -12,8 +12,18 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-No active code-health tranche. Round97 is installed-effective; select the next
-bounded tranche only after checkout synchronization and fresh caller inventory.
+- id: round98-right-panel-fixture-debt
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round98-right-panel-fixture-debt`
+  task_type: bounded RightPanel test-fixture contract repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
+  base_commit: `f7eb51d5d`
+  status: in_progress
+  next_action: inventory each current production contract behind the remaining TypeScript diagnostics, repair only stale fixture shapes/values without casts, suppression, production-type widening, or assertion weakening, and obtain fixed reviewer PASS before validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
