@@ -5,6 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type {
+  NewThreadDraft,
   ProjectAgentSidebar,
   SidebarProjectNode,
   Thread,
@@ -36,7 +37,7 @@ type ReactElementProps = {
   [key: string]: unknown;
 };
 
-const BLANK_THREAD_DRAFT = {
+const BLANK_THREAD_DRAFT: NewThreadDraft = {
   mode: "chat",
   projectPath: "",
   taskName: "",
