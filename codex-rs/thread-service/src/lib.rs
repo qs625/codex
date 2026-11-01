@@ -34,7 +34,7 @@ pub use session::turn_context::TurnContext as ThreadTurnContext;
 mod agent;
 pub use ::thread_service_api::ActiveEventSubscriptionTracker;
 mod attestation;
-pub(crate) mod code_mode_turn_bridge;
+mod code_mode_turn_bridge;
 mod codex_delegate;
 pub mod config;
 mod context;
@@ -51,7 +51,7 @@ mod installation_id;
 pub mod legacy_init_context;
 mod live_thread_presentation;
 mod mailbox;
-pub(crate) mod mention_syntax;
+mod mention_syntax;
 mod original_image_detail;
 pub(crate) mod utils;
 pub use mention_syntax::PLUGIN_TEXT_MENTION_SIGIL;
@@ -59,7 +59,7 @@ pub use mention_syntax::TOOL_MENTION_SIGIL;
 pub use utils::path_utils;
 pub mod personality_migration;
 #[doc(hidden)]
-pub(crate) mod prompt_debug;
+mod prompt_debug;
 #[doc(hidden)]
 pub use prompt_debug::build_prompt_input;
 pub(crate) mod mentions {
