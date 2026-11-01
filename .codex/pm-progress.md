@@ -20,7 +20,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round105 merged and verified`
   files: `apps/root-worker-prototype/src/lib/thread.ts`
   base_commit: `2262ae3781c94bc37d73fdd0adff53158aae0d9d`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Complete caller and dynamic-entry inventory for pickInitialRootThread, buildTodoItems, and getTreeRootThreadId; delete only proven dead definitions, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -33,7 +33,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round105 merged and verified`
   files: `apps/root-worker-prototype/src/lib/conversationFormatting.ts`
   base_commit: `2262ae3781c94bc37d73fdd0adff53158aae0d9d`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Complete caller and helper-chain inventory for formatRawJson, previewCompactSummaryText, and stringOrNumberId; delete only proven dead chains, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -46,7 +46,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round105 merged and verified`
   files: `apps/root-worker-prototype/src/lib/threadAnalysis.ts`
   base_commit: `2262ae3781c94bc37d73fdd0adff53158aae0d9d`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Complete caller, re-export, function-item, and monitor-state inventory for hasActiveMonitors; delete only if fully dead, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
