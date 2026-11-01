@@ -14,7 +14,7 @@ export type ThreadOrigin =
 /** @deprecated Morpheus product identity is Thread; use ThreadOrigin. */
 export type SessionSource = ThreadOrigin;
 
-export type SubAgentSource =
+type SubAgentSource =
   | "review"
   | "compact"
   | "memory_consolidation"
@@ -29,7 +29,7 @@ export type SubAgentSource =
       };
     };
 
-export type ThreadItemTimestamps = {
+type ThreadItemTimestamps = {
   startedAtMs?: number | null;
   completedAtMs?: number | null;
 };
@@ -435,7 +435,7 @@ export type ThreadWorkflowRunProgressEvent = {
   updatedAt: number;
 };
 
-export type ThreadContextUsageCategoryBreakdown = {
+type ThreadContextUsageCategoryBreakdown = {
   compact: number;
   skillsMetadata: number;
   concreteSkills: number;
@@ -446,7 +446,7 @@ export type ThreadContextUsageCategoryBreakdown = {
   reasoning: number;
 };
 
-export type ThreadContextUsageSkill = {
+type ThreadContextUsageSkill = {
   name: string;
   path: string;
   kind: ThreadSkillKind;
@@ -458,7 +458,7 @@ export type ThreadContextUsageToolBucket = {
   output: number;
 };
 
-export type ThreadContextUsageToolBreakdown = {
+type ThreadContextUsageToolBreakdown = {
   applyPatch: ThreadContextUsageToolBucket;
   fileOperations: ThreadContextUsageToolBucket;
   commands: ThreadContextUsageToolBucket;
@@ -498,7 +498,7 @@ export type ThreadUsage = {
   contextUsage: ThreadContextUsage | null;
 };
 
-export type ThreadStats = {
+type ThreadStats = {
   compactionCount: number;
 };
 
@@ -1161,14 +1161,14 @@ export type RightPanelView =
 
 export type FilePanelView = "preview" | "tree";
 
-export type FilePreviewImage = {
+type FilePreviewImage = {
   path: string;
   mimeType: string;
   name: string;
   byteSize: number;
 };
 
-export type FilePreviewPdf = {
+type FilePreviewPdf = {
   path: string;
   mimeType: string;
   name: string;
