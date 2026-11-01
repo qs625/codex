@@ -1345,3 +1345,49 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round122 installed-effective addendum
+
+- `e763a4cdab` makes `TerminalDisplayPreferences` module-private while
+  preserving function/React inference, `ReturnType`/`Parameters` precision,
+  font stacks, defaults, bounds, storage, normalization, reset, update, and
+  store behavior. `1590660a42` makes `code_mode_turn_bridge`,
+  `mention_syntax`, and `prompt_debug` private crate-root child modules while
+  preserving crate-descendant access, `#[doc(hidden)]`, and the public mention
+  sigil and prompt-input re-exports. Both fixed reviewers passed.
+- `DEFAULT_TERMINAL_DISPLAY_PREFERENCES` closed NO-GO because its direct
+  focused-test runtime imports lock fallback, font, numeric, update, store, and
+  reset behavior. `ThreadTreeExpansionPreferences` and
+  `MAX_THREAD_TREE_EXPANSION_PREFERENCES` closed NO-GO because their direct
+  focused-test imports lock fixture shape and exact 512-entry bounded pruning.
+- Terminal preference/TerminalPanel focused tests pass 29/29. Full frontend
+  typecheck remains at four diagnostics across the three retained contract
+  files; production frontend build passes with 435 modules and only the
+  existing >500 kB chunk warning; exact runtime emit is unchanged. `cargo
+  check -p thread-service`, two focused code-mode tests, one prompt-manager
+  test, and the non-release app-server build pass. Rustfmt recursively reports
+  existing module-tree/import-order drift, while the three changed declaration
+  lines have no formatting delta; no broad format churn was introduced.
+- Canonical source `f3486c0ad6c9fa3db3367c4f27e90f68a31778da` produced complete
+  Runtime Capsule
+  `sha256:707ba8779905671b02ee21ab9e63a4aa23815cea972806c155e1050c98ee40ad`.
+  Manifest schema 2 has 293 entries, exact source identity, target
+  `darwin-arm64`, executable payload/app-server entries, and the
+  `cooperative-observed-v1` contract with all four prohibited behaviors.
+  Installed deep strict code-sign verification passes. The release app-server
+  hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
+- Restart `call_98f8cd49128b4b66a791fc49830e482d` committed activation
+  `81064b81-99b0-4097-b0cc-d3285e0f82f8` at
+  `2026-11-01T11:25:02.078Z`. The new release is external current, selected,
+  committed, and active; Round121 is external previous. Launch instance
+  `34361-1793532304307` runs payload PID 11870, PGID 11870, and app-server PID
+  11883 from the new artifact.
+- PID 11870 owns the CDP listener. The attached renderer loads from the new
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Init Context, and Browser/Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.

@@ -12,52 +12,28 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round122-terminal-preference-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch
-  `refactor/round122-terminal-preference-surface`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/terminalDisplayPreferences.ts` only plus
-  read-only caller inventory; base_commit `637056192`; status `in_progress`;
-  next_action audit `TerminalDisplayPreferences` and
-  `DEFAULT_TERMINAL_DISPLAY_PREFERENCES` for the smallest safe visibility
-  narrowing or explicit per-symbol NO-GO; validation pending; commit pending.
-- `round122-root-module-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round122-root-module-visibility`; task_type `code_health`;
-  depends_on `none`; files `codex-rs/thread-service/src/lib.rs` only plus
-  read-only caller inventory; base_commit `637056192`; status `in_progress`;
-  next_action audit `code_mode_turn_bridge`, `mention_syntax`, and
-  `prompt_debug` crate-root child visibility for the smallest safe narrowing
-  or explicit per-module NO-GO; validation pending; commit pending.
-- `round122-thread-tree-preference-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round122-thread-tree-preference-surface`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/threadTreeExpansionPreferences.ts` only
-  plus read-only caller inventory; base_commit `637056192`; status
-  `in_progress`; next_action audit `ThreadTreeExpansionPreferences` and
-  `MAX_THREAD_TREE_EXPANSION_PREFERENCES` for the smallest safe visibility
-  narrowing or explicit per-symbol NO-GO; validation pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:58f2bd2b3b79fa318b3c81eaf9f86e28c56e284632506ffd04977e804a9ee76e`
-  source_commit: `b1ebdd875d690ca1e899477a9fe22af646741ec9`
+- release: `sha256:707ba8779905671b02ee21ab9e63a4aa23815cea972806c155e1050c98ee40ad`
+  source_commit: `f3486c0ad6c9fa3db3367c4f27e90f68a31778da`
   status: installed_effective
-  committed_at: `2026-11-01T11:07:51.826Z`
-  restart_request: `call_d7f9cb519cbb4393986b6fdec1ae6fe8`
+  committed_at: `2026-11-01T11:25:02.078Z`
+  restart_request: `call_98f8cd49128b4b66a791fc49830e482d`
   activation: Launcher result `committed_active`; control activation ID
-  `ba13afb0-a82b-4780-8ed4-34748482386c`.
-  included_changes: Round121 narrows four context-inspector helper types and
-  the MCP session implementation child module to their minimum module
-  boundaries. Exported structural inference, preference persistence, inherent
-  Session methods, MCP lifecycle, APIs, schemas, IPC, security boundaries, and
-  runtime behavior remain unchanged.
-  build_validation: Both changed tranches' fixed reviewers passed. Context
-  inspector focused tests pass 135/135 and the browser regression passes 1/1;
+  `81064b81-99b0-4097-b0cc-d3285e0f82f8`.
+  included_changes: Round122 narrows the terminal display preference helper
+  type and three internal crate-root modules. Terminal preference inference,
+  public mention/prompt re-exports, code-mode/prompt behavior, APIs, schemas,
+  IPC, persistence, security boundaries, and runtime behavior remain
+  unchanged.
+  build_validation: Both changed tranches' fixed reviewers passed. Terminal
+  preference/TerminalPanel focused tests pass 29/29;
   full frontend typecheck remains at the four known diagnostics across three
   retained contract files; production frontend build passes with 435 modules
-  and only the existing >500 kB chunk warning. Two focused MCP tests,
+  and only the existing >500 kB chunk warning. Two focused code-mode tests and
+  one prompt-manager test,
   `cargo check -p thread-service`, non-release app-server build, authoritative
   release Capsule build, diff checks, and installed deep strict code-sign
   verification pass. Frontend runtime emit is unchanged, and the
@@ -67,11 +43,11 @@ candidates close as explicit NO-GO.
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
   launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round120
-  `sha256:00d3b0901d3d7e5dbfee834c00607645533862ef87fea38e2d3b7b0cc55207f7`.
-  Launch instance `34361-1793531274085` is running with payload PID 8654,
-  process group 8654, and app-server PID 8662 from the new artifact.
-  installed_validation: PID 8654 owns the `127.0.0.1:9222` CDP listener.
+  running active launch; external previous is Round121
+  `sha256:58f2bd2b3b79fa318b3c81eaf9f86e28c56e284632506ffd04977e804a9ee76e`.
+  Launch instance `34361-1793532304307` is running with payload PID 11870,
+  process group 11870, and app-server PID 11883 from the new artifact.
+  installed_validation: PID 11870 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the new artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
@@ -80,6 +56,13 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round122 `ThreadTreeExpansionPreferences` and
+  `MAX_THREAD_TREE_EXPANSION_PREFERENCES` are caller-complete NO-GOs. The
+  focused test directly imports the type for fixture shape and the runtime
+  constant for exact 512-entry bounded-pruning behavior.
+- Round122 `DEFAULT_TERMINAL_DISPLAY_PREFERENCES` is a caller-complete NO-GO.
+  The focused test directly imports the runtime value for missing/malformed
+  fallback, font, numeric normalization, update, store, and reset contracts.
 - Round121 `WorkflowStageView`, `WorkflowTimelineItem`, and `WorkflowRunView`
   are caller-complete NO-GOs. `RightPanel.tsx` imports all three by name for
   component props and indexed-access status typing, so they are real
