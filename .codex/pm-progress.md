@@ -20,10 +20,10 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
   base_commit: `f7eb51d5d`
-  status: in_progress
-  next_action: commit the preserved reviewed test-only diff, merge canonical production fix `e156edc8e`, continue newly exposed same-file fixture repairs, obtain final full-diff re-review, and validate
-  validation: initial fixed reviewer PASS; focused tests 125/125 PASS; full typecheck exposed the separate production boundary defect
-  commit: pending
+  status: blocked
+  next_action: preserve clean stage commit `655b68548` and merge `442749489`; resume the seven remaining same-file fixture repairs only after the newly exposed TerminalPanel production diagnostics are fixed and merged
+  validation: initial fixed reviewer PASS; focused tests 125/125 PASS; full typecheck exposed additional eligible fixtures and a separate TerminalPanel production tranche
+  commit: stage `655b68548`; canonical merge `442749489`
 - id: round98-right-panel-context-null-normalization
   owner: owner_dev
   checkout: `~/.morpheus/source_workspace-dev`
@@ -36,6 +36,18 @@ candidates close as explicit NO-GO.
   next_action: include the renderer change in Round98 combined canonical validation and risk-appropriate Capsule delivery after the dependent test tranche closes
   validation: fixed reviewer Final PASS; RightPanel tests 125/125; production diagnostic gone; production build, Prettier, and diff check PASS
   commit: `8714a3bf0`; merged as `e156edc8e`
+- id: round98-terminal-panel-type-debt
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round98-terminal-panel-type-debt`
+  task_type: bounded production TerminalPanel type-contract repair
+  depends_on: round98-right-panel-context-null-normalization
+  files: `apps/root-worker-prototype/src/components/TerminalPanel.tsx`
+  base_commit: `85470a2a4`
+  status: in_progress
+  next_action: inventory the complete TerminalPanel diagnostic set and authoritative Electron/terminal replay/focus/callback contracts, repair the smallest coherent local typing and control-flow boundaries without casts or behavior changes, and obtain fixed reviewer PASS before validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
