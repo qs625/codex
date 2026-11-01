@@ -12,55 +12,21 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round97-panels-fixture-debt
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round97-panels-fixture-debt`
-  task_type: bounded Panels test-fixture contract repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/Panels.test.tsx`
-  base_commit: `d42867ef2`
-  status: in_progress
-  next_action: inventory current production props and repair stale subagent metadata, annotation callback names, and ProjectSection selection props without casts or weakened assertions; fixed review before validation
-  validation: pending
-  commit: pending
-- id: round97-conversation-fixture-debt
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round97-conversation-fixture-debt`
-  task_type: bounded Conversation artifact/thread fixture contract repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/Conversation.test.tsx`
-  base_commit: `d42867ef2`
-  status: in_progress
-  next_action: align artifact source construction and active-command Thread fixture with authoritative types without cast workarounds or value/assertion drift; fixed review before validation
-  validation: pending
-  commit: pending
-- id: round97-panels-annotation-narrowing
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round97-panels-annotation-narrowing`
-  task_type: production composer App DOM selection union-narrowing repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/Panels.tsx`
-  base_commit: `d42867ef2`
-  status: in_progress
-  next_action: express the existing app_dom composer branch with sound outer-union narrowing so ordinal sort/render retains exact behavior; fixed review before validation
-  validation: pending
-  commit: pending
+No active code-health tranche. Round97 is installed-effective; select the next
+bounded tranche only after checkout synchronization and fresh caller inventory.
 
 ## Installed Runtime Slice
 
-- release: `sha256:66994630563bbc3ec87ac1058cbc0515a80d09320a7b6469646ee6ad2c881100`
-  source_commit: `1638001aee7e9bffab1a28f4aa687549883d2079`
+- release: `sha256:92e7f103aacacc4478f5332f38d165aedb7e86acecbe9edc14c529c2d0520468`
+  source_commit: `b064b4cb90578929b658127b5e440cf25256b27f`
   status: installed_effective
-  committed_at: `2026-11-01T05:12:02.375Z`
-  restart_request: `call_7b6a19189b814f27917fab6aa23c03a1`
-  activation: Launcher result `committed_active`; control activation ID `45395011-6829-4beb-a539-a65be9b2b3b8`.
-  included_changes: Round96 replaces the unsafe lazy RightPanel export cast with a sound literal-key overload, makes Conversation tool-group collapsed truthiness explicit at its required-boolean boundary, and passes ConversationVirtualList children the same render-initialized measurement batcher through a proven non-null local owner. Dynamic import/chunking, component props, tool-row display, batcher identity, RAF/ResizeObserver/cleanup ordering, and virtualization behavior remain unchanged.
-  build_validation: All fixed reviewers passed. Canonical combined focused tests 238/238, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains non-clean, but App.tsx now has no errors and the Round96 Conversation and ConversationVirtualList target errors are gone; remaining failures are known Conversation/Panels fixture and Panels production union debts.
+  committed_at: `2026-11-01T05:27:32.082Z`
+  restart_request: `call_3d97e5e82249469eb5b5d8ec8e984421`
+  activation: Launcher result `committed_active`; control activation ID `1914271e-22c1-4bc1-bf65-172894f306cb`.
+  included_changes: Round97 aligns Panels and Conversation test fixtures with current contracts without casts or weakened assertions, and gives the composer App DOM annotation branch a sound file-private outer-union predicate. Fixture values, assertions, ordinal sorting, comment fallback, DOM, and remove/reopen callbacks remain unchanged.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 121/121, AppAnnotation browser regression 1/1, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains non-clean, but all Round97 Conversation/Panels fixture and Panels ordinal errors are gone; remaining diagnostics are confined to known `RightPanel.test.tsx` fixture debt.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round95 `sha256:5305c39537ac51d1083c10ebd5d9add6af6894f1db4f8d6308d117d2a2f337ef`. Payload PID 94191 and app-server PID 94215 run from the new artifact.
+  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round96 `sha256:66994630563bbc3ec87ac1058cbc0515a80d09320a7b6469646ee6ad2c881100`. Payload PID 97034 and app-server PID 97040 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 

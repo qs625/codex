@@ -983,3 +983,13 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round97 installed-effective addendum
+
+- `49df2781f` aligns Panels test fixtures with current subagent, annotation, tool-inspector, and project-selection contracts. `252932ab4` constructs required artifact source data and a complete active-command Thread fixture without casts. `6c1f92d45` gives the composer App DOM annotation branch a sound file-private outer-union predicate. All fixed reviewers passed; fixture values and assertions, ordinal sorting, comment fallback, DOM, and remove/reopen behavior remain unchanged.
+- Canonical combined focused tests 121/121, AppAnnotation browser regression 1/1, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict signature validation passed. Full project typecheck remains non-clean, but all Round97 target diagnostics are gone; remaining diagnostics are confined to known `RightPanel.test.tsx` fixture debt.
+- Canonical source `b064b4cb90578929b658127b5e440cf25256b27f` activated as `sha256:92e7f103aacacc4478f5332f38d165aedb7e86acecbe9edc14c529c2d0520468`.
+- Restart `call_3d97e5e82249469eb5b5d8ec8e984421` committed activation `1914271e-22c1-4bc1-bf65-172894f306cb` at `2026-11-01T05:27:32.082Z`; payload PID 97034 and app-server PID 97040 run from the new artifact. External previous is Round96 `sha256:66994630563bbc3ec87ac1058cbc0515a80d09320a7b6469646ee6ad2c881100`.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
