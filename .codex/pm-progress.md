@@ -12,28 +12,10 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round110-unused-frontend-types`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round110-unused-frontend-types`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/types.ts` plus generated protocol and callers;
-  base_commit `4a8d623ff`; status `in_progress`; next_action distinguish unused
-  hand-written aliases from generated/wire DTO ownership before any deletion;
-  validation pending; commit pending.
-- `round110-unused-test-support`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round110-unused-test-support`;
-  task_type `code_health`; depends_on `none`; files
-  `codex-rs/thread-service/src/test_support.rs` plus Cargo/features/callers;
-  base_commit `4a8d623ff`; status `in_progress`; next_action prove whether four
-  zero-repo-caller helpers are dead or intentional test-support API; validation
-  pending; commit pending.
-- `round110-external-display-boundary`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round110-external-display-boundary`; task_type `code_health`;
-  depends_on `none`; files `codex-rs/thread-service/src/agent/external.rs`,
-  `agent/control.rs`, and tests; base_commit `4a8d623ff`; status `in_progress`;
-  next_action confirm whether the cross-module `pub(crate)` boundary is
-  necessary and close as NO-GO unless a smaller coherent ownership reduction
-  exists; validation pending; commit pending.
+- None. Round110 is merged and verified with byte-identical production dist;
+  the external display bounding helper closed as an explicit necessary
+  cross-module `pub(crate)` NO-GO. No Runtime Capsule delivery is required, and
+  the installed Round101 Runtime remains current.
 
 ## Installed Runtime Slice
 
