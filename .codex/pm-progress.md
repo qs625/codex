@@ -20,10 +20,10 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
   base_commit: `f7eb51d5d`
-  status: blocked
-  next_action: preserve the reviewed test-only diff while the independent production optional-to-nullable boundary defect is fixed and merged; then sync/rebase safely, continue newly exposed same-file fixture repairs, re-review, and validate
-  validation: initial fixed reviewer PASS; focused tests 125/125 PASS; full typecheck exposed the separate production boundary defect
-  commit: pending
+  status: in_progress
+  next_action: merge canonical TerminalPanel fix `c87fed816`, repair the seven remaining same-file fixtures, obtain final fixed-reviewer PASS over the complete test diff, and validate against the newly inventoried full TypeScript baseline
+  validation: initial fixed reviewer PASS; focused tests 125/125 PASS; stage commit and prior canonical merge clean
+  commit: stage `655b68548`; canonical merge `442749489`
 - id: round98-right-panel-context-null-normalization
   owner: owner_dev
   checkout: `~/.morpheus/source_workspace-dev`
@@ -32,10 +32,22 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/RightPanel.tsx`
   base_commit: `4ed9e2f7a`
-  status: in_progress
-  next_action: prove caller and child contracts, normalize omitted `contextInspectorItem` to the existing empty-state `null` at the `ContextInspectorPanel` boundary without widening types or changing UI, and obtain fixed reviewer PASS before validation
-  validation: pending
-  commit: pending
+  status: merged_pending_capsule
+  next_action: include the renderer change in Round98 combined canonical validation and risk-appropriate Capsule delivery after the dependent test tranche closes
+  validation: fixed reviewer Final PASS; RightPanel tests 125/125; production diagnostic gone; production build, Prettier, and diff check PASS
+  commit: `8714a3bf0`; merged as `e156edc8e`
+- id: round98-terminal-panel-type-debt
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round98-terminal-panel-type-debt`
+  task_type: bounded production TerminalPanel type-contract repair
+  depends_on: round98-right-panel-context-null-normalization
+  files: `apps/root-worker-prototype/src/components/TerminalPanel.tsx`
+  base_commit: `85470a2a4`
+  status: merged_pending_capsule
+  next_action: include the production renderer change in Round98 combined canonical validation and Capsule delivery after the dependent test tranche closes
+  validation: fixed reviewer Final PASS; TerminalPanel/replay tests 28/28; target diagnostics gone; production build, Prettier, and diff check PASS
+  commit: `ab7b8fc76`; merged as `c87fed816`
 
 ## Installed Runtime Slice
 
