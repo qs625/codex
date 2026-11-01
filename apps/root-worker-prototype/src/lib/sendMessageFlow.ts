@@ -8,7 +8,7 @@ type ThreadMessageSubmissionAttempt = {
   draft: ComposerDraft;
 };
 
-export type ThreadMessageSubmissionGate = {
+type ThreadMessageSubmissionGate = {
   acceptedDrafts: WeakSet<ComposerDraft>;
   pendingAttempt: ThreadMessageSubmissionAttempt | null;
 };
