@@ -49,6 +49,12 @@ const composer = {
   annotations: [] as ConversationAnnotationDraft[],
 };
 
+function isAppDomAnnotationDraft(
+  annotation: ConversationAnnotationDraft,
+): annotation is AppDomAnnotationDraft {
+  return annotation.source.type === "app_dom";
+}
+
 function Harness() {
   const [reopenRequest, setReopenRequest] = useState<{
     annotation: ConversationAnnotationDraft;
@@ -60,12 +66,7 @@ function Harness() {
   const [threadId, setThreadId] = useState<string | null>("thread-1");
 
   const latestAppAnnotation =
-    [...composer.annotations]
-      .reverse()
-      .find(
-        (annotation): annotation is AppDomAnnotationDraft =>
-          annotation.source.type === "app_dom",
-      ) ?? null;
+    [...composer.annotations].reverse().find(isAppDomAnnotationDraft) ?? null;
   const appAnnotation = useAppAnnotationController({
     threadId,
     onAddToPrompt: (draft) => {
@@ -214,7 +215,7 @@ function Harness() {
         </footer>
         {composer.annotations.map((annotation) => (
           <div key={annotation.id} data-testid="composer-annotation-card">
-            {annotation.source.type === "app_dom"
+            {isAppDomAnnotationDraft(annotation)
               ? annotation.selections
                   .map(
                     (selection) =>
