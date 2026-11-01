@@ -12,7 +12,30 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round125-settings-dirty-count-dead-code`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round125-settings-dirty-count`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/components/SettingsPanel.tsx` only plus
+  read-only caller inventory; base_commit `b649011ee`; status `in_progress`;
+  next_action caller-complete audit `countDirtySettingsFields`, delete only if
+  no runtime, test, source-assertion, dynamic, package, or declaration seam;
+  validation pending; commit pending.
+- `round125-thread-capitalize-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round125-thread-capitalize`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/thread.ts` only plus read-only caller
+  inventory; base_commit `b649011ee`; status `in_progress`; next_action audit
+  `capitalize` for safe module-private narrowing or explicit NO-GO; validation
+  pending; commit pending.
+- `round125-focused-scroll-attempt-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round125-focused-scroll-attempts`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/components/ConversationVirtualList.tsx`
+  only plus read-only caller inventory; base_commit `b649011ee`; status
+  `in_progress`; next_action audit
+  `MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS` for safe module-private narrowing or
+  explicit NO-GO; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
