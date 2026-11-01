@@ -12,9 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round106 is merged and verified with byte-identical production dist,
-  so no Runtime Capsule delivery is required; the installed Round101 Runtime
-  remains current.
+- id: `round107-browser-annotation-summary-export`
+  owner: `owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round107-browser-annotation-summary-export`
+  task_type: `API surface narrowing`
+  depends_on: `Round106 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/browserAnnotation.ts`
+  base_commit: `396a32154753f5fe1a05762b1ef279523c33efaa`
+  status: `dispatching`
+  next_action: `Inventory the sole browserAnnotationElementSummary reference and all public/dynamic/test boundaries; remove only an unnecessary export, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
+- id: `round107-conversation-formatting-export-narrowing`
+  owner: `owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round107-conversation-formatting-export-narrowing`
+  task_type: `API surface narrowing`
+  depends_on: `Round106 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/conversationFormatting.ts`
+  base_commit: `396a32154753f5fe1a05762b1ef279523c33efaa`
+  status: `dispatching`
+  next_action: `Inventory the sole references to formatDurationNumber and formatUnknownValue; remove only unnecessary exports while retaining live definitions, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
+- id: `round107-active-command-export-narrowing`
+  owner: `owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round107-active-command-export-narrowing`
+  task_type: `API surface narrowing`
+  depends_on: `Round106 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/activeCommands.ts`
+  base_commit: `396a32154753f5fe1a05762b1ef279523c33efaa`
+  status: `dispatching`
+  next_action: `Inventory the sole references to isCommandExecutionItem and dedupeCommandExecutionItems; remove only unnecessary exports while retaining live definitions, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
 
 ## Installed Runtime Slice
 
