@@ -20,7 +20,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round106 merged and verified`
   files: `apps/root-worker-prototype/src/lib/browserAnnotation.ts`
   base_commit: `396a32154753f5fe1a05762b1ef279523c33efaa`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory the sole browserAnnotationElementSummary reference and all public/dynamic/test boundaries; remove only an unnecessary export, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -32,7 +32,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round106 merged and verified`
   files: `apps/root-worker-prototype/src/lib/conversationFormatting.ts`
   base_commit: `396a32154753f5fe1a05762b1ef279523c33efaa`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory the sole references to formatDurationNumber and formatUnknownValue; remove only unnecessary exports while retaining live definitions, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
@@ -44,7 +44,7 @@ candidates close as explicit NO-GO.
   depends_on: `Round106 merged and verified`
   files: `apps/root-worker-prototype/src/lib/activeCommands.ts`
   base_commit: `396a32154753f5fe1a05762b1ef279523c33efaa`
-  status: `dispatching`
+  status: `in_progress`
   next_action: `Inventory the sole references to isCommandExecutionItem and dedupeCommandExecutionItems; remove only unnecessary exports while retaining live definitions, obtain fixed reviewer PASS, and validate.`
   validation: `pending`
   commit: `pending`
