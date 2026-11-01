@@ -9,7 +9,7 @@ import type {
 
 type ConfigFieldKind = "text" | "select";
 
-export type ConfigFieldDefinition = {
+type ConfigFieldDefinition = {
   keyPath: string;
   label: string;
   section: "defaults" | "execution" | "desktop";
