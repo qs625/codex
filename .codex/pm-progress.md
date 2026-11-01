@@ -12,24 +12,15 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round134-realtime-webrtc-audit`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/realtime-webrtc/src/**` read-only plus
-  caller inventory; base_commit `a0c5e46e4`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only if a candidate is selected.
-- `round134-message-history-audit`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/message-history/src/**` read-only plus
-  caller inventory; base_commit `a0c5e46e4`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only if a candidate is selected.
-- `round134-cloud-tasks-client-audit`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/cloud-tasks-client/src/**` read-only plus
-  caller inventory; base_commit `a0c5e46e4`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only if a candidate is selected.
+- `round134-attempts-list-visibility`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round134-attempts-list-visibility`; task_type `code_health`;
+  depends_on `round134-cloud-tasks-client-audit`; files
+  `codex-rs/cloud-tasks-client/src/http.rs` only plus read-only caller guards;
+  base_commit `a528439a6`; status `in_progress`; next_action narrow
+  `http::api::Attempts::list` from `pub(crate)` to `pub(super)`, obtain fixed
+  reviewer PASS before validation, then run client/downstream/app-server
+  checks; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
