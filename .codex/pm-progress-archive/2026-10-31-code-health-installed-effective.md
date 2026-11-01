@@ -1935,3 +1935,54 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round135 installed-effective addendum
+
+- `b271136bb` narrows `PidBackend::new` and
+  `PidBackend::new_update_loop` from `pub(crate)` to `pub(super)`.
+  `backend::pid` is nested below private `backend`; the only production callers
+  are its direct-parent factories, while direct tests are a child of `pid`.
+  Parent-only visibility is therefore the narrowest sufficient boundary.
+  `PidBackend` itself and its lifecycle methods remain crate-visible because
+  crate-root daemon logic consumes them. PID reservation, ownership, stale
+  cleanup, start/stop/wait, daemon probe/restart/update loop, command arguments,
+  managed executable identity/path/version, reexec ordering, errors, public
+  API, and platform behavior remain unchanged. The fixed reviewer passed before
+  validation.
+- Canonical daemon focused/full tests pass 22/22; all-targets daemon check, CLI
+  check and debug build, non-release app-server build, package formatting, and
+  caller/API/cfg/schema/generated/diff guards pass. Validation ran on the
+  macOS/Unix host; no separate Windows runtime evidence is claimed. The owner
+  hydrated its empty debug target from canonical using cargo-cow only after
+  review; no release build ran in the owner checkout.
+- AWS auth closed as caller-complete NO-GO. Its config/signing modules are
+  direct crate-root children: all restricted helpers have real parent or test
+  callers, `pub(crate)` to `pub(super)` would have equivalent reach, and
+  private would break callers. Sleep-inhibitor also closed as caller-complete
+  NO-GO across dummy/Linux/macOS/Windows backends and generated IOKit bindings.
+  All resource/Drop paths are live; direct-child visibility rewrites would be
+  equivalent or break the root wrapper. This corrects the interpretation of
+  the earlier Linux alias spelling change: it should not be repeated as a
+  genuine ownership narrowing.
+- Canonical source `e1a9d9ec96d15bc1f74d125df9c877cc54bd6989` produced incoming
+  candidate `capsule-1793552365721-b3f08c77aa6b810e`, schema 2, target
+  `darwin-arm64`, with 293 entries and exact source identity. Production
+  frontend build passes with 435 modules and only the existing >500 kB
+  warning; release app-server build and deep strict code-sign verification
+  pass. The visibility-only change is runtime-byte-identical to Round134, so
+  release identity remains
+  `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
+  and the app-server hash remains
+  `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
+- Restart `call_1a8d1fbb1c1649c9a536c85efd03bfc9` committed activation
+  `cb2b1812-508e-4982-a656-544e8fec19eb` at
+  `2026-11-01T17:00:45.616Z`. Launch instance
+  `34361-1793552447891` runs payload PID/PGID 5775 and app-server PID 5779
+  from the active artifact. PID 5775 owns the CDP listener. The attached
+  renderer loads from the active artifact, reports Electron 37.10.3 and
+  complete DOM, and has zero console errors or warnings. `/self`, the active
+  Goal, project navigation, composer, Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.

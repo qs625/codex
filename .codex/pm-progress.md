@@ -12,52 +12,39 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round135-pid-constructors-visibility`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch
-  `refactor/round135-pid-constructors-visibility`; task_type `code_health`;
-  depends_on `round135-app-server-daemon-audit`; files
-  `codex-rs/app-server-daemon/src/backend/pid.rs` only plus read-only caller
-  guards; base_commit `d45152f4e`; status `merged_pending_capsule_delivery`;
-  next_action build an authoritative canonical Runtime Capsule, restart, and
-  verify installed identity; validation fixed reviewer Final PASS before
-  checks, daemon focused/full 22/22, all-targets check, CLI check/build,
-  non-release app-server build, formatting, caller/API/cfg/schema/generated/
-  diff guards pass; macOS/Unix host only, no separate Windows runtime evidence;
-  commit `b271136bb`, merge `6a4c52fb9`.
+None.
 
 ## Installed Runtime Slice
 
 - release: `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
-  source_commit: `8ab0bfc963db4a2cda025aed222c4098affd4d41`
+  source_commit: `e1a9d9ec96d15bc1f74d125df9c877cc54bd6989`
   status: installed_effective
-  committed_at: `2026-11-01T16:31:08.892Z`
-  restart_request: `call_878b942f95f241a5aa23ed3354e4df19`
+  committed_at: `2026-11-01T17:00:45.616Z`
+  restart_request: `call_1a8d1fbb1c1649c9a536c85efd03bfc9`
   activation: Launcher result `committed_active`; control activation ID
-  `6172d606-88e9-430a-b75e-cc3cb96c7fba`.
-  included_changes: Round134 narrows
-  `cloud-tasks-client::http::api::Attempts::list` from `pub(crate)` to
-  `pub(super)`. The sole direct-parent caller and all request, auth, header,
-  error, attempt projection, sorting, public API, wire, and security behavior
-  remain unchanged. No schema, protocol, persistence, or state-machine
-  contract changes.
+  `cb2b1812-508e-4982-a656-544e8fec19eb`.
+  included_changes: Round135 narrows `PidBackend::new` and
+  `PidBackend::new_update_loop` from `pub(crate)` to `pub(super)`. Raw backend
+  construction is now limited to the direct parent backend subtree while root
+  callers continue through factories. PID ownership, daemon restart/update,
+  command, managed updater, public API, and platform behavior remain unchanged.
   build_validation: The fixed reviewer passed before validation. Canonical
-  cloud-tasks-client, cloud-tasks, and mock-client checks pass; the focused
-  sibling-attempt test and non-release app-server build pass. Caller/API/
-  schema/generated/diff guards pass. Target rustfmt reports only an exact-base
-  import-order difference, so no unrelated formatting was applied. Production
-  frontend build passes with 435 modules and only the existing >500 kB chunk
-  warning; release app-server build and deep strict code-sign verification
-  pass.
+  daemon focused/full tests pass 22/22; all-targets daemon check, CLI check and
+  debug build, non-release app-server build, formatting, and caller/API/cfg/
+  schema/generated/diff guards pass. Validation ran on macOS/Unix; no separate
+  Windows runtime evidence is claimed. Production frontend build passes with
+  435 modules and only the existing >500 kB chunk warning; release app-server
+  build and deep strict code-sign verification pass.
   The release app-server hash is
   `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
   manifest: Incoming candidate
-  `capsule-1793550587266-cb9fcd957cfa8610` records the exact source commit,
+  `capsule-1793552365721-b3f08c77aa6b810e` records the exact source commit,
   schema 2, target `darwin-arm64`, and 293 entries.
   launcher: The new release is external current, selected, committed, and the
-  running active launch. Launch instance `34361-1793550671218` is running with
-  payload PID 99081, process group 99081, and app-server PID 99085 from the
+  running active launch. Launch instance `34361-1793552447891` is running with
+  payload PID 5775, process group 5775, and app-server PID 5779 from the
   active artifact.
-  installed_validation: PID 99081 owns the `127.0.0.1:9222` CDP listener.
+  installed_validation: PID 5775 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
