@@ -1613,3 +1613,54 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round128 installed-effective addendum
+
+- `00076734d1` makes the module-only
+  `METHOD_NOT_FOUND_ERROR_CODE` constant private while preserving exact
+  JSON-RPC code `-32601`, message/data projection, request-processor behavior,
+  protocol, and API. `5196712e47` makes
+  `FsWatchManager::new_with_file_watcher` private while preserving production
+  watcher creation/noop fallback, injected watcher identity, subscriber and
+  registration ownership, task lifecycle, connection cleanup, errors, and
+  tests. Its only callers are the same impl and a same-file child test module,
+  which retains Rust ancestor-private access.
+- `3ef053c31` makes `mergeTurn`, `normalizeThreadCompactionState`, and
+  `isTurnInFlight` module-private while preserving item merge/deduplication,
+  live/completed preference, compaction state, in-flight classification,
+  snapshot/replay, thinking/interrupt, and UI behavior. The same-named
+  Electron helpers are independent private implementations, not consumers.
+  All three fixed reviewers passed before validation.
+- Thread snapshot/merge/lifecycle/recovery focused tests pass 429/429.
+  App-server filesystem-watch and exact method-not-found focused tests pass;
+  app-server Cargo check and non-release build pass. Rust target formatting
+  passes with only the stable-toolchain notice for a nightly-only repository
+  option. Exact-base and current method-not-found executable text and symbol
+  projections match. Full frontend typecheck remains at the same four known
+  diagnostics; production builds pass with 435 modules and only the existing
+  >500 kB warning. Exact-base production dist is identical for all three
+  TypeScript export narrowings.
+- Canonical source `6b9d9dcb3fe181a9dc5d4213522f2ac03bf99776` produced complete
+  Runtime Capsule
+  `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`.
+  Manifest schema 2 has 293 entries, exact source identity, target
+  `darwin-arm64`, executable payload/app-server entries, and the
+  `cooperative-observed-v1` contract with all four prohibited behaviors.
+  Installed deep strict code-sign verification passes. The release app-server
+  hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`,
+  as expected for visibility-only Rust changes.
+- Restart `call_2eb0780f117d40439ade501ff2c97293` committed activation
+  `9c53f99b-6b2c-426b-839c-0b37c6305c25` at
+  `2026-11-01T13:27:10.756Z`. The new release is external current, selected,
+  committed, and active; Round127 is external previous. Launch instance
+  `34361-1793539633001` runs payload PID 81639, PGID 81639, and app-server PID
+  81644 from the new artifact.
+- PID 81639 owns the CDP listener. The attached renderer loads from the new
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.

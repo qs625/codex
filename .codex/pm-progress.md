@@ -12,61 +12,36 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round128-method-not-found-code-visibility`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch
-  `refactor/round128-method-not-found-code-visibility`; task_type
-  `code_health`; depends_on `none`; files
-  `codex-rs/app-server/src/error_code.rs` only plus read-only caller inventory;
-  base_commit `dc3f56c76`; status `in_progress`; next_action audit
-  `METHOD_NOT_FOUND_ERROR_CODE` for safe module-private narrowing or explicit
-  NO-GO; validation pending; commit pending.
-- `round128-thread-merge-state-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round128-thread-merge-state-surface`; task_type `code_health`;
-  depends_on `none`; files `apps/root-worker-prototype/src/lib/thread.ts` only
-  plus read-only caller inventory; base_commit `dc3f56c76`; status
-  `in_progress`; next_action audit `mergeTurn`,
-  `normalizeThreadCompactionState`, and `isTurnInFlight` for safe
-  module-private narrowing or explicit per-symbol NO-GO; validation pending;
-  commit pending.
-- `round128-fs-watch-injected-constructor-visibility`; owner `owner_dev_3`;
-  checkout `source_workspace-dev-3`; branch
-  `refactor/round128-fs-watch-injected-constructor-visibility`; task_type
-  `code_health`; depends_on `none`; files
-  `codex-rs/app-server/src/fs_watch.rs` only plus read-only caller inventory;
-  base_commit `dc3f56c76`; status `in_progress`; next_action audit
-  `FsWatchManager::new_with_file_watcher` for safe private-method narrowing or
-  explicit NO-GO, including same-file child-test privacy; validation pending;
-  commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:1e0e025890169f5f3ab309070214074c85b1741744c9bfef0f4f9743e3d0ed8c`
-  source_commit: `9076e887f43ebfd75e99beeb7e33acbedfbe7b5e`
+- release: `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`
+  source_commit: `6b9d9dcb3fe181a9dc5d4213522f2ac03bf99776`
   status: installed_effective
-  committed_at: `2026-11-01T12:51:45.842Z`
-  restart_request: `call_02a8d3c95eb54ac8b891ae234b1e327e`
+  committed_at: `2026-11-01T13:27:10.756Z`
+  restart_request: `call_2eb0780f117d40439ade501ff2c97293`
   activation: Launcher result `committed_active`; control activation ID
-  `f8bf1455-b0cd-41b9-9235-076250d67b8e`.
-  included_changes: Round127 deletes the unreachable
-  `unsupportedTargetBoundPolicy` helper and makes
-  `ThreadMessageSubmissionGate`, `pickInitialThread`, and
-  `isProjectRootThread` module-private. The deletion removes no initialization
-  side effect or reachable policy path. Submission gating, thread selection
-  and project-root identity, Computer Use classification, confirmation,
-  target-bound enforcement, native dispatch, evidence, trace, errors, APIs,
-  schemas, IPC, persistence, security boundaries, recovery liveness, and UI
-  behavior remain unchanged.
+  `9c53f99b-6b2c-426b-839c-0b37c6305c25`.
+  included_changes: Round128 makes `METHOD_NOT_FOUND_ERROR_CODE` and
+  `FsWatchManager::new_with_file_watcher` module-private and makes
+  `mergeTurn`, `normalizeThreadCompactionState`, and `isTurnInFlight`
+  module-private. JSON-RPC error projection, filesystem-watch construction and
+  injected tests, turn merge/deduplication, compaction normalization,
+  in-flight classification, snapshot/replay, APIs, schemas, IPC, persistence,
+  security boundaries, recovery liveness, and UI behavior remain unchanged.
   build_validation: All three fixed reviewers passed before validation.
-  Canonical send-message/thread/AgentTree/sidebar focused tests pass 369/369;
-  Computer Use and macOS native focused suites plus syntax checks pass.
-  Owner current/exact-base builds prove the three TypeScript export narrowings
-  produce byte-identical production dist. Full frontend typecheck remains at
-  the same four known diagnostics across three retained contract files.
-  Production frontend build passes with 435 modules and only the existing
-  >500 kB chunk warning. The dead Electron helper removal changes the shipped
-  `computerUse.cjs`, so a complete authoritative Capsule was built and
-  installed. Diff, symbol, package/schema/protocol/security guards and
+  Canonical thread snapshot/merge/lifecycle/recovery focused tests pass
+  429/429. App-server filesystem-watch and exact method-not-found focused tests
+  pass; app-server Cargo check and non-release build pass. Owner exact-base
+  builds prove the three TypeScript export narrowings produce byte-identical
+  production dist; full frontend typecheck remains at the same four known
+  diagnostics. Production frontend build passes with 435 modules and only the
+  existing >500 kB chunk warning. Rust target formatting passes with only the
+  stable-toolchain notice for a nightly-only repository option. Exact-base and
+  current method-not-found executable text and symbols match. A complete
+  authoritative Capsule was built and installed because app-server source
+  identity changed. Diff, symbol, API/schema/protocol/generated guards and
   installed deep strict code-sign verification pass.
   The release app-server hash remains
   `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
@@ -74,16 +49,15 @@ candidates close as explicit NO-GO.
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
   launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round125
-  `sha256:a1c710e20a4efa974a22c5d3c8bd8d9618c548058a2f7859a5a8963427c81aa7`.
-  Launch instance `34361-1793537508075` is running with payload PID 46368,
-  process group 46368, and app-server PID 46372 from the new artifact.
-  installed_validation: PID 46368 owns the `127.0.0.1:9222` CDP listener.
+  running active launch; external previous is Round127
+  `sha256:1e0e025890169f5f3ab309070214074c85b1741744c9bfef0f4f9743e3d0ed8c`.
+  Launch instance `34361-1793539633001` is running with payload PID 81639,
+  process group 81639, and app-server PID 81644 from the new artifact.
+  installed_validation: PID 81639 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the new artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
-  restored. Installed `computer.permissions_status` returns `ok: true`, stable
-  helper identity, Accessibility trusted, and Screen Recording granted.
+  restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
 
 ## Retained Decisions and Debt
