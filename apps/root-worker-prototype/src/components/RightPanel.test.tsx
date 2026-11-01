@@ -256,17 +256,18 @@ test("init context is a persistent typed RightPanel route", () => {
 
 test("init context is an always-enabled selected RightPanel rail view", () => {
   const item = {
-      type: "injectedContext",
-      id: "compact-context",
-      kind: "compactionBoundary",
-      injectionReason: "compaction",
-      title: "Init Context",
-      preview: "Captured after compaction",
-      sections: [{ label: "Instructions", text: "exact instructions" }],
-    } as const;
+    type: "injectedContext",
+    id: "compact-context",
+    kind: "compactionBoundary",
+    injectionReason: "compaction",
+    title: "Init Context",
+    preview: "Captured after compaction",
+    sections: [{ label: "Instructions", text: "exact instructions" }],
+  } satisfies NonNullable<
+    React.ComponentProps<typeof RightPanel>["contextInspectorItem"]
+  >;
   const markup = renderRightPanel(makeThread([]), "context-inspector", null, {
     contextInspectorItem: item,
-    contextInspectorRequestedItemId: item.id,
   });
 
   assert.match(markup, /aria-label="Init Context"/);
@@ -286,7 +287,6 @@ test("init context route stays active and enabled without current context", () =
     null,
     {
       contextInspectorItem: null,
-      contextInspectorRequestedItemId: null,
     },
   );
 
@@ -804,7 +804,10 @@ function cssBlock(
 
 function makeThread(
   items: Thread["turns"][number]["items"],
-  lifecycleStatus: ThreadLifecycleStatus = { type: "complete" },
+  lifecycleStatus: ThreadLifecycleStatus = {
+    type: "final",
+    result: { type: "completed" },
+  },
 ): Thread {
   return {
     id: "thread-1",
@@ -917,7 +920,7 @@ function renderWithElectronGitDiffBridge(node: React.ReactNode): string {
     if (originalDescriptor) {
       Object.defineProperty(globalWithWindow, "window", originalDescriptor);
     } else {
-      delete globalWithWindow.window;
+      Reflect.deleteProperty(globalWithWindow, "window");
     }
   }
 }
@@ -1248,7 +1251,18 @@ function createFilePreviewEditHarness({
     writeLocalFile: (path, content) => {
       const pending = deferred<void>();
       writes.push({ path, content, pending });
-      return pending.promise;
+      return pending.promise.then(
+        () =>
+          ({
+            ok: true,
+            path,
+            byteSize: new TextEncoder().encode(content).byteLength,
+          }) satisfies {
+            ok: true;
+            path: string;
+            byteSize: number;
+          },
+      );
     },
   });
 
@@ -2020,7 +2034,7 @@ test("BrowserPanel workspace variant hides controls for a missing explicit tab",
 test("browser and terminal rail entries are real workspace drag sources", () => {
   const markup = renderRightPanel(makeThread([]), "skills");
   const writes: Array<[string, string]> = [];
-  const dataTransfer = {
+  const dataTransfer: Pick<DataTransfer, "effectAllowed" | "setData"> = {
     effectAllowed: "none",
     setData(type: string, value: string) {
       writes.push([type, value]);
@@ -2067,7 +2081,7 @@ test("browser and terminal rail entries are real workspace drag sources", () => 
 
 test("workspace object drag data carries concrete browser and terminal tab identity", () => {
   const writes: Array<[string, string]> = [];
-  const dataTransfer = {
+  const dataTransfer: Pick<DataTransfer, "effectAllowed" | "setData"> = {
     effectAllowed: "none",
     setData(type: string, value: string) {
       writes.push([type, value]);
