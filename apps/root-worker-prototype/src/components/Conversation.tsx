@@ -641,7 +641,10 @@ export const ToolRow = memo(function ToolRow({
       className="tool-row tool-v3-group"
       data-conversation-row="tool"
       data-tool-category="group"
-      data-conversation-entry-ids={boundedToolEntryIds(entries, isOpen)}
+      data-conversation-entry-ids={boundedToolEntryIds(
+        entries,
+        Boolean(isOpen),
+      )}
       data-conversation-entry-count={entries.length}
     >
       <div className="conversation-leading-column" aria-hidden="true" />
