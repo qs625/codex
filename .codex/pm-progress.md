@@ -12,8 +12,30 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-No active code-health tranche. Round97 is installed-effective; select the next
-bounded tranche only after checkout synchronization and fresh caller inventory.
+- id: round98-right-panel-fixture-debt
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round98-right-panel-fixture-debt`
+  task_type: bounded RightPanel test-fixture contract repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/RightPanel.test.tsx`
+  base_commit: `f7eb51d5d`
+  status: blocked
+  next_action: preserve the reviewed test-only diff while the independent production optional-to-nullable boundary defect is fixed and merged; then sync/rebase safely, continue newly exposed same-file fixture repairs, re-review, and validate
+  validation: initial fixed reviewer PASS; focused tests 125/125 PASS; full typecheck exposed the separate production boundary defect
+  commit: pending
+- id: round98-right-panel-context-null-normalization
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round98-right-panel-context-null-normalization`
+  task_type: production optional-to-nullable component-boundary repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/RightPanel.tsx`
+  base_commit: `4ed9e2f7a`
+  status: in_progress
+  next_action: prove caller and child contracts, normalize omitted `contextInspectorItem` to the existing empty-state `null` at the `ContextInspectorPanel` boundary without widening types or changing UI, and obtain fixed reviewer PASS before validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
