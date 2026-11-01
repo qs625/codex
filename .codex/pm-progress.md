@@ -12,28 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round119-aggregate-subtype-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round119-aggregate-subtypes`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
-  base_commit `de2874fbf`; status `in_progress`; next_action audit five
-  aggregate-only subtype candidates for one safe visibility group or explicit
-  per-symbol NO-GO; validation pending; commit pending.
-- `round119-collab-error-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round119-collab-errors`;
-  task_type `code_health`; depends_on `none`; files
-  `codex-rs/thread-service/src/agent/spawn_support.rs` only plus read-only caller
-  inventory; base_commit `de2874fbf`; status `in_progress`; next_action audit
-  `collab_spawn_error` and `collab_agent_error` for one behavior-identical
-  deduplication or explicit NO-GO; validation pending; commit pending.
-- `round119-android-payload-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round119-android-payload-surface`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/androidConnectionPayload.ts` only plus
-  read-only caller inventory; base_commit `de2874fbf`; status `in_progress`;
-  next_action audit payload constants and all module surface for one smallest
-  export narrowing or explicit NO-GO; validation pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
@@ -75,6 +54,10 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round119 `collab_spawn_error` / `collab_agent_error` is a caller-complete
+  NO-GO. Their special variants, target-ID sources, UnsupportedOperation input
+  sets, and fallback prefixes differ. A shared mode/enum/closure helper would
+  retain all branching while obscuring spawn versus existing-agent semantics.
 - Round117 `thread-service/src/agent/role.rs` is a caller-complete NO-GO. Its
   crate-local role-application re-export serves next-turn mutation, native
   spawn, and integration-test callers, while its private test module verifies

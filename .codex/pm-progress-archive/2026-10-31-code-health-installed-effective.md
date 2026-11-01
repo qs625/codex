@@ -1224,3 +1224,37 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round119 merged code-health addendum
+
+- `67cd0b2a0f` makes `ThreadContextUsageToolBucket`,
+  `ThreadPlanStepStatus`, `SidebarStatusClass`, `SidebarChatGroup`, and
+  `ConfigLayerSource` module-private while preserving all exported context
+  usage, plan, sidebar, and config aggregates, exact literals, optional/null
+  semantics, and indexed-access precision. The fixed reviewer passed twice,
+  including the canonical single-line plan-status layout.
+- `818f34f863` makes `ANDROID_CONNECTION_PAYLOAD_VERSION` module-private while
+  preserving the exported payload type constant and all public build/parse/
+  validation functions. The Android wire remains exactly
+  `{ type: "morpheus.androidConnection", version: 1, ... }`; JSON, URI,
+  endpoint, token, and error semantics are unchanged. The fixed reviewer
+  passed.
+- The collab error projector audit closed NO-GO. Spawn and existing-agent
+  projectors differ in special variants, ID sources, UnsupportedOperation
+  handling, and fallback prefixes. Sharing them would require an extra mode,
+  enum, or closure without reducing decision complexity. No Rust diff, review,
+  validation run, or empty commit was produced.
+- Frontend focused suites pass 561/561. Full typecheck remains exactly at four
+  diagnostics across the three retained contract files. Production build
+  passes with 435 modules and only the existing >500 kB chunk warning. Diff,
+  symbol, package, schema, and protocol guards pass.
+- Both merged changes are source-visibility-only. Exact TypeScript runtime
+  emit is unchanged for the subtype group, and the Android change preserves
+  every production dist file byte-for-byte. No Runtime Capsule or restart is
+  required; installed Round118 release
+  `sha256:c78fa14a1a0917a0cc2197b89c09a5a778c28817e817cdf367ab1d31dedbdc3f`
+  remains current.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This round does not claim supervision or host
+  process state is clean.
