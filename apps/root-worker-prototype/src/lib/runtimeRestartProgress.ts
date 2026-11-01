@@ -100,7 +100,10 @@ function progressFromSupervision(
   >,
   previous: RuntimeRestartProgress | null,
   now: () => number,
-): RuntimeRestartProgress {
+): RuntimeRestartProgress | null {
+  if (supervision.kind === "unobserved") {
+    return previous;
+  }
   const degraded = supervision.kind === "degraded";
   const legacyTakeover = supervision.kind === "legacy_takeover_complete";
   const generationId = stringOrNull(supervision.generation?.launchInstanceId);
