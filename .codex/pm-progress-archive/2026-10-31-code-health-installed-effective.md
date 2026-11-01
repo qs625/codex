@@ -1300,3 +1300,48 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round121 installed-effective addendum
+
+- `daeabb30f9` makes `ContextSectionPresentation`, `InitContextSnapshot`,
+  `InitContextThreadPreference`, and `InitContextPreferencesByThread`
+  module-private while preserving exported function structural inference,
+  `ReturnType`/indexed access, preference JSON and validation, snapshot
+  ordering, modes, byte counts, and optional/null semantics. `ade50f5d4c`
+  makes `mcp_session_impl` a private child module while preserving its
+  unconditional inclusion and inherent `Session` method registration. Both
+  fixed reviewers passed.
+- Three workflow-progress view types closed as NO-GO because `RightPanel.tsx`
+  imports them by name for component props and indexed-access status typing.
+  Three approval implementation modules also closed as NO-GO because parent
+  and crate-sibling approval, guardian, state, capability, and test consumers
+  explicitly name them.
+- Context-inspector focused tests pass 135/135 and the browser regression
+  passes 1/1. Full frontend typecheck remains at four diagnostics across the
+  three retained contract files; production frontend build passes with 435
+  modules and only the existing >500 kB chunk warning; exact runtime emit is
+  unchanged. `cargo check -p thread-service`, two focused MCP tests, and the
+  non-release app-server build pass.
+- Canonical source `b1ebdd875d690ca1e899477a9fe22af646741ec9` produced complete
+  Runtime Capsule
+  `sha256:58f2bd2b3b79fa318b3c81eaf9f86e28c56e284632506ffd04977e804a9ee76e`.
+  Manifest schema 2 has 293 entries, exact source identity, target
+  `darwin-arm64`, executable payload/app-server entries, and the
+  `cooperative-observed-v1` contract with all four prohibited behaviors.
+  Installed deep strict code-sign verification passes. The release app-server
+  hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
+- Restart `call_d7f9cb519cbb4393986b6fdec1ae6fe8` committed activation
+  `ba13afb0-a82b-4780-8ed4-34748482386c` at
+  `2026-11-01T11:07:51.826Z`. The new release is external current, selected,
+  committed, and active; Round120 is external previous. Launch instance
+  `34361-1793531274085` runs payload PID 8654, PGID 8654, and app-server PID
+  8662 from the new artifact.
+- PID 8654 owns the CDP listener. The attached renderer loads from the new
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Init Context, and Browser/Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.

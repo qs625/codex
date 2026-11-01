@@ -12,66 +12,41 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round121-context-inspector-type-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `refactor/round121-context-inspector-types`;
-  task_type `code_health`; depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/contextInspector.ts` only plus read-only
-  caller inventory; base_commit `d1a022830`; status `in_progress`; next_action
-  audit the four exported presentation/preference aggregate subtypes for the
-  smallest safe visibility narrowing or explicit per-symbol NO-GO; validation
-  pending; commit pending.
-- `round121-session-impl-module-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round121-session-impl-module-visibility`; task_type `code_health`;
-  depends_on `none`; files
-  `codex-rs/thread-service/src/session/session.rs` only plus read-only caller
-  inventory; base_commit `d1a022830`; status `in_progress`; next_action audit
-  the four `pub(crate)` implementation child modules for the smallest safe
-  visibility narrowing or explicit per-module NO-GO; validation pending;
-  commit pending.
-- `round121-workflow-progress-type-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round121-workflow-progress-types`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/workflowProgress.ts` only plus read-only
-  caller inventory; base_commit `d1a022830`; status `in_progress`; next_action
-  audit `WorkflowStageView`, `WorkflowTimelineItem`, and `WorkflowRunView` for
-  the smallest safe visibility narrowing or explicit per-symbol NO-GO;
-  validation pending; commit pending.
+None.
 
 ## Installed Runtime Slice
 
-- release: `sha256:00d3b0901d3d7e5dbfee834c00607645533862ef87fea38e2d3b7b0cc55207f7`
-  source_commit: `646a4e2228e3475238151c3c275401c6033e0707`
+- release: `sha256:58f2bd2b3b79fa318b3c81eaf9f86e28c56e284632506ffd04977e804a9ee76e`
+  source_commit: `b1ebdd875d690ca1e899477a9fe22af646741ec9`
   status: installed_effective
-  committed_at: `2026-11-01T10:49:45.741Z`
-  restart_request: `call_ab1c9f4faa6249c9bd42d4464f642217`
+  committed_at: `2026-11-01T11:07:51.826Z`
+  restart_request: `call_d7f9cb519cbb4393986b6fdec1ae6fe8`
   activation: Launcher result `committed_active`; control activation ID
-  `1997c62f-3981-4c7e-b227-85ed9b4ad34c`.
-  included_changes: Round120 narrows two aggregate-only goal-update subtypes,
-  three agent child modules, and the composer empty-draft singleton to their
-  minimum module boundaries. Aggregate shapes, Rust descendant access,
-  singleton identity, APIs, schemas, IPC, persistence, security boundaries,
-  and runtime behavior remain unchanged.
-  build_validation: All three fixed reviewers passed. Canonical frontend
-  focused suites pass 540/540 and 43/43 for the two frontend tranches; full
-  frontend typecheck remains at the four known diagnostics across three
-  retained contract files; production frontend builds pass with 435 modules
-  and only the existing >500 kB chunk warning. The focused spawn-support test,
+  `ba13afb0-a82b-4780-8ed4-34748482386c`.
+  included_changes: Round121 narrows four context-inspector helper types and
+  the MCP session implementation child module to their minimum module
+  boundaries. Exported structural inference, preference persistence, inherent
+  Session methods, MCP lifecycle, APIs, schemas, IPC, security boundaries, and
+  runtime behavior remain unchanged.
+  build_validation: Both changed tranches' fixed reviewers passed. Context
+  inspector focused tests pass 135/135 and the browser regression passes 1/1;
+  full frontend typecheck remains at the four known diagnostics across three
+  retained contract files; production frontend build passes with 435 modules
+  and only the existing >500 kB chunk warning. Two focused MCP tests,
   `cargo check -p thread-service`, non-release app-server build, authoritative
   release Capsule build, diff checks, and installed deep strict code-sign
-  verification pass. Frontend runtime emit/dist bytes are unchanged, and the
+  verification pass. Frontend runtime emit is unchanged, and the
   release app-server hash remains
   `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
   manifest: Schema 2, exact source commit, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
   launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round118
-  `sha256:c78fa14a1a0917a0cc2197b89c09a5a778c28817e817cdf367ab1d31dedbdc3f`.
-  Launch instance `34361-1793530187968` is running with payload PID 4284,
-  process group 4284, and app-server PID 4289 from the new artifact.
-  installed_validation: PID 4284 owns the `127.0.0.1:9222` CDP listener.
+  running active launch; external previous is Round120
+  `sha256:00d3b0901d3d7e5dbfee834c00607645533862ef87fea38e2d3b7b0cc55207f7`.
+  Launch instance `34361-1793531274085` is running with payload PID 8654,
+  process group 8654, and app-server PID 8662 from the new artifact.
+  installed_validation: PID 8654 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the new artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
@@ -80,6 +55,15 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round121 `WorkflowStageView`, `WorkflowTimelineItem`, and `WorkflowRunView`
+  are caller-complete NO-GOs. `RightPanel.tsx` imports all three by name for
+  component props and indexed-access status typing, so they are real
+  cross-module UI contracts rather than implementation-only aggregates.
+- Round121 `approval_review_runtime_impl`, `approval_review_session_impl`, and
+  `approval_support_impl` module visibility is caller-complete NO-GO. Parent
+  and crate-sibling approval, guardian, state, capability, and test consumers
+  explicitly name these modules, so private child visibility would break
+  legitimate non-descendant paths.
 - Round119 `collab_spawn_error` / `collab_agent_error` is a caller-complete
   NO-GO. Their special variants, target-ID sources, UnsupportedOperation input
   sets, and fallback prefixes differ. A shared mode/enum/closure helper would
