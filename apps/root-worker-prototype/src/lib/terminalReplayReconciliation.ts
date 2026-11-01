@@ -80,7 +80,7 @@ export function terminalReplayForMount<T extends { id: string }>(
   return latestTab?.id === mountedTabId ? latestTab : initialTab;
 }
 
-export function terminalReplaySequence(
+function terminalReplaySequence(
   tab: Pick<TerminalReplayState, "lastSequence" | "replayThroughSequence">,
 ) {
   if (Number.isSafeInteger(tab.lastSequence) && tab.lastSequence! >= 0) {
