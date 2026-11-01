@@ -1533,3 +1533,31 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round126 merged-only runtime-zero-diff addendum
+
+- `da370d57ea` makes `isProtectedAnnotationNode` and `isAnnotatableElement`
+  module-private while preserving their implementations, composed-path
+  protected-node prefilter, protected/document/body rejection order,
+  visibility and rectangle checks, annotation resolution, and UI behavior.
+  `557227fb66` makes `getTreeNodeLabel` and `getTreeNodeSubtitle`
+  module-private while preserving label/subtitle text, role/status/path
+  projection, tree/sidebar ordering, and UI. `8e80a8e29e` makes
+  `BuiltInSlashCommand` module-private while preserving the public slash
+  suggestion union, catalog literals/order/filtering, selection, dispatch,
+  and function inference. All fixed reviewers passed before validation.
+- App annotation focused tests pass 12/12; thread/AgentTree/sidebar focused
+  tests pass 359/359; slash menu/composer focused tests pass 38/38. Full
+  frontend typecheck remains at the same four diagnostics across
+  `conversation.ts`, `sendMessagePayload.ts`, and `workspaceObjectDrag.ts`.
+  Production frontend builds pass with 435 modules and only the existing
+  >500 kB chunk warning. Target formatting, isolated formatting where the
+  exact base already drifts, diff, symbol, file-scope, package, schema, and
+  protocol guards pass.
+- The three owner commits were merged on canonical main. A canonical
+  production build and an exact `d8fa347eb` base build produce identical dist
+  trees. Round126 therefore changes no shipped runtime bytes and is recorded
+  as merged-only/runtime-zero-diff; no Runtime Capsule or restart was needed.
+  The installed-effective release remains Round125
+  `sha256:a1c710e20a4efa974a22c5d3c8bd8d9618c548058a2f7859a5a8963427c81aa7`
+  from source `608f7c33149945321ea8dd621382844198ca7c36`.

@@ -12,31 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round126-app-annotation-helper-surface`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch
-  `refactor/round126-app-annotation-helper-surface`; task_type `code_health`;
-  depends_on `none`; files
-  `apps/root-worker-prototype/src/lib/appDomAnnotation.ts` only plus read-only
-  caller inventory; base_commit `5e56e9b53`; status `in_progress`;
-  next_action audit `isProtectedAnnotationNode` and `isAnnotatableElement` for
-  safe module-private narrowing or explicit per-symbol NO-GO; validation
-  pending; commit pending.
-- `round126-thread-tree-label-surface`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round126-thread-tree-label-surface`; task_type `code_health`;
-  depends_on `none`; files `apps/root-worker-prototype/src/lib/thread.ts` only
-  plus read-only caller inventory; base_commit `5e56e9b53`; status
-  `in_progress`; next_action audit `getTreeNodeLabel` and
-  `getTreeNodeSubtitle` for safe module-private narrowing or explicit
-  per-symbol NO-GO; validation pending; commit pending.
-- `round126-built-in-slash-command-surface`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round126-built-in-slash-command-surface`; task_type `code_health`;
-  depends_on `none`; files `apps/root-worker-prototype/src/lib/slashMenu.ts`
-  only plus read-only caller inventory; base_commit `5e56e9b53`; status
-  `in_progress`; next_action audit `BuiltInSlashCommand` for safe
-  module-private narrowing or explicit NO-GO; validation pending; commit
-  pending.
+None.
 
 ## Installed Runtime Slice
 
@@ -79,6 +55,12 @@ candidates close as explicit NO-GO.
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
   restored.
+  merged_only_after_install: Round126 is merged on main after this installed
+  source commit. It makes five frontend declarations module-private without
+  changing implementation or callers. Canonical and exact-base production
+  builds both pass with 435 modules, and their dist trees are byte-identical,
+  so Round126 is runtime-zero-diff and intentionally requires no new Capsule
+  or restart.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
 
 ## Retained Decisions and Debt
