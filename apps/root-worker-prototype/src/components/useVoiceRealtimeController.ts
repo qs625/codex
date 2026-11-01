@@ -53,11 +53,8 @@ type VoiceRealtimeNotification =
     };
 
 type VoiceFinalTranscriptTimer = {
-  clearTimeout: (timer: ReturnType<typeof window.setTimeout>) => void;
-  setTimeout: (
-    callback: () => void,
-    timeoutMs: number,
-  ) => ReturnType<typeof window.setTimeout>;
+  clearTimeout: (timer: number) => void;
+  setTimeout: (callback: () => void, timeoutMs: number) => number;
 };
 
 export function createVoiceFinalTranscriptWaiters(
