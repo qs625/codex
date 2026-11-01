@@ -12,59 +12,41 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round132-rollout-session-meta-visibility`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch
-  `refactor/round132-rollout-session-meta-visibility`; task_type `code_health`;
-  depends_on `none`; files `codex-rs/rollout/src/metadata.rs` only plus
-  read-only caller inventory; base_commit `0cbde5099`; status `in_progress`;
-  next_action narrow `builder_from_session_meta` to private after fixed
-  reviewer PASS, then run focused validation; validation pending; commit
-  pending.
-- `round132-memory-phase1-failure-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round132-memory-phase1-failure-visibility`; task_type
-  `code_health`; depends_on `none`; files
-  `codex-rs/memory-service/src/write/phase1.rs` only plus read-only caller
-  inventory; base_commit `0cbde5099`; status `in_progress`; next_action narrow
-  `phase1::result::failed` from crate visibility to parent-module visibility
-  after fixed reviewer PASS, then run focused validation; validation pending;
-  commit pending.
+None.
 
 ## Installed Runtime Slice
 
 - release: `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
-  source_commit: `4a5b9c6cdf00c23a8722053408475081d0877ecf`
+  source_commit: `5cddd2fab3f839f4deb28afc678994f187214c0c`
   status: installed_effective
-  committed_at: `2026-11-01T15:08:46.440Z`
-  restart_request: `call_c43b12bd89874701a589d9fbf6825e4e`
+  committed_at: `2026-11-01T15:34:26.544Z`
+  restart_request: `call_b5a54e2d1c6b4fef9de207eaf5c94166`
   activation: Launcher result `committed_active`; control activation ID
-  `8166f2d8-c2dd-4600-be5f-71ba6d3b4e70`.
-  included_changes: Round131 makes
-  `StateRuntime::delete_logs_before` and `map_legacy_response_event` private.
-  Log retention cutoff/SQL/pool/error/checkpoint ordering and both legacy model
-  response streams' variant mapping, payload ownership, ordering, and error
-  behavior remain unchanged. No schema, migration, persistence, provider,
-  protocol, API, or state-machine contract changes.
+  `5b0b6012-7871-448b-a8f5-d6d57eb747a2`.
+  included_changes: Round132 makes
+  `rollout::metadata::builder_from_session_meta` private and narrows
+  `memory-service::phase1::job::result::failed` from `pub(crate)` to
+  `pub(super)`. Session metadata construction and durable phase-one failure
+  retry behavior remain unchanged. No schema, migration, persistence,
+  provider, protocol, API, or state-machine contract changes.
   build_validation: Both fixed reviewers passed before validation. Canonical
-  state logs tests pass 23/23; the complete model-service suite passes; state
-  and model-service Cargo checks and the non-release app-server build pass.
-  Owner formatting, caller, exact-diff, SQL/schema/migration/API/protocol/
-  generated guards pass. Production frontend build passes with 435 modules and
-  only the existing >500 kB chunk warning; release app-server build and deep
-  strict code-sign verification pass.
+  rollout metadata tests pass 7/7; the complete memory-service suite passes;
+  rollout/memory-service Cargo checks and the non-release app-server build
+  pass. The full rollout suite is 89 passed/1 failed: the stale-state-DB test
+  fails identically on the exact base and remains known baseline debt. Owner
+  formatting, caller, exact-diff, durability/schema/generated guards pass.
+  Production frontend build passes with 435 modules and only the existing
+  >500 kB chunk warning; release app-server build and deep strict code-sign
+  verification pass.
   The release app-server hash is
   `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
   manifest: Incoming candidate
-  `capsule-1793545645983-217629c5d9c9b166` records the exact source commit;
-  schema 2, target `darwin-arm64`,
-  cooperative-observed-v1 supervision contract with all four prohibited
-  behaviors, 293 entries, executable payload, and executable app-server entry.
+  `capsule-1793547201583-6667f810896ccfa1` records the exact source commit.
   launcher: The new release is external current, selected, committed, and the
-  running active launch; external previous is Round130
-  `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`.
-  Launch instance `34361-1793545728671` is running with payload PID 62334,
-  process group 62334, and app-server PID 62338 from the active artifact.
-  installed_validation: PID 62334 owns the `127.0.0.1:9222` CDP listener.
+  running active launch. Launch instance `34361-1793547268797` is running with
+  payload PID 80886, process group 80886, and app-server PID 80890 from the
+  active artifact.
+  installed_validation: PID 80886 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces

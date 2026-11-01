@@ -1787,3 +1787,51 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round132 installed-effective addendum
+
+- `999b2a53c0` makes
+  `rollout::metadata::builder_from_session_meta` private. Its production caller
+  remains in the defining module, while the direct test caller is in that
+  module's child test module and retains ancestor-private access.
+  `4111f5e6f` narrows
+  `memory-service::phase1::job::result::failed` from `pub(crate)` to
+  `pub(super)`, exactly covering its sole parent-module caller. Session
+  metadata fields and fallback precedence, plus phase-one failure logging,
+  state-DB update, ownership token, retry delay, and error-discard behavior,
+  remain unchanged. Both fixed reviewers passed before validation.
+- Canonical rollout metadata tests pass 7/7; the complete memory-service suite,
+  both Cargo checks, the non-release app-server build, formatting, exact-diff,
+  durability/schema/generated guards, and packaging validation pass. The full
+  rollout suite is 89 passed/1 failed:
+  `list_threads_search_repairs_stale_state_db_hits_before_returning` expects 0
+  and observes 1. Restoring the exact-base `pub(crate)` visibility and rerunning
+  reproduces the same failure, so this remains baseline test debt rather than a
+  Round132 regression.
+- The thread-store audit closed as caller-complete NO-GO.
+  `InMemoryThreadStore::fail_next_metadata_updates` is a real cross-sibling
+  test seam used from `live_thread.rs`; private visibility would break that
+  caller, while `pub(super)` at the crate-root child boundary would not
+  materially narrow access.
+- Canonical source `5cddd2fab3f839f4deb28afc678994f187214c0c` produced incoming
+  candidate `capsule-1793547201583-6667f810896ccfa1`. Production frontend
+  build passes with 435 modules and only the existing >500 kB warning; release
+  app-server build and deep strict code-sign verification pass. The
+  visibility-only changes are runtime-byte-identical to Round131, so release
+  identity remains
+  `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
+  and the app-server hash remains
+  `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
+  The incoming manifest records the exact Round132 source commit.
+- Restart `call_b5a54e2d1c6b4fef9de207eaf5c94166` committed activation
+  `5b0b6012-7871-448b-a8f5-d6d57eb747a2` at
+  `2026-11-01T15:34:26.544Z`. Launch instance
+  `34361-1793547268797` runs payload PID/PGID 80886 and app-server PID 80890
+  from the active artifact. PID 80886 owns the CDP listener. The attached
+  renderer loads from the active artifact, reports Electron 37.10.3 and
+  complete DOM, and has zero console errors or warnings. `/self`, the active
+  Goal, project navigation, composer, Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
