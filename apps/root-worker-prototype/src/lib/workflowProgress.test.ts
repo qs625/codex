@@ -57,7 +57,7 @@ function threadWithWorkflowEvents(
     reasoningEffort: null,
     createdAt: 1,
     updatedAt: 1,
-    lifecycleStatus: { type: "complete" },
+    lifecycleStatus: { type: "final", result: { type: "completed" } },
     path: null,
     cwd: "/repo",
     cliVersion: "test",
