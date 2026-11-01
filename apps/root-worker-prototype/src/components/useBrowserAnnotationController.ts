@@ -17,6 +17,10 @@ type BrowserAnnotationApi = Pick<
   | "subscribeBrowserAnnotation"
 >;
 
+type BrowserAnnotationEventPayload = Parameters<
+  Parameters<BrowserAnnotationApi["subscribeBrowserAnnotation"]>[0]
+>[0];
+
 type BrowserAnnotationTab = {
   id: string;
   url: string | null;
@@ -57,15 +61,15 @@ export function useBrowserAnnotationController({
       {
         enabled: boolean;
         generation: number | null;
-        pendingEvents: BrowserAnnotationEvent[];
+        pendingEvents: BrowserAnnotationEventPayload[];
         timer: ReturnType<typeof setTimeout> | null;
       }
     >(),
   );
   const enabledGenerationRef = useRef(new Map<string, number>());
-  const eventHandlerRef = useRef<(payload: BrowserAnnotationEvent) => void>(
-    () => {},
-  );
+  const eventHandlerRef = useRef<
+    (payload: BrowserAnnotationEventPayload) => void
+  >(() => {});
   const lastTabIdRef = useRef<string | null>(null);
   const [session, setSession] = useState<{
     threadId: string;
@@ -133,7 +137,7 @@ export function useBrowserAnnotationController({
       const request = {
         enabled: nextEnabled,
         generation: null as number | null,
-        pendingEvents: [] as BrowserAnnotationEvent[],
+        pendingEvents: [] as BrowserAnnotationEventPayload[],
         timer: null as ReturnType<typeof setTimeout> | null,
       };
       modeRequestRef.current.set(tabId, request);
@@ -197,7 +201,7 @@ export function useBrowserAnnotationController({
   );
 
   const handleEvent = useCallback(
-    (payload: BrowserAnnotationEvent) => {
+    (payload: BrowserAnnotationEventPayload) => {
       if (!activeTab || payload.tabId !== activeTab.id) {
         return;
       }
@@ -386,8 +390,7 @@ export function useBrowserAnnotationController({
 
   useEffect(() => {
     const browserApi = getBrowserApi();
-    const unsubscribe =
-      browserApi?.subscribeBrowserAnnotation?.(handleEvent);
+    const unsubscribe = browserApi?.subscribeBrowserAnnotation?.(handleEvent);
     return () => unsubscribe?.();
   }, [handleEvent]);
 
