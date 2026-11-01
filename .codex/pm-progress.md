@@ -12,7 +12,28 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round119-aggregate-subtype-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round119-aggregate-subtypes`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
+  base_commit `de2874fbf`; status `in_progress`; next_action audit five
+  aggregate-only subtype candidates for one safe visibility group or explicit
+  per-symbol NO-GO; validation pending; commit pending.
+- `round119-collab-error-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round119-collab-errors`;
+  task_type `code_health`; depends_on `none`; files
+  `codex-rs/thread-service/src/agent/spawn_support.rs` only plus read-only caller
+  inventory; base_commit `de2874fbf`; status `in_progress`; next_action audit
+  `collab_spawn_error` and `collab_agent_error` for one behavior-identical
+  deduplication or explicit NO-GO; validation pending; commit pending.
+- `round119-android-payload-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round119-android-payload-surface`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/androidConnectionPayload.ts` only plus
+  read-only caller inventory; base_commit `de2874fbf`; status `in_progress`;
+  next_action audit payload constants and all module surface for one smallest
+  export narrowing or explicit NO-GO; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
