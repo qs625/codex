@@ -89,7 +89,7 @@ export function shouldPruneToolInspectorSelection({
   return selectedThreadId === selectionThreadId && !itemExists;
 }
 
-export function isInspectableToolItem(
+function isInspectableToolItem(
   item: ThreadItem,
 ): item is InspectableToolItem {
   return (
