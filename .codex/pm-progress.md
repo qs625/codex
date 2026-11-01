@@ -12,24 +12,27 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round133-auth-audit`; owner `owner_dev`; checkout
+- `round133-ansi-escape-audit`; owner `owner_dev`; checkout
   `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/auth/src/**` read-only plus caller
-  inventory; base_commit `cb896268b`; status `in_progress`; next_action return
-  one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only if a candidate is selected.
-- `round133-shell-audit`; owner `owner_dev_2`; checkout
+  depends_on `round133-auth-audit-no-go`; files
+  `codex-rs/ansi-escape/src/**` read-only plus caller inventory; base_commit
+  `cb896268b`; status `in_progress`; next_action return one caller-complete
+  deletion/visibility candidate or explicit NO-GO; validation not applicable;
+  commit pending only if a candidate is selected.
+- `round133-shell-utils-audit`; owner `owner_dev_2`; checkout
   `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/shell/src/**` read-only plus caller
-  inventory; base_commit `cb896268b`; status `in_progress`; next_action return
-  one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only if a candidate is selected.
-- `round133-file-search-audit`; owner `owner_dev_3`; checkout
+  depends_on `round133-shell-audit-no-go`; files
+  `codex-rs/shell-utils/src/**` read-only plus caller inventory; base_commit
+  `cb896268b`; status `in_progress`; next_action return one caller-complete
+  deletion/visibility candidate or explicit NO-GO; validation not applicable;
+  commit pending only if a candidate is selected.
+- `round133-install-context-audit`; owner `owner_dev_3`; checkout
   `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/file-search/src/**` read-only plus caller
-  inventory; base_commit `cb896268b`; status `in_progress`; next_action return
-  one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only if a candidate is selected.
+  depends_on `round133-file-search-audit-no-go`; files
+  `codex-rs/install-context/src/**` read-only plus caller inventory;
+  base_commit `cb896268b`; status `in_progress`; next_action return one
+  caller-complete deletion/visibility candidate or explicit NO-GO; validation
+  not applicable; commit pending only if a candidate is selected.
 
 ## Installed Runtime Slice
 
