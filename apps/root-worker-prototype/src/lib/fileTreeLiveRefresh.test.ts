@@ -106,11 +106,9 @@ test("directory refresh removes deleted descendant caches", () => {
 test("a change during an in-flight load queues one follow-up refresh", () => {
   const tracker = createFileTreeLoadTracker();
   const firstGeneration = beginFileTreeDirectoryLoad(tracker, "/workspace");
+  assert.ok(firstGeneration !== null);
   assert.equal(firstGeneration, 1);
-  assert.equal(
-    requestFileTreeDirectoryRefresh(tracker, "/workspace"),
-    false,
-  );
+  assert.equal(requestFileTreeDirectoryRefresh(tracker, "/workspace"), false);
   assert.deepEqual(
     finishFileTreeDirectoryLoad(tracker, "/workspace", firstGeneration),
     { ownsLoad: true, refreshPending: true },
@@ -121,6 +119,7 @@ test("a change during an in-flight load queues one follow-up refresh", () => {
 test("an old load completion cannot clear a newer load owner", () => {
   const tracker = createFileTreeLoadTracker();
   const firstGeneration = beginFileTreeDirectoryLoad(tracker, "/workspace");
+  assert.ok(firstGeneration !== null);
   invalidateFileTreeDirectoryLoads(tracker, ["/workspace"]);
   const secondGeneration = beginFileTreeDirectoryLoad(tracker, "/workspace");
   assert.equal(secondGeneration, 3);
@@ -136,13 +135,12 @@ test("an old load completion cannot clear a newer load owner", () => {
 test("session reset never reuses a load generation for the same path", () => {
   const tracker = createFileTreeLoadTracker();
   const oldGeneration = beginFileTreeDirectoryLoad(tracker, "/workspace");
+  assert.ok(oldGeneration !== null);
   resetFileTreeLoadTracker(tracker);
   const newGeneration = beginFileTreeDirectoryLoad(tracker, "/workspace");
+  assert.ok(newGeneration !== null);
   assert.notEqual(newGeneration, oldGeneration);
-  assert.equal(
-    requestFileTreeDirectoryRefresh(tracker, "/workspace"),
-    false,
-  );
+  assert.equal(requestFileTreeDirectoryRefresh(tracker, "/workspace"), false);
 
   assert.deepEqual(
     finishFileTreeDirectoryLoad(tracker, "/workspace", oldGeneration),
