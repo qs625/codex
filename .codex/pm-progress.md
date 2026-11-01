@@ -12,84 +12,36 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round101-conversation-projection-contract
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round101-conversation-projection-contract`
-  task_type: production conversation display projection type-debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/conversation.ts`
-  base_commit: `46bf52172`
-  status: dispatched
-  next_action: inventory both authoritative item/source contracts and all display callers; implement only behavior-preserving single-file repairs after fixed reviewer PASS, otherwise close as NO-GO
-  validation: pending
-  commit: pending
-- id: round101-thread-null-identity-boundary
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round101-thread-null-identity-boundary`
-  task_type: production thread identity/control-flow type-debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/thread.ts`
-  base_commit: `46bf52172`
-  status: dispatched
-  next_action: inventory the two nullable identities, required-string consumer boundary, replay/live callers, and existing guards; implement only a behavior-preserving repair after fixed reviewer PASS, otherwise close as NO-GO
-  validation: pending
-  commit: pending
-- id: round101-workspace-object-drag-discriminants
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round101-workspace-object-drag-discriminants`
-  task_type: production DOM drag compatibility and discriminated-payload type-debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/workspaceObjectDrag.ts`
-  base_commit: `46bf52172`
-  status: no_go
-  next_action: none; a sound repair requires a coherent payload-union, consumer-routing, and test decision for legacy kind-only browser/terminal values
-  validation: caller-complete inventory proved legacy kind-only values and unbound routing are required, while the authoritative union requires kind-specific identities; no single-file repair preserves both
-  commit: none
-- id: round101-voice-realtime-test-fixtures
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round101-voice-realtime-test-fixtures`
-  task_type: voice realtime test-fixture type-debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.test.ts`
-  base_commit: `46bf52172`
-  status: no_go
-  next_action: superseded by the coherent helper-capability tranche below; the test-only scope cannot soundly model a full DOM MediaStreamTrack without a cast or oversized fake
-  validation: inventory proved callback fixture state is locally repairable, but the production helper's broad `Pick<MediaStream, "getTracks">` return contract forces full `MediaStreamTrack[]` despite consuming only `stop()`
-  commit: none
-- id: round101-voice-transport-minimum-capability
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round101-voice-transport-minimum-capability`
-  task_type: production helper capability narrowing plus test-fixture debt repair
-  depends_on: round101-voice-realtime-test-fixtures
-  files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.ts`, `apps/root-worker-prototype/src/components/useVoiceRealtimeController.test.ts`
-  base_commit: `46bf52172`
-  status: dispatched
-  next_action: prove all cleanup-helper callers need only getTracks plus stop, narrow that input capability without runtime emit changes, repair callback fixture state, and obtain fixed reviewer PASS before validation
-  validation: pending
-  commit: pending
+- None. Round101 is installed-effective; the next bounded tranche has not yet
+  been selected.
 
 ## Installed Runtime Slice
 
-- release: `sha256:c785008d5ba0bc501da59bc88dee17289be31956029975251c884b6595c0b857`
-  source_commit: `8ab44ee307ac750c87e39f2e291849fbdb7893a6`
+- release: `sha256:3d79629e196210d2f2d8ae0522e9a5bcb82b6fca8a9c6ef5e9653d708400acbd`
+  source_commit: `c925e100b1c90506acc49f8feae4d24ac4047f49`
   status: installed_effective
-  committed_at: `2026-11-01T06:37:04.698Z`
-  restart_request: `call_06498b8d545a4a4e99ceb5ebd86007b7`
-  activation: Launcher result `committed_active`; control activation ID `8c7cc4b1-42db-4438-be9a-15e6bd92a4f1`.
-  included_changes: Round100 removes a dead legacy collab-status read while preserving its fixed usage estimate, explicitly preserves prior restart progress for legal unobserved supervision, and binds voice wait timers to the renderer's numeric DOM timer authority. Context-usage values, restart evidence/phase/UI, voice timing/race/cleanup behavior, APIs, schemas, and wire values remain unchanged.
-  build_validation: All fixed reviewers passed. Canonical combined focused tests 198/198, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest hash/file verification, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck improved from 90 diagnostics across 19 files to 84 diagnostics across 16 files; all three Round100 GO production targets have zero diagnostics.
+  committed_at: `2026-11-01T06:55:39.765Z`
+  restart_request: `call_24eeaffbed954d7e85c967d853f38964`
+  activation: Launcher result `committed_active`; control activation ID `f0860206-4af4-4c60-aca8-e2da9b10722c`.
+  included_changes: Round101 makes the non-empty artifact-summary fallback explicit, preserves nullable image-generation terminal rollback semantics with explicit guards, and narrows voice transport cleanup to its actual getTracks/stop capability while removing test fixture type escapes. Artifact display, merge truth table, voice cleanup/timer behavior, schemas, APIs, and wire values remain unchanged.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 554/554, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest hash/file verification, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck improved from 84 diagnostics across 16 files to 77 diagnostics across 14 files; all Round101 GO targets have zero diagnostics, while the explicit conversation-system NO-GO remains.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round99 `sha256:823bc42d20f06e8967d309f62b0d75fe3f8c49a16bafaee80fc1cec00a1b889f`. Payload PID 14170 and app-server PID 14180 run from the new artifact.
+  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round100 `sha256:c785008d5ba0bc501da59bc88dee17289be31956029975251c884b6595c0b857`. Payload PID 18127 and app-server PID 18132 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
 
 ## Retained Decisions and Debt
 
+- Round101 workspace-object drag is a caller-complete single-file NO-GO.
+  Legacy raw browser/terminal values intentionally produce kind-only payloads,
+  and consumers use missing identity to select unbound routing, while the
+  authoritative union requires `browserTabId`/`terminalTabId`. A sound repair
+  requires a coherent payload-union, consumer-routing, and test migration.
+- Round101 conversation model-stream recovery category is a caller-complete
+  single-file NO-GO. Runtime display rows honestly use `toolCategory:
+  "system"`, but `ConversationEntry` and ToolRow do not own that category. A
+  future coherent contract tranche must add the category, presentation/icon,
+  and tests; it must not be cast or mapped to an unrelated category.
 - Round100 send-message thread snapshot is a caller-complete NO-GO in the
   single-file scope. Authoritative `Thread.modelProvider` requires `string`,
   while run-config selection, production send behavior, and tests require an
