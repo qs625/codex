@@ -15,6 +15,10 @@ import {
   type ComposerDraft,
   type ComposerDraftsByThreadId,
 } from "./composerDraft";
+import type {
+  AppDomAnnotationDraft,
+  BrowserAnnotationDraft,
+} from "./browserAnnotation";
 
 function makeImage(id: string) {
   return {
@@ -35,7 +39,9 @@ function makeSubmittedDraft(): ComposerDraft {
   };
 }
 
-function makeBrowserAnnotation(annotationSessionId: string) {
+function makeBrowserAnnotation(
+  annotationSessionId: string,
+): BrowserAnnotationDraft {
   return {
     version: 1 as const,
     revision: 1,
@@ -64,7 +70,7 @@ function makeBrowserAnnotation(annotationSessionId: string) {
   };
 }
 
-function makeAppAnnotation() {
+function makeAppAnnotation(): AppDomAnnotationDraft {
   return {
     version: 1 as const,
     revision: 1,
