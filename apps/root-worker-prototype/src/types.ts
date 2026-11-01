@@ -391,7 +391,7 @@ export type Turn = {
   durationMs: number | null;
 };
 
-export type ThreadSkillKind = "explicit" | "implicit" | "all";
+type ThreadSkillKind = "explicit" | "implicit" | "all";
 
 export type ThreadSkill = {
   name: string;
