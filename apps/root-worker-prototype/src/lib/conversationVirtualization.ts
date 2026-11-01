@@ -1,7 +1,7 @@
 import type { ConversationCell, ConversationEntry } from "../types";
 
 export const CONVERSATION_ROW_GAP = 18;
-export const CONVERSATION_OVERSCAN_PX = 640;
+const CONVERSATION_OVERSCAN_PX = 640;
 
 const DEFAULT_MESSAGE_ROW_HEIGHT = 104;
 const DEFAULT_EVENT_ROW_HEIGHT = 72;
