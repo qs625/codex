@@ -2023,3 +2023,40 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round138 installed-effective addendum
+
+- `c3ad971f4` narrows Windows-only `WindowsUnixStream` from `pub(super)` to
+  module-private. All constructors, references, and `From`, `Deref`,
+  `AsSocket`, `Read`, `Write`, and `IoSafe` implementations remain in the same
+  Windows platform module; the parent only owns opaque `platform::Stream`.
+  This matches the retained private ownership of the symmetric
+  `WindowsUnixListener`. Canonical merge commit is `3c3b45316`.
+- The fixed reviewer passed before validation. A real installed
+  `aarch64-pc-windows-msvc` target check passes; native UDS tests pass 5/5;
+  UDS plus app-server-transport, app-server-client, app-server-daemon, and
+  stdio-to-uds checks pass; target formatting and caller/cfg/Cargo/Bazel/diff
+  guards pass. No Windows runtime execution is claimed. Secrets and state-cli
+  closed as caller-complete NO-GOs because their restricted helpers are live
+  and already have equivalent or minimum required visibility.
+- Canonical source `3c3b453161a5eacda214515c882a5c6b25acddf0` produced incoming
+  activation `20ac1237-97d3-4d38-b850-503e6cd7eb84`, schema 2, target
+  `darwin-arm64`, with 293 entries and exact source identity. Production
+  frontend, release app-server, packaging, and deep strict code-sign
+  verification pass. The Windows-cfg-only change is byte-identical on macOS,
+  so release identity remains
+  `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
+  and the app-server hash remains
+  `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
+- Restart `call_52b36bd1d07647de8525630484af72e8` committed activation
+  `1d2f205c-98f5-4767-a6f1-9731e6e73f3b` at
+  `2026-11-01T17:56:26.716Z`. Launch instance
+  `34361-1793555788945` runs payload PID/PGID 25691 and app-server PID 25695
+  from the active artifact. PID 25691 owns the CDP listener. The attached
+  renderer loads from the active artifact, reports Electron 37.10.3 and
+  complete DOM, and has zero console errors or warnings. `/self`, the active
+  Goal, project navigation, composer, Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.

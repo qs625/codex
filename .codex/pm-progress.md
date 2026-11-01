@@ -12,47 +12,39 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round138-uds-windows-stream-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round138-uds-stream-visibility`;
-  task_type `code_health_refactor`; depends_on `round138-uds-audit`; files
-  `codex-rs/uds/src/lib.rs`; base_commit `f89663f1f`; status
-  `queued_for_implementation`; next_action narrow Windows-only
-  `WindowsUnixStream` from `pub(super)` to private, obtain fixed reviewer PASS
-  before validation, then run Windows-target compile plus native/consumer
-  regression and exact caller/cfg/diff guards; validation pending; commit
-  pending. Preserve all socket, permission, stale detection, async I/O,
-  half-close, error, public API, and platform behavior.
+- None.
 
 ## Installed Runtime Slice
 
 - release: `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
-  source_commit: `fa7210847044cc68682f1cd6697d372463966d4d`
+  source_commit: `3c3b453161a5eacda214515c882a5c6b25acddf0`
   status: installed_effective
-  committed_at: `2026-11-01T17:30:12.500Z`
-  restart_request: `call_1409637cf9b647a48da0f478856eb761`
+  committed_at: `2026-11-01T17:56:26.716Z`
+  restart_request: `call_52b36bd1d07647de8525630484af72e8`
   activation: Launcher result `committed_active`; control activation ID
-  `f7cb594b-17bc-4e8b-8bed-97e8f89283f6`.
-  included_changes: Round136 narrows
-  `CONNECTOR_DIRECTORY_DISK_CACHE_SCHEMA_VERSION` from `pub(crate)` to private.
-  The value and same-module load/write callers remain unchanged. Cache schema,
-  persistence, path, serialization, fallback, stale deletion, errors,
-  connector ordering, public API, and generated/wire behavior remain unchanged.
+  `1d2f205c-98f5-4767-a6f1-9731e6e73f3b`.
+  included_changes: Round138 narrows Windows-only `WindowsUnixStream` from
+  `pub(super)` to module-private. Its constructors and all adapter trait impls
+  remain in the Windows platform module; the parent continues through the
+  opaque `platform::Stream`. Unix and Windows socket behavior, permissions,
+  stale detection, async I/O, half-close, errors, and public API remain
+  unchanged.
   build_validation: The fixed reviewer passed before validation.
-  Connectors-api tests pass 8/8; four exact cache focused tests, connectors
-  checks, target formatting, non-release app-server build, and caller/schema/
-  generated/Cargo/diff guards pass. Production frontend, release app-server,
-  packaging, and deep strict code-sign verification pass.
+  A real installed `aarch64-pc-windows-msvc` target check passes; native UDS
+  tests pass 5/5; UDS plus four direct consumer checks, target formatting, and
+  caller/cfg/Cargo/Bazel/diff guards pass. Production frontend, release
+  app-server, packaging, and deep strict code-sign verification pass.
   The release app-server hash is
   `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
   manifest: Incoming candidate activation
-  `cdacb72a-f0f3-4bec-a6a4-138bbf4bebb0` records the exact source commit,
-  schema 2, target `darwin-arm64`, and 293 entries. The visibility-only change
-  is byte-identical to Round135, so the content-addressed release is unchanged.
+  `20ac1237-97d3-4d38-b850-503e6cd7eb84` records the exact source commit,
+  schema 2, target `darwin-arm64`, and 293 entries. The Windows-cfg-only change
+  is byte-identical on macOS, so the content-addressed release is unchanged.
   launcher: The new release is external current, selected, committed, and the
-  running active launch. Launch instance `34361-1793554215034` is running with
-  payload PID 15686, process group 15686, and app-server PID 15690 from the
+  running active launch. Launch instance `34361-1793555788945` is running with
+  payload PID 25691, process group 25691, and app-server PID 25695 from the
   active artifact.
-  installed_validation: PID 15686 owns the `127.0.0.1:9222` CDP listener.
+  installed_validation: PID 25691 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
