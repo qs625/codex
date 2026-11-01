@@ -12,10 +12,29 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round110 is merged and verified with byte-identical production dist;
-  the external display bounding helper closed as an explicit necessary
-  cross-module `pub(crate)` NO-GO. No Runtime Capsule delivery is required, and
-  the installed Round101 Runtime remains current.
+- `round111-frontend-aggregate-subtypes`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch
+  `refactor/round111-frontend-aggregate-subtypes`; task_type `code_health`;
+  depends_on `none`; files `apps/root-worker-prototype/src/types.ts` plus
+  callers; base_commit `b3e66e9ef`; status `in_progress`; next_action audit
+  eight same-file aggregate subtypes and narrow only non-contract exports;
+  validation pending; commit pending.
+- `round111-unused-thread-constructor`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round111-unused-thread-constructor`; task_type `code_health`;
+  depends_on `round110-unused-test-support`; files
+  `codex-rs/thread-service/src/thread/manager.rs` plus constructor callers/tests;
+  base_commit `b3e66e9ef`; status `in_progress`; next_action prove the newly
+  zero-consumer test constructor is dead without disturbing live constructor
+  chains; validation pending; commit pending.
+- `round111-tool-inspector-guard-export`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round111-tool-inspector-guard-export`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/toolInspector.ts` plus callers/tests;
+  base_commit `b3e66e9ef`; status `in_progress`; next_action caller-complete
+  inventory and narrow export only if the guard is module-private; validation
+  pending; commit pending.
 
 ## Installed Runtime Slice
 
