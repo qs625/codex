@@ -479,7 +479,7 @@ export type ThreadContextUsage = {
   toolBreakdown?: ThreadContextUsageToolBreakdown;
 };
 
-export type TokenUsageBreakdown = {
+type TokenUsageBreakdown = {
   totalTokens: number;
   inputTokens: number;
   cachedInputTokens: number;
