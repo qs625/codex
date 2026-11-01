@@ -504,7 +504,7 @@ export function RightPanel({
               <ContextInspectorPanel
                 threadId={thread?.id ?? null}
                 scrollMemory={initContextScrollByThreadRef.current}
-                item={contextInspectorItem}
+                item={contextInspectorItem ?? null}
                 requestedItemId={contextInspectorRequestedItemId}
                 selectedSectionIndex={contextInspectorSelectedSectionIndex}
                 modes={contextInspectorModes}
@@ -548,9 +548,7 @@ export function RightPanel({
                 relatedThreadId={thread?.id ?? null}
                 onOpenRelatedThread={onOpenRelatedThread}
                 onRelatedThreadChange={onRelatedThreadChange}
-                onAddBrowserAnnotationToPrompt={
-                  onAddBrowserAnnotationToPrompt
-                }
+                onAddBrowserAnnotationToPrompt={onAddBrowserAnnotationToPrompt}
                 onSendBrowserAnnotation={onSendBrowserAnnotation}
                 reopenAnnotationRequest={browserAnnotationReopenRequest}
                 draftBrowserAnnotations={draftBrowserAnnotations}
@@ -674,9 +672,7 @@ export function RightPanel({
                 item.view === activeView ? "active" : ""
               }`}
               aria-label={item.label}
-              aria-current={
-                item.view === activeView ? "page" : undefined
-              }
+              aria-current={item.view === activeView ? "page" : undefined}
               onDoubleClick={() => {
                 const kind = workspaceObjectKindForView(item.view);
                 if (kind) {
@@ -1181,10 +1177,7 @@ export function ContextInspector({
   selectedSectionIndex: number | null;
   showHeader?: boolean;
   onSelectSection?: (sectionIndex: number | null) => void;
-  onUpdateMode?: (
-    sectionKey: string,
-    mode: ContextInspectorMode,
-  ) => void;
+  onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
   const inspectorRef = useRef<HTMLDivElement | null>(null);
   const [uiState, dispatchUi] = useReducer(
@@ -1305,10 +1298,7 @@ export function ContextInspectorPanel({
   loading?: boolean;
   onRetry?: () => void;
   onSelectSection?: (sectionIndex: number | null) => void;
-  onUpdateMode?: (
-    sectionKey: string,
-    mode: ContextInspectorMode,
-  ) => void;
+  onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
@@ -1359,9 +1349,7 @@ export function ContextInspectorPanel({
           ) : requestedItemId === null ? (
             <section className="context-inspector-empty">
               <strong>No current Init Context</strong>
-              <span>
-                This thread has no typed effective context available.
-              </span>
+              <span>This thread has no typed effective context available.</span>
             </section>
           ) : !item ? (
             <section className="context-inspector-unavailable" role="alert">
@@ -1434,7 +1422,9 @@ function ContextInspectorOverview({
               <span>{presentation.summaryLabel}</span>
             </span>
             <span className="context-inspector-section-size">
-              {formatByteSize(new TextEncoder().encode(section.text).byteLength)}
+              {formatByteSize(
+                new TextEncoder().encode(section.text).byteLength,
+              )}
             </span>
           </button>
         );
@@ -1462,10 +1452,7 @@ function ContextInspectorSection({
   dispatchUi: React.Dispatch<
     Parameters<typeof reduceContextInspectorUiState>[1]
   >;
-  onUpdateMode?: (
-    sectionKey: string,
-    mode: ContextInspectorMode,
-  ) => void;
+  onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
   const mode =
     presentation.availability === "structured"
@@ -1561,10 +1548,7 @@ function ContextInspectorSection({
         ) : null}
       </section>
 
-      <section
-        className="context-inspector-exact"
-        hidden={mode !== "exact"}
-      >
+      <section className="context-inspector-exact" hidden={mode !== "exact"}>
         <div className="context-section-header">
           <div>
             <span className="context-section-eyebrow">Audit view</span>
@@ -1583,13 +1567,7 @@ function ContextInspectorSection({
   );
 }
 
-function ContextCopyButton({
-  label,
-  text,
-}: {
-  label: string;
-  text: string;
-}) {
+function ContextCopyButton({ label, text }: { label: string; text: string }) {
   const [status, setStatus] = useState("");
   return (
     <span className="context-inspector-copy-control">
@@ -1668,7 +1646,10 @@ function StructuredContextFacts({
           <SemanticGroup title="Requestable permissions">
             <ContextFactList
               facts={[
-                ["Permission requests", statusBadge(structured.requestPermissionsTool)],
+                [
+                  "Permission requests",
+                  statusBadge(structured.requestPermissionsTool),
+                ],
               ]}
             />
           </SemanticGroup>
@@ -1872,7 +1853,9 @@ function StructuredContextFacts({
           <p className="context-inspector-snapshot-note">
             Captured snapshot — not live
           </p>
-          <SemanticGroup title={`Commands (${structured.runningCommands.length})`}>
+          <SemanticGroup
+            title={`Commands (${structured.runningCommands.length})`}
+          >
             {structured.runningCommands.length > 0 ? (
               <CollectionRenderer
                 emptyCopy="No captured commands"
@@ -1939,8 +1922,7 @@ function StructuredContextFacts({
                     key: tool.name ?? `${index}`,
                     title: canonicalToolName(tool),
                     summary:
-                      tool.description?.trim() ||
-                      "No description captured",
+                      tool.description?.trim() || "No description captured",
                     meta: toolSchemaStatus(tool.inputSchema),
                     detail: (
                       <ToolDetails
@@ -2083,9 +2065,7 @@ function ToolDetails({
 }
 
 type StructuredTool = Extract<
-  NonNullable<
-    ReturnType<typeof buildContextSectionPresentation>["structured"]
-  >,
+  NonNullable<ReturnType<typeof buildContextSectionPresentation>["structured"]>,
   { type: "tools" }
 >["tools"][number];
 
@@ -2168,11 +2148,7 @@ function TypedEmpty({ copy }: { copy: string }) {
   return <div className="context-inspector-typed-empty">{copy}</div>;
 }
 
-function ContextFactList({
-  facts,
-}: {
-  facts: Array<[string, ReactNode]>;
-}) {
+function ContextFactList({ facts }: { facts: Array<[string, ReactNode]> }) {
   return (
     <dl className="context-inspector-facts">
       {facts.map(([label, value], index) => (
@@ -2257,7 +2233,9 @@ function yesNo(value: boolean): string {
 }
 
 function assertNever(value: never): never {
-  throw new Error(`Unhandled structured context variant: ${JSON.stringify(value)}`);
+  throw new Error(
+    `Unhandled structured context variant: ${JSON.stringify(value)}`,
+  );
 }
 
 function RuntimeRestartProgressCard({
