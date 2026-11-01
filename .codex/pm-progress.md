@@ -12,51 +12,40 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round133-powershell-outcome-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round133-powershell-outcome-visibility`; task_type `code_health`;
-  depends_on `round133-shell-utils-audit`; files
-  `codex-rs/shell-utils/src/powershell_parser.rs` only plus read-only caller
-  guards; base_commit `66104852e`; status `merged_pending_capsule_delivery`;
-  next_action build an authoritative canonical Runtime Capsule, restart, and
-  verify installed identity; validation fixed reviewer Final PASS before tests,
-  shell-utils 138/138, Cargo check, non-release app-server build, formatting,
-  caller/API/schema/generated/diff guards all pass; Windows-only parser-process
-  tests were not executed on macOS; commit `b98dcc560`, merge `756298ac3`.
+None.
 
 ## Installed Runtime Slice
 
 - release: `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
-  source_commit: `5cddd2fab3f839f4deb28afc678994f187214c0c`
+  source_commit: `6faf4ab04149ad72e407194e618a8c95675ba345`
   status: installed_effective
-  committed_at: `2026-11-01T15:34:26.544Z`
-  restart_request: `call_b5a54e2d1c6b4fef9de207eaf5c94166`
+  committed_at: `2026-11-01T15:59:07.170Z`
+  restart_request: `call_f109b05d6ee34bf3b7ed8654bb4b6c07`
   activation: Launcher result `committed_active`; control activation ID
-  `5b0b6012-7871-448b-a8f5-d6d57eb747a2`.
-  included_changes: Round132 makes
-  `rollout::metadata::builder_from_session_meta` private and narrows
-  `memory-service::phase1::job::result::failed` from `pub(crate)` to
-  `pub(super)`. Session metadata construction and durable phase-one failure
-  retry behavior remain unchanged. No schema, migration, persistence,
-  provider, protocol, API, or state-machine contract changes.
-  build_validation: Both fixed reviewers passed before validation. Canonical
-  rollout metadata tests pass 7/7; the complete memory-service suite passes;
-  rollout/memory-service Cargo checks and the non-release app-server build
-  pass. The full rollout suite is 89 passed/1 failed: the stale-state-DB test
-  fails identically on the exact base and remains known baseline debt. Owner
-  formatting, caller, exact-diff, durability/schema/generated guards pass.
-  Production frontend build passes with 435 modules and only the existing
-  >500 kB chunk warning; release app-server build and deep strict code-sign
-  verification pass.
+  `e2b23ec5-5a6c-4ff6-ba5b-2eed11051a62`.
+  included_changes: Round133 makes
+  `shell-utils::powershell_parser::PowershellParseOutcome` private. Its parser
+  variants, derive, process cache/retry, request/response validation, outcome
+  mapping, command tokens, classification, approval, and security behavior
+  remain unchanged. No public API, schema, protocol, persistence, or
+  state-machine contract changes.
+  build_validation: The fixed reviewer passed before validation. Canonical
+  shell-utils tests pass 138/138; shell-utils Cargo check, the non-release
+  app-server build, formatting, caller/API/schema/generated/diff guards pass.
+  Windows-only parser-process tests were not executed on macOS and are not
+  claimed as native Windows runtime evidence. Production frontend build passes
+  with 435 modules and only the existing >500 kB chunk warning; release
+  app-server build and deep strict code-sign verification pass.
   The release app-server hash is
   `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
   manifest: Incoming candidate
-  `capsule-1793547201583-6667f810896ccfa1` records the exact source commit.
+  `capsule-1793548664947-db51db19b115bfbf` records the exact source commit,
+  schema 2, target `darwin-arm64`, and 293 entries.
   launcher: The new release is external current, selected, committed, and the
-  running active launch. Launch instance `34361-1793547268797` is running with
-  payload PID 80886, process group 80886, and app-server PID 80890 from the
+  running active launch. Launch instance `34361-1793548749396` is running with
+  payload PID 85993, process group 85993, and app-server PID 85997 from the
   active artifact.
-  installed_validation: PID 80886 owns the `127.0.0.1:9222` CDP listener.
+  installed_validation: PID 85993 owns the `127.0.0.1:9222` CDP listener.
   Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces

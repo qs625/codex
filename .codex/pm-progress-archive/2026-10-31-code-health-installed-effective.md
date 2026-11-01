@@ -1835,3 +1835,51 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round133 installed-effective addendum
+
+- `b98dcc560` makes
+  `shell-utils::powershell_parser::PowershellParseOutcome` private. All 18
+  exact references remain in `powershell_parser.rs`; production users are in
+  the defining module, and Windows tests are its child module and retain
+  ancestor-private access. The private crate-root module exposes only a parser
+  function to its sibling, not the outcome type. Variants, derive, parser
+  process cache/retry, request/response validation, outcome mapping, command
+  tokens, classification, approval, and security behavior remain unchanged.
+  The fixed reviewer passed before validation.
+- Canonical shell-utils tests pass 138/138; shell-utils Cargo check, the
+  non-release app-server build, formatting, caller/API/schema/generated/diff
+  guards pass. Windows-only PowerShell parser-process tests are cfg-gated and
+  were not executed on macOS; this delivery does not claim native Windows
+  runtime evidence.
+- The initial auth and shell audit targets closed as exact-path NO-GOs because
+  `codex-rs/auth` and `codex-rs/shell` do not exist in the filesystem, HEAD
+  tree, or history. Adjacent real crates were not substituted without a new
+  scope. File-search closed as caller-complete NO-GO: all private items are
+  live or direct test seams, its public comparator has app-server callers, and
+  the earlier tranche already removed its sole zero-consumer helper.
+  Ansi-escape and install-context also closed as retained structural NO-GOs:
+  their private items are live, while the remaining low-reference public
+  helpers are documented or intentional injectable crate APIs.
+- Canonical source `6faf4ab04149ad72e407194e618a8c95675ba345` produced incoming
+  candidate `capsule-1793548664947-db51db19b115bfbf`, schema 2, target
+  `darwin-arm64`, with 293 entries and exact source identity. Production
+  frontend build passes with 435 modules and only the existing >500 kB
+  warning; release app-server build and deep strict code-sign verification
+  pass. The visibility-only change is runtime-byte-identical to Round132, so
+  release identity remains
+  `sha256:1b01af2d35f699a9031c1b7b09a4a3443fb9d5dc3d8c75b5281999b41dce0232`
+  and the app-server hash remains
+  `879ce0e774834f0388d2cb19eb685ccb53a80f890dab78e15de2c132a8fcf231`.
+- Restart `call_f109b05d6ee34bf3b7ed8654bb4b6c07` committed activation
+  `e2b23ec5-5a6c-4ff6-ba5b-2eed11051a62` at
+  `2026-11-01T15:59:07.170Z`. Launch instance
+  `34361-1793548749396` runs payload PID/PGID 85993 and app-server PID 85997
+  from the active artifact. PID 85993 owns the CDP listener. The attached
+  renderer loads from the active artifact, reports Electron 37.10.3 and
+  complete DOM, and has zero console errors or warnings. `/self`, the active
+  Goal, project navigation, composer, Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
