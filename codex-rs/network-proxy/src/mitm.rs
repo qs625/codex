@@ -109,7 +109,7 @@ impl MitmState {
         self.ca.tls_acceptor_data_for_host(host)
     }
 
-    pub(crate) fn inspect_enabled(&self) -> bool {
+    fn inspect_enabled(&self) -> bool {
         self.inspect
     }
 
