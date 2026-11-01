@@ -36,7 +36,10 @@ function makeThread(
       subAgent: {
         thread_spawn: {
           parent_thread_id: "parent",
+          depth: 1,
           agent_path: `/root/${id}`,
+          agent_nickname: id,
+          agent_role: agentRole,
         },
       },
     },
