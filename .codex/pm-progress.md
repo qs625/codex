@@ -12,7 +12,15 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round130-code-mode-tool-name-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round130-code-mode-tool-name-visibility`; task_type `code_health`;
+  depends_on `none`; files
+  `codex-rs/thread-service/src/code_mode_turn_bridge.rs` only plus read-only
+  caller inventory; base_commit `71ab0e664`; status `in_progress`;
+  next_action narrow the module-only `PUBLIC_TOOL_NAME` constant to private
+  after fixed reviewer PASS, then run focused validation; validation pending;
+  commit pending.
 
 ## Installed Runtime Slice
 
