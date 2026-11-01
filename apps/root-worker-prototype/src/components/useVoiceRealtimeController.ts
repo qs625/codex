@@ -109,7 +109,7 @@ export function createVoiceFinalTranscriptWaiters(
 
 export function cleanupVoiceTransportResources(
   peerConnection: Pick<RTCPeerConnection, "close"> | null,
-  mediaStream: Pick<MediaStream, "getTracks"> | null,
+  mediaStream: { getTracks: () => Array<{ stop: () => void }> } | null,
 ) {
   peerConnection?.close();
   if (mediaStream) {
