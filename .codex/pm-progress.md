@@ -12,25 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round137-feedback-audit`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/feedback/src/**` read-only plus complete
-  workspace callers; base_commit `ccef5502c`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only after candidate selection.
-- `round137-openai-backend-client-audit`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/openai-backend-client/src/**` read-only
-  plus complete workspace callers; base_commit `ccef5502c`; status
-  `in_progress`; next_action return one caller-complete deletion/visibility
-  candidate or explicit NO-GO; validation not applicable; commit pending only
-  after candidate selection.
-- `round137-features-audit`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/features/src/**` read-only plus complete
-  workspace callers; base_commit `ccef5502c`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only after candidate selection.
+- None.
 
 ## Installed Runtime Slice
 
@@ -70,6 +52,19 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round137 `feedback/src/**` is a caller-complete NO-GO. Its restricted module
+  is a crate-root direct child, so private spelling would not change effective
+  reachability. `FeedbackSnapshot::as_bytes` has live save/test callers and its
+  crate-root impl visibility is likewise already effectively minimal.
+- Round137 `openai-backend-client/src/**` is a caller-complete NO-GO.
+  `pub(crate) mod types` is a direct crate-root child, making private spelling
+  an equivalent domain. All private helpers are live; the apparent zero-workspace
+  caller `Client::with_path_style` remains public API, while DTOs carry HTTP
+  JSON, generated-model, and downstream consumer contracts.
+- Round137 `features/src/**` is a caller-complete NO-GO. Legacy lookup is
+  already parent-only; direct-child `pub(crate)` to `pub(super)` rewrites would
+  be equivalent. Alias mapping, legacy toggles, config precedence, warnings,
+  materialization, Serde/JsonSchema, and public registry consumers are live.
 - Round136 `external-agent-sessions/src/**` is a caller-complete NO-GO. All
   private helpers are live; every `pub(super)` seam serves a sibling module and
   cannot become private without breaking callers. The apparently lookup-unused
