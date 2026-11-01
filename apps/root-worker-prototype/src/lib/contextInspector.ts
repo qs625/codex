@@ -6,7 +6,7 @@ import type {
   ThreadItem,
 } from "../types";
 
-export type ContextSectionPresentation = {
+type ContextSectionPresentation = {
   kind: InitContextStructured["type"] | "exact";
   eyebrow: string;
   summaryLabel: string;
@@ -19,19 +19,19 @@ export type InjectedContextItem = Extract<
   { type: "injectedContext" }
 >;
 
-export type InitContextSnapshot = {
+type InitContextSnapshot = {
   item: InjectedContextItem;
   ordinal: number;
   timestampMs: number | null;
   turnId: string;
 };
 
-export type InitContextThreadPreference = {
+type InitContextThreadPreference = {
   sectionId: string | null;
   modes: Record<string, ContextInspectorMode>;
 };
 
-export type InitContextPreferencesByThread = Record<
+type InitContextPreferencesByThread = Record<
   string,
   InitContextThreadPreference
 >;
