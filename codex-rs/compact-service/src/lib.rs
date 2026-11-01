@@ -1,5 +1,3 @@
-mod replacement_history;
-
 use std::io;
 
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -10,8 +8,6 @@ use compact_service_api::CompactMemoryBundle;
 use compact_service_api::CompactMemoryRole;
 use compact_service_api::CompactMemorySnapshot;
 use compact_service_api::CompactReplacementFile;
-use compact_service_api::ReplacementHistoryInput;
-use protocol::models::ResponseItem;
 
 #[derive(Debug, Clone, Default)]
 pub struct FsCompactService;
@@ -38,13 +34,12 @@ impl FsCompactService {
         }
         Ok(CompactMemoryBundle { snapshots })
     }
-
-    pub fn build_replacement_history(&self, input: ReplacementHistoryInput) -> Vec<ResponseItem> {
-        replacement_history::build_replacement_history(input)
-    }
 }
 
-async fn read_optional_markdown(path: &AbsolutePathBuf, token_limit: usize) -> io::Result<Option<String>> {
+async fn read_optional_markdown(
+    path: &AbsolutePathBuf,
+    token_limit: usize,
+) -> io::Result<Option<String>> {
     match tokio::fs::read_to_string(path.as_path()).await {
         Ok(contents) => {
             let trimmed = truncate_memory_markdown(contents.trim(), token_limit);

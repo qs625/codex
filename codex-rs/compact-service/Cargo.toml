@@ -15,7 +15,6 @@ path = "src/lib.rs"
 compact-service-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
-protocol = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
