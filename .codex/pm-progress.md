@@ -12,7 +12,22 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round131-state-delete-logs-visibility`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch
+  `refactor/round131-state-delete-logs-visibility`; task_type `code_health`;
+  depends_on `none`; files `codex-rs/state/src/runtime/logs.rs` only plus
+  read-only caller inventory; base_commit `7749f07fc`; status `in_progress`;
+  next_action narrow the same-file-only `StateRuntime::delete_logs_before`
+  method to private after fixed reviewer PASS, then run focused validation;
+  validation pending; commit pending.
+- `round131-model-legacy-event-visibility`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round131-model-legacy-event-visibility`; task_type `code_health`;
+  depends_on `none`; files `codex-rs/model-service/src/adapters.rs` only plus
+  read-only caller inventory; base_commit `7749f07fc`; status `in_progress`;
+  next_action narrow the same-file-only `map_legacy_response_event` function
+  to private after fixed reviewer PASS, then run focused validation; validation
+  pending; commit pending.
 
 ## Installed Runtime Slice
 
