@@ -12,26 +12,16 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round138-secrets-audit`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/secrets/src/**` read-only plus complete
-  workspace callers; base_commit `7ae5e2126`; status `in_progress`; next_action
-  return one caller-complete deletion/visibility candidate or explicit NO-GO;
-  validation not applicable; commit pending only after candidate selection.
-- `round138-uds-audit`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/uds/src/**` read-only plus complete
-  workspace callers and platform seams; base_commit `7ae5e2126`; status
-  `in_progress`; next_action return one caller-complete deletion/visibility
-  candidate or explicit NO-GO; validation not applicable; commit pending only
-  after candidate selection.
-- `round138-state-cli-audit`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/state-cli/src/**` read-only plus complete
-  callers and platform seams; base_commit `7ae5e2126`; status `in_progress`;
-  next_action return one caller-complete deletion/visibility candidate or
-  explicit NO-GO; validation not applicable; commit pending only after
-  candidate selection.
+- `round138-uds-windows-stream-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round138-uds-stream-visibility`;
+  task_type `code_health_refactor`; depends_on `round138-uds-audit`; files
+  `codex-rs/uds/src/lib.rs`; base_commit `f89663f1f`; status
+  `queued_for_implementation`; next_action narrow Windows-only
+  `WindowsUnixStream` from `pub(super)` to private, obtain fixed reviewer PASS
+  before validation, then run Windows-target compile plus native/consumer
+  regression and exact caller/cfg/diff guards; validation pending; commit
+  pending. Preserve all socket, permission, stale detection, async I/O,
+  half-close, error, public API, and platform behavior.
 
 ## Installed Runtime Slice
 
@@ -71,6 +61,16 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round138 `secrets/src/**` is a caller-complete NO-GO. The crate-root
+  keyring-account/service helpers are live persisted credential identity seams;
+  private spelling would not narrow descendant reachability. All local
+  encryption/storage and sanitizer helpers are live, and public manager/schema
+  surfaces remain package/security contracts.
+- Round138 `state-cli/src/**` is a caller-complete NO-GO. Its nested
+  `pub(super)` matcher/formatter helpers are all called by the binary root and
+  already have the minimum parent boundary; every private CLI/query/format
+  helper is live. The stale root Justfile log recipe is separate entrypoint
+  debt and does not prove the diagnostic binary dead.
 - Round137 `feedback/src/**` is a caller-complete NO-GO. Its restricted module
   is a crate-root direct child, so private spelling would not change effective
   reachability. `FeedbackSnapshot::as_bytes` has live save/test callers and its
