@@ -17,10 +17,13 @@ candidates close as explicit NO-GO.
   `refactor/round135-pid-constructors-visibility`; task_type `code_health`;
   depends_on `round135-app-server-daemon-audit`; files
   `codex-rs/app-server-daemon/src/backend/pid.rs` only plus read-only caller
-  guards; base_commit `d45152f4e`; status `in_progress`; next_action narrow
-  `PidBackend::new` and `new_update_loop` from `pub(crate)` to `pub(super)`,
-  obtain fixed reviewer PASS before validation, then run daemon/CLI/runtime
-  checks; validation pending; commit pending.
+  guards; base_commit `d45152f4e`; status `merged_pending_capsule_delivery`;
+  next_action build an authoritative canonical Runtime Capsule, restart, and
+  verify installed identity; validation fixed reviewer Final PASS before
+  checks, daemon focused/full 22/22, all-targets check, CLI check/build,
+  non-release app-server build, formatting, caller/API/cfg/schema/generated/
+  diff guards pass; macOS/Unix host only, no separate Windows runtime evidence;
+  commit `b271136bb`, merge `6a4c52fb9`.
 
 ## Installed Runtime Slice
 
