@@ -2060,3 +2060,49 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round139 installed-effective addendum
+
+- `c489d66d5` makes seven realtime startup-context header/tag/section-budget
+  constants module-private; values, callers, model-visible prompt bytes, public
+  budgets, truncation, ordering, history, and wire behavior are unchanged.
+  `42942b0aa` removes Ollama's immutable unread empty `VecDeque` local and sole
+  import without changing NDJSON framing, event order, progress, success/error,
+  endpoints, provider routing, or public API.
+- `ceb6afeb7` deletes compact-service's obsolete replacement-history builder,
+  forwarding method, dedicated self-tests, and now-unused protocol dependency.
+  The original production caller was removed historically; current summary
+  checkpoint, fresh initial context, retained suffix, quarantine/tool
+  reconciliation, persisted compact item, reload reconstruction, token
+  accounting, trigger, retry, and error paths remain owned by thread-service.
+  The memory-bundle slice, API input type, and thread-service manifest edge
+  remain untouched. Canonical merge commits are `3e5cf647d`, `f82d61f12`, and
+  `21b6dbe65`.
+- Each fixed reviewer passed before validation. Realtime tests pass 24/24 and
+  its exact app-server wire test passes 1/1; Ollama passes 11/11 and utils/oss
+  3/3; compact-service passes 2/2. Six exact live compaction regressions each
+  pass 1/1 for final summary, fresh context, retained suffix, quarantine/tool
+  transaction, persisted replacement history, and reload reconstruction.
+  Relevant checks, target formatting, non-release app-server builds, and
+  caller/Cargo/Bazel/schema/generated/diff guards pass. Realtime package-wide
+  rustfmt remains blocked only by pre-existing unmodified conversation import
+  ordering; the changed file passes targeted rustfmt.
+- Canonical source `21b6dbe65bae3a808c04e96f59f650673d5933bb` produced incoming
+  activation `c46db73c-3484-4963-a970-53866eca42ef`, schema 2, target
+  `darwin-arm64`, with 293 entries. Production frontend, release app-server,
+  packaging, and deep strict code-sign verification pass. New release identity
+  is `sha256:2923c7993183b1c42f8f60cf357cea87705fd0388347c83291bfb51ccdb61ea3`;
+  app-server hash is
+  `9fd93ffcd49665c988b342b7b2e8d68aa3819517fac48756e1f1ddb2e9612204`.
+- Restart `call_d6dd6759bdf64fdcaddcfcb47ca6e29d` committed activation
+  `49d5a769-6f02-4997-8dc8-3ed86afd39a0` at
+  `2026-11-01T18:30:40.964Z`. Launch instance
+  `34361-1793557843283` runs payload PID/PGID 53724 and app-server PID 53762
+  from the new active artifact. PID 53724 owns the CDP listener. The attached
+  renderer loads from the new artifact, reports Electron 37.10.3 and complete
+  DOM, and has zero console errors or warnings. `/self`, the active Goal,
+  project navigation, composer, Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
