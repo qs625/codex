@@ -318,10 +318,6 @@ pub fn auth_manager_from_auth_with_home(auth: CodexAuth, codex_home: PathBuf) ->
     AuthManager::from_auth_for_testing_with_home(auth, codex_home)
 }
 
-pub fn thread_auth_runtimes_from_auth(auth: CodexAuth) -> ThreadAuthRuntimes {
-    thread_auth_runtimes_from_auth_manager(auth_manager_from_auth(auth))
-}
-
 pub fn thread_auth_runtimes_from_auth_manager(
     auth_manager: Arc<AuthManager>,
 ) -> ThreadAuthRuntimes {
@@ -329,17 +325,6 @@ pub fn thread_auth_runtimes_from_auth_manager(
     ThreadAuthRuntimes::from_auth_runtime(
         auth_runtime,
         model_provider_auth_manager(Some(auth_manager)),
-    )
-}
-
-pub fn thread_service_with_models_provider(
-    auth: CodexAuth,
-    provider: ModelProviderInfo,
-) -> ThreadService {
-    ThreadService::with_models_provider_for_tests(
-        auth,
-        provider,
-        model_provider_factory_for_tests(),
     )
 }
 
@@ -355,23 +340,6 @@ pub fn thread_service_with_models_provider_and_home(
         model_provider_factory_for_tests(),
         codex_home,
         environment_manager,
-    )
-}
-
-pub fn thread_service_with_models_provider_home_and_state(
-    auth: CodexAuth,
-    provider: ModelProviderInfo,
-    codex_home: PathBuf,
-    environment_manager: Arc<dyn ExecEnvironmentProvider>,
-    state_db: Option<crate::StateDbHandle>,
-) -> ThreadService {
-    ThreadService::with_models_provider_home_and_state_for_tests(
-        auth,
-        provider,
-        model_provider_factory_for_tests(),
-        codex_home,
-        environment_manager,
-        state_db,
     )
 }
 
@@ -407,17 +375,6 @@ pub fn models_manager_with_provider(
     provider: ModelProviderInfo,
 ) -> SharedModelsManager {
     let provider = create_model_provider_for_tests(provider, Some(auth_manager));
-    provider.models_manager(provider_id, codex_home, /*config_model_catalog*/ None)
-}
-
-pub fn models_manager_with_provider_auth(
-    provider_id: &str,
-    codex_home: PathBuf,
-    provider_auth_manager: Option<SharedModelProviderAuthManager>,
-    provider: ModelProviderInfo,
-) -> SharedModelsManager {
-    let provider =
-        create_model_provider_for_tests_with_provider_auth(provider, provider_auth_manager);
     provider.models_manager(provider_id, codex_home, /*config_model_catalog*/ None)
 }
 
