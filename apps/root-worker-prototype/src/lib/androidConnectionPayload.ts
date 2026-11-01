@@ -1,7 +1,7 @@
 export const ANDROID_CONNECTION_PAYLOAD_TYPE = "morpheus.androidConnection";
 export const ANDROID_CONNECTION_PAYLOAD_VERSION = 1;
 
-export type AndroidConnectionPayload = {
+type AndroidConnectionPayload = {
   type: typeof ANDROID_CONNECTION_PAYLOAD_TYPE;
   version: typeof ANDROID_CONNECTION_PAYLOAD_VERSION;
   endpoint: string;
