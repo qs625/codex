@@ -12,7 +12,29 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round117-approval-type-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round117-approval-types`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/types.ts` only plus read-only caller inventory;
+  base_commit `16c1de1f7`; status `in_progress`; next_action audit
+  `ApprovalRequestKind` and its aggregate owner for one safe narrowing or
+  explicit NO-GO; validation pending; commit pending.
+- `round117-agent-role-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round117-agent-role-surface`;
+  task_type `code_health`; depends_on `none`; files
+  `codex-rs/thread-service/src/agent/role.rs` only plus read-only caller
+  inventory; base_commit `16c1de1f7`; status `in_progress`; next_action audit
+  private/restricted/test surface for one caller-complete group or explicit
+  NO-GO; validation pending; commit pending.
+- `round117-runtime-restart-progress`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round117-runtime-restart-progress`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts` only plus
+  read-only caller inventory; base_commit `16c1de1f7`; status `in_progress`;
+  next_action audit exported/private surface for one smallest deletion or
+  visibility narrowing, otherwise explicit NO-GO; validation pending; commit
+  pending.
 
 ## Installed Runtime Slice
 
