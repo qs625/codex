@@ -1,9 +1,9 @@
 import {
   type ChangeEvent,
   type ClipboardEvent,
-  type ComponentType,
   type CSSProperties,
   type DragEvent,
+  type LazyExoticComponent,
   type PointerEvent,
   lazy,
   Suspense,
@@ -257,11 +257,16 @@ type LazyRightPanelExport =
   | "GitDiffPreviewPanel"
   | "RightPanel";
 
+function lazyRightPanelComponent<ExportName extends LazyRightPanelExport>(
+  exportName: ExportName,
+): LazyExoticComponent<
+  (typeof import("./components/RightPanel"))[ExportName]
+>;
 function lazyRightPanelComponent(exportName: LazyRightPanelExport) {
   return lazy(async () => {
     const module = await import("./components/RightPanel");
     return {
-      default: module[exportName] as ComponentType<Record<string, unknown>>,
+      default: module[exportName],
     };
   });
 }
