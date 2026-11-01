@@ -81,7 +81,7 @@ export function buildAppErrorDiagnosticRecord(
 ): AppErrorDiagnosticRecord {
   return {
     timestamp: (options.now ?? new Date()).toISOString(),
-    message: truncateDiagnosticText(formatErrorBoundaryMessage(error)),
+    message: truncateRequiredDiagnosticText(formatErrorBoundaryMessage(error)),
     stack: truncateDiagnosticText(error.stack ?? null),
     componentStack: truncateDiagnosticText(
       errorInfo?.componentStack?.trim() || null,
@@ -190,6 +190,10 @@ function truncateDiagnosticText(value: string | null) {
   if (!value) {
     return null;
   }
+  return truncateRequiredDiagnosticText(value);
+}
+
+function truncateRequiredDiagnosticText(value: string) {
   return value.length > MAX_DIAGNOSTIC_TEXT_LENGTH
     ? `${value.slice(0, MAX_DIAGNOSTIC_TEXT_LENGTH)}...`
     : value;
