@@ -330,7 +330,7 @@ mod job {
     mod result {
         use super::*;
 
-        pub(crate) async fn failed(
+        pub(super) async fn failed(
             context: &MemoryStartupContext,
             thread_id: protocol::ThreadId,
             ownership_token: &str,
