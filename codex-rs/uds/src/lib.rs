@@ -252,7 +252,7 @@ mod platform {
         }
     }
 
-    pub(super) struct WindowsUnixStream(uds_windows::UnixStream);
+    struct WindowsUnixStream(uds_windows::UnixStream);
 
     impl From<uds_windows::UnixStream> for WindowsUnixStream {
         fn from(stream: uds_windows::UnixStream) -> Self {
