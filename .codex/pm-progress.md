@@ -12,7 +12,32 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round128-method-not-found-code-visibility`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch
+  `refactor/round128-method-not-found-code-visibility`; task_type
+  `code_health`; depends_on `none`; files
+  `codex-rs/app-server/src/error_code.rs` only plus read-only caller inventory;
+  base_commit `dc3f56c76`; status `in_progress`; next_action audit
+  `METHOD_NOT_FOUND_ERROR_CODE` for safe module-private narrowing or explicit
+  NO-GO; validation pending; commit pending.
+- `round128-thread-merge-state-surface`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round128-thread-merge-state-surface`; task_type `code_health`;
+  depends_on `none`; files `apps/root-worker-prototype/src/lib/thread.ts` only
+  plus read-only caller inventory; base_commit `dc3f56c76`; status
+  `in_progress`; next_action audit `mergeTurn`,
+  `normalizeThreadCompactionState`, and `isTurnInFlight` for safe
+  module-private narrowing or explicit per-symbol NO-GO; validation pending;
+  commit pending.
+- `round128-fs-watch-injected-constructor-visibility`; owner `owner_dev_3`;
+  checkout `source_workspace-dev-3`; branch
+  `refactor/round128-fs-watch-injected-constructor-visibility`; task_type
+  `code_health`; depends_on `none`; files
+  `codex-rs/app-server/src/fs_watch.rs` only plus read-only caller inventory;
+  base_commit `dc3f56c76`; status `in_progress`; next_action audit
+  `FsWatchManager::new_with_file_watcher` for safe private-method narrowing or
+  explicit NO-GO, including same-file child-test privacy; validation pending;
+  commit pending.
 
 ## Installed Runtime Slice
 
