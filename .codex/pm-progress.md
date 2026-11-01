@@ -2,14 +2,52 @@
 
 ## Current Goal
 
-Continue bounded, behavior-preserving Morpheus code cleanup and health work
-through `2026-11-01 10:00 Asia/Shanghai`. Every tranche must have explicit
-scope, independent review, relevant validation, and risk-appropriate Runtime
-Capsule delivery. Stop new work at 10:00 and complete the final audit.
+Continue bounded, behavior-preserving Morpheus code cleanup and health work.
+Prioritize dead-code deletion, unnecessary API-surface narrowing, duplication
+and coupling reduction, and in-scope test-debt repair. Every tranche must have
+caller-complete inventory, fixed independent review, relevant validation, Git
+merge, and risk-appropriate Runtime Capsule delivery. Preserve public API,
+schema, IPC, security boundaries, recovery liveness, and user assets; ambiguous
+candidates close as explicit NO-GO.
 
 ## Active Work
 
-No active tranche. Round90 is installed-effective and archived.
+- id: round91-rust-boundary-audit
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round91-rust-boundary-audit`
+  task_type: bounded Rust caller-complete visibility/dead-path audit
+  depends_on: none
+  files: one not-previously-audited Rust leaf/local module selected after inventory
+  base_commit: `43732f275`
+  status: in_progress
+  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
+  validation: pending
+  commit: pending
+- id: round91-renderer-boundary-audit
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round91-renderer-boundary-audit`
+  task_type: bounded renderer utility caller-complete audit
+  depends_on: none
+  files: one not-previously-audited renderer utility/type module selected after inventory
+  base_commit: `43732f275`
+  status: in_progress
+  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
+  validation: pending
+  commit: pending
+- id: round91-node-boundary-audit
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round91-node-boundary-audit`
+  task_type: bounded Electron-independent Node/tooling caller-complete audit
+  depends_on: none
+  files: one not-previously-audited Node/tooling leaf module selected after inventory
+  base_commit: `43732f275`
+  status: in_progress
+  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
