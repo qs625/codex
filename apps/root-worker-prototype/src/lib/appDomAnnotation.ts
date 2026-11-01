@@ -157,14 +157,14 @@ export function resolveAppAnnotationElement(
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-export function isProtectedAnnotationNode(value: EventTarget | null): boolean {
+function isProtectedAnnotationNode(value: EventTarget | null): boolean {
   if (!(value instanceof Element)) {
     return false;
   }
   return Boolean(value.closest(`[${APP_ANNOTATION_OWNER_ATTRIBUTE}]`));
 }
 
-export function isAnnotatableElement(element: HTMLElement): boolean {
+function isAnnotatableElement(element: HTMLElement): boolean {
   const documentRef = element.ownerDocument;
   if (
     isProtectedAnnotationNode(element) ||
