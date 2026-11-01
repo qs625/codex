@@ -17,10 +17,13 @@ candidates close as explicit NO-GO.
   `refactor/round134-attempts-list-visibility`; task_type `code_health`;
   depends_on `round134-cloud-tasks-client-audit`; files
   `codex-rs/cloud-tasks-client/src/http.rs` only plus read-only caller guards;
-  base_commit `a528439a6`; status `in_progress`; next_action narrow
-  `http::api::Attempts::list` from `pub(crate)` to `pub(super)`, obtain fixed
-  reviewer PASS before validation, then run client/downstream/app-server
-  checks; validation pending; commit pending.
+  base_commit `a528439a6`; status `merged_pending_capsule_delivery`;
+  next_action build an authoritative canonical Runtime Capsule, restart, and
+  verify installed identity; validation fixed reviewer Final PASS before
+  checks, cloud-tasks-client/downstream/mock checks, focused sibling-attempt
+  test, non-release app-server build, and caller/API/schema/generated/diff
+  guards pass; target rustfmt reports only exact-base import-order debt; commit
+  `10dd8c8b6`, merge `8d15b591f`.
 
 ## Installed Runtime Slice
 
