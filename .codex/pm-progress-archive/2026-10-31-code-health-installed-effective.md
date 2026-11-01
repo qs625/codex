@@ -931,3 +931,10 @@ reported as retained risk rather than misrepresented as clean.
 - Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round91 merged code-health addendum
+
+- `6291b32ee` makes the `#[cfg(test)]` file-watcher event-loop helper private to its defining module; its sole caller is a direct child test module. `f6a065c91` privatizes the zero-external-caller `AndroidConnectionPayload` type. Both fixed reviewers passed, and production runtime bytes, payload shape/version, watcher behavior, UI, IPC, schema, and serialization remain unchanged.
+- Canonical file-watcher focused test and crate check, Android payload tests 6/6, target formatting, production build (435 modules; only the existing >500 kB chunk warning), and diff checks pass. Full project typecheck remains blocked by pre-existing unrelated App annotation, NewThreadDraft, and fixture errors.
+- Electron-independent Node/tooling screening closed as a caller-complete clean NO-GO: every in-scope low-reference export has a production, file-entry, direct-test, dynamic, or retained integration contract.
+- No Runtime Capsule delivery is required for this round: the Rust helper is compiled only under `#[cfg(test)]`, and the TypeScript change removes only a type export with zero runtime emit. The installed Round90 release remains the current effective Runtime.

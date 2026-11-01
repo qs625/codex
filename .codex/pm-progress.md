@@ -12,42 +12,7 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round91-rust-boundary-audit
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round91-rust-boundary-audit`
-  task_type: bounded Rust caller-complete visibility/dead-path audit
-  depends_on: none
-  files: one not-previously-audited Rust leaf/local module selected after inventory
-  base_commit: `43732f275`
-  status: in_progress
-  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
-  validation: pending
-  commit: pending
-- id: round91-renderer-boundary-audit
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round91-renderer-boundary-audit`
-  task_type: bounded renderer utility caller-complete audit
-  depends_on: none
-  files: one not-previously-audited renderer utility/type module selected after inventory
-  base_commit: `43732f275`
-  status: in_progress
-  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
-  validation: pending
-  commit: pending
-- id: round91-node-boundary-audit
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round91-node-boundary-audit`
-  task_type: bounded Electron-independent Node/tooling caller-complete audit
-  depends_on: none
-  files: one not-previously-audited Node/tooling leaf module selected after inventory
-  base_commit: `43732f275`
-  status: in_progress
-  next_action: owner inventory, minimal diff or explicit NO-GO, fixed review, then focused validation
-  validation: pending
-  commit: pending
+No active tranche. Round91 is merged, canonically validated, and archived.
 
 ## Installed Runtime Slice
 
@@ -66,6 +31,7 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round91 Electron-independent Node/tooling screening is a caller-complete clean NO-GO. The Computer Use MCP exports have production/file-entry/direct-test consumers and retained integration contracts; the overlay helper is a file entry; OpenAI Docs sample helpers have internal callers; `sourceAssertions.cjs` exports have direct CJS test consumers. The only newly found low-reference exports were in excluded Electron runtime scope.
 - Round88 `ActiveVoiceSession` is a caller-complete clean NO-GO. `useVoiceRealtimeController.ts` imports the alias by name and uses it in an exported helper parameter and hook session ref; privatizing it would break the current module contract.
 - Round88 Electron helper screening is a caller-complete clean NO-GO. Low-reference exports were already covered by retained audits or still have production, direct-test, compatibility, dynamic, IPC, event, package, or security contracts. The remaining `threadCreateName` helper has a live main IPC caller and direct tests; Computer Use single-reference names remain inside the previously audited native/dynamic security boundary.
 - Round83 `requestClientRelaunch` is a stale candidate and clean NO-GO. The dead function was already deleted by ancestor `6606860c5a`; current/base product search has zero matches while the live `appRelaunch`/`fullRelaunch` recovery wiring remains intact. Do not repeat absent source-history changes.
