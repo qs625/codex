@@ -13,7 +13,7 @@ import {
   formatScheduleRule,
 } from "./scheduleDisplay";
 
-export type MonitorKind = "command" | "schedule";
+type MonitorKind = "command" | "schedule";
 
 export type MonitorSummary = {
   id: string;
