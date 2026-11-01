@@ -1,5 +1,5 @@
-export const ANNOTATION_EDITOR_GAP = 8;
-export const ANNOTATION_VIEWPORT_MARGIN = 12;
+const ANNOTATION_EDITOR_GAP = 8;
+const ANNOTATION_VIEWPORT_MARGIN = 12;
 
 type AnnotationRect = {
   x: number;
