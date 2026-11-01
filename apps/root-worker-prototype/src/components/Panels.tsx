@@ -62,7 +62,10 @@ import {
   type ConversationSearchResponse,
 } from "../lib/conversationSearch";
 import { isVoiceCaptureToggleDisabled } from "../lib/voiceCaptureState";
-import type { ConversationAnnotationDraft } from "../lib/browserAnnotation";
+import type {
+  AppDomAnnotationDraft,
+  ConversationAnnotationDraft,
+} from "../lib/browserAnnotation";
 import type { ComposerDraft } from "../lib/composerDraft";
 import {
   buildComposerSlashSuggestions,
@@ -95,6 +98,12 @@ import type {
 
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
 const EMPTY_MODEL_PROVIDERS: string[] = [];
+
+function isAppDomAnnotationDraft(
+  annotation: ConversationAnnotationDraft,
+): annotation is AppDomAnnotationDraft {
+  return annotation.source.type === "app_dom";
+}
 
 export function SidebarPanel({
   globalAction,
@@ -1891,7 +1900,7 @@ export function ConversationPanel({
                     <span className="composer-annotation-comment">
                       {annotation.comment || "No draft comment"}
                     </span>
-                    {annotation.source.type === "app_dom" ? (
+                    {isAppDomAnnotationDraft(annotation) ? (
                       <span className="composer-annotation-selections">
                         {annotation.selections
                           .slice()
