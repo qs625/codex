@@ -12,7 +12,32 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round122-terminal-preference-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch
+  `refactor/round122-terminal-preference-surface`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/terminalDisplayPreferences.ts` only plus
+  read-only caller inventory; base_commit `637056192`; status `in_progress`;
+  next_action audit `TerminalDisplayPreferences` and
+  `DEFAULT_TERMINAL_DISPLAY_PREFERENCES` for the smallest safe visibility
+  narrowing or explicit per-symbol NO-GO; validation pending; commit pending.
+- `round122-root-module-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round122-root-module-visibility`; task_type `code_health`;
+  depends_on `none`; files `codex-rs/thread-service/src/lib.rs` only plus
+  read-only caller inventory; base_commit `637056192`; status `in_progress`;
+  next_action audit `code_mode_turn_bridge`, `mention_syntax`, and
+  `prompt_debug` crate-root child visibility for the smallest safe narrowing
+  or explicit per-module NO-GO; validation pending; commit pending.
+- `round122-thread-tree-preference-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round122-thread-tree-preference-surface`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/threadTreeExpansionPreferences.ts` only
+  plus read-only caller inventory; base_commit `637056192`; status
+  `in_progress`; next_action audit `ThreadTreeExpansionPreferences` and
+  `MAX_THREAD_TREE_EXPANSION_PREFERENCES` for the smallest safe visibility
+  narrowing or explicit per-symbol NO-GO; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
