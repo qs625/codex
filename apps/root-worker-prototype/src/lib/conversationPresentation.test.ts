@@ -16,7 +16,6 @@ function entry(
     text: id,
     timestamp: "now",
     attachments: [],
-    artifact: null,
     toolCategory,
   };
 }
@@ -45,7 +44,10 @@ function eventEntry(id: string, text: string): ConversationEntry {
   };
 }
 
-function initContextEntry(id: string, label = "Runtime Activity"): ConversationEntry {
+function initContextEntry(
+  id: string,
+  label = "Runtime Activity",
+): ConversationEntry {
   return {
     id,
     kind: "tool",
@@ -111,9 +113,7 @@ test("keeps top-level init context and flat post-compact init context", () => {
 
   assert.deepEqual(
     filterConversationCellsForDisplay(cells).flatMap((cell) =>
-      cell.entries.flatMap((displayEntry) => [
-        displayEntry.id,
-      ]),
+      cell.entries.flatMap((displayEntry) => [displayEntry.id]),
     ),
     ["ctx-live", "compact-entry", "ctx-retained", "ctx-different"],
   );
