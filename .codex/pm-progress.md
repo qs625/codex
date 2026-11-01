@@ -12,7 +12,31 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round124-context-usage-category-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch
+  `refactor/round124-context-usage-category`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/contextUsage.ts` only plus read-only
+  caller inventory; base_commit `a8c37747d`; status `in_progress`; next_action
+  audit `ContextUsageCategoryId` for safe module-private narrowing or explicit
+  NO-GO; validation pending; commit pending.
+- `round124-root-module-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round124-root-module-visibility`; task_type `code_health`;
+  depends_on `none`; files `codex-rs/thread-service/src/lib.rs` only plus
+  read-only caller inventory; base_commit `a8c37747d`; status `in_progress`;
+  next_action audit `web_search`, `agents_md`, and `state_db_bridge` crate-root
+  child visibility for safe narrowing or explicit per-module NO-GO; validation
+  pending; commit pending.
+- `round124-terminal-replay-type-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round124-terminal-replay-type`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/terminalReplayReconciliation.ts` only
+  plus read-only caller inventory; base_commit `a8c37747d`; status
+  `in_progress`; next_action audit `PendingTerminalReplay` for safe
+  module-private narrowing or explicit NO-GO; validation pending; commit
+  pending.
 
 ## Installed Runtime Slice
 
