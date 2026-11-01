@@ -56,8 +56,20 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.test.ts`
   base_commit: `46bf52172`
+  status: no_go
+  next_action: superseded by the coherent helper-capability tranche below; the test-only scope cannot soundly model a full DOM MediaStreamTrack without a cast or oversized fake
+  validation: inventory proved callback fixture state is locally repairable, but the production helper's broad `Pick<MediaStream, "getTracks">` return contract forces full `MediaStreamTrack[]` despite consuming only `stop()`
+  commit: none
+- id: round101-voice-transport-minimum-capability
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round101-voice-transport-minimum-capability`
+  task_type: production helper capability narrowing plus test-fixture debt repair
+  depends_on: round101-voice-realtime-test-fixtures
+  files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.ts`, `apps/root-worker-prototype/src/components/useVoiceRealtimeController.test.ts`
+  base_commit: `46bf52172`
   status: dispatched
-  next_action: inventory timer-callback and MediaStreamTrack fixture ownership; repair only test typing without changing values or assertions after fixed reviewer PASS, otherwise close as NO-GO
+  next_action: prove all cleanup-helper callers need only getTracks plus stop, narrow that input capability without runtime emit changes, repair callback fixture state, and obtain fixed reviewer PASS before validation
   validation: pending
   commit: pending
 
