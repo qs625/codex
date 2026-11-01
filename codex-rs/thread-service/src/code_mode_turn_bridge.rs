@@ -20,7 +20,7 @@ use tool_service_api::ToolCallSource;
 use tool_service_api::ToolName;
 use tool_service_api::ToolPayload;
 
-pub(crate) const PUBLIC_TOOL_NAME: &str = codex_code_mode_api::PUBLIC_TOOL_NAME;
+const PUBLIC_TOOL_NAME: &str = codex_code_mode_api::PUBLIC_TOOL_NAME;
 
 /// Returns true for the un-namespaced code-mode `exec` tool.
 fn is_exec_tool_name(tool_name: &ToolName) -> bool {
