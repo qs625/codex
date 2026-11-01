@@ -63,7 +63,7 @@ type PendingFocusRequest = FocusedItemRequest & {
   attempts: number;
 };
 
-export const MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS = 3;
+const MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS = 3;
 
 export function defaultToolCellOpen(cell: ConversationCell): boolean {
   return false;
