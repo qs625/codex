@@ -12,8 +12,45 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round105 is merged and verified with no Runtime Capsule delivery
-  required; the installed Round101 Runtime remains current.
+- id: `round106-thread-dead-exports`
+  owner: `owner_dev`
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round106-thread-dead-exports`
+  task_type: `dead-code deletion`
+  depends_on: `Round105 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/thread.ts`
+  base_commit: `2262ae3781c94bc37d73fdd0adff53158aae0d9d`
+  status: `dispatching`
+  next_action: `Complete caller and dynamic-entry inventory for pickInitialRootThread, buildTodoItems, and getTreeRootThreadId; delete only proven dead definitions, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
+  pending_capsule_delivery: `if production emit changes`
+- id: `round106-conversation-formatting-dead-helpers`
+  owner: `owner_dev_2`
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round106-conversation-formatting-dead-helpers`
+  task_type: `dead-code deletion`
+  depends_on: `Round105 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/conversationFormatting.ts`
+  base_commit: `2262ae3781c94bc37d73fdd0adff53158aae0d9d`
+  status: `dispatching`
+  next_action: `Complete caller and helper-chain inventory for formatRawJson, previewCompactSummaryText, and stringOrNumberId; delete only proven dead chains, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
+  pending_capsule_delivery: `if production emit changes`
+- id: `round106-thread-analysis-dead-monitor-helper`
+  owner: `owner_dev_3`
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round106-thread-analysis-dead-monitor-helper`
+  task_type: `dead-code deletion`
+  depends_on: `Round105 merged and verified`
+  files: `apps/root-worker-prototype/src/lib/threadAnalysis.ts`
+  base_commit: `2262ae3781c94bc37d73fdd0adff53158aae0d9d`
+  status: `dispatching`
+  next_action: `Complete caller, re-export, function-item, and monitor-state inventory for hasActiveMonitors; delete only if fully dead, obtain fixed reviewer PASS, and validate.`
+  validation: `pending`
+  commit: `pending`
+  pending_capsule_delivery: `if production emit changes`
 
 ## Installed Runtime Slice
 
