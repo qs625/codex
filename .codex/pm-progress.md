@@ -12,8 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None. Round94 is installed-effective; the next bounded tranche has not been
-selected.
+- id: round95-browser-panel-type-debt
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round95-browser-panel-type-debt`
+  task_type: bounded BrowserPanel production/test strict-type debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/BrowserPanel.tsx`, `apps/root-worker-prototype/src/components/BrowserPanel.annotation.test.ts`
+  base_commit: `ce7e09473`
+  status: in_progress
+  next_action: inventory each active-tab, BlobPart, and stale event-field error; implement only proven behavior-preserving repairs or close individual candidates NO-GO; fixed review before validation
+  validation: pending
+  commit: pending
+- id: round95-error-boundary-nullability
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round95-error-boundary-nullability`
+  task_type: bounded AppErrorBoundary diagnostic nullability debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/AppErrorBoundary.tsx`
+  base_commit: `ce7e09473`
+  status: in_progress
+  next_action: trace diagnostic record contract and consumers, repair the nullable-to-required mismatch without fallback or behavior change, fixed review before validation
+  validation: pending
+  commit: pending
+- id: round95-app-annotation-reopen-narrowing
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round95-app-annotation-reopen-narrowing`
+  task_type: production App annotation reopen union-narrowing debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/App.tsx`
+  base_commit: `ce7e09473`
+  status: in_progress
+  next_action: express the existing app/browser discriminant branches with sound outer-union narrowing, preserving workspace focus and reopen state writes; fixed review before validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
