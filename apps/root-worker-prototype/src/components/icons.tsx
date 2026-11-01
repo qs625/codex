@@ -141,22 +141,6 @@ export function GearIcon() {
   );
 }
 
-export function SparkleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="m12 4 1.7 4.3L18 10l-4.3 1.7L12 16l-1.7-4.3L6 10l4.3-1.7z" />
-    </svg>
-  );
-}
-
-export function PaperclipIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M8.5 12.5 14 7a3 3 0 1 1 4.2 4.2l-7.1 7.1a5 5 0 0 1-7.1-7.1L12 3.2" />
-    </svg>
-  );
-}
-
 export function CodeIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -212,17 +196,6 @@ export function MicrophoneIcon() {
   );
 }
 
-export function FilterIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M6 7h12M4 12h16M8 17h8" />
-      <circle cx="9" cy="7" r="1.7" />
-      <circle cx="15" cy="12" r="1.7" />
-      <circle cx="11" cy="17" r="1.7" />
-    </svg>
-  );
-}
-
 export function BranchIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -230,15 +203,6 @@ export function BranchIcon() {
       <circle cx="8" cy="5.5" r="2" />
       <circle cx="16" cy="7.5" r="2" />
       <circle cx="16" cy="19" r="2" />
-    </svg>
-  );
-}
-
-export function ClockIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 8v4.8l3 1.7" />
     </svg>
   );
 }
