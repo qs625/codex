@@ -12,8 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None. Round95 is installed-effective; the next bounded tranche has not been
-selected.
+- id: round96-conversation-measurement-batcher
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round96-conversation-measurement-batcher`
+  task_type: bounded ConversationVirtualList initialized-ref nullability repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/ConversationVirtualList.tsx`
+  base_commit: `8c665e41c`
+  status: in_progress
+  next_action: prove render-time batcher initialization and preserve StrictMode/RAF/measurement ownership while removing the nullable prop mismatch; fixed review before validation
+  validation: pending
+  commit: pending
+- id: round96-conversation-open-state
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round96-conversation-open-state`
+  task_type: bounded Conversation optional-open boolean contract repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/Conversation.tsx`
+  base_commit: `8c665e41c`
+  status: in_progress
+  next_action: inventory ToolRow open-state consumers and prove the existing undefined/collapsed equivalence before repairing the required-boolean call; fixed review before validation
+  validation: pending
+  commit: pending
+- id: round96-typed-lazy-right-panel
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round96-typed-lazy-right-panel`
+  task_type: App lazy RightPanel export typing and unsafe-cast debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/App.tsx`
+  base_commit: `8c665e41c`
+  status: in_progress
+  next_action: replace the local untyped lazy-export boundary with a sound mapping that preserves chunking and all three component identities/props; fixed review before validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
