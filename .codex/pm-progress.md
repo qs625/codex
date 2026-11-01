@@ -12,28 +12,26 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round140-chatgpt-audit`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/chatgpt/src/**` read-only plus complete
-  workspace callers; base_commit `9497e329b`; status `in_progress`; next_action
-  return one caller-complete deletion/dependency/visibility candidate or
-  explicit NO-GO; validation not applicable; commit pending only after
-  candidate selection.
-- `round140-cloud-tasks-audit`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
-  depends_on `none`; files `codex-rs/cloud-tasks/src/**` read-only plus complete
-  workspace/dynamic callers; base_commit `9497e329b`; status `in_progress`;
-  next_action return one caller-complete deletion/dependency/visibility
-  candidate or explicit NO-GO; validation not applicable; commit pending only
-  after candidate selection.
-- `round140-compact-service-residual-audit`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
-  depends_on `round139-compact-replacement-history-deletion`; files
-  `codex-rs/compact-service/**`, its API boundary, workspace registration and
-  thread-service dependency read-only; base_commit `9497e329b`; status
-  `in_progress`; next_action determine whether remaining memory-bundle crate/
-  dependency surface is dead as one coherent deletion or explicitly retain it;
-  validation not applicable; commit pending only after candidate selection.
+- `round140-cloud-tasks-renderer-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `refactor/round139-ollama-dead-pending`;
+  task_type `code_health_implementation`; depends_on
+  `round140-cloud-tasks-audit`; files `codex-rs/cloud-tasks/src/ui.rs`;
+  base_commit `d68555947`; status `in_progress`; next_action privatize exactly
+  four same-module-only leaf renderers, obtain fixed reviewer PASS before
+  validation, run focused package/CLI checks and commit; validation pending;
+  commit pending.
+- `round140-compact-service-crate-deletion`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round139-compact-replacement-history`; task_type
+  `code_health_implementation`; depends_on
+  `round140-compact-service-residual-audit`; files
+  `codex-rs/compact-service/**`, `codex-rs/Cargo.toml`,
+  `codex-rs/thread-service/Cargo.toml`, `codex-rs/Cargo.lock`; base_commit
+  `d68555947`; status `in_progress`; next_action delete the zero-production-
+  caller implementation crate and stale registration/manifest/lock edges while
+  preserving compact-service-api, config/schema and live compaction, obtain
+  fixed reviewer PASS before validation, run focused regressions/build and
+  commit; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
@@ -75,6 +73,11 @@ candidates close as explicit NO-GO.
 
 ## Retained Decisions and Debt
 
+- Round140 `chatgpt/src/**` is a caller-complete NO-GO. The only workspace-zero-
+  caller candidate is public `connectors::list_all_connectors`; history
+  deliberately retained it as a convenience API while callers moved to the
+  options variant. No deprecation, visibility intent, or authorization proves
+  that unregistered external consumers can be broken.
 - Round138 `secrets/src/**` is a caller-complete NO-GO. The crate-root
   keyring-account/service helpers are live persisted credential identity seams;
   private spelling would not narrow descendant reachability. All local
