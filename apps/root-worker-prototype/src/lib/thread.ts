@@ -3037,8 +3037,9 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
     next.type === "imageGeneration"
   ) {
     if (
+      existing.status !== null &&
       isTerminalImageGenerationStatus(existing.status) &&
-      !isTerminalImageGenerationStatus(next.status)
+      (next.status === null || !isTerminalImageGenerationStatus(next.status))
     ) {
       return {
         ...existing,
