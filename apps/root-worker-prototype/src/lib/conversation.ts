@@ -1189,7 +1189,7 @@ function summarizeConversationArtifact(
     source.type === "url"
       ? `${title} • ${mimeType} • ${source.url}`
       : `${title} • ${mimeType}`;
-  return previewInlineText(summary, ARTIFACT_SUMMARY_MAX_CHARS);
+  return previewInlineText(summary, ARTIFACT_SUMMARY_MAX_CHARS) ?? summary;
 }
 
 function conversationArtifactSource(
