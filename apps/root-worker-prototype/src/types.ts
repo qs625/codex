@@ -561,7 +561,7 @@ export type ThreadGoalStatus =
   | "budgetLimited"
   | "complete";
 
-export type ThreadGoalUpdateAction =
+type ThreadGoalUpdateAction =
   | "created"
   | "updated"
   | "paused"
@@ -569,7 +569,7 @@ export type ThreadGoalUpdateAction =
   | "budgetLimited"
   | "completed";
 
-export type ThreadGoalUpdateSource = "modelTool" | "client" | "system";
+type ThreadGoalUpdateSource = "modelTool" | "client" | "system";
 
 export type ThreadGoal = {
   threadId: string;
