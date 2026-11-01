@@ -963,3 +963,13 @@ reported as retained risk rather than misrepresented as clean.
 - Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
 - A pre-build disk shortage was recovered by removing 100.4 GiB of idle dev-1 Cargo cache only. Source and user assets were untouched, and Git synchronization does not require immediate cache hydration.
 - Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.
+
+## Round95 installed-effective addendum
+
+- `5d9bd6edb` normalizes omitted BrowserPanel tab identity to `null`, gives Blob an ArrayBuffer-backed exact byte view with copying only for SharedArrayBuffer, and removes a stale annotation event fixture field. `2a3890fd9` separates required and nullable diagnostic truncation while preserving every emitted value. `114aab4e7` gives App annotation reopen a sound outer-union predicate. All fixed reviewers passed; annotation state ordering, persisted diagnostics, Browser selection, image bytes/MIME/lifecycle, IPC, schema, and security behavior remain unchanged.
+- Canonical combined focused tests 192/192, AppAnnotation browser regression 1/1, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict signature validation passed. Full project typecheck is still not clean, but every Round95 target error is gone; remaining errors are known App callback implicit-any and Conversation/Panels/virtual-list fixture debts.
+- Canonical source `9fd38ee1cf195d63b4810053bfaa0234b74e8a27` activated as `sha256:5305c39537ac51d1083c10ebd5d9add6af6894f1db4f8d6308d117d2a2f337ef`.
+- Restart `call_c51b1f36932948d9bbd624c13205078f` committed activation `c6c44729-d4c1-460d-a09f-0a493b86573e` at `2026-11-01T04:56:53.718Z`; payload PID 89161 and app-server PID 89165 run from the new artifact. External previous is Round94 `sha256:87ee71332549f405725e549e412dbc8b22125b7f3b89b6e1d77e059abd618bd5`.
+- Manifest schema 2 has 293 entries, exact source identity, `darwin-arm64`, and `cooperative-observed-v1`; all four prohibited process behaviors remain declared. Installed deep strict code-sign validation passed.
+- Installed renderer loaded from the new artifact with Electron 37.10.3, complete DOM, restored `/self`, active Goal, Tools, and both asides, with zero console errors or warnings.
+- Historical Launcher supervision remains degraded from `2026-10-13T17:09:25.041Z`; this delivery does not claim it is clean.

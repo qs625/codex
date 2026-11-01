@@ -12,57 +12,22 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round95-browser-panel-type-debt
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round95-browser-panel-type-debt`
-  task_type: bounded BrowserPanel production/test strict-type debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/BrowserPanel.tsx`, `apps/root-worker-prototype/src/components/BrowserPanel.annotation.test.ts`
-  base_commit: `ce7e09473`
-  status: in_progress
-  next_action: inventory each active-tab, BlobPart, and stale event-field error; implement only proven behavior-preserving repairs or close individual candidates NO-GO; fixed review before validation
-  validation: pending
-  commit: pending
-- id: round95-error-boundary-nullability
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round95-error-boundary-nullability`
-  task_type: bounded AppErrorBoundary diagnostic nullability debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/AppErrorBoundary.tsx`
-  base_commit: `ce7e09473`
-  status: in_progress
-  next_action: trace diagnostic record contract and consumers, repair the nullable-to-required mismatch without fallback or behavior change, fixed review before validation
-  validation: pending
-  commit: pending
-- id: round95-app-annotation-reopen-narrowing
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round95-app-annotation-reopen-narrowing`
-  task_type: production App annotation reopen union-narrowing debt repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/App.tsx`
-  base_commit: `ce7e09473`
-  status: in_progress
-  next_action: express the existing app/browser discriminant branches with sound outer-union narrowing, preserving workspace focus and reopen state writes; fixed review before validation
-  validation: pending
-  commit: pending
+None. Round95 is installed-effective; the next bounded tranche has not been
+selected.
 
 ## Installed Runtime Slice
 
-- release: `sha256:87ee71332549f405725e549e412dbc8b22125b7f3b89b6e1d77e059abd618bd5`
-  source_commit: `4377a52651c55b23bf8e4709023e67c5484e0e3f`
+- release: `sha256:5305c39537ac51d1083c10ebd5d9add6af6894f1db4f8d6308d117d2a2f337ef`
+  source_commit: `9fd38ee1cf195d63b4810053bfaa0234b74e8a27`
   status: installed_effective
-  committed_at: `2026-11-01T04:40:02.490Z`
-  restart_request: `call_5785ca8aa7d14e5ba0e78bb403670d1f`
-  activation: Launcher result `committed_active`; control activation ID `81c160b8-77e8-4d4b-aed7-706e83a157a9`.
-  included_changes: Round94 narrows `DenialLogger::on_child_spawn` to its direct parent, reuses the canonical blank chat-draft builder for clear-project replacement, and expresses the existing App DOM annotation gate as a private type predicate. Runtime branches, archive/replacement ordering, IPC projection, annotation selection/session state, and sandbox behavior remain unchanged.
-  build_validation: All fixed reviewers passed. Canonical CLI focused tests/check/build, Panels plus AppAnnotation tests 50/50, AppAnnotation browser regression 1/1, Electron thread-create/config tests 14/14, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. The existing V8/WebRTC duplicate-symbol linker stderr warning remains. Full project typecheck is still not clean, although the target stale NewThreadDraft and AppAnnotation nested-union errors are gone.
+  committed_at: `2026-11-01T04:56:53.718Z`
+  restart_request: `call_c51b1f36932948d9bbd624c13205078f`
+  activation: Launcher result `committed_active`; control activation ID `c6c44729-d4c1-460d-a09f-0a493b86573e`.
+  included_changes: Round95 gives App annotation reopen the same sound outer-union narrowing as its controller, separates required and nullable error-diagnostic truncation without changing values, normalizes omitted BrowserPanel tab identity to the existing null representation, supplies Blob with an ArrayBuffer-backed exact byte view, and removes one stale annotation event fixture field. Annotation state ordering, persisted diagnostics, Browser selection, image bytes/MIME/lifecycle, IPC, schema, and security behavior remain unchanged.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 192/192, AppAnnotation browser regression 1/1, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck is still not clean, but all Round95 target errors are gone; remaining errors are the known App callback implicit-any and Conversation/Panels/virtual-list fixture debts.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round90 `sha256:c5a9271ef134f62b4bf166227b999fd9712fe169802370e6acc0a05b54378aae`. Payload PID 85940 and app-server PID 85953 run from the new artifact.
+  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round94 `sha256:87ee71332549f405725e549e412dbc8b22125b7f3b89b6e1d77e059abd618bd5`. Payload PID 89161 and app-server PID 89165 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
-  operational_notes: Before the Capsule build, 100.4 GiB of idle dev-1 Cargo cache was removed to recover disk space. This was rebuildable cache only; source and user assets were untouched. Git synchronization does not require immediate cache hydration.
   known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
 
 ## Retained Decisions and Debt
