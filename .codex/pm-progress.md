@@ -12,9 +12,29 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round108 is merged and verified with byte-identical production dist,
-  so no Runtime Capsule delivery is required; the installed Round101 Runtime
-  remains current.
+- `round109-unused-icons`; owner `owner_dev`; checkout `source_workspace-dev`;
+  branch `refactor/round109-unused-icons`; task_type `code_health`; depends_on
+  `none`; files `apps/root-worker-prototype/src/components/icons.tsx` plus
+  callers/tests; base_commit `95679a214`; status `in_progress`; next_action
+  caller-complete inventory and delete only zero-consumer icons; validation
+  pending; commit pending.
+- `round109-terminal-replay-export`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round109-terminal-replay-export`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/terminalReplayReconciliation.ts` plus
+  callers/tests; base_commit `95679a214`; status `in_progress`; next_action
+  caller-complete inventory and narrow only if module-private; validation
+  pending; commit pending.
+- `round109-preview-block-export-audit`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round109-preview-block-export-audit`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/conversationFormatting.ts` and
+  `conversationToolPresentation.ts` plus tests; base_commit `95679a214`;
+  status `in_progress`; next_action prove whether the cross-module export is a
+  necessary boundary and close as NO-GO unless a smaller coherent ownership
+  change is independently justified; validation pending; commit pending.
 
 ## Installed Runtime Slice
 
