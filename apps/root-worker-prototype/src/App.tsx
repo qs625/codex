@@ -1978,19 +1978,7 @@ function App() {
       await createProjectThread(
         replacementName,
         replacementProjectCwd ?? undefined,
-        replacementProjectCwd
-          ? undefined
-          : {
-              mode: "chat",
-              projectPath: "",
-              title: replacementName,
-              taskName: "",
-              agentType: null,
-              model: null,
-              modelProvider: null,
-              reasoningEffort: null,
-              serviceTier: null,
-            },
+        replacementProjectCwd ? undefined : buildBlankChatThreadDraft(),
       );
     } catch (clearError) {
       setError(toErrorMessage(clearError));
