@@ -19,7 +19,12 @@ import {
   normalizeThreadSnapshot,
   pruneThreadToLatestCommittedCompaction,
 } from "./thread";
-import type { ConversationEntry, Thread } from "../types";
+import type { ConversationAnnotationUserInput } from "./conversationUserInput";
+import type {
+  ConversationEntry,
+  Thread,
+  ThreadLifecycleStatus,
+} from "../types";
 
 function makeTurn(
   items: Thread["turns"][number]["items"],
@@ -72,7 +77,12 @@ function makeThreadWithTurns(turns: Thread["turns"]): Thread {
   };
 }
 
-function makeInitContext(id: string): Thread["turns"][number]["items"][number] {
+function makeInitContext(
+  id: string,
+): Extract<
+  Thread["turns"][number]["items"][number],
+  { type: "injectedContext" }
+> {
   return {
     type: "injectedContext",
     id,
@@ -85,35 +95,34 @@ function makeInitContext(id: string): Thread["turns"][number]["items"][number] {
 }
 
 test("projects durable browser annotation input as a typed audit entry", () => {
+  const annotation = {
+    type: "conversationAnnotation",
+    id: "annotation-1",
+    destinationThreadId: "thread-1",
+    source: {
+      type: "browser_dom",
+      annotationSessionId: "session-7",
+      browserTabId: "tab-3",
+      pageUrl: "https://example.com/dashboard",
+      pageTitle: "Dashboard",
+    },
+    comment: "Make the range configurable.",
+    selections: [
+      {
+        type: "browser_dom",
+        id: "selection-1",
+        summary: "Conversion chart",
+        selectorHint: "section#conversion.chart",
+        role: "region",
+      },
+    ],
+  } satisfies ConversationAnnotationUserInput;
   const entries = buildConversationEntries(
     makeThread([
       {
         type: "userMessage",
         id: "user-browser-annotation",
-        content: [
-          {
-            type: "conversationAnnotation",
-            id: "annotation-1",
-            destinationThreadId: "thread-1",
-            source: {
-              type: "browser_dom",
-              annotationSessionId: "session-7",
-              browserTabId: "tab-3",
-              pageUrl: "https://example.com/dashboard",
-              pageTitle: "Dashboard",
-            },
-            comment: "Make the range configurable.",
-            selections: [
-              {
-                type: "browser_dom",
-                id: "selection-1",
-                summary: "Conversion chart",
-                selectorHint: "section#conversion.chart",
-                role: "region",
-              },
-            ],
-          },
-        ],
+        content: [annotation],
       },
     ]),
   );
@@ -177,6 +186,8 @@ test("assistant speaker names use canonical agent paths and ignore thread titles
     type: "agentMessage" as const,
     id: "assistant-1",
     text: "done",
+    phase: null,
+    memoryCitation: null,
   };
   const project = {
     ...makeThread([message]),
@@ -206,6 +217,8 @@ test("chat assistant speaker names are omitted and never fall back to titles", (
         type: "agentMessage" as const,
         id: "assistant-chat",
         text: "done",
+        phase: null,
+        memoryCitation: null,
       },
     ]),
     name: "Chat navigation title",
@@ -225,6 +238,8 @@ test("missing agent paths omit speaker names instead of reading thread metadata"
         type: "agentMessage" as const,
         id: "assistant-fallback",
         text: "done",
+        phase: null,
+        memoryCitation: null,
       },
     ]),
     name: "Polluted title",
@@ -257,6 +272,8 @@ test("conversation projection bounds source item reads to facts and projection p
       type: "agentMessage" as const,
       id: `assistant-${index}`,
       text: `message ${index}`,
+      phase: null,
+      memoryCitation: null,
     }),
   );
   const observedItems = new Proxy(sourceItems, {
@@ -1461,7 +1478,6 @@ test("renders live active command current state as compact command anchors", () 
         status: "running",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "pnpm lint" }],
         aggregatedOutput: "TURN_STDOUT",
         exitCode: null,
         durationMs: null,
@@ -1478,7 +1494,6 @@ test("renders live active command current state as compact command anchors", () 
         status: "running",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "pnpm lint" }],
         aggregatedOutput: "DUPLICATE_ACTIVE_STDOUT",
         exitCode: null,
         durationMs: null,
@@ -1493,7 +1508,6 @@ test("renders live active command current state as compact command anchors", () 
         status: "inProgress",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "cargo test" }],
         aggregatedOutput: "ACTIVE_STDOUT",
         exitCode: null,
         durationMs: null,
@@ -1509,7 +1523,6 @@ test("renders live active command current state as compact command anchors", () 
         status: "running",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "cargo test" }],
         aggregatedOutput: "DUPLICATE_STDOUT",
         exitCode: null,
         durationMs: null,
@@ -1525,7 +1538,6 @@ test("renders live active command current state as compact command anchors", () 
         status: "completed",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "bun dev" }],
         aggregatedOutput: null,
         exitCode: 0,
         durationMs: 250,
@@ -1623,12 +1635,6 @@ test("places older active command snapshots by command start time instead of at 
         status: "running",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [
-          {
-            type: "unknown",
-            command: "pnpm package:root-worker-prototype:mac",
-          },
-        ],
         aggregatedOutput: null,
         exitCode: null,
         durationMs: null,
@@ -1691,9 +1697,6 @@ test("preserves durable item order when active tail projection is inserted", () 
             status: "completed",
             initialWaitMs: 1000,
             notifyOn: "exit",
-            commandActions: [
-              { type: "unknown", command: "git merge fix/poll-event-delivery" },
-            ],
             aggregatedOutput: "Already up to date.\n",
             exitCode: 0,
             durationMs: 1000,
@@ -1723,7 +1726,6 @@ test("preserves durable item order when active tail projection is inserted", () 
         status: "running",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "pnpm build" }],
         aggregatedOutput: null,
         exitCode: null,
         durationMs: null,
@@ -1799,7 +1801,6 @@ test("omits pre-compact orphan active command after the compact marker", () => {
         status: "running",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "pnpm build" }],
         aggregatedOutput: null,
         exitCode: null,
         durationMs: null,
@@ -1941,7 +1942,6 @@ test("keeps post-compact orphan active command visible after the compact marker"
         status: "running",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "pnpm build" }],
         aggregatedOutput: null,
         exitCode: null,
         durationMs: null,
@@ -1989,7 +1989,6 @@ test("updates matching persisted command from active current state without dupli
         status: "inProgress",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "pnpm test" }],
         aggregatedOutput: null,
         exitCode: null,
         durationMs: null,
@@ -2014,7 +2013,6 @@ test("updates matching persisted command from active current state without dupli
         status: "running",
         initialWaitMs: 1000,
         notifyOn: "exit",
-        commandActions: [{ type: "unknown", command: "pnpm test" }],
         aggregatedOutput: "live output\n",
         exitCode: null,
         durationMs: null,
@@ -2073,7 +2071,6 @@ test("active command current state participates in conversation reuse state", ()
     status: "running",
     initialWaitMs: 1000,
     notifyOn: "exit",
-    commandActions: [{ type: "unknown", command }],
     aggregatedOutput: null,
     exitCode: null,
     durationMs: null,
@@ -2121,7 +2118,6 @@ test("reuses active command entries when command snapshots are rebuilt with same
     status: "running",
     initialWaitMs: 1000,
     notifyOn: "exit",
-    commandActions: [{ type: "unknown", command: "cargo test" }],
     aggregatedOutput: output,
     exitCode: null,
     durationMs: null,
@@ -3062,7 +3058,7 @@ test("projects every typed lifecycle state to zero conversation rows", () => {
     { type: "final", result: { type: "errored", message: "failed" } },
     { type: "final", result: { type: "interrupted" } },
     { type: "final", result: { type: "shutdown" } },
-  ] as const;
+  ] satisfies ThreadLifecycleStatus[];
   const entries = buildConversationEntries(
     makeThread(
       lifecycleStatuses.map((lifecycleStatus, index) => ({
