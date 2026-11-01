@@ -149,7 +149,7 @@ function buildRuntimeSummary(
   };
 }
 
-export function formatThreadLifetime(
+function formatThreadLifetime(
   createdAt: number | null | undefined,
   nowValue: Date | string | number | undefined,
 ) {
