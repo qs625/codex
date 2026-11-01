@@ -477,7 +477,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
     }
 }
 
-pub(crate) fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {
+fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {
     match event {
         LegacyResponseEvent::Created => ModelResponseEvent::Created,
         LegacyResponseEvent::OutputItemDone(item) => ModelResponseEvent::ItemDone { item },
