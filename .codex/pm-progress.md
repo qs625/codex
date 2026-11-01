@@ -12,8 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None. Round96 is installed-effective; the next bounded tranche has not been
-selected.
+- id: round97-panels-fixture-debt
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round97-panels-fixture-debt`
+  task_type: bounded Panels test-fixture contract repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/Panels.test.tsx`
+  base_commit: `d42867ef2`
+  status: in_progress
+  next_action: inventory current production props and repair stale subagent metadata, annotation callback names, and ProjectSection selection props without casts or weakened assertions; fixed review before validation
+  validation: pending
+  commit: pending
+- id: round97-conversation-fixture-debt
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round97-conversation-fixture-debt`
+  task_type: bounded Conversation artifact/thread fixture contract repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/Conversation.test.tsx`
+  base_commit: `d42867ef2`
+  status: in_progress
+  next_action: align artifact source construction and active-command Thread fixture with authoritative types without cast workarounds or value/assertion drift; fixed review before validation
+  validation: pending
+  commit: pending
+- id: round97-panels-annotation-narrowing
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round97-panels-annotation-narrowing`
+  task_type: production composer App DOM selection union-narrowing repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/Panels.tsx`
+  base_commit: `d42867ef2`
+  status: in_progress
+  next_action: express the existing app_dom composer branch with sound outer-union narrowing so ordinal sort/render retains exact behavior; fixed review before validation
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
