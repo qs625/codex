@@ -43,7 +43,7 @@ impl DenialLogger {
         })
     }
 
-    pub(crate) fn on_child_spawn(&mut self, child: &Child) {
+    pub(super) fn on_child_spawn(&mut self, child: &Child) {
         if let Some(root_pid) = child.id() {
             self.pid_tracker = PidTracker::new(root_pid as i32);
         }
