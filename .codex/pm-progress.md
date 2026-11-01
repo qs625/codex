@@ -12,7 +12,25 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None.
+- `round137-feedback-audit`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/feedback/src/**` read-only plus complete
+  workspace callers; base_commit `ccef5502c`; status `in_progress`; next_action
+  return one caller-complete deletion/visibility candidate or explicit NO-GO;
+  validation not applicable; commit pending only after candidate selection.
+- `round137-openai-backend-client-audit`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/openai-backend-client/src/**` read-only
+  plus complete workspace callers; base_commit `ccef5502c`; status
+  `in_progress`; next_action return one caller-complete deletion/visibility
+  candidate or explicit NO-GO; validation not applicable; commit pending only
+  after candidate selection.
+- `round137-features-audit`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch `main`; task_type `code_health_audit`;
+  depends_on `none`; files `codex-rs/features/src/**` read-only plus complete
+  workspace callers; base_commit `ccef5502c`; status `in_progress`; next_action
+  return one caller-complete deletion/visibility candidate or explicit NO-GO;
+  validation not applicable; commit pending only after candidate selection.
 
 ## Installed Runtime Slice
 
