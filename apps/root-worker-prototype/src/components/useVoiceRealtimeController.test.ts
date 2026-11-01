@@ -9,7 +9,7 @@ import {
 } from "./useVoiceRealtimeController";
 
 test("final transcript waiters resolve exactly once on notification", async () => {
-  let scheduled: (() => void) | null = null;
+  const timerState: { scheduled: (() => void) | null } = { scheduled: null };
   let clearCount = 0;
   let resolutionCount = 0;
   const waiters = createVoiceFinalTranscriptWaiters({
@@ -17,7 +17,7 @@ test("final transcript waiters resolve exactly once on notification", async () =
       clearCount += 1;
     },
     setTimeout: (callback) => {
-      scheduled = callback;
+      timerState.scheduled = callback;
       return 1;
     },
   });
@@ -27,7 +27,7 @@ test("final transcript waiters resolve exactly once on notification", async () =
   });
   waiters.resolve("thread-1");
   waiters.resolve("thread-1");
-  scheduled?.();
+  timerState.scheduled?.();
   await pending;
 
   assert.equal(resolutionCount, 1);
@@ -35,12 +35,12 @@ test("final transcript waiters resolve exactly once on notification", async () =
 });
 
 test("final transcript waiters resolve exactly once on timeout", async () => {
-  let scheduled: (() => void) | null = null;
+  const timerState: { scheduled: (() => void) | null } = { scheduled: null };
   let resolutionCount = 0;
   const waiters = createVoiceFinalTranscriptWaiters({
     clearTimeout: () => {},
     setTimeout: (callback) => {
-      scheduled = callback;
+      timerState.scheduled = callback;
       return 1;
     },
   });
@@ -48,9 +48,9 @@ test("final transcript waiters resolve exactly once on timeout", async () => {
   const pending = waiters.wait("thread-1", true, 3_500).then(() => {
     resolutionCount += 1;
   });
-  assert.ok(scheduled);
-  scheduled();
-  scheduled();
+  assert.ok(timerState.scheduled);
+  timerState.scheduled();
+  timerState.scheduled();
   await pending;
 
   assert.equal(resolutionCount, 1);
@@ -85,7 +85,7 @@ test("voice transport cleanup closes the peer and stops every media track", () =
         [
           { stop: () => stoppedTracks.push("audio-1") },
           { stop: () => stoppedTracks.push("audio-2") },
-        ] as MediaStreamTrack[],
+        ],
     },
   );
   cleanupVoiceTransportResources(null, null);
