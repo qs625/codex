@@ -12,8 +12,42 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- None. Round99 is installed-effective; the next bounded tranche has not yet
-  been selected.
+- id: round100-context-usage-lifecycle-projection
+  owner: owner_dev
+  checkout: `~/.morpheus/source_workspace-dev`
+  branch: `refactor/round100-context-usage-lifecycle-projection`
+  task_type: production lifecycle projection type-debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/contextUsage.ts`
+  base_commit: `ec483584a`
+  status: dispatched
+  next_action: inventory the authoritative collab lifecycle field and every projection caller; implement only a behavior-preserving single-file repair after fixed reviewer PASS, otherwise close as NO-GO
+  validation: pending
+  commit: pending
+- id: round100-runtime-restart-supervision-projection
+  owner: owner_dev_2
+  checkout: `~/.morpheus/source_workspace-dev-2`
+  branch: `refactor/round100-runtime-restart-supervision-projection`
+  task_type: production Launcher supervision projection type-debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/runtimeRestartProgress.ts`
+  base_commit: `ec483584a`
+  status: dispatched
+  next_action: inventory the authoritative supervision state and unobserved handling; implement only a behavior-preserving single-file repair after fixed reviewer PASS, otherwise close as NO-GO
+  validation: pending
+  commit: pending
+- id: round100-send-message-thread-snapshot
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round100-send-message-thread-snapshot`
+  task_type: production send-payload/thread snapshot type-debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/lib/sendMessagePayload.ts`
+  base_commit: `ec483584a`
+  status: dispatched
+  next_action: inventory Thread ownership and override precedence; implement only a behavior-preserving single-file repair after fixed reviewer PASS, otherwise close as NO-GO
+  validation: pending
+  commit: pending
 
 ## Installed Runtime Slice
 
