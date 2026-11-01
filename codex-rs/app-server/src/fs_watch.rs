@@ -138,7 +138,7 @@ impl FsWatchManager {
         Self::new_with_file_watcher(outgoing, file_watcher)
     }
 
-    pub(crate) fn new_with_file_watcher(
+    fn new_with_file_watcher(
         outgoing: Arc<OutgoingMessageSender>,
         file_watcher: Arc<FileWatcher>,
     ) -> Self {
