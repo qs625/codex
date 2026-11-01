@@ -177,7 +177,7 @@ function calculateThreadLifetimeSeconds(
   createdAt: number | null | undefined,
   nowValue: Date | string | number | undefined,
 ) {
-  if (!Number.isFinite(createdAt)) {
+  if (typeof createdAt !== "number" || !Number.isFinite(createdAt)) {
     return null;
   }
   const nowMs = coerceTimeMs(nowValue ?? Date.now());
@@ -203,7 +203,11 @@ function coerceTimeMs(value: Date | string | number) {
 
 function countThreadCompactions(thread: Thread | null) {
   const durableCount = thread?.stats?.compactionCount;
-  if (Number.isFinite(durableCount) && durableCount >= 0) {
+  if (
+    typeof durableCount === "number" &&
+    Number.isFinite(durableCount) &&
+    durableCount >= 0
+  ) {
     return Math.floor(durableCount);
   }
   return (
