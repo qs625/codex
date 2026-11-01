@@ -12,57 +12,23 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- id: round99-browser-annotation-event-type
-  owner: owner_dev
-  checkout: `~/.morpheus/source_workspace-dev`
-  branch: `refactor/round99-browser-annotation-event-type`
-  task_type: production preload-event type ownership repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/useBrowserAnnotationController.ts`
-  base_commit: `dc711294c`
-  status: in_progress
-  next_action: derive the controller event payload from the authoritative subscribe API without casts or schema changes, preserve generation buffering and delivery behavior, and obtain fixed reviewer PASS before validation
-  validation: pending
-  commit: pending
-- id: round99-project-resources-identity-narrowing
-  owner: owner_dev_2
-  checkout: `~/.morpheus/source_workspace-dev-2`
-  branch: `refactor/round99-project-resources-identity-narrowing`
-  task_type: production async identity/control-flow narrowing repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/components/useProjectResourcesController.ts`
-  base_commit: `dc711294c`
-  status: in_progress
-  next_action: freeze a proven non-null cwd for each request while preserving generation and selection-key fencing, error policy, and publication ordering; fixed review before validation
-  validation: pending
-  commit: pending
-- id: round99-thread-analysis-numeric-narrowing
-  owner: owner_dev_3
-  checkout: `~/.morpheus/source_workspace-dev-3`
-  branch: `refactor/round99-thread-analysis-numeric-narrowing`
-  task_type: production numeric validity/control-flow narrowing repair
-  depends_on: none
-  files: `apps/root-worker-prototype/src/lib/threadAnalysis.ts`
-  base_commit: `dc711294c`
-  status: in_progress
-  next_action: express explicit finite-number proofs for nullable timestamps and durable compaction counts while preserving clamping and event-derived fallback semantics; fixed review before validation
-  validation: pending
-  commit: pending
+- None. Round99 is installed-effective; the next bounded tranche has not yet
+  been selected.
 
 ## Installed Runtime Slice
 
-- release: `sha256:ac5e5fcd3191d3379d82e8cfd3f05badb0c739af74e6e972dfc28c187d3bf728`
-  source_commit: `b35a228364a6de5979b8c20e88107cd2d4310af2`
+- release: `sha256:823bc42d20f06e8967d309f62b0d75fe3f8c49a16bafaee80fc1cec00a1b889f`
+  source_commit: `6b86cf2eb209f0c2715a3ae63c955940bb0418bc`
   status: installed_effective
-  committed_at: `2026-11-01T06:00:57.250Z`
-  restart_request: `call_957bd9c5dd7046b4a30520005dc0fb81`
-  activation: Launcher result `committed_active`; control activation ID `2b8ea71c-9887-48e0-8545-f79b0340065d`.
-  included_changes: Round98 normalizes omitted RightPanel context items to the existing nullable child boundary, repairs TerminalPanel's derived tab type and explicit null/click-handler control-flow boundaries, and aligns all RightPanel test fixtures with current contracts. Context identity, empty/unavailable UI, terminal replay/focus/IPC/async ordering, fixture values, and 708 assertions remain unchanged.
-  build_validation: All fixed reviewers passed. Canonical combined focused tests 153/153, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck remains non-clean at an authoritative 100 diagnostics across 22 files; `RightPanel.tsx`, `TerminalPanel.tsx`, and `RightPanel.test.tsx` have zero diagnostics and no non-target diagnostic was added by the fixture tranche.
+  committed_at: `2026-11-01T06:18:36.687Z`
+  restart_request: `call_1034b21920c24669ab62061ed7a4ff08`
+  activation: Launcher result `committed_active`; control activation ID `37026a25-35d1-4241-bb13-b4e67d5b8575`.
+  included_changes: Round99 derives Browser annotation payload ownership from the authoritative subscribe callback, snapshots project-resource request identity after proving a non-null cwd, and adds explicit finite-number proofs for thread lifetime and durable compaction counts. Event shape, buffering/delivery, async generation/cwd/selection fencing, publication/error ordering, numeric clamping, and fallback semantics remain unchanged.
+  build_validation: All fixed reviewers passed. Canonical combined focused tests 60/60, production frontend build (435 modules; only the existing >500 kB chunk warning), Capsule build, diff checks, manifest hash/file verification, executable, and incoming/installed deep strict code-sign checks pass. Full project typecheck improved from 100 diagnostics across 22 files to 90 diagnostics across 19 files; all three Round99 production targets have zero diagnostics.
   manifest: Schema 2, exact source commit, target `darwin-arm64`, cooperative-observed-v1 supervision contract, 293 entries.
-  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round97 `sha256:92e7f103aacacc4478f5332f38d165aedb7e86acecbe9edc14c529c2d0520468`. Payload PID 4352 and app-server PID 4426 run from the new artifact.
+  launcher: New release is external current, selected, committed, and the running active launch; external previous is Round98 `sha256:ac5e5fcd3191d3379d82e8cfd3f05badb0c739af74e6e972dfc28c187d3bf728`. Payload PID 9166 and app-server PID 9170 run from the new artifact.
   installed_validation: Renderer URL resolves inside the new artifact; UA contains Electron 37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`, active Goal, Tools, and both asides restored.
-  known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. This delivery does not claim supervision is clean.
+  known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
 
 ## Retained Decisions and Debt
 
