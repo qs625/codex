@@ -36,6 +36,12 @@ type AppAnnotationController = {
   overlays: ReactNode;
 };
 
+function isAppDomAnnotationDraft(
+  annotation: ConversationAnnotationDraft,
+): annotation is AppDomAnnotationDraft {
+  return annotation.source.type === "app_dom";
+}
+
 export function useAppAnnotationController({
   threadId,
   onAddToPrompt,
@@ -99,7 +105,7 @@ export function useAppAnnotationController({
     if (
       sendingRef.current ||
       !annotation ||
-      annotation.source.type !== "app_dom"
+      !isAppDomAnnotationDraft(annotation)
     ) {
       return;
     }
