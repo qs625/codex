@@ -7,10 +7,6 @@ export function formatResponseItemDetails(sections: Array<[string, unknown]>) {
     .join("\n\n");
 }
 
-export function formatRawJson(value: unknown) {
-  return `Raw item\n${formatUnknownValue(value)}`;
-}
-
 export function formatUnknownValue(value: unknown) {
   if (typeof value === "string") {
     return value;
@@ -90,20 +86,6 @@ type BoundedText = {
   omittedChars: number;
 };
 
-export const COMPACT_SUMMARY_PREVIEW_MAX_CHARS = 2400;
-export const COMPACT_SUMMARY_PREVIEW_MAX_LINES = 24;
-
-export function previewCompactSummaryText(value: unknown): BoundedText | null {
-  const text = stringOrNull(value);
-  if (!text) {
-    return null;
-  }
-  return previewBlockText(text, {
-    maxChars: COMPACT_SUMMARY_PREVIEW_MAX_CHARS,
-    maxLines: COMPACT_SUMMARY_PREVIEW_MAX_LINES,
-  });
-}
-
 export function previewBlockText(
   text: string,
   options: { maxChars: number; maxLines?: number },
@@ -173,13 +155,6 @@ export function objectOrNull(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
-}
-
-export function stringOrNumberId(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return String(value);
-  }
-  return stringOrNull(value);
 }
 
 export function stringOrFallback(value: unknown, fallback: string) {
