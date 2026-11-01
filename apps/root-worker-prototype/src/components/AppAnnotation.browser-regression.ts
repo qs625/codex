@@ -228,7 +228,9 @@ test(
       await editor.waitFor();
       assert.equal(await editor.count(), 1);
       assert.equal(await editor.getAttribute("data-placement"), "below");
-      assert.match(await editor.textContent(), /#1 · Business target 1/);
+      const initialEditorText = await editor.textContent();
+      assert.ok(initialEditorText !== null, "Expected annotation editor text.");
+      assert.match(initialEditorText, /#1 · Business target 1/);
       assert.deepEqual(
         await editor.evaluate((element) => {
           const style = getComputedStyle(element);
@@ -383,7 +385,9 @@ test(
         ["1", "3", "4"],
       );
       assert.equal(await editor.count(), 1);
-      assert.match(await editor.textContent(), /#4 · Business target 4/);
+      const updatedEditorText = await editor.textContent();
+      assert.ok(updatedEditorText !== null, "Expected annotation editor text.");
+      assert.match(updatedEditorText, /#4 · Business target 4/);
       await page.getByRole("button", { name: "Add to prompt" }).hover();
       assert.equal(await prospective.count(), 0);
 
@@ -546,7 +550,12 @@ test(
       );
       await editor.waitFor();
       assert.equal(await committed.count(), 2);
-      assert.match(await editor.textContent(), /#2 · Business target 1/);
+      const restoredEditorText = await editor.textContent();
+      assert.ok(
+        restoredEditorText !== null,
+        "Expected annotation editor text.",
+      );
+      assert.match(restoredEditorText, /#2 · Business target 1/);
       await page.evaluate(() => window.appAnnotationHarness.switchThread(null));
       await editor.waitFor({ state: "detached" });
       assert.equal(await trigger.isDisabled(), true);
