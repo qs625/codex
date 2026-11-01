@@ -12,7 +12,31 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round129-current-cloud-requirements-visibility`; owner `owner_dev`;
+  checkout `source_workspace-dev`; branch
+  `refactor/round129-current-cloud-requirements-visibility`; task_type
+  `code_health`; depends_on `none`; files
+  `codex-rs/app-server/src/config_manager.rs` only plus read-only caller
+  inventory; base_commit `367615302`; status `in_progress`; next_action audit
+  `ConfigManager::current_cloud_requirements` for safe private-method
+  narrowing or explicit NO-GO; validation pending; commit pending.
+- `round129-code-mode-exec-name-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round129-code-mode-exec-name-visibility`; task_type `code_health`;
+  depends_on `none`; files
+  `codex-rs/thread-service/src/code_mode_turn_bridge.rs` only plus read-only
+  caller inventory; base_commit `367615302`; status `in_progress`;
+  next_action audit `is_exec_tool_name` for safe private-function narrowing or
+  explicit NO-GO; validation pending; commit pending.
+- `round129-thread-wait-window-visibility`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round129-thread-wait-window-visibility`; task_type `code_health`;
+  depends_on `none`; files
+  `codex-rs/thread-service/src/session/pending_input.rs` only plus read-only
+  caller inventory; base_commit `367615302`; status `in_progress`;
+  next_action audit `Session::thread_wait_current_window` for safe
+  private-method narrowing or explicit NO-GO; validation pending; commit
+  pending.
 
 ## Installed Runtime Slice
 
