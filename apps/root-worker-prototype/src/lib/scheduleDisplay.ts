@@ -1,4 +1,4 @@
-export type ScheduleOccurrence = {
+type ScheduleOccurrence = {
   startsAt: string;
 };
 
