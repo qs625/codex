@@ -6,7 +6,7 @@ import type {
   ThreadTokenUsage,
 } from "../types";
 
-export type ContextUsageCategoryId =
+type ContextUsageCategoryId =
   | "compact"
   | "skillsMetadata"
   | "concreteSkills"
