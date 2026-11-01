@@ -234,23 +234,35 @@ test("init context is a persistent typed RightPanel route", () => {
     selectionHandler,
     /effectiveInitContext[\s\S]*updateInitContextPreference[\s\S]*setRightPanelView\("context-inspector"\)[\s\S]*setIsRightPanelCollapsed\(false\)/,
   );
-  assert.doesNotMatch(appSource, /previousContextInspectorViewRef|closeContextInspector/);
+  assert.doesNotMatch(
+    appSource,
+    /previousContextInspectorViewRef|closeContextInspector/,
+  );
   assert.doesNotMatch(
     appSource,
     /has-context-inspector|context-inspector-track|<ContextInspectorPanel/,
   );
-  assert.match(rightPanelSource, /view: "context-inspector"[\s\S]*label: "Init Context"/);
+  assert.match(
+    rightPanelSource,
+    /view: "context-inspector"[\s\S]*label: "Init Context"/,
+  );
   assert.match(
     rightPanelSource,
     /activeView === "context-inspector"[\s\S]*<ContextInspectorPanel/,
   );
-  assert.doesNotMatch(rightPanelSource, /effectiveActiveView|context-inspector-close/);
+  assert.doesNotMatch(
+    rightPanelSource,
+    /effectiveActiveView|context-inspector-close/,
+  );
   assert.match(
     appSource,
     /useThreadGoalController\(\{[\s\S]*selectedThreadId,[\s\S]*\}\);/,
   );
   assert.match(stylesSource, /\.context-inspector-view \{[\s\S]*flex: 1;/);
-  assert.doesNotMatch(stylesSource, /context-inspector-dock|has-context-inspector/);
+  assert.doesNotMatch(
+    stylesSource,
+    /context-inspector-dock|has-context-inspector/,
+  );
   assert.equal(appSource.match(/<RightPanel\b/g)?.length, 1);
 });
 
@@ -271,24 +283,16 @@ test("init context is an always-enabled selected RightPanel rail view", () => {
   });
 
   assert.match(markup, /aria-label="Init Context"/);
-  assert.match(
-    markup,
-    /aria-label="Init Context"[^>]*aria-current="page"/,
-  );
+  assert.match(markup, /aria-label="Init Context"[^>]*aria-current="page"/);
   assert.match(markup, /id="context-inspector-panel"/);
   assert.match(markup, /Captured after compaction/);
   assert.doesNotMatch(markup, /<h2>Thread Analysis<\/h2>/);
 });
 
 test("init context route stays active and enabled without current context", () => {
-  const markup = renderRightPanel(
-    makeThread([]),
-    "context-inspector",
-    null,
-    {
-      contextInspectorItem: null,
-    },
-  );
+  const markup = renderRightPanel(makeThread([]), "context-inspector", null, {
+    contextInspectorItem: null,
+  });
 
   assert.match(markup, /No current Init Context/);
   assert.match(markup, /aria-label="Init Context"[^>]*aria-current="page"/);
@@ -434,7 +438,13 @@ test("context inspector renders every structured variant without deriving Markdo
         allowedDomains: ["example.com", "openai.com"],
         deniedDomains: ["blocked.example"],
       },
-      expected: ["local", "/repo", "example.com", "openai.com", "blocked.example"],
+      expected: [
+        "local",
+        "/repo",
+        "example.com",
+        "openai.com",
+        "blocked.example",
+      ],
     },
     {
       type: "multiAgentContext" as const,
@@ -781,10 +791,7 @@ test("right panel caches only time-independent prop projections", () => {
     /const threadAnalysis = buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*\);/,
     /const workflowPanel = useMemo\([\s\S]*buildWorkflowPanelViewModel\(thread, availableWorkflows\),[\s\S]*\[availableWorkflows, thread\],[\s\S]*\);/,
   ]);
-  assert.doesNotMatch(
-    viewModelSource,
-    /const threadAnalysis = useMemo/,
-  );
+  assert.doesNotMatch(viewModelSource, /const threadAnalysis = useMemo/);
   assert.equal(todoBuilderSource.match(/for \(/g)?.length, 1);
   assertDoesNotMatchAny(todoBuilderSource, [
     /\.filter\(/,
@@ -1015,7 +1022,9 @@ function renderRightPanel(
       modelContextWindowOverride={options?.modelContextWindowOverride}
       todoItems={options?.todoItems ?? []}
       contextInspectorItem={options?.contextInspectorItem}
-      contextInspectorRequestedItemId={options?.contextInspectorItem?.id ?? null}
+      contextInspectorRequestedItemId={
+        options?.contextInspectorItem?.id ?? null
+      }
       onSelectContextInspectorSection={() => {}}
     />,
   );
@@ -2711,6 +2720,12 @@ test("browser panel header stays product chrome while tabs use page titles", () 
 
 test("browser successful state clears stale local errors", () => {
   const state = normalizeBrowserPanelState({
+    url: "https://example.com/",
+    title: "Example Domain",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
     activeTabId: "tab-1",
     tabs: [
       {
@@ -2733,6 +2748,12 @@ test("browser successful state clears stale local errors", () => {
 
 test("browser real tab error keeps local error visible", () => {
   const state = normalizeBrowserPanelState({
+    url: "https://offline.invalid/",
+    title: null,
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: "Page failed to load",
     activeTabId: "tab-1",
     tabs: [
       {
@@ -2999,6 +3020,7 @@ test("renders thread goal details in thread analysis", () => {
       onOpenPreviewExternally={() => {}}
       onOpenPreviewInBrowser={() => {}}
       onOpenTreeFile={() => {}}
+      onPreviewUpdated={() => {}}
       onSetActiveView={() => {}}
       onSetCollapsed={() => {}}
       onSetFilePanelView={() => {}}
@@ -3022,6 +3044,7 @@ test("renders thread goal details in thread analysis", () => {
       preview={null}
       previewError={null}
       previewLoading={false}
+      previewRootId={null}
       skills={[]}
       thread={makeThread([])}
       todoItems={[]}
@@ -3092,7 +3115,7 @@ test("keeps live commands visible without output while rendering schedules", () 
           },
         },
       ],
-      { type: "idle", reason: "waitCommand" },
+      { type: "waiting", reason: "command" },
     ),
     activeCommandItems: [activeCommand],
     stats: { compactionCount: 2 },
@@ -3162,11 +3185,11 @@ test("thread analysis active view rerenders live command section and badge from 
     durationMs: null,
   } satisfies NonNullable<Thread["activeCommandItems"]>[number];
   const thread = {
-    ...makeThread([], { type: "idle", reason: "eventSubscription" }),
+    ...makeThread([], { type: "waiting", reason: "eventSubscription" }),
     activeCommandItems: [activeCommand],
   } satisfies Thread;
   const initialMarkup = renderRightPanel(
-    makeThread([], { type: "idle", reason: "eventSubscription" }),
+    makeThread([], { type: "waiting", reason: "eventSubscription" }),
     "skills",
   );
   const updatedMarkup = renderRightPanel(thread, "skills");
@@ -4258,12 +4281,13 @@ test("git commit file rows expose commit diff navigation without toggling the co
     originalPath: "src/old-thread.ts",
     status: "R",
     score: "91",
-  };
-  let openedFile: typeof file | null = null;
+  } satisfies React.ComponentProps<typeof GitCommitFileRow>["file"];
+  let openedFile: React.ComponentProps<typeof GitCommitFileRow>["file"] | null =
+    null;
   let stopped = false;
   const row = GitCommitFileRow({
     file,
-    onOpenDiff: (nextFile: typeof file) => {
+    onOpenDiff: (nextFile) => {
       openedFile = nextFile;
     },
   }) as React.ReactElement<{
@@ -4405,21 +4429,15 @@ test("git snapshot lifecycle preserves exact IPC, loading, and errors", async ()
     },
     { cwd: "/repo", hash: "abcdef123456" },
   );
-  assert.equal(
-    harness.latest().commitFilesLoadingByHash["abcdef123456"],
-    true,
-  );
+  assert.equal(harness.latest().commitFilesLoadingByHash["abcdef123456"], true);
   harness.commitFileRequests[0]?.pending.reject("commit files failed");
   await assert.rejects(harness.commitFileRequests[0]!.pending.promise);
   await flushPromiseChain();
-  assert.deepEqual(
-    harness.latest().commitFilesByHash["abcdef123456"],
-    {
-      available: false,
-      files: [],
-      error: "Failed to read commit files.",
-    },
-  );
+  assert.deepEqual(harness.latest().commitFilesByHash["abcdef123456"], {
+    available: false,
+    files: [],
+    error: "Failed to read commit files.",
+  });
   assert.equal(
     harness.latest().commitFilesLoadingByHash["abcdef123456"],
     false,
@@ -4443,7 +4461,10 @@ test("git snapshot lifecycle fences stale identity and disposed completions", as
     files: [],
     error: null,
   });
-  await Promise.all([staleSnapshot.pending.promise, staleCommitFiles.pending.promise]);
+  await Promise.all([
+    staleSnapshot.pending.promise,
+    staleCommitFiles.pending.promise,
+  ]);
   await flushPromiseChain();
   assert.equal(harness.published.length, publicationCount);
 
@@ -4623,10 +4644,7 @@ test("git diff controller fences manager stale, invalidated, and disposed reques
     { path: "src/invalidated.ts" },
     "unstaged",
   );
-  harness.lifecycle.invalidatePreview(
-    true,
-    "root:/repo/src/Other.tsx:1:1",
-  );
+  harness.lifecycle.invalidatePreview(true, "root:/repo/src/Other.tsx:1:1");
   assert.deepEqual(harness.published.at(-1), {
     loading: false,
     diff: null,
@@ -4672,10 +4690,7 @@ test("git diff controller preserves workspace per-target completions across clea
     "unstaged",
   );
   assert.deepEqual(harness.routes, []);
-  harness.lifecycle.invalidatePreview(
-    true,
-    "root:/repo/src/Other.tsx:1:1",
-  );
+  harness.lifecycle.invalidatePreview(true, "root:/repo/src/Other.tsx:1:1");
   assert.deepEqual(harness.published.at(-1), {
     loading: false,
     diff: null,
@@ -4988,7 +5003,10 @@ test("keeps git graph branch anchors and paths stable across boundary layouts", 
   ];
 
   for (const scenario of scenarios) {
-    assert.deepEqual(buildGitGraphVisualModel(scenario.graph).paths, scenario.paths);
+    assert.deepEqual(
+      buildGitGraphVisualModel(scenario.graph).paths,
+      scenario.paths,
+    );
   }
 });
 
@@ -5013,7 +5031,9 @@ test("precomputes git graph mainline anchors with linear indexed reads", () => {
     assert.equal(indexedReads, size * 2);
     assert.equal(anchors.previousMainlineBefore.length, size + 1);
     assert.equal(anchors.nextMainlineAtOrAfter.length, size + 1);
-    assert.ok(anchors.previousMainlineBefore.every((anchor) => anchor === null));
+    assert.ok(
+      anchors.previousMainlineBefore.every((anchor) => anchor === null),
+    );
     assert.ok(anchors.nextMainlineAtOrAfter.every((anchor) => anchor === null));
   }
 });
@@ -5147,7 +5167,9 @@ test("cwd tree expansion preserves deep broad mixed and collapsed rendering", ()
     /Empty directory/,
   ]);
   assert.doesNotMatch(markup, /hidden\.md/);
-  assert.ok(markup.indexOf('title="/tmp/src"') < markup.indexOf('title="/tmp/docs"'));
+  assert.ok(
+    markup.indexOf('title="/tmp/src"') < markup.indexOf('title="/tmp/docs"'),
+  );
   assert.ok(
     markup.indexOf('title="/tmp/docs"') <
       markup.indexOf('title="/tmp/collapsed"'),
