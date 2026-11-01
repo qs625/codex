@@ -36,7 +36,7 @@ const BACKFILL_LEASE_SECONDS: i64 = 900;
 #[cfg(test)]
 const BACKFILL_LEASE_SECONDS: i64 = 1;
 
-pub(crate) fn builder_from_session_meta(
+fn builder_from_session_meta(
     session_meta: &SessionMetaLine,
     rollout_path: &Path,
 ) -> Option<ThreadMetadataBuilder> {
