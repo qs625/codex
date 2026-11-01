@@ -205,7 +205,7 @@ impl Session {
         should_start_turn
     }
 
-    pub(crate) async fn thread_wait_current_window(
+    async fn thread_wait_current_window(
         &self,
         initial_timeout_ms: i64,
         hard_cap_timeout_ms: i64,
