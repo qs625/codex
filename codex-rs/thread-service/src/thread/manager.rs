@@ -23,8 +23,6 @@ use codex_analytics_api::AnalyticsEventsClient;
 use codex_approval_service_api::ApprovalServiceApi;
 use codex_auth_types::SharedAuthRuntime;
 use codex_code_mode_api::CodeModeRuntimeFactory;
-#[cfg(any(test, feature = "test-support"))]
-use codex_exec_server::EnvironmentManager;
 use codex_extension_api::ExtensionRegistry;
 #[cfg(any(test, feature = "test-support"))]
 use codex_extension_api::empty_extension_registry;
@@ -203,16 +201,6 @@ fn should_use_test_thread_service_behavior() -> bool {
     FORCE_TEST_THREAD_SERVICE_BEHAVIOR.load(Ordering::Relaxed)
 }
 
-struct TempCodexHomeGuard {
-    path: PathBuf,
-}
-
-impl Drop for TempCodexHomeGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
-
 /// Represents a newly created Codex thread (formerly called a conversation), including the first event
 /// (which is [`EventMsg::SessionConfigured`]).
 pub struct NewThread {
@@ -257,7 +245,6 @@ fn sort_thread_shutdown_report(report: &mut ThreadShutdownReport) {
 /// them in memory.
 pub struct ThreadService {
     state: Arc<ThreadServiceState>,
-    _test_codex_home_guard: Option<TempCodexHomeGuard>,
 }
 
 pub struct StartThreadOptions {
@@ -662,34 +649,7 @@ impl ThreadService {
                 ops_log: should_use_test_thread_service_behavior()
                     .then(|| Arc::new(std::sync::Mutex::new(Vec::new()))),
             }),
-            _test_codex_home_guard: None,
         }
-    }
-
-    /// Construct with a dummy AuthManager containing the provided CodexAuth.
-    /// Used for integration tests: should not be used by ordinary business logic.
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn with_models_provider_for_tests(
-        auth: CodexAuth,
-        provider: ModelProviderInfo,
-        model_provider_factory: SharedModelProviderFactory,
-    ) -> Self {
-        set_thread_service_test_mode_for_tests(/*enabled*/ true);
-        let codex_home = std::env::temp_dir().join(format!(
-            "codex-thread-service-test-{}",
-            uuid::Uuid::new_v4()
-        ));
-        std::fs::create_dir_all(&codex_home)
-            .unwrap_or_else(|err| panic!("temp codex home dir create failed: {err}"));
-        let mut manager = Self::with_models_provider_and_home_for_tests(
-            auth,
-            provider,
-            model_provider_factory,
-            codex_home.clone(),
-            Arc::new(EnvironmentManager::default_for_tests()),
-        );
-        manager._test_codex_home_guard = Some(TempCodexHomeGuard { path: codex_home });
-        manager
     }
 
     /// Construct with a dummy AuthManager containing the provided CodexAuth and codex home.
@@ -852,7 +812,6 @@ impl ThreadService {
                 ops_log: should_use_test_thread_service_behavior()
                     .then(|| Arc::new(std::sync::Mutex::new(Vec::new()))),
             }),
-            _test_codex_home_guard: None,
         }
     }
 
