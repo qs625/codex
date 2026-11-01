@@ -4138,7 +4138,6 @@ dependencies = [
  "codex-utils-output-truncation",
  "compact-service-api",
  "pretty_assertions",
- "protocol",
  "tempfile",
  "tokio",
 ]
