@@ -44,8 +44,20 @@ candidates close as explicit NO-GO.
   depends_on: none
   files: `apps/root-worker-prototype/src/lib/sendMessagePayload.ts`
   base_commit: `ec483584a`
+  status: no_go
+  next_action: none; a sound fix requires a separate cross-file decision between nullable authoritative Thread provider identity and a distinct transient run-config/send snapshot type
+  validation: caller-complete inventory proved that tests and production require explicit provider-neutral `null`, while `Thread.modelProvider` remains required `string`; no single-file repair satisfies both contracts
+  commit: none
+- id: round100-voice-realtime-timer-ownership
+  owner: owner_dev_3
+  checkout: `~/.morpheus/source_workspace-dev-3`
+  branch: `refactor/round100-voice-realtime-timer-ownership`
+  task_type: production renderer timer ownership type-debt repair
+  depends_on: none
+  files: `apps/root-worker-prototype/src/components/useVoiceRealtimeController.ts`
+  base_commit: `ec483584a`
   status: dispatched
-  next_action: inventory Thread ownership and override precedence; implement only a behavior-preserving single-file repair after fixed reviewer PASS, otherwise close as NO-GO
+  next_action: inventory the renderer timer authority and complete cleanup lifecycle; implement only a behavior-preserving single-file repair after fixed reviewer PASS, otherwise close as NO-GO
   validation: pending
   commit: pending
 
