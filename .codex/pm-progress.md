@@ -12,7 +12,32 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-None.
+- `round121-context-inspector-type-surface`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch `refactor/round121-context-inspector-types`;
+  task_type `code_health`; depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/contextInspector.ts` only plus read-only
+  caller inventory; base_commit `d1a022830`; status `in_progress`; next_action
+  audit the four exported presentation/preference aggregate subtypes for the
+  smallest safe visibility narrowing or explicit per-symbol NO-GO; validation
+  pending; commit pending.
+- `round121-session-impl-module-visibility`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch
+  `refactor/round121-session-impl-module-visibility`; task_type `code_health`;
+  depends_on `none`; files
+  `codex-rs/thread-service/src/session/session.rs` only plus read-only caller
+  inventory; base_commit `d1a022830`; status `in_progress`; next_action audit
+  the four `pub(crate)` implementation child modules for the smallest safe
+  visibility narrowing or explicit per-module NO-GO; validation pending;
+  commit pending.
+- `round121-workflow-progress-type-surface`; owner `owner_dev_3`; checkout
+  `source_workspace-dev-3`; branch
+  `refactor/round121-workflow-progress-types`; task_type `code_health`;
+  depends_on `none`; files
+  `apps/root-worker-prototype/src/lib/workflowProgress.ts` only plus read-only
+  caller inventory; base_commit `d1a022830`; status `in_progress`; next_action
+  audit `WorkflowStageView`, `WorkflowTimelineItem`, and `WorkflowRunView` for
+  the smallest safe visibility narrowing or explicit per-symbol NO-GO;
+  validation pending; commit pending.
 
 ## Installed Runtime Slice
 
