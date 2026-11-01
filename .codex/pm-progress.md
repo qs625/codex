@@ -12,73 +12,50 @@ candidates close as explicit NO-GO.
 
 ## Active Work
 
-- `round129-current-cloud-requirements-visibility`; owner `owner_dev`;
-  checkout `source_workspace-dev`; branch
-  `refactor/round129-current-cloud-requirements-visibility`; task_type
-  `code_health`; depends_on `none`; files
-  `codex-rs/app-server/src/config_manager.rs` only plus read-only caller
-  inventory; base_commit `367615302`; status `in_progress`; next_action audit
-  `ConfigManager::current_cloud_requirements` for safe private-method
-  narrowing or explicit NO-GO; validation pending; commit pending.
-- `round129-code-mode-exec-name-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch
-  `refactor/round129-code-mode-exec-name-visibility`; task_type `code_health`;
-  depends_on `none`; files
-  `codex-rs/thread-service/src/code_mode_turn_bridge.rs` only plus read-only
-  caller inventory; base_commit `367615302`; status `in_progress`;
-  next_action audit `is_exec_tool_name` for safe private-function narrowing or
-  explicit NO-GO; validation pending; commit pending.
-- `round129-thread-wait-window-visibility`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round129-thread-wait-window-visibility`; task_type `code_health`;
-  depends_on `none`; files
-  `codex-rs/thread-service/src/session/pending_input.rs` only plus read-only
-  caller inventory; base_commit `367615302`; status `in_progress`;
-  next_action audit `Session::thread_wait_current_window` for safe
-  private-method narrowing or explicit NO-GO; validation pending; commit
-  pending.
+None.
 
 ## Installed Runtime Slice
 
 - release: `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`
-  source_commit: `6b9d9dcb3fe181a9dc5d4213522f2ac03bf99776`
+  source_commit: `cf83fa07e4d846239edd6625913b9b2878ae18eb`
   status: installed_effective
-  committed_at: `2026-11-01T13:27:10.756Z`
-  restart_request: `call_2eb0780f117d40439ade501ff2c97293`
+  committed_at: `2026-11-01T14:17:32.988Z`
+  restart_request: `call_70a871aac53b4084893e3cd57cbde948`
   activation: Launcher result `committed_active`; control activation ID
-  `9c53f99b-6b2c-426b-839c-0b37c6305c25`.
-  included_changes: Round128 makes `METHOD_NOT_FOUND_ERROR_CODE` and
-  `FsWatchManager::new_with_file_watcher` module-private and makes
-  `mergeTurn`, `normalizeThreadCompactionState`, and `isTurnInFlight`
-  module-private. JSON-RPC error projection, filesystem-watch construction and
-  injected tests, turn merge/deduplication, compaction normalization,
-  in-flight classification, snapshot/replay, APIs, schemas, IPC, persistence,
-  security boundaries, recovery liveness, and UI behavior remain unchanged.
+  `acba64a1-5ad5-442f-a8b4-6ee2fd4fd042`.
+  included_changes: Round129 makes
+  `ConfigManager::current_cloud_requirements`, `is_exec_tool_name`, and
+  `Session::thread_wait_current_window` private. Their only callers remain in
+  the same file and implementation boundary. Cloud-requirement locking and
+  fallback, code-mode nested-exec guarding, and poll-event timeout/backoff,
+  wakeup, routing, metadata, and liveness behavior remain unchanged.
   build_validation: All three fixed reviewers passed before validation.
-  Canonical thread snapshot/merge/lifecycle/recovery focused tests pass
-  429/429. App-server filesystem-watch and exact method-not-found focused tests
-  pass; app-server Cargo check and non-release build pass. Owner exact-base
-  builds prove the three TypeScript export narrowings produce byte-identical
-  production dist; full frontend typecheck remains at the same four known
-  diagnostics. Production frontend build passes with 435 modules and only the
-  existing >500 kB chunk warning. Rust target formatting passes with only the
-  stable-toolchain notice for a nightly-only repository option. Exact-base and
-  current method-not-found executable text and symbols match. A complete
-  authoritative Capsule was built and installed because app-server source
-  identity changed. Diff, symbol, API/schema/protocol/generated guards and
-  installed deep strict code-sign verification pass.
+  Canonical poll-event backoff coverage passes 1/1, cloud-requirement
+  start/fork/resume coverage passes 3/3, and feature-requirement conflict
+  coverage passes 2/2. Combined thread-service/app-server Cargo check and the
+  non-release app-server build pass. Owner formatting, caller, diff, symbol,
+  API/schema/protocol/generated guards pass. The wider poll-event filter
+  remains 8/12 because four user-input wake tests encounter the existing
+  `NoActiveTurn` runtime race; the directly affected helper/backoff test passes.
+  Production frontend build passes with 435 modules and only the existing
+  >500 kB chunk warning; release app-server build and deep strict code-sign
+  verification pass.
   The release app-server hash remains
   `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
-  manifest: Schema 2, exact source commit, target `darwin-arm64`,
+  manifest: Incoming candidate
+  `capsule-1793542593105-1ea59ac1dc74bb21` records the exact source commit;
+  schema 2, target `darwin-arm64`,
   cooperative-observed-v1 supervision contract with all four prohibited
   behaviors, 293 entries, executable payload, and executable app-server entry.
-  launcher: New release is external current, selected, committed, and the
-  running active launch; external previous is Round127
+  The visibility-only Rust changes produce byte-identical runtime content, so
+  content-addressed release identity remains Round128. launcher: The release is
+  external current, selected, committed, and the running active launch;
+  external previous is Round127
   `sha256:1e0e025890169f5f3ab309070214074c85b1741744c9bfef0f4f9743e3d0ed8c`.
-  Launch instance `34361-1793539633001` is running with payload PID 81639,
-  process group 81639, and app-server PID 81644 from the new artifact.
-  installed_validation: PID 81639 owns the `127.0.0.1:9222` CDP listener.
-  Attached renderer URL resolves inside the new artifact; UA contains Electron
+  Launch instance `34361-1793542655238` is running with payload PID 97350,
+  process group 97350, and app-server PID 97354 from the active artifact.
+  installed_validation: PID 97350 owns the `127.0.0.1:9222` CDP listener.
+  Attached renderer URL resolves inside the active artifact; UA contains Electron
   37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
   the active Goal, project navigation, composer, and Browser/Terminal surfaces
   restored.

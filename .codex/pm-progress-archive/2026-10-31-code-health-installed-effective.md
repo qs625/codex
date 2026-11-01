@@ -1664,3 +1664,43 @@ reported as retained risk rather than misrepresented as clean.
   `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
   outside the current launch. This delivery does not claim supervision or host
   process state is clean.
+
+## Round129 installed-effective addendum
+
+- `b1dcb37f93` makes
+  `ConfigManager::current_cloud_requirements` private;
+  `ea9d789a5c` makes `is_exec_tool_name` private; and `5f89d27629` makes
+  `Session::thread_wait_current_window` private. Each symbol has only same-file
+  callers, and all three diffs are single-file 1+/1− visibility changes.
+  Cloud-requirement locking/clone/poison fallback and config-layer wiring,
+  nested code-mode exec guarding, and poll-event timeout/backoff/wakeup/routing
+  behavior remain unchanged. All fixed reviewers passed before validation.
+- Canonical poll-event backoff coverage passes 1/1, cloud-requirement
+  start/fork/resume coverage passes 3/3, feature-requirement conflict coverage
+  passes 2/2, combined thread-service/app-server Cargo check passes, and the
+  non-release app-server build passes. Owner formatting, caller, exact-diff,
+  symbol, API/schema/protocol/generated guards pass. Four wider user-input wake
+  tests retain an existing `NoActiveTurn` runtime race; the directly affected
+  helper/backoff test passes.
+- Canonical source `cf83fa07e4d846239edd6625913b9b2878ae18eb` produced incoming
+  candidate `capsule-1793542593105-1ea59ac1dc74bb21`. Production frontend
+  build passes with 435 modules and only the existing >500 kB warning; release
+  app-server build and deep strict code-sign verification pass. The visibility
+  changes are runtime-byte-identical, so content-addressed release identity
+  remains
+  `sha256:1811c4a7e648a40e46162e34ad39858abbae90ece9adf59bd29e92d1902110da`
+  and app-server hash remains
+  `92f4759b95f018b4989e3dcff242fc72e2edd29941566f30088927aa288da519`.
+  The incoming manifest records the exact Round129 source commit.
+- Restart `call_70a871aac53b4084893e3cd57cbde948` committed activation
+  `acba64a1-5ad5-442f-a8b4-6ee2fd4fd042` at
+  `2026-11-01T14:17:32.988Z`. Launch instance
+  `34361-1793542655238` runs payload PID/PGID 97350 and app-server PID 97354.
+  PID 97350 owns the CDP listener. The attached renderer loads from the active
+  artifact, reports Electron 37.10.3 and complete DOM, and has zero console
+  errors or warnings. `/self`, the active Goal, project navigation, composer,
+  Browser, and Terminal surfaces restored.
+- Historical Launcher supervision remains degraded from
+  `2026-10-13T17:09:25.041Z`; the separate older app-server PID 90266 remains
+  outside the current launch. This delivery does not claim supervision or host
+  process state is clean.
