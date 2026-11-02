@@ -511,6 +511,7 @@ function App() {
     url: string;
     token: number;
   } | null>(null);
+  const browserNavigationRequestTokenRef = useRef(0);
   const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
     useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
@@ -2863,10 +2864,11 @@ function App() {
   }
 
   function handleOpenArtifactUrl(url: string) {
-    setBrowserNavigationRequest((current) => ({
+    browserNavigationRequestTokenRef.current += 1;
+    setBrowserNavigationRequest({
       url,
-      token: (current?.token ?? 0) + 1,
-    }));
+      token: browserNavigationRequestTokenRef.current,
+    });
     setRightPanelView("browser");
     setIsRightPanelCollapsed(false);
   }

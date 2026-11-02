@@ -92,6 +92,66 @@ type BrowserPanelApi = Pick<
     >
   >;
 
+export async function runBrowserNavigationRequest({
+  activeTab,
+  browserApi,
+  normalizedUrl,
+  selectTabForSurface,
+  showActiveTab,
+  surfaceId,
+}: {
+  activeTab: BrowserPanelTabState | null;
+  browserApi: BrowserPanelApi;
+  normalizedUrl: string;
+  selectTabForSurface: () => Promise<void>;
+  showActiveTab: () => Promise<void>;
+  surfaceId: string;
+}) {
+  if (!activeTab) {
+    return browserApi.createBrowserTab({
+      target: normalizedUrl,
+      activate: true,
+      surfaceId,
+    });
+  }
+  await selectTabForSurface();
+  await showActiveTab();
+  return browserApi.navigateBrowserView({
+    target: normalizedUrl,
+    surfaceId,
+    tabId: activeTab.id,
+  });
+}
+
+export async function completeBrowserNavigationRequest<T>({
+  isCurrent,
+  navigate,
+  onError,
+  onHandled,
+  onSuccess,
+  requestToken,
+}: {
+  isCurrent: (requestToken: number) => boolean;
+  navigate: () => Promise<T>;
+  onError: (error: unknown) => void;
+  onHandled: (requestToken: number) => void;
+  onSuccess: (result: T) => void;
+  requestToken: number;
+}) {
+  try {
+    const result = await navigate();
+    if (isCurrent(requestToken)) {
+      onSuccess(result);
+    }
+  } catch (error) {
+    if (isCurrent(requestToken)) {
+      onError(error);
+    }
+  } finally {
+    onHandled(requestToken);
+  }
+}
+
 type ReviewImagePreview = {
   tabId: string;
   requestId: string;
@@ -411,6 +471,8 @@ export function BrowserPanel({
   });
   const browserSurfaceIdRef = useRef(nextBrowserPanelSurfaceId());
   const lastBrowserTabFocusRequestTokenRef = useRef(0);
+  const claimedNavigationRequestTokensRef = useRef(new Set<number>());
+  const latestNavigationRequestTokenRef = useRef<number | null>(null);
   const onBrowserTabIdsChangeRef = useRef(onBrowserTabIdsChange);
   const [address, setAddress] = useState("");
   const [managerSelectedBrowserTabId, setManagerSelectedBrowserTabId] =
@@ -816,51 +878,59 @@ export function BrowserPanel({
     state.activeTabId,
   ]);
 
+  useLayoutEffect(() => {
+    latestNavigationRequestTokenRef.current = navigationRequest?.token ?? null;
+  }, [navigationRequest]);
+
   useEffect(() => {
     if (!navigationRequest) {
+      claimedNavigationRequestTokensRef.current.clear();
       return;
     }
-    onNavigationRequestHandled?.(navigationRequest.token);
-    if (workspaceSelectionMissing) {
+    if (
+      claimedNavigationRequestTokensRef.current.has(navigationRequest.token)
+    ) {
       return;
     }
+    claimedNavigationRequestTokensRef.current.add(navigationRequest.token);
     const normalized = normalizeBrowserUrl(navigationRequest.url);
     if (!normalized.ok) {
       setLocalError(normalized.reason);
+      onNavigationRequestHandled?.(navigationRequest.token);
       return;
     }
     setAddress(normalized.url);
     lastAddressTabIdRef.current = activeTab?.id ?? null;
     setLocalError(null);
-    if (isManagerVariant && managerHasDetachedTabs && !activeTab) {
-      return;
-    }
     const browserApi = currentBrowserPanelApi();
     if (!browserApi) {
       setLocalError("In-app browser is unavailable in this environment.");
+      onNavigationRequestHandled?.(navigationRequest.token);
       return;
     }
-    void (async () => {
-      await selectBrowserTabForSurfaceIfNeeded(browserApi);
-      await showNativeBrowserView(browserApi);
-      setAddress(normalized.url);
-      const nextState = await browserApi.navigateBrowserView({
-        target: normalized.url,
-        surfaceId: browserSurfaceIdRef.current,
-        tabId: activeTab?.id ?? null,
-      });
-      applyBrowserState(nextState);
-    })().catch((navigationError) =>
-      setLocalError(toBrowserError(navigationError)),
-    );
-  }, [
-    activeTab,
-    isManagerVariant,
-    managerHasDetachedTabs,
-    navigationRequest,
-    onNavigationRequestHandled,
-    workspaceSelectionMissing,
-  ]);
+    const requestToken = navigationRequest.token;
+    void completeBrowserNavigationRequest({
+      requestToken,
+      isCurrent: (token) => latestNavigationRequestTokenRef.current === token,
+      navigate: () =>
+        runBrowserNavigationRequest({
+          activeTab,
+          browserApi,
+          normalizedUrl: normalized.url,
+          selectTabForSurface: () =>
+            selectBrowserTabForSurfaceIfNeeded(browserApi),
+          showActiveTab: () => showNativeBrowserView(browserApi),
+          surfaceId: browserSurfaceIdRef.current,
+        }),
+      onSuccess: (nextState) => {
+        setAddress(normalized.url);
+        applyBrowserState(nextState);
+      },
+      onError: (navigationError) =>
+        setLocalError(toBrowserError(navigationError)),
+      onHandled: (token) => onNavigationRequestHandled?.(token),
+    });
+  }, [activeTab, navigationRequest, onNavigationRequestHandled]);
 
   useEffect(() => {
     if (
@@ -1584,7 +1654,12 @@ export function BrowserPanel({
               <span>Browser preview paused</span>
             </div>
           ) : null}
-          {managerNativeViewBlocked ? (
+          {!activeTab && error ? (
+            <div className="browser-empty" role="alert">
+              <BrowserIcon />
+              <span>{error}</span>
+            </div>
+          ) : managerNativeViewBlocked ? (
             <div className="browser-empty">
               <BrowserIcon />
               <span>Browser content is open in workspace.</span>

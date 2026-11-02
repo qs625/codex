@@ -23,7 +23,6 @@ function createPanel({ tabIds, activeTabId, attachedTabId = activeTabId }) {
 }
 
 function createCloseLifecycleHooks(events, options = {}) {
-  let replacementCounter = 0;
   let resolveDispose;
   return {
     hooks: {
@@ -39,20 +38,6 @@ function createCloseLifecycleHooks(events, options = {}) {
             resolve();
           };
         });
-      },
-      createTab(targetPanel, { activate } = {}) {
-        if (options.createReplacement) {
-          const replacement = { id: `replacement-${++replacementCounter}` };
-          events.push(`create:${replacement.id}:activate=${activate}`);
-          targetPanel.tabs.push(replacement);
-          if (activate) {
-            targetPanel.activeTabId = replacement.id;
-            targetPanel.attachedTabId = replacement.id;
-          }
-          return replacement;
-        }
-        events.push("create-unexpected");
-        return undefined;
       },
       attachActiveView(targetPanel, { raise } = {}) {
         if (options.expectAttach === false) {
@@ -193,15 +178,13 @@ test("isBrowserPanelTabAlreadyAttached detects stable same-tab refreshes", () =>
   );
 });
 
-test("closeBrowserPanelTabLifecycle waits for loaded tab disposal before replacement", async () => {
+test("closeBrowserPanelTabLifecycle keeps the panel empty after closing its last tab", async () => {
   const events = [];
   const panel = createPanel({
     tabIds: ["loaded-tab"],
     activeTabId: "loaded-tab",
   });
-  const lifecycle = createCloseLifecycleHooks(events, {
-    createReplacement: true,
-  });
+  const lifecycle = createCloseLifecycleHooks(events);
 
   const closePromise = closeBrowserPanelTabLifecycle(
     panel,
@@ -221,11 +204,10 @@ test("closeBrowserPanelTabLifecycle waits for loaded tab disposal before replace
     "detach:loaded-tab",
     "dispose-start:loaded-tab",
     "dispose-done:loaded-tab",
-    "create:replacement-1:activate=true",
   ]);
-  assert.deepEqual(panel.tabs, [{ id: "replacement-1" }]);
-  assert.equal(panel.activeTabId, "replacement-1");
-  assert.equal(panel.attachedTabId, "replacement-1");
+  assert.deepEqual(panel.tabs, []);
+  assert.equal(panel.activeTabId, null);
+  assert.equal(panel.attachedTabId, null);
 });
 
 test("closeBrowserPanelTabLifecycle waits for active tab disposal before attaching neighbor", async () => {
@@ -271,7 +253,6 @@ test("closeBrowserPanelTabLifecycle passes the active closing tab to detach", as
     await closeBrowserPanelTabLifecycle(panel, "tab-a", {
       detachAttachedView: (_targetPanel, tab) => detached.push(tab.id),
       disposeTab: async () => {},
-      createTab: () => {},
       attachActiveView: () => {},
     }),
     true,
@@ -290,7 +271,6 @@ test("closeBrowserPanelTabLifecycle selects the previous neighbor when closing t
     await closeBrowserPanelTabLifecycle(panel, "tab-c", {
       detachAttachedView: () => {},
       disposeTab: async () => {},
-      createTab: () => {},
       attachActiveView: () => {},
     }),
     true,
@@ -523,11 +503,21 @@ test("direct CDP-created Browser tabs do not force native attach while hidden", 
   );
 });
 
-test("closing Browser tabs destroys webContents before replacement tabs navigate", () => {
+test("closing Browser tabs destroys webContents without creating replacement tabs", () => {
+  const createPanelFunction = sourceSlice(
+    mainSource,
+    "function browserPanelForWindow(window)",
+    "function startRemoteDebuggingCompatibilityProxy",
+  );
   const closeFunction = sourceSlice(
     mainSource,
     "function closeBrowserPanelTab(panel, tabId)",
     "function removeDestroyedBrowserPanelTab",
+  );
+  const removeDestroyedTabFunction = sourceSlice(
+    mainSource,
+    "function removeDestroyedBrowserPanelTab(panel, tab)",
+    "function disposeBrowserPanelTab(panel, tab)",
   );
   const destroyPanelFunction = sourceSlice(
     mainSource,
@@ -548,7 +538,7 @@ test("closing Browser tabs destroys webContents before replacement tabs navigate
   assert.match(
     mainSource,
     /ipcMain\.handle\("codex:browser:closeTab"[\s\S]*await closeBrowserPanelTab\(panel, tabId\)/,
-    "close-tab IPC must wait for old WebContents teardown before returning replacement state",
+    "close-tab IPC must wait for old WebContents teardown before returning empty state",
   );
   assert.match(
     mainSource,
@@ -557,8 +547,33 @@ test("closing Browser tabs destroys webContents before replacement tabs navigate
   );
   assert.match(
     closeFunction,
-    /return closeBrowserPanelTabLifecycle\(panel, tabId, \{[\s\S]*detachAttachedView: detachBrowserPanelTabFromAllSurfaces,[\s\S]*disposeTab: disposeBrowserPanelTab,[\s\S]*createTab: createBrowserPanelTab,[\s\S]*attachActiveView: attachActiveBrowserPanelView,/,
-    "closed tabs must use the async lifecycle helper so replacement/selection waits for disposal",
+    /return closeBrowserPanelTabLifecycle\(panel, tabId, \{[\s\S]*detachAttachedView: detachBrowserPanelTabFromAllSurfaces,[\s\S]*disposeTab: disposeBrowserPanelTab,[\s\S]*attachActiveView: attachActiveBrowserPanelView,/,
+    "closed tabs must use the async lifecycle helper so empty/neighbor selection waits for disposal",
+  );
+  assert.doesNotMatch(
+    closeFunction,
+    /createBrowserPanelTab/,
+    "closing the last tab must not create a replacement",
+  );
+  assert.doesNotMatch(
+    createPanelFunction,
+    /createBrowserPanelTab/,
+    "creating a Browser panel must preserve its initial empty tab state",
+  );
+  assert.match(
+    createPanelFunction,
+    /tabs: \[\],[\s\S]*activeTabId: null/,
+    "new Browser panels must publish a real empty state",
+  );
+  assert.doesNotMatch(
+    removeDestroyedTabFunction,
+    /createBrowserPanelTab/,
+    "destroying the last tab must not create a replacement",
+  );
+  assert.match(
+    removeDestroyedTabFunction,
+    /const nextTab =[\s\S]*panel\.activeTabId = nextTab\?\.id \?\? null/,
+    "destroying the active tab must select a neighbor or preserve a null active tab",
   );
   assert.match(
     destroyPanelFunction,

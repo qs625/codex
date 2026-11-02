@@ -607,7 +607,11 @@ declare global {
         targetOrOptions?:
           | string
           | null
-          | { target?: string | null; activate?: boolean },
+          | {
+              target?: string | null;
+              activate?: boolean;
+              surfaceId?: string | null;
+            },
       ) => Promise<BrowserPanelState>;
       selectBrowserTab: (tabId: string) => Promise<BrowserPanelState>;
       closeBrowserTab: (tabId: string) => Promise<BrowserPanelState>;

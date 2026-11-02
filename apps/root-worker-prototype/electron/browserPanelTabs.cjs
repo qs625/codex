@@ -44,7 +44,7 @@ function isBrowserPanelTabAlreadyAttached({ attachedTabId, tabId }) {
 async function closeBrowserPanelTabLifecycle(
   panel,
   tabId,
-  { detachAttachedView, disposeTab, createTab, attachActiveView },
+  { detachAttachedView, disposeTab, attachActiveView },
 ) {
   const index = panel.tabs.findIndex((tab) => tab.id === tabId);
   if (index === -1) {
@@ -65,14 +65,8 @@ async function closeBrowserPanelTabLifecycle(
     panel.activeTabId = nextActiveTabId;
   }
   await disposeTab(panel, tab);
-  if (panel.tabs.length === 0 && !panel.destroying) {
-    createTab(panel, { activate: true });
-    return true;
-  }
-  if (wasActive) {
-    if (panel.visible) {
-      attachActiveView(panel, { raise: true });
-    }
+  if (wasActive && panel.activeTabId && panel.visible) {
+    attachActiveView(panel, { raise: true });
   }
   return true;
 }

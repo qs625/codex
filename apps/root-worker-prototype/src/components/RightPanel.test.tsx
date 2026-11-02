@@ -49,6 +49,7 @@ const {
   browserBoundsFromElement,
   BrowserPanel,
   browserTabLabel,
+  completeBrowserNavigationRequest,
   ContextInspector,
   ContextInspectorPanel,
   copyContextText,
@@ -73,6 +74,7 @@ const {
   nextBrowserBoundsSequence,
   openCwdTreeFilePreview,
   resolveCreatedWorkspaceBrowserTab,
+  runBrowserNavigationRequest,
   runBrowserDevToolsCommand,
   resolveBrowserPanelChromeLabels,
   resolveBrowserPanelTabSelection,
@@ -1952,6 +1954,147 @@ test("BrowserPanel resolves inactive workspace-created tabs without stealing man
   );
 });
 
+test("browser navigation reuses the active surface tab", async () => {
+  const calls: string[] = [];
+  const activeTab = {
+    id: "browser-tab-active",
+    url: "https://old.example/",
+    title: "Old",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
+  };
+  const nextState = {
+    ...activeTab,
+    url: "morpheus-file-preview://document/opaque/docs/review.html",
+    activeTabId: activeTab.id,
+    tabs: [activeTab],
+  };
+  const result = await runBrowserNavigationRequest({
+    activeTab,
+    browserApi: {
+      createBrowserTab: async () => {
+        calls.push("create");
+        return nextState;
+      },
+      navigateBrowserView: async (options: {
+        target: string;
+        surfaceId?: string | null;
+        tabId?: string | null;
+      }) => {
+        calls.push(
+          `navigate:${options.target}:${options.surfaceId}:${options.tabId}`,
+        );
+        return nextState;
+      },
+    } as never,
+    normalizedUrl: "morpheus-file-preview://document/opaque/docs/review.html",
+    selectTabForSurface: async () => {
+      calls.push("select");
+    },
+    showActiveTab: async () => {
+      calls.push("show");
+    },
+    surfaceId: "browser-surface-manager",
+  });
+
+  assert.equal(result, nextState);
+  assert.deepEqual(calls, [
+    "select",
+    "show",
+    "navigate:morpheus-file-preview://document/opaque/docs/review.html:browser-surface-manager:browser-tab-active",
+  ]);
+});
+
+test("browser navigation creates exactly one targeted tab when the surface has no tab", async () => {
+  const calls: unknown[] = [];
+  const nextState = {
+    url: "morpheus-file-preview://document/opaque/docs/review.html",
+    title: "Review",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
+    activeTabId: "browser-tab-manager",
+    tabs: [],
+  };
+  const result = await runBrowserNavigationRequest({
+    activeTab: null,
+    browserApi: {
+      createBrowserTab: async (options: unknown) => {
+        calls.push(options);
+        return nextState;
+      },
+      navigateBrowserView: async () => {
+        throw new Error("must not navigate a detached tab");
+      },
+    } as never,
+    normalizedUrl: "morpheus-file-preview://document/opaque/docs/review.html",
+    selectTabForSurface: async () => {
+      throw new Error("must not select a detached tab");
+    },
+    showActiveTab: async () => {
+      throw new Error("must not show a detached tab");
+    },
+    surfaceId: "browser-surface-manager",
+  });
+
+  assert.equal(result, nextState);
+  assert.deepEqual(calls, [
+    {
+      target: "morpheus-file-preview://document/opaque/docs/review.html",
+      activate: true,
+      surfaceId: "browser-surface-manager",
+    },
+  ]);
+});
+
+test("browser navigation completion ignores stale success and error while acknowledging exact tokens", async () => {
+  let latestToken = 1;
+  let resolveFirst!: (value: string) => void;
+  let rejectSecond!: (reason: Error) => void;
+  const successes: string[] = [];
+  const errors: string[] = [];
+  const handled: number[] = [];
+  const first = completeBrowserNavigationRequest({
+    requestToken: 1,
+    isCurrent: (token) => latestToken === token,
+    navigate: () =>
+      new Promise<string>((resolve) => {
+        resolveFirst = resolve;
+      }),
+    onSuccess: (value) => successes.push(value),
+    onError: (error) => errors.push(String(error)),
+    onHandled: (token) => handled.push(token),
+  });
+  latestToken = 2;
+  const second = completeBrowserNavigationRequest({
+    requestToken: 2,
+    isCurrent: (token) => latestToken === token,
+    navigate: () =>
+      new Promise<string>((_resolve, reject) => {
+        rejectSecond = reject;
+      }),
+    onSuccess: (value) => successes.push(value),
+    onError: (error) => errors.push(String(error)),
+    onHandled: (token) => handled.push(token),
+  });
+
+  resolveFirst("stale-success");
+  await first;
+  assert.deepEqual(successes, []);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(handled, [1]);
+
+  latestToken = 3;
+  rejectSecond(new Error("stale-error"));
+  await second;
+  assert.deepEqual(successes, []);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(handled, [1, 2]);
+});
+
 test("BrowserPanel workspace selection does not fall back after its tab closes", () => {
   const tabs = [
     {
@@ -2517,7 +2660,7 @@ test("browser native view hides under app overlays and restores with measured bo
   assert.doesNotMatch(browserPanelSource, /nativeOcclusionRects/);
   assert.match(
     browserPanelSource,
-    /await showNativeBrowserView\(browserApi\);[\s\S]*await browserApi\.navigateBrowserView\(\{[\s\S]*target: normalized\.url,[\s\S]*surfaceId: browserSurfaceIdRef\.current,[\s\S]*tabId: activeTab\?\.id \?\? null/,
+    /runBrowserNavigationRequest\(\{[\s\S]*activeTab,[\s\S]*normalizedUrl: normalized\.url,[\s\S]*surfaceId: browserSurfaceIdRef\.current/,
   );
   const showBranch = browserPanelSource.slice(
     browserPanelSource.indexOf(
@@ -3583,7 +3726,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /const browserTabDragPayload = useCallback\(/,
     /const managerNativeViewBlocked =\s*managerActiveTabDetached \|\|/,
     /managerHasDetachedTabs && activeTab == null/,
-    /if \(isManagerVariant && managerHasDetachedTabs && !activeTab\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const browserApi = currentBrowserPanelApi\(\);/,
     /const shouldHideNativeView =[\s\S]*managerNativeViewBlocked/,
     /const shouldHideNativeView =[\s\S]*workspaceSelectionMissing[\s\S]*managerNativeViewBlocked/,
     /const workspaceSelectionMissing = !isManagerVariant && activeTab == null/,
@@ -3627,9 +3769,24 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   assertDoesNotMatchAny(selectForSurfaceSource, [/activeBrowserTabId/]);
   assertDoesNotMatchAny(focusBrowserRequestSource, [/nativeViewSuppressed/]);
   assertDoesNotMatchAny(navigationRequestSource, [/nativeViewSuppressed/]);
+  assert.match(
+    browserPanelSource,
+    /useLayoutEffect\(\(\) => \{[\s\S]*latestNavigationRequestTokenRef\.current = navigationRequest\?\.token \?\? null;[\s\S]*\}, \[navigationRequest\]\)/,
+  );
+  assert.match(
+    appSource,
+    /browserNavigationRequestTokenRef\.current \+= 1;[\s\S]*setBrowserNavigationRequest\(\{[\s\S]*token: browserNavigationRequestTokenRef\.current/,
+  );
   assertMatches(navigationRequestSource, [
-    /onNavigationRequestHandled\?\.\(navigationRequest\.token\)/,
-    /if \(workspaceSelectionMissing\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const normalized = normalizeBrowserUrl\(navigationRequest\.url\)/,
+    /claimedNavigationRequestTokensRef\.current\.has\(navigationRequest\.token\)/,
+    /const normalized = normalizeBrowserUrl\(navigationRequest\.url\)/,
+    /completeBrowserNavigationRequest\(\{[\s\S]*requestToken,[\s\S]*latestNavigationRequestTokenRef\.current === token/,
+    /runBrowserNavigationRequest\(\{[\s\S]*activeTab,[\s\S]*normalizedUrl: normalized\.url/,
+    /onHandled: \(token\) => onNavigationRequestHandled\?\.\(token\)/,
+  ]);
+  assertDoesNotMatchAny(navigationRequestSource, [
+    /workspaceSelectionMissing[\s\S]*return/,
+    /managerHasDetachedTabs[\s\S]*return/,
   ]);
   assertDoesNotMatchAny(navigateSource, [/nativeViewSuppressed/]);
   assertDoesNotMatchAny(runCommandSource, [/nativeViewSuppressed/]);
@@ -3646,6 +3803,10 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /await selectBrowserTabForSurfaceIfNeeded\(browserApi\)/,
     /await showNativeBrowserView\(browserApi\)/,
     /navigateBrowserView\(\{[\s\S]*target: normalized\.url,[\s\S]*surfaceId: browserSurfaceIdRef\.current,[\s\S]*tabId: activeTab\?\.id \?\? null/,
+  ]);
+  assertDoesNotMatchAny(navigationRequestSource, [
+    /navigateBrowserView\(\{[\s\S]*tabId: activeTab\?\.id \?\? null/,
+    /tabId:\s*null/,
   ]);
   assertMatches(managerChromeSource, [
     /browser-tab-strip/,
