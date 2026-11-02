@@ -32,16 +32,18 @@ history/model context, reload behavior, accessibility, and user assets.
   `source_workspace-dev-2`; branch owner-managed; task_type `ui_bugfix`;
   depends_on none; files `apps/root-worker-prototype/src/styles.css`,
   `apps/root-worker-prototype/src/components/Panels.test.tsx`; base_commit
-  `15683c69a`; status `in_progress`; next_action default delete action to zero
-  layout width and restore it on hover/focus-within with keyboard and narrow
-  sidebar coverage, obtain fixed reviewer PASS and commit; validation pending;
-  commit pending.
+  `15683c69a`; status `merged_pending_capsule_delivery`; next_action batch into
+  the next complete Runtime Capsule and verify idle/hover/focus installed
+  layout; validation fixed reviewer Final PASS, Panels 40/40, production build
+  PASS, typecheck baseline unchanged; owner commit `cc6dc2ad5`, canonical merge
+  `9c84d3dab`.
 - `update-tool-item-design`; owner `ui_design_2`; checkout none; branch
   canonical design assets; task_type `ui_design`; depends_on none; files
   `.morpheus/design/update-tool-item/review.html` and `assets/`; base_commit
-  `15683c69a`; status `in_progress`; next_action finish Codex-reference
-  storyboard, fixed reviewer loop and submit for user approval; validation
-  pending; commit pending.
+  `15683c69a`; status `design_complete_awaiting_user_approval`; next_action wait
+  for explicit user confirmation before assigning implementation; validation
+  fixed reviewer Final PASS with browser/narrow-screen/installed-host evidence;
+  commit `aa2981cbd`.
 
 ## Installed Runtime Slice
 
