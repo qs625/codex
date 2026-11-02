@@ -549,10 +549,10 @@ test("delayed proof retry consumes persisted same-release participant recovery",
     const initial = await bootstrap.recoveryTask();
     assert.equal(initial.expectedRestart.recoveryOutcomes[0].kind, "in_progress");
     assert.equal(bootstrap.recoveryTask(), null);
-    assert.deepEqual(sent, [recoveryPrompt]);
+    assert.deepEqual(sent, []);
     assert.equal(
       completed.has(autoResumeFingerprint(participant, occurrenceId)),
-      true,
+      false,
     );
     assert.equal(requesterRecoveries, 0);
     assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
@@ -561,6 +561,10 @@ test("delayed proof retry consumes persisted same-release participant recovery",
     await delayedRetry();
 
     assert.deepEqual(sent, [recoveryPrompt]);
+    assert.equal(
+      completed.has(autoResumeFingerprint(participant, occurrenceId)),
+      true,
+    );
     assert.equal(requesterRecoveries, 1);
     assert.deepEqual(await store.recoverable(), []);
     const persisted = JSON.parse(await fs.readFile(intentPath, "utf8"));

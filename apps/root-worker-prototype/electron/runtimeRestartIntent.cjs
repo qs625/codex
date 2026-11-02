@@ -856,60 +856,61 @@ async function recoverClaimedGroup(
 ) {
   const record = records[0];
   const requestIds = records.map((candidate) => candidate.requestId);
-  if (typeof recoverParticipants === "function") {
-    try {
-      await recoverParticipants({
-        ...record,
-        recoveryRecords: records,
-      });
-    } catch (error) {
-      await store.releaseClaims(requestIds, claimId).catch(() => {});
-      const proposedReason = normalizeString(error?.reason);
-      const reason = PARTICIPANT_RECOVERY_FAILURE_REASONS.has(proposedReason)
-        ? proposedReason
-        : "runtime_restart_participant_recovery_failed";
-      const failedThreadIds = Array.isArray(error?.failedThreadIds)
-        ? [
-            ...new Set(
-              error.failedThreadIds
-                .map(normalizeString)
-                .filter(
-                  (threadId) =>
-                    threadId &&
-                    threadId.length <= MAX_RECOVERY_FAILURE_THREAD_ID_LENGTH,
-                ),
-            ),
-          ].slice(0, MAX_RECOVERY_FAILURE_THREAD_IDS)
-        : [];
-      logger.warn?.(
-        "[prototype] failed to recover runtime restart participants",
-        JSON.stringify({
-          requestIds,
-          threadId: record.requestedByThreadId,
-          reason,
-          failedThreadIds,
-          detail: errorMessage(error),
-        }),
-      );
-      return {
-        disposition: "failed",
-        outcome: {
-          kind: "participant_recovery_failed",
-          retryable: true,
-          reason,
-          failedThreadIds,
-        },
-      };
-    }
-  }
   const outcome = await resolveRecoveryOutcome(record, inspectLauncherStatus);
   if (!outcome.terminal) {
     await store.releaseClaims(requestIds, claimId);
     return { disposition: "pending", outcome: outcome.proof };
   }
+  let participantFailure = null;
+  if (typeof recoverParticipants === "function") {
+    try {
+      const participantRecovery = await recoverParticipants({
+        ...record,
+        phase: outcome.phase,
+        outcomeProof: outcome.proof,
+        recoveryRecords: records,
+      });
+      const failedThreadIds = normalizeRecoveryFailureThreadIds(
+        participantRecovery?.failedThreadIds,
+      );
+      if (failedThreadIds.length > 0) {
+        participantFailure = {
+          reason: "runtime_restart_participant_recovery_failed",
+          failedThreadIds,
+          detail: "one or more participant recoveries remain retryable",
+        };
+      }
+    } catch (error) {
+      const proposedReason = normalizeString(error?.reason);
+      const reason = PARTICIPANT_RECOVERY_FAILURE_REASONS.has(proposedReason)
+        ? proposedReason
+        : "runtime_restart_participant_recovery_failed";
+      participantFailure = {
+        reason,
+        failedThreadIds: normalizeRecoveryFailureThreadIds(
+          error?.failedThreadIds,
+        ),
+        detail: errorMessage(error),
+      };
+    }
+  }
+  if (participantFailure) {
+    logger.warn?.(
+      "[prototype] failed to recover runtime restart participants",
+      JSON.stringify({
+        requestIds,
+        threadId: record.requestedByThreadId,
+        reason: participantFailure.reason,
+        failedThreadIds: participantFailure.failedThreadIds,
+        detail: participantFailure.detail,
+      }),
+    );
+  }
   if (typeof recover !== "function" || !record?.requestedByThreadId) {
     await store.releaseClaims(requestIds, claimId);
-    return { disposition: "failed", outcome: outcome.proof };
+    return participantFailure
+      ? participantRecoveryFailureOutcome(participantFailure, outcome.proof)
+      : { disposition: "failed", outcome: outcome.proof };
   }
   try {
     await recover({
@@ -918,6 +919,13 @@ async function recoverClaimedGroup(
       outcomeProof: outcome.proof,
       recoveryRecords: records,
     });
+    if (participantFailure) {
+      await store.releaseClaims(requestIds, claimId);
+      return participantRecoveryFailureOutcome(
+        participantFailure,
+        outcome.proof,
+      );
+    }
     const consumed = await store.consumeClaims(requestIds, claimId, {
       phase: outcome.phase,
       proof: outcome.proof,
@@ -945,6 +953,35 @@ async function recoverClaimedGroup(
     );
     return { disposition: "failed", outcome: outcome.proof };
   }
+}
+
+function participantRecoveryFailureOutcome(failure, outcomeProof) {
+  return {
+    disposition: "failed",
+    outcome: {
+      kind: "participant_recovery_failed",
+      retryable: true,
+      reason: failure.reason,
+      failedThreadIds: failure.failedThreadIds,
+      outcomeProof,
+    },
+  };
+}
+
+function normalizeRecoveryFailureThreadIds(threadIds) {
+  return Array.isArray(threadIds)
+    ? [
+        ...new Set(
+          threadIds
+            .map(normalizeString)
+            .filter(
+              (threadId) =>
+                threadId &&
+                threadId.length <= MAX_RECOVERY_FAILURE_THREAD_ID_LENGTH,
+            ),
+        ),
+      ].slice(0, MAX_RECOVERY_FAILURE_THREAD_IDS)
+    : [];
 }
 
 async function resolveRecoveryOutcome(record, inspectLauncherStatus) {

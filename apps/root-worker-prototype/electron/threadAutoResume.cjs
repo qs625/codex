@@ -347,6 +347,43 @@ function mergeAutoResumeResults(...results) {
   };
 }
 
+async function deliverRestartParticipantsSettled({
+  autoResumeCoordinator,
+  participants = [],
+  recoveryOccurrenceId,
+} = {}) {
+  const deliveries = participants.map(({ threadId, turnId }) =>
+    autoResumeCoordinator.deliverRestartParticipantRecovery({
+      threadId,
+      turnId,
+      recoveryOccurrenceId,
+    }),
+  );
+  const settled = await Promise.allSettled(deliveries);
+  const resumedThreadIds = [];
+  const failedThreadIds = [];
+  const errors = [];
+  for (const [index, result] of settled.entries()) {
+    const threadId = participants[index]?.threadId;
+    if (result.status === "fulfilled") {
+      resumedThreadIds.push(threadId);
+      continue;
+    }
+    failedThreadIds.push(threadId);
+    errors.push({
+      threadId,
+      message: errorMessage(result.reason),
+    });
+  }
+  return {
+    resumedThreadIds,
+    skippedThreadIds: [],
+    failedThreadIds,
+    errors,
+    focusThreadId: resumedThreadIds[0] ?? null,
+  };
+}
+
 function hasDurableRuntimeRestartRecovery({
   expectedRestart,
   hasDurableRestartRecovery,
@@ -723,6 +760,7 @@ module.exports = {
   createDurableRequesterInputSender,
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
+  deliverRestartParticipantsSettled,
   hasDurableRuntimeRestartRecovery,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
