@@ -2862,6 +2862,33 @@ test("browser tab helpers preserve active tab state and readable labels", () => 
   assert.equal(legacyState.tabs[0]?.title, "Legacy page");
 });
 
+test("authoritative empty Browser state cannot synthesize a ghost tab shell", () => {
+  const emptyState = normalizeBrowserPanelState({
+    revision: 27,
+    url: null,
+    title: null,
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
+    activeTabId: null,
+    tabs: [],
+  });
+  const selection = resolveBrowserPanelTabSelection({
+    tabs: emptyState.tabs,
+    activeTabId: emptyState.activeTabId,
+    managerSelectedBrowserTabId: null,
+    isManagerVariant: true,
+    detachedBrowserTabIds: [],
+  });
+
+  assert.equal(emptyState.revision, 27);
+  assert.equal(emptyState.activeTabId, null);
+  assert.deepEqual(emptyState.tabs, []);
+  assert.equal(selection.activeTab, null);
+  assert.deepEqual(selection.renderedTabs, []);
+});
+
 test("browser panel header stays product chrome while tabs use page titles", () => {
   const browserPanelSource = readSource("browserPanel");
   const baiduTab = {

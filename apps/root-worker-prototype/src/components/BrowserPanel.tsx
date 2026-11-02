@@ -367,10 +367,9 @@ function projectBrowserPanelStateForSurface(
 ) {
   const candidateState = state as Partial<BrowserPanelState> &
     BrowserPanelActiveState;
-  const tabs =
-    Array.isArray(candidateState.tabs) && candidateState.tabs.length > 0
-      ? candidateState.tabs
-      : browserTabsFromActiveState(candidateState);
+  const tabs = Array.isArray(candidateState.tabs)
+    ? candidateState.tabs
+    : browserTabsFromActiveState(candidateState);
   const activeTabId =
     typeof candidateState.activeTabId === "string"
       ? candidateState.activeTabId
