@@ -11,9 +11,9 @@
 </head>
 <body>
 <div class="shell">
-<nav class="index" aria-label="Inter-agent UI story"><strong>Directionality</strong><a href="#baseline">Baseline</a><a href="#step-a">A · Incoming</a><a href="#step-b">B · Sent</a><a href="#step-c">C · Waiting</a><a href="#step-d">D · Final</a><a href="#step-e">E · Failure</a><a href="#contract">Contract</a></nav>
+<nav class="index" aria-label="Inter-agent UI story"><strong>Directionality</strong><a href="#baseline">Baseline</a><a href="#step-a">A · Incoming</a><a href="#step-b">B · Sent</a><a href="#step-c">C · Waiting</a><a href="#step-d">D · Final</a><a href="#step-e">E · Failure</a><a href="#step-f">F · Annotation</a><a href="#contract">Contract</a></nav>
 <main class="story">
-<p class="intro">唯一权威设计 · 只改既有 conversation / tool event row；保持 Morpheus shell、密度与时间顺序。</p>
+<p class="intro">唯一权威设计 · 只改既有 conversation message / lifecycle status row；保持 Morpheus shell、密度与时间顺序。</p>
 
 <section id="baseline" class="step" tabindex="-1" data-review-kind="baseline">
   <p class="eyebrow">真实 installed baseline · release fe41c772…4616</p>
@@ -38,10 +38,10 @@
 </section>
 
 <section id="step-b" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="B">
-  <p class="eyebrow">B · Child sent to parent / peer</p><h2>发送事实与 tool transaction 分层</h2>
-  <p class="copy"><b>动作：</b><code>followup_task</code> 成功。<b>动作后：</b>tool row 表达执行/重试，conversation row 持久表达 “sender → recipient · Message sent”；两者不合并、不重复正文。</p>
+  <p class="eyebrow">B · Child sent to parent / peer</p><h2>投递状态附着在同一条 Message</h2>
+  <p class="copy"><b>动作：</b>child 向 parent / peer 发送消息。<b>动作后：</b>同一条 durable Message 依次显示 Sending… / Delivered；正文只出现一次，底层调用留在 Inspect。</p>
   <div class="evidence">
-    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-b-child-sent-followup.png" data-caption="Child 历史中 followup tool 与 sent event 的完整 Morpheus 状态" data-source="Morpheus contextual design · baseline + Slack reference"><img src="assets/state-b-child-sent-followup.png" alt="完整 Morpheus UI，followup_task tool row 与 ui_design 到 self 的 Message sent row 分层显示"></button><figcaption><span class="source">完整状态</span>sender / recipient 使用相同事实语义，不因 viewer 是 child 而翻转箭头。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-b-child-sent-followup.png" data-caption="Child 历史中单一 outgoing Message 与 Delivered 状态" data-source="Morpheus contextual design · baseline + Slack reference"><img src="assets/state-b-child-sent-followup.png" alt="完整 Morpheus UI，ui_design 到 self 的单一 Message 显示 Delivered"></button><figcaption><span class="source">完整状态</span>sender / recipient 使用相同事实语义；投递状态不生成第二条事件。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-outgoing.png" data-caption="当前 outgoing followup baseline" data-source="Morpheus installed Electron · real outgoing followup"><img src="assets/baseline-installed-followup-outgoing.png" alt="当前 outgoing followup 仅显示 @ui_design 的真实 baseline"></button><figcaption><span class="source">Baseline</span>现状无法直接知道谁发给谁。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack 真实消息作者与 mention 层级" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 官方消息作者和 inline mention 参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用作者、时间、正文分层；拒绝把 recipient 做成大标签。</figcaption></figure>
   </div>
@@ -72,14 +72,26 @@
 </section>
 
 <section id="step-e" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="E">
-  <p class="eyebrow">E · Delivery failed / unreachable</p><h2>失败归 tool row，事实归 event row</h2>
-  <p class="copy"><b>动作：</b>recipient unavailable 或 typed reject。<b>动作后：</b>tool row 提供现有 retry；event row保留 intended sender → recipient、typed reason 与未投递正文，不提供 Open anyway。</p>
+  <p class="eyebrow">E · Delivery failed / unreachable</p><h2>失败原位附着，不复制消息</h2>
+  <p class="copy"><b>动作：</b>recipient unavailable 或 typed reject。<b>动作后：</b>原 Message 保留 sender → recipient、正文和 Delivery failed；主界面只给最小摘要，完整 typed error 由 Inspect 持有。</p>
   <div class="evidence">
-    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-e-delivery-failed.png" data-caption="followup 投递失败的完整 Morpheus 状态" data-source="Morpheus contextual design · baseline + Linear reference"><img src="assets/state-e-delivery-failed.png" alt="完整 Morpheus UI，followup_task failed tool row 与 ui_design 到 reviewer 的 Delivery failed event"></button><figcaption><span class="source">完整状态 · 视觉样本缺口</span>当前 history 无真实 delivery reject row；只定义 typed failure projection。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-e-delivery-failed.png" data-caption="原 Message 原位显示 Delivery failed 的完整 Morpheus 状态" data-source="Morpheus contextual design · baseline + Linear reference"><img src="assets/state-e-delivery-failed.png" alt="完整 Morpheus UI，ui_design 到 reviewer 的原 Message 原位显示 Delivery failed 和 Recipient unavailable"></button><figcaption><span class="source">完整状态 · 视觉样本缺口</span>当前 history 无真实 delivery reject row；不新增 Retry 或重复 failure event。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-outgoing.png" data-caption="当前 outgoing followup 真实 baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-followup-outgoing.png" alt="当前 outgoing followup 真实 baseline"></button><figcaption><span class="source">Baseline</span>保留正文与 Inspect message ownership。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 activity 状态层级参考" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实 activity 状态层级参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用状态/摘要层级；拒绝 transient toast 作为唯一错误证据。</figcaption></figure>
   </div>
-  <p class="next">完成证明：方向、类型、正文与 typed outcome 均无需展开即可辨认。</p>
+  <p class="next">下一动作：用户从 Browser / Review 提交 annotation → <a href="#step-f">F</a></p>
+</section>
+
+<section id="step-f" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="F">
+  <p class="eyebrow">F · Annotation becomes user message</p><h2>批注立即进入 conversation chronology</h2>
+  <p class="copy"><b>动作：</b>用户在 Browser / Review 提交批注。<b>动作后：</b>原话立即成为普通 You message，并带轻量 Annotation 来源；提交成功后可 reload 恢复，后续 assistant / agent response 追加在它之后。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-f-annotation-message.png" data-caption="Annotation 成为 durable user message 后的完整 Morpheus 状态" data-source="Morpheus contextual design · current annotation conversation baseline"><img src="assets/state-f-annotation-message.png" alt="完整 Morpheus UI，用户 annotation 原话作为 You message 显示，带 Browser 来源和 Delivered，后续 self 回复位于其后"></button><figcaption><span class="source">完整状态</span>正文保持用户原话；destination、tab internal id、selector 与 envelope 只在 Inspect。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="用户本轮真实 annotation 与后续响应的安装态 conversation baseline" data-source="Morpheus installed Electron · current /self conversation · 2026-11-02"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 conversation，显示用户关于 annotate message 不可见的真实反馈与后续响应"></button><figcaption><span class="source">Baseline · 当前 conversation</span>真实反馈已出现，但来自 annotation 的正文尚无独立 durable user message 事实。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack 真实 user message 的作者、正文与时间层级" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 官方消息作者、正文和时间层级参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用正文优先与轻 metadata；拒绝把 provenance envelope 铺进正文。</figcaption></figure>
+  </div>
+  <p class="contract-note">Sending… 与提交失败都原位附着在同一 You message；持久化或投递失败时显示 Delivery failed，不伪装成功、不提供 Retry。Inspect 持有完整 typed provenance。</p>
+  <p class="next">完成证明：annotation 原话可见且 reload 后仍在，响应 chronology 位于其后。</p>
 </section>
 
 <section id="contract" class="step" tabindex="-1" data-review-kind="implementation-acceptance">
@@ -88,9 +100,10 @@
     <div><strong>Incoming / outgoing</strong>不使用相反语义；始终显示事实 sender → recipient。viewer 关系只影响 accessibility hint，例如“收到的消息”或“已发送”。</div>
     <div><strong>Typed ownership</strong>方向来自 senderPath / recipientPath；消息类型来自 typed followup transaction；状态来自 lifecycle_status，禁止解析正文或兼容 wire 名称。</div>
     <div><strong>Path + a11y</strong>视觉截断保留首尾，hover/focus title 显示完整 path；screen reader 读完整“sender 发送给 recipient，事件类型…”。箭头与文字同时编码。</div>
-    <div><strong>Tool vs event</strong>tool row 持有 running/success/failure/retry；conversation row 持有 durable message/status fact。发送中不提前生成 delivered event。</div>
+    <div><strong>Message vs Inspect</strong>Message row 持有正文与 Sending… / Delivered / Delivery failed；Inspect 持有底层调用、参数和 typed error。主 conversation 不显示工具名、独立投递 row 或 Retry。</div>
+    <div><strong>Annotation ownership</strong>提交先生成 user-authored typed conversation item，并由 display/history 路径持久化；同一正文进入 model-visible content。Inspect provenance 引用同一 item，不另造隐藏或漂移副本。</div>
     <div><strong>Lifecycle matrix</strong>Waiting(Command / Child / EventSubscription)；Final Completed / Error / Shutdown。相同 lifecycle 不重复；变化追加后续 row，保留 chronology。</div>
-    <div><strong>Non-goals</strong>不新增页面/面板，不改 agent runtime、投递、去重或 persisted history；不新增确认按钮，不承诺不存在的 agent navigation。</div>
+    <div><strong>Non-goals</strong>不新增页面/面板；annotation 复用既有 typed display/history persistence，不新增或改写 persisted schema、protocol 与持久化语义；不新增确认、Retry 或 agent navigation。</div>
   </div>
   <p class="contract-note risk"><strong>风险：</strong>历史兼容 item 若缺 senderPath / recipientPath，不可猜测；显示 “Unknown sender → known recipient” 的 bounded placeholder，并把原始事实留给 Inspector。长 path 截断不能造成两个 agent 视觉同名。</p>
 </section>
