@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Inter-agent directionality · UI story</title>
+<style>
+:root{color-scheme:light;--ink:#202124;--muted:#667085;--line:#dfe3e8;--paper:#fff;--wash:#f6f7f8;--accent:#2563eb;--soft:#f7f9fc;--bad:#b42318}*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:18px}body{margin:0;overflow-x:hidden;background:var(--wash);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{display:grid;grid-template-columns:190px minmax(0,1fr);gap:24px;max-width:1480px;margin:auto;padding:20px}.index{position:sticky;top:20px;height:calc(100dvh - 40px);overflow:auto;padding:10px 8px;border-right:1px solid var(--line)}.index strong{display:block;padding:5px 8px 10px;color:var(--muted);font-size:12px}.index a{display:block;padding:7px 8px;border-radius:7px;color:var(--ink);text-decoration:none;font-size:13px}.index a:hover,.index a:focus-visible{background:#eaf0ff;color:#1749b4}.story{padding-bottom:48px}.intro{margin:2px 2px 14px;color:var(--muted);font-size:12px}.step{scroll-margin-top:18px;margin:0 0 16px;padding:18px;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px #10182808}.eyebrow{margin:0;color:var(--accent);font-size:12px;font-weight:750}.step h2{margin:2px 0 6px;font-size:20px;line-height:1.3}.copy,.next,.contract-note{margin:0;color:var(--muted);font-size:12px}.copy{margin-bottom:12px}.next{margin-top:12px;text-align:right}.next a{color:var(--accent)}.evidence{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}.evidence figure{margin:0}.media-trigger{display:block;width:100%;padding:0;border:0;border-radius:8px;background:#eef0f3;cursor:zoom-in}.media-trigger img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px}.media-trigger:hover img{border-color:#8fa5f2}.media-trigger:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.evidence figcaption{margin-top:6px;color:var(--muted);font-size:12px}.source{display:block;color:#3f4753;font-weight:650}.contract-note{margin-top:10px;padding:8px 10px;border-left:2px solid #b7c8f7;background:#f7f9ff}.matrix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.matrix div{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:12px}.matrix strong{display:block;margin-bottom:2px}.risk{border-left-color:#ef9a9a;background:#fff7f6}.review-lightbox{width:min(96vw,1600px);max-width:none;height:min(94vh,1100px);padding:0;border:0;border-radius:12px;background:#111;box-shadow:0 24px 80px #0008}.review-lightbox::backdrop{background:#101218d9}.review-lightbox__dialog{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto}.review-lightbox__bar{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;color:#fff}.review-lightbox__close{padding:7px 11px;border:1px solid #ffffff55;border-radius:7px;background:#ffffff18;color:#fff}.review-lightbox__stage{display:flex;align-items:center;justify-content:center;min-height:0;padding:0 12px}.review-lightbox__image{display:block;max-width:100%;max-height:100%;object-fit:contain}.review-lightbox__caption{margin:0;padding:10px 16px 14px;color:#d5d8df;text-align:center}body.lightbox-open{overflow:hidden}a:focus-visible,button:focus-visible,section:focus-visible{outline:3px solid var(--accent);outline-offset:3px}@media(max-width:900px){.shell{grid-template-columns:1fr;padding:12px}.index{position:static;height:auto;display:flex;gap:4px;overflow:auto;border:0;border-bottom:1px solid var(--line);padding:5px 0 10px}.index strong,.index a{flex:0 0 auto;white-space:nowrap}.index strong{position:sticky;left:0;z-index:1;background:var(--wash)}.evidence,.matrix{grid-template-columns:1fr}.review-lightbox{width:100vw;height:100dvh;max-height:none;margin:0;border-radius:0}}@media(max-width:520px){.shell{padding:8px}.step{padding:13px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav class="index" aria-label="Inter-agent UI story"><strong>Directionality</strong><a href="#baseline">Baseline</a><a href="#step-a">A · Incoming</a><a href="#step-b">B · Sent</a><a href="#step-c">C · Waiting</a><a href="#step-d">D · Final</a><a href="#step-e">E · Failure</a><a href="#contract">Contract</a></nav>
+<main class="story">
+<p class="intro">唯一权威设计 · 只改既有 conversation / tool event row；保持 Morpheus shell、密度与时间顺序。</p>
+
+<section id="baseline" class="step" tabindex="-1" data-review-kind="baseline">
+  <p class="eyebrow">真实 installed baseline · release fe41c772…4616</p>
+  <h2>当前不同事件都先读成“@某人”</h2>
+  <p class="copy">真实历史已覆盖 incoming followup、outgoing followup 与 Final Completed；当前历史没有 Waiting、Final Error 或 Shutdown 的可见样本，后续状态图据 typed runtime contract设计，不伪称现状。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-self-conversation.png" data-caption="当前 /self conversation 完整安装态 baseline" data-source="Morpheus installed Electron · CDP 9222 · 2026-11-02"><img src="assets/baseline-installed-self-conversation.png" alt="当前安装态 Morpheus 的 /self conversation 完整界面"></button><figcaption><span class="source">来源：installed Electron</span>保留 shell、chronology、message density 与 composer。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-incoming.png" data-caption="当前 incoming followup 只显示 @owner_dev_2" data-source="Morpheus installed Electron · real incoming followup"><img src="assets/baseline-installed-followup-incoming.png" alt="当前 incoming followup 仅以 @owner_dev_2 开头的真实界面"></button><figcaption><span class="source">真实 incoming</span>方向需从上下文猜测。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-lifecycle-final.png" data-caption="当前 Final Completed row 与消息外观相同" data-source="Morpheus installed Electron · typed Final Completed"><img src="assets/baseline-installed-lifecycle-final.png" alt="当前 Final Completed lifecycle 仍显示为 @owner_dev_3 消息的真实界面"></button><figcaption><span class="source">真实 Final</span>typed status 没有独立视觉语义。</figcaption></figure>
+  </div>
+</section>
+
+<section id="step-a" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="A">
+  <p class="eyebrow">A · Parent receives child followup</p><h2>消息先读方向，再读正文</h2>
+  <p class="copy"><b>动作：</b>child 向 parent 投递 followup。<b>动作后：</b>parent 不展开即可读出 sender → recipient 与 Message；正文仍是视觉主体。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-a-parent-receives-followup.png" data-caption="Parent 收到 child followup 的完整 Morpheus 状态" data-source="Morpheus contextual design · baseline + Slack reference"><img src="assets/state-a-parent-receives-followup.png" alt="完整 Morpheus UI，parent conversation 显示 owner_dev 到 self 的 Message followup"></button><figcaption><span class="source">完整状态</span>统一箭头表达事实；incoming 不再靠颜色或相对词。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-incoming.png" data-caption="当前 incoming followup baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-followup-incoming.png" alt="当前 incoming followup 仅显示 @owner_dev_2 的真实 baseline"></button><figcaption><span class="source">Baseline</span>替换单一 @identity header，不改正文。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack 官方帮助中心真实消息 mention" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 官方帮助中心截图，消息作者、时间与 inline mention 层级清晰"></button><figcaption><span class="source">参考 · Slack 官方</span>采用短身份和正文优先；拒绝 presence、read receipt 与品牌色。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：child 在自己的历史中确认发送事实 → <a href="#step-b">B</a></p>
+</section>
+
+<section id="step-b" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="B">
+  <p class="eyebrow">B · Child sent to parent / peer</p><h2>发送事实与 tool transaction 分层</h2>
+  <p class="copy"><b>动作：</b><code>followup_task</code> 成功。<b>动作后：</b>tool row 表达执行/重试，conversation row 持久表达 “sender → recipient · Message sent”；两者不合并、不重复正文。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-b-child-sent-followup.png" data-caption="Child 历史中 followup tool 与 sent event 的完整 Morpheus 状态" data-source="Morpheus contextual design · baseline + Slack reference"><img src="assets/state-b-child-sent-followup.png" alt="完整 Morpheus UI，followup_task tool row 与 ui_design 到 self 的 Message sent row 分层显示"></button><figcaption><span class="source">完整状态</span>sender / recipient 使用相同事实语义，不因 viewer 是 child 而翻转箭头。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-outgoing.png" data-caption="当前 outgoing followup baseline" data-source="Morpheus installed Electron · real outgoing followup"><img src="assets/baseline-installed-followup-outgoing.png" alt="当前 outgoing followup 仅显示 @ui_design 的真实 baseline"></button><figcaption><span class="source">Baseline</span>现状无法直接知道谁发给谁。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack 真实消息作者与 mention 层级" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 官方消息作者和 inline mention 参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用作者、时间、正文分层；拒绝把 recipient 做成大标签。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：child 进入 typed wait → <a href="#step-c">C</a></p>
+</section>
+
+<section id="step-c" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="C">
+  <p class="eyebrow">C · Child lifecycle Waiting</p><h2>Status row 使用 typed lifecycle，不解析正文</h2>
+  <p class="copy"><b>动作：</b>runtime 投递 Waiting。<b>动作后：</b>child → parent、Status 与 Waiting reason 同时可见；支持 Command / Child / EventSubscription，状态通知无需确认。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-c-waiting-command.png" data-caption="Waiting Command lifecycle 的完整 Morpheus 状态" data-source="Morpheus contextual design · typed runtime contract + Linear reference"><img src="assets/state-c-waiting-command.png" alt="完整 Morpheus UI，owner_dev 到 self 的 Status row 显示 Waiting Command"></button><figcaption><span class="source">完整状态 · 视觉样本缺口</span>当前 history 无真实 Waiting row；状态和值来自 typed lifecycle contract。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-lifecycle-final-context.png" data-caption="当前 lifecycle rows 所在真实 conversation context" data-source="Morpheus installed Electron · real Final lifecycle context"><img src="assets/baseline-installed-lifecycle-final-context.png" alt="当前安装态 Final lifecycle 所在的完整 conversation context"></button><figcaption><span class="source">Baseline</span>保留 chronology 与轻量行高。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 current activity indicator" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实 activity current indicator 截图"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用事件类型在先、摘要在后；拒绝黑色浮层和堆叠动效。</figcaption></figure>
+  </div>
+  <p class="contract-note">本期不新增 agent navigation 或状态确认动作；Waiting row 只呈现 typed lifecycle 事实，既有 thread navigation 继续由原 surface 持有。</p>
+  <p class="next">下一动作：同一 child 从 waiting 转为 final → <a href="#step-d">D</a></p>
+</section>
+
+<section id="step-d" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="D">
+  <p class="eyebrow">D · Waiting → Final</p><h2>保留事件顺序，不把旧状态原位改写</h2>
+  <p class="copy"><b>动作：</b>child 结束等待并完成。<b>动作后：</b>追加新的 Completed / Error / Shutdown row；相同 lifecycle runtime 去重后不重复显示。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-d-waiting-to-final.png" data-caption="Waiting 后追加 Completed 的完整 Morpheus 状态" data-source="Morpheus contextual design · real Final evidence + Linear reference"><img src="assets/state-d-waiting-to-final.png" alt="完整 Morpheus UI，Waiting Command 后按时间追加 Completed status row"></button><figcaption><span class="source">完整状态</span>箭头、Status 与结果文本共同编码，不能只靠绿勾。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-lifecycle-final.png" data-caption="当前真实 Final Completed row baseline" data-source="Morpheus installed Electron · typed Final Completed"><img src="assets/baseline-installed-lifecycle-final.png" alt="当前真实 Final Completed lifecycle row baseline"></button><figcaption><span class="source">真实 Final baseline</span>Error / Shutdown 当前无可见样本，禁止从 message 文案猜测。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 activity 状态参考" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实 activity item 与 completion indicator 参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用单行状态与摘要；拒绝覆盖先前事件。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：followup 投递被 typed reject → <a href="#step-e">E</a></p>
+</section>
+
+<section id="step-e" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="E">
+  <p class="eyebrow">E · Delivery failed / unreachable</p><h2>失败归 tool row，事实归 event row</h2>
+  <p class="copy"><b>动作：</b>recipient unavailable 或 typed reject。<b>动作后：</b>tool row 提供现有 retry；event row保留 intended sender → recipient、typed reason 与未投递正文，不提供 Open anyway。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-e-delivery-failed.png" data-caption="followup 投递失败的完整 Morpheus 状态" data-source="Morpheus contextual design · baseline + Linear reference"><img src="assets/state-e-delivery-failed.png" alt="完整 Morpheus UI，followup_task failed tool row 与 ui_design 到 reviewer 的 Delivery failed event"></button><figcaption><span class="source">完整状态 · 视觉样本缺口</span>当前 history 无真实 delivery reject row；只定义 typed failure projection。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-outgoing.png" data-caption="当前 outgoing followup 真实 baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-followup-outgoing.png" alt="当前 outgoing followup 真实 baseline"></button><figcaption><span class="source">Baseline</span>保留正文与 Inspect message ownership。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 activity 状态层级参考" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实 activity 状态层级参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用状态/摘要层级；拒绝 transient toast 作为唯一错误证据。</figcaption></figure>
+  </div>
+  <p class="next">完成证明：方向、类型、正文与 typed outcome 均无需展开即可辨认。</p>
+</section>
+
+<section id="contract" class="step" tabindex="-1" data-review-kind="implementation-acceptance">
+  <p class="eyebrow">Implementation contract + acceptance</p><h2>统一事实箭头，不新增 surface</h2>
+  <div class="matrix">
+    <div><strong>Incoming / outgoing</strong>不使用相反语义；始终显示事实 sender → recipient。viewer 关系只影响 accessibility hint，例如“收到的消息”或“已发送”。</div>
+    <div><strong>Typed ownership</strong>方向来自 senderPath / recipientPath；消息类型来自 typed followup transaction；状态来自 lifecycle_status，禁止解析正文或兼容 wire 名称。</div>
+    <div><strong>Path + a11y</strong>视觉截断保留首尾，hover/focus title 显示完整 path；screen reader 读完整“sender 发送给 recipient，事件类型…”。箭头与文字同时编码。</div>
+    <div><strong>Tool vs event</strong>tool row 持有 running/success/failure/retry；conversation row 持有 durable message/status fact。发送中不提前生成 delivered event。</div>
+    <div><strong>Lifecycle matrix</strong>Waiting(Command / Child / EventSubscription)；Final Completed / Error / Shutdown。相同 lifecycle 不重复；变化追加后续 row，保留 chronology。</div>
+    <div><strong>Non-goals</strong>不新增页面/面板，不改 agent runtime、投递、去重或 persisted history；不新增确认按钮，不承诺不存在的 agent navigation。</div>
+  </div>
+  <p class="contract-note risk"><strong>风险：</strong>历史兼容 item 若缺 senderPath / recipientPath，不可猜测；显示 “Unknown sender → known recipient” 的 bounded placeholder，并把原始事实留给 Inspector。长 path 截断不能造成两个 agent 视觉同名。</p>
+</section>
+</main>
+</div>
+
+<dialog class="review-lightbox" aria-labelledby="review-lightbox-caption">
+  <div class="review-lightbox__dialog">
+    <div class="review-lightbox__bar"><strong>设计证据大图</strong><button class="review-lightbox__close" type="button">Close</button></div>
+    <div class="review-lightbox__stage"><img class="review-lightbox__image" alt="当前设计证据的大图预览"></div>
+    <p id="review-lightbox-caption" class="review-lightbox__caption"></p>
+  </div>
+</dialog>
+<script>
+(() => {
+  const dialog=document.querySelector(".review-lightbox"),image=dialog.querySelector(".review-lightbox__image"),caption=dialog.querySelector(".review-lightbox__caption"),close=dialog.querySelector(".review-lightbox__close");let returnTarget=null;
+  const closeDialog=()=>{if(dialog.open)dialog.close()};
+  document.querySelectorAll(".media-trigger").forEach(trigger=>trigger.addEventListener("click",()=>{const sourceImage=trigger.querySelector("img");returnTarget=trigger;image.src=sourceImage.currentSrc||sourceImage.src;image.alt=sourceImage.alt;caption.textContent=`${trigger.dataset.caption} · 来源：${trigger.dataset.source}`;document.body.classList.add("lightbox-open");dialog.showModal();close.focus()}));
+  close.addEventListener("click",closeDialog);
+  dialog.addEventListener("click",event=>{if(event.target===dialog)closeDialog()});
+  dialog.addEventListener("cancel",event=>{event.preventDefault();closeDialog()});
+  dialog.addEventListener("close",()=>{document.body.classList.remove("lightbox-open");image.removeAttribute("src");caption.textContent="";if(returnTarget?.isConnected)returnTarget.focus()});
+})();
+</script>
+</body>
+</html>
