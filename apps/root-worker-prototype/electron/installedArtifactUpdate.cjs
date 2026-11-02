@@ -22,6 +22,10 @@ const PAYLOAD_EXECUTABLE_RELATIVE_PATH = path.join(
   APP_NAME,
 );
 const COMPUTER_USE_NATIVE_SCRIPT_FILE = "computerUseMacNative.swift";
+const COMPUTER_USE_ACTIVATION_NATIVE_SOURCE_FILE =
+  "computerUseActivationNative.mm";
+const COMPUTER_USE_ACTIVATION_NATIVE_MODULE_FILE =
+  "computerUseActivationNative.node";
 const COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH = path.join(
   "native",
   COMPUTER_USE_NATIVE_SCRIPT_FILE,
@@ -330,6 +334,7 @@ function updateInstalledArtifacts(plan, options = {}) {
   try {
     buildRuntimeSources(plan, { runCommand });
     stagePayloadResources(plan, resourceRoot, {
+      compileNativeActivationAddon: options.compileNativeActivationAddon,
       compileNativeHelper: options.compileNativeHelper,
       fsOps,
       runCommand,
@@ -450,7 +455,12 @@ function buildRuntimeSources(plan, { runCommand }) {
 
 function stagePayloadResources(plan, resourceRoot, options = {}) {
   const stageOptions = normalizeStagePayloadResourcesOptions(options);
-  const { compileNativeHelper, fsOps, runCommand } = stageOptions;
+  const {
+    compileNativeActivationAddon,
+    compileNativeHelper,
+    fsOps,
+    runCommand,
+  } = stageOptions;
   const appServerTarget = path.join(resourceRoot, "bin", "app-server");
   const compactTarget = path.join(
     resourceRoot,
@@ -491,6 +501,21 @@ function stagePayloadResources(plan, resourceRoot, options = {}) {
   fsOps.chmodSync(compactTarget, 0o644);
   fsOps.copyFileSync(nativeSource, nativeTarget);
   fsOps.chmodSync(nativeTarget, 0o644);
+  compileNativeActivationAddon({
+    env: plan.commandEnv,
+    fsOps,
+    runCommand,
+    sourcePath: path.join(
+      plan.sourceAppDir,
+      "electron",
+      COMPUTER_USE_ACTIVATION_NATIVE_SOURCE_FILE,
+    ),
+    targetPath: path.join(
+      resourceRoot,
+      "native",
+      COMPUTER_USE_ACTIVATION_NATIVE_MODULE_FILE,
+    ),
+  });
   fsOps.writeFileSync(defaultConfigTarget, packagedComputerUseMcpConfigToml(), {
     encoding: "utf8",
     mode: 0o644,
@@ -511,16 +536,79 @@ function normalizeStagePayloadResourcesOptions(options) {
   ) {
     return {
       compileNativeHelper: compileComputerUseNativeHelper,
+      compileNativeActivationAddon:
+        compileComputerUseActivationNativeAddon,
       fsOps: options,
       runCommand: null,
     };
   }
   return {
+    compileNativeActivationAddon:
+      options.compileNativeActivationAddon ??
+      compileComputerUseActivationNativeAddon,
     compileNativeHelper:
       options.compileNativeHelper ?? compileComputerUseNativeHelper,
     fsOps: options.fsOps ?? resolveInstalledArtifactFileSystem(),
     runCommand: options.runCommand ?? null,
   };
+}
+
+function resolveNodeHeaderDirectory({
+  env = process.env,
+  execPath = process.execPath,
+  fsOps = resolveInstalledArtifactFileSystem(),
+} = {}) {
+  const candidates = [
+    normalizeString(env.MORPHEUS_NODE_HEADER_DIR),
+    normalizeString(env.npm_config_nodedir)
+      ? path.join(env.npm_config_nodedir, "include", "node")
+      : null,
+    path.resolve(path.dirname(execPath), "..", "include", "node"),
+  ].filter(Boolean);
+  const found = candidates.find((candidate) =>
+    fsOps.existsSync(path.join(candidate, "node_api.h")),
+  );
+  if (!found) {
+    throw new Error(
+      "Unable to locate node_api.h for the Computer Use activation addon",
+    );
+  }
+  return found;
+}
+
+function compileComputerUseActivationNativeAddon({
+  env,
+  fsOps = resolveInstalledArtifactFileSystem(),
+  runCommand,
+  sourcePath,
+  targetPath,
+}) {
+  fsOps.mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o755 });
+  const nodeHeaderDir = resolveNodeHeaderDirectory({ env, fsOps });
+  const args = [
+    "-x",
+    "objective-c++",
+    "-std=c++17",
+    "-bundle",
+    "-undefined",
+    "dynamic_lookup",
+    "-framework",
+    "AppKit",
+    "-framework",
+    "ApplicationServices",
+    "-I",
+    nodeHeaderDir,
+    "-DNODE_GYP_MODULE_NAME=computer_use_activation",
+    sourcePath,
+    "-o",
+    targetPath,
+  ];
+  if (runCommand) {
+    runCommand("clang++", args, { env });
+  } else {
+    run("clang++", args, { env });
+  }
+  fsOps.chmodSync(targetPath, 0o755);
 }
 
 function stageComputerUseHelperApp(
@@ -1686,6 +1774,8 @@ function currentResourcesPath() {
 module.exports = {
   APP_NAME,
   COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH,
+  COMPUTER_USE_ACTIVATION_NATIVE_MODULE_FILE,
+  COMPUTER_USE_ACTIVATION_NATIVE_SOURCE_FILE,
   COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_RELATIVE_PATH,
   COMPUTER_USE_NATIVE_SCRIPT_FILE,
   COMPUTER_USE_HELPER_APP_NAME,
@@ -1699,6 +1789,7 @@ module.exports = {
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
   clearExtendedAttributes,
+  compileComputerUseActivationNativeAddon,
   materializeInstalledArtifactWorkerBundle,
   materializeStableComputerUseHelperApp,
   normalizeRuntimeCapsuleTree,
@@ -1707,6 +1798,7 @@ module.exports = {
   resolveInstalledArtifactFileSystem,
   resolveInstalledArtifactUpdatePlan,
   resolveInstalledArtifactUpdatePlanInWorker,
+  resolveNodeHeaderDirectory,
   resolveRuntimeLauncherStateRoot,
   runInstalledArtifactWorker,
   stageComputerUseHelperApp,

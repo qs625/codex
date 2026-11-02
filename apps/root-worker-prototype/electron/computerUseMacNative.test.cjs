@@ -6,6 +6,26 @@ const path = require("node:path");
 const test = require("node:test");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
+const activationNativeSourcePath = path.join(
+  __dirname,
+  "computerUseActivationNative.mm",
+);
+
+test("activation restore proves the original exact foreground window", () => {
+  const source = fs.readFileSync(activationNativeSourcePath, "utf8");
+  assert.match(
+    source,
+    /AXUIElementCopyAttributeValue\([\s\S]*kAXFocusedWindowAttribute/,
+  );
+  assert.match(
+    source,
+    /front_source_window_id == fact\.window_id[\s\S]*matching_geometry_count == 1/,
+  );
+  assert.match(
+    source,
+    /RestoreSource[\s\S]*ExactForegroundWindowMatches\(target\)[\s\S]*ExactForegroundWindowMatches\(source\)/,
+  );
+});
 
 test("installed runtime keeps protected desktop APIs inside the Swift helper", () => {
   const protectedApiPattern =
@@ -148,12 +168,15 @@ test("Swift MCP action post visual captures only exact post-dispatch target wind
   assert.ok(visualEnd > visualStart);
   assert.match(
     actionSource,
-    /observeMcpSession\(session, reason: "post-action"\)[\s\S]*mcpPostActionVisualFeedback\(/,
+    /let postObservationSucceeded = observeMcpSession\([\s\S]*"post-action-target-settle"[\s\S]*mcpPostActionVisualFeedback\(/,
   );
   assert.doesNotMatch(
     helperSource.slice(
       helperSource.indexOf('reason: "pre-action"', actionStart),
-      helperSource.indexOf('reason: "post-action"', actionStart),
+      helperSource.indexOf(
+        "let postObservationSucceeded = observeMcpSession(",
+        actionStart,
+      ),
     ),
     /mcpPostActionVisualFeedback|mcpCaptureScreenshot/,
   );
@@ -455,7 +478,7 @@ test("Swift P1 facade shares resolution facts and bounds full AX detail", () => 
   );
 });
 
-test("Swift P2 routing never activates targets and gates raw input on exact foreground recipient proof", () => {
+test("Swift P2 routing limits activation to fresh bound exact-window leases and keeps raw input recipient gates", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const start = helperSource.indexOf("func verifiedKeyboardFallback(");
   const end = helperSource.indexOf("func hitTestExactWindowTarget(", start);
@@ -463,7 +486,11 @@ test("Swift P2 routing never activates targets and gates raw input on exact fore
 
   assert.match(
     helperSource,
-    /workspace-frontmost-application[\s\S]*system-focused-application[\s\S]*system-focused-exact-window/,
+    /func exactForegroundRecipient\([\s\S]*workspace\?\.processIdentifier == target\.processIdentifier[\s\S]*focused == nil \|\| focused\?\.processIdentifier == target\.processIdentifier[\s\S]*focusedWindowId == windowId[\s\S]*workspace-frontmost-application[\s\S]*direct-application-focused-exact-window[\s\S]*system-focused-application/,
+  );
+  assert.match(
+    helperSource,
+    /func exactForegroundWindowFact\([\s\S]*NSWorkspace\.shared\.frontmostApplication[\s\S]*app\.activationPolicy == \.regular[\s\S]*systemFocused == nil \|\| systemFocused\?\.processIdentifier == app\.processIdentifier[\s\S]*focusedWindowElement\(pid: app\.processIdentifier\)/,
   );
   assert.match(
     helperSource,
@@ -487,6 +514,10 @@ test("Swift P2 routing never activates targets and gates raw input on exact fore
     routingSource,
     /let dispatchRecipient = exactForegroundRecipient\([\s\S]*let dispatchVisibility = exactWindowVisibility\([\s\S]*guard dispatchRecipient\.ok, dispatchVisibility\.ok,[\s\S]*secureKeyboardInputReason\(pid: pid\) == nil/,
   );
+  assert.match(
+    helperSource,
+    /func verifiedCoordinateFallback\([\s\S]*let initialVisibility = exactWindowVisibility\([\s\S]*guard initialRecipient\.ok, initialVisibility\.ok[\s\S]*let dispatchVisibility = exactWindowVisibility\([\s\S]*guard dispatchRecipient\.ok, dispatchVisibility\.ok/,
+  );
   assert.match(routingSource, /keyboardSetUnicodeString\(/);
   assert.match(routingSource, /modifierKeyCode\([\s\S]*modifiers\.reversed\(\)/);
   assert.match(routingSource, /keyboard-dispatch-guard-mismatch/);
@@ -503,10 +534,69 @@ test("Swift P2 routing never activates targets and gates raw input on exact fore
     /background-exact-window-routing-unsupported/,
   );
   assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
-  assert.doesNotMatch(helperSource, /NSRunningApplication\.activate|activateIgnoringOtherApps/);
+  assert.match(
+    helperSource,
+    /func activateExactWindowForBoundAction\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*"activated": false[\s\S]*cooperative-foreground-activation-required[\s\S]*"activationAttempted": false/,
+  );
+  assert.doesNotMatch(
+    helperSource,
+    /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|kAXFrontmostAttribute|kAXRaiseAction|CGWarpMouseCursorPosition|NSPasteboard\.general/,
+  );
   assert.match(
     helperSource,
     /evidenceObject\?\["dispatchMode"\] as\? String == "unsupported"[\s\S]*evidenceObject\?\["dispatched"\] as\? Bool != true[\s\S]*status = "blocked"/,
+  );
+});
+
+test("Swift bound actions require source-owned cooperative foreground activation", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const runStart = helperSource.indexOf("func mcpRunAction(");
+  const runEnd = helperSource.indexOf(
+    "func mcpPostActionVisualFeedback(",
+    runStart,
+  );
+  const runSource = helperSource.slice(runStart, runEnd);
+  const restoreStart = helperSource.indexOf(
+    "func restoreExactWindowAfterBoundAction(",
+  );
+  const restoreEnd = helperSource.indexOf(
+    "func exactWindowPointVisibility(",
+    restoreStart,
+  );
+  const restoreSource = helperSource.slice(restoreStart, restoreEnd);
+
+  assert.match(
+    runSource,
+    /foregroundLeaseEligible = bindingGuard != nil[\s\S]*actionType == "click"[\s\S]*"typeText"[\s\S]*"pressKey"[\s\S]*"hotkey"/,
+  );
+  assert.match(
+    runSource,
+    /activateExactWindowForBoundAction\([\s\S]*observeMcpSession\(session, reason: "pre-dispatch-foreground"\)[\s\S]*mcpValidateBindingGuard/,
+  );
+  assert.match(
+    runSource,
+    /usleep\(1_000_000\)[\s\S]*reason: foregroundLeaseActivation == nil[\s\S]*"post-action-target-settle"[\s\S]*mcpPostActionVisualFeedback\([\s\S]*restoreExactWindowAfterBoundAction/,
+  );
+  assert.match(runSource, /"businessConsumptionAcknowledged": false/);
+  assert.match(
+    restoreSource,
+    /let targetStillOwnsForeground = requireExactTargetWindow[\s\S]*exactForegroundRecipient\(target: target, windowId: targetWindowId\)\.ok[\s\S]*partialForegroundRecipient\(targetPid: targetPid\)[\s\S]*"foreground-changed-before-restore"/,
+  );
+  assert.match(
+    restoreSource,
+    /preferredWindow\([\s\S]*explicitWindowId: original\.windowId[\s\S]*coordinateRectsMatch\(geometry, original\.geometry, tolerance: 0\)[\s\S]*"original-exact-window-unavailable"/,
+  );
+  assert.match(
+    restoreSource,
+    /let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow[\s\S]*guard targetStillOwnsForegroundBeforeRestore[\s\S]*source-owned-cooperative-restoration-required/,
+  );
+  assert.match(
+    helperSource,
+    /func partialForegroundRecipient\(targetPid: pid_t\) -> Bool[\s\S]*NSWorkspace\.shared\.frontmostApplication\?\.processIdentifier == targetPid[\s\S]*systemFocused == nil \|\| systemFocused\?\.processIdentifier == targetPid[\s\S]*focusedWindowElement\(pid: targetPid\) != nil/,
+  );
+  assert.doesNotMatch(
+    helperSource,
+    /\.activate\(|kAXFrontmostAttribute|kAXRaiseAction/,
   );
 });
 
@@ -3042,7 +3132,15 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   );
   assert.match(
     actTool.inputSchema.properties.action.description,
-    /foreground exact-window coordinate fallback/,
+    /temporary exact-window foreground lease/,
+  );
+  assert.match(
+    actTool.inputSchema.properties.action.description,
+    /unbound keyboard actions never activate another app/,
+  );
+  assert.match(
+    actTool.inputSchema.properties.action.description,
+    /never claims application or business-layer consumption/,
   );
   assert.match(
     actTool.inputSchema.properties.action.description,

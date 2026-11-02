@@ -207,7 +207,7 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     payloadMain,
-    /if \(payloadLaunchClaim\.ok\) \{\s*void computerUseOverlayBridge/,
+    /if \(payloadLaunchClaim\.ok\) \{\s*void Promise\.all\(\[\s*computerUseOverlayBridge\.start\(\),\s*computerUseActivationBridge\.start\(\),/,
   );
   assert.match(
     payloadMain,

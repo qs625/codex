@@ -157,10 +157,16 @@ function buildElectronPackagerArgs({
 
 function prepareMacAppResources(
   plan,
-  { compileNativeHelper, fsOps = fs, runCommand = run } = {},
+  {
+    compileNativeActivationAddon,
+    compileNativeHelper,
+    fsOps = fs,
+    runCommand = run,
+  } = {},
 ) {
   fsOps.rmSync(plan.resourceStagingDir, { force: true, recursive: true });
   stagePayloadResources(plan, plan.resourceStagingDir, {
+    compileNativeActivationAddon,
     compileNativeHelper,
     fsOps,
     runCommand,

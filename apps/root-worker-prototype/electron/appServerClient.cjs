@@ -56,6 +56,7 @@ class AppServerClient extends EventEmitter {
   constructor(options = {}) {
     super();
     this.spawnProcess = options.spawnProcess ?? spawn;
+    this.privateEnvironment = { ...(options.privateEnvironment ?? {}) };
     this.child = null;
     this.pending = new Map();
     this.nextRequestId = 1;
@@ -353,7 +354,10 @@ class AppServerClient extends EventEmitter {
   }
 
   async start() {
-    const env = buildAppServerEnvironment(process.env);
+    const env = {
+      ...buildAppServerEnvironment(process.env),
+      ...this.privateEnvironment,
+    };
     const morpheusHome = env.MORPHEUS_HOME;
     ensureMorpheusHomeDefaults(morpheusHome, { warn: console.warn });
     const appServerCwd = prepareAppServerWorkspace(env, {

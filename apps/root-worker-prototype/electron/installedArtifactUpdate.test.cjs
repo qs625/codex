@@ -46,6 +46,16 @@ function writeComputerUseHelperSources(workspace, sourceAppDir) {
     path.join(electronDir, "computerUseMacNative.swift"),
     "// native bridge",
   );
+  fs.writeFileSync(
+    path.join(electronDir, "computerUseActivationNative.mm"),
+    "// activation addon",
+  );
+}
+
+function compileFakeActivationAddon({ fsOps = fs, sourcePath, targetPath }) {
+  assert.match(sourcePath, /computerUseActivationNative\.mm$/);
+  fsOps.mkdirSync(path.dirname(targetPath), { recursive: true });
+  fsOps.writeFileSync(targetPath, "activation-addon", { mode: 0o755 });
 }
 
 function compileFakeNativeHelper({ fsOps = fs, sourcePath, targetPath }) {
@@ -288,6 +298,17 @@ async function waitForChildExit(child) {
 }
 
 function handleFakeSwiftc(command, args) {
+  if (command === "clang++") {
+    assert.ok(
+      args.some((arg) => arg.endsWith("computerUseActivationNative.mm")),
+    );
+    const outputIndex = args.indexOf("-o");
+    assert.notEqual(outputIndex, -1);
+    const targetPath = args[outputIndex + 1];
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, "activation-addon", { mode: 0o755 });
+    return true;
+  }
   if (command !== "swiftc") {
     return false;
   }
@@ -779,7 +800,11 @@ test("stagePayloadResources installs app-server, defaults, native bridge, and Co
         workspace,
       },
       target,
-      { compileNativeHelper: compileFakeNativeHelper, fsOps: fs },
+      {
+        compileNativeActivationAddon: compileFakeActivationAddon,
+        compileNativeHelper: compileFakeNativeHelper,
+        fsOps: fs,
+      },
     );
     assert.equal(
       fs.readFileSync(path.join(target, "bin", "app-server"), "utf8"),

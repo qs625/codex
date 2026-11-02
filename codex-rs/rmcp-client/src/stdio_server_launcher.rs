@@ -527,6 +527,8 @@ async fn launch_packaged_computer_use_with_after_spawn(
     // identity has been selected exclusively from the verified capsule fact;
     // neither value participates in classification or spawn-path selection.
     for key in [
+        "MORPHEUS_COMPUTER_USE_ACTIVATION_SECRET",
+        "MORPHEUS_COMPUTER_USE_ACTIVATION_SOCKET_PATH",
         "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH",
         "MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH",
     ] {

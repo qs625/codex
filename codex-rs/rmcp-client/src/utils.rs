@@ -9,18 +9,30 @@ use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
 
+const PRIVATE_COMPUTER_USE_ACTIVATION_ENV_VARS: &[&str] = &[
+    "MORPHEUS_COMPUTER_USE_ACTIVATION_SECRET",
+    "MORPHEUS_COMPUTER_USE_ACTIVATION_SOCKET_PATH",
+];
+
+fn remove_private_computer_use_activation_env(env: &mut HashMap<OsString, OsString>) {
+    for key in PRIVATE_COMPUTER_USE_ACTIVATION_ENV_VARS {
+        env.remove(&OsString::from(key));
+    }
+}
+
 pub(crate) fn create_env_for_mcp_server(
     extra_env: Option<HashMap<OsString, OsString>>,
     env_vars: &[McpServerEnvVar],
 ) -> Result<HashMap<OsString, OsString>> {
     let additional_env_vars = local_stdio_env_var_names(env_vars)?;
-    let env = DEFAULT_ENV_VARS
+    let mut env = DEFAULT_ENV_VARS
         .iter()
         .copied()
         .chain(additional_env_vars)
         .filter_map(|var| env::var_os(var).map(|value| (OsString::from(var), value)))
         .chain(extra_env.unwrap_or_default())
         .collect();
+    remove_private_computer_use_activation_env(&mut env);
     Ok(env)
 }
 
@@ -31,18 +43,25 @@ pub(crate) fn create_env_overlay_for_remote_mcp_server(
     // Remote stdio should inherit PATH/HOME/etc. from the executor side, not
     // from the orchestrator process. Only forward variables explicitly named
     // by the MCP config plus literal env overrides from that config.
-    env_vars
+    let mut env = env_vars
         .iter()
         .filter(|var| !var.is_remote_source())
         .filter_map(|var| env::var_os(var.name()).map(|value| (OsString::from(var.name()), value)))
         .chain(extra_env.unwrap_or_default())
-        .collect()
+        .collect();
+    remove_private_computer_use_activation_env(&mut env);
+    env
 }
 
 pub(crate) fn remote_mcp_env_var_names(env_vars: &[McpServerEnvVar]) -> Vec<String> {
     env_vars
         .iter()
         .filter(|var| var.is_remote_source())
+        .filter(|var| {
+            !PRIVATE_COMPUTER_USE_ACTIVATION_ENV_VARS
+                .iter()
+                .any(|private| var.name() == *private)
+        })
         .map(|var| var.name().to_string())
         .collect()
 }
@@ -270,6 +289,57 @@ mod tests {
         ]);
 
         assert_eq!(names, vec!["REMOTE".to_string()]);
+    }
+
+    #[test]
+    #[serial(extra_rmcp_env)]
+    fn generic_mcp_envs_strip_private_computer_use_activation_capabilities() {
+        let secret = PRIVATE_COMPUTER_USE_ACTIVATION_ENV_VARS[0];
+        let socket = PRIVATE_COMPUTER_USE_ACTIVATION_ENV_VARS[1];
+        let _secret_guard = EnvVarGuard::set(secret, "inherited-secret");
+        let _socket_guard = EnvVarGuard::set(socket, "inherited-socket");
+        let overrides = HashMap::from([
+            (OsString::from(secret), OsString::from("override-secret")),
+            (OsString::from(socket), OsString::from("override-socket")),
+        ]);
+
+        let local =
+            create_env_for_mcp_server(Some(overrides.clone()), &[secret.into(), socket.into()])
+                .expect("local MCP env should build");
+        assert!(!local.contains_key(OsStr::new(secret)));
+        assert!(!local.contains_key(OsStr::new(socket)));
+
+        let remote_overlay = create_env_overlay_for_remote_mcp_server(
+            Some(overrides),
+            &[
+                McpServerEnvVar::Config {
+                    name: secret.to_string(),
+                    source: Some("local".to_string()),
+                },
+                McpServerEnvVar::Config {
+                    name: socket.to_string(),
+                    source: Some("local".to_string()),
+                },
+            ],
+        );
+        assert!(!remote_overlay.contains_key(OsStr::new(secret)));
+        assert!(!remote_overlay.contains_key(OsStr::new(socket)));
+
+        let remote_names = remote_mcp_env_var_names(&[
+            McpServerEnvVar::Config {
+                name: secret.to_string(),
+                source: Some("remote".to_string()),
+            },
+            McpServerEnvVar::Config {
+                name: socket.to_string(),
+                source: Some("remote".to_string()),
+            },
+            McpServerEnvVar::Config {
+                name: "SAFE_REMOTE".to_string(),
+                source: Some("remote".to_string()),
+            },
+        ]);
+        assert_eq!(remote_names, vec!["SAFE_REMOTE".to_string()]);
     }
 
     #[test]

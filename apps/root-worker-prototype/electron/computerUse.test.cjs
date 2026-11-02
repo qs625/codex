@@ -4053,6 +4053,45 @@ test("partial keyboard dispatch is failed with paired-event evidence, never comp
   assert.equal(trace.evidence.dispatchMode, "verified-foreground-fallback");
 });
 
+test("coordinate focus partial evidence is bounded before entering session trace", async () => {
+  const nativeClient = fakeNativeClient({
+    clickResult: {
+      ok: true,
+      method: `method-${"x".repeat(200)}`,
+      dispatchMode: `mode-${"y".repeat(200)}`,
+      dispatched: true,
+    },
+    failObserveAt: 3,
+  });
+  const manager = createComputerUseManager({ nativeClient });
+  await manager.startSession({
+    app: "org.mozilla.firefox",
+    windowId: 123,
+  });
+
+  const state = await manager.act({
+    type: "typeText",
+    x: 20,
+    y: 30,
+    text: "not retained in partial evidence",
+  });
+  const trace = state.trace.at(-1);
+  assert.ok(trace.evidence.focusDispatch, JSON.stringify(trace.evidence));
+  assert.equal(
+    trace.status,
+    "reconciliation-required",
+    JSON.stringify(trace.evidence),
+  );
+  assert.equal(trace.evidence.focusDispatch.method.length, 64);
+  assert.equal(trace.evidence.focusDispatch.method.endsWith("…"), true);
+  assert.equal(trace.evidence.focusDispatch.dispatchMode, undefined);
+  assert.deepEqual(trace.evidence.partialSideEffect, {
+    kind: "coordinate-focus-click",
+    focusDispatched: true,
+    textDispatched: false,
+  });
+});
+
 test("verified keyboard fallback fails closed without complete recipient proof", async () => {
   for (const incompleteResult of [
     {

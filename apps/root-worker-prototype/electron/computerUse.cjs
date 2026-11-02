@@ -263,7 +263,11 @@ class ComputerUseManager {
         this.markActionSuperseded(traceItem, error);
         return this.state();
       }
-      traceItem.status = "failed";
+      traceItem.status =
+        traceItem.evidence?.reconciliationRequired === true ||
+        traceItem.evidence?.retrySafe === false
+          ? "reconciliation-required"
+          : "failed";
       traceItem.error = errorMessage(error);
       traceItem.completedAtMs = this.clock();
       completeActionAudit(traceItem, this.session, "failed");
@@ -323,6 +327,39 @@ class ComputerUseManager {
       this.session.status = "active";
       this.session.updatedAtMs = this.clock();
       this.clearPendingAction(actionGeneration);
+      return this.state();
+    }
+
+    try {
+      await options.beforeDispatch?.(this.state());
+    } catch (error) {
+      if (!this.ownsAction(actionGeneration)) {
+        this.markActionSuperseded(traceItem, error);
+        return this.state();
+      }
+      traceItem.status =
+        error?.computerUseActivation?.status === "reconciliation-required"
+          ? "reconciliation-required"
+          : "blocked";
+      traceItem.error = errorMessage(error);
+      traceItem.completedAtMs = this.clock();
+      applyActionEvidence(traceItem, {
+        ok: false,
+        dispatched: false,
+        foregroundLease: error?.computerUseActivation ?? null,
+        retrySafe:
+          error?.computerUseActivation?.status === "reconciliation-required"
+            ? false
+            : true,
+        reconciliationRequired:
+          error?.computerUseActivation?.status === "reconciliation-required",
+      });
+      completeActionAudit(traceItem, this.session, traceItem.status);
+      this.clearPendingAction(actionGeneration);
+      return this.state();
+    }
+    if (!this.ownsAction(actionGeneration)) {
+      this.markActionSuperseded(traceItem);
       return this.state();
     }
 
@@ -704,6 +741,85 @@ class ComputerUseManager {
           "pressKey",
           "hotkey",
         ].includes(normalized.type);
+        if (
+          normalized.type === "typeText" &&
+          Number.isFinite(normalized.x) &&
+          Number.isFinite(normalized.y)
+        ) {
+          const targetWindowId = targetWindowIdentifier(
+            this.session.target?.window,
+          );
+          const focusResult = await this.nativeClient.act({
+            type: "click",
+            targetApp: this.session.target?.app,
+            ...(Number.isSafeInteger(this.session.targetApp?.processIdentifier)
+              ? { targetPid: this.session.targetApp.processIdentifier }
+              : {}),
+            ...(targetWindowId ? { targetWindowId } : {}),
+            x: normalized.x,
+            y: normalized.y,
+            ...(options.guard
+              ? {
+                  dispatchGuard: {
+                    ...nativeDispatchGuard(options.guard),
+                    ...(Number.isSafeInteger(
+                      this.session.overlay?.hostProcessIdentifier,
+                    ) &&
+                    Number.isSafeInteger(this.session.overlay?.hostWindowId)
+                      ? {
+                          trustedOverlayPid:
+                            this.session.overlay.hostProcessIdentifier,
+                          trustedOverlayWindowId:
+                            this.session.overlay.hostWindowId,
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+          });
+          applyTargetBoundActionResult(traceItem, focusResult);
+          applyActionEvidence(traceItem, {
+            focusDispatch: {
+              method: focusResult?.method,
+              dispatchMode: focusResult?.dispatchMode,
+              dispatched: focusResult?.dispatched === true,
+            },
+            focusDispatched: focusResult?.dispatched === true,
+          });
+          if (focusResult?.dispatched !== true) {
+            throw new Error(
+              focusResult?.limitation?.message ??
+                "typeText coordinate focus was not safely dispatched",
+            );
+          }
+          const focusObservationGeneration = ++this.observationGeneration;
+          const observationApplied = await this.observeNow(
+            "type-text-post-focus",
+            actionGeneration,
+            focusObservationGeneration,
+          );
+          if (!observationApplied) {
+            applyActionEvidence(traceItem, {
+              ok: false,
+              dispatched: false,
+              dispatchState: "partial",
+              partialSideEffect: {
+                kind: "coordinate-focus-click",
+                focusDispatched: true,
+                textDispatched: false,
+              },
+              retrySafe: false,
+              reconciliationRequired: true,
+            });
+            this.markActionSuperseded(traceItem);
+            return this.state();
+          }
+          await this.validateBeforeDispatch(
+            actionGeneration,
+            options.guard,
+            traceItem,
+          );
+        }
         const actionResult = await this.nativeClient.act({
           ...normalized,
           targetApp: this.session.target?.app,
@@ -814,6 +930,20 @@ class ComputerUseManager {
       );
       completeActionAudit(traceItem, this.session, "completed");
     } catch (error) {
+      if (traceItem.evidence?.focusDispatched === true) {
+        applyActionEvidence(traceItem, {
+          ok: false,
+          dispatched: false,
+          dispatchState: "partial",
+          partialSideEffect: {
+            kind: "coordinate-focus-click",
+            focusDispatched: true,
+            textDispatched: false,
+          },
+          retrySafe: false,
+          reconciliationRequired: true,
+        });
+      }
       if (traceItem.evidence?.dispatchAttempted === true) {
         applyActionEvidence(traceItem, {
           ok: false,
@@ -829,7 +959,11 @@ class ComputerUseManager {
           dispatched: false,
         });
       }
-      traceItem.status = "failed";
+      traceItem.status =
+        traceItem.evidence?.reconciliationRequired === true ||
+        traceItem.evidence?.retrySafe === false
+          ? "reconciliation-required"
+          : "failed";
       traceItem.error = errorMessage(error);
       traceItem.completedAtMs = this.clock();
       if (this.ownsAction(actionGeneration)) {
@@ -2475,9 +2609,20 @@ function normalizeAction(action) {
       };
     case "type":
     case "typeText":
+      if (
+        (action.x === undefined) !== (action.y === undefined)
+      ) {
+        throw new Error("typeText coordinate focus requires both x and y");
+      }
       return {
         type: action.type,
         text: String(action.text ?? ""),
+        ...(action.x !== undefined
+          ? {
+              x: finiteNumberOrDefault(action.x, 0, "x"),
+              y: finiteNumberOrDefault(action.y, 0, "y"),
+            }
+          : {}),
       };
     case "key":
     case "pressKey":
@@ -3050,6 +3195,46 @@ function applyActionEvidence(traceItem, actionResult) {
   }
   if (typeof actionResult.dispatchAttempted === "boolean") {
     evidence.dispatchAttempted = actionResult.dispatchAttempted;
+  }
+  for (const key of [
+    "focusDispatched",
+    "retrySafe",
+    "reconciliationRequired",
+  ]) {
+    if (typeof actionResult[key] === "boolean") {
+      evidence[key] = actionResult[key];
+    }
+  }
+  if (
+    actionResult.focusDispatch &&
+    typeof actionResult.focusDispatch === "object"
+  ) {
+    const focusDispatchMode = supportedDispatchMode(
+      actionResult.focusDispatch.dispatchMode,
+    )
+      ? actionResult.focusDispatch.dispatchMode
+      : undefined;
+    evidence.focusDispatch = {
+      method: boundedString(actionResult.focusDispatch.method, 64) ?? undefined,
+      dispatchMode: focusDispatchMode,
+      dispatched: actionResult.focusDispatch.dispatched === true,
+    };
+  }
+  if (
+    actionResult.partialSideEffect &&
+    typeof actionResult.partialSideEffect === "object"
+  ) {
+    const partialKind =
+      actionResult.partialSideEffect.kind === "coordinate-focus-click"
+        ? actionResult.partialSideEffect.kind
+        : "computer-use-partial-side-effect";
+    evidence.partialSideEffect = {
+      kind: partialKind,
+      focusDispatched:
+        actionResult.partialSideEffect.focusDispatched === true,
+      textDispatched:
+        actionResult.partialSideEffect.textDispatched === true,
+    };
   }
   if (typeof actionResult.error === "string") {
     evidence.error = actionResult.error;

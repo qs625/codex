@@ -1128,6 +1128,89 @@ test("computer use MCP requires fresh geometry-bound observations for keyboard a
   await server.close();
 });
 
+test("coordinate typeText post-focus failures require top-level reconciliation", async () => {
+  for (const failure of ["reobserve", "keyboard"]) {
+    let focusDispatched = false;
+    const nativeClient = fakeNativeClient({
+      onObserve() {
+        if (failure === "reobserve" && focusDispatched) {
+          throw new Error("post-focus observation failed");
+        }
+      },
+      act(payload) {
+        if (payload.type === "click") {
+          focusDispatched = true;
+          return {
+            ok: true,
+            method: "accessibility-focus",
+            dispatchMode: "target-bound-background",
+            dispatched: true,
+          };
+        }
+        if (failure === "keyboard" && payload.type === "typeText") {
+          throw new Error("keyboard dispatch guard failed");
+        }
+        return {
+          ok: true,
+          method: "keyboard-pid-fallback",
+          dispatchMode: "verified-foreground-fallback",
+          dispatchState: "complete",
+          dispatched: true,
+          recipientInitial: { verified: true },
+          recipientBefore: { verified: true },
+          recipientAfter: { verified: true },
+        };
+      },
+    });
+    const server = createComputerUseMcpServer({
+      managerFactory: managerFactoryWithNative(nativeClient),
+    });
+    const bound = await server.callTool("computer.bind_app", {
+      app: "com.apple.finder",
+      windowId: 123,
+    });
+    const result = await server.callTool("computer.act", {
+      bindingToken: bound.structuredContent.binding.token,
+      observationId: bound.structuredContent.observationRef.observationId,
+      action: {
+        type: "typeText",
+        x: 70,
+        y: 105,
+        text: "sensitive",
+      },
+    });
+
+    assert.equal(
+      focusDispatched,
+      true,
+      `${failure}: ${JSON.stringify(result.structuredContent)}`,
+    );
+    assert.equal(
+      result.structuredContent.ok,
+      false,
+      `${failure}: ${JSON.stringify(result.structuredContent)}`,
+    );
+    assert.equal(
+      result.structuredContent.status,
+      "reconciliation-required",
+      failure,
+    );
+    assert.equal(result.structuredContent.result.retrySafe, false, failure);
+    assert.equal(
+      result.structuredContent.result.reconciliationRequired,
+      true,
+      failure,
+    );
+    assert.equal(
+      result.structuredContent.result.partialSideEffect.kind,
+      "coordinate-focus-click",
+      failure,
+    );
+    assert.match(result.structuredContent.error, /Do not retry automatically/);
+    await server.close();
+  }
+});
+
 test("computer use MCP invalidates bindings on exact-window replacement and stop", async () => {
   const targetWindow = {
     windowId: 123,
