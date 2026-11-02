@@ -95,7 +95,7 @@ function normalizeConversationAnnotation(annotation, threadId) {
   return {
     type: "conversationAnnotation",
     id: boundedString(annotation.id, 256),
-    destination_thread_id: boundedString(
+    destinationThreadId: boundedString(
       annotation.destinationThreadId,
       256,
     ),

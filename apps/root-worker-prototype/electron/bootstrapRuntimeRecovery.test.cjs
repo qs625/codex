@@ -366,6 +366,114 @@ test("delayed retry refreshes semantic metadata for cold candidates", async () =
   ]);
 });
 
+test("bootstrap replaces and disposes the owned retry schedule", async () => {
+  const schedules = [];
+  const bootstrap = createBootstrapRuntimeRecovery({
+    listThreads: async () => ({ threads: [] }),
+    recoverPending: async () => ({
+      recoveryOutcomes: [{ kind: "in_progress" }],
+    }),
+    shouldRunRecovery: restartRecoveryNeedsRetry,
+    runRecoveryFanout: async () => ({
+      resumedThreadIds: [],
+      failedThreadIds: [],
+    }),
+    scheduleRecoveryRetries: () => {
+      const schedule = {
+        cancelCalls: 0,
+        cancel() {
+          schedule.cancelCalls += 1;
+        },
+      };
+      schedules.push(schedule);
+      return schedule;
+    },
+    mergeRecoveryResults: mergeAutoResumeResults,
+  });
+
+  await bootstrap.loadMetadata();
+  await bootstrap.recoveryTask();
+  await bootstrap.loadMetadata();
+  await bootstrap.recoveryTask();
+
+  assert.equal(schedules.length, 2);
+  assert.equal(schedules[0].cancelCalls, 1);
+  assert.equal(schedules[1].cancelCalls, 0);
+
+  bootstrap.dispose();
+  bootstrap.dispose();
+  assert.equal(schedules[1].cancelCalls, 1);
+});
+
+test("bootstrap reentry cancels a retry schedule when no work remains", async () => {
+  const schedules = [];
+  let recoverCalls = 0;
+  const bootstrap = createBootstrapRuntimeRecovery({
+    listThreads: async () => ({ threads: [] }),
+    recoverPending: async () => {
+      recoverCalls += 1;
+      return recoverCalls === 1
+        ? { recoveryOutcomes: [{ kind: "in_progress" }] }
+        : {};
+    },
+    shouldRunRecovery: restartRecoveryNeedsRetry,
+    runRecoveryFanout: async () => ({
+      resumedThreadIds: [],
+      failedThreadIds: [],
+    }),
+    scheduleRecoveryRetries: () => {
+      const schedule = {
+        cancelCalls: 0,
+        cancel() {
+          schedule.cancelCalls += 1;
+        },
+      };
+      schedules.push(schedule);
+      return schedule;
+    },
+    mergeRecoveryResults: mergeAutoResumeResults,
+  });
+
+  await bootstrap.loadMetadata();
+  await bootstrap.recoveryTask();
+  await bootstrap.loadMetadata();
+  await bootstrap.recoveryTask();
+
+  assert.equal(schedules.length, 1);
+  assert.equal(schedules[0].cancelCalls, 1);
+});
+
+test("bootstrap dispose prevents a pending recovery from scheduling retries", async () => {
+  const pendingRecovery = deferred();
+  let scheduleCalls = 0;
+  const bootstrap = createBootstrapRuntimeRecovery({
+    listThreads: async () => ({ threads: [] }),
+    recoverPending: async () => pendingRecovery.promise,
+    shouldRunRecovery: restartRecoveryNeedsRetry,
+    runRecoveryFanout: async () => ({
+      resumedThreadIds: [],
+      failedThreadIds: [],
+    }),
+    scheduleRecoveryRetries: () => {
+      scheduleCalls += 1;
+      return { cancel() {} };
+    },
+    mergeRecoveryResults: mergeAutoResumeResults,
+  });
+
+  await bootstrap.loadMetadata();
+  bootstrap.dispose();
+  pendingRecovery.resolve({
+    recoveryOutcomes: [{ kind: "in_progress" }],
+  });
+
+  assert.equal(await bootstrap.recoveryTask(), null);
+  assert.equal(scheduleCalls, 0);
+
+  await bootstrap.loadMetadata();
+  assert.equal(scheduleCalls, 0);
+});
+
 test("retry classification keeps pending proof and failed recovery re-enterable", () => {
   assert.equal(
     restartRecoveryNeedsRetry({
@@ -549,10 +657,10 @@ test("delayed proof retry consumes persisted same-release participant recovery",
     const initial = await bootstrap.recoveryTask();
     assert.equal(initial.expectedRestart.recoveryOutcomes[0].kind, "in_progress");
     assert.equal(bootstrap.recoveryTask(), null);
-    assert.deepEqual(sent, [recoveryPrompt]);
+    assert.deepEqual(sent, []);
     assert.equal(
       completed.has(autoResumeFingerprint(participant, occurrenceId)),
-      true,
+      false,
     );
     assert.equal(requesterRecoveries, 0);
     assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
@@ -561,6 +669,10 @@ test("delayed proof retry consumes persisted same-release participant recovery",
     await delayedRetry();
 
     assert.deepEqual(sent, [recoveryPrompt]);
+    assert.equal(
+      completed.has(autoResumeFingerprint(participant, occurrenceId)),
+      true,
+    );
     assert.equal(requesterRecoveries, 1);
     assert.deepEqual(await store.recoverable(), []);
     const persisted = JSON.parse(await fs.readFile(intentPath, "utf8"));

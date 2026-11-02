@@ -13,12 +13,11 @@ history/model context, reload behavior, accessibility, and user assets.
   none; branch canonical design assets; task_type `ui_design`; depends_on none;
   files `.morpheus/design/inter-agent-directionality/review.html` and `assets/`;
   base_commit `e1fe005b8`; status
-  `in_progress`; next_action revise the same authoritative design to remove
-  visual Incoming/Outgoing/From/To labels, render messages as `@agent + body`,
-  flatten status/event rows to compact tool-item treatment, then obtain fixed
-  reviewer Final PASS and request explicit user approval; validation pending
-  revised A-G storyboard and reviewer re-review;
-  commit `ae1609661`.
+  `design_complete_awaiting_user_approval`; next_action present the revised
+  authoritative design and wait for explicit user confirmation before assigning
+  any implementation owner; validation fixed reviewer Final PASS, eight
+  complete state images, forbidden direction labels absent from product states,
+  responsive/keyboard/console checks passed; commit `58c51db81`.
 - `annotation-display-wire-diagnosis`; owner `owner_dev`; checkout
   `source_workspace-dev`; branch owner-managed; task_type `bugfix`;
   depends_on none; files
@@ -43,6 +42,15 @@ history/model context, reload behavior, accessibility, and user assets.
   pending authentic reference evidence, visual/accessibility checks and
   reviewer re-review;
   commit `aa2981cbd`.
+- `computer-use-exact-window-activation`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch owner-managed; task_type `bugfix`;
+  depends_on none; files Computer Use helper/runtime exact-window action path;
+  base_commit `cbfa63069`; status `in_progress`; next_action discover and
+  implement target-bound activation plus fresh recipient revalidation inside
+  `computer_act` coordinate click, without provider/app special cases or
+  weakening the recipient gate; validation pending fixed reviewer, focused
+  safety regressions, relevant build/check and real Codex GUI click/type/Enter
+  proof; commit none.
 
 ## Installed Runtime Slice
 

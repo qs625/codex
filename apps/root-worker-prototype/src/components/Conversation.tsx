@@ -19,6 +19,7 @@ import type {
   ConversationEntry,
 } from "../types";
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
+import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { ZoomableImage } from "./ZoomableImage";
 import { TerminalOutputView } from "./TerminalOutputView";
 export {
@@ -508,64 +509,11 @@ function renderMessageEntryContent(
 ) {
   if (entry.annotation) {
     const annotation = entry.annotation;
-    const browserSource =
-      annotation.source.type === "browser_dom" ? annotation.source : null;
+    const display = annotationDisplayContent(annotation);
     return (
       <section className="conversation-annotation-audit">
-        <div className="conversation-annotation-audit-head">
-          <div>
-            <strong>
-              {browserSource ? "Browser DOM Annotation" : "App DOM Annotation"}
-            </strong>
-            <span>
-              {browserSource
-                ? browserSource.pageTitle || browserSource.pageUrl
-                : "Morpheus UI"}
-            </span>
-          </div>
-          {browserSource ? (
-            <button
-              type="button"
-              onClick={() =>
-                onOpenUserLink?.(browserSource.pageUrl, "internal")
-              }
-            >
-              Open in browser
-            </button>
-          ) : null}
-        </div>
-        {browserSource ? (
-          <a
-            href={browserSource.pageUrl}
-            onClick={(event) => {
-              event.preventDefault();
-              onOpenUserLink?.(
-                browserSource.pageUrl,
-                userLinkDispositionForActivation(event),
-              );
-            }}
-          >
-            {browserSource.pageUrl}
-          </a>
-        ) : null}
-        <div className="conversation-annotation-audit-selections">
-          {annotation.selections.map((selection) => (
-            <span key={selection.id} title={selection.selectorHint}>
-              {selection.summary}
-              {selection.role ? ` · ${selection.role}` : ""}
-            </span>
-          ))}
-        </div>
-        {annotation.comment ? <p>{annotation.comment}</p> : null}
-        <footer>
-          <span>
-            {browserSource
-              ? `Tab ${browserSource.browserTabId}`
-              : "Morpheus App"}
-          </span>
-          <span>Sent to {annotation.destinationThreadId}</span>
-          <span className="success">Delivered</span>
-        </footer>
+        <p>{display.body}</p>
+        <footer>{display.sourceLabel}</footer>
       </section>
     );
   }

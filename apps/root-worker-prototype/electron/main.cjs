@@ -184,6 +184,7 @@ const {
   createJsonAutoResumeStateStore,
   createDurableRequesterInputSender,
   createThreadAutoResumeCoordinator,
+  deliverRestartParticipantsSettled,
   hasDurableRuntimeRestartRecovery,
   mergeAutoResumeResults,
   runRuntimeRecoveryFanout,
@@ -2031,6 +2032,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
+  bootstrapRuntimeRecovery?.dispose?.();
   if (quittingAfterAppServerStop) {
     return;
   }
@@ -4343,11 +4345,15 @@ function getBootstrapRuntimeRecovery() {
       runRecoveryFanout: runFanout,
       scheduleRecoveryRetries: ({ expectedRestart, runFanout }) => {
         if (!shouldRunRecovery(expectedRestart)) {
-          return [];
+          return { cancel() {} };
         }
         return scheduleRuntimeRecoveryFanoutRetries({
-          delaysMs: [1_000, 5_000],
+          delaysMs: [1_000, 5_000, 30_000, 60_000],
           runFanout,
+          shouldRetry: ({ expectedRestart: retryExpected, autoResume }) =>
+            restartRecoveryNeedsRetry(retryExpected) ||
+            (Array.isArray(autoResume?.failedThreadIds) &&
+              autoResume.failedThreadIds.length > 0),
           logger: console,
         });
       },
@@ -4454,35 +4460,14 @@ async function recoverRuntimeRestartParticipants(record) {
       participants.set(outcome.threadId, outcome.turnId);
     }
   }
-  const deliveredThreadIds = [];
-  for (const [threadId, turnId] of participants) {
-    try {
-      await getAutoResumeCoordinator().deliverRestartParticipantRecovery({
-        threadId,
-        turnId,
-        recoveryOccurrenceId,
-      });
-      deliveredThreadIds.push(threadId);
-    } catch (error) {
-      throw Object.assign(
-        new Error(
-          `runtime restart participant recovery failed for: ${threadId}`,
-        ),
-        {
-          reason: "runtime_restart_participant_recovery_failed",
-          failedThreadIds: [threadId],
-          cause: error,
-        },
-      );
-    }
-  }
-  return {
-    resumedThreadIds: deliveredThreadIds,
-    skippedThreadIds: [],
-    failedThreadIds: [],
-    errors: [],
-    focusThreadId: deliveredThreadIds[0] ?? null,
-  };
+  return deliverRestartParticipantsSettled({
+    autoResumeCoordinator: getAutoResumeCoordinator(),
+    participants: [...participants].map(([threadId, turnId]) => ({
+      threadId,
+      turnId,
+    })),
+    recoveryOccurrenceId,
+  });
 }
 
 function runtimeRestartRecoveryTargets(record) {

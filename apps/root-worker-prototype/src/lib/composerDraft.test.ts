@@ -19,6 +19,7 @@ import type {
   AppDomAnnotationDraft,
   BrowserAnnotationDraft,
 } from "./browserAnnotation";
+import { upsertConversationAnnotationDraft } from "./browserAnnotation";
 
 function makeImage(id: string) {
   return {
@@ -114,6 +115,40 @@ test("Browser and App annotations share an annotation-only composer envelope", (
       annotations: [annotation],
     });
   }
+});
+
+test("composer updates preserve prior App and Browser drafts and append new batches", () => {
+  const appAnnotation = makeAppAnnotation();
+  const firstBrowserAnnotation = makeBrowserAnnotation("browser-session-1");
+  const secondBrowserAnnotation = makeBrowserAnnotation("browser-session-2");
+  let drafts: ComposerDraftsByThreadId = {};
+
+  for (const annotation of [
+    appAnnotation,
+    firstBrowserAnnotation,
+    secondBrowserAnnotation,
+  ]) {
+    drafts = updateComposerDraft(drafts, "thread-a", (draft) => ({
+      ...draft,
+      annotations: upsertConversationAnnotationDraft(
+        draft.annotations ?? [],
+        annotation,
+      ),
+    }));
+  }
+
+  assert.deepEqual(drafts["thread-a"]?.annotations, [
+    appAnnotation,
+    firstBrowserAnnotation,
+    secondBrowserAnnotation,
+  ]);
+  assert.deepEqual(
+    upsertConversationAnnotationDraft(
+      drafts["thread-a"]?.annotations ?? [],
+      { ...appAnnotation, revision: appAnnotation.revision + 1 },
+    ).map((annotation) => annotation.id),
+    [appAnnotation.id, firstBrowserAnnotation.id, secondBrowserAnnotation.id],
+  );
 });
 
 test("confirmed consumption reports exact annotation snapshots", () => {

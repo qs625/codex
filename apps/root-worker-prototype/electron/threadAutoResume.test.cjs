@@ -14,6 +14,7 @@ const {
   createDurableRequesterInputSender,
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
+  deliverRestartParticipantsSettled,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
   mergeAutoResumeResults,
@@ -145,6 +146,47 @@ test("sealed participant recovery retries after a send failure", async () => {
   assert.equal(result.delivered, true);
   assert.equal(attempts, 2);
   assert.equal(marked.length, 1);
+});
+
+test("sealed participant recovery starts every delivery concurrently and settles failures independently", async () => {
+  const startedThreadIds = [];
+  let releaseFirst;
+  const firstDelivery = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+  const autoResumeCoordinator = {
+    async deliverRestartParticipantRecovery({ threadId }) {
+      startedThreadIds.push(threadId);
+      if (threadId === "participant-1") {
+        await firstDelivery;
+        return { delivered: true, threadId };
+      }
+      throw new Error("participant-2 durable send failed");
+    },
+  };
+
+  const pending = deliverRestartParticipantsSettled({
+    autoResumeCoordinator,
+    participants: [
+      { threadId: "participant-1", turnId: "turn-1" },
+      { threadId: "participant-2", turnId: "turn-2" },
+    ],
+    recoveryOccurrenceId: "runtime-restart:r1",
+  });
+  await Promise.resolve();
+
+  assert.deepEqual(startedThreadIds, ["participant-1", "participant-2"]);
+  releaseFirst();
+  const result = await pending;
+
+  assert.deepEqual(result.resumedThreadIds, ["participant-1"]);
+  assert.deepEqual(result.failedThreadIds, ["participant-2"]);
+  assert.deepEqual(result.errors, [
+    {
+      threadId: "participant-2",
+      message: "participant-2 durable send failed",
+    },
+  ]);
 });
 
 test("durable requester sender uses the effective notification turn for active steer", async () => {
@@ -1188,39 +1230,70 @@ test("auto-resume result merge keeps one highest-priority status per thread", ()
   );
 });
 
-test("runtime recovery retry scheduler runs bounded loaded-only passes", async () => {
+test("runtime recovery retry scheduler backs off until recovery completes", async () => {
   const scheduled = [];
+  const cleared = [];
   const warnings = [];
   let calls = 0;
 
-  const timers = scheduleRuntimeRecoveryFanoutRetries({
-    delaysMs: [1000, -1, Number.POSITIVE_INFINITY, 5000],
+  const schedule = scheduleRuntimeRecoveryFanoutRetries({
+    delaysMs: [1000, -1, Number.POSITIVE_INFINITY, 5000, 30000],
     runFanout: async () => {
       calls += 1;
       if (calls === 2) {
         throw new Error("late retry failed");
       }
+      return { retryable: calls < 4 };
     },
+    shouldRetry: (result) => result.retryable,
     setTimeoutFn: (callback, delayMs) => {
       scheduled.push({ callback, delayMs });
-      return `timer-${delayMs}`;
+      return `timer-${scheduled.length}`;
     },
+    clearTimeoutFn: (timer) => cleared.push(timer),
     logger: {
       warn: (...args) => warnings.push(args),
     },
   });
 
-  assert.deepEqual(timers, ["timer-1000", "timer-5000"]);
+  assert.deepEqual(scheduled.map((entry) => entry.delayMs), [1000]);
+  await scheduled[0].callback();
+  assert.deepEqual(scheduled.map((entry) => entry.delayMs), [1000, 5000]);
+  await scheduled[1].callback();
   assert.deepEqual(
     scheduled.map((entry) => entry.delayMs),
-    [1000, 5000],
+    [1000, 5000, 30000],
   );
-  await scheduled[0].callback();
-  await scheduled[1].callback();
+  await scheduled[2].callback();
+  assert.deepEqual(
+    scheduled.map((entry) => entry.delayMs),
+    [1000, 5000, 30000, 30000],
+  );
+  await scheduled[3].callback();
 
-  assert.equal(calls, 2);
+  assert.equal(calls, 4);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0][0], /delayed restart recovery fanout failed/);
+  assert.deepEqual(cleared, []);
+
+  schedule.cancel();
+  assert.deepEqual(cleared, []);
+});
+
+test("runtime recovery retry scheduler cancels its one pending timer", () => {
+  const cleared = [];
+  const schedule = scheduleRuntimeRecoveryFanoutRetries({
+    delaysMs: [1000, 5000],
+    runFanout: async () => ({ retryable: true }),
+    shouldRetry: (result) => result.retryable,
+    setTimeoutFn: () => "pending-timer",
+    clearTimeoutFn: (timer) => cleared.push(timer),
+  });
+
+  schedule.cancel();
+  schedule.cancel();
+
+  assert.deepEqual(cleared, ["pending-timer"]);
 });
 
 test("fallback recovery does not infer progress from matching history text", async () => {

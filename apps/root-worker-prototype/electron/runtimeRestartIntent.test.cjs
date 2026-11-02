@@ -680,7 +680,7 @@ test("completed restart recovery releases its claim when generic fanout fails", 
   );
 });
 
-test("participant recovery failure releases the claim before proof or requester recovery", async () => {
+test("participant recovery failure retains retry work after proof and requester recovery", async () => {
   await withStore(async (store) => {
     await store.accept(notification("restart-1"));
     await store.recordExpectedCandidate(
@@ -729,8 +729,8 @@ test("participant recovery failure releases the claim before proof or requester 
     assert.deepEqual(result.recoveryOutcomes[0].failedThreadIds, [
       "participant-1",
     ]);
-    assert.equal(proofInspections, 0);
-    assert.equal(requesterRecoveries, 0);
+    assert.equal(proofInspections, 1);
+    assert.equal(requesterRecoveries, 1);
     assert.equal(record.phase, "awaiting_candidate");
   });
 });
@@ -760,11 +760,9 @@ test("participant recovery diagnostics reject untyped and unbounded callback det
         });
       },
       recover: async () => {
-        throw new Error("requester recovery must stay blocked");
+        return undefined;
       },
-      inspectLauncherStatus: () => {
-        throw new Error("proof inspection must stay blocked");
-      },
+      inspectLauncherStatus: () => committedLauncherStatus(),
       hostInstanceId: "host-new",
       logger: { error: () => {}, warn: () => {} },
     });
@@ -779,6 +777,63 @@ test("participant recovery diagnostics reject untyped and unbounded callback det
       "participant-1",
     ]);
     assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
+  });
+});
+
+test("retry completes failed participants without repeating successful requester delivery", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-1"));
+    await store.recordExpectedCandidate(
+      "restart-1",
+      expectedCandidate,
+      "host-old",
+    );
+    await store.recordPrepareReport("restart-1", interruptedPrepareReport);
+    let participantAttempts = 0;
+    let requesterDeliveries = 0;
+    let requesterCompleted = false;
+    const controller = createRuntimeRestartController({
+      store,
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recoverParticipants: async () => {
+        participantAttempts += 1;
+        return {
+          failedThreadIds:
+            participantAttempts === 1 ? ["participant-thread"] : [],
+        };
+      },
+      recover: async () => {
+        if (!requesterCompleted) {
+          requesterDeliveries += 1;
+          requesterCompleted = true;
+        }
+      },
+      inspectLauncherStatus: () => committedLauncherStatus(),
+      hostInstanceId: "host-new",
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const first = await controller.recoverPending();
+    assert.deepEqual(first.failedThreadIds, ["thread-1"]);
+    assert.equal(
+      first.recoveryOutcomes[0].kind,
+      "participant_recovery_failed",
+    );
+    assert.equal(
+      first.recoveryOutcomes[0].outcomeProof.kind,
+      "committed_active",
+    );
+    assert.equal(requesterDeliveries, 1);
+    assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
+
+    const second = await controller.recoverPending();
+
+    assert.deepEqual(second.recoveredThreadIds, ["thread-1"]);
+    assert.equal(participantAttempts, 2);
+    assert.equal(requesterDeliveries, 1);
+    assert.deepEqual(await store.recoverable(), []);
   });
 });
 
@@ -829,12 +884,13 @@ test("requester recovery failure retries only the requester after participant pr
   });
 });
 
-test("participant recovery precedes committed fallback and source-recovered audit outcomes", async () => {
+test("proof precedes participant recovery and pending proof performs no delivery", async () => {
   const cases = [
     {
       name: "committed",
       status: committedLauncherStatus(),
       outcome: "committed_active",
+      participantRecoveries: 1,
       requesterRecoveries: 1,
       consumed: true,
     },
@@ -842,6 +898,7 @@ test("participant recovery precedes committed fallback and source-recovered audi
       name: "fallback",
       status: fallbackLauncherStatus(),
       outcome: "fallback",
+      participantRecoveries: 1,
       requesterRecoveries: 1,
       consumed: true,
     },
@@ -852,6 +909,7 @@ test("participant recovery precedes committed fallback and source-recovered audi
         launchInstanceId: "launch-old-restarted",
       }),
       outcome: "source_recovered_before_arm",
+      participantRecoveries: 0,
       requesterRecoveries: 0,
       consumed: false,
     },
@@ -891,7 +949,11 @@ test("participant recovery precedes committed fallback and source-recovered audi
       const result = await controller.recoverPending();
 
       assert.equal(result.recoveryOutcomes[0].kind, scenario.outcome);
-      assert.equal(order[0], "participant");
+      assert.equal(order[0], "proof");
+      assert.equal(
+        order.filter((step) => step === "participant").length,
+        scenario.participantRecoveries,
+      );
       assert.equal(
         order.filter((step) => step === "requester").length,
         scenario.requesterRecoveries,
@@ -1894,8 +1956,8 @@ test("crash between Host resume and Launcher commit remains retryable and idempo
 
     assert.equal(first.recoveryOutcomes[0].kind, "in_progress");
     assert.equal(second.recoveryOutcomes[0].kind, "in_progress");
-    assert.equal(participantRuns, 2);
-    assert.equal(participantSends, 1);
+    assert.equal(participantRuns, 0);
+    assert.equal(participantSends, 0);
     assert.equal(requesterRecoveries, 0);
     assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
 
@@ -1903,7 +1965,7 @@ test("crash between Host resume and Launcher commit remains retryable and idempo
     const completed = await controller.recoverPending();
 
     assert.deepEqual(completed.recoveredThreadIds, ["thread-1"]);
-    assert.equal(participantRuns, 3);
+    assert.equal(participantRuns, 1);
     assert.equal(participantSends, 1);
     assert.equal(requesterRecoveries, 1);
     assert.deepEqual(await store.recoverable(), []);
@@ -2067,4 +2129,180 @@ test("bootstrap recovery outcomes retain request-group identity across mixed pro
     assert.deepEqual(recovery.recoveredThreadIds, ["thread-committed"]);
     assert.equal((await store.recoverable()).length, 1);
   });
+});
+
+test("a newer restart cannot prune or consume an older partial occurrence", async () => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "runtime-restart-occurrence-test-"),
+  );
+  const filePath = path.join(directory, "intents.json");
+  const occurrenceA = {
+    requestId: "restart-a",
+    requestedByThreadId: "requester-a",
+    reason: "runtime update a",
+    phase: "awaiting_candidate",
+    createdAtMs: 1,
+    updatedAtMs: 2,
+    expectedActivationId: "activation-a",
+    expectedReleaseId: "release-a",
+    sourceGeneration,
+    handoffRecordedByHostInstanceId: "host-old",
+    prepareReport: {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "interrupted",
+          threadId: "participant-a",
+          provider: "native",
+          turnId: "turn-a",
+        },
+      ],
+    },
+  };
+  const consumedAudit = Array.from({ length: 31 }, (_, index) => ({
+    requestId: `consumed-${index}`,
+    requestedByThreadId: `audit-${index}`,
+    phase: "consumed",
+    outcomePhase: "completed",
+    createdAtMs: 10 + index,
+    updatedAtMs: 10 + index,
+  }));
+  await fs.writeFile(
+    filePath,
+    JSON.stringify({
+      version: 3,
+      records: [occurrenceA, ...consumedAudit],
+    }),
+    "utf8",
+  );
+
+  try {
+    const store = createRuntimeRestartIntentStore(filePath, { fs });
+    const occurrenceBExpectation = {
+      activationId: "activation-b",
+      releaseId: "release-b",
+      sourceGeneration,
+    };
+    const occurrenceBReport = {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "interrupted",
+          threadId: "participant-b",
+          provider: "native",
+          turnId: "turn-b",
+        },
+      ],
+    };
+    const executionController = createRuntimeRestartController({
+      store,
+      execute: async (_notification, handoff) => {
+        await handoff.markRuntimeRestartPrepared(occurrenceBReport);
+        await handoff.markExpectedRestartHandoffReady(occurrenceBExpectation);
+        return { ok: true, ...occurrenceBExpectation };
+      },
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const acceptedB = await executionController.handle(
+      notification("restart-b", "requester-a"),
+    );
+    assert.equal(acceptedB.coalesced, undefined);
+    assert.equal((await acceptedB.handoff).restarting, true);
+    await executionController.waitForIdle();
+
+    const afterB = await store.recoverable();
+    assert.deepEqual(
+      afterB.map((record) => record.requestId).sort(),
+      ["restart-a", "restart-b"],
+    );
+    assert.equal(
+      afterB.find((record) => record.requestId === "restart-a").prepareReport
+        .threads[0].turnId,
+      "turn-a",
+    );
+
+    const participantAttempts = [];
+    const participantMarkers = new Set();
+    const requesterMarkers = new Set();
+    const requesterDeliveries = [];
+    let failA = true;
+    const createRecoveryController = (recoveryStore, hostInstanceId) =>
+      createRuntimeRestartController({
+        store: recoveryStore,
+        execute: async () => {
+          throw new Error("recovery must not execute another restart");
+        },
+        recoverParticipants: async (record) => {
+          const marker = `${record.requestId}:${record.prepareReport.threads[0].turnId}`;
+          if (participantMarkers.has(marker)) {
+            return { failedThreadIds: [] };
+          }
+          participantAttempts.push(marker);
+          if (record.requestId === "restart-a" && failA) {
+            return { failedThreadIds: ["participant-a"] };
+          }
+          participantMarkers.add(marker);
+          return { failedThreadIds: [] };
+        },
+        recover: async (record) => {
+          if (!requesterMarkers.has(record.requestId)) {
+            requesterMarkers.add(record.requestId);
+            requesterDeliveries.push(record.requestId);
+          }
+        },
+        inspectLauncherStatus: (record) =>
+          committedLauncherStatus({
+            activationId:
+              record.requestId === "restart-a"
+                ? "activation-a"
+                : "activation-b",
+            releaseId:
+              record.requestId === "restart-a" ? "release-a" : "release-b",
+          }),
+        hostInstanceId,
+        logger: { error: () => {}, warn: () => {} },
+      });
+
+    const firstRecovery = await createRecoveryController(
+      store,
+      "host-new",
+    ).recoverPending();
+    assert.deepEqual(firstRecovery.failedThreadIds, ["requester-a"]);
+    assert.deepEqual(firstRecovery.recoveredThreadIds, ["requester-a"]);
+    assert.deepEqual(
+      (await store.recoverable()).map((record) => record.requestId),
+      ["restart-a"],
+    );
+    assert.deepEqual(participantAttempts, [
+      "restart-a:turn-a",
+      "restart-b:turn-b",
+    ]);
+    assert.deepEqual(requesterDeliveries, ["restart-a", "restart-b"]);
+
+    failA = false;
+    const reloadedStore = createRuntimeRestartIntentStore(filePath, { fs });
+    const secondRecovery = await createRecoveryController(
+      reloadedStore,
+      "host-newer",
+    ).recoverPending();
+
+    assert.deepEqual(secondRecovery.recoveredThreadIds, ["requester-a"]);
+    assert.deepEqual(secondRecovery.failedThreadIds, []);
+    assert.deepEqual(await reloadedStore.recoverable(), []);
+    assert.deepEqual(participantAttempts, [
+      "restart-a:turn-a",
+      "restart-b:turn-b",
+      "restart-a:turn-a",
+    ]);
+    assert.deepEqual([...participantMarkers].sort(), [
+      "restart-a:turn-a",
+      "restart-b:turn-b",
+    ]);
+    assert.deepEqual(requesterDeliveries, ["restart-a", "restart-b"]);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
 });

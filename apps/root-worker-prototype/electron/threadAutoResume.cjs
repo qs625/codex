@@ -297,25 +297,53 @@ function scheduleRuntimeRecoveryFanoutRetries({
   delaysMs = [],
   logger = console,
   runFanout,
+  shouldRetry = () => false,
   setTimeoutFn = setTimeout,
+  clearTimeoutFn = clearTimeout,
 } = {}) {
   if (typeof runFanout !== "function" || typeof setTimeoutFn !== "function") {
-    return [];
+    return { cancel() {} };
   }
-  return delaysMs
-    .filter((delayMs) => Number.isFinite(delayMs) && delayMs >= 0)
-    .map((delayMs) =>
-      setTimeoutFn(() => {
-        return Promise.resolve()
-          .then(() => runFanout())
-          .catch((error) => {
-            logger.warn?.(
-              "[prototype] delayed restart recovery fanout failed",
-              JSON.stringify({ message: errorMessage(error) }),
-            );
-          });
-      }, delayMs),
-    );
+  const retryDelays = delaysMs.filter(
+    (delayMs) => Number.isFinite(delayMs) && delayMs >= 0,
+  );
+  let cancelled = false;
+  let timer = null;
+  let attempt = 0;
+
+  const scheduleNext = () => {
+    if (cancelled || retryDelays.length === 0) {
+      return;
+    }
+    const delayMs = retryDelays[Math.min(attempt, retryDelays.length - 1)];
+    attempt += 1;
+    timer = setTimeoutFn(async () => {
+      timer = null;
+      try {
+        const result = await runFanout();
+        if (!cancelled && shouldRetry(result)) {
+          scheduleNext();
+        }
+      } catch (error) {
+        logger.warn?.(
+          "[prototype] delayed restart recovery fanout failed",
+          JSON.stringify({ message: errorMessage(error) }),
+        );
+        scheduleNext();
+      }
+    }, delayMs);
+  };
+
+  scheduleNext();
+  return {
+    cancel() {
+      cancelled = true;
+      if (timer !== null && typeof clearTimeoutFn === "function") {
+        clearTimeoutFn(timer);
+        timer = null;
+      }
+    },
+  };
 }
 
 function mergeAutoResumeResults(...results) {
@@ -344,6 +372,43 @@ function mergeAutoResumeResults(...results) {
     failedThreadIds,
     errors: errors.filter((error) => finalFailedThreadIds.has(error?.threadId)),
     focusThreadId,
+  };
+}
+
+async function deliverRestartParticipantsSettled({
+  autoResumeCoordinator,
+  participants = [],
+  recoveryOccurrenceId,
+} = {}) {
+  const deliveries = participants.map(({ threadId, turnId }) =>
+    autoResumeCoordinator.deliverRestartParticipantRecovery({
+      threadId,
+      turnId,
+      recoveryOccurrenceId,
+    }),
+  );
+  const settled = await Promise.allSettled(deliveries);
+  const resumedThreadIds = [];
+  const failedThreadIds = [];
+  const errors = [];
+  for (const [index, result] of settled.entries()) {
+    const threadId = participants[index]?.threadId;
+    if (result.status === "fulfilled") {
+      resumedThreadIds.push(threadId);
+      continue;
+    }
+    failedThreadIds.push(threadId);
+    errors.push({
+      threadId,
+      message: errorMessage(result.reason),
+    });
+  }
+  return {
+    resumedThreadIds,
+    skippedThreadIds: [],
+    failedThreadIds,
+    errors,
+    focusThreadId: resumedThreadIds[0] ?? null,
   };
 }
 
@@ -723,6 +788,7 @@ module.exports = {
   createDurableRequesterInputSender,
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
+  deliverRestartParticipantsSettled,
   hasDurableRuntimeRestartRecovery,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
