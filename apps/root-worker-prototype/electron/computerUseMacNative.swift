@@ -1921,16 +1921,21 @@ func exactForegroundRecipient(
 ) -> (ok: Bool, evidence: [String: Any]) {
   let workspace = NSWorkspace.shared.frontmostApplication
   let focused = accessibilityFocusedApplication()
-  let focusedWindow = focused.flatMap {
-    focusedWindowElement(pid: $0.processIdentifier)
-  }
-  let focusedSummary = focusedWindow.map {
+  let directFocusedWindow = focusedWindowElement(pid: target.processIdentifier)
+  let focusedSummary = directFocusedWindow.map {
     windowSummary($0, pid: target.processIdentifier)
   }
   let focusedWindowId = number(focusedSummary?["windowId"]).map(Int.init)
   let ok = workspace?.processIdentifier == target.processIdentifier &&
-    focused?.processIdentifier == target.processIdentifier &&
+    (focused == nil || focused?.processIdentifier == target.processIdentifier) &&
     focusedWindowId == windowId
+  var verifiedBy = [
+    "workspace-frontmost-application",
+    "direct-application-focused-exact-window",
+  ]
+  if focused != nil {
+    verifiedBy.append("system-focused-application")
+  }
   return (
     ok,
     [
@@ -1941,13 +1946,169 @@ func exactForegroundRecipient(
       "workspaceFrontmostPid": workspace.map { Int($0.processIdentifier) } as Any,
       "systemFocusedPid": focused.map { Int($0.processIdentifier) } as Any,
       "systemFocusedWindowId": focusedWindowId as Any,
-      "verifiedBy": [
-        "workspace-frontmost-application",
-        "system-focused-application",
-        "system-focused-exact-window",
-      ],
+      "systemFocusedApplicationLookup": focused == nil ? "unavailable" : "available",
+      "verifiedBy": verifiedBy,
     ]
   )
+}
+
+struct ExactWindowForegroundFact {
+  let processIdentifier: pid_t
+  let bundleIdentifier: String
+  let windowId: Int
+  let geometry: [String: Double]
+}
+
+func exactForegroundWindowFact() -> ExactWindowForegroundFact? {
+  let systemFocused = accessibilityFocusedApplication()
+  guard let app = NSWorkspace.shared.frontmostApplication,
+    app.activationPolicy == .regular,
+    let bundleIdentifier = app.bundleIdentifier,
+    systemFocused == nil || systemFocused?.processIdentifier == app.processIdentifier,
+    let window = focusedWindowElement(pid: app.processIdentifier),
+    let summaryWindowId = number(
+      windowSummary(window, pid: app.processIdentifier)["windowId"]
+    ).map(Int.init),
+    let geometry = axRect(window)
+  else {
+    return nil
+  }
+  return ExactWindowForegroundFact(
+    processIdentifier: app.processIdentifier,
+    bundleIdentifier: bundleIdentifier,
+    windowId: summaryWindowId,
+    geometry: geometry
+  )
+}
+
+func exactForegroundWindowFactMatches(_ expected: ExactWindowForegroundFact) -> Bool {
+  guard let current = exactForegroundWindowFact() else {
+    return false
+  }
+  return current.processIdentifier == expected.processIdentifier &&
+    current.bundleIdentifier == expected.bundleIdentifier &&
+    current.windowId == expected.windowId &&
+    coordinateRectsMatch(current.geometry, expected.geometry, tolerance: 0)
+}
+
+func activateExactWindowForBoundAction(
+  targetPid: pid_t,
+  bundleIdentifier: String,
+  windowId: Int,
+  expectedGeometry: [String: Double],
+  original: ExactWindowForegroundFact?,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?
+) -> (ok: Bool, evidence: [String: Any]) {
+  guard AXIsProcessTrusted(),
+    let target = NSWorkspace.shared.runningApplications.first(where: {
+      $0.processIdentifier == targetPid &&
+        $0.bundleIdentifier == bundleIdentifier
+    }),
+    let selection = preferredWindow(pid: targetPid, explicitWindowId: windowId),
+    number(selection.summary["windowId"]).map(Int.init) == windowId,
+    selection.summary["minimized"] as? Bool != true,
+    let geometry = axRect(selection.element),
+    coordinateRectsMatch(geometry, expectedGeometry, tolerance: 0)
+  else {
+    return (
+      false,
+      [
+        "verified": false,
+        "code": "foreground-lease-target-mismatch",
+        "message": "The bound exact application/window identity or geometry changed before activation.",
+      ]
+    )
+  }
+
+  let alreadyForeground = exactForegroundRecipient(target: target, windowId: windowId)
+  let alreadyVisible = exactWindowVisibility(
+    targetPid: targetPid,
+    windowId: windowId,
+    bounds: geometry,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  if alreadyForeground.ok && alreadyVisible.ok {
+    return (
+      true,
+      [
+        "verified": true,
+        "activated": false,
+        "recipient": alreadyForeground.evidence,
+        "visibility": alreadyVisible.evidence,
+      ]
+    )
+  }
+  _ = original
+  return (
+    false,
+    [
+      "verified": false,
+      "code": "cooperative-foreground-activation-required",
+      "message": "A background exact target must be activated cooperatively by the source application before native dispatch.",
+      "activationAttempted": false,
+    ]
+  )
+}
+
+func restoreExactWindowAfterBoundAction(
+  original: ExactWindowForegroundFact?,
+  targetPid: pid_t,
+  targetWindowId: Int,
+  requireExactTargetWindow: Bool = true
+) -> [String: Any] {
+  guard let original = original else {
+    return ["status": "skipped", "reason": "original-exact-window-unavailable"]
+  }
+  if original.processIdentifier == targetPid && original.windowId == targetWindowId {
+    return ["status": "skipped", "reason": "target-was-original-foreground"]
+  }
+  guard let target = NSWorkspace.shared.runningApplications.first(where: {
+    $0.processIdentifier == targetPid
+  }) else {
+    return ["status": "skipped", "reason": "foreground-changed-before-restore"]
+  }
+  let targetStillOwnsForeground = requireExactTargetWindow
+    ? exactForegroundRecipient(target: target, windowId: targetWindowId).ok
+    : partialForegroundRecipient(targetPid: targetPid)
+  guard targetStillOwnsForeground else {
+    return ["status": "skipped", "reason": "foreground-changed-before-restore"]
+  }
+  guard let app = NSWorkspace.shared.runningApplications.first(where: {
+    $0.processIdentifier == original.processIdentifier &&
+      $0.bundleIdentifier == original.bundleIdentifier
+  }),
+    let selection = preferredWindow(
+      pid: original.processIdentifier,
+      explicitWindowId: original.windowId
+    ),
+    number(selection.summary["windowId"]).map(Int.init) == original.windowId,
+    selection.summary["minimized"] as? Bool != true,
+    let geometry = axRect(selection.element),
+    coordinateRectsMatch(geometry, original.geometry, tolerance: 0)
+  else {
+    return ["status": "skipped", "reason": "original-exact-window-unavailable"]
+  }
+  let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow
+    ? exactForegroundRecipient(target: target, windowId: targetWindowId).ok
+    : partialForegroundRecipient(targetPid: targetPid)
+  guard targetStillOwnsForegroundBeforeRestore else {
+    return ["status": "skipped", "reason": "foreground-changed-before-restore"]
+  }
+  _ = app
+  _ = selection
+  return [
+    "status": "skipped",
+    "reason": "source-owned-cooperative-restoration-required",
+  ]
+}
+
+func partialForegroundRecipient(targetPid: pid_t) -> Bool {
+  let systemFocused = accessibilityFocusedApplication()
+  return NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid &&
+    (systemFocused == nil || systemFocused?.processIdentifier == targetPid) &&
+    focusedWindowElement(pid: targetPid) != nil
 }
 
 func exactWindowPointVisibility(
@@ -3076,6 +3237,19 @@ func verifiedCoordinateFallback(
     )
     return
   }
+  guard let selection = preferredWindow(
+    pid: target.processIdentifier,
+    explicitWindowId: windowId
+  ), number(selection.summary["windowId"]).map(Int.init) == windowId,
+    let bounds = axRect(selection.element) else {
+    unsupportedDispatch(
+      "Coordinate fallback requires the bound exact window geometry; nothing was dispatched.",
+      method: method,
+      visibility: visibility,
+      code: "coordinate-window-geometry-unavailable"
+    )
+    return
+  }
   let initialRecipient = exactForegroundCoordinateRecipient(
     target: target,
     windowId: windowId,
@@ -3083,13 +3257,23 @@ func verifiedCoordinateFallback(
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId
   )
-  guard initialRecipient.ok else {
+  let initialVisibility = exactWindowVisibility(
+    targetPid: target.processIdentifier,
+    windowId: windowId,
+    bounds: bounds,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  guard initialRecipient.ok, initialVisibility.ok else {
     unsupportedDispatch(
       "Coordinate fallback requires a verified foreground exact-window recipient; background or occluded targets are not dispatched.",
       method: method,
       visibility: visibility,
       code: "verified-foreground-recipient-required",
-      extra: ["recipientInitial": initialRecipient.evidence]
+      extra: [
+        "recipientInitial": initialRecipient.evidence,
+        "visibilityInitial": initialVisibility.evidence,
+      ]
     )
     return
   }
@@ -3121,7 +3305,14 @@ func verifiedCoordinateFallback(
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId
   )
-  guard dispatchRecipient.ok else {
+  let dispatchVisibility = exactWindowVisibility(
+    targetPid: target.processIdentifier,
+    windowId: windowId,
+    bounds: bounds,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  guard dispatchRecipient.ok, dispatchVisibility.ok else {
     unsupportedDispatch(
       "Coordinate recipient focus drifted while preparing the event; nothing was dispatched.",
       method: method,
@@ -3130,6 +3321,7 @@ func verifiedCoordinateFallback(
       extra: [
         "recipientInitial": initialRecipient.evidence,
         "recipientBefore": dispatchRecipient.evidence,
+        "visibilityBefore": dispatchVisibility.evidence,
       ]
     )
     return
@@ -5754,6 +5946,15 @@ func mcpRunAction(
   session.hasActiveLease = true
   defer { session.hasActiveLease = false }
   let normalized = try normalizeMcpAction(action)
+  let actionType = normalized["type"] as? String ?? ""
+  let foregroundLeaseEligible = bindingGuard != nil &&
+    (actionType == "click" ||
+      ["type", "typeText", "key", "pressKey", "hotkey"].contains(actionType))
+  var foregroundLeaseOriginal: ExactWindowForegroundFact?
+  var foregroundLeaseTargetPid: pid_t?
+  var foregroundLeaseTargetWindowId: Int?
+  var foregroundLeaseActivation: [String: Any]?
+  var foregroundLeaseRestoration: [String: Any]?
   let observationSucceeded = observeMcpSession(session, reason: "pre-action")
   let beforeObservation = session.observation
   var dispatchObservation = session.observation
@@ -5850,7 +6051,58 @@ func mcpRunAction(
   var errorMessage: String?
   var finalPolicy = policy
   do {
-    if bindingGuard?["element"] != nil {
+    if foregroundLeaseEligible {
+      guard let identity = session.bindingIdentity,
+        let targetPid = number(identity["processIdentifier"]).map(pid_t.init),
+        let bundleIdentifier = identity["bundleIdentifier"] as? String,
+        let targetWindowId = number(identity["windowId"]).map(Int.init),
+        let geometry = bindingGuard?["geometry"] as? [String: Any],
+        let expectedX = number(geometry["x"]),
+        let expectedY = number(geometry["y"]),
+        let expectedWidth = number(geometry["width"]),
+        let expectedHeight = number(geometry["height"])
+      else {
+        throw McpServerError(
+          code: -32602,
+          message: "Foreground activation requires a fresh exact-window binding and geometry guard"
+        )
+      }
+      foregroundLeaseOriginal = exactForegroundWindowFact()
+      foregroundLeaseTargetPid = targetPid
+      foregroundLeaseTargetWindowId = targetWindowId
+      let expectedGeometry = [
+        "x": expectedX,
+        "y": expectedY,
+        "width": expectedWidth,
+        "height": expectedHeight,
+      ]
+      let activation = activateExactWindowForBoundAction(
+        targetPid: targetPid,
+        bundleIdentifier: bundleIdentifier,
+        windowId: targetWindowId,
+        expectedGeometry: expectedGeometry,
+        original: foregroundLeaseOriginal,
+        trustedOverlayPid: number(session.overlay["hostProcessIdentifier"]).map(pid_t.init),
+        trustedOverlayWindowId: number(session.overlay["hostWindowId"]).map(Int.init)
+      )
+      foregroundLeaseActivation = activation.evidence
+      guard activation.ok else {
+        throw McpServerError(
+          code: -32602,
+          message: activation.evidence["message"] as? String ??
+            "The bound exact window could not acquire a verified foreground lease"
+        )
+      }
+      guard observeMcpSession(session, reason: "pre-dispatch-foreground") else {
+        throw McpServerError(
+          code: -32602,
+          message: session.error?["message"] as? String ??
+            "Foreground lease re-observation failed"
+        )
+      }
+      dispatchObservation = session.observation
+      try mcpValidateBindingGuard(bindingGuard ?? [:], session: session)
+    } else if bindingGuard?["element"] != nil {
       guard observeMcpSession(session, reason: "pre-dispatch") else {
         throw McpServerError(
           code: -32602,
@@ -5888,16 +6140,42 @@ func mcpRunAction(
     status = "failed"
     errorMessage = "\(error)"
   }
-  let postObservationSucceeded = observeMcpSession(session, reason: "post-action")
+  if foregroundLeaseActivation?["verified"] as? Bool == true {
+    usleep(1_000_000)
+  }
+  let postObservationSucceeded = observeMcpSession(
+    session,
+    reason: foregroundLeaseActivation == nil
+      ? "post-action"
+      : "post-action-target-settle"
+  )
   let postObservationError = postObservationSucceeded ? nil : session.error
   var evidence = mcpActionEvidence(rawEvidence, before: dispatchObservation)
   let postActionVisual = mcpPostActionVisualFeedback(
-    mode: postActionVisualMode,
+    mode: foregroundLeaseActivation == nil ? postActionVisualMode : "always",
     status: status,
     evidence: evidence,
     session: session,
     postObservationSucceeded: postObservationSucceeded
   )
+  if let targetPid = foregroundLeaseTargetPid,
+    let targetWindowId = foregroundLeaseTargetWindowId {
+    foregroundLeaseRestoration = restoreExactWindowAfterBoundAction(
+      original: foregroundLeaseOriginal,
+      targetPid: targetPid,
+      targetWindowId: targetWindowId
+    )
+    if var evidenceObject = evidence as? [String: Any] {
+      evidenceObject["foregroundLease"] = [
+        "activation": foregroundLeaseActivation as Any,
+        "settleWindowMs": 1_000,
+        "postTargetObservationCaptured": postObservationSucceeded,
+        "restoration": foregroundLeaseRestoration as Any,
+        "businessConsumptionAcknowledged": false,
+      ]
+      evidence = evidenceObject
+    }
+  }
   let visualPoint = mcpVisualPoint(action: normalized, evidence: evidence)
   if !postObservationSucceeded {
     evidence = mcpEvidenceWithVisualProof(
@@ -8534,7 +8812,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "name": "computer.act",
       "description": "Run a typed Computer Use action through the shared safety policy, permission gate, and audit trail.",
       "inputSchema": objectSchema([
-        "action": ["type": "object", "description": "Computer Use action. click accepts finite x/y screen coordinates from the referenced fresh observation, prefers semantic AX, and narrowly permits a foreground exact-window coordinate fallback. typeText sends one bounded Unicode event payload; key/pressKey support Enter, Escape, Tab, arrows, delete, space, and mapped keys; hotkey adds command/shift/option/control modifiers. Keyboard fallback requires a fresh exact foreground window observation, unchanged geometry, full-window WindowServer visibility, Accessibility and Screen Recording permissions, secure input disabled, and stable recipient proof before/after. pressText remains a semantic text-match press; setText and selectText remain target-bound Accessibility actions; supported confirmText uses AXConfirm. Paste and unsupported pointer actions fail closed with a typed unsupported result. Successful keyboard dispatch never claims application consumption.", "additionalProperties": true],
+        "action": ["type": "object", "description": "Computer Use action. A bound click from a fresh observation may acquire a temporary exact-window foreground lease, revalidate identity, geometry, and full visibility, prefer semantic AX, and narrowly use the existing coordinate fallback. Bound keyboard actions may use the same lease; unbound keyboard actions never activate another app. typeText sends one bounded Unicode event payload; key/pressKey support Enter, Escape, Tab, arrows, delete, space, and mapped keys; hotkey adds command/shift/option/control modifiers. Keyboard fallback still requires unchanged geometry, full-window WindowServer visibility, Accessibility and Screen Recording permissions, secure input disabled, and stable recipient proof before/after. The lease captures target post-action evidence before conditionally restoring the original exact window, and never moves the system cursor. pressText remains a semantic text-match press; setText and selectText remain target-bound Accessibility actions; supported confirmText uses AXConfirm. Paste and unsupported pointer actions fail closed with a typed unsupported result. A successful dispatch or one-second UI settle window never claims application or business-layer consumption.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "bindingToken": stringSchema("Opaque binding token returned by computer.bind_app."),
         "observationId": stringSchema("Observation id returned for the current binding generation. Required for coordinate and keyboard actions."),

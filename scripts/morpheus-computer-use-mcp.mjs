@@ -13,6 +13,9 @@ const {
   COMPUTER_USE_OVERLAY_SOCKET_ENV,
   createComputerUseOverlayBridgeClient,
 } = require(resolveComputerUseOverlayBridgeModule());
+const {
+  createComputerUseActivationBridgeClient,
+} = require(resolveComputerUseActivationBridgeModule());
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -198,7 +201,7 @@ const TOOL_DEFINITIONS = [
         action: {
           type: "object",
           description:
-            "Computer Use action. click accepts finite x/y screen coordinates from the referenced fresh observation, prefers semantic AX, and narrowly permits a foreground exact-window coordinate fallback. typeText sends one bounded Unicode event payload; key/pressKey support Enter, Escape, Tab, arrows, delete, space, and mapped keys; hotkey adds command/shift/option/control modifiers. Keyboard fallback requires a fresh exact foreground window observation, unchanged geometry, full-window WindowServer visibility, Accessibility and Screen Recording permissions, secure input disabled, and stable recipient proof before/after. pressText remains a semantic text-match press; setText and selectText remain target-bound Accessibility actions; supported confirmText uses AXConfirm. Paste and unsupported pointer actions fail closed with a typed unsupported result. Successful keyboard dispatch never claims application consumption.",
+            "Computer Use action. A bound click from a fresh observation may acquire a temporary exact-window foreground lease, revalidate identity, geometry, and full visibility, prefer semantic AX, and narrowly use the existing coordinate fallback. Bound keyboard actions may use the same lease; unbound keyboard actions never activate another app. typeText sends one bounded Unicode event payload; key/pressKey support Enter, Escape, Tab, arrows, delete, space, and mapped keys; hotkey adds command/shift/option/control modifiers. Keyboard fallback still requires unchanged geometry, full-window WindowServer visibility, Accessibility and Screen Recording permissions, secure input disabled, and stable recipient proof before/after. The lease captures target post-action evidence before conditionally restoring the original exact window, and never moves the system cursor. pressText remains a semantic text-match press; setText and selectText remain target-bound Accessibility actions; supported confirmText uses AXConfirm. Paste and unsupported pointer actions fail closed with a typed unsupported result. A successful dispatch or one-second UI settle window never claims application or business-layer consumption.",
           additionalProperties: true,
         },
         sessionId: stringSchema(
@@ -277,6 +280,8 @@ const TOOL_DEFINITIONS = [
 
 export function createComputerUseMcpServer(options = {}) {
   const managerFactory = options.managerFactory ?? defaultManagerFactory;
+  const activationClient =
+    options.activationClient ?? createComputerUseActivationBridgeClient();
   const sessions = new Map();
   const sessionOperations = new Map();
   let bindingCommit = Promise.resolve();
@@ -515,7 +520,14 @@ export function createComputerUseMcpServer(options = {}) {
         maxMatches: args.maxMatches,
       };
       return formatToolResult(
-        await runActionTool({ name, action, args, managerFactory, sessions }),
+        await runActionTool({
+          name,
+          action,
+          args,
+          activationClient,
+          managerFactory,
+          sessions,
+        }),
         args,
       );
     }
@@ -526,6 +538,7 @@ export function createComputerUseMcpServer(options = {}) {
           name,
           action: requireObject(args.action, "action"),
           args,
+          activationClient,
           managerFactory,
           sessions,
         }),
@@ -794,7 +807,14 @@ async function permissionsStatus({ args, managerFactory, diagnosticsFactory }) {
   }
 }
 
-async function runActionTool({ name, action, args, managerFactory, sessions }) {
+async function runActionTool({
+  name,
+  action,
+  args,
+  activationClient,
+  managerFactory,
+  sessions,
+}) {
   if (Object.prototype.hasOwnProperty.call(action, "executionMode")) {
     throw jsonRpcError(
       -32602,
@@ -816,29 +836,166 @@ async function runActionTool({ name, action, args, managerFactory, sessions }) {
     axDetail: args.axDetail,
   });
   const traceCursor = managerTraceCursor(session.manager);
-  const state = await session.manager.act(prepared.action, {
-    guard: prepared.guard,
-    postActionVisual: normalizePostActionVisual(args.postActionVisual),
-  });
+  let targetFact = null;
+  let activation = null;
+  let restoration = null;
+  async function acquireForegroundLease(freshState) {
+    if (
+      !session.bindingToken ||
+      !actionMayNeedForegroundLease(prepared.action)
+    ) {
+      return;
+    }
+    validateFreshLeaseState(session, freshState, prepared.guard);
+    targetFact = activationTargetFactFromState(freshState);
+    if (stateHasExactForegroundTarget(freshState)) {
+      return;
+    }
+    try {
+      activation = await activationClient.activate(targetFact);
+    } catch (error) {
+      activation = {
+        ok: false,
+        status: "unavailable",
+        code: "activation-bridge-unavailable",
+        error: errorMessage(error),
+      };
+    }
+    if (
+      activation?.code === "activation-bridge-timeout" &&
+      typeof activation.leaseId === "string"
+    ) {
+      let reconciliation;
+      try {
+        const terminal = await activationClient.query(
+          targetFact,
+          activation.leaseId,
+        );
+        if (terminal?.ok === true) {
+          const restorationAfterTimeout = await activationClient.restore(
+            targetFact,
+            activation.leaseId,
+          );
+          reconciliation = {
+            terminal,
+            restoration: restorationAfterTimeout,
+          };
+        } else {
+          reconciliation = { terminal };
+        }
+      } catch (error) {
+        reconciliation = {
+          ok: false,
+          status: "reconciliation-required",
+          code: "activation-reconciliation-failed",
+          error: errorMessage(error),
+        };
+      }
+      const safelyReconciled =
+        reconciliation?.terminal?.status === "rejected" ||
+        reconciliation?.restoration?.ok === true;
+      activation = {
+        ...activation,
+        status: safelyReconciled
+          ? "reconciled-without-dispatch"
+          : "reconciliation-required",
+        reconciliation,
+      };
+    }
+    if (activation?.ok !== true) {
+      const reconciliationRequired =
+        activation?.status === "reconciliation-required";
+      const error = new Error(
+        reconciliationRequired
+          ? "Cooperative activation may have occurred, but safe restoration could not be reconciled; do not retry automatically."
+          : "The exact target window could not acquire a cooperative foreground lease.",
+      );
+      error.computerUseActivation = activation;
+      throw error;
+    }
+  }
+  let state;
+  try {
+    state = await session.manager.act(prepared.action, {
+      beforeDispatch: acquireForegroundLease,
+      guard: prepared.guard,
+      postActionVisual: normalizePostActionVisual(args.postActionVisual),
+    });
+  } finally {
+    if (activation?.ok === true) {
+      try {
+        restoration = await activationClient.restore(
+          targetFact,
+          activation.leaseId,
+        );
+      } catch (error) {
+        restoration = {
+          ok: false,
+          status: "failed",
+          code: "activation-restore-client-failed",
+          error: errorMessage(error),
+        };
+      }
+    }
+  }
   const traceItem = newTraceItemForAction(
     state,
     prepared.action,
     traceCursor,
   );
+  const restorationUncertain =
+    activation?.ok === true && restoration?.ok !== true;
+  const actionDispatched = traceItem?.evidence?.dispatched;
+  const restorationCode =
+    restoration?.code ?? "activation-restore-unconfirmed";
+  const finalEvidence = restorationUncertain
+    ? {
+        ...(traceItem?.evidence ?? {}),
+        retrySafe: false,
+        reconciliationRequired: true,
+        partialSideEffect: {
+          kind: "foreground-restoration-unconfirmed",
+          actionDispatched:
+            actionDispatched === true
+              ? true
+              : actionDispatched === false
+                ? false
+                : undefined,
+          restorationConfirmed: false,
+          restorationCode,
+        },
+        foregroundRestoration: {
+          status: restoration?.status ?? "failed",
+          code: restorationCode,
+        },
+      }
+    : traceItem?.evidence ?? null;
   return {
-    ok: true,
+    ok: !restorationUncertain,
     tool: name,
     sessionId: session.id,
     action: redactAction(prepared.action),
     binding: session.bindingToken
       ? compactBindingFact(session.bindingToken, session.bindingIdentity)
       : null,
-    status: traceItem?.status ?? "completed",
+    status: restorationUncertain
+      ? "reconciliation-required"
+      : traceItem?.status ?? "completed",
     policy: traceItem?.policy ?? null,
-    evidence: traceItem?.evidence ?? null,
+    evidence: finalEvidence,
+    foregroundLease:
+      activation || restoration
+        ? { activation, restoration }
+        : null,
     audit: traceItem?.audit ?? null,
     postActionVisual: traceItem?.postActionVisual ?? null,
-    error: traceItem?.error ?? null,
+    error: restorationUncertain
+      ? actionDispatched === true
+        ? "The action was dispatched, but restoration of the source foreground window is unconfirmed; do not retry automatically."
+        : actionDispatched === false
+          ? "The action was not dispatched, but cooperative foreground activation occurred and source restoration is unconfirmed; do not retry automatically."
+          : "The action may have been dispatched and source foreground restoration is unconfirmed; do not retry automatically."
+      : traceItem?.error ?? null,
     permissions: permissionsFromState(state),
     state: sanitizeState(state, {
       ...args,
@@ -1150,6 +1307,60 @@ function exactBindingIdentity(state) {
     windowId,
     window,
   };
+}
+
+function actionMayNeedForegroundLease(action) {
+  return [
+    "click",
+    "type",
+    "typeText",
+    "key",
+    "pressKey",
+    "hotkey",
+  ].includes(action?.type);
+}
+
+function activationTargetFactFromState(state) {
+  const identity = exactBindingIdentity(state);
+  const geometry = windowGeometry(identity?.window);
+  if (!identity || !validGeometry(geometry)) {
+    throw new Error(
+      "Cooperative activation requires a fresh exact target window fact",
+    );
+  }
+  return {
+    processIdentifier: identity.processIdentifier,
+    bundleIdentifier: identity.bundleIdentifier,
+    windowId: identity.windowId,
+    geometry,
+  };
+}
+
+function stateHasExactForegroundTarget(state) {
+  const proof =
+    state?.observation?.recipientProof ?? state?.recipientProof ?? null;
+  return proof?.verified === true;
+}
+
+function validateFreshLeaseState(session, state, guard) {
+  const identity = exactBindingIdentity(state);
+  const geometry = windowGeometry(identity?.window);
+  if (
+    !sameBindingIdentity(identity, session.bindingIdentity) ||
+    !validGeometry(geometry) ||
+    !validGeometry(guard?.geometry) ||
+    !sameGeometry(geometry, guard.geometry)
+  ) {
+    throw new Error(
+      "The exact target identity or geometry changed before cooperative activation",
+    );
+  }
+}
+
+function sameGeometry(left, right) {
+  return ["x", "y", "width", "height"].every(
+    (key) => left[key] === right[key],
+  );
 }
 
 function sameBindingIdentity(left, right) {
@@ -1588,8 +1799,14 @@ function compactActionResult(result) {
     "range",
     "waitMs",
     "dispatched",
+    "dispatchState",
+    "retrySafe",
+    "reconciliationRequired",
   ]) {
     assignIfPresent(compact, key, evidence[key]);
+  }
+  if (evidence.partialSideEffect) {
+    compact.partialSideEffect = pruneEmpty(evidence.partialSideEffect);
   }
   if (evidence.matchedElement) {
     compact.control = compactControl(evidence.matchedElement);
@@ -2024,14 +2241,10 @@ function enforceAppInterfaceBudget(value, budgetBytes) {
         policy: essential.policy
           ? boundCompactUtf8Strings(essential.policy, causeStringBudget)
           : undefined,
-        result: essential.result?.limitation
-          ? {
-              limitation: boundCompactUtf8Strings(
-                essential.result.limitation,
-                causeStringBudget,
-              ),
-            }
-          : undefined,
+        result: minimalPartialSafetyResult(
+          essential.result,
+          causeStringBudget,
+        ),
         safetyEvidence: evidence,
         execution: essential.execution
           ? { executed: essential.execution.executed }
@@ -2041,6 +2254,17 @@ function enforceAppInterfaceBudget(value, budgetBytes) {
         return safetyCandidate;
       }
     }
+  }
+  const partialSafety = minimalPartialSafetyResult(essential.result, 4);
+  if (partialSafety) {
+    return {
+      protocol: "computer-use-facts-v1",
+      ok: false,
+      tool: value?.tool ?? "computer.unknown",
+      status: value?.status ?? "reconciliation-required",
+      action: essential.action,
+      result: partialSafety,
+    };
   }
   return {
     protocol: "computer-use-facts-v1",
@@ -2066,6 +2290,10 @@ function compactFallbackResult(result) {
     matchStatus: result.matchStatus,
     matchCount: result.matchCount,
     dispatched: result.dispatched,
+    dispatchState: result.dispatchState,
+    retrySafe: result.retrySafe,
+    reconciliationRequired: result.reconciliationRequired,
+    partialSideEffect: result.partialSideEffect,
     limitation: result.limitation,
     executionEvidence: result.executionEvidence,
     recipient: result.recipient,
@@ -2179,6 +2407,10 @@ function essentialCompactFacts(value) {
       ? {
           ok: value.result.ok,
           dispatched: value.result.dispatched,
+          dispatchState: value.result.dispatchState,
+          retrySafe: value.result.retrySafe,
+          reconciliationRequired: value.result.reconciliationRequired,
+          partialSideEffect: value.result.partialSideEffect,
           limitation: limitation
             ? { code: limitation.code, message: limitation.message }
             : undefined,
@@ -2247,6 +2479,22 @@ function essentialRecipientEvidence(recipient) {
     after: stageFact(recipient.after),
   });
   return Object.keys(fact).length > 0 ? fact : undefined;
+}
+
+function minimalPartialSafetyResult(result, stringBudgetBytes = 12) {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const partial = pruneEmpty({
+    dispatchState: result.dispatchState,
+    retrySafe: result.retrySafe,
+    reconciliationRequired: result.reconciliationRequired,
+    partialSideEffect: result.partialSideEffect,
+    limitation: result.limitation,
+  });
+  return Object.keys(partial).length > 0
+    ? boundCompactUtf8Strings(partial, stringBudgetBytes)
+    : undefined;
 }
 
 const COMPACT_VERIFICATION_BITS = new Map([
@@ -2361,9 +2609,7 @@ function fitEssentialFactsToBudget(value, budgetBytes) {
     action: value?.action?.type ? { type: value.action.type } : undefined,
     binding: essential.binding,
     policy: essential.policy,
-    result: essential.result?.limitation
-      ? { limitation: essential.result.limitation }
-      : undefined,
+    result: minimalPartialSafetyResult(essential.result, 12),
     safetyEvidence: minimalSafetyEvidence(essential.result),
     execution: essential.execution
       ? { executed: essential.execution.executed }
@@ -2904,6 +3150,13 @@ function resolveComputerUseOverlayBridgeModule() {
   return (
     process.env.MORPHEUS_COMPUTER_USE_OVERLAY_BRIDGE_MODULE ??
     "../apps/root-worker-prototype/electron/computerUseOverlayBridge.cjs"
+  );
+}
+
+function resolveComputerUseActivationBridgeModule() {
+  return (
+    process.env.MORPHEUS_COMPUTER_USE_ACTIVATION_BRIDGE_MODULE ??
+    "../apps/root-worker-prototype/electron/computerUseActivationBridge.cjs"
   );
 }
 

@@ -106,6 +106,16 @@ where
         env_map.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.to_string());
     }
 
+    // These are bearer capabilities for the verified Computer Use helper.
+    // They must never cross a general-purpose shell/command boundary, even
+    // when the user policy inherits all variables or explicitly overrides one.
+    for private_capability in [
+        "MORPHEUS_COMPUTER_USE_ACTIVATION_SECRET",
+        "MORPHEUS_COMPUTER_USE_ACTIVATION_SOCKET_PATH",
+    ] {
+        env_map.remove(private_capability);
+    }
+
     env_map
 }
 
@@ -147,6 +157,36 @@ pub const WINDOWS_CORE_ENV_VARS: &[&str] = &[
     "POWERSHELL",
     "PWSH",
 ];
+
+#[cfg(test)]
+mod private_capability_tests {
+    use super::*;
+
+    #[test]
+    fn computer_use_activation_capabilities_never_enter_shell_environment() {
+        let secret = "MORPHEUS_COMPUTER_USE_ACTIVATION_SECRET".to_string();
+        let socket = "MORPHEUS_COMPUTER_USE_ACTIVATION_SOCKET_PATH".to_string();
+        let mut policy = ShellEnvironmentPolicy {
+            inherit: ShellEnvironmentPolicyInherit::All,
+            ignore_default_excludes: true,
+            ..Default::default()
+        };
+        policy.r#set.insert(secret.clone(), "override-secret".to_string());
+        policy.r#set.insert(socket.clone(), "/override.sock".to_string());
+        let result = populate_env(
+            [
+                (secret.clone(), "inherited-secret".to_string()),
+                (socket.clone(), "/inherited.sock".to_string()),
+                ("PATH".to_string(), "/usr/bin".to_string()),
+            ],
+            &policy,
+            None,
+        );
+        assert!(!result.contains_key(&secret));
+        assert!(!result.contains_key(&socket));
+        assert_eq!(result.get("PATH").map(String::as_str), Some("/usr/bin"));
+    }
+}
 
 #[cfg(all(test, target_os = "windows"))]
 mod windows_tests {
