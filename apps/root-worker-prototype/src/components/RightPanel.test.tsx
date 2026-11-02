@@ -1981,8 +1981,8 @@ test("BrowserPanel resolves inactive workspace-created tabs without stealing man
   );
 });
 
-test("browser navigation reuses the active surface tab", async () => {
-  const calls: string[] = [];
+test("Morpheus UI navigation preserves the active tab and creates a new active tab", async () => {
+  const calls: unknown[] = [];
   const activeTab = {
     id: "browser-tab-active",
     url: "https://old.example/",
@@ -1993,45 +1993,43 @@ test("browser navigation reuses the active surface tab", async () => {
     error: null,
   };
   const nextState = {
-    ...activeTab,
     url: "morpheus-file-preview://document/opaque/docs/review.html",
-    activeTabId: activeTab.id,
-    tabs: [activeTab],
+    title: "Review",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
+    activeTabId: "browser-tab-new",
+    tabs: [
+      activeTab,
+      {
+        ...activeTab,
+        id: "browser-tab-new",
+        url: "morpheus-file-preview://document/opaque/docs/review.html",
+      },
+    ],
   };
   const result = await runBrowserNavigationRequest({
-    activeTab,
     browserApi: {
-      createBrowserTab: async () => {
-        calls.push("create");
-        return nextState;
-      },
-      navigateBrowserView: async (options: {
-        target: string;
-        surfaceId?: string | null;
-        tabId?: string | null;
-      }) => {
-        calls.push(
-          `navigate:${options.target}:${options.surfaceId}:${options.tabId}`,
-        );
+      createBrowserTab: async (options: unknown) => {
+        calls.push(options);
         return nextState;
       },
     } as never,
+    disposition: "new-tab",
     normalizedUrl: "morpheus-file-preview://document/opaque/docs/review.html",
-    selectTabForSurface: async () => {
-      calls.push("select");
-    },
-    showActiveTab: async () => {
-      calls.push("show");
-    },
     surfaceId: "browser-surface-manager",
   });
 
   assert.equal(result, nextState);
   assert.deepEqual(calls, [
-    "select",
-    "show",
-    "navigate:morpheus-file-preview://document/opaque/docs/review.html:browser-surface-manager:browser-tab-active",
+    {
+      target: "morpheus-file-preview://document/opaque/docs/review.html",
+      activate: true,
+      surfaceId: "browser-surface-manager",
+    },
   ]);
+  assert.equal(activeTab.url, "https://old.example/");
 });
 
 test("browser navigation creates exactly one targeted tab when the surface has no tab", async () => {
@@ -2047,23 +2045,14 @@ test("browser navigation creates exactly one targeted tab when the surface has n
     tabs: [],
   };
   const result = await runBrowserNavigationRequest({
-    activeTab: null,
     browserApi: {
       createBrowserTab: async (options: unknown) => {
         calls.push(options);
         return nextState;
       },
-      navigateBrowserView: async () => {
-        throw new Error("must not navigate a detached tab");
-      },
     } as never,
+    disposition: "new-tab",
     normalizedUrl: "morpheus-file-preview://document/opaque/docs/review.html",
-    selectTabForSurface: async () => {
-      throw new Error("must not select a detached tab");
-    },
-    showActiveTab: async () => {
-      throw new Error("must not show a detached tab");
-    },
     surfaceId: "browser-surface-manager",
   });
 
@@ -2075,6 +2064,32 @@ test("browser navigation creates exactly one targeted tab when the surface has n
       surfaceId: "browser-surface-manager",
     },
   ]);
+});
+
+test("consecutive Morpheus UI navigations create distinct tabs without URL deduplication", async () => {
+  const calls: unknown[] = [];
+  const browserApi = {
+    createBrowserTab: async (options: unknown) => {
+      calls.push(options);
+      return { activeTabId: `browser-tab-${calls.length}`, tabs: [] };
+    },
+  } as never;
+
+  await runBrowserNavigationRequest({
+    browserApi,
+    disposition: "new-tab",
+    normalizedUrl: "https://example.com/review",
+    surfaceId: "browser-surface-manager",
+  });
+  await runBrowserNavigationRequest({
+    browserApi,
+    disposition: "new-tab",
+    normalizedUrl: "https://example.com/review",
+    surfaceId: "browser-surface-manager",
+  });
+
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], calls[1]);
 });
 
 test("browser navigation completion ignores stale success and error while acknowledging exact tokens", async () => {
@@ -2687,7 +2702,7 @@ test("browser native view hides under app overlays and restores with measured bo
   assert.doesNotMatch(browserPanelSource, /nativeOcclusionRects/);
   assert.match(
     browserPanelSource,
-    /runBrowserNavigationRequest\(\{[\s\S]*activeTab,[\s\S]*normalizedUrl: normalized\.url,[\s\S]*surfaceId: browserSurfaceIdRef\.current/,
+    /runBrowserNavigationRequest\(\{[\s\S]*disposition: navigationRequest\.disposition,[\s\S]*normalizedUrl: normalized\.url,[\s\S]*surfaceId: browserSurfaceIdRef\.current/,
   );
   const showBranch = browserPanelSource.slice(
     browserPanelSource.indexOf(
@@ -3860,13 +3875,13 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   );
   assert.match(
     appSource,
-    /browserNavigationRequestTokenRef\.current \+= 1;[\s\S]*setBrowserNavigationRequest\(\{[\s\S]*token: browserNavigationRequestTokenRef\.current/,
+    /browserNavigationRequestTokenRef\.current \+= 1;[\s\S]*setBrowserNavigationRequest\(\{[\s\S]*disposition: "new-tab",[\s\S]*token: browserNavigationRequestTokenRef\.current/,
   );
   assertMatches(navigationRequestSource, [
     /claimedNavigationRequestTokensRef\.current\.has\(navigationRequest\.token\)/,
     /const normalized = normalizeBrowserUrl\(navigationRequest\.url\)/,
     /completeBrowserNavigationRequest\(\{[\s\S]*requestToken,[\s\S]*latestNavigationRequestTokenRef\.current === token/,
-    /runBrowserNavigationRequest\(\{[\s\S]*activeTab,[\s\S]*normalizedUrl: normalized\.url/,
+    /runBrowserNavigationRequest\(\{[\s\S]*disposition: navigationRequest\.disposition,[\s\S]*normalizedUrl: normalized\.url/,
     /onHandled: \(token\) => onNavigationRequestHandled\?\.\(token\)/,
   ]);
   assertDoesNotMatchAny(navigationRequestSource, [

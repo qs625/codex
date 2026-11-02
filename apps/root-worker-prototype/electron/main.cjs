@@ -88,6 +88,8 @@ const {
 } = require("./permissionHandlers.cjs");
 const {
   closeBrowserPanelTabLifecycle,
+  createBrowserPanelTabLifecycle,
+  createBrowserPanelTabWithNavigation,
   isBrowserPanelTabAlreadyAttached,
   shouldAttachBrowserPanelView,
   shouldDetachAttachedBrowserPanelView,
@@ -1296,10 +1298,18 @@ ipcMain.handle("codex:browser:newTab", async (event, targetOrOptions) => {
     options,
     panel.visibleSurfaceIds,
   );
-  const tab = createBrowserPanelTab(panel, { activate });
-  if (normalized.url) {
-    await loadBrowserPanelTabUrl(panel, tab, normalized.url, { surfaceId });
-  }
+  const tab = normalized.url
+    ? await createBrowserPanelTabWithNavigation(
+        panel,
+        { activate, surfaceId, target: normalized.url },
+        {
+          closeTab: closeBrowserPanelTab,
+          createTab: createBrowserPanelTab,
+          loadTabUrl: loadBrowserPanelTabUrl,
+          selectTab: selectBrowserPanelTab,
+        },
+      )
+    : await createBrowserPanelTab(panel, { activate });
   return browserPanelState(panel);
 });
 
@@ -2494,7 +2504,7 @@ async function createBrowserPanelDebugTarget(target) {
   }
 
   const panel = browserPanelForWindow(window);
-  const tab = createBrowserPanelTab(panel, { activate: true });
+  const tab = await createBrowserPanelTab(panel, { activate: true });
   try {
     if (targetRequest.url) {
       void loadBrowserPanelTabUrl(panel, tab, targetRequest.url, {
@@ -2813,43 +2823,52 @@ function emptyBrowserPanelTabState() {
   };
 }
 
-function createBrowserPanelTab(panel, { url = null, activate = true } = {}) {
-  const view = new WebContentsView({
-    webPreferences: browserPanelWebPreferences({
-      preloadPath: path.join(__dirname, "browserPagePreload.cjs"),
-    }),
-  });
-  const tab = {
-    id: `browser-tab-${++browserPanelTabCounter}`,
-    view,
-    state: emptyBrowserPanelTabState(),
-    allowNextAboutBlankNavigation: false,
-    initialNavigationBootstrapped: false,
-    navigationSequence: 0,
-    finishedNavigationSequence: 0,
-    finishedUrl: null,
-    pendingNavigationSequence: null,
-    pendingNavigationRequiresVisiblePanel: true,
-    pendingNavigationSurfaceId: DEFAULT_BROWSER_SURFACE_ID,
-    pendingNavigationStartUrl: null,
-    pendingNavigationTarget: null,
-    pendingNavigationTimeout: null,
-    pendingDeferredFailure: null,
-    localDocumentToken: null,
-    localDocumentEntryUrl: null,
-    reviewImageGeneration: 1,
-    annotationEnabled: false,
-    annotationGeneration: 1,
-  };
-  panel.tabs.push(tab);
+async function createBrowserPanelTab(
+  panel,
+  { url = null, activate = true } = {},
+) {
+  const tab = await createBrowserPanelTabLifecycle(
+    panel,
+    { activate },
+    {
+      allocateTab: () => {
+        const view = new WebContentsView({
+          webPreferences: browserPanelWebPreferences({
+            preloadPath: path.join(__dirname, "browserPagePreload.cjs"),
+          }),
+        });
+        return {
+          id: `browser-tab-${++browserPanelTabCounter}`,
+          view,
+          state: emptyBrowserPanelTabState(),
+          allowNextAboutBlankNavigation: false,
+          initialNavigationBootstrapped: false,
+          navigationSequence: 0,
+          finishedNavigationSequence: 0,
+          finishedUrl: null,
+          pendingNavigationSequence: null,
+          pendingNavigationRequiresVisiblePanel: true,
+          pendingNavigationSurfaceId: DEFAULT_BROWSER_SURFACE_ID,
+          pendingNavigationStartUrl: null,
+          pendingNavigationTarget: null,
+          pendingNavigationTimeout: null,
+          pendingDeferredFailure: null,
+          localDocumentToken: null,
+          localDocumentEntryUrl: null,
+          reviewImageGeneration: 1,
+          annotationEnabled: false,
+          annotationGeneration: 1,
+        };
+      },
+      bindTab: bindBrowserPanelTab,
+      disposeTab: disposeBrowserPanelTab,
+      selectTab: selectBrowserPanelTab,
+    },
+  );
   browserPanelTrace("tab:create", tab, {
     activate,
     requestedUrl: url,
   });
-  bindBrowserPanelTab(panel, tab);
-  if (activate || !panel.activeTabId) {
-    selectBrowserPanelTab(panel, tab.id);
-  }
   if (url) {
     void loadBrowserPanelTabUrl(panel, tab, url).catch((error) => {
       tab.state.loading = false;
@@ -3014,8 +3033,14 @@ function bindBrowserPanelTab(panel, tab) {
       normalized.ok &&
       browserTargetAllowedFromLocalDocument(tab, normalized.url)
     ) {
-      createBrowserPanelTab(panel, { url: normalized.url, activate: true });
-      sendBrowserPanelState(panel);
+      void createBrowserPanelTab(panel, {
+        url: normalized.url,
+        activate: true,
+      })
+        .then(() => sendBrowserPanelState(panel))
+        .catch((error) => {
+          console.warn("[browser-panel] popup tab creation failed", error);
+        });
     }
     return { action: "deny" };
   });

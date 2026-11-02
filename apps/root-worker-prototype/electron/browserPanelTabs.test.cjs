@@ -4,6 +4,8 @@ const { readSource, sourceSlice } = require("./sourceAssertions.cjs");
 
 const {
   closeBrowserPanelTabLifecycle,
+  createBrowserPanelTabLifecycle,
+  createBrowserPanelTabWithNavigation,
   isBrowserPanelTabAlreadyAttached,
   shouldAttachBrowserPanelView,
   shouldDetachAttachedBrowserPanelView,
@@ -55,6 +57,254 @@ function createCloseLifecycleHooks(events, options = {}) {
     },
   };
 }
+
+test("targeted tab creation navigates without requiring a visible Browser page", async () => {
+  const panel = createPanel({
+    tabIds: ["tab-a"],
+    activeTabId: "tab-a",
+  });
+  panel.visible = false;
+  const calls = [];
+  const tab = await createBrowserPanelTabWithNavigation(
+    panel,
+    {
+      activate: true,
+      surfaceId: "browser-surface-manager",
+      target: "https://example.com/design",
+    },
+    {
+      createTab: (targetPanel) => {
+        const created = { id: "tab-b" };
+        targetPanel.tabs.push(created);
+        targetPanel.activeTabId = created.id;
+        calls.push("create");
+        return created;
+      },
+      loadTabUrl: async (_targetPanel, created, target, options) => {
+        calls.push(["navigate", created.id, target, options]);
+      },
+      closeTab: async () => {
+        throw new Error("successful creation must not roll back");
+      },
+      selectTab: () => {
+        throw new Error("successful creation must not restore selection");
+      },
+    },
+  );
+
+  assert.equal(tab.id, "tab-b");
+  assert.equal(panel.activeTabId, "tab-b");
+  assert.deepEqual(calls, [
+    "create",
+    [
+      "navigate",
+      "tab-b",
+      "https://example.com/design",
+      {
+        requireVisiblePanel: false,
+        surfaceId: "browser-surface-manager",
+      },
+    ],
+  ]);
+});
+
+test("tab creation destroys and unregisters a partial tab when binding fails", async () => {
+  const panel = createPanel({
+    tabIds: ["tab-a"],
+    activeTabId: "tab-a",
+  });
+  let destroyed = false;
+
+  await assert.rejects(
+    createBrowserPanelTabLifecycle(
+      panel,
+      { activate: true },
+      {
+        allocateTab: () => ({ id: "tab-b" }),
+        bindTab: () => {
+          throw new Error("bind failure");
+        },
+        selectTab: () => {
+          throw new Error("selection must not run");
+        },
+        disposeTab: async (_targetPanel, tab) => {
+          assert.equal(tab.id, "tab-b");
+          destroyed = true;
+        },
+      },
+    ),
+    /bind failure/,
+  );
+
+  assert.equal(destroyed, true);
+  assert.deepEqual(panel.tabs.map((tab) => tab.id), ["tab-a"]);
+  assert.equal(panel.activeTabId, "tab-a");
+});
+
+test("tab creation destroys a partial tab and restores A after activation attach fails", async () => {
+  const panel = createPanel({
+    tabIds: ["tab-a"],
+    activeTabId: "tab-a",
+  });
+  let destroyed = false;
+  const selections = [];
+
+  await assert.rejects(
+    createBrowserPanelTabLifecycle(
+      panel,
+      { activate: true },
+      {
+        allocateTab: () => ({ id: "tab-b" }),
+        bindTab: () => {},
+        selectTab: (targetPanel, tabId) => {
+          selections.push(tabId);
+          targetPanel.activeTabId = tabId;
+          if (tabId === "tab-b") {
+            throw new Error("attach failure");
+          }
+        },
+        disposeTab: async (_targetPanel, tab) => {
+          assert.equal(tab.id, "tab-b");
+          destroyed = true;
+        },
+      },
+    ),
+    /attach failure/,
+  );
+
+  assert.equal(destroyed, true);
+  assert.deepEqual(panel.tabs.map((tab) => tab.id), ["tab-a"]);
+  assert.equal(panel.activeTabId, "tab-a");
+  assert.deepEqual(selections, ["tab-b", "tab-a"]);
+});
+
+test("tab creation preserves the original error when disposal rejects", async () => {
+  const panel = createPanel({
+    tabIds: ["tab-a"],
+    activeTabId: "tab-a",
+  });
+  const originalError = new Error("attach failure");
+  let rejection;
+
+  try {
+    await createBrowserPanelTabLifecycle(
+      panel,
+      { activate: true },
+      {
+        allocateTab: () => ({ id: "tab-b" }),
+        bindTab: () => {},
+        selectTab: (targetPanel, tabId) => {
+          targetPanel.activeTabId = tabId;
+          if (tabId === "tab-b") {
+            throw originalError;
+          }
+        },
+        disposeTab: async () => {
+          throw new Error("web contents disposal failure");
+        },
+      },
+    );
+  } catch (error) {
+    rejection = error;
+  }
+
+  assert.equal(rejection, originalError);
+  assert.match(String(rejection.cause), /Browser tab creation rollback failed/);
+  assert.deepEqual(panel.tabs.map((tab) => tab.id), ["tab-a"]);
+  assert.equal(panel.activeTabId, "tab-a");
+});
+
+test("failed targeted tab creation removes the partial tab and restores active state", async () => {
+  const panel = createPanel({
+    tabIds: ["tab-a", "tab-other"],
+    activeTabId: "tab-a",
+  });
+  const calls = [];
+
+  await assert.rejects(
+    createBrowserPanelTabWithNavigation(
+      panel,
+      {
+        activate: true,
+        surfaceId: "browser-surface-manager",
+        target: "https://invalid.example",
+      },
+      {
+        createTab: (targetPanel) => {
+          const created = { id: "tab-b" };
+          targetPanel.tabs.push(created);
+          targetPanel.activeTabId = created.id;
+          return created;
+        },
+        loadTabUrl: async () => {
+          throw new Error("typed navigation failure");
+        },
+        closeTab: async (targetPanel, tabId) => {
+          calls.push(`close:${tabId}`);
+          targetPanel.tabs = targetPanel.tabs.filter((tab) => tab.id !== tabId);
+          targetPanel.activeTabId = "tab-other";
+        },
+        selectTab: (targetPanel, tabId) => {
+          calls.push(`select:${tabId}`);
+          targetPanel.activeTabId = tabId;
+          return true;
+        },
+      },
+    ),
+    /typed navigation failure/,
+  );
+
+  assert.deepEqual(panel.tabs.map((tab) => tab.id), ["tab-a", "tab-other"]);
+  assert.equal(panel.activeTabId, "tab-a");
+  assert.deepEqual(calls, ["close:tab-b", "select:tab-a"]);
+});
+
+test("failed targeted navigation restores the prior tab when disposal rejects", async () => {
+  const panel = createPanel({
+    tabIds: ["tab-a"],
+    activeTabId: "tab-a",
+  });
+
+  const navigationError = new Error("typed navigation failure");
+  let rejection;
+  try {
+    await createBrowserPanelTabWithNavigation(
+      panel,
+      {
+        activate: true,
+        surfaceId: "browser-surface-manager",
+        target: "https://invalid.example",
+      },
+      {
+        createTab: (targetPanel) => {
+          const created = { id: "tab-b" };
+          targetPanel.tabs.push(created);
+          targetPanel.activeTabId = created.id;
+          return created;
+        },
+        loadTabUrl: async () => {
+          throw navigationError;
+        },
+        closeTab: async (targetPanel, tabId) => {
+          targetPanel.tabs = targetPanel.tabs.filter((tab) => tab.id !== tabId);
+          targetPanel.activeTabId = null;
+          throw new Error("web contents disposal failure");
+        },
+        selectTab: (targetPanel, tabId) => {
+          targetPanel.activeTabId = tabId;
+          return true;
+        },
+      },
+    );
+  } catch (error) {
+    rejection = error;
+  }
+
+  assert.equal(rejection, navigationError);
+  assert.match(String(rejection.cause), /Browser tab navigation rollback failed/);
+  assert.deepEqual(panel.tabs.map((tab) => tab.id), ["tab-a"]);
+  assert.equal(panel.activeTabId, "tab-a");
+});
 
 test("shouldDetachAttachedBrowserPanelView skips destroyed windows and tabs", () => {
   assert.equal(
@@ -440,8 +690,8 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     mainSource,
-    /ipcMain\.handle\("codex:browser:newTab"[\s\S]*const surfaceId = browserSurfaceIdForVisibleAction\([\s\S]*options,[\s\S]*panel\.visibleSurfaceIds,[\s\S]*\);[\s\S]*createBrowserPanelTab\(panel, \{ activate \}\);[\s\S]*loadBrowserPanelTabUrl\(panel, tab, normalized\.url, \{ surfaceId \}\)/,
-    "targeted tab creation must navigate against the authoritative visible surface",
+    /ipcMain\.handle\("codex:browser:newTab"[\s\S]*const surfaceId = browserSurfaceIdForVisibleAction\([\s\S]*options,[\s\S]*panel\.visibleSurfaceIds,[\s\S]*\);[\s\S]*createBrowserPanelTabWithNavigation\([\s\S]*surfaceId,[\s\S]*target: normalized\.url/,
+    "targeted tab creation must use the transactional controller without requiring a visible surface",
   );
   assert.match(
     mainSource,

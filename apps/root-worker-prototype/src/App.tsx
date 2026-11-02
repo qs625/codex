@@ -508,6 +508,7 @@ function App() {
     useState<RuntimeRestartProgress | null>(null);
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const [browserNavigationRequest, setBrowserNavigationRequest] = useState<{
+    disposition: "new-tab";
     url: string;
     token: number;
   } | null>(null);
@@ -2866,6 +2867,7 @@ function App() {
   function handleOpenArtifactUrl(url: string) {
     browserNavigationRequestTokenRef.current += 1;
     setBrowserNavigationRequest({
+      disposition: "new-tab",
       url,
       token: browserNavigationRequestTokenRef.current,
     });
