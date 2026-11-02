@@ -61,6 +61,97 @@ export type ConversationAnnotationDraft =
   | BrowserAnnotationDraft
   | AppDomAnnotationDraft;
 
+function isAppDomAnnotationDraft(
+  annotation: ConversationAnnotationDraft,
+): annotation is AppDomAnnotationDraft {
+  return annotation.source.type === "app_dom";
+}
+
+export function latestAppDomAnnotationDraft(
+  annotations: readonly ConversationAnnotationDraft[],
+  threadId: string | null,
+): AppDomAnnotationDraft | null {
+  if (!threadId) return null;
+  for (let index = annotations.length - 1; index >= 0; index -= 1) {
+    const annotation = annotations[index];
+    if (
+      annotation.threadId === threadId &&
+      isAppDomAnnotationDraft(annotation)
+    ) {
+      return annotation;
+    }
+  }
+  return null;
+}
+
+export function latestBrowserAnnotationDraft(
+  annotations: readonly BrowserAnnotationDraft[],
+  threadId: string | null,
+  browserTabId: string | null,
+): BrowserAnnotationDraft | null {
+  if (!threadId || !browserTabId) return null;
+  for (let index = annotations.length - 1; index >= 0; index -= 1) {
+    const annotation = annotations[index];
+    if (
+      annotation.threadId === threadId &&
+      annotation.source.browserTabId === browserTabId
+    ) {
+      return annotation;
+    }
+  }
+  return null;
+}
+
+export function browserAnnotationRestoreState(
+  draft: BrowserAnnotationDraft | null,
+) {
+  if (!draft) {
+    return {
+      retainedSelectionIds: [],
+      previewSelectionId: null,
+      restoredSelections: [],
+    };
+  }
+  return {
+    retainedSelectionIds: draft.selections.map((selection) => selection.id),
+    previewSelectionId: draft.selections.at(-1)?.id ?? null,
+    restoredSelections: draft.selections.map((selection) => ({
+      id: selection.id,
+      selectorHint: selection.selectorHint,
+      bounds: selection.bounds,
+      comment: draft.comment,
+    })),
+  };
+}
+
+export function continueBrowserAnnotationDraft({
+  currentDraft,
+  fallbackDraft,
+  selection,
+  comment,
+  createdAtMs,
+}: {
+  currentDraft: BrowserAnnotationDraft;
+  fallbackDraft: BrowserAnnotationDraft | null;
+  selection: BrowserAnnotationSelection;
+  comment: string;
+  createdAtMs: number;
+}): BrowserAnnotationDraft {
+  if (!fallbackDraft) return currentDraft;
+  return {
+    ...fallbackDraft,
+    revision: fallbackDraft.revision + 1,
+    selections: [
+      ...fallbackDraft.selections.filter(
+        (existing) => existing.id !== selection.id,
+      ),
+      selection,
+    ],
+    comment,
+    createdAtMs,
+  };
+}
+
 type BrowserAnnotationKey = {
   annotationSessionId: string;
   browserTabId: string;
@@ -170,17 +261,37 @@ function browserAnnotationElementSummary(element: BrowserAnnotationElement) {
 }
 
 function browserAnnotationSelectorHint(element: BrowserAnnotationElement) {
-  return [
-    element.tag,
-    element.attributes.id ? `#${element.attributes.id}` : "",
-    element.attributes.class
-      ? `.${element.attributes.class
-          .split(/\s+/)
-          .filter(Boolean)
-          .slice(0, 2)
-          .join(".")}`
+  const tag = /^[a-z][a-z0-9-]*$/i.test(element.tag) ? element.tag : "*";
+  const fragments = [
+    element.attributes.id
+      ? `#${escapeCssIdentifier(element.attributes.id)}`
       : "",
-  ]
-    .join("")
-    .slice(0, 300);
+    ...(element.attributes.class ?? "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((token) => `.${escapeCssIdentifier(token)}`),
+  ];
+  let selector = tag;
+  for (const fragment of fragments) {
+    if (selector.length + fragment.length > 300) break;
+    selector += fragment;
+  }
+  return selector;
+}
+
+function escapeCssIdentifier(value: string) {
+  return Array.from(value, (character, index) => {
+    const codePoint = character.codePointAt(0) ?? 0;
+    const safe =
+      /[a-z0-9_-]/i.test(character) &&
+      !(
+        /[0-9]/.test(character) &&
+        (index === 0 || (index === 1 && value[0] === "-"))
+      );
+    if (safe && !(value.length === 1 && character === "-")) {
+      return character;
+    }
+    return `\\${codePoint.toString(16)} `;
+  }).join("");
 }

@@ -48,6 +48,7 @@ function createBrowserPageAnnotationSelectionCommand({
   generation,
   retainedSelectionIds,
   previewSelectionId,
+  restoredSelections,
 }) {
   if (!isPositiveSafeInteger(generation)) {
     throw new TypeError(
@@ -59,12 +60,38 @@ function createBrowserPageAnnotationSelectionCommand({
     type: "selection-state",
     generation,
     retainedSelectionIds: normalizeSelectionIds(retainedSelectionIds),
+    restoredSelections: normalizeRestoredSelections(restoredSelections),
     previewSelectionId:
       previewSelectionId == null
         ? null
         : boundedString(previewSelectionId, MAX_SELECTION_ID_LENGTH),
     error: optionalBoundedString(error, MAX_TEXT_LENGTH),
   };
+}
+
+function normalizeRestoredSelections(selections) {
+  if (!Array.isArray(selections)) return [];
+  return selections.slice(0, 8).flatMap((selection) => {
+    const id = boundedString(selection?.id, MAX_SELECTION_ID_LENGTH);
+    const selectorHint = boundedString(selection?.selectorHint, 300);
+    const bounds = normalizeRect(selection?.bounds);
+    if (!id || !selectorHint || !bounds) {
+      return [];
+    }
+    return [
+      {
+        id,
+        selectorHint,
+        bounds: {
+          x: bounds.x,
+          y: bounds.y,
+          width: bounds.width,
+          height: bounds.height,
+        },
+        comment: boundedString(selection?.comment, MAX_COMMENT_LENGTH),
+      },
+    ];
+  });
 }
 
 function normalizeBrowserPageAnnotationEvent(payload) {

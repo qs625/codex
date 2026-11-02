@@ -71,8 +71,105 @@ async function closeBrowserPanelTabLifecycle(
   return true;
 }
 
+async function createBrowserPanelTabWithNavigation(
+  panel,
+  { activate, surfaceId, target },
+  { closeTab, createTab, loadTabUrl, selectTab },
+) {
+  const previousActiveTabId = panel.activeTabId;
+  let tab = null;
+  try {
+    tab = await createTab(panel, { activate });
+    await loadTabUrl(panel, tab, target, {
+      requireVisiblePanel: false,
+      surfaceId,
+    });
+    return tab;
+  } catch (error) {
+    if (tab) {
+      const cleanupErrors = [];
+      try {
+        await closeTab(panel, tab.id);
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError);
+      }
+      if (
+        activate &&
+        previousActiveTabId &&
+        panel.tabs.some((candidate) => candidate.id === previousActiveTabId)
+      ) {
+        try {
+          selectTab(panel, previousActiveTabId);
+        } catch (cleanupError) {
+          cleanupErrors.push(cleanupError);
+        }
+      }
+      if (cleanupErrors.length > 0 && error instanceof Error) {
+        error.cause = new AggregateError(
+          cleanupErrors,
+          "Browser tab navigation rollback failed",
+        );
+      }
+    }
+    throw error;
+  }
+}
+
+async function createBrowserPanelTabLifecycle(
+  panel,
+  { activate },
+  { allocateTab, bindTab, disposeTab, selectTab },
+) {
+  const previousActiveTabId = panel.activeTabId;
+  const tab = allocateTab();
+  panel.tabs.push(tab);
+  try {
+    bindTab(panel, tab);
+    if (activate || !panel.activeTabId) {
+      selectTab(panel, tab.id);
+    }
+    return tab;
+  } catch (error) {
+    const index = panel.tabs.findIndex((candidate) => candidate.id === tab.id);
+    if (index !== -1) {
+      panel.tabs.splice(index, 1);
+    }
+    const previousTabStillExists =
+      previousActiveTabId &&
+      panel.tabs.some((candidate) => candidate.id === previousActiveTabId);
+    const shouldRestorePreviousTab =
+      previousTabStillExists && panel.activeTabId !== previousActiveTabId;
+    if (panel.activeTabId === tab.id) {
+      panel.activeTabId = previousTabStillExists ? previousActiveTabId : null;
+    }
+    const cleanupErrors = [];
+    try {
+      await disposeTab(panel, tab);
+    } catch (cleanupError) {
+      cleanupErrors.push(cleanupError);
+    }
+    if (shouldRestorePreviousTab) {
+      try {
+        panel.activeTabId = previousActiveTabId;
+        selectTab(panel, previousActiveTabId);
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError);
+      }
+    }
+    if (cleanupErrors.length > 0 && error instanceof Error) {
+      error.cause = new AggregateError(
+        cleanupErrors,
+        "Browser tab creation rollback failed",
+      );
+    }
+    throw error;
+  }
+}
+
 module.exports = {
   closeBrowserPanelTabLifecycle,
+  createBrowserPanelTabLifecycle,
+  createBrowserPanelTabWithNavigation,
   isBrowserPanelTabAlreadyAttached,
   shouldAttachBrowserPanelView,
   shouldDetachAttachedBrowserPanelView,

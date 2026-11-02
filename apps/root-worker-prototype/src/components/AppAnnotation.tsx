@@ -24,6 +24,7 @@ import type {
   AppDomAnnotationSelection,
   ConversationAnnotationDraft,
 } from "../lib/browserAnnotation";
+import { latestAppDomAnnotationDraft } from "../lib/browserAnnotation";
 import { PencilIcon } from "./icons";
 
 type AppAnnotationRecord = {
@@ -46,12 +47,14 @@ export function useAppAnnotationController({
   threadId,
   onAddToPrompt,
   onSendNow,
+  draftAnnotations,
   reopenRequest,
   confirmedConsumption,
 }: {
   threadId: string | null;
   onAddToPrompt: (draft: AppDomAnnotationDraft) => void;
   onSendNow: (draft: AppDomAnnotationDraft) => Promise<void>;
+  draftAnnotations: ConversationAnnotationDraft[];
   reopenRequest: { annotation: ConversationAnnotationDraft; token: number } | null;
   confirmedConsumption: {
     annotations: AppDomAnnotationDraft[];
@@ -100,15 +103,8 @@ export function useAppAnnotationController({
     syncedSnapshotKey === liveSnapshotKey;
   const sessionIsVisible = active && sessionThreadId === threadId;
 
-  useEffect(() => {
-    const annotation = reopenRequest?.annotation;
-    if (
-      sendingRef.current ||
-      !annotation ||
-      !isAppDomAnnotationDraft(annotation)
-    ) {
-      return;
-    }
+  function openDraft(annotation: AppDomAnnotationDraft) {
+    if (sendingRef.current) return;
     const selections = annotation.selections
       .map((selection, index) => ({
         ...selection,
@@ -135,6 +131,14 @@ export function useAppAnnotationController({
       Math.max(0, ...selections.map((selection) => selection.ordinal)) + 1;
     sessionIdRef.current = annotation.id;
     setActive(true);
+  }
+
+  useEffect(() => {
+    const annotation = reopenRequest?.annotation;
+    if (!annotation || !isAppDomAnnotationDraft(annotation)) {
+      return;
+    }
+    openDraft(annotation);
   }, [reopenRequest?.token]);
 
   useEffect(() => {
@@ -360,6 +364,11 @@ export function useAppAnnotationController({
 
   function open() {
     if (!threadId || sendingRef.current) return;
+    const draft = latestAppDomAnnotationDraft(draftAnnotations, threadId);
+    if (draft) {
+      openDraft(draft);
+      return;
+    }
     const sessionId = `app-dom-draft-${Date.now()}`;
     sessionIdRef.current = sessionId;
     nextOrdinalRef.current = 1;

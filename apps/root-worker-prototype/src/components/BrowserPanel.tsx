@@ -55,6 +55,12 @@ export type BrowserWorkspaceTabDescriptor = Extract<
   { kind: "browser" }
 >;
 
+export type BrowserNavigationRequest = {
+  disposition: "new-tab";
+  token: number;
+  url: string;
+};
+
 type BrowserPanelActiveState = Omit<BrowserPanelTabState, "id">;
 
 type BrowserPanelState = BrowserPanelActiveState & {
@@ -94,33 +100,23 @@ type BrowserPanelApi = Pick<
   >;
 
 export async function runBrowserNavigationRequest({
-  activeTab,
   browserApi,
+  disposition,
   normalizedUrl,
-  selectTabForSurface,
-  showActiveTab,
   surfaceId,
 }: {
-  activeTab: BrowserPanelTabState | null;
   browserApi: BrowserPanelApi;
+  disposition: BrowserNavigationRequest["disposition"];
   normalizedUrl: string;
-  selectTabForSurface: () => Promise<void>;
-  showActiveTab: () => Promise<void>;
   surfaceId: string;
 }) {
-  if (!activeTab) {
-    return browserApi.createBrowserTab({
-      target: normalizedUrl,
-      activate: true,
-      surfaceId,
-    });
+  if (disposition !== "new-tab") {
+    throw new Error(`Unsupported Browser navigation disposition: ${disposition}`);
   }
-  await selectTabForSurface();
-  await showActiveTab();
-  return browserApi.navigateBrowserView({
+  return browserApi.createBrowserTab({
     target: normalizedUrl,
+    activate: true,
     surfaceId,
-    tabId: activeTab.id,
   });
 }
 
@@ -427,7 +423,7 @@ export function BrowserPanel({
   nativeOverlayActive: boolean;
   nativePreviewOverlayActive?: boolean;
   resizing: boolean;
-  navigationRequest: { url: string; token: number } | null;
+  navigationRequest: BrowserNavigationRequest | null;
   onNavigationRequestHandled?: (token: number) => void;
   onOpenBrowserTabInWorkspace?: (tab: BrowserWorkspaceTabDescriptor) => void;
   onBrowserTabIdsChange?: (tabIds: string[]) => void;
@@ -953,12 +949,9 @@ export function BrowserPanel({
       isCurrent: (token) => latestNavigationRequestTokenRef.current === token,
       navigate: () =>
         runBrowserNavigationRequest({
-          activeTab,
           browserApi,
+          disposition: navigationRequest.disposition,
           normalizedUrl: normalized.url,
-          selectTabForSurface: () =>
-            selectBrowserTabForSurfaceIfNeeded(browserApi),
-          showActiveTab: () => showNativeBrowserView(browserApi),
           surfaceId: browserSurfaceIdRef.current,
         }),
       onSuccess: (nextState) => {

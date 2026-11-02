@@ -527,7 +527,7 @@ test(
       await page.getByTestId("business-target-2").click();
       await page.getByTestId("business-target-1").click();
       await editor.waitFor();
-      assert.equal(await committed.count(), 2);
+      assert.equal(await committed.count(), 4);
       await page.evaluate(() =>
         window.appAnnotationHarness.switchThread("thread-2"),
       );
@@ -549,13 +549,13 @@ test(
         window.appAnnotationHarness.switchThread("thread-1"),
       );
       await editor.waitFor();
-      assert.equal(await committed.count(), 2);
+      assert.equal(await committed.count(), 4);
       const restoredEditorText = await editor.textContent();
       assert.ok(
         restoredEditorText !== null,
         "Expected annotation editor text.",
       );
-      assert.match(restoredEditorText, /#2 · Business target 1/);
+      assert.match(restoredEditorText, /#1 · Business target 1/);
       await page.evaluate(() => window.appAnnotationHarness.switchThread(null));
       await editor.waitFor({ state: "detached" });
       assert.equal(await trigger.isDisabled(), true);
@@ -579,7 +579,7 @@ test(
       );
       await editor.waitFor();
       await page.getByRole("alert").waitFor();
-      assert.equal(await committed.count(), 2);
+      assert.equal(await committed.count(), 4);
       await page.waitForFunction(
         () => document.activeElement?.textContent === "Send now",
       );
@@ -618,7 +618,7 @@ test(
       await editor.waitFor({ state: "detached" });
       await page.evaluate(() => window.appAnnotationHarness.rejectDeferredSend());
       assert.equal(await trigger.getAttribute("aria-pressed"), "true");
-      assert.equal(await committed.count(), 0);
+      assert.equal(await committed.count(), 3);
       assert.equal(await editor.count(), 0);
       await page.evaluate(() =>
         window.appAnnotationHarness.setStaleTargetVisible(true),
@@ -646,7 +646,7 @@ test(
       await page.waitForFunction(
         () =>
           document.activeElement?.getAttribute("aria-label") ===
-          "Comment for selection #1",
+          "Comment for selection #5",
       );
 
       const cdp = await page.context().newCDPSession(page);
@@ -686,7 +686,7 @@ test(
       assert.ok(zoomedEditorBox.y >= 12);
       assert.ok(zoomedEditorBox.y + zoomedEditorBox.height <= 438);
       assert.equal(await editor.getAttribute("data-placement"), "above");
-      await page.getByLabel("Comment for selection #1").evaluate((element) => {
+      await page.getByLabel("Comment for selection #5").evaluate((element) => {
         (element as HTMLTextAreaElement).style.height = "1000px";
       });
       await page.waitForFunction(() => {
