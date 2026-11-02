@@ -3987,7 +3987,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /width: 100%;/,
     /\.workspace-tab-panel > \.conversation-panel,[\s\S]*\.workspace-tab-panel > \.browser-panel \{[\s\S]*border-top: 0;[\s\S]*box-shadow: none;[\s\S]*background-image: none;/,
     /\.workspace-tab-strip \{[\s\S]*gap: 6px;[\s\S]*border-bottom: 0;[\s\S]*box-shadow: none;/,
-    /\.workspace-tab-list \{[\s\S]*max-width: calc\(100% - 158px\);[\s\S]*flex: 0 1 auto;[\s\S]*overflow-x: auto;/,
+    /\.workspace-tab-list \{[\s\S]*flex: 1 1 auto;[\s\S]*min-width: 0;[\s\S]*overflow-x: auto;/,
     /\.workspace-tab \{[\s\S]*border: 0;[\s\S]*border-radius: 999px;[\s\S]*background: rgba\(28, 25, 23, 0\.045\);/,
     /\.workspace-tab\.active \{[\s\S]*background: rgba\(15, 118, 110, 0\.12\);[\s\S]*box-shadow: inset 0 0 0 1px/,
     /\.workspace-tab-add-button \{[\s\S]*width: 28px;[\s\S]*border-radius: 999px;[\s\S]*background: rgba\(28, 25, 23, 0\.045\);/,
@@ -4010,6 +4010,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   ]);
   assertDoesNotMatchAny(stylesSource, [
     /\.workspace-tab:active \{[\s\S]*cursor:/,
+    /\.workspace-tab-list\s*\{[^}]*max-width:/,
   ]);
   for (const [selector, nextSelector] of [
     [".workspace-tab {", ".workspace-tab:hover"],
