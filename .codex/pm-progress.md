@@ -13,27 +13,35 @@ history/model context, reload behavior, accessibility, and user assets.
   none; branch canonical design assets; task_type `ui_design`; depends_on none;
   files `.morpheus/design/inter-agent-directionality/review.html` and `assets/`;
   base_commit `e1fe005b8`; status
-  `design_complete_awaiting_user_approval`; next_action wait for explicit user
-  confirmation of the revised authoritative design before assigning any
-  implementation owner; validation fixed designer reviewer Final PASS after
-  arrow removal, bounded command-event and Annotation acceptance revisions;
+  `in_progress`; next_action revise the same authoritative design to remove
+  visual Incoming/Outgoing/From/To labels, render messages as `@agent + body`,
+  flatten status/event rows to compact tool-item treatment, then obtain fixed
+  reviewer Final PASS and request explicit user approval; validation pending
+  revised A-G storyboard and reviewer re-review;
   commit `ae1609661`.
 - `annotation-display-wire-diagnosis`; owner `owner_dev`; checkout
-  `source_workspace-dev`; branch owner-managed; task_type `diagnosis`;
-  depends_on `inter-agent-directionality-annotation-design`; files
+  `source_workspace-dev`; branch owner-managed; task_type `bugfix`;
+  depends_on none; files
   `codex-rs/app-server-protocol/**`,
   `apps/root-worker-prototype/src/lib/conversationUserInput.ts`,
-  `apps/root-worker-prototype/src/lib/conversation.ts`; base_commit
-  `15683c69a`; status `diagnosed_waiting_design_approval`; next_action after
-  user approval fix generated wire `destination_thread_id` versus expected
-  `destinationThreadId`, add real-wire live/reload regressions and keep internal
-  provenance in Inspect; validation read-only diagnosis complete; commit none.
+  `apps/root-worker-prototype/src/lib/conversation.ts`, Annotation composer
+  draft lifecycle and focused tests; base_commit `15683c69a`; status
+  `in_progress`; next_action fix generated wire `destination_thread_id` versus
+  expected `destinationThreadId`, add real-wire live/reload regressions, keep
+  internal provenance in Inspect, and preserve all unsent annotations across
+  repeated Annotate entry; clear the current annotation draft only after a
+  successful accepted send, never on re-entry or failed send; validation
+  pending protocol/frontend builds, App+Browser accumulation/clear-boundary
+  matrix and fixed reviewer PASS; commit none.
 - `update-tool-item-design`; owner `ui_design_2`; checkout none; branch
   canonical design assets; task_type `ui_design`; depends_on none; files
   `.morpheus/design/update-tool-item/review.html` and `assets/`; base_commit
-  `15683c69a`; status `design_complete_awaiting_user_approval`; next_action wait
-  for explicit user confirmation before assigning implementation; validation
-  fixed reviewer Final PASS with browser/narrow-screen/installed-host evidence;
+  `15683c69a`; status `in_progress`; next_action replace the rejected rough
+  design in place using screenshots from a genuinely running official Codex
+  UI apply_patch/file-update flow, refine all five Morpheus states, and obtain
+  fixed reviewer Final PASS before requesting user approval; validation
+  pending authentic reference evidence, visual/accessibility checks and
+  reviewer re-review;
   commit `aa2981cbd`.
 
 ## Installed Runtime Slice
