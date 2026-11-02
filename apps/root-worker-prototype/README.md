@@ -130,8 +130,11 @@ server in `Root Worker Computer Use.app`. The helper app is the macOS
 permission subject and owns the MCP stdio server, session map, policy/audit
 projection, and native observe/action backend. The repository
 development entrypoint is the same compiled Swift executable, produced with
-`pnpm --dir apps/root-worker-prototype build:computer-use-helper`; there is no
-Node or Electron manager fallback.
+the tracked `scripts/run-computer-use-helper.sh` launcher. The launcher builds
+the helper when it is missing or older than its Swift source before starting
+stdio MCP. The standard `dev`, `build`, and `start` package commands run the
+same build step up front; there is no manual bootstrap requirement and no Node
+or Electron manager fallback.
 
 The MCP server exposes session, observation, text lookup, action, stop, and
 permission-status tools backed by the Swift helper and native macOS backend.

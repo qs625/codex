@@ -5,8 +5,10 @@
   "type": "module",
   "main": "electron/mainEntry.cjs",
   "scripts": {
+    "predev": "pnpm run build:computer-use-helper",
     "dev": "concurrently -k \"vite\" \"wait-on tcp:5173 && ROOT_WORKER_RENDERER_MODE=dev electron .\"",
     "check:electron-entry": "node --check electron/mainEntry.cjs && node --check electron/mainEntryGuard.cjs && node --check electron/main.cjs && node --check electron/preload.cjs",
+    "prebuild": "pnpm run build:computer-use-helper",
     "build": "pnpm run check:electron-entry && vite build",
     "build:computer-use-helper": "../../scripts/build-computer-use-helper.sh",
     "test": "tsx --test",
@@ -20,6 +22,7 @@
     "package:mac:dmg": "node scripts/create-mac-dmg.cjs",
     "package:win": "node scripts/package-platform-app.cjs",
     "package:linux": "node scripts/package-platform-app.cjs",
+    "prestart": "pnpm run build:computer-use-helper",
     "start": "electron ."
   },
   "dependencies": {

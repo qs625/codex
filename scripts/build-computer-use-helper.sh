@@ -7,6 +7,15 @@ output_dir="$repo_root/.morpheus/bin"
 output_file="$output_dir/root-worker-computer-use"
 
 mkdir -p "$output_dir"
+if [ -x "$output_file" ] &&
+  [ "$output_file" -nt "$source_file" ] &&
+  [ "$output_file" -nt "$0" ]; then
+  printf '%s\n' "$output_file"
+  exit 0
+fi
+
+temporary_file="$output_file.tmp.$$"
+trap 'rm -f "$temporary_file"' EXIT HUP INT TERM
 swiftc \
   "$source_file" \
   -O \
@@ -14,6 +23,8 @@ swiftc \
   -framework ApplicationServices \
   -framework ScreenCaptureKit \
   -framework Security \
-  -o "$output_file"
-chmod 755 "$output_file"
+  -o "$temporary_file"
+chmod 755 "$temporary_file"
+mv -f "$temporary_file" "$output_file"
+trap - EXIT HUP INT TERM
 printf '%s\n' "$output_file"

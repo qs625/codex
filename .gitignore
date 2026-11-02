@@ -100,3 +100,4 @@ __pycache__/
 tmp
 .worktrees/
 .morpheus/memory/current-work.md
+.morpheus/bin/

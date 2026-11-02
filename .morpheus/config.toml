@@ -21,8 +21,8 @@ path = "instructions/user-preferences.md"
 role = "user-preferences"
 
 [mcp_servers.computer_use]
-command = ".morpheus/bin/root-worker-computer-use"
-args = ["mcp-server"]
+command = "scripts/run-computer-use-helper.sh"
+args = []
 startup_timeout_sec = 5
 tool_timeout_sec = 30
 default_tools_approval_mode = "prompt"
