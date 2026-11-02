@@ -2,74 +2,58 @@
 
 ## Current Goal
 
-Continue bounded, behavior-preserving Morpheus code cleanup and health work.
-Prioritize dead-code deletion, unnecessary API-surface narrowing, duplication
-and coupling reduction, and in-scope test-debt repair. Every tranche must have
-caller-complete inventory, fixed independent review, relevant validation, Git
-merge, and risk-appropriate Runtime Capsule delivery. Preserve public API,
-schema, IPC, security boundaries, recovery liveness, and user assets; ambiguous
-candidates close as explicit NO-GO.
+Complete Browser first-class zero-tab lifecycle delivery: startup and
+close-last/destroyed-last remain truly empty, only explicit user or internal
+navigation intent creates a tab, local previews atomically create and target a
+tab, and stale IPC completions cannot restore ghost tabs. Preserve Browser
+security, remote-debug, workspace/detach and preview behavior. Keep the
+inter-agent directionality/Annotation UI design behind explicit user approval.
 
 ## Active Work
 
-- `round140-cloud-tasks-renderer-visibility`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch `refactor/round139-ollama-dead-pending`;
-  task_type `code_health_implementation`; depends_on
-  `round140-cloud-tasks-audit`; files `codex-rs/cloud-tasks/src/ui.rs`;
-  base_commit `d68555947`; status `in_progress`; next_action privatize exactly
-  four same-module-only leaf renderers, obtain fixed reviewer PASS before
-  validation, run focused package/CLI checks and commit; validation pending;
-  commit pending.
-- `round140-compact-service-crate-deletion`; owner `owner_dev_3`; checkout
-  `source_workspace-dev-3`; branch
-  `refactor/round139-compact-replacement-history`; task_type
-  `code_health_implementation`; depends_on
-  `round140-compact-service-residual-audit`; files
-  `codex-rs/compact-service/**`, `codex-rs/Cargo.toml`,
-  `codex-rs/thread-service/Cargo.toml`, `codex-rs/Cargo.lock`; base_commit
-  `d68555947`; status `in_progress`; next_action delete the zero-production-
-  caller implementation crate and stale registration/manifest/lock edges while
-  preserving compact-service-api, config/schema and live compaction, obtain
-  fixed reviewer PASS before validation, run focused regressions/build and
-  commit; validation pending; commit pending.
+- `inter-agent-directionality-annotation-design`; owner `ui_design`; checkout
+  none; branch canonical design assets; task_type `ui_design`; depends_on none;
+  files `.morpheus/design/inter-agent-directionality/review.html` and `assets/`;
+  base_commit `e1fe005b8`; status
+  `design_complete_awaiting_user_approval`; next_action wait for explicit user
+  confirmation of the revised authoritative design before assigning any
+  implementation owner; validation fixed designer reviewer Final PASS; commit
+  `f5c70cbe8`.
 
 ## Installed Runtime Slice
 
-- release: `sha256:2923c7993183b1c42f8f60cf357cea87705fd0388347c83291bfb51ccdb61ea3`
-  source_commit: `21b6dbe65bae3a808c04e96f59f650673d5933bb`
+- release: `sha256:53eeb4db747c872f26d5c56dc9df82de740465ed21bfe9ecfecf5326971d8bec`
+  source_commit: `6dca2904a2c25515b3a3b72eeb70c35446497081`
   status: installed_effective
-  committed_at: `2026-11-01T18:30:40.964Z`
-  restart_request: `call_d6dd6759bdf64fdcaddcfcb47ca6e29d`
+  committed_at: `2026-11-02T05:04:07.979Z`
+  restart_request: `call_40fbb7a5d06244c8b615d8d91cef9994`
   activation: Launcher result `committed_active`; control activation ID
-  `49d5a769-6f02-4997-8dc8-3ed86afd39a0`.
-  included_changes: Round139 privatizes seven realtime startup-context internal
-  constants, removes Ollama's unread empty pending queue, and deletes the
-  obsolete zero-production-caller compact-service replacement-history builder,
-  its self-tests, and now-unused protocol dependency. Prompt bytes/budgets,
-  Ollama streaming, and live summary/fresh-context/retained-suffix/quarantine/
-  persistence/reload compaction behavior remain unchanged.
-  build_validation: Each fixed reviewer passed before validation. Realtime
-  tests pass 24/24 plus the exact app-server wire test; Ollama tests pass 11/11
-  and utils/oss 3/3; compact-service tests pass 2/2 and six exact live compact
-  regressions each pass 1/1. Relevant checks, target formatting, non-release
-  app-server builds, and caller/Cargo/Bazel/schema/generated/diff guards pass.
-  Production frontend, release app-server, packaging, and deep strict code-sign
-  verification pass.
-  The release app-server hash is
-  `9fd93ffcd49665c988b342b7b2e8d68aa3819517fac48756e1f1ddb2e9612204`.
-  manifest: Incoming candidate activation
-  `c46db73c-3484-4963-a970-53866eca42ef` records the exact source commit,
-  schema 2, target `darwin-arm64`, and 293 entries.
+  `107477bb-c492-436f-be6b-4cc919b0da6c`.
+  included_changes: Browser startup and close-last/destroyed-last preserve
+  authoritative zero-tab state; explicit user/internal navigation creates a
+  tab; local HTML preview atomically creates and targets one tab; main-owned
+  revisions reject stale IPC completions. Explicit `tabs: []` is now treated as
+  modern authoritative state instead of invoking the legacy synthetic-tab
+  fallback.
+  build_validation: Fixed reviewer Final PASS. RightPanel tests pass 130/130;
+  Electron Browser/remote-debug/security passes 112/112; production frontend,
+  release app-server, packaging, signing and manifest/hash verification pass.
+  TypeScript adds no errors beyond the four recorded baseline errors.
+  manifest: Staging activation
+  `capsule-1793595777736-8d1c96e691d649f3` records the exact source and release.
   launcher: The new release is external current, selected, committed, and the
-  running active launch. Launch instance `34361-1793557843283` is running with
-  payload PID 53724, process group 53724, and app-server PID 53762 from the
-  active artifact.
-  installed_validation: PID 53724 owns the `127.0.0.1:9222` CDP listener.
-  Attached renderer URL resolves inside the active artifact; UA contains Electron
-  37.10.3; document is complete; console has 0 errors and 0 warnings. `/self`,
-  the active Goal, project navigation, composer, and Browser/Terminal surfaces
-  restored.
-  known_launcher_state: Historical control-state supervision remains `degraded`, observed at `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group residue. A separate older app-server PID 90266 also remains outside the current launch. This delivery does not claim supervision or host process state is clean.
+  running active launch. Launch instance `64072-1793595850232` has payload and
+  process group PID 91410.
+  installed_validation: PID 91410 owns `127.0.0.1:9222`; renderer resolves
+  inside the active artifact and UA is Electron 37.10.3. Startup has no Browser
+  tab. Explicit New Tab creates exactly one; close-last returns to
+  `tabCount=0`, `closeCount=0`, the empty state, and only the New Tab button.
+  Clicking canonical `review.html` from zero-tab creates one tab at opaque
+  `morpheus-file-preview://document/.../review.html`; the design and embedded
+  screenshots render. Closing returns to zero tabs. Console remains 0/0.
+  known_launcher_state: Historical supervision remains `degraded`, observed at
+  `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group
+  residue. This delivery does not claim supervision or host process state clean.
 
 ## Retained Decisions and Debt
 
