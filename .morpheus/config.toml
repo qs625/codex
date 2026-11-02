@@ -22,7 +22,7 @@ role = "user-preferences"
 
 [mcp_servers.computer_use]
 command = "node"
-args = ["scripts/morpheus-computer-use-mcp.mjs"]
+args = ["scripts/computer-use-helper.mjs", "run"]
 startup_timeout_sec = 5
 tool_timeout_sec = 30
 default_tools_approval_mode = "prompt"

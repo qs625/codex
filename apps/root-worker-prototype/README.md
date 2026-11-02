@@ -129,9 +129,13 @@ The agent-facing installed Computer Use entrypoint is the Swift-native MCP
 server in `Root Worker Computer Use.app`. The helper app is the macOS
 permission subject and owns the MCP stdio server, session map, policy/audit
 projection, and native observe/action backend. The repository
-`scripts/morpheus-computer-use-mcp.mjs` remains a development/test harness, but
-packaged helper config no longer launches Node or the Electron
-`ComputerUseManager` as the installed runtime owner.
+development entrypoint is the same compiled Swift executable, produced through
+the tracked `scripts/computer-use-helper.mjs` launcher. On macOS the launcher
+builds the helper when it is missing or older than its Swift source before
+starting stdio MCP. The standard `dev`, `build`, and `start` package commands
+run the same build gate up front; on Windows and Linux that gate explicitly
+skips the macOS-only helper without invoking Swift. There is no manual
+bootstrap requirement and no Node or Electron MCP implementation fallback.
 
 The MCP server exposes session, observation, text lookup, action, stop, and
 permission-status tools backed by the Swift helper and native macOS backend.
@@ -160,11 +164,14 @@ available, and native backend failures are reported as failed action results
 rather than fake success. Background `observe` and `findText` may read real
 target-window/AX evidence without activating the app. `pressText`, `clickText`,
 `setText`, and controls that expose `AXConfirm` execute only through the
-resolved Accessibility target and never activate the app. Global keyboard and
-coordinate actions (`key`, `hotkey`, `type`, `click`, `doubleClick`,
-`rightClick`, `scroll`, `drag`) have no safe target-bound implementation and
-return `target-bound-action-unsupported` with `dispatched: false`, regardless
-of whether the target is frontmost or in the background. Legacy
+resolved Accessibility target and never activate the app. Fresh bound `click`,
+`key`, `pressKey`, `hotkey`, `type`, and `typeText` actions may acquire a
+temporary exact-window foreground lease. The helper revalidates the bound PID,
+window id, geometry, recipient, and full visibility before dispatch, captures
+post-target evidence, and restores the original exact window only while the
+target still owns foreground. Unbound keyboard actions, `paste`, and
+unsupported pointer actions (`doubleClick`, `rightClick`, `scroll`, `drag`)
+fail closed with `dispatched: false`. Legacy
 `executionMode` input is rejected instead of selecting a dispatch path.
 Target observes include bounded perception facts when macOS exposes real
 evidence: target window crop metadata/screenshot when available, and a limited

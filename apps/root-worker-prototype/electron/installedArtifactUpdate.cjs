@@ -22,29 +22,13 @@ const PAYLOAD_EXECUTABLE_RELATIVE_PATH = path.join(
   APP_NAME,
 );
 const COMPUTER_USE_NATIVE_SCRIPT_FILE = "computerUseMacNative.swift";
-const COMPUTER_USE_ACTIVATION_NATIVE_SOURCE_FILE =
-  "computerUseActivationNative.mm";
-const COMPUTER_USE_ACTIVATION_NATIVE_MODULE_FILE =
-  "computerUseActivationNative.node";
-const COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH = path.join(
-  "native",
-  COMPUTER_USE_NATIVE_SCRIPT_FILE,
-);
 const COMPUTER_USE_HELPER_APP_NAME = "Root Worker Computer Use";
-const COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_FILE = COMPUTER_USE_HELPER_APP_NAME;
 const COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER =
   "com.openai.root-worker-prototype.computer-use.dev";
 const COMPUTER_USE_HELPER_IDENTIFIER_REQUIREMENT = `=identifier "${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"`;
 const COMPUTER_USE_STABLE_HELPER_APP_PATH = path.join(
   "/Applications",
   `${COMPUTER_USE_HELPER_APP_NAME}.app`,
-);
-const COMPUTER_USE_SERVICE_SOCKET_PATH = path.join(
-  os.tmpdir(),
-  `morpheus-computer-use-service-${
-    typeof process.getuid === "function" ? process.getuid() : "user"
-  }`,
-  "service.sock",
 );
 const COMPUTER_USE_HELPER_RESOURCE_DIR_NAME = "computer-use-helper";
 const COMPUTER_USE_HELPER_APP_RELATIVE_PATH = path.join(
@@ -61,23 +45,6 @@ const COMPUTER_USE_HELPER_EXECUTABLE_PATH_INSIDE_APP = path.join(
   "Contents",
   "MacOS",
   COMPUTER_USE_HELPER_APP_NAME,
-);
-const COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_RELATIVE_PATH = path.join(
-  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
-  "Contents",
-  "MacOS",
-  COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_FILE,
-);
-const COMPUTER_USE_HELPER_SERVER_RESOURCE_RELATIVE_PATH = path.join(
-  COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
-  "Contents",
-  "Resources",
-  "server",
-);
-const COMPUTER_USE_HELPER_PAYLOAD_PATH_INSIDE_APP = path.join(
-  "Contents",
-  "Resources",
-  "payload-electron-path",
 );
 const COMPUTER_USE_HELPER_CODE_SIGNATURE_DIR_INSIDE_APP = path.join(
   "Contents",
@@ -334,7 +301,6 @@ function updateInstalledArtifacts(plan, options = {}) {
   try {
     buildRuntimeSources(plan, { runCommand });
     stagePayloadResources(plan, resourceRoot, {
-      compileNativeActivationAddon: options.compileNativeActivationAddon,
       compileNativeHelper: options.compileNativeHelper,
       fsOps,
       runCommand,
@@ -359,7 +325,6 @@ function updateInstalledArtifacts(plan, options = {}) {
         "--no-prune",
         `--extra-resource=${path.join(resourceRoot, "bin")}`,
         `--extra-resource=${path.join(resourceRoot, "default-config")}`,
-        `--extra-resource=${path.join(resourceRoot, "native")}`,
         `--extra-resource=${path.join(resourceRoot, COMPUTER_USE_HELPER_RESOURCE_DIR_NAME)}`,
       ],
       { cwd: plan.sourceAppDir },
@@ -456,7 +421,6 @@ function buildRuntimeSources(plan, { runCommand }) {
 function stagePayloadResources(plan, resourceRoot, options = {}) {
   const stageOptions = normalizeStagePayloadResourcesOptions(options);
   const {
-    compileNativeActivationAddon,
     compileNativeHelper,
     fsOps,
     runCommand,
@@ -471,10 +435,6 @@ function stagePayloadResources(plan, resourceRoot, options = {}) {
   const nativeSource =
     plan.computerUseNativeScriptSourcePath ??
     path.join(plan.sourceAppDir, "electron", COMPUTER_USE_NATIVE_SCRIPT_FILE);
-  const nativeTarget = path.join(
-    resourceRoot,
-    COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH,
-  );
   const defaultConfigTarget = path.join(
     resourceRoot,
     COMPUTER_USE_PACKAGED_MCP_CONFIG_RELATIVE_PATH,
@@ -487,10 +447,6 @@ function stagePayloadResources(plan, resourceRoot, options = {}) {
     recursive: true,
     mode: 0o755,
   });
-  fsOps.mkdirSync(path.dirname(nativeTarget), {
-    recursive: true,
-    mode: 0o755,
-  });
   fsOps.mkdirSync(path.dirname(defaultConfigTarget), {
     recursive: true,
     mode: 0o755,
@@ -499,23 +455,6 @@ function stagePayloadResources(plan, resourceRoot, options = {}) {
   fsOps.chmodSync(appServerTarget, 0o755);
   fsOps.copyFileSync(plan.defaultCompactPromptSourcePath, compactTarget);
   fsOps.chmodSync(compactTarget, 0o644);
-  fsOps.copyFileSync(nativeSource, nativeTarget);
-  fsOps.chmodSync(nativeTarget, 0o644);
-  compileNativeActivationAddon({
-    env: plan.commandEnv,
-    fsOps,
-    runCommand,
-    sourcePath: path.join(
-      plan.sourceAppDir,
-      "electron",
-      COMPUTER_USE_ACTIVATION_NATIVE_SOURCE_FILE,
-    ),
-    targetPath: path.join(
-      resourceRoot,
-      "native",
-      COMPUTER_USE_ACTIVATION_NATIVE_MODULE_FILE,
-    ),
-  });
   fsOps.writeFileSync(defaultConfigTarget, packagedComputerUseMcpConfigToml(), {
     encoding: "utf8",
     mode: 0o644,
@@ -536,79 +475,16 @@ function normalizeStagePayloadResourcesOptions(options) {
   ) {
     return {
       compileNativeHelper: compileComputerUseNativeHelper,
-      compileNativeActivationAddon:
-        compileComputerUseActivationNativeAddon,
       fsOps: options,
       runCommand: null,
     };
   }
   return {
-    compileNativeActivationAddon:
-      options.compileNativeActivationAddon ??
-      compileComputerUseActivationNativeAddon,
     compileNativeHelper:
       options.compileNativeHelper ?? compileComputerUseNativeHelper,
     fsOps: options.fsOps ?? resolveInstalledArtifactFileSystem(),
     runCommand: options.runCommand ?? null,
   };
-}
-
-function resolveNodeHeaderDirectory({
-  env = process.env,
-  execPath = process.execPath,
-  fsOps = resolveInstalledArtifactFileSystem(),
-} = {}) {
-  const candidates = [
-    normalizeString(env.MORPHEUS_NODE_HEADER_DIR),
-    normalizeString(env.npm_config_nodedir)
-      ? path.join(env.npm_config_nodedir, "include", "node")
-      : null,
-    path.resolve(path.dirname(execPath), "..", "include", "node"),
-  ].filter(Boolean);
-  const found = candidates.find((candidate) =>
-    fsOps.existsSync(path.join(candidate, "node_api.h")),
-  );
-  if (!found) {
-    throw new Error(
-      "Unable to locate node_api.h for the Computer Use activation addon",
-    );
-  }
-  return found;
-}
-
-function compileComputerUseActivationNativeAddon({
-  env,
-  fsOps = resolveInstalledArtifactFileSystem(),
-  runCommand,
-  sourcePath,
-  targetPath,
-}) {
-  fsOps.mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o755 });
-  const nodeHeaderDir = resolveNodeHeaderDirectory({ env, fsOps });
-  const args = [
-    "-x",
-    "objective-c++",
-    "-std=c++17",
-    "-bundle",
-    "-undefined",
-    "dynamic_lookup",
-    "-framework",
-    "AppKit",
-    "-framework",
-    "ApplicationServices",
-    "-I",
-    nodeHeaderDir,
-    "-DNODE_GYP_MODULE_NAME=computer_use_activation",
-    sourcePath,
-    "-o",
-    targetPath,
-  ];
-  if (runCommand) {
-    runCommand("clang++", args, { env });
-  } else {
-    run("clang++", args, { env });
-  }
-  fsOps.chmodSync(targetPath, 0o755);
 }
 
 function stageComputerUseHelperApp(
@@ -629,14 +505,6 @@ function stageComputerUseHelperApp(
     resourceRoot,
     ...COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH.split(path.sep),
   );
-  const nativeHelperExecutable = path.join(
-    resourceRoot,
-    ...COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_RELATIVE_PATH.split(path.sep),
-  );
-  const serverResourceDir = path.join(
-    resourceRoot,
-    ...COMPUTER_USE_HELPER_SERVER_RESOURCE_RELATIVE_PATH.split(path.sep),
-  );
   const nativeBridgeSource =
     nativeSource ??
     plan.computerUseNativeScriptSourcePath ??
@@ -646,7 +514,6 @@ function stageComputerUseHelperApp(
     recursive: true,
     mode: 0o755,
   });
-  fsOps.mkdirSync(serverResourceDir, { recursive: true, mode: 0o755 });
   fsOps.writeFileSync(
     path.join(helperAppRoot, "Contents", "Info.plist"),
     computerUseHelperInfoPlist(),
@@ -664,14 +531,6 @@ function stageComputerUseHelperApp(
     sourcePath: nativeBridgeSource,
     targetPath: helperExecutable,
   });
-  fsOps.copyFileSync(
-    nativeBridgeSource,
-    path.join(serverResourceDir, COMPUTER_USE_NATIVE_SCRIPT_FILE),
-  );
-  fsOps.chmodSync(
-    path.join(serverResourceDir, COMPUTER_USE_NATIVE_SCRIPT_FILE),
-    0o644,
-  );
 }
 
 function compileComputerUseNativeHelper({
@@ -746,7 +605,6 @@ default_tools_approval_mode = "prompt"
 
 function materializeStableComputerUseHelperApp({
   fsOps = resolveInstalledArtifactFileSystem(),
-  payloadElectronPath,
   runCommand,
   sourceAppPath,
   targetAppPath = COMPUTER_USE_STABLE_HELPER_APP_PATH,
@@ -781,17 +639,12 @@ function materializeStableComputerUseHelperApp({
   const targetExists = fsOps.existsSync(targetAppPath);
   if (targetExists && typeof runCommand !== "function") {
     throw new Error(
-      "Updating or validating the stable Computer Use helper requires a command runner so its signature can be checked and the existing helper service can be stopped before replacement.",
+      "Updating or validating the stable Computer Use helper requires a command runner so its signature can be checked before replacement.",
     );
   }
   if (
     targetExists &&
     computerUseHelperAppsEquivalent(sourceAppPath, targetAppPath, fsOps) &&
-    computerUseHelperPayloadMatches(
-      targetAppPath,
-      payloadElectronPath,
-      fsOps,
-    ) &&
     isStrictValidComputerUseHelperBundle(targetAppPath, runCommand)
   ) {
     return {
@@ -820,20 +673,6 @@ function materializeStableComputerUseHelperApp({
     fsOps.rmSync(stagedPath, { force: true, recursive: true });
     fsOps.rmSync(backupPath, { force: true, recursive: true });
     copyDirectorySync(sourceAppPath, stagedPath, fsOps);
-    if (payloadElectronPath) {
-      const stagedPayloadPath = path.join(
-        stagedPath,
-        COMPUTER_USE_HELPER_PAYLOAD_PATH_INSIDE_APP,
-      );
-      fsOps.mkdirSync(path.dirname(stagedPayloadPath), {
-        recursive: true,
-        mode: 0o755,
-      });
-      fsOps.writeFileSync(stagedPayloadPath, `${payloadElectronPath}\n`, {
-        encoding: "utf8",
-        mode: 0o644,
-      });
-    }
     normalizeRuntimeCapsuleTree(stagedPath, fsOps);
     if (runCommand) {
       signComputerUseHelperBundle({
@@ -843,14 +682,6 @@ function materializeStableComputerUseHelperApp({
       });
     }
     if (fsOps.existsSync(targetAppPath)) {
-      runCommand(
-        path.join(
-          stagedPath,
-          COMPUTER_USE_HELPER_EXECUTABLE_PATH_INSIDE_APP,
-        ),
-        ["service-shutdown", COMPUTER_USE_SERVICE_SOCKET_PATH],
-        { cwd: path.dirname(targetAppPath) },
-      );
       fsOps.renameSync(targetAppPath, backupPath);
       backupCreated = true;
     }
@@ -921,31 +752,6 @@ function materializeStableComputerUseHelperApp({
       throw combinedError;
     }
     throw error;
-  }
-}
-
-function computerUseHelperPayloadMatches(
-  targetAppPath,
-  payloadElectronPath,
-  fsOps,
-) {
-  if (!payloadElectronPath) {
-    return true;
-  }
-  try {
-    return (
-      fsOps
-        .readFileSync(
-          path.join(
-            targetAppPath,
-            COMPUTER_USE_HELPER_PAYLOAD_PATH_INSIDE_APP,
-          ),
-          "utf8",
-        )
-        .trim() === payloadElectronPath
-    );
-  } catch {
-    return false;
   }
 }
 
@@ -1458,7 +1264,6 @@ function normalizeMachOLinkeditSegmentForCodeSignature(
 
 function shouldIgnoreComputerUseHelperEquivalencePath(relativePath) {
   return (
-    relativePath === COMPUTER_USE_HELPER_PAYLOAD_PATH_INSIDE_APP ||
     relativePath === COMPUTER_USE_HELPER_CODE_SIGNATURE_DIR_INSIDE_APP ||
     relativePath.startsWith(
       `${COMPUTER_USE_HELPER_CODE_SIGNATURE_DIR_INSIDE_APP}${path.sep}`,
@@ -1626,10 +1431,7 @@ function runInstalledArtifactWorker(operation, payload, options = {}) {
       if (message?.ok) {
         settle(resolve, message.result);
       } else {
-        settle(
-          reject,
-          new Error(message?.error?.message ?? "Artifact worker failed"),
-        );
+        settle(reject, artifactWorkerError(message?.error));
       }
     });
     worker.once("error", (error) => settle(reject, error));
@@ -1641,6 +1443,17 @@ function runInstalledArtifactWorker(operation, payload, options = {}) {
       }
     });
   });
+}
+
+function artifactWorkerError(serialized) {
+  const error = new Error(serialized?.message ?? "Artifact worker failed");
+  if (
+    typeof serialized?.code === "string" &&
+    /^[A-Za-z0-9_.-]{1,96}$/.test(serialized.code)
+  ) {
+    error.code = serialized.code;
+  }
+  return error;
 }
 
 function materializeInstalledArtifactWorkerBundle(options = {}) {
@@ -1765,6 +1578,12 @@ function normalizeString(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function installedArtifactError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
 function currentResourcesPath() {
   return typeof process.resourcesPath === "string"
     ? process.resourcesPath
@@ -1773,10 +1592,6 @@ function currentResourcesPath() {
 
 module.exports = {
   APP_NAME,
-  COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH,
-  COMPUTER_USE_ACTIVATION_NATIVE_MODULE_FILE,
-  COMPUTER_USE_ACTIVATION_NATIVE_SOURCE_FILE,
-  COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_RELATIVE_PATH,
   COMPUTER_USE_NATIVE_SCRIPT_FILE,
   COMPUTER_USE_HELPER_APP_NAME,
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
@@ -1789,7 +1604,6 @@ module.exports = {
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
   PAYLOAD_RELATIVE_PATH,
   clearExtendedAttributes,
-  compileComputerUseActivationNativeAddon,
   materializeInstalledArtifactWorkerBundle,
   materializeStableComputerUseHelperApp,
   normalizeRuntimeCapsuleTree,
@@ -1798,7 +1612,6 @@ module.exports = {
   resolveInstalledArtifactFileSystem,
   resolveInstalledArtifactUpdatePlan,
   resolveInstalledArtifactUpdatePlanInWorker,
-  resolveNodeHeaderDirectory,
   resolveRuntimeLauncherStateRoot,
   runInstalledArtifactWorker,
   stageComputerUseHelperApp,

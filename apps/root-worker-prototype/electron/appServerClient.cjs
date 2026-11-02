@@ -614,16 +614,12 @@ function materializeCurrentComputerUseHelperApp(options = {}) {
     resourcesPath,
     COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   );
-  const payloadElectronPath = path.normalize(
-    path.join(resourcesPath, "..", "MacOS", "Root Worker Runtime"),
-  );
   const runCommand =
     options.runCommand ??
     ((command, args, commandOptions) =>
       runAppServerPreparationCommand(command, args, commandOptions));
   try {
     const result = materializeStableComputerUseHelperApp({
-      payloadElectronPath,
       runCommand,
       sourceAppPath,
       targetAppPath: stableHelperAppPath,

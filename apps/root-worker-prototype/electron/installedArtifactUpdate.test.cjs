@@ -13,9 +13,7 @@ const {
   COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
   COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH,
   COMPUTER_USE_HELPER_APP_NAME,
-  COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_RELATIVE_PATH,
   COMPUTER_USE_PACKAGED_MCP_CONFIG_RELATIVE_PATH,
-  COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH,
   COMPUTER_USE_NATIVE_SCRIPT_FILE,
   GENERATED_SOURCE_DIR_NAMES,
   PAYLOAD_EXECUTABLE_RELATIVE_PATH,
@@ -46,16 +44,6 @@ function writeComputerUseHelperSources(workspace, sourceAppDir) {
     path.join(electronDir, "computerUseMacNative.swift"),
     "// native bridge",
   );
-  fs.writeFileSync(
-    path.join(electronDir, "computerUseActivationNative.mm"),
-    "// activation addon",
-  );
-}
-
-function compileFakeActivationAddon({ fsOps = fs, sourcePath, targetPath }) {
-  assert.match(sourcePath, /computerUseActivationNative\.mm$/);
-  fsOps.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fsOps.writeFileSync(targetPath, "activation-addon", { mode: 0o755 });
 }
 
 function compileFakeNativeHelper({ fsOps = fs, sourcePath, targetPath }) {
@@ -67,16 +55,12 @@ function compileFakeNativeHelper({ fsOps = fs, sourcePath, targetPath }) {
 set -eu
 HELPER_CONTENTS_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 HELPER_BUNDLE_DIR="$(CDPATH= cd -- "$HELPER_CONTENTS_DIR/.." && pwd)"
-SERVER_DIR="$HELPER_CONTENTS_DIR/Resources/server"
-PAYLOAD_FILE="$HELPER_CONTENTS_DIR/Resources/payload-electron-path"
 export MORPHEUS_COMPUTER_USE_HELPER_MODE="packaged-helper-app"
 export MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_ID="${COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER}"
 export MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH="$HELPER_BUNDLE_DIR"
 export MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE="$HELPER_CONTENTS_DIR/MacOS/${COMPUTER_USE_HELPER_APP_NAME}"
-export MORPHEUS_COMPUTER_USE_NATIVE_HELPER_EXECUTABLE="$HELPER_CONTENTS_DIR/MacOS/${COMPUTER_USE_HELPER_APP_NAME}"
 export MORPHEUS_COMPUTER_USE_NATIVE_INVOCATION_MODE="swift-native-mcp-server"
-export MORPHEUS_COMPUTER_USE_NATIVE_SCRIPT="$SERVER_DIR/${COMPUTER_USE_NATIVE_SCRIPT_FILE}"
-if [ "$#" -eq 0 ] || [ "$1" = "mcp-server" ]; then
+if [ "$#" -eq 1 ] && [ "$1" = "mcp-server" ]; then
   while IFS= read -r line; do
     case "$line" in
       *'"method":"initialize"'*|*'"method": "initialize"'*)
@@ -229,13 +213,6 @@ function readHelperExecutable(appPath) {
   );
 }
 
-function readHelperPayloadPath(appPath) {
-  return fs.readFileSync(
-    path.join(appPath, "Contents", "Resources", "payload-electron-path"),
-    "utf8",
-  );
-}
-
 function writeLineJson(input, message) {
   input.write(`${JSON.stringify(message)}\n`);
 }
@@ -298,17 +275,6 @@ async function waitForChildExit(child) {
 }
 
 function handleFakeSwiftc(command, args) {
-  if (command === "clang++") {
-    assert.ok(
-      args.some((arg) => arg.endsWith("computerUseActivationNative.mm")),
-    );
-    const outputIndex = args.indexOf("-o");
-    assert.notEqual(outputIndex, -1);
-    const targetPath = args[outputIndex + 1];
-    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    fs.writeFileSync(targetPath, "activation-addon", { mode: 0o755 });
-    return true;
-  }
   if (command !== "swiftc") {
     return false;
   }
@@ -801,7 +767,6 @@ test("stagePayloadResources installs app-server, defaults, native bridge, and Co
       },
       target,
       {
-        compileNativeActivationAddon: compileFakeActivationAddon,
         compileNativeHelper: compileFakeNativeHelper,
         fsOps: fs,
       },
@@ -816,16 +781,6 @@ test("stagePayloadResources installs app-server, defaults, native bridge, and Co
         "utf8",
       ),
       "prompt",
-    );
-    assert.equal(
-      fs.readFileSync(
-        path.join(
-          target,
-          ...COMPUTER_USE_NATIVE_RESOURCE_RELATIVE_PATH.split(path.sep),
-        ),
-        "utf8",
-      ),
-      "// native bridge",
     );
     const config = fs.readFileSync(
       path.join(
@@ -850,17 +805,10 @@ test("stagePayloadResources installs app-server, defaults, native bridge, and Co
       target,
       ...COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH.split(path.sep),
     );
-    const nativeHelperExecutable = path.join(
-      target,
-      ...COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_RELATIVE_PATH.split(path.sep),
-    );
     assert.ok(fs.statSync(helperExecutable).isFile());
     assert.equal(fs.statSync(helperExecutable).mode & 0o111, 0o111);
-    assert.ok(fs.statSync(nativeHelperExecutable).isFile());
-    assert.equal(fs.statSync(nativeHelperExecutable).mode & 0o111, 0o111);
-    assert.equal(helperExecutable, nativeHelperExecutable);
     assert.doesNotMatch(
-      fs.readFileSync(nativeHelperExecutable, "utf8"),
+      fs.readFileSync(helperExecutable, "utf8"),
       /morpheus-computer-use-native/,
     );
     assert.match(
@@ -875,27 +823,8 @@ test("stagePayloadResources installs app-server, defaults, native bridge, and Co
       ),
       new RegExp(COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER),
     );
-    const serverResourceDir = path.join(
-      target,
-      ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),
-      "Contents",
-      "Resources",
-      "server",
-    );
     assert.equal(
-      fs.existsSync(
-        path.join(serverResourceDir, "morpheus-computer-use-mcp.mjs"),
-      ),
-      false,
-    );
-    assert.equal(
-      fs.existsSync(path.join(serverResourceDir, "computerUse.cjs")),
-      false,
-    );
-    assert.equal(
-      fs.existsSync(
-        path.join(serverResourceDir, "computerUseOverlayBridge.cjs"),
-      ),
+      fs.existsSync(path.join(path.dirname(helperExecutable), "..", "Resources", "server")),
       false,
     );
   } finally {
@@ -989,7 +918,7 @@ test("materializeStableComputerUseHelperApp refuses to replace a running-capable
   }
 });
 
-test("materializeStableComputerUseHelperApp stops an existing helper service before replacement", () => {
+test("materializeStableComputerUseHelperApp verifies an existing helper replacement", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
@@ -1014,48 +943,13 @@ test("materializeStableComputerUseHelperApp stops an existing helper service bef
     assert.equal(result.status, "updated");
     assert.equal(commands[0].command, "codesign");
     assert.equal(commands[1].command, "codesign");
-    assert.match(commands[2].command, /\.staged\/Contents\/MacOS\/Root Worker Computer Use$/);
-    assert.equal(commands[2].args[0], "service-shutdown");
-    assert.match(commands[2].args[1], /morpheus-computer-use-service-.+\/service\.sock$/);
-    assert.equal(commands[3].command, "codesign");
+    assert.equal(commands[2].command, "codesign");
     assertStrictHelperIdentityVerification(
-      commands[3].command,
-      commands[3].args,
+      commands[2].command,
+      commands[2].args,
       target,
     );
     assert.equal(readHelperExecutable(target), "new");
-  } finally {
-    fs.rmSync(root, { force: true, recursive: true });
-  }
-});
-
-test("materializeStableComputerUseHelperApp keeps the old helper when service shutdown fails", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
-  try {
-    const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(
-      root,
-      "Applications",
-      "Root Worker Computer Use.app",
-    );
-    writeHelperApp(source, { marker: "new" });
-    writeHelperApp(target, { marker: "old" });
-
-    assert.throws(
-      () =>
-        materializeStableComputerUseHelperApp({
-          sourceAppPath: source,
-          targetAppPath: target,
-          fsOps: fs,
-          runCommand(command) {
-            if (command !== "codesign") {
-              throw new Error("service shutdown failed");
-            }
-          },
-        }),
-      /service shutdown failed/,
-    );
-    assert.equal(readHelperExecutable(target), "old");
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
@@ -1240,7 +1134,7 @@ test("materializeStableComputerUseHelperApp cleans a failed fresh installation",
   }
 });
 
-test("materializeStableComputerUseHelperApp updates matching helper when Runtime Capsule payload changes", () => {
+test("materializeStableComputerUseHelperApp keeps an equivalent signed helper unchanged", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
   try {
     const source = path.join(root, "source", "Root Worker Computer Use.app");
@@ -1251,74 +1145,6 @@ test("materializeStableComputerUseHelperApp updates matching helper when Runtime
     );
     writeHelperApp(source, { marker: "same", serverMarker: "same" });
     writeHelperApp(target, { marker: "same", serverMarker: "same" });
-    const targetPayloadPath = path.join(
-      target,
-      "Contents",
-      "Resources",
-      "payload-electron-path",
-    );
-    fs.writeFileSync(targetPayloadPath, "/old/payload\n");
-    const commands = [];
-    const result = materializeStableComputerUseHelperApp({
-      sourceAppPath: source,
-      targetAppPath: target,
-      payloadElectronPath: "/new/payload",
-      fsOps: fs,
-      runCommand(command, args) {
-        commands.push({ command, args });
-      },
-    });
-
-    assert.equal(result.status, "updated");
-    assert.equal(readHelperExecutable(target), "same");
-    assert.equal(readHelperPayloadPath(target), "/new/payload\n");
-    assert.equal(commands.length, 4);
-    assert.equal(commands[0].command, "codesign");
-    assert.deepEqual(commands[0].args.slice(0, 3), [
-      "--force",
-      "--sign",
-      "-",
-    ]);
-    assert.match(commands[0].args.at(-1), /\.staged$/);
-    assertStrictHelperIdentityVerification(
-      commands[1].command,
-      commands[1].args,
-      commands[1].args.at(-1),
-    );
-    assert.match(commands[1].args.at(-1), /\.staged$/);
-    assert.match(
-      commands[2].command,
-      /\.staged\/Contents\/MacOS\/Root Worker Computer Use$/,
-    );
-    assert.equal(commands[2].args[0], "service-shutdown");
-    assertStrictHelperIdentityVerification(
-      commands[3].command,
-      commands[3].args,
-      target,
-    );
-  } finally {
-    fs.rmSync(root, { force: true, recursive: true });
-  }
-});
-
-test("materializeStableComputerUseHelperApp keeps matching helper and payload unchanged", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stable-helper-"));
-  try {
-    const source = path.join(root, "source", "Root Worker Computer Use.app");
-    const target = path.join(
-      root,
-      "Applications",
-      "Root Worker Computer Use.app",
-    );
-    writeHelperApp(source, { marker: "same", serverMarker: "same" });
-    writeHelperApp(target, { marker: "same", serverMarker: "same" });
-    const targetPayloadPath = path.join(
-      target,
-      "Contents",
-      "Resources",
-      "payload-electron-path",
-    );
-    fs.writeFileSync(targetPayloadPath, "/current/payload\n");
     const executablePath = path.join(
       target,
       "Contents",
@@ -1330,7 +1156,6 @@ test("materializeStableComputerUseHelperApp keeps matching helper and payload un
     const result = materializeStableComputerUseHelperApp({
       sourceAppPath: source,
       targetAppPath: target,
-      payloadElectronPath: "/current/payload",
       fsOps: fs,
       runCommand(command, args) {
         assertStrictHelperIdentityVerification(command, args, target);
@@ -1338,7 +1163,6 @@ test("materializeStableComputerUseHelperApp keeps matching helper and payload un
     });
 
     assert.equal(result.status, "unchanged");
-    assert.equal(readHelperPayloadPath(target), "/current/payload\n");
     assert.equal(fs.statSync(executablePath).ino, before.ino);
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
@@ -1733,19 +1557,6 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
       "Applications",
       "Root Worker Computer Use.app",
     );
-    const payloadElectronPath = path.join(
-      root,
-      "runtime",
-      "Contents",
-      "MacOS",
-      APP_NAME,
-    );
-    fs.mkdirSync(path.dirname(payloadElectronPath), { recursive: true });
-    fs.writeFileSync(
-      payloadElectronPath,
-      '#!/bin/sh\nexec /usr/bin/env node "$@"\n',
-      { mode: 0o755 },
-    );
     stageComputerUseHelperApp(
       {
         sourceAppDir,
@@ -1765,7 +1576,6 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
     const commands = [];
     const result = materializeStableComputerUseHelperApp({
       fsOps: fs,
-      payloadElectronPath,
       runCommand(command, args, options) {
         commands.push({ args, command, options });
       },
@@ -1793,11 +1603,9 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
           args[5] === target,
       ),
     );
-    assert.equal(readHelperPayloadPath(target), `${payloadElectronPath}\n`);
-
     child = spawn(
       path.join(target, "Contents", "MacOS", COMPUTER_USE_HELPER_APP_NAME),
-      [],
+      ["mcp-server"],
       {
         env: process.env,
         stdio: ["pipe", "pipe", "pipe"],
@@ -2194,17 +2002,9 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
         )}`,
       ),
     );
-    assert.ok(
-      packagerArgs.includes(
-        `--extra-resource=${path.join(
-          root,
-          "state",
-          "incoming",
-          "activation-test",
-          ".resources",
-          "native",
-        )}`,
-      ),
+    assert.equal(
+      packagerArgs.some((arg) => arg.endsWith("/.resources/native")),
+      false,
     );
     assert.match(result.releaseId, /^sha256:[0-9a-f]{64}$/);
     assert.ok(
@@ -2231,7 +2031,7 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
       `${APP_NAME}.app`,
       "Contents",
       "Resources",
-      ...COMPUTER_USE_NATIVE_HELPER_EXECUTABLE_RELATIVE_PATH.split(path.sep),
+      ...COMPUTER_USE_HELPER_EXECUTABLE_RELATIVE_PATH.split(path.sep),
     );
     const nativeHelperEntry = result.manifest.entries.find(
       (entry) => entry.path === nativeHelperCapsulePath,

@@ -416,13 +416,6 @@ function readComputerUseHelperExecutable(appPath) {
   );
 }
 
-function readComputerUseHelperPayloadPath(appPath) {
-  return fs.readFileSync(
-    path.join(appPath, "Contents", "Resources", "payload-electron-path"),
-    "utf8",
-  );
-}
-
 test("complete candidate selection exits with the capsule switch code", async () => {
   const events = [];
   const exits = [];
@@ -1055,11 +1048,6 @@ test("selected candidate installs stable Computer Use helper from selected artif
     assert.deepEqual(events, [
       { type: "exit", code: EXPECTED_CAPSULE_SWITCH_EXIT_CODE },
     ]);
-    assert.ok(
-      readComputerUseHelperPayloadPath(stableHelperPath).includes(
-        path.join(selectedRoot, "payload"),
-      ),
-    );
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }

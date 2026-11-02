@@ -6,18 +6,27 @@ import Foundation
 import ScreenCaptureKit
 import Security
 
-let serviceProtocol = "morpheus-computer-use-service"
-let serviceProtocolVersion = 1
+var nativeCommandResultCapture: ((Any) -> Void)?
 
 func json(_ value: Any) {
+  if let capture = nativeCommandResultCapture {
+    capture(value)
+    return
+  }
   let data = try! JSONSerialization.data(withJSONObject: mcpJsonValue(value), options: [])
   FileHandle.standardOutput.write(data)
   FileHandle.standardOutput.write("\n".data(using: .utf8)!)
 }
 
-func error(_ message: String) -> Never {
-  json(["ok": false, "error": message])
-  exit(1)
+struct NativeCommandError: Error {
+  let result: [String: Any]
+
+  init(_ message: String, details: [String: Any] = [:]) {
+    var result = details
+    result["ok"] = false
+    result["error"] = message
+    self.result = result
+  }
 }
 
 func targetBoundActionError(
@@ -26,7 +35,7 @@ func targetBoundActionError(
   query: String? = nil,
   matchStatus: String? = nil,
   candidates: [[String: Any]] = []
-) -> Never {
+) -> NativeCommandError {
   var result: [String: Any] = [
     "ok": false,
     "error": message,
@@ -43,25 +52,7 @@ func targetBoundActionError(
   if !candidates.isEmpty {
     result["candidates"] = candidates
   }
-  json(result)
-  exit(1)
-}
-
-var injectedPayload: [String: Any]? = nil
-
-extension Array where Element == String {
-  func withCStringArray<Result>(_ body: ([UnsafeMutablePointer<CChar>?]) -> Result) -> Result {
-    var cStrings = map { strdup($0) }
-    cStrings.append(nil)
-    defer {
-      for pointer in cStrings {
-        if let pointer = pointer {
-          free(pointer)
-        }
-      }
-    }
-    return body(cStrings)
-  }
+  return NativeCommandError(message, details: result)
 }
 
 func executableURL() -> URL {
@@ -132,91 +123,6 @@ func currentCodeSigningIdentity() -> [String: Any] {
 
 func trim(_ value: String) -> String {
   return value.trimmingCharacters(in: .whitespacesAndNewlines)
-}
-
-func payloadElectronPath(paths: (
-  executable: URL,
-  contents: URL,
-  bundle: URL,
-  resources: URL,
-  server: URL
-)) -> String {
-  let configured = paths.resources.appendingPathComponent("payload-electron-path")
-  if let value = try? String(contentsOf: configured, encoding: .utf8) {
-    let trimmed = trim(value)
-    if !trimmed.isEmpty {
-      return trimmed
-    }
-  }
-  return paths.contents
-    .appendingPathComponent("../../../../MacOS/Root Worker Runtime")
-    .standardizedFileURL
-    .path
-}
-
-func launchMcpServerIfAvailable() -> Bool {
-  let paths = helperBundlePaths()
-  guard paths.bundle.pathExtension == "app",
-    paths.contents.lastPathComponent == "Contents"
-  else {
-    return false
-  }
-  runMcpServer()
-  return true
-}
-
-func defaultServiceSocketPath() -> String {
-  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory()
-  return URL(fileURLWithPath: tmp, isDirectory: true)
-    .appendingPathComponent("morpheus-computer-use-service-\(getuid())")
-    .appendingPathComponent("service.sock")
-    .path
-}
-
-func payload() -> [String: Any] {
-  if let injectedPayload = injectedPayload {
-    return injectedPayload
-  }
-  guard CommandLine.arguments.count > 2 else { return [:] }
-  guard let data = Data(base64Encoded: CommandLine.arguments[2]) else {
-    error("Invalid payload encoding")
-  }
-  guard
-    let decoded = try? JSONSerialization.jsonObject(with: data),
-    let object = decoded as? [String: Any]
-  else {
-    error("Invalid payload JSON")
-  }
-  return object
-}
-
-func ipcRequest(_ path: String) -> (command: String, payload: [String: Any]) {
-  guard let data = FileManager.default.contents(atPath: path) else {
-    error("IPC request file is unavailable")
-  }
-  guard
-    let decoded = try? JSONSerialization.jsonObject(with: data),
-    let object = decoded as? [String: Any],
-    let command = object["command"] as? String
-  else {
-    error("Invalid IPC request")
-  }
-  return (command: command, payload: (object["payload"] as? [String: Any]) ?? [:])
-}
-
-func redirectStandardOutput(to path: String) {
-  FileManager.default.createFile(atPath: path, contents: nil)
-  guard freopen(path, "w", stdout) != nil else {
-    error("Could not open IPC response file")
-  }
-}
-
-func writeServiceJSON(_ value: [String: Any], to fd: Int32) {
-  guard let data = try? JSONSerialization.data(withJSONObject: value, options: []) else {
-    return
-  }
-  _ = writeAll(data, to: fd)
-  _ = writeAll(Data([10]), to: fd)
 }
 
 func writeAll(
@@ -385,36 +291,6 @@ func connectUnixSocket(
   return true
 }
 
-func serviceIdentity() -> [String: Any] {
-  let paths = helperBundlePaths()
-  return [
-    "protocol": serviceProtocol,
-    "protocolVersion": serviceProtocolVersion,
-    "bundlePath": paths.bundle.path,
-    "executablePath": paths.executable.path,
-    "payloadElectronPath": payloadElectronPath(paths: paths),
-  ]
-}
-
-func serviceIdentityMatches(_ expected: [String: Any]?) -> Bool {
-  guard let expected = expected else {
-    return true
-  }
-  let identity = serviceIdentity()
-  for key in ["bundlePath", "executablePath", "payloadElectronPath"] {
-    if let value = expected[key] as? String,
-      let actual = identity[key] as? String,
-      URL(fileURLWithPath: value).standardizedFileURL.path != URL(fileURLWithPath: actual).standardizedFileURL.path
-    {
-      return false
-    }
-  }
-  if let version = expected["protocolVersion"] as? Int, version != serviceProtocolVersion {
-    return false
-  }
-  return true
-}
-
 func sockaddrForUnixPath(_ path: String) -> sockaddr_un {
   var address = sockaddr_un()
   address.sun_family = sa_family_t(AF_UNIX)
@@ -428,183 +304,6 @@ func sockaddrForUnixPath(_ path: String) -> sockaddr_un {
     }
   }
   return address
-}
-
-func redirectStandardOutputToFileDescriptor(_ fd: Int32, _ body: () -> Void) {
-  fflush(stdout)
-  let previous = dup(STDOUT_FILENO)
-  guard previous >= 0 else {
-    writeServiceJSON(["ok": false, "error": "Could not duplicate stdout"], to: fd)
-    return
-  }
-  dup2(fd, STDOUT_FILENO)
-  body()
-  fflush(stdout)
-  dup2(previous, STDOUT_FILENO)
-  close(previous)
-}
-
-func handleServiceConnection(_ fd: Int32) -> Bool {
-  defer { close(fd) }
-  guard configureSocketNoSigPipe(fd) else {
-    return true
-  }
-  guard
-    let line = readServiceLine(from: fd),
-    let data = line.data(using: .utf8),
-    let decoded = try? JSONSerialization.jsonObject(with: data),
-    let object = decoded as? [String: Any],
-    let command = object["command"] as? String
-  else {
-    writeServiceJSON(["ok": false, "error": "Invalid Computer Use service request"], to: fd)
-    return true
-  }
-  let requestId = object["id"] as? String
-  func envelope(_ body: [String: Any]) -> [String: Any] {
-    var response = body
-    if let requestId = requestId {
-      response["id"] = requestId
-    }
-    return response
-  }
-  guard object["protocol"] as? String == serviceProtocol,
-    object["protocolVersion"] as? Int == serviceProtocolVersion
-  else {
-    writeServiceJSON(envelope([
-      "ok": false,
-      "code": "service_protocol_mismatch",
-      "error": "Computer Use service protocol mismatch",
-      "identity": serviceIdentity(),
-    ]), to: fd)
-    return true
-  }
-  if !serviceIdentityMatches(object["expected"] as? [String: Any]) {
-    writeServiceJSON(envelope([
-      "ok": false,
-      "code": "service_identity_mismatch",
-      "error": "Computer Use service identity mismatch",
-      "identity": serviceIdentity(),
-    ]), to: fd)
-    return true
-  }
-  if command == "status" {
-    writeServiceJSON(envelope([
-      "ok": true,
-      "status": "ready",
-      "identity": serviceIdentity(),
-    ]), to: fd)
-    return true
-  }
-  if command == "shutdown" {
-    writeServiceJSON(envelope(["ok": true, "status": "stopping"]), to: fd)
-    return false
-  }
-  injectedPayload = (object["payload"] as? [String: Any]) ?? [:]
-  redirectStandardOutputToFileDescriptor(fd) {
-    dispatch(command, injectedPayload ?? [:])
-  }
-  injectedPayload = nil
-  return true
-}
-
-func runService(socketPath: String) -> Never {
-  let directory = URL(fileURLWithPath: socketPath).deletingLastPathComponent()
-  do {
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
-  } catch let directoryError {
-    error("Could not prepare Computer Use service socket directory: \(directoryError.localizedDescription)")
-  }
-  unlink(socketPath)
-  let listener = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard listener >= 0 else {
-    error("Could not create Computer Use service socket: \(String(cString: strerror(errno)))")
-  }
-  var address = sockaddrForUnixPath(socketPath)
-  let bindResult = withUnsafePointer(to: &address) { pointer in
-    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
-      Darwin.bind(listener, socketAddress, socklen_t(MemoryLayout<sockaddr_un>.size))
-    }
-  }
-  guard bindResult == 0 else {
-    error("Could not bind Computer Use service socket: \(String(cString: strerror(errno)))")
-  }
-  chmod(socketPath, 0o600)
-  guard listen(listener, 16) == 0 else {
-    error("Could not listen on Computer Use service socket: \(String(cString: strerror(errno)))")
-  }
-  while true {
-    let client = accept(listener, nil, nil)
-    if client < 0 {
-      continue
-    }
-    if !handleServiceConnection(client) {
-      close(listener)
-      unlink(socketPath)
-      exit(0)
-    }
-  }
-}
-
-func shutdownService(socketPath: String) {
-  var parentStat = stat()
-  let parentPath = URL(fileURLWithPath: socketPath).deletingLastPathComponent().path
-  if lstat(parentPath, &parentStat) != 0 && errno == ENOENT {
-    json(["ok": true, "status": "not-running"])
-    return
-  }
-  guard (parentStat.st_mode & S_IFMT) == S_IFDIR,
-    parentStat.st_uid == getuid(),
-    (parentStat.st_mode & 0o077) == 0
-  else {
-    error("Computer Use service socket parent is not private and user-owned")
-  }
-  var socketStat = stat()
-  if lstat(socketPath, &socketStat) != 0 && errno == ENOENT {
-    json(["ok": true, "status": "not-running"])
-    return
-  }
-  guard (socketStat.st_mode & S_IFMT) == S_IFSOCK,
-    socketStat.st_uid == getuid()
-  else {
-    error("Computer Use service path is not a user-owned socket")
-  }
-  let client = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard client >= 0 else {
-    error("Could not create Computer Use service shutdown socket")
-  }
-  defer { close(client) }
-  let deadline = socketDeadline()
-  guard connectUnixSocket(client, path: socketPath, deadline: deadline) else {
-    error("Could not connect to the existing Computer Use service")
-  }
-  let request: [String: Any] = [
-    "protocol": serviceProtocol,
-    "protocolVersion": serviceProtocolVersion,
-    "id": UUID().uuidString,
-    "command": "shutdown",
-    "payload": [:],
-  ]
-  var framed = (try? JSONSerialization.data(withJSONObject: request)) ?? Data()
-  framed.append(10)
-  guard
-    !framed.isEmpty,
-    writeAll(framed, to: client, deadline: deadline),
-    let line = readServiceLine(from: client, deadline: deadline),
-    let responseData = line.data(using: .utf8),
-    let response = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
-    response["ok"] as? Bool == true
-  else {
-    error("Existing Computer Use service did not acknowledge shutdown")
-  }
-  for _ in 0..<50 {
-    if lstat(socketPath, &socketStat) != 0 && errno == ENOENT {
-      json(["ok": true, "status": "stopped"])
-      return
-    }
-    usleep(20_000)
-  }
-  error("Existing Computer Use service did not release its socket")
 }
 
 func number(_ value: Any?) -> Double? {
@@ -1959,6 +1658,103 @@ struct ExactWindowForegroundFact {
   let geometry: [String: Double]
 }
 
+let controlledActivationScript = """
+function run(argv) {
+  if (argv.length !== 1 || !/^[A-Za-z0-9.-]{1,255}$/.test(argv[0])) {
+    throw new Error("invalid bundle identifier");
+  }
+  Application(argv[0]).activate();
+}
+"""
+
+func requestApplicationActivation(
+  bundleIdentifier: String,
+  timeoutMs: Int = 1_000
+) -> [String: Any] {
+  guard bundleIdentifier.range(
+    of: #"^[A-Za-z0-9.-]{1,255}$"#,
+    options: .regularExpression
+  ) != nil else {
+    return [
+      "ok": false,
+      "status": "unavailable",
+      "code": "activation-bundle-identifier-invalid",
+    ]
+  }
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+  process.arguments = [
+    "-l", "JavaScript", "-e", controlledActivationScript, "--",
+    bundleIdentifier,
+  ]
+  let stderr = Pipe()
+  process.standardInput = FileHandle.nullDevice
+  process.standardOutput = FileHandle.nullDevice
+  process.standardError = stderr
+  do {
+    try process.run()
+  } catch {
+    return [
+      "ok": false,
+      "status": "unavailable",
+      "code": "activation-osascript-unavailable",
+      "message": "\(error)",
+    ]
+  }
+  let deadline = Date().addingTimeInterval(Double(timeoutMs) / 1_000)
+  while process.isRunning && Date() < deadline {
+    usleep(10_000)
+  }
+  var timedOut = false
+  if process.isRunning {
+    timedOut = true
+    process.terminate()
+    let terminateDeadline = Date().addingTimeInterval(0.1)
+    while process.isRunning && Date() < terminateDeadline {
+      usleep(5_000)
+    }
+    if process.isRunning {
+      kill(process.processIdentifier, SIGKILL)
+    }
+  }
+  process.waitUntilExit()
+  let errorText = trim(
+    String(
+      data: stderr.fileHandleForReading.readDataToEndOfFile(),
+      encoding: .utf8
+    ) ?? ""
+  )
+  let permissionDenied = [
+    "not authorized",
+    "not permitted",
+    "automation",
+    "(-1743)",
+  ].contains(where: { errorText.lowercased().contains($0) })
+  let exitedNormally = process.terminationReason == .exit
+  let requestReturned = !timedOut && exitedNormally &&
+    process.terminationStatus == 0
+  return [
+    "ok": requestReturned,
+    "status": timedOut
+      ? "timeout"
+      : permissionDenied
+        ? "permission-denied"
+        : exitedNormally ? "completed" : "terminated",
+    "code": timedOut
+      ? "activation-osascript-timeout"
+      : permissionDenied
+        ? "activation-automation-permission-denied"
+        : requestReturned
+        ? "activation-request-returned"
+        : exitedNormally
+          ? "activation-osascript-failed"
+          : "activation-osascript-signaled",
+    "exitCode": Int(process.terminationStatus),
+    "terminationReason": process.terminationReason == .exit ? "exit" : "signal",
+    "permissionEvidence": errorText.isEmpty ? NSNull() : errorText,
+  ]
+}
+
 func exactForegroundWindowFact() -> ExactWindowForegroundFact? {
   let systemFocused = accessibilityFocusedApplication()
   guard let app = NSWorkspace.shared.frontmostApplication,
@@ -2001,6 +1797,8 @@ func activateExactWindowForBoundAction(
   trustedOverlayWindowId: Int?
 ) -> (ok: Bool, evidence: [String: Any]) {
   guard AXIsProcessTrusted(),
+    let original = original,
+    exactForegroundWindowFactMatches(original),
     let target = NSWorkspace.shared.runningApplications.first(where: {
       $0.processIdentifier == targetPid &&
         $0.bundleIdentifier == bundleIdentifier
@@ -2040,14 +1838,70 @@ func activateExactWindowForBoundAction(
       ]
     )
   }
-  _ = original
+  let request = requestApplicationActivation(bundleIdentifier: bundleIdentifier)
+  let targetStillMatches = NSWorkspace.shared.runningApplications.contains(where: {
+    $0.processIdentifier == targetPid &&
+      $0.bundleIdentifier == bundleIdentifier
+  })
+  var targetProof = exactForegroundRecipient(target: target, windowId: windowId)
+  if targetStillMatches &&
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid &&
+      !targetProof.ok {
+    _ = AXUIElementPerformAction(selection.element, kAXRaiseAction as CFString)
+    targetProof = exactForegroundRecipient(target: target, windowId: windowId)
+  }
+  let visibility = exactWindowVisibility(
+    targetPid: targetPid,
+    windowId: windowId,
+    bounds: geometry,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  let targetExact = targetStillMatches && targetProof.ok && visibility.ok
+  let sourceExact = exactForegroundWindowFactMatches(original)
+  let targetOwnsForeground =
+    NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid
+  if targetExact {
+    return (
+      true,
+      [
+        "verified": true,
+        "activated": true,
+        "request": request,
+        "recipient": targetProof.evidence,
+        "visibility": visibility.evidence,
+      ]
+    )
+  }
+  if sourceExact {
+    return (
+      false,
+      [
+        "verified": false,
+        "activated": false,
+        "retrySafe": true,
+        "status": "rejected",
+        "code": request["code"] as Any,
+        "message": "The exact source still owns foreground; no target dispatch occurred.",
+        "request": request,
+      ]
+    )
+  }
   return (
     false,
     [
       "verified": false,
-      "code": "cooperative-foreground-activation-required",
-      "message": "A background exact target must be activated cooperatively by the source application before native dispatch.",
-      "activationAttempted": false,
+      "activated": targetOwnsForeground,
+      "retrySafe": false,
+      "reconciliationRequired": true,
+      "status": "reconciliation-required",
+      "code": targetStillMatches
+        ? "activation-reconciliation-required"
+        : "activation-target-replaced",
+      "message": "Activation did not produce an authoritative safe outcome; do not retry automatically.",
+      "request": request,
+      "recipient": targetProof.evidence,
+      "visibility": visibility.evidence,
     ]
   )
 }
@@ -2096,11 +1950,24 @@ func restoreExactWindowAfterBoundAction(
   guard targetStillOwnsForegroundBeforeRestore else {
     return ["status": "skipped", "reason": "foreground-changed-before-restore"]
   }
-  _ = app
-  _ = selection
+  let request = requestApplicationActivation(
+    bundleIdentifier: original.bundleIdentifier
+  )
+  if NSWorkspace.shared.frontmostApplication?.processIdentifier ==
+        original.processIdentifier {
+    _ = AXUIElementPerformAction(selection.element, kAXRaiseAction as CFString)
+  }
+  let restored = exactForegroundWindowFactMatches(original)
   return [
-    "status": "skipped",
-    "reason": "source-owned-cooperative-restoration-required",
+    "status": restored ? "completed" : "reconciliation-required",
+    "restored": restored,
+    "retrySafe": restored,
+    "reconciliationRequired": !restored,
+    "reason": restored
+      ? "source-exact-window-restored"
+      : "source-exact-window-restore-unconfirmed",
+    "request": request,
+    "sourcePid": Int(app.processIdentifier),
   ]
 }
 
@@ -3527,35 +3394,35 @@ func coordinateClick(_ object: [String: Any]) {
   ])
 }
 
-func setText(_ object: [String: Any]) {
+func setText(_ object: [String: Any]) throws {
   guard AXIsProcessTrusted() else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "Accessibility permission is required before setting AX text",
       method: "accessibility-set-value"
     )
   }
   guard let targetIdentifier = object["targetApp"] as? String else {
-    targetBoundActionError("setText requires targetApp", method: "accessibility-set-value")
+    throw targetBoundActionError("setText requires targetApp", method: "accessibility-set-value")
   }
   guard let query = object["query"] as? String, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-    targetBoundActionError("setText requires a non-empty query", method: "accessibility-set-value")
+    throw targetBoundActionError("setText requires a non-empty query", method: "accessibility-set-value")
   }
   guard let text = object["text"] as? String else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "setText requires text",
       method: "accessibility-set-value",
       query: query
     )
   }
   guard let target = targetApplication(targetIdentifier) else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "Target app \(targetIdentifier) is not running",
       method: "accessibility-set-value",
       query: query
     )
   }
   guard let targetWindowId = number(object["targetWindowId"]).map(Int.init) else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "setText requires an exact target window id",
       method: "accessibility-set-value",
       query: query
@@ -3565,7 +3432,7 @@ func setText(_ object: [String: Any]) {
     pid: target.processIdentifier,
     explicitWindowId: targetWindowId
   ), selection.summary["minimized"] as? Bool != true else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "Explicit target window id \(targetWindowId) was unavailable or minimized; no fallback window was selected",
       method: "accessibility-set-value",
       query: query
@@ -3576,7 +3443,7 @@ func setText(_ object: [String: Any]) {
   let targetVisibility = frontmost?.processIdentifier == target.processIdentifier ? "frontmost" : "background"
   guard let selector = object["selector"] as? [String: Any],
     isValidAccessibilityCandidateSelector(selector) else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "setText requires a valid observed AX candidate selector",
       method: "accessibility-set-value",
       query: query,
@@ -3590,7 +3457,7 @@ func setText(_ object: [String: Any]) {
     selector: selector
   )
   if matched.truncated {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "Writable AX text match is ambiguous because traversal was truncated",
       method: "accessibility-set-value",
       query: query,
@@ -3599,7 +3466,7 @@ func setText(_ object: [String: Any]) {
     )
   }
   if matched.matches.isEmpty {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "No writable AX text element matched the observed candidate selector for query: \(query)",
       method: "accessibility-set-value",
       query: query,
@@ -3607,7 +3474,7 @@ func setText(_ object: [String: Any]) {
     )
   }
   if matched.matches.count > 1 {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "Multiple writable AX text elements matched query: \(query)",
       method: "accessibility-set-value",
       query: query,
@@ -3617,7 +3484,7 @@ func setText(_ object: [String: Any]) {
   }
   let (element, candidate) = matched.matches[0]
   guard axAttributeSettable(element, kAXValueAttribute) else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "Matched AX element is not writable",
       method: "accessibility-set-value",
       query: query,
@@ -3643,7 +3510,7 @@ func setText(_ object: [String: Any]) {
   }
   let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFTypeRef)
   guard result == .success else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "AX set value failed: \(result.rawValue)",
       method: "accessibility-set-value",
       query: query,
@@ -3709,10 +3576,10 @@ func selectedTextRanges(
   return ranges
 }
 
-func selectText(_ object: [String: Any]) {
+func selectText(_ object: [String: Any]) throws {
   let method = "accessibility-set-selected-text-range"
   guard AXIsProcessTrusted() else {
-    targetBoundActionError("Accessibility permission is required before selecting AX text", method: method)
+    throw targetBoundActionError("Accessibility permission is required before selecting AX text", method: method)
   }
   guard let targetIdentifier = object["targetApp"] as? String,
     let query = object["query"] as? String,
@@ -3724,7 +3591,7 @@ func selectText(_ object: [String: Any]) {
       pid: target.processIdentifier,
       explicitWindowId: targetWindowId
     )?.element else {
-    targetBoundActionError("selectText requires one resolved target app, window, and observed AX selector", method: method)
+    throw targetBoundActionError("selectText requires one resolved target app, window, and observed AX selector", method: method)
   }
   let matched = matchingWritableElements(
     window: window,
@@ -3733,7 +3600,7 @@ func selectText(_ object: [String: Any]) {
     selector: selector
   )
   guard !matched.truncated, matched.matches.count == 1 else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "selectText requires one unique writable AX candidate",
       method: method,
       query: query,
@@ -3765,7 +3632,7 @@ func selectText(_ object: [String: Any]) {
   guard ["text", "cursor_before", "cursor_after"].contains(selectionType),
     let selectionText = selectionText,
     !selectionText.isEmpty else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "selectText requires selectionType text, cursor_before, or cursor_after and non-empty text",
       method: method,
       query: query
@@ -3779,7 +3646,7 @@ func selectText(_ object: [String: Any]) {
     suffix: suffix
   )
   guard ranges.count == 1 else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       ranges.isEmpty ? "No text range matched the requested selection" : "Multiple text ranges matched; add prefix or suffix",
       method: method,
       query: query,
@@ -3789,7 +3656,7 @@ func selectText(_ object: [String: Any]) {
   }
   var range = CFRange(location: ranges[0].location, length: ranges[0].length)
   guard let rangeValue = AXValueCreate(.cfRange, &range) else {
-    targetBoundActionError("Could not encode AX selected text range", method: method, query: query)
+    throw targetBoundActionError("Could not encode AX selected text range", method: method, query: query)
   }
   let result = AXUIElementSetAttributeValue(
     element,
@@ -3822,21 +3689,21 @@ func selectText(_ object: [String: Any]) {
   ])
 }
 
-func pressText(_ object: [String: Any]) {
+func pressText(_ object: [String: Any]) throws {
   guard AXIsProcessTrusted() else {
-    error("Accessibility permission is required before pressing AX elements")
+    throw NativeCommandError("Accessibility permission is required before pressing AX elements")
   }
   guard let targetIdentifier = object["targetApp"] as? String else {
-    error("pressText requires targetApp")
+    throw NativeCommandError("pressText requires targetApp")
   }
   guard let text = object["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-    error("pressText requires non-empty text")
+    throw NativeCommandError("pressText requires non-empty text")
   }
   guard let target = targetApplication(targetIdentifier) else {
-    error("Target app \(targetIdentifier) is not running")
+    throw NativeCommandError("Target app \(targetIdentifier) is not running")
   }
   guard let targetWindowId = number(object["targetWindowId"]).map(Int.init) else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "pressText requires an exact target window id",
       method: "accessibility-press",
       query: text
@@ -3846,7 +3713,7 @@ func pressText(_ object: [String: Any]) {
     pid: target.processIdentifier,
     explicitWindowId: targetWindowId
   ), selection.summary["minimized"] as? Bool != true else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "Explicit target window id \(targetWindowId) was unavailable or minimized; no fallback window was selected",
       method: "accessibility-press",
       query: text
@@ -3857,18 +3724,18 @@ func pressText(_ object: [String: Any]) {
   let targetVisibility = frontmost?.processIdentifier == target.processIdentifier ? "frontmost" : "background"
   let matched = matchingPressableElements(window: window, query: text, limit: 2)
   if matched.truncated {
-    error("Pressable AX text match is ambiguous because traversal was truncated")
+    throw NativeCommandError("Pressable AX text match is ambiguous because traversal was truncated")
   }
   if matched.matches.isEmpty {
-    error("No unique pressable AX element matched text: \(text)")
+    throw NativeCommandError("No unique pressable AX element matched text: \(text)")
   }
   if matched.matches.count > 1 {
-    error("Multiple pressable AX elements matched text: \(text)")
+    throw NativeCommandError("Multiple pressable AX elements matched text: \(text)")
   }
   let (element, candidate) = matched.matches[0]
   let result = AXUIElementPerformAction(element, kAXPressAction as CFString)
   guard result == .success else {
-    error("AX press failed: \(result.rawValue)")
+    throw NativeCommandError("AX press failed: \(result.rawValue)")
   }
   json([
     "ok": true,
@@ -3882,23 +3749,23 @@ func pressText(_ object: [String: Any]) {
   ])
 }
 
-func confirmText(_ object: [String: Any]) {
+func confirmText(_ object: [String: Any]) throws {
   guard AXIsProcessTrusted() else {
-    error("Accessibility permission is required before confirming AX text")
+    throw NativeCommandError("Accessibility permission is required before confirming AX text")
   }
   guard let targetIdentifier = object["targetApp"] as? String else {
-    error("confirmText requires targetApp")
+    throw NativeCommandError("confirmText requires targetApp")
   }
   guard let query = object["query"] as? String,
     !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   else {
-    error("confirmText requires a non-empty query")
+    throw NativeCommandError("confirmText requires a non-empty query")
   }
   guard let target = targetApplication(targetIdentifier) else {
-    error("Target app \(targetIdentifier) is not running")
+    throw NativeCommandError("Target app \(targetIdentifier) is not running")
   }
   guard let targetWindowId = number(object["targetWindowId"]).map(Int.init) else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "confirmText requires an exact target window id",
       method: "accessibility-confirm",
       query: query
@@ -3908,7 +3775,7 @@ func confirmText(_ object: [String: Any]) {
     pid: target.processIdentifier,
     explicitWindowId: targetWindowId
   ), selection.summary["minimized"] as? Bool != true else {
-    targetBoundActionError(
+    throw targetBoundActionError(
       "Explicit target window id \(targetWindowId) was unavailable or minimized; no fallback window was selected",
       method: "accessibility-confirm",
       query: query
@@ -3917,13 +3784,13 @@ func confirmText(_ object: [String: Any]) {
   let window = selection.element
   let matched = matchingWritableElements(window: window, query: query, limit: 2)
   if matched.truncated {
-    error("Writable AX text match is ambiguous because traversal was truncated")
+    throw NativeCommandError("Writable AX text match is ambiguous because traversal was truncated")
   }
   if matched.matches.isEmpty {
-    error("No unique writable AX text element matched query: \(query)")
+    throw NativeCommandError("No unique writable AX text element matched query: \(query)")
   }
   if matched.matches.count > 1 {
-    error("Multiple writable AX text elements matched query: \(query)")
+    throw NativeCommandError("Multiple writable AX text elements matched query: \(query)")
   }
   let (element, candidate) = matched.matches[0]
   let frontmost = resolvedFrontmostApplication()
@@ -3944,7 +3811,7 @@ func confirmText(_ object: [String: Any]) {
   }
   let result = AXUIElementPerformAction(element, kAXConfirmAction as CFString)
   guard result == .success else {
-    error("AX confirm failed: \(result.rawValue)")
+    throw NativeCommandError("AX confirm failed: \(result.rawValue)")
   }
   json([
     "ok": true,
@@ -4003,12 +3870,18 @@ func shareableContent() throws -> SCShareableContent {
     resolvedError = contentError
     semaphore.signal()
   }
-  semaphore.wait()
+  guard semaphore.wait(timeout: .now() + .seconds(5)) == .success else {
+    throw NativeScreenshotError.unsupported(
+      "Timed out while enumerating ScreenCaptureKit content; no screenshot side effect was committed"
+    )
+  }
   if let resolvedError = resolvedError {
     throw resolvedError
   }
   guard let resolvedContent = resolvedContent else {
-    error("Screen Recording permission is required before observing the desktop")
+    throw NativeScreenshotError.unsupported(
+      "Screen Recording permission is required before observing the desktop"
+    )
   }
   return resolvedContent
 }
@@ -4037,12 +3910,18 @@ func captureImage(contentFilter: SCContentFilter, configuration: SCStreamConfigu
     resolvedError = captureError
     semaphore.signal()
   }
-  semaphore.wait()
+  guard semaphore.wait(timeout: .now() + .seconds(5)) == .success else {
+    throw NativeScreenshotError.unsupported(
+      "Timed out while capturing the screenshot; the request is safe to reconcile without retrying an input action"
+    )
+  }
   if let resolvedError = resolvedError {
     throw resolvedError
   }
   guard let resolvedImage = resolvedImage else {
-    error("Screen Recording permission is required before observing the desktop")
+    throw NativeScreenshotError.unsupported(
+      "Screen Recording permission is required before observing the desktop"
+    )
   }
   return resolvedImage
 }
@@ -4066,7 +3945,7 @@ func captureDisplayImage(_ display: SCDisplay, rect: CGRect?) throws -> CGImage 
 
 func captureDesktopImage(_ displays: [SCDisplay]) throws -> CGImage {
   guard !displays.isEmpty else {
-    error("No display is available for screenshot")
+    throw NativeScreenshotError.unsupported("No display is available for screenshot")
   }
   if displays.count == 1 {
     return try captureDisplayImage(displays[0], rect: nil)
@@ -4088,7 +3967,7 @@ func captureDesktopImage(_ displays: [SCDisplay]) throws -> CGImage {
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     )
   else {
-    error("Failed to create screenshot canvas")
+    throw NativeScreenshotError.unsupported("Failed to create screenshot canvas")
   }
   context.clear(CGRect(x: 0, y: 0, width: width, height: height))
   for display in displays {
@@ -4102,7 +3981,7 @@ func captureDesktopImage(_ displays: [SCDisplay]) throws -> CGImage {
     context.draw(image, in: destination)
   }
   guard let combined = context.makeImage() else {
-    error("Failed to combine display screenshots")
+    throw NativeScreenshotError.unsupported("Failed to combine display screenshots")
   }
   return combined
 }
@@ -4118,7 +3997,7 @@ func captureImage(bounds: [String: Any]?) throws -> CGImage {
         $0.windowID == CGWindowID(windowIdValue)
       })
     else {
-      error("Window is no longer available for screenshot")
+      throw NativeScreenshotError.unsupported("Window is no longer available for screenshot")
     }
     let configuration = SCStreamConfiguration()
     configuration.width = roundedPixelCount(window.frame.width)
@@ -4135,34 +4014,36 @@ func captureImage(bounds: [String: Any]?) throws -> CGImage {
     return try captureDesktopImage(content.displays)
   }
   guard let display = displayForRect(rect, in: content.displays) else {
-    error("No display is available for screenshot")
+    throw NativeScreenshotError.unsupported("No display is available for screenshot")
   }
   return try captureDisplayImage(display, rect: rect)
 }
 
-func captureScreenshot(_ object: [String: Any]) {
+func captureScreenshot(_ object: [String: Any]) throws {
   guard let tmpDir = object["tmpDir"] as? String, !tmpDir.isEmpty else {
-    error("Screenshot requires tmpDir")
+    throw NativeCommandError("Screenshot requires tmpDir")
   }
   let bounds = object["bounds"] as? [String: Any]
   let image: CGImage
   do {
     image = try captureImage(bounds: bounds)
   } catch NativeScreenshotError.unsupported(let message) {
-    error(message)
+    throw NativeCommandError(message)
   } catch let captureError {
-    error("Screen Recording permission is required before observing the desktop: \(captureError.localizedDescription)")
+    throw NativeCommandError(
+      "Screen Recording permission is required before observing the desktop: \(captureError.localizedDescription)"
+    )
   }
   let bitmap = NSBitmapImageRep(cgImage: image)
   guard let data = bitmap.representation(using: .png, properties: [:]) else {
-    error("Failed to encode screenshot as PNG")
+    throw NativeCommandError("Failed to encode screenshot as PNG")
   }
   let file = URL(fileURLWithPath: tmpDir)
     .appendingPathComponent("morpheus-computer-use-\(UUID().uuidString).png")
   do {
     try data.write(to: file, options: .atomic)
   } catch let writeError {
-    error("Failed to write screenshot: \(writeError.localizedDescription)")
+    throw NativeCommandError("Failed to write screenshot: \(writeError.localizedDescription)")
   }
   json([
     "ok": true,
@@ -5791,7 +5672,7 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
   if let targetWindowId = session.targetWindowId {
     request["targetWindowId"] = targetWindowId
   }
-  var result = runNativeHelperCommand("observe", request)
+  var result = runNativeCommandInProcess("observe", request)
   if session.includeScreenshotData {
     mcpAttachScreenshots(to: &result, includeScreenshotData: true)
   }
@@ -6136,8 +6017,19 @@ func mcpRunAction(
       session.policy = finalPolicy
     }
   } catch {
-    rawEvidence = ["ok": false, "error": "\(error)"]
-    status = "failed"
+    let reconciliationRequired =
+      foregroundLeaseActivation?["reconciliationRequired"] as? Bool == true
+    rawEvidence = [
+      "ok": false,
+      "dispatchAttempted": false,
+      "dispatched": false,
+      "error": "\(error)",
+      "foregroundLease": foregroundLeaseActivation as Any,
+      "retrySafe": reconciliationRequired ? false :
+        (foregroundLeaseActivation?["retrySafe"] as? Bool ?? true),
+      "reconciliationRequired": reconciliationRequired,
+    ]
+    status = reconciliationRequired ? "reconciliation-required" : "failed"
     errorMessage = "\(error)"
   }
   if foregroundLeaseActivation?["verified"] as? Bool == true {
@@ -6165,7 +6057,24 @@ func mcpRunAction(
       targetPid: targetPid,
       targetWindowId: targetWindowId
     )
+    if foregroundLeaseRestoration?["status"] as? String ==
+        "reconciliation-required" {
+      status = "reconciliation-required"
+      errorMessage =
+        "Foreground restoration could not be authoritatively confirmed; do not retry automatically."
+    }
     if var evidenceObject = evidence as? [String: Any] {
+      if foregroundLeaseRestoration?["status"] as? String ==
+          "reconciliation-required" {
+        let actionDispatched = evidenceObject["dispatched"] as? Bool
+        evidenceObject["ok"] = false
+        evidenceObject["retrySafe"] = false
+        evidenceObject["reconciliationRequired"] = true
+        evidenceObject["partialSideEffect"] = [
+          "foregroundRestorationUnconfirmed": true,
+          "actionDispatched": actionDispatched as Any,
+        ]
+      }
       evidenceObject["foregroundLease"] = [
         "activation": foregroundLeaseActivation as Any,
         "settleWindowMs": 1_000,
@@ -6469,18 +6378,21 @@ func mcpIsUnsupportedTargetBoundAction(_ action: [String: Any]) -> Bool {
 }
 
 func mcpBlockedEvidence(_ policy: [String: Any]) -> Any {
-  guard policy["kind"] as? String == "target-bound-action-unsupported" else {
-    return NSNull()
-  }
-  return [
+  let kind = policy["kind"] as? String ?? "blocked"
+  var evidence: [String: Any] = [
     "ok": false,
-    "dispatchMode": "unsupported",
+    "dispatchAttempted": false,
     "dispatched": false,
-    "limitation": [
+    "policyKind": kind,
+  ]
+  if kind == "target-bound-action-unsupported" {
+    evidence["dispatchMode"] = "unsupported"
+    evidence["limitation"] = [
       "code": "target-bound-action-unsupported",
       "message": policy["reason"] as Any,
-    ],
-  ]
+    ]
+  }
+  return evidence
 }
 
 func mcpActionEvidence(
@@ -6555,12 +6467,12 @@ func executeMcpAction(
       }
       nativeAction["dispatchGuard"] = dispatchGuard
     }
-    return runNativeHelperCommand("click", nativeAction)
+    return runNativeCommandInProcess("click", nativeAction)
   case "doubleClick", "rightClick", "scroll", "drag":
     var nativeAction = action
     nativeAction["targetApp"] = session.targetApp as Any
     nativeAction["targetWindowId"] = session.targetWindowId as Any
-    return runNativeHelperCommand(type, nativeAction)
+    return runNativeCommandInProcess(type, nativeAction)
   case "type", "typeText", "key", "pressKey", "hotkey", "paste":
     guard let targetApp = session.targetApp,
       let targetWindowId = session.targetWindowId else {
@@ -6614,7 +6526,7 @@ func executeMcpAction(
       actionState: "press",
       method: "keyboard-pid-fallback"
     )
-    var result = runNativeHelperCommand(type, nativeAction)
+    var result = runNativeCommandInProcess(type, nativeAction)
     result["actionFact"] = actionFact
     return result
   case "wait":
@@ -6651,7 +6563,7 @@ func executeMcpAction(
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
     }
-    let native = runNativeHelperCommand("pressText", nativeAction)
+    let native = runNativeCommandInProcess("pressText", nativeAction)
     return mergeDictionaries(match, native)
   case "setText":
     guard let targetApp = session.targetApp else {
@@ -6685,7 +6597,7 @@ func executeMcpAction(
       actionState: "text-target",
       method: "accessibility-set-value"
     )
-    return mergeDictionaries(match, runNativeHelperCommand("setText", nativeAction))
+    return mergeDictionaries(match, runNativeCommandInProcess("setText", nativeAction))
   case "selectText":
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "selectText requires a target app", "dispatched": false]
@@ -6708,7 +6620,7 @@ func executeMcpAction(
     if let targetWindowId = session.targetWindowId {
       nativeAction["targetWindowId"] = targetWindowId
     }
-    return mergeDictionaries(match, runNativeHelperCommand("selectText", nativeAction))
+    return mergeDictionaries(match, runNativeCommandInProcess("selectText", nativeAction))
   case "pressText":
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "pressText requires a target app"]
@@ -6737,7 +6649,7 @@ func executeMcpAction(
       actionState: "press",
       method: "accessibility-press"
     )
-    return mergeDictionaries(match, runNativeHelperCommand("pressText", nativeAction))
+    return mergeDictionaries(match, runNativeCommandInProcess("pressText", nativeAction))
   case "confirmText":
     guard let targetApp = session.targetApp else {
       return ["ok": false, "reason": "confirmText requires a target app"]
@@ -6766,7 +6678,7 @@ func executeMcpAction(
       actionState: "confirm",
       method: "accessibility-confirm"
     )
-    return mergeDictionaries(match, runNativeHelperCommand("confirmText", nativeAction))
+    return mergeDictionaries(match, runNativeCommandInProcess("confirmText", nativeAction))
   default:
     throw McpServerError(code: -32602, message: "Unsupported Computer Use action: \(type)")
   }
@@ -6814,36 +6726,73 @@ func mcpPublishDispatchedAction(
   ]
 }
 
-func runNativeHelperCommand(_ command: String, _ payload: [String: Any]) -> [String: Any] {
-  guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
-    return ["ok": false, "error": "Could not serialize native command payload"]
+let nativeCommandExecutionLock = NSLock()
+
+func runNativeCommandInProcess(_ command: String, _ payload: [String: Any]) -> [String: Any] {
+  nativeCommandExecutionLock.lock()
+  defer {
+    nativeCommandResultCapture = nil
+    nativeCommandExecutionLock.unlock()
   }
-  let process = Process()
-  process.executableURL = executableURL()
-  process.arguments = [command, data.base64EncodedString()]
-  let output = Pipe()
-  let errorOutput = Pipe()
-  process.standardOutput = output
-  process.standardError = errorOutput
+
+  var capturedResult: [String: Any]?
+  nativeCommandResultCapture = { value in
+    if let object = mcpJsonValue(value) as? [String: Any] {
+      capturedResult = object
+    } else {
+      capturedResult = [
+        "ok": false,
+        "error": "Native command returned a non-object result",
+      ]
+    }
+  }
+
   do {
-    try process.run()
-    process.waitUntilExit()
+    switch command {
+    case "screenshot":
+      try captureScreenshot(payload)
+    case "observe":
+      observe(payload)
+    case "click":
+      coordinateClick(payload)
+    case "doubleClick", "rightClick", "scroll", "drag":
+      var action = payload
+      action["type"] = command
+      unsupportedPointerAction(action)
+    case "type", "typeText", "key", "pressKey", "hotkey", "paste":
+      var action = payload
+      action["type"] = command
+      verifiedKeyboardFallback(action)
+    case "setText":
+      try setText(payload)
+    case "selectText":
+      try selectText(payload)
+    case "pressText":
+      try pressText(payload)
+    case "confirmText":
+      try confirmText(payload)
+    default:
+      return [
+        "ok": false,
+        "error": "Unsupported in-process native command: \(command)",
+        "dispatched": false,
+      ]
+    }
+  } catch let failure as NativeCommandError {
+    return failure.result
   } catch {
-    return ["ok": false, "error": "Could not run native command: \(error.localizedDescription)"]
-  }
-  let stdout = output.fileHandleForReading.readDataToEndOfFile()
-  let stderr = errorOutput.fileHandleForReading.readDataToEndOfFile()
-  guard
-    let decoded = try? JSONSerialization.jsonObject(with: stdout),
-    let object = decoded as? [String: Any]
-  else {
     return [
       "ok": false,
-      "error": String(data: stderr, encoding: .utf8) ?? "Native command did not return JSON",
-      "exitCode": Int(process.terminationStatus),
+      "error": "Native command failed: \(error.localizedDescription)",
+      "dispatched": false,
     ]
   }
-  return object
+
+  return capturedResult ?? [
+    "ok": false,
+    "error": "Native command completed without a result",
+    "dispatched": false,
+  ]
 }
 
 func mcpPermissionsStatus(_ args: [String: Any]) -> [String: Any] {
@@ -7007,7 +6956,7 @@ func mcpCaptureScreenshot(bounds: [String: Any]?, includeScreenshotData: Bool) -
   if let bounds = bounds {
     request["bounds"] = bounds
   }
-  let result = runNativeHelperCommand("screenshot", request)
+  let result = runNativeCommandInProcess("screenshot", request)
   guard
     (result["ok"] as? Bool) == true,
     let screenshot = result["screenshot"] as? [String: Any],
@@ -7738,6 +7687,15 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
   mcpAssign(&compact, "range", evidence?["range"])
   mcpAssign(&compact, "waitMs", evidence?["waitMs"])
   mcpAssign(&compact, "dispatched", evidence?["dispatched"])
+  mcpAssign(&compact, "retrySafe", evidence?["retrySafe"])
+  mcpAssign(
+    &compact,
+    "reconciliationRequired",
+    evidence?["reconciliationRequired"]
+  )
+  if let partialSideEffect = evidence?["partialSideEffect"] as? [String: Any] {
+    compact["partialSideEffect"] = mcpPrunedJsonObject(partialSideEffect)
+  }
   if let matched = evidence?["matchedElement"] as? [String: Any] {
     compact["control"] = mcpCompactControlFact(matched)
   }
@@ -8867,71 +8825,12 @@ func enumSchema(_ values: [String], _ description: String) -> [String: Any] {
   ["type": "string", "enum": values, "description": description]
 }
 
-func dispatch(_ command: String, _ object: [String: Any]) {
-  switch command {
-  case "screenshot":
-    captureScreenshot(object)
-  case "observe":
-    observe(object)
-  case "permissionsStatus":
-    permissionsStatus()
-  case "click":
-    coordinateClick(object)
-  case "doubleClick", "rightClick", "scroll", "drag":
-    var action = object
-    action["type"] = command
-    unsupportedPointerAction(action)
-  case "type", "typeText", "key", "pressKey", "hotkey", "paste":
-    var action = object
-    action["type"] = command
-    verifiedKeyboardFallback(action)
-  case "setText":
-    setText(object)
-  case "selectText":
-    selectText(object)
-  case "inventory":
-    var result = applicationInventory(object)
-    result["ok"] = true
-    json(result)
-  case "pressText":
-    pressText(object)
-  case "confirmText":
-    confirmText(object)
-  default:
-    error("Unsupported command: \(command)")
-  }
-}
-
 #if !COMPUTER_USE_LIBRARY
-if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "mcp-server" {
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "mcp-server" {
   runMcpServer()
   exit(0)
 }
 
-if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "service" {
-  let socketPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : defaultServiceSocketPath()
-  runService(socketPath: socketPath)
-}
-
-if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "service-shutdown" {
-  let socketPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : defaultServiceSocketPath()
-  shutdownService(socketPath: socketPath)
-  exit(0)
-}
-
-if CommandLine.arguments.count > 3 && CommandLine.arguments[1] == "ipc-command" {
-  let request = ipcRequest(CommandLine.arguments[2])
-  injectedPayload = request.payload
-  redirectStandardOutput(to: CommandLine.arguments[3])
-  dispatch(request.command, request.payload)
-  exit(0)
-}
-
-if CommandLine.arguments.count <= 1 && launchMcpServerIfAvailable() {
-  exit(0)
-}
-
-let command = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "observe"
-let object = payload()
-dispatch(command, object)
+json(["ok": false, "error": "Root Worker Computer Use supports only the mcp-server entrypoint"])
+exit(1)
 #endif

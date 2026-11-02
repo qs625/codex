@@ -96,15 +96,6 @@ function writeSyntheticRuntimeBundle(plan) {
 </plist>
 `,
   );
-  const serverResource = path.join(
-    helper,
-    "Contents",
-    "Resources",
-    "server",
-    "computerUseMacNative.swift",
-  );
-  fs.mkdirSync(path.dirname(serverResource), { recursive: true });
-  fs.writeFileSync(serverResource, "// packaged helper resource\n");
   return { helper, runtime: plan.payloadBundlePath };
 }
 
@@ -125,7 +116,6 @@ test("package plan separates outer app, payload staging, and Seed Capsule", () =
   assert.match(plan.appIconSourcePath, /assets\/morpheus-icon\.icns$/);
   assert.match(plan.appIconResourcePath, /Contents\/Resources\/morpheus-icon\.icns$/);
   assert.match(plan.payloadIconResourcePath, /Contents\/Resources\/morpheus-icon\.icns$/);
-  assert.match(plan.nativeResourceDir, /dist-package-resources\/native$/);
   assert.match(
     plan.computerUseHelperResourceDir,
     new RegExp(`dist-package-resources\\/${COMPUTER_USE_HELPER_RESOURCE_DIR_NAME}$`),
@@ -139,7 +129,6 @@ test("Electron packager creates the complete inner Runtime app", () => {
     binResourceDir: "/repo/resources/bin",
     computerUseHelperResourceDir: "/repo/resources/computer-use-helper",
     defaultConfigResourceDir: "/repo/resources/default-config",
-    nativeResourceDir: "/repo/resources/native",
   });
   assert.deepEqual(args.slice(0, 2), [".", "Root Worker Runtime"]);
   assert.ok(args.includes("--extend-info=electron/PayloadInfo.plist"));
@@ -156,7 +145,10 @@ test("Electron packager creates the complete inner Runtime app", () => {
   assert.ok(args.includes("--extra-resource=../../resources/bin"));
   assert.ok(args.includes("--extra-resource=../../resources/computer-use-helper"));
   assert.ok(args.includes("--extra-resource=../../resources/default-config"));
-  assert.ok(args.includes("--extra-resource=../../resources/native"));
+  assert.equal(
+    args.some((arg) => arg.endsWith("/resources/native")),
+    false,
+  );
 });
 
 test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => {
@@ -207,7 +199,7 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     payloadMain,
-    /if \(payloadLaunchClaim\.ok\) \{\s*void Promise\.all\(\[\s*computerUseOverlayBridge\.start\(\),\s*computerUseActivationBridge\.start\(\),/,
+    /if \(payloadLaunchClaim\.ok\) \{\s*void computerUseOverlayBridge\.start\(\)/,
   );
   assert.match(
     payloadMain,
@@ -351,6 +343,29 @@ test(
         "--strict",
         plan.seedPayloadPath,
       ]);
+      assert.equal(
+        fs.existsSync(
+          path.join(
+            helper,
+            "Contents",
+            "MacOS",
+            "Root Worker Computer Use",
+          ),
+        ),
+        true,
+      );
+      assert.equal(
+        fs.existsSync(
+          path.join(
+            helper,
+            "Contents",
+            "Resources",
+            "server",
+            "computerUseMacNative.swift",
+          ),
+        ),
+        false,
+      );
       assert.equal(
         computeRuntimeCapsuleReleaseId(manifest),
         manifest.releaseId,

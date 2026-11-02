@@ -100,7 +100,6 @@ function buildMacAppPackagePlan({
       "Resources",
       APP_ICON_FILE_NAME,
     ),
-    nativeResourceDir: path.join(resourceStagingDir, "native"),
     outerInfoPlistSourcePath: path.join(cwd, "electron", "Info.plist"),
     payloadBundlePath,
     payloadIconResourcePath: path.join(
@@ -129,7 +128,6 @@ function buildElectronPackagerArgs({
   payloadStagingDir = path.join(cwd, PAYLOAD_STAGING_DIR_NAME),
   binResourceDir,
   defaultConfigResourceDir,
-  nativeResourceDir,
   computerUseHelperResourceDir,
 } = {}) {
   return [
@@ -150,7 +148,6 @@ function buildElectronPackagerArgs({
     "--no-prune",
     `--extra-resource=${path.relative(cwd, binResourceDir)}`,
     `--extra-resource=${path.relative(cwd, defaultConfigResourceDir)}`,
-    `--extra-resource=${path.relative(cwd, nativeResourceDir)}`,
     `--extra-resource=${path.relative(cwd, computerUseHelperResourceDir)}`,
   ];
 }
@@ -158,7 +155,6 @@ function buildElectronPackagerArgs({
 function prepareMacAppResources(
   plan,
   {
-    compileNativeActivationAddon,
     compileNativeHelper,
     fsOps = fs,
     runCommand = run,
@@ -166,7 +162,6 @@ function prepareMacAppResources(
 ) {
   fsOps.rmSync(plan.resourceStagingDir, { force: true, recursive: true });
   stagePayloadResources(plan, plan.resourceStagingDir, {
-    compileNativeActivationAddon,
     compileNativeHelper,
     fsOps,
     runCommand,
@@ -360,7 +355,6 @@ function packageMacRuntimeCapsule(
         payloadStagingDir: plan.payloadStagingDir,
         binResourceDir: plan.binResourceDir,
         defaultConfigResourceDir: plan.defaultConfigResourceDir,
-        nativeResourceDir: plan.nativeResourceDir,
         computerUseHelperResourceDir: plan.computerUseHelperResourceDir,
       }),
     ],

@@ -2,7 +2,7 @@ const path = require("node:path");
 const nodeFs = require("node:fs");
 const fs = require("node:fs/promises");
 const http = require("node:http");
-const { randomBytes, randomUUID } = require("node:crypto");
+const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const {
   app,
@@ -248,14 +248,6 @@ const {
   COMPUTER_USE_OVERLAY_SOCKET_ENV,
   createComputerUseOverlayBridgeServer,
 } = require("./computerUseOverlayBridge.cjs");
-const {
-  COMPUTER_USE_ACTIVATION_SECRET_ENV,
-  COMPUTER_USE_ACTIVATION_SOCKET_ENV,
-  createComputerUseActivationBridgeServer,
-} = require("./computerUseActivationBridge.cjs");
-const {
-  loadComputerUseActivationNative,
-} = require("./computerUseActivationNative.cjs");
 const { createPayloadLaunchGuard } = require("./payloadLaunch.cjs");
 
 const rendererMode = process.env.ROOT_WORKER_RENDERER_MODE ?? "built";
@@ -297,30 +289,11 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
 });
 process.env[COMPUTER_USE_OVERLAY_SOCKET_ENV] =
   computerUseOverlayBridge.socketPath;
-const computerUseActivationSecret = randomBytes(32).toString("hex");
-const computerUseActivationAuthority = loadComputerUseActivationNative({
-  allowDevelopmentOverride: !app.isPackaged,
-  isPackaged: app.isPackaged,
-});
-const computerUseActivationBridge = createComputerUseActivationBridgeServer({
-  secret: computerUseActivationSecret,
-  activationAuthority: computerUseActivationAuthority,
-  sourceWindowFact: computerUseSourceWindowFact,
-  logger: console,
-});
 const appServerClient = new AppServerClient({
   autoStart: false,
-  privateEnvironment: {
-    [COMPUTER_USE_ACTIVATION_SECRET_ENV]: computerUseActivationSecret,
-    [COMPUTER_USE_ACTIVATION_SOCKET_ENV]:
-      computerUseActivationBridge.socketPath,
-  },
 });
 if (payloadLaunchClaim.ok) {
-  void Promise.all([
-    computerUseOverlayBridge.start(),
-    computerUseActivationBridge.start(),
-  ])
+  void computerUseOverlayBridge.start()
     .catch((error) => {
       console.warn(
         "[prototype] Computer Use bridge failed to start",
@@ -422,41 +395,6 @@ const BROWSER_PANEL_NAVIGATION_TIMEOUT_MS = 15_000;
 const DEBUG_BROWSER_PANEL = process.env.ROOT_WORKER_DEBUG_BROWSER_PANEL === "1";
 let browserPanelTabCounter = 0;
 
-function computerUseSourceWindowFact() {
-  const window = BrowserWindow.getFocusedWindow();
-  if (
-    !window ||
-    window.isDestroyed() ||
-    !window.isFocused() ||
-    !windows.has(window)
-  ) {
-    throw new Error("Computer Use source exact foreground window is unavailable");
-  }
-  const mediaSourceId = window.getMediaSourceId();
-  const match = /^window:(\d+):\d+$/.exec(mediaSourceId);
-  const windowId = Number(match?.[1]);
-  const geometry = window.getBounds();
-  const bundleIdentifier =
-    computerUseActivationAuthority.currentApplicationBundleIdentifier();
-  if (
-    !Number.isSafeInteger(windowId) ||
-    windowId <= 0 ||
-    typeof bundleIdentifier !== "string" ||
-    bundleIdentifier.length === 0 ||
-    !geometry ||
-    ![geometry.x, geometry.y, geometry.width, geometry.height].every(
-      Number.isFinite,
-    )
-  ) {
-    throw new Error("Computer Use source exact window fact is invalid");
-  }
-  return {
-    processIdentifier: process.pid,
-    bundleIdentifier,
-    windowId,
-    geometry,
-  };
-}
 const threadRuntimeById = new Map();
 const localFilePreviewTargetsByToken = new Map();
 const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
@@ -2057,7 +1995,6 @@ app.on("before-quit", (event) => {
     : Promise.resolve();
   void Promise.allSettled([
     stopAppServer,
-    computerUseActivationBridge.close(),
     computerUseOverlayBridge.close(),
   ])
     .then((results) => {

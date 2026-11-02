@@ -4,26 +4,46 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
-const activationNativeSourcePath = path.join(
-  __dirname,
-  "computerUseActivationNative.mm",
+const repoRoot = path.resolve(__dirname, "../../..");
+const developmentHelperPath = path.join(
+  repoRoot,
+  ".morpheus",
+  "bin",
+  "root-worker-computer-use",
+);
+const developmentHelperLauncherPath = path.join(
+  repoRoot,
+  "scripts",
+  "computer-use-helper.mjs",
 );
 
-test("activation restore proves the original exact foreground window", () => {
-  const source = fs.readFileSync(activationNativeSourcePath, "utf8");
+test("Swift MCP activation restore proves the original exact foreground window", () => {
+  const source = fs.readFileSync(nativeSourcePath, "utf8");
+  assert.match(source, /func exactForegroundWindowFactMatches/);
+  assert.match(source, /func requestApplicationActivation/);
+  assert.match(source, /func restoreExactWindowAfterBoundAction/);
+  assert.match(source, /exactForegroundWindowFactMatches\(original\)/);
+  assert.match(source, /AXUIElementPerformAction\(selection\.element, kAXRaiseAction/);
+});
+
+test("Swift helper exposes only the stdio MCP entrypoint", () => {
+  const source = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(
     source,
-    /AXUIElementCopyAttributeValue\([\s\S]*kAXFocusedWindowAttribute/,
+    /CommandLine\.arguments\.count == 2 && CommandLine\.arguments\[1\] == "mcp-server"/,
+  );
+  assert.doesNotMatch(source, /func dispatch\(_ command|runService\(|ipcRequest\(/);
+  assert.doesNotMatch(source, /func runNativeHelperCommand\(/);
+  assert.doesNotMatch(
+    source,
+    /process\.executableURL\s*=\s*executableURL\(\)|process\.arguments\s*=\s*\[command,\s*data\.base64EncodedString\(\)\]/,
   );
   assert.match(
     source,
-    /front_source_window_id == fact\.window_id[\s\S]*matching_geometry_count == 1/,
-  );
-  assert.match(
-    source,
-    /RestoreSource[\s\S]*ExactForegroundWindowMatches\(target\)[\s\S]*ExactForegroundWindowMatches\(source\)/,
+    /func runNativeCommandInProcess\([\s\S]*case "observe":[\s\S]*observe\(payload\)[\s\S]*case "click":[\s\S]*coordinateClick\(payload\)/,
   );
 });
 
@@ -33,10 +53,8 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   const runtimeSources = [
     "main.cjs",
     "appServerClient.cjs",
-    "computerUse.cjs",
     "computerUseOverlay.cjs",
     "computerUseOverlayBridge.cjs",
-    "../../../scripts/morpheus-computer-use-mcp.mjs",
   ];
   for (const relativePath of runtimeSources) {
     const sourcePath = path.resolve(__dirname, relativePath);
@@ -404,11 +422,11 @@ test("Swift target-bound MCP actions publish the persistent cursor without visib
   assert.match(executeSource, /case "confirmText":[\s\S]*requireWritable: true/);
   assert.match(
     executeSource,
-    /case "click":[\s\S]*mcpMoveSemanticCursorBeforeDispatch[\s\S]*runNativeHelperCommand\("click"/,
+    /case "click":[\s\S]*mcpMoveSemanticCursorBeforeDispatch[\s\S]*runNativeCommandInProcess\("click"/,
   );
   assert.match(
     executeSource,
-    /guard match\["matchStatus"\] as\? String == "unique"[\s\S]*mcpMoveSemanticCursorBeforeDispatch[\s\S]*runNativeHelperCommand/,
+    /guard match\["matchStatus"\] as\? String == "unique"[\s\S]*mcpMoveSemanticCursorBeforeDispatch[\s\S]*runNativeCommandInProcess/,
   );
   assert.match(
     helperSource,
@@ -418,7 +436,7 @@ test("Swift target-bound MCP actions publish the persistent cursor without visib
     "func mcpMoveSemanticCursorBeforeDispatch(",
   );
   const moveEnd = helperSource.indexOf(
-    "func runNativeHelperCommand(",
+    "func runNativeCommandInProcess(",
     moveStart,
   );
   const moveSource = helperSource.slice(moveStart, moveEnd);
@@ -536,19 +554,25 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*"activated": false[\s\S]*cooperative-foreground-activation-required[\s\S]*"activationAttempted": false/,
+    /func activateExactWindowForBoundAction\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestApplicationActivation\(bundleIdentifier: bundleIdentifier\)[\s\S]*targetStillMatches[\s\S]*targetProof\.ok[\s\S]*visibility\.ok/,
   );
-  assert.doesNotMatch(
+  assert.match(
     helperSource,
-    /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|kAXFrontmostAttribute|kAXRaiseAction|CGWarpMouseCursorPosition|NSPasteboard\.general/,
+    /let targetExact = targetStillMatches && targetProof\.ok && visibility\.ok[\s\S]*if targetExact \{/,
   );
+  assert.doesNotMatch(helperSource, /if requestOk && targetExact/);
+  assert.match(
+    helperSource,
+    /process\.executableURL = URL\(fileURLWithPath: "\/usr\/bin\/osascript"\)[\s\S]*process\.arguments = \[\s*"-l", "JavaScript", "-e", controlledActivationScript, "--",\s*bundleIdentifier,\s*\]/,
+  );
+  assert.doesNotMatch(helperSource, /activateIgnoringOtherApps|makeKeyAndOrderFront|kAXFrontmostAttribute|CGWarpMouseCursorPosition|NSPasteboard\.general/);
   assert.match(
     helperSource,
     /evidenceObject\?\["dispatchMode"\] as\? String == "unsupported"[\s\S]*evidenceObject\?\["dispatched"\] as\? Bool != true[\s\S]*status = "blocked"/,
   );
 });
 
-test("Swift bound actions require source-owned cooperative foreground activation", () => {
+test("Swift bound actions own controlled activation and exact conditional restoration", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const runStart = helperSource.indexOf("func mcpRunAction(");
   const runEnd = helperSource.indexOf(
@@ -579,6 +603,10 @@ test("Swift bound actions require source-owned cooperative foreground activation
   );
   assert.match(runSource, /"businessConsumptionAcknowledged": false/);
   assert.match(
+    runSource,
+    /evidenceObject\["ok"\] = false[\s\S]*evidenceObject\["retrySafe"\] = false[\s\S]*evidenceObject\["reconciliationRequired"\] = true[\s\S]*foregroundRestorationUnconfirmed/,
+  );
+  assert.match(
     restoreSource,
     /let targetStillOwnsForeground = requireExactTargetWindow[\s\S]*exactForegroundRecipient\(target: target, windowId: targetWindowId\)\.ok[\s\S]*partialForegroundRecipient\(targetPid: targetPid\)[\s\S]*"foreground-changed-before-restore"/,
   );
@@ -588,15 +616,16 @@ test("Swift bound actions require source-owned cooperative foreground activation
   );
   assert.match(
     restoreSource,
-    /let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow[\s\S]*guard targetStillOwnsForegroundBeforeRestore[\s\S]*source-owned-cooperative-restoration-required/,
+    /let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow[\s\S]*guard targetStillOwnsForegroundBeforeRestore[\s\S]*requestApplicationActivation\([\s\S]*AXUIElementPerformAction\(selection\.element, kAXRaiseAction[\s\S]*exactForegroundWindowFactMatches\(original\)/,
   );
   assert.match(
     helperSource,
     /func partialForegroundRecipient\(targetPid: pid_t\) -> Bool[\s\S]*NSWorkspace\.shared\.frontmostApplication\?\.processIdentifier == targetPid[\s\S]*systemFocused == nil \|\| systemFocused\?\.processIdentifier == targetPid[\s\S]*focusedWindowElement\(pid: targetPid\) != nil/,
   );
-  assert.doesNotMatch(
+  assert.doesNotMatch(helperSource, /activateIgnoringOtherApps|kAXFrontmostAttribute/);
+  assert.match(
     helperSource,
-    /\.activate\(|kAXFrontmostAttribute|kAXRaiseAction/,
+    /func mcpCompactActionResult\([\s\S]*"retrySafe"[\s\S]*"reconciliationRequired"[\s\S]*"partialSideEffect"/,
   );
 });
 
@@ -612,14 +641,14 @@ test("Swift verified keyboard fallback publishes one cursor action fact without 
     "func mcpMoveSemanticCursorBeforeDispatch(",
   );
   const publishEnd = helperSource.indexOf(
-    "func runNativeHelperCommand(",
+    "func runNativeCommandInProcess(",
     publishStart,
   );
   const publishSource = helperSource.slice(publishStart, publishEnd);
 
   assert.match(
     executeSource,
-    /case "type", "typeText", "key", "pressKey", "hotkey", "paste":[\s\S]*let actionFact = mcpPublishDispatchedAction\([\s\S]*actionState: "press"[\s\S]*method: "keyboard-pid-fallback"[\s\S]*runNativeHelperCommand\(type, nativeAction\)[\s\S]*result\["actionFact"\] = actionFact/,
+    /case "type", "typeText", "key", "pressKey", "hotkey", "paste":[\s\S]*let actionFact = mcpPublishDispatchedAction\([\s\S]*actionState: "press"[\s\S]*method: "keyboard-pid-fallback"[\s\S]*runNativeCommandInProcess\(type, nativeAction\)[\s\S]*result\["actionFact"\] = actionFact/,
   );
   assert.match(
     publishSource,
@@ -2937,9 +2966,9 @@ struct Probe {
   return outputPath;
 }
 
-function callSwiftMcp(binaryPath, messages) {
+function callSwiftMcp(binaryPath, messages, commandArguments = ["mcp-server"]) {
   return new Promise((resolve, reject) => {
-    const child = spawn(binaryPath, ["mcp-server"], {
+    const child = spawn(binaryPath, commandArguments, {
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";
@@ -3023,7 +3052,11 @@ test("Swift MCP app bindings are exact-window scoped and invalidate opaque token
     helperSource,
     /nativeAction\["targetPid"\] = targetPid[\s\S]*nativeAction\["dispatchGuard"\] = dispatchGuard/,
   );
-  assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|javascript|eval\(/i);
+  assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|eval\(/i);
+  assert.match(
+    helperSource,
+    /let controlledActivationScript = """[\s\S]*argv\.length !== 1[\s\S]*\/\^\[A-Za-z0-9\.\-\]\{1,255\}\$\/[\s\S]*Application\(argv\[0\]\)\.activate\(\);[\s\S]*process\.arguments = \[\s*"-l", "JavaScript", "-e", controlledActivationScript, "--",\s*bundleIdentifier,\s*\]/,
+  );
 });
 
 test("Swift native Computer Use helper serves MCP tools over stdio", async (t) => {
@@ -3031,16 +3064,13 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   if (!binaryPath) {
     return;
   }
-  const observePayload = Buffer.from(
-    JSON.stringify({ includePerception: false }),
-  ).toString("base64");
   const directObserve = spawnSync(
     binaryPath,
-    ["observe", observePayload],
+    ["observe"],
     { encoding: "utf8" },
   );
-  assert.equal(directObserve.status, 0, directObserve.stderr);
-  assert.equal(JSON.parse(directObserve.stdout).ok, true);
+  assert.equal(directObserve.status, 1);
+  assert.equal(JSON.parse(directObserve.stdout).ok, false);
 
   const responses = await callSwiftMcp(binaryPath, [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
@@ -3051,7 +3081,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       method: "tools/call",
       params: {
         name: "computer.permissions_status",
-        arguments: { includeObservation: false, includeDiagnostics: true },
+        arguments: { includeObservation: true, includeDiagnostics: true },
       },
     },
     {
@@ -3059,13 +3089,12 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       id: 4,
       method: "tools/call",
       params: {
-        name: "computer.act",
+        name: "computer.start_session",
         arguments: {
-          action: {
-            type: "key",
-            key: "tab",
-            executionMode: "foreground",
-          },
+          sessionId: "production-entrypoint",
+          planOnly: true,
+          includeScreenshotData: false,
+          includeDiagnostics: true,
         },
       },
     },
@@ -3074,13 +3103,42 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       id: 5,
       method: "tools/call",
       params: {
+        name: "computer.observe",
+        arguments: {
+          sessionId: "production-entrypoint",
+          includeScreenshotData: false,
+          includeDiagnostics: true,
+        },
+      },
+    },
+    {
+      jsonrpc: "2.0",
+      id: 6,
+      method: "tools/call",
+      params: {
+        name: "computer.act",
+        arguments: {
+          sessionId: "production-entrypoint",
+          includeDiagnostics: true,
+          action: {
+            type: "typeText",
+            text: "must-not-be-dispatched",
+          },
+        },
+      },
+    },
+    {
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: {
         name: "computer.stop",
-        arguments: {},
+        arguments: { sessionId: "production-entrypoint" },
       },
     },
   ]);
 
-  assert.equal(responses.length, 5);
+  assert.equal(responses.length, 7);
   assert.deepEqual(responses[0].result.serverInfo, {
     name: "morpheus-computer-use",
     version: "0.1.0",
@@ -3172,18 +3230,245 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       .ownsScreenRecording,
     false,
   );
-  assert.equal(responses[3].error.code, -32602);
-  assert.match(
-    responses[3].error.message,
-    /executionMode is no longer supported/,
-  );
-  assert.equal(responses[4].result.structuredContent.status, "skipped");
   assert.equal(
-    responses[4].result.structuredContent.protocol,
+    responses[2].result.structuredContent.debug.fullResult.state.id,
+    "default",
+  );
+  assert.equal(
+    responses[3].result.structuredContent.debug.fullResult.state.id,
+    "production-entrypoint",
+  );
+  assert.equal(
+    responses[4].result.structuredContent.debug.fullResult.state.observation.ok,
+    true,
+  );
+  assert.equal(
+    responses[5].result.structuredContent.debug.fullResult.policy.kind,
+    "plan-only",
+  );
+  assert.equal(
+    responses[5].result.structuredContent.debug.fullResult.evidence.dispatched,
+    false,
+  );
+  assert.equal(responses[6].result.structuredContent.status, "completed");
+  assert.equal(
+    responses[6].result.structuredContent.protocol,
     "computer-use-facts-v1",
   );
-  assert.equal(responses[4].result.structuredContent.state, undefined);
-  assert.equal(responses[4].result.structuredContent.observation, undefined);
+  assert.equal(responses[6].result.structuredContent.state, undefined);
+  assert.equal(responses[6].result.structuredContent.observation, undefined);
+});
+
+test("tracked development launcher builds a missing helper and rebuilds stale Swift source", async (t) => {
+  if (process.platform !== "darwin") {
+    t.skip("Swift native Computer Use helper is macOS-only");
+    return;
+  }
+  if (!findSwiftc()) {
+    t.skip("swiftc is not available");
+    return;
+  }
+
+  const previous = fs.existsSync(developmentHelperPath)
+    ? {
+        data: fs.readFileSync(developmentHelperPath),
+        mode: fs.statSync(developmentHelperPath).mode,
+      }
+    : null;
+  t.after(() => {
+    fs.rmSync(developmentHelperPath, { force: true });
+    if (previous) {
+      fs.mkdirSync(path.dirname(developmentHelperPath), { recursive: true });
+      fs.writeFileSync(developmentHelperPath, previous.data, {
+        mode: previous.mode,
+      });
+    }
+  });
+
+  fs.rmSync(developmentHelperPath, { force: true });
+  const firstResponses = await callSwiftMcp(
+    developmentHelperLauncherPath,
+    [{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }],
+    ["run"],
+  );
+  assert.equal(firstResponses[0].result.serverInfo.name, "morpheus-computer-use");
+  assert.equal(fs.statSync(developmentHelperPath).isFile(), true);
+  const firstInode = fs.statSync(developmentHelperPath).ino;
+
+  fs.utimesSync(developmentHelperPath, new Date(0), new Date(0));
+  const secondResponses = await callSwiftMcp(
+    developmentHelperLauncherPath,
+    [{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }],
+    ["run"],
+  );
+  assert.equal(secondResponses[0].result.serverInfo.name, "morpheus-computer-use");
+  const rebuilt = fs.statSync(developmentHelperPath);
+  assert.notEqual(rebuilt.ino, firstInode);
+  assert.ok(rebuilt.mtimeMs >= fs.statSync(nativeSourcePath).mtimeMs);
+
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, "apps", "root-worker-prototype", "package.json")),
+  );
+  assert.equal(packageJson.scripts.predev, "pnpm run build:computer-use-helper");
+  assert.equal(packageJson.scripts.prebuild, "pnpm run build:computer-use-helper");
+  assert.equal(packageJson.scripts.prestart, "pnpm run build:computer-use-helper");
+  assert.equal(
+    packageJson.scripts["build:computer-use-helper"],
+    "node ../../scripts/computer-use-helper.mjs build",
+  );
+});
+
+test("development helper platform gate skips standard hooks and launch outside macOS", async () => {
+  const helperModule = await import(
+    `${pathToFileURL(developmentHelperLauncherPath).href}?platform-gate-test`
+  );
+
+  for (const platform of ["linux", "win32"]) {
+    let spawnCalls = 0;
+    const buildResult = helperModule.buildComputerUseHelper({
+      platform,
+      spawnSyncImpl() {
+        spawnCalls += 1;
+        return { status: 0 };
+      },
+    });
+    assert.deepEqual(buildResult, {
+      status: "skipped",
+      reason: "macOS-only",
+    });
+    assert.equal(spawnCalls, 0);
+    assert.throws(
+      () =>
+        helperModule.launchComputerUseHelper({
+          platform,
+          spawnSyncImpl() {
+            spawnCalls += 1;
+            return { status: 0 };
+          },
+          spawnImpl() {
+            spawnCalls += 1;
+          },
+        }),
+      (error) => error.code === "computer-use-platform-unsupported",
+    );
+    assert.equal(spawnCalls, 0);
+  }
+
+  const calls = [];
+  const buildResult = helperModule.buildComputerUseHelper({
+    platform: "darwin",
+    spawnSyncImpl(command, args, options) {
+      calls.push({ command, args, options });
+      return { status: 0 };
+    },
+  });
+  assert.equal(buildResult.status, "built");
+  assert.match(calls[0].command, /build-computer-use-helper\.sh$/);
+
+  const fakeChild = {};
+  const launched = helperModule.launchComputerUseHelper({
+    platform: "darwin",
+    spawnSyncImpl(command, args, options) {
+      calls.push({ command, args, options });
+      return { status: 0 };
+    },
+    spawnImpl(command, args, options) {
+      calls.push({ command, args, options });
+      return fakeChild;
+    },
+  });
+  assert.equal(launched, fakeChild);
+  assert.match(calls.at(-1).command, /root-worker-computer-use$/);
+  assert.deepEqual(calls.at(-1).args, ["mcp-server"]);
+  assert.deepEqual(calls.at(-1).options, { stdio: "inherit" });
+});
+
+test("development helper wrapper forwards termination and preserves the child signal exit", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX signal forwarding");
+    return;
+  }
+  const helperUrl = pathToFileURL(developmentHelperLauncherPath).href;
+  const fixture = `
+    import { spawn } from "node:child_process";
+    import { mirrorChildLifecycle } from ${JSON.stringify(helperUrl)};
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      stdio: "ignore",
+    });
+    const lifecycle = mirrorChildLifecycle(child);
+    process.stdout.write("ready\\n");
+    await lifecycle;
+  `;
+  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", fixture], {
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const killProcessGroup = () => {
+    try {
+      process.kill(-wrapper.pid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") {
+        throw error;
+      }
+    }
+  };
+  t.after(killProcessGroup);
+  let stderr = "";
+  wrapper.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  await new Promise((resolve, reject) => {
+    let timeout;
+    const cleanup = () => {
+      clearTimeout(timeout);
+      wrapper.off("error", onError);
+      wrapper.stdout.off("data", onData);
+    };
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const onData = (chunk) => {
+      cleanup();
+      try {
+        assert.equal(chunk.toString(), "ready\n");
+        resolve();
+      } catch (error) {
+        reject(error);
+      }
+    };
+    timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error("wrapper did not become ready"));
+    }, 5_000);
+    wrapper.once("error", onError);
+    wrapper.stdout.once("data", onData);
+  });
+  wrapper.kill("SIGTERM");
+  const [code, signal] = await new Promise((resolve, reject) => {
+    let timeout;
+    const cleanup = () => {
+      clearTimeout(timeout);
+      wrapper.off("error", onError);
+      wrapper.off("exit", onExit);
+    };
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const onExit = (exitCode, exitSignal) => {
+      cleanup();
+      resolve([exitCode, exitSignal]);
+    };
+    timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error(`wrapper did not exit after SIGTERM: ${stderr}`));
+    }, 5_000);
+    wrapper.once("error", onError);
+    wrapper.once("exit", onExit);
+  });
+  assert.equal(code, null, stderr);
+  assert.equal(signal, "SIGTERM", stderr);
 });
 
 test("Swift native Computer Use helper ranks windows and bounds MCP images", (t) => {
