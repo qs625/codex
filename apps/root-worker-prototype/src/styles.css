@@ -149,9 +149,8 @@ a,
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
-  max-width: calc(100% - 158px);
-  flex: 0 1 auto;
   overflow-x: auto;
 }
 
@@ -1010,11 +1009,6 @@ body.macos-window-chrome
     overflow: hidden;
     clip-path: inset(50%);
   }
-
-  .workspace-tab-list {
-    max-width: calc(100% - 94px);
-  }
-
 }
 
 .sidebar-create-popover {
