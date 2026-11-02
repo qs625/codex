@@ -129,12 +129,13 @@ The agent-facing installed Computer Use entrypoint is the Swift-native MCP
 server in `Root Worker Computer Use.app`. The helper app is the macOS
 permission subject and owns the MCP stdio server, session map, policy/audit
 projection, and native observe/action backend. The repository
-development entrypoint is the same compiled Swift executable, produced with
-the tracked `scripts/run-computer-use-helper.sh` launcher. The launcher builds
-the helper when it is missing or older than its Swift source before starting
-stdio MCP. The standard `dev`, `build`, and `start` package commands run the
-same build step up front; there is no manual bootstrap requirement and no Node
-or Electron manager fallback.
+development entrypoint is the same compiled Swift executable, produced through
+the tracked `scripts/computer-use-helper.mjs` launcher. On macOS the launcher
+builds the helper when it is missing or older than its Swift source before
+starting stdio MCP. The standard `dev`, `build`, and `start` package commands
+run the same build gate up front; on Windows and Linux that gate explicitly
+skips the macOS-only helper without invoking Swift. There is no manual
+bootstrap requirement and no Node or Electron MCP implementation fallback.
 
 The MCP server exposes session, observation, text lookup, action, stop, and
 permission-status tools backed by the Swift helper and native macOS backend.

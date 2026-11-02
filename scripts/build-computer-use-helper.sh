@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 
+if [ "$(uname -s)" != "Darwin" ]; then
+  printf '%s\n' "Computer Use helper build skipped: macOS only"
+  exit 0
+fi
+
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 source_file="$repo_root/apps/root-worker-prototype/electron/computerUseMacNative.swift"
 output_dir="$repo_root/.morpheus/bin"

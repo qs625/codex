@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -16,7 +17,7 @@ const developmentHelperPath = path.join(
 const developmentHelperLauncherPath = path.join(
   repoRoot,
   "scripts",
-  "run-computer-use-helper.sh",
+  "computer-use-helper.mjs",
 );
 
 test("Swift MCP activation restore proves the original exact foreground window", () => {
@@ -2965,9 +2966,9 @@ struct Probe {
   return outputPath;
 }
 
-function callSwiftMcp(binaryPath, messages) {
+function callSwiftMcp(binaryPath, messages, commandArguments = ["mcp-server"]) {
   return new Promise((resolve, reject) => {
-    const child = spawn(binaryPath, ["mcp-server"], {
+    const child = spawn(binaryPath, commandArguments, {
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";
@@ -3285,17 +3286,21 @@ test("tracked development launcher builds a missing helper and rebuilds stale Sw
   });
 
   fs.rmSync(developmentHelperPath, { force: true });
-  const firstResponses = await callSwiftMcp(developmentHelperLauncherPath, [
-    { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
-  ]);
+  const firstResponses = await callSwiftMcp(
+    developmentHelperLauncherPath,
+    [{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }],
+    ["run"],
+  );
   assert.equal(firstResponses[0].result.serverInfo.name, "morpheus-computer-use");
   assert.equal(fs.statSync(developmentHelperPath).isFile(), true);
   const firstInode = fs.statSync(developmentHelperPath).ino;
 
   fs.utimesSync(developmentHelperPath, new Date(0), new Date(0));
-  const secondResponses = await callSwiftMcp(developmentHelperLauncherPath, [
-    { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
-  ]);
+  const secondResponses = await callSwiftMcp(
+    developmentHelperLauncherPath,
+    [{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }],
+    ["run"],
+  );
   assert.equal(secondResponses[0].result.serverInfo.name, "morpheus-computer-use");
   const rebuilt = fs.statSync(developmentHelperPath);
   assert.notEqual(rebuilt.ino, firstInode);
@@ -3307,6 +3312,163 @@ test("tracked development launcher builds a missing helper and rebuilds stale Sw
   assert.equal(packageJson.scripts.predev, "pnpm run build:computer-use-helper");
   assert.equal(packageJson.scripts.prebuild, "pnpm run build:computer-use-helper");
   assert.equal(packageJson.scripts.prestart, "pnpm run build:computer-use-helper");
+  assert.equal(
+    packageJson.scripts["build:computer-use-helper"],
+    "node ../../scripts/computer-use-helper.mjs build",
+  );
+});
+
+test("development helper platform gate skips standard hooks and launch outside macOS", async () => {
+  const helperModule = await import(
+    `${pathToFileURL(developmentHelperLauncherPath).href}?platform-gate-test`
+  );
+
+  for (const platform of ["linux", "win32"]) {
+    let spawnCalls = 0;
+    const buildResult = helperModule.buildComputerUseHelper({
+      platform,
+      spawnSyncImpl() {
+        spawnCalls += 1;
+        return { status: 0 };
+      },
+    });
+    assert.deepEqual(buildResult, {
+      status: "skipped",
+      reason: "macOS-only",
+    });
+    assert.equal(spawnCalls, 0);
+    assert.throws(
+      () =>
+        helperModule.launchComputerUseHelper({
+          platform,
+          spawnSyncImpl() {
+            spawnCalls += 1;
+            return { status: 0 };
+          },
+          spawnImpl() {
+            spawnCalls += 1;
+          },
+        }),
+      (error) => error.code === "computer-use-platform-unsupported",
+    );
+    assert.equal(spawnCalls, 0);
+  }
+
+  const calls = [];
+  const buildResult = helperModule.buildComputerUseHelper({
+    platform: "darwin",
+    spawnSyncImpl(command, args, options) {
+      calls.push({ command, args, options });
+      return { status: 0 };
+    },
+  });
+  assert.equal(buildResult.status, "built");
+  assert.match(calls[0].command, /build-computer-use-helper\.sh$/);
+
+  const fakeChild = {};
+  const launched = helperModule.launchComputerUseHelper({
+    platform: "darwin",
+    spawnSyncImpl(command, args, options) {
+      calls.push({ command, args, options });
+      return { status: 0 };
+    },
+    spawnImpl(command, args, options) {
+      calls.push({ command, args, options });
+      return fakeChild;
+    },
+  });
+  assert.equal(launched, fakeChild);
+  assert.match(calls.at(-1).command, /root-worker-computer-use$/);
+  assert.deepEqual(calls.at(-1).args, ["mcp-server"]);
+  assert.deepEqual(calls.at(-1).options, { stdio: "inherit" });
+});
+
+test("development helper wrapper forwards termination and preserves the child signal exit", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX signal forwarding");
+    return;
+  }
+  const helperUrl = pathToFileURL(developmentHelperLauncherPath).href;
+  const fixture = `
+    import { spawn } from "node:child_process";
+    import { mirrorChildLifecycle } from ${JSON.stringify(helperUrl)};
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      stdio: "ignore",
+    });
+    const lifecycle = mirrorChildLifecycle(child);
+    process.stdout.write("ready\\n");
+    await lifecycle;
+  `;
+  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", fixture], {
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const killProcessGroup = () => {
+    try {
+      process.kill(-wrapper.pid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") {
+        throw error;
+      }
+    }
+  };
+  t.after(killProcessGroup);
+  let stderr = "";
+  wrapper.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  await new Promise((resolve, reject) => {
+    let timeout;
+    const cleanup = () => {
+      clearTimeout(timeout);
+      wrapper.off("error", onError);
+      wrapper.stdout.off("data", onData);
+    };
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const onData = (chunk) => {
+      cleanup();
+      try {
+        assert.equal(chunk.toString(), "ready\n");
+        resolve();
+      } catch (error) {
+        reject(error);
+      }
+    };
+    timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error("wrapper did not become ready"));
+    }, 5_000);
+    wrapper.once("error", onError);
+    wrapper.stdout.once("data", onData);
+  });
+  wrapper.kill("SIGTERM");
+  const [code, signal] = await new Promise((resolve, reject) => {
+    let timeout;
+    const cleanup = () => {
+      clearTimeout(timeout);
+      wrapper.off("error", onError);
+      wrapper.off("exit", onExit);
+    };
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const onExit = (exitCode, exitSignal) => {
+      cleanup();
+      resolve([exitCode, exitSignal]);
+    };
+    timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error(`wrapper did not exit after SIGTERM: ${stderr}`));
+    }, 5_000);
+    wrapper.once("error", onError);
+    wrapper.once("exit", onExit);
+  });
+  assert.equal(code, null, stderr);
+  assert.equal(signal, "SIGTERM", stderr);
 });
 
 test("Swift native Computer Use helper ranks windows and bounds MCP images", (t) => {
