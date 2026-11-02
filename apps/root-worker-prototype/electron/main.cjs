@@ -1971,6 +1971,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
+  bootstrapRuntimeRecovery?.dispose?.();
   if (quittingAfterAppServerStop || !appServerClient.status.connected) {
     return;
   }
@@ -4271,11 +4272,15 @@ function getBootstrapRuntimeRecovery() {
       runRecoveryFanout: runFanout,
       scheduleRecoveryRetries: ({ expectedRestart, runFanout }) => {
         if (!shouldRunRecovery(expectedRestart)) {
-          return [];
+          return { cancel() {} };
         }
         return scheduleRuntimeRecoveryFanoutRetries({
-          delaysMs: [1_000, 5_000],
+          delaysMs: [1_000, 5_000, 30_000, 60_000],
           runFanout,
+          shouldRetry: ({ expectedRestart: retryExpected, autoResume }) =>
+            restartRecoveryNeedsRetry(retryExpected) ||
+            (Array.isArray(autoResume?.failedThreadIds) &&
+              autoResume.failedThreadIds.length > 0),
           logger: console,
         });
       },

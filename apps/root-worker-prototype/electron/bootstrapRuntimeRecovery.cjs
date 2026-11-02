@@ -8,6 +8,8 @@ function createBootstrapRuntimeRecovery({
   logger = console,
 } = {}) {
   let recoveryTask = null;
+  let retrySchedule = null;
+  let disposed = false;
 
   return {
     async loadMetadata() {
@@ -16,15 +18,25 @@ function createBootstrapRuntimeRecovery({
       return listResult;
     },
     recoveryTask: () => recoveryTask,
+    dispose() {
+      disposed = true;
+      retrySchedule?.cancel?.();
+      retrySchedule = null;
+    },
   };
 
   function startRecovery(listedThreads) {
-    if (recoveryTask) {
+    if (disposed || recoveryTask) {
       return recoveryTask;
     }
     recoveryTask = Promise.resolve()
       .then(async () => {
+        retrySchedule?.cancel?.();
+        retrySchedule = null;
         const expectedRestart = await recoverPending();
+        if (disposed) {
+          return null;
+        }
         if (!shouldRunRecovery(expectedRestart)) {
           return {
             expectedRestart,
@@ -33,15 +45,19 @@ function createBootstrapRuntimeRecovery({
         }
         // Establish delayed attempts before the first fanout. A transient
         // loaded-list/read failure must not disable durable recovery.
-        scheduleRecoveryRetries({
+        retrySchedule = scheduleRecoveryRetries({
           expectedRestart,
           runFanout: async () => {
             const retryExpectedRestart = await recoverPending();
             const retryList = await listThreads();
-            return runRecoveryFanout({
+            const autoResume = await runRecoveryFanout({
               expectedRestart: retryExpectedRestart,
               listedThreads: retryList.threads,
             });
+            return {
+              expectedRestart: retryExpectedRestart,
+              autoResume,
+            };
           },
         });
         const initial = await runRecoveryFanout({
