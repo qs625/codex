@@ -30,6 +30,7 @@ import {
 } from "./icons";
 import {
   BrowserPanel,
+  type BrowserNavigationRequest,
   type BrowserWorkspaceTabDescriptor,
 } from "./BrowserPanel";
 import { JsonSchemaViewer } from "./JsonSchemaViewer";
@@ -287,7 +288,7 @@ export function RightPanel({
   activeView: RightPanelView;
   browserNativeOverlayActive?: boolean;
   browserPanelResizing?: boolean;
-  browserNavigationRequest?: { url: string; token: number } | null;
+  browserNavigationRequest?: BrowserNavigationRequest | null;
   onBrowserNavigationRequestHandled?: (token: number) => void;
   workspaceTabsEnabled?: boolean;
   onFocusCommandMonitor?: (monitor: MonitorSummary) => void;
