@@ -129,6 +129,7 @@ test("projects durable browser annotation input as a typed audit entry", () => {
 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "message");
+  assert.equal(entries[0]?.text, "");
   assert.deepEqual(entries[0]?.annotation, {
     type: "conversationAnnotation",
     id: "annotation-1",
@@ -151,6 +152,93 @@ test("projects durable browser annotation input as a typed audit entry", () => {
       },
     ],
   });
+});
+
+test("projects mixed text and ordered App/Browser generated-wire annotations without duplication", () => {
+  const appAnnotation = {
+    type: "conversationAnnotation",
+    id: "app-annotation-1",
+    destinationThreadId: "thread-1",
+    source: { type: "app_dom", surface: "morpheus_app" },
+    comment: "Tighten this response.",
+    selections: [{
+      type: "app_dom",
+      id: "app-selection-1",
+      ordinal: 1,
+      summary: "Assistant response",
+      comment: "Tighten this response.",
+      descriptor: {
+        surface: "morpheus_app",
+        region: "conversation",
+        tag: "article",
+        role: "article",
+        label: "Assistant response",
+        textExcerpt: null,
+        ancestryHints: ["main[role=main]"],
+      },
+    }],
+  } satisfies ConversationAnnotationUserInput;
+  const browserAnnotation = {
+    type: "conversationAnnotation",
+    id: "browser-annotation-1",
+    destinationThreadId: "thread-1",
+    source: {
+      type: "browser_dom",
+      annotationSessionId: "session-1",
+      browserTabId: "tab-1",
+      pageUrl: "https://example.com/private/path",
+      pageTitle: "Dashboard",
+    },
+    comment: "Clarify the save action.",
+    selections: [{
+      type: "browser_dom",
+      id: "browser-selection-1",
+      summary: "Save",
+      selectorHint: "#private > button",
+      role: "button",
+    }],
+  } satisfies ConversationAnnotationUserInput;
+  const item = {
+    type: "userMessage" as const,
+    id: "mixed-user-message",
+    content: [
+      { type: "text", text: "Please address both notes.", text_elements: [] },
+      appAnnotation,
+      browserAnnotation,
+    ],
+  };
+
+  const liveEntries = buildConversationEntries(makeThread([item]));
+  const replayEntries = buildConversationEntries(
+    makeThread(JSON.parse(JSON.stringify([item]))),
+  );
+
+  for (const entries of [liveEntries, replayEntries]) {
+    assert.deepEqual(
+      entries.map((entry) => ({
+        id: entry.id,
+        text: entry.text,
+        annotationId: entry.annotation?.id ?? null,
+      })),
+      [
+        {
+          id: "mixed-user-message",
+          text: "Please address both notes.",
+          annotationId: null,
+        },
+        {
+          id: "mixed-user-message:annotation:0",
+          text: "",
+          annotationId: "app-annotation-1",
+        },
+        {
+          id: "mixed-user-message:annotation:1",
+          text: "",
+          annotationId: "browser-annotation-1",
+        },
+      ],
+    );
+  }
 });
 
 function makeInitializationTools(

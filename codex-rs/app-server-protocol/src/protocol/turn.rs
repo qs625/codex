@@ -280,6 +280,8 @@ pub enum UserInput {
     },
     ConversationAnnotation {
         id: String,
+        #[serde(rename = "destinationThreadId")]
+        #[cfg_attr(feature = "schema-export", ts(rename = "destinationThreadId"))]
         destination_thread_id: String,
         source: ConversationAnnotationSource,
         comment: String,

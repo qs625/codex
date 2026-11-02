@@ -1,6 +1,12 @@
 import type { InitContextStructured } from "../../../codex-rs/app-server-protocol/schema/typescript/InitContextStructured";
+import type { UserInput } from "../../../codex-rs/app-server-protocol/schema/typescript/UserInput";
 
 export type { InitContextStructured };
+
+type ConversationAnnotationUserInput = Extract<
+  UserInput,
+  { type: "conversationAnnotation" }
+>;
 
 export type ThreadOrigin =
   | "cli"
@@ -62,6 +68,7 @@ export type ThreadItem = ThreadItemTimestamps &
           pageUrl?: string;
           pageTitle?: string;
           destinationThreadId?: string;
+          source?: ConversationAnnotationUserInput["source"];
           requestId?: string;
           annotationId?: string;
           surface?: string;
@@ -72,12 +79,7 @@ export type ThreadItem = ThreadItemTimestamps &
           textExcerpt?: string | null;
           ancestryHints?: string[];
           comment?: string;
-          selections?: Array<{
-            id: string;
-            summary: string;
-            selectorHint: string;
-            role: string | null;
-          }>;
+          selections?: ConversationAnnotationUserInput["selections"];
         }>;
       }
     | {
@@ -1021,29 +1023,7 @@ export type ConversationEntry = {
     url?: string;
     path?: string;
   }>;
-  annotation?: {
-    id: string;
-    destinationThreadId: string;
-    source:
-      | {
-          type: "browser_dom";
-          annotationSessionId: string;
-          browserTabId: string;
-          pageUrl: string;
-          pageTitle: string;
-        }
-      | { type: "app_dom"; surface: "morpheus_app" };
-    comment: string;
-    selections: Array<{
-      type: "browser_dom" | "app_dom";
-      id: string;
-      summary: string;
-      ordinal?: number;
-      comment?: string;
-      selectorHint?: string;
-      role?: string | null;
-    }>;
-  };
+  annotation?: ConversationAnnotationUserInput;
   toolName?: string;
   toolStatus?: string;
   toolDurationMs?: number | null;

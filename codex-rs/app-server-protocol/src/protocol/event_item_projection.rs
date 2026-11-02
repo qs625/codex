@@ -573,6 +573,9 @@ mod tests {
             other => panic!("unexpected projection: {other:?}"),
         };
         let encoded = serde_json::to_value(&item).expect("serialize projected item");
+        let annotation_wire = &encoded["content"][0];
+        assert_eq!(annotation_wire["destinationThreadId"], "thread-1");
+        assert_eq!(annotation_wire.get("destination_thread_id"), None);
         let restored: ThreadItem = serde_json::from_value(encoded).expect("restore projected item");
 
         assert_eq!(restored, item);
