@@ -6,25 +6,23 @@ const path = require("node:path");
 const test = require("node:test");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
-const activationNativeSourcePath = path.join(
-  __dirname,
-  "computerUseActivationNative.mm",
-);
 
-test("activation restore proves the original exact foreground window", () => {
-  const source = fs.readFileSync(activationNativeSourcePath, "utf8");
+test("Swift MCP activation restore proves the original exact foreground window", () => {
+  const source = fs.readFileSync(nativeSourcePath, "utf8");
+  assert.match(source, /func exactForegroundWindowFactMatches/);
+  assert.match(source, /func requestApplicationActivation/);
+  assert.match(source, /func restoreExactWindowAfterBoundAction/);
+  assert.match(source, /exactForegroundWindowFactMatches\(original\)/);
+  assert.match(source, /AXUIElementPerformAction\(selection\.element, kAXRaiseAction/);
+});
+
+test("Swift helper exposes only the stdio MCP entrypoint", () => {
+  const source = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(
     source,
-    /AXUIElementCopyAttributeValue\([\s\S]*kAXFocusedWindowAttribute/,
+    /CommandLine\.arguments\.count == 2 && CommandLine\.arguments\[1\] == "mcp-server"/,
   );
-  assert.match(
-    source,
-    /front_source_window_id == fact\.window_id[\s\S]*matching_geometry_count == 1/,
-  );
-  assert.match(
-    source,
-    /RestoreSource[\s\S]*ExactForegroundWindowMatches\(target\)[\s\S]*ExactForegroundWindowMatches\(source\)/,
-  );
+  assert.doesNotMatch(source, /func dispatch\(_ command|runService\(|ipcRequest\(/);
 });
 
 test("installed runtime keeps protected desktop APIs inside the Swift helper", () => {
@@ -33,10 +31,8 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   const runtimeSources = [
     "main.cjs",
     "appServerClient.cjs",
-    "computerUse.cjs",
     "computerUseOverlay.cjs",
     "computerUseOverlayBridge.cjs",
-    "../../../scripts/morpheus-computer-use-mcp.mjs",
   ];
   for (const relativePath of runtimeSources) {
     const sourcePath = path.resolve(__dirname, relativePath);
@@ -536,19 +532,25 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*"activated": false[\s\S]*cooperative-foreground-activation-required[\s\S]*"activationAttempted": false/,
+    /func activateExactWindowForBoundAction\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestApplicationActivation\(bundleIdentifier: bundleIdentifier\)[\s\S]*targetStillMatches[\s\S]*targetProof\.ok[\s\S]*visibility\.ok/,
   );
-  assert.doesNotMatch(
+  assert.match(
     helperSource,
-    /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|kAXFrontmostAttribute|kAXRaiseAction|CGWarpMouseCursorPosition|NSPasteboard\.general/,
+    /let targetExact = targetStillMatches && targetProof\.ok && visibility\.ok[\s\S]*if targetExact \{/,
   );
+  assert.doesNotMatch(helperSource, /if requestOk && targetExact/);
+  assert.match(
+    helperSource,
+    /process\.executableURL = URL\(fileURLWithPath: "\/usr\/bin\/osascript"\)[\s\S]*process\.arguments = \[\s*"-l", "JavaScript", "-e", controlledActivationScript, "--",\s*bundleIdentifier,\s*\]/,
+  );
+  assert.doesNotMatch(helperSource, /activateIgnoringOtherApps|makeKeyAndOrderFront|kAXFrontmostAttribute|CGWarpMouseCursorPosition|NSPasteboard\.general/);
   assert.match(
     helperSource,
     /evidenceObject\?\["dispatchMode"\] as\? String == "unsupported"[\s\S]*evidenceObject\?\["dispatched"\] as\? Bool != true[\s\S]*status = "blocked"/,
   );
 });
 
-test("Swift bound actions require source-owned cooperative foreground activation", () => {
+test("Swift bound actions own controlled activation and exact conditional restoration", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const runStart = helperSource.indexOf("func mcpRunAction(");
   const runEnd = helperSource.indexOf(
@@ -579,6 +581,10 @@ test("Swift bound actions require source-owned cooperative foreground activation
   );
   assert.match(runSource, /"businessConsumptionAcknowledged": false/);
   assert.match(
+    runSource,
+    /evidenceObject\["ok"\] = false[\s\S]*evidenceObject\["retrySafe"\] = false[\s\S]*evidenceObject\["reconciliationRequired"\] = true[\s\S]*foregroundRestorationUnconfirmed/,
+  );
+  assert.match(
     restoreSource,
     /let targetStillOwnsForeground = requireExactTargetWindow[\s\S]*exactForegroundRecipient\(target: target, windowId: targetWindowId\)\.ok[\s\S]*partialForegroundRecipient\(targetPid: targetPid\)[\s\S]*"foreground-changed-before-restore"/,
   );
@@ -588,15 +594,16 @@ test("Swift bound actions require source-owned cooperative foreground activation
   );
   assert.match(
     restoreSource,
-    /let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow[\s\S]*guard targetStillOwnsForegroundBeforeRestore[\s\S]*source-owned-cooperative-restoration-required/,
+    /let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow[\s\S]*guard targetStillOwnsForegroundBeforeRestore[\s\S]*requestApplicationActivation\([\s\S]*AXUIElementPerformAction\(selection\.element, kAXRaiseAction[\s\S]*exactForegroundWindowFactMatches\(original\)/,
   );
   assert.match(
     helperSource,
     /func partialForegroundRecipient\(targetPid: pid_t\) -> Bool[\s\S]*NSWorkspace\.shared\.frontmostApplication\?\.processIdentifier == targetPid[\s\S]*systemFocused == nil \|\| systemFocused\?\.processIdentifier == targetPid[\s\S]*focusedWindowElement\(pid: targetPid\) != nil/,
   );
-  assert.doesNotMatch(
+  assert.doesNotMatch(helperSource, /activateIgnoringOtherApps|kAXFrontmostAttribute/);
+  assert.match(
     helperSource,
-    /\.activate\(|kAXFrontmostAttribute|kAXRaiseAction/,
+    /func mcpCompactActionResult\([\s\S]*"retrySafe"[\s\S]*"reconciliationRequired"[\s\S]*"partialSideEffect"/,
   );
 });
 
@@ -3023,7 +3030,11 @@ test("Swift MCP app bindings are exact-window scoped and invalidate opaque token
     helperSource,
     /nativeAction\["targetPid"\] = targetPid[\s\S]*nativeAction\["dispatchGuard"\] = dispatchGuard/,
   );
-  assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|javascript|eval\(/i);
+  assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|eval\(/i);
+  assert.match(
+    helperSource,
+    /let controlledActivationScript = """[\s\S]*argv\.length !== 1[\s\S]*\/\^\[A-Za-z0-9\.\-\]\{1,255\}\$\/[\s\S]*Application\(argv\[0\]\)\.activate\(\);[\s\S]*process\.arguments = \[\s*"-l", "JavaScript", "-e", controlledActivationScript, "--",\s*bundleIdentifier,\s*\]/,
+  );
 });
 
 test("Swift native Computer Use helper serves MCP tools over stdio", async (t) => {
@@ -3031,16 +3042,13 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   if (!binaryPath) {
     return;
   }
-  const observePayload = Buffer.from(
-    JSON.stringify({ includePerception: false }),
-  ).toString("base64");
   const directObserve = spawnSync(
     binaryPath,
-    ["observe", observePayload],
+    ["observe"],
     { encoding: "utf8" },
   );
-  assert.equal(directObserve.status, 0, directObserve.stderr);
-  assert.equal(JSON.parse(directObserve.stdout).ok, true);
+  assert.equal(directObserve.status, 1);
+  assert.equal(JSON.parse(directObserve.stdout).ok, false);
 
   const responses = await callSwiftMcp(binaryPath, [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },

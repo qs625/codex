@@ -6,9 +6,6 @@ import Foundation
 import ScreenCaptureKit
 import Security
 
-let serviceProtocol = "morpheus-computer-use-service"
-let serviceProtocolVersion = 1
-
 func json(_ value: Any) {
   let data = try! JSONSerialization.data(withJSONObject: mcpJsonValue(value), options: [])
   FileHandle.standardOutput.write(data)
@@ -45,23 +42,6 @@ func targetBoundActionError(
   }
   json(result)
   exit(1)
-}
-
-var injectedPayload: [String: Any]? = nil
-
-extension Array where Element == String {
-  func withCStringArray<Result>(_ body: ([UnsafeMutablePointer<CChar>?]) -> Result) -> Result {
-    var cStrings = map { strdup($0) }
-    cStrings.append(nil)
-    defer {
-      for pointer in cStrings {
-        if let pointer = pointer {
-          free(pointer)
-        }
-      }
-    }
-    return body(cStrings)
-  }
 }
 
 func executableURL() -> URL {
@@ -132,91 +112,6 @@ func currentCodeSigningIdentity() -> [String: Any] {
 
 func trim(_ value: String) -> String {
   return value.trimmingCharacters(in: .whitespacesAndNewlines)
-}
-
-func payloadElectronPath(paths: (
-  executable: URL,
-  contents: URL,
-  bundle: URL,
-  resources: URL,
-  server: URL
-)) -> String {
-  let configured = paths.resources.appendingPathComponent("payload-electron-path")
-  if let value = try? String(contentsOf: configured, encoding: .utf8) {
-    let trimmed = trim(value)
-    if !trimmed.isEmpty {
-      return trimmed
-    }
-  }
-  return paths.contents
-    .appendingPathComponent("../../../../MacOS/Root Worker Runtime")
-    .standardizedFileURL
-    .path
-}
-
-func launchMcpServerIfAvailable() -> Bool {
-  let paths = helperBundlePaths()
-  guard paths.bundle.pathExtension == "app",
-    paths.contents.lastPathComponent == "Contents"
-  else {
-    return false
-  }
-  runMcpServer()
-  return true
-}
-
-func defaultServiceSocketPath() -> String {
-  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory()
-  return URL(fileURLWithPath: tmp, isDirectory: true)
-    .appendingPathComponent("morpheus-computer-use-service-\(getuid())")
-    .appendingPathComponent("service.sock")
-    .path
-}
-
-func payload() -> [String: Any] {
-  if let injectedPayload = injectedPayload {
-    return injectedPayload
-  }
-  guard CommandLine.arguments.count > 2 else { return [:] }
-  guard let data = Data(base64Encoded: CommandLine.arguments[2]) else {
-    error("Invalid payload encoding")
-  }
-  guard
-    let decoded = try? JSONSerialization.jsonObject(with: data),
-    let object = decoded as? [String: Any]
-  else {
-    error("Invalid payload JSON")
-  }
-  return object
-}
-
-func ipcRequest(_ path: String) -> (command: String, payload: [String: Any]) {
-  guard let data = FileManager.default.contents(atPath: path) else {
-    error("IPC request file is unavailable")
-  }
-  guard
-    let decoded = try? JSONSerialization.jsonObject(with: data),
-    let object = decoded as? [String: Any],
-    let command = object["command"] as? String
-  else {
-    error("Invalid IPC request")
-  }
-  return (command: command, payload: (object["payload"] as? [String: Any]) ?? [:])
-}
-
-func redirectStandardOutput(to path: String) {
-  FileManager.default.createFile(atPath: path, contents: nil)
-  guard freopen(path, "w", stdout) != nil else {
-    error("Could not open IPC response file")
-  }
-}
-
-func writeServiceJSON(_ value: [String: Any], to fd: Int32) {
-  guard let data = try? JSONSerialization.data(withJSONObject: value, options: []) else {
-    return
-  }
-  _ = writeAll(data, to: fd)
-  _ = writeAll(Data([10]), to: fd)
 }
 
 func writeAll(
@@ -385,36 +280,6 @@ func connectUnixSocket(
   return true
 }
 
-func serviceIdentity() -> [String: Any] {
-  let paths = helperBundlePaths()
-  return [
-    "protocol": serviceProtocol,
-    "protocolVersion": serviceProtocolVersion,
-    "bundlePath": paths.bundle.path,
-    "executablePath": paths.executable.path,
-    "payloadElectronPath": payloadElectronPath(paths: paths),
-  ]
-}
-
-func serviceIdentityMatches(_ expected: [String: Any]?) -> Bool {
-  guard let expected = expected else {
-    return true
-  }
-  let identity = serviceIdentity()
-  for key in ["bundlePath", "executablePath", "payloadElectronPath"] {
-    if let value = expected[key] as? String,
-      let actual = identity[key] as? String,
-      URL(fileURLWithPath: value).standardizedFileURL.path != URL(fileURLWithPath: actual).standardizedFileURL.path
-    {
-      return false
-    }
-  }
-  if let version = expected["protocolVersion"] as? Int, version != serviceProtocolVersion {
-    return false
-  }
-  return true
-}
-
 func sockaddrForUnixPath(_ path: String) -> sockaddr_un {
   var address = sockaddr_un()
   address.sun_family = sa_family_t(AF_UNIX)
@@ -428,183 +293,6 @@ func sockaddrForUnixPath(_ path: String) -> sockaddr_un {
     }
   }
   return address
-}
-
-func redirectStandardOutputToFileDescriptor(_ fd: Int32, _ body: () -> Void) {
-  fflush(stdout)
-  let previous = dup(STDOUT_FILENO)
-  guard previous >= 0 else {
-    writeServiceJSON(["ok": false, "error": "Could not duplicate stdout"], to: fd)
-    return
-  }
-  dup2(fd, STDOUT_FILENO)
-  body()
-  fflush(stdout)
-  dup2(previous, STDOUT_FILENO)
-  close(previous)
-}
-
-func handleServiceConnection(_ fd: Int32) -> Bool {
-  defer { close(fd) }
-  guard configureSocketNoSigPipe(fd) else {
-    return true
-  }
-  guard
-    let line = readServiceLine(from: fd),
-    let data = line.data(using: .utf8),
-    let decoded = try? JSONSerialization.jsonObject(with: data),
-    let object = decoded as? [String: Any],
-    let command = object["command"] as? String
-  else {
-    writeServiceJSON(["ok": false, "error": "Invalid Computer Use service request"], to: fd)
-    return true
-  }
-  let requestId = object["id"] as? String
-  func envelope(_ body: [String: Any]) -> [String: Any] {
-    var response = body
-    if let requestId = requestId {
-      response["id"] = requestId
-    }
-    return response
-  }
-  guard object["protocol"] as? String == serviceProtocol,
-    object["protocolVersion"] as? Int == serviceProtocolVersion
-  else {
-    writeServiceJSON(envelope([
-      "ok": false,
-      "code": "service_protocol_mismatch",
-      "error": "Computer Use service protocol mismatch",
-      "identity": serviceIdentity(),
-    ]), to: fd)
-    return true
-  }
-  if !serviceIdentityMatches(object["expected"] as? [String: Any]) {
-    writeServiceJSON(envelope([
-      "ok": false,
-      "code": "service_identity_mismatch",
-      "error": "Computer Use service identity mismatch",
-      "identity": serviceIdentity(),
-    ]), to: fd)
-    return true
-  }
-  if command == "status" {
-    writeServiceJSON(envelope([
-      "ok": true,
-      "status": "ready",
-      "identity": serviceIdentity(),
-    ]), to: fd)
-    return true
-  }
-  if command == "shutdown" {
-    writeServiceJSON(envelope(["ok": true, "status": "stopping"]), to: fd)
-    return false
-  }
-  injectedPayload = (object["payload"] as? [String: Any]) ?? [:]
-  redirectStandardOutputToFileDescriptor(fd) {
-    dispatch(command, injectedPayload ?? [:])
-  }
-  injectedPayload = nil
-  return true
-}
-
-func runService(socketPath: String) -> Never {
-  let directory = URL(fileURLWithPath: socketPath).deletingLastPathComponent()
-  do {
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
-  } catch let directoryError {
-    error("Could not prepare Computer Use service socket directory: \(directoryError.localizedDescription)")
-  }
-  unlink(socketPath)
-  let listener = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard listener >= 0 else {
-    error("Could not create Computer Use service socket: \(String(cString: strerror(errno)))")
-  }
-  var address = sockaddrForUnixPath(socketPath)
-  let bindResult = withUnsafePointer(to: &address) { pointer in
-    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
-      Darwin.bind(listener, socketAddress, socklen_t(MemoryLayout<sockaddr_un>.size))
-    }
-  }
-  guard bindResult == 0 else {
-    error("Could not bind Computer Use service socket: \(String(cString: strerror(errno)))")
-  }
-  chmod(socketPath, 0o600)
-  guard listen(listener, 16) == 0 else {
-    error("Could not listen on Computer Use service socket: \(String(cString: strerror(errno)))")
-  }
-  while true {
-    let client = accept(listener, nil, nil)
-    if client < 0 {
-      continue
-    }
-    if !handleServiceConnection(client) {
-      close(listener)
-      unlink(socketPath)
-      exit(0)
-    }
-  }
-}
-
-func shutdownService(socketPath: String) {
-  var parentStat = stat()
-  let parentPath = URL(fileURLWithPath: socketPath).deletingLastPathComponent().path
-  if lstat(parentPath, &parentStat) != 0 && errno == ENOENT {
-    json(["ok": true, "status": "not-running"])
-    return
-  }
-  guard (parentStat.st_mode & S_IFMT) == S_IFDIR,
-    parentStat.st_uid == getuid(),
-    (parentStat.st_mode & 0o077) == 0
-  else {
-    error("Computer Use service socket parent is not private and user-owned")
-  }
-  var socketStat = stat()
-  if lstat(socketPath, &socketStat) != 0 && errno == ENOENT {
-    json(["ok": true, "status": "not-running"])
-    return
-  }
-  guard (socketStat.st_mode & S_IFMT) == S_IFSOCK,
-    socketStat.st_uid == getuid()
-  else {
-    error("Computer Use service path is not a user-owned socket")
-  }
-  let client = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard client >= 0 else {
-    error("Could not create Computer Use service shutdown socket")
-  }
-  defer { close(client) }
-  let deadline = socketDeadline()
-  guard connectUnixSocket(client, path: socketPath, deadline: deadline) else {
-    error("Could not connect to the existing Computer Use service")
-  }
-  let request: [String: Any] = [
-    "protocol": serviceProtocol,
-    "protocolVersion": serviceProtocolVersion,
-    "id": UUID().uuidString,
-    "command": "shutdown",
-    "payload": [:],
-  ]
-  var framed = (try? JSONSerialization.data(withJSONObject: request)) ?? Data()
-  framed.append(10)
-  guard
-    !framed.isEmpty,
-    writeAll(framed, to: client, deadline: deadline),
-    let line = readServiceLine(from: client, deadline: deadline),
-    let responseData = line.data(using: .utf8),
-    let response = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
-    response["ok"] as? Bool == true
-  else {
-    error("Existing Computer Use service did not acknowledge shutdown")
-  }
-  for _ in 0..<50 {
-    if lstat(socketPath, &socketStat) != 0 && errno == ENOENT {
-      json(["ok": true, "status": "stopped"])
-      return
-    }
-    usleep(20_000)
-  }
-  error("Existing Computer Use service did not release its socket")
 }
 
 func number(_ value: Any?) -> Double? {
@@ -1959,6 +1647,103 @@ struct ExactWindowForegroundFact {
   let geometry: [String: Double]
 }
 
+let controlledActivationScript = """
+function run(argv) {
+  if (argv.length !== 1 || !/^[A-Za-z0-9.-]{1,255}$/.test(argv[0])) {
+    throw new Error("invalid bundle identifier");
+  }
+  Application(argv[0]).activate();
+}
+"""
+
+func requestApplicationActivation(
+  bundleIdentifier: String,
+  timeoutMs: Int = 1_000
+) -> [String: Any] {
+  guard bundleIdentifier.range(
+    of: #"^[A-Za-z0-9.-]{1,255}$"#,
+    options: .regularExpression
+  ) != nil else {
+    return [
+      "ok": false,
+      "status": "unavailable",
+      "code": "activation-bundle-identifier-invalid",
+    ]
+  }
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+  process.arguments = [
+    "-l", "JavaScript", "-e", controlledActivationScript, "--",
+    bundleIdentifier,
+  ]
+  let stderr = Pipe()
+  process.standardInput = FileHandle.nullDevice
+  process.standardOutput = FileHandle.nullDevice
+  process.standardError = stderr
+  do {
+    try process.run()
+  } catch {
+    return [
+      "ok": false,
+      "status": "unavailable",
+      "code": "activation-osascript-unavailable",
+      "message": "\(error)",
+    ]
+  }
+  let deadline = Date().addingTimeInterval(Double(timeoutMs) / 1_000)
+  while process.isRunning && Date() < deadline {
+    usleep(10_000)
+  }
+  var timedOut = false
+  if process.isRunning {
+    timedOut = true
+    process.terminate()
+    let terminateDeadline = Date().addingTimeInterval(0.1)
+    while process.isRunning && Date() < terminateDeadline {
+      usleep(5_000)
+    }
+    if process.isRunning {
+      kill(process.processIdentifier, SIGKILL)
+    }
+  }
+  process.waitUntilExit()
+  let errorText = trim(
+    String(
+      data: stderr.fileHandleForReading.readDataToEndOfFile(),
+      encoding: .utf8
+    ) ?? ""
+  )
+  let permissionDenied = [
+    "not authorized",
+    "not permitted",
+    "automation",
+    "(-1743)",
+  ].contains(where: { errorText.lowercased().contains($0) })
+  let exitedNormally = process.terminationReason == .exit
+  let requestReturned = !timedOut && exitedNormally &&
+    process.terminationStatus == 0
+  return [
+    "ok": requestReturned,
+    "status": timedOut
+      ? "timeout"
+      : permissionDenied
+        ? "permission-denied"
+        : exitedNormally ? "completed" : "terminated",
+    "code": timedOut
+      ? "activation-osascript-timeout"
+      : permissionDenied
+        ? "activation-automation-permission-denied"
+        : requestReturned
+        ? "activation-request-returned"
+        : exitedNormally
+          ? "activation-osascript-failed"
+          : "activation-osascript-signaled",
+    "exitCode": Int(process.terminationStatus),
+    "terminationReason": process.terminationReason == .exit ? "exit" : "signal",
+    "permissionEvidence": errorText.isEmpty ? NSNull() : errorText,
+  ]
+}
+
 func exactForegroundWindowFact() -> ExactWindowForegroundFact? {
   let systemFocused = accessibilityFocusedApplication()
   guard let app = NSWorkspace.shared.frontmostApplication,
@@ -2001,6 +1786,8 @@ func activateExactWindowForBoundAction(
   trustedOverlayWindowId: Int?
 ) -> (ok: Bool, evidence: [String: Any]) {
   guard AXIsProcessTrusted(),
+    let original = original,
+    exactForegroundWindowFactMatches(original),
     let target = NSWorkspace.shared.runningApplications.first(where: {
       $0.processIdentifier == targetPid &&
         $0.bundleIdentifier == bundleIdentifier
@@ -2040,14 +1827,70 @@ func activateExactWindowForBoundAction(
       ]
     )
   }
-  _ = original
+  let request = requestApplicationActivation(bundleIdentifier: bundleIdentifier)
+  let targetStillMatches = NSWorkspace.shared.runningApplications.contains(where: {
+    $0.processIdentifier == targetPid &&
+      $0.bundleIdentifier == bundleIdentifier
+  })
+  var targetProof = exactForegroundRecipient(target: target, windowId: windowId)
+  if targetStillMatches &&
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid &&
+      !targetProof.ok {
+    _ = AXUIElementPerformAction(selection.element, kAXRaiseAction as CFString)
+    targetProof = exactForegroundRecipient(target: target, windowId: windowId)
+  }
+  let visibility = exactWindowVisibility(
+    targetPid: targetPid,
+    windowId: windowId,
+    bounds: geometry,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId
+  )
+  let targetExact = targetStillMatches && targetProof.ok && visibility.ok
+  let sourceExact = exactForegroundWindowFactMatches(original)
+  let targetOwnsForeground =
+    NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid
+  if targetExact {
+    return (
+      true,
+      [
+        "verified": true,
+        "activated": true,
+        "request": request,
+        "recipient": targetProof.evidence,
+        "visibility": visibility.evidence,
+      ]
+    )
+  }
+  if sourceExact {
+    return (
+      false,
+      [
+        "verified": false,
+        "activated": false,
+        "retrySafe": true,
+        "status": "rejected",
+        "code": request["code"] as Any,
+        "message": "The exact source still owns foreground; no target dispatch occurred.",
+        "request": request,
+      ]
+    )
+  }
   return (
     false,
     [
       "verified": false,
-      "code": "cooperative-foreground-activation-required",
-      "message": "A background exact target must be activated cooperatively by the source application before native dispatch.",
-      "activationAttempted": false,
+      "activated": targetOwnsForeground,
+      "retrySafe": false,
+      "reconciliationRequired": true,
+      "status": "reconciliation-required",
+      "code": targetStillMatches
+        ? "activation-reconciliation-required"
+        : "activation-target-replaced",
+      "message": "Activation did not produce an authoritative safe outcome; do not retry automatically.",
+      "request": request,
+      "recipient": targetProof.evidence,
+      "visibility": visibility.evidence,
     ]
   )
 }
@@ -2096,11 +1939,24 @@ func restoreExactWindowAfterBoundAction(
   guard targetStillOwnsForegroundBeforeRestore else {
     return ["status": "skipped", "reason": "foreground-changed-before-restore"]
   }
-  _ = app
-  _ = selection
+  let request = requestApplicationActivation(
+    bundleIdentifier: original.bundleIdentifier
+  )
+  if NSWorkspace.shared.frontmostApplication?.processIdentifier ==
+        original.processIdentifier {
+    _ = AXUIElementPerformAction(selection.element, kAXRaiseAction as CFString)
+  }
+  let restored = exactForegroundWindowFactMatches(original)
   return [
-    "status": "skipped",
-    "reason": "source-owned-cooperative-restoration-required",
+    "status": restored ? "completed" : "reconciliation-required",
+    "restored": restored,
+    "retrySafe": restored,
+    "reconciliationRequired": !restored,
+    "reason": restored
+      ? "source-exact-window-restored"
+      : "source-exact-window-restore-unconfirmed",
+    "request": request,
+    "sourcePid": Int(app.processIdentifier),
   ]
 }
 
@@ -6136,8 +5992,19 @@ func mcpRunAction(
       session.policy = finalPolicy
     }
   } catch {
-    rawEvidence = ["ok": false, "error": "\(error)"]
-    status = "failed"
+    let reconciliationRequired =
+      foregroundLeaseActivation?["reconciliationRequired"] as? Bool == true
+    rawEvidence = [
+      "ok": false,
+      "dispatchAttempted": false,
+      "dispatched": false,
+      "error": "\(error)",
+      "foregroundLease": foregroundLeaseActivation as Any,
+      "retrySafe": reconciliationRequired ? false :
+        (foregroundLeaseActivation?["retrySafe"] as? Bool ?? true),
+      "reconciliationRequired": reconciliationRequired,
+    ]
+    status = reconciliationRequired ? "reconciliation-required" : "failed"
     errorMessage = "\(error)"
   }
   if foregroundLeaseActivation?["verified"] as? Bool == true {
@@ -6165,7 +6032,24 @@ func mcpRunAction(
       targetPid: targetPid,
       targetWindowId: targetWindowId
     )
+    if foregroundLeaseRestoration?["status"] as? String ==
+        "reconciliation-required" {
+      status = "reconciliation-required"
+      errorMessage =
+        "Foreground restoration could not be authoritatively confirmed; do not retry automatically."
+    }
     if var evidenceObject = evidence as? [String: Any] {
+      if foregroundLeaseRestoration?["status"] as? String ==
+          "reconciliation-required" {
+        let actionDispatched = evidenceObject["dispatched"] as? Bool
+        evidenceObject["ok"] = false
+        evidenceObject["retrySafe"] = false
+        evidenceObject["reconciliationRequired"] = true
+        evidenceObject["partialSideEffect"] = [
+          "foregroundRestorationUnconfirmed": true,
+          "actionDispatched": actionDispatched as Any,
+        ]
+      }
       evidenceObject["foregroundLease"] = [
         "activation": foregroundLeaseActivation as Any,
         "settleWindowMs": 1_000,
@@ -7738,6 +7622,15 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
   mcpAssign(&compact, "range", evidence?["range"])
   mcpAssign(&compact, "waitMs", evidence?["waitMs"])
   mcpAssign(&compact, "dispatched", evidence?["dispatched"])
+  mcpAssign(&compact, "retrySafe", evidence?["retrySafe"])
+  mcpAssign(
+    &compact,
+    "reconciliationRequired",
+    evidence?["reconciliationRequired"]
+  )
+  if let partialSideEffect = evidence?["partialSideEffect"] as? [String: Any] {
+    compact["partialSideEffect"] = mcpPrunedJsonObject(partialSideEffect)
+  }
   if let matched = evidence?["matchedElement"] as? [String: Any] {
     compact["control"] = mcpCompactControlFact(matched)
   }
@@ -8867,71 +8760,11 @@ func enumSchema(_ values: [String], _ description: String) -> [String: Any] {
   ["type": "string", "enum": values, "description": description]
 }
 
-func dispatch(_ command: String, _ object: [String: Any]) {
-  switch command {
-  case "screenshot":
-    captureScreenshot(object)
-  case "observe":
-    observe(object)
-  case "permissionsStatus":
-    permissionsStatus()
-  case "click":
-    coordinateClick(object)
-  case "doubleClick", "rightClick", "scroll", "drag":
-    var action = object
-    action["type"] = command
-    unsupportedPointerAction(action)
-  case "type", "typeText", "key", "pressKey", "hotkey", "paste":
-    var action = object
-    action["type"] = command
-    verifiedKeyboardFallback(action)
-  case "setText":
-    setText(object)
-  case "selectText":
-    selectText(object)
-  case "inventory":
-    var result = applicationInventory(object)
-    result["ok"] = true
-    json(result)
-  case "pressText":
-    pressText(object)
-  case "confirmText":
-    confirmText(object)
-  default:
-    error("Unsupported command: \(command)")
-  }
-}
-
 #if !COMPUTER_USE_LIBRARY
-if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "mcp-server" {
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "mcp-server" {
   runMcpServer()
   exit(0)
 }
 
-if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "service" {
-  let socketPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : defaultServiceSocketPath()
-  runService(socketPath: socketPath)
-}
-
-if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "service-shutdown" {
-  let socketPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : defaultServiceSocketPath()
-  shutdownService(socketPath: socketPath)
-  exit(0)
-}
-
-if CommandLine.arguments.count > 3 && CommandLine.arguments[1] == "ipc-command" {
-  let request = ipcRequest(CommandLine.arguments[2])
-  injectedPayload = request.payload
-  redirectStandardOutput(to: CommandLine.arguments[3])
-  dispatch(request.command, request.payload)
-  exit(0)
-}
-
-if CommandLine.arguments.count <= 1 && launchMcpServerIfAvailable() {
-  exit(0)
-}
-
-let command = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "observe"
-let object = payload()
-dispatch(command, object)
+error("Root Worker Computer Use supports only the mcp-server entrypoint")
 #endif

@@ -195,13 +195,6 @@ impl ProcessSpawnRequest {
 
         let mut env = std::env::vars().collect::<HashMap<_, _>>();
         apply_env_overrides(&mut env, env_overrides);
-        for private_capability in [
-            "MORPHEUS_COMPUTER_USE_ACTIVATION_SECRET",
-            "MORPHEUS_COMPUTER_USE_ACTIVATION_SOCKET_PATH",
-        ] {
-            env.remove(private_capability);
-        }
-
         let expiration = match timeout_ms {
             Some(Some(timeout_ms)) => match u64::try_from(timeout_ms) {
                 Ok(timeout_ms) => timeout_ms.into(),

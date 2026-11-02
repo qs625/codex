@@ -1,3 +1,5 @@
+#![cfg(target_os = "macos")]
+
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -77,7 +79,7 @@ fn init_params() -> InitializeRequestParams {
 
 fn packaged_helper(
     root: &TempDir,
-    helper_script: &std::path::Path,
+    repo_root: &std::path::Path,
 ) -> anyhow::Result<PackagedHelper> {
     #[cfg(unix)]
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700))?;
@@ -99,33 +101,57 @@ fn packaged_helper(
 </plist>
 "#,
     )?;
-    std::fs::write(
-        &helper_executable,
-        format!(
-            r#"#!/bin/sh
-set -eu
-export MORPHEUS_COMPUTER_USE_HELPER_MODE="packaged-helper-app"
-export MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_ID="com.openai.root-worker-prototype.computer-use.dev"
-export MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH="{}"
-export MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE="{}"
-export MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH="{}"
-export MORPHEUS_COMPUTER_USE_NATIVE_HELPER_EXECUTABLE="{}"
-export MORPHEUS_COMPUTER_USE_NATIVE_INVOCATION_MODE="launchservices-service-socket"
-export MORPHEUS_COMPUTER_USE_SERVICE_SOCKET_PATH="{}/service.sock"
-exec node "{}"
-"#,
-            helper_bundle.display(),
-            helper_executable.display(),
-            helper_bundle.display(),
-            helper_executable.display(),
-            root.path().display(),
-            helper_script.display(),
-        ),
-    )?;
+    let source = repo_root
+        .join("apps/root-worker-prototype/electron/computerUseMacNative.swift");
+    let status = std::process::Command::new("swiftc")
+        .arg(source)
+        .args([
+            "-O",
+            "-framework",
+            "AppKit",
+            "-framework",
+            "ApplicationServices",
+            "-framework",
+            "ScreenCaptureKit",
+            "-framework",
+            "Security",
+            "-o",
+        ])
+        .arg(&helper_executable)
+        .status()?;
+    anyhow::ensure!(status.success(), "Swift Computer Use helper build failed");
     #[cfg(unix)]
     {
         std::fs::set_permissions(&helper_executable, std::fs::Permissions::from_mode(0o755))?;
     }
+    let status = std::process::Command::new("codesign")
+        .args([
+            "--force",
+            "--sign",
+            "-",
+            "--identifier",
+            "com.openai.root-worker-prototype.computer-use.dev",
+        ])
+        .arg(&helper_bundle)
+        .status()?;
+    anyhow::ensure!(
+        status.success(),
+        "Swift Computer Use helper bundle signing failed"
+    );
+    let status = std::process::Command::new("codesign")
+        .args([
+            "--verify",
+            "--deep",
+            "--strict",
+            "--test-requirement",
+            r#"=identifier "com.openai.root-worker-prototype.computer-use.dev""#,
+        ])
+        .arg(&helper_bundle)
+        .status()?;
+    anyhow::ensure!(
+        status.success(),
+        "Swift Computer Use helper bundle verification failed"
+    );
 
     let mut env = HashMap::new();
     if let Some(path) = std::env::var_os("PATH") {
@@ -150,18 +176,6 @@ exec node "{}"
     env.insert(
         OsString::from("MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH"),
         helper_bundle.clone().into_os_string(),
-    );
-    env.insert(
-        OsString::from("MORPHEUS_COMPUTER_USE_NATIVE_HELPER_EXECUTABLE"),
-        helper_executable.clone().into_os_string(),
-    );
-    env.insert(
-        OsString::from("MORPHEUS_COMPUTER_USE_NATIVE_INVOCATION_MODE"),
-        OsString::from("launchservices-service-socket"),
-    );
-    env.insert(
-        OsString::from("MORPHEUS_COMPUTER_USE_SERVICE_SOCKET_PATH"),
-        root.path().join("service.sock").into_os_string(),
     );
     Ok(PackagedHelper {
         env,
@@ -205,10 +219,13 @@ fn computer_use_config_missing_overlay_env() -> McpConfig {
                 command: "sh".to_string(),
                 args: vec![
                     "-c".to_string(),
-                    r#"exec "$MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE""#.to_string(),
+                    r#"exec "$MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE" mcp-server"#.to_string(),
                 ],
                 env: None,
-                env_vars: vec!["MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE".into()],
+                env_vars: vec![
+                    "MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE".into(),
+                    "MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH".into(),
+                ],
                 cwd: None,
             },
             experimental_environment: None,
@@ -249,14 +266,11 @@ fn computer_use_config_missing_overlay_env() -> McpConfig {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn rmcp_client_can_list_and_call_computer_use_helper() -> anyhow::Result<()> {
     let repo_root = repo_root();
-    let helper_script = repo_root
-        .join("scripts")
-        .join("morpheus-computer-use-mcp.mjs");
     let helper_env = tempfile::tempdir()?;
-    let helper = packaged_helper(&helper_env, &helper_script)?;
+    let helper = packaged_helper(&helper_env, &repo_root)?;
     let client = RmcpClient::new_stdio_client(
-        OsString::from("node"),
-        vec![helper_script.into_os_string()],
+        helper.executable.clone().into_os_string(),
+        vec![OsString::from("mcp-server")],
         Some(helper.env),
         &[],
         Some(repo_root.clone()),
@@ -302,7 +316,10 @@ async fn rmcp_client_can_list_and_call_computer_use_helper() -> anyhow::Result<(
     let result = client
         .call_tool(
             "computer.permissions_status".to_string(),
-            Some(json!({ "includeObservation": false })),
+            Some(json!({
+                "includeObservation": false,
+                "includeDiagnostics": true
+            })),
             None,
             Some(Duration::from_secs(5)),
         )
@@ -312,16 +329,19 @@ async fn rmcp_client_can_list_and_call_computer_use_helper() -> anyhow::Result<(
         .expect("permissions_status should return structured content");
     assert_eq!(structured["ok"], json!(true));
     assert_eq!(
-        structured["diagnostics"]["permissionSubject"]["packagedNativeHelperExecutable"],
+        structured["debug"]["fullResult"]["diagnostics"]["permissionSubject"]
+            ["packagedNativeHelperExecutable"],
         json!(true)
     );
     assert_eq!(
-        structured["diagnostics"]["permissionSubject"]["stablePermissionSubject"],
+        structured["debug"]["fullResult"]["diagnostics"]["permissionSubject"]
+            ["stablePermissionSubject"],
         json!(true)
     );
     assert_eq!(
-        structured["diagnostics"]["permissionSubject"]["nativeControlSubject"],
-        json!("stable-launchservices-service-socket")
+        structured["debug"]["fullResult"]["diagnostics"]["permissionSubject"]
+            ["nativeControlSubject"],
+        json!("stable-swift-native-mcp-server")
     );
 
     client.shutdown().await;
@@ -333,11 +353,8 @@ async fn rmcp_client_can_list_and_call_computer_use_helper() -> anyhow::Result<(
 async fn rmcp_client_can_launch_computer_use_helper_through_env_vars_allowlist()
 -> anyhow::Result<()> {
     let repo_root = repo_root();
-    let helper_script = repo_root
-        .join("scripts")
-        .join("morpheus-computer-use-mcp.mjs");
     let helper_env = tempfile::tempdir()?;
-    let helper = packaged_helper(&helper_env, &helper_script)?;
+    let helper = packaged_helper(&helper_env, &repo_root)?;
     let _guard = EnvVarGuard::set(
         "MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE",
         helper.executable.as_os_str(),
@@ -407,7 +424,10 @@ async fn rmcp_client_can_launch_computer_use_helper_through_env_vars_allowlist()
     let result = client
         .call_tool(
             "computer.permissions_status".to_string(),
-            Some(json!({ "includeObservation": false })),
+            Some(json!({
+                "includeObservation": false,
+                "includeDiagnostics": true
+            })),
             None,
             Some(Duration::from_secs(5)),
         )
@@ -416,11 +436,12 @@ async fn rmcp_client_can_launch_computer_use_helper_through_env_vars_allowlist()
         .structured_content
         .expect("permissions_status should return structured content");
     assert_eq!(
-        structured["diagnostics"]["permissionSubject"]["stablePermissionSubject"],
+        structured["debug"]["fullResult"]["diagnostics"]["permissionSubject"]
+            ["stablePermissionSubject"],
         json!(true)
     );
     assert_eq!(
-        structured["diagnostics"]["mcpServer"]["overlaySocketPath"],
+        structured["debug"]["fullResult"]["diagnostics"]["mcpServer"]["overlaySocketPath"],
         json!(helper_env.path().join("overlay.sock"))
     );
 

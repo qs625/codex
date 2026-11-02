@@ -665,19 +665,10 @@ async function materializeSelectedComputerUseHelperApp({
         COMPUTER_USE_STABLE_HELPER_APP_PATH,
     };
   }
-  const payloadAppPath = path.join(
-    selectedRoot,
-    ...PAYLOAD_RELATIVE_PATH.split(path.sep),
-  );
   return materializeStableComputerUseHelperApp({
-    payloadElectronPath: path.join(
-      payloadAppPath,
-      "Contents",
-      "MacOS",
-      APP_NAME,
-    ),
     sourceAppPath: path.join(
-      payloadAppPath,
+      selectedRoot,
+      ...PAYLOAD_RELATIVE_PATH.split(path.sep),
       "Contents",
       "Resources",
       ...COMPUTER_USE_HELPER_APP_RELATIVE_PATH.split(path.sep),

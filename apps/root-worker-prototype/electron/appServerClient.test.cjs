@@ -264,18 +264,6 @@ test("app-server environment self-heals missing stable Computer Use helper befor
     ]);
     assert.equal(commands[2].args.at(-1), stableHelperAppPath);
     assert.equal(fs.readFileSync(stableHelperExecutable, "utf8"), "release-helper");
-    assert.equal(
-      fs.readFileSync(
-        path.join(
-          stableHelperAppPath,
-          "Contents",
-          "Resources",
-          "payload-electron-path",
-        ),
-        "utf8",
-      ),
-      `${payloadExecutable}\n`,
-    );
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
@@ -291,19 +279,6 @@ test("app-server environment keeps matching stable Computer Use helper without w
       "Root Worker Computer Use.app",
     );
     writeComputerUseHelperApp(stableHelperAppPath, "release-helper");
-    fs.mkdirSync(
-      path.join(stableHelperAppPath, "Contents", "Resources"),
-      { recursive: true },
-    );
-    fs.writeFileSync(
-      path.join(
-        stableHelperAppPath,
-        "Contents",
-        "Resources",
-        "payload-electron-path",
-      ),
-      `${payloadExecutable}\n`,
-    );
     const stableHelperExecutable = path.join(
       stableHelperAppPath,
       "Contents",
@@ -356,24 +331,16 @@ test("app-server environment keeps matching stable Computer Use helper without w
   }
 });
 
-test("app-server environment updates a matching stable helper bound to an old Runtime Capsule", () => {
+test("app-server environment keeps an equivalent helper across Runtime Capsule changes", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "app-server-helper-self-heal-"));
   try {
-    const { payloadExecutable, resourcesPath } = writeRuntimePayload(root);
+    const { resourcesPath } = writeRuntimePayload(root);
     const stableHelperAppPath = path.join(
       root,
       "Applications",
       "Root Worker Computer Use.app",
     );
     writeComputerUseHelperApp(stableHelperAppPath, "release-helper");
-    const payloadPath = path.join(
-      stableHelperAppPath,
-      "Contents",
-      "Resources",
-      "payload-electron-path",
-    );
-    fs.mkdirSync(path.dirname(payloadPath), { recursive: true });
-    fs.writeFileSync(payloadPath, "/old/runtime/Root Worker Runtime\n");
     const commands = [];
 
     const env = buildAppServerEnvironment(
@@ -396,10 +363,7 @@ test("app-server environment updates a matching stable helper bound to an old Ru
       env.MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH,
       stableHelperAppPath,
     );
-    assert.equal(fs.readFileSync(payloadPath, "utf8"), `${payloadExecutable}\n`);
-    assert.equal(commands.length, 4);
-    assert.match(commands[2].command, /\.staged\/Contents\/MacOS\/Root Worker Computer Use$/);
-    assert.equal(commands[2].args[0], "service-shutdown");
+    assert.equal(commands.length, 1);
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
@@ -426,19 +390,6 @@ test("app-server environment keeps matching signed stable Computer Use helper wi
         code: "release-helper-code",
         signature: "stable-ad-hoc-signature",
       }),
-    );
-    fs.mkdirSync(
-      path.join(stableHelperAppPath, "Contents", "Resources"),
-      { recursive: true },
-    );
-    fs.writeFileSync(
-      path.join(
-        stableHelperAppPath,
-        "Contents",
-        "Resources",
-        "payload-electron-path",
-      ),
-      `${payloadExecutable}\n`,
     );
     const stableHelperExecutable = path.join(
       stableHelperAppPath,
