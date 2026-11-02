@@ -17,7 +17,7 @@ history/model context, reload behavior, accessibility, and user assets.
   authoritative design and wait for explicit user confirmation before assigning
   any implementation owner; validation fixed reviewer Final PASS, eight
   complete state images, forbidden direction labels absent from product states,
-  responsive/keyboard/console checks passed; commit `7f139ee74`.
+  responsive/keyboard/console checks passed; commit `58c51db81`.
 - `annotation-display-wire-diagnosis`; owner `owner_dev`; checkout
   `source_workspace-dev`; branch owner-managed; task_type `bugfix`;
   depends_on none; files
