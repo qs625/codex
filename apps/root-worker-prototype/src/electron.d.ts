@@ -11,6 +11,7 @@ type BrowserPanelTabState = {
 };
 
 type BrowserPanelState = Omit<BrowserPanelTabState, "id"> & {
+  revision: number;
   activeTabId: string | null;
   tabs: BrowserPanelTabState[];
 };

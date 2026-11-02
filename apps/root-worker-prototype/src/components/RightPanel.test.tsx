@@ -82,10 +82,37 @@ const {
   resolvePreviewDefinitionPosition,
   resolveMarkdownPreviewLocalFileTarget,
   shouldClearBrowserLocalError,
+  shouldApplyBrowserCommandError,
+  shouldApplyBrowserStateRevision,
   shouldClearGitDiffPreviewForFilePreviewChange,
   syncFilePreviewEditState,
   updateFilePreviewDraft,
 } = await import("./RightPanel");
+
+test("Browser state revisions reject stale state and deferred command errors", async () => {
+  assert.equal(shouldApplyBrowserStateRevision(12, 11), false);
+  assert.equal(shouldApplyBrowserStateRevision(12, 12), true);
+  assert.equal(shouldApplyBrowserStateRevision(12, 13), true);
+  assert.equal(shouldApplyBrowserCommandError(11, 12), false);
+  assert.equal(shouldApplyBrowserCommandError(12, 12), true);
+
+  let rejectCommand!: (error: Error) => void;
+  const commandRevision = 20;
+  let lastAppliedRevision = commandRevision;
+  let localError: string | null = null;
+  const deferredCommand = new Promise<never>((_resolve, reject) => {
+    rejectCommand = reject;
+  });
+  const handledCommand = deferredCommand.catch((error: Error) => {
+    if (shouldApplyBrowserCommandError(commandRevision, lastAppliedRevision)) {
+      localError = error.message;
+    }
+  });
+  lastAppliedRevision = 21;
+  rejectCommand(new Error("stale command failure"));
+  await handledCommand;
+  assert.equal(localError, null);
+});
 
 const FEATURE_DEV_WORKFLOW: WorkflowSummary = {
   id: "feature-dev",
@@ -3035,6 +3062,7 @@ test("browser DevTools command pins the clicked tab, suppresses duplicates, and 
         throw new Error("DevTools failed");
       }
       return {
+        revision: 1,
         url: null,
         title: null,
         loading: false,
@@ -3694,6 +3722,36 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     "const createTab = () => {",
     "const selectTab = (",
   );
+  const workspaceCreateTabSource = sourceSlice(
+    browserPanelSource,
+    "workspaceBrowserTabCreatePendingRef.current = true;",
+    "workspaceBrowserTabCreatePendingRef.current = false;",
+  );
+  const nativeViewLayoutSource = sourceSlice(
+    browserPanelSource,
+    "const hideBrowserViewIfOwned = () => {",
+    "reviewImagePreview,\n    resizing,\n  ]);",
+  );
+  const nativePreviewSource = sourceSlice(
+    browserPanelSource,
+    "const requestId = nativePreviewRequestRef.current + 1;",
+    "nativePreviewOverlayActive,\n    resizing,\n  ]);",
+  );
+  const closeReviewImagePreviewStart = browserPanelSource.indexOf(
+    "const closeRequestEpoch = reviewImageRequestEpochRef.current;",
+  );
+  const closeReviewImagePreviewEndMarker =
+    "applyBrowserCommandError(error, commandRevision);";
+  const closeReviewImagePreviewEnd = browserPanelSource.indexOf(
+    closeReviewImagePreviewEndMarker,
+    closeReviewImagePreviewStart,
+  );
+  assert.notEqual(closeReviewImagePreviewStart, -1);
+  assert.notEqual(closeReviewImagePreviewEnd, -1);
+  const closeReviewImagePreviewSource = browserPanelSource.slice(
+    closeReviewImagePreviewStart,
+    closeReviewImagePreviewEnd + closeReviewImagePreviewEndMarker.length,
+  );
   const managerNewTabButtonSource = sourceSlice(
     browserPanelSource,
     "browser-new-tab-button",
@@ -3791,13 +3849,42 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   assertDoesNotMatchAny(navigateSource, [/nativeViewSuppressed/]);
   assertDoesNotMatchAny(runCommandSource, [/nativeViewSuppressed/]);
   assert.match(createTabSource, /createBrowserTab\(\)/);
+  assertMatches(workspaceCreateTabSource, [
+    /const commandRevision = lastAppliedBrowserStateRevisionRef\.current/,
+    /createBrowserTab\(\{ activate: false \}\)/,
+    /applyBrowserCommandError\([\s\S]*commandError,[\s\S]*commandRevision/,
+    /showNativeBrowserView\(browserApi, createdTab\)\.catch\([\s\S]*applyBrowserCommandError/,
+  ]);
+  assertMatches(nativeViewLayoutSource, [
+    /hideBrowserView\(\{ surfaceId \}\)[\s\S]*applyBrowserCommandError/,
+    /setBrowserViewBounds\(bounds\)[\s\S]*applyBrowserCommandError/,
+    /showBrowserView\(bounds\)[\s\S]*applyBrowserCommandError/,
+  ]);
+  assertMatches(nativePreviewSource, [
+    /const commandRevision = lastAppliedBrowserStateRevisionRef\.current/,
+    /showNativeBrowserView\(browserApi\)\.catch\([\s\S]*nativePreviewRequestRef\.current === requestId[\s\S]*applyBrowserCommandError/,
+    /hideBrowserView\(\{ surfaceId \}\)[\s\S]*nativePreviewRequestRef\.current === requestId[\s\S]*applyBrowserCommandError/,
+  ]);
+  assertMatches(closeReviewImagePreviewSource, [
+    /const commandRevision =[\s\S]*lastAppliedBrowserStateRevisionRef\.current/,
+    /closeReviewImagePreview\?\.\(/,
+    /reviewImageRequestEpochRef\.current === closeRequestEpoch/,
+    /applyBrowserCommandError\(error, commandRevision\)/,
+  ]);
   assert.match(managerNewTabButtonSource, /disabled=\{!hasBrowserApi\}/);
   assertMatches(surfaceApplySource, [
+    /shouldApplyBrowserStateRevision\([\s\S]*lastAppliedBrowserStateRevisionRef\.current,[\s\S]*nextState\.revision[\s\S]*\)[\s\S]*return stateRef\.current/,
+    /lastAppliedBrowserStateRevisionRef\.current = nextState\.revision[\s\S]*projectBrowserPanelStateForSurface/,
     /projectBrowserPanelStateForSurface\([\s\S]*nextState,[\s\S]*browserSurfaceRef\.current/,
     /const \{ normalizedState, normalizedActiveTab, surfaceActiveTab \}/,
     /syncAddressFromTab\(surfaceActiveTab\)/,
     /shouldClearBrowserLocalError\(normalizedState, normalizedActiveTab\)/,
   ]);
+  assert.ok(
+    surfaceApplySource.indexOf("shouldApplyBrowserStateRevision") <
+      surfaceApplySource.indexOf("projectBrowserPanelStateForSurface"),
+    "stale Browser state must be rejected before projection or UI side effects",
+  );
   assertDoesNotMatchAny(surfaceApplySource, [/\.find\(/, /\.filter\(/]);
   assertMatches(navigateSource, [
     /await selectBrowserTabForSurfaceIfNeeded\(browserApi\)/,

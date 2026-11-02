@@ -534,11 +534,25 @@ test("closing Browser tabs destroys webContents without creating replacement tab
     "function destroyBrowserPanelTabWebContents(tab)",
     "function attachActiveBrowserPanelView",
   );
+  const stateFunction = sourceSlice(
+    mainSource,
+    "function browserPanelState(panel)",
+    "function emptyBrowserPanelTabState()",
+  );
 
   assert.match(
     mainSource,
     /ipcMain\.handle\("codex:browser:closeTab"[\s\S]*await closeBrowserPanelTab\(panel, tabId\)/,
     "close-tab IPC must wait for old WebContents teardown before returning empty state",
+  );
+  assert.doesNotMatch(
+    sourceSlice(
+      mainSource,
+      'ipcMain.handle("codex:browser:closeTab"',
+      'ipcMain.handle("codex:browser:goBack"',
+    ),
+    /Browser tab not found/,
+    "closing an already-missing tab must return authoritative state for reconciliation",
   );
   assert.match(
     mainSource,
@@ -562,8 +576,13 @@ test("closing Browser tabs destroys webContents without creating replacement tab
   );
   assert.match(
     createPanelFunction,
-    /tabs: \[\],[\s\S]*activeTabId: null/,
+    /tabs: \[\],[\s\S]*activeTabId: null,[\s\S]*stateRevision: 0/,
     "new Browser panels must publish a real empty state",
+  );
+  assert.match(
+    stateFunction,
+    /panel\.stateRevision \+= 1;[\s\S]*revision: panel\.stateRevision/,
+    "every main-owned Browser state publication must carry a monotonic revision",
   );
   assert.doesNotMatch(
     removeDestroyedTabFunction,

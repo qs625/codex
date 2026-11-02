@@ -1248,9 +1248,7 @@ ipcMain.handle("codex:browser:selectTab", async (event, tabId) => {
 
 ipcMain.handle("codex:browser:closeTab", async (event, tabId) => {
   const panel = browserPanelForEvent(event);
-  if (!(await closeBrowserPanelTab(panel, tabId))) {
-    throw new Error("Browser tab not found");
-  }
+  await closeBrowserPanelTab(panel, tabId);
   return browserPanelState(panel);
 });
 
@@ -2382,6 +2380,7 @@ function browserPanelForWindow(window) {
     ...createBrowserPanelSurfaceState(initialBoundsUpdate),
     tabs: [],
     activeTabId: null,
+    stateRevision: 0,
     destroying: false,
   };
   panel.devToolsController = createBrowserPanelDevToolsController();
@@ -2704,6 +2703,7 @@ function sendBrowserPanelState(panel) {
 }
 
 function browserPanelState(panel) {
+  panel.stateRevision += 1;
   const activeTab = activeBrowserPanelTab(panel);
   if (activeTab) {
     updateBrowserPanelLocationState(activeTab);
@@ -2711,6 +2711,7 @@ function browserPanelState(panel) {
   const activeState = activeTab?.state ?? emptyBrowserPanelTabState();
   return {
     ...activeState,
+    revision: panel.stateRevision,
     activeTabId: panel.activeTabId,
     tabs: panel.tabs.map((tab) => {
       updateBrowserPanelLocationState(tab);

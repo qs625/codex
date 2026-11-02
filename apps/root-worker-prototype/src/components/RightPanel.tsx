@@ -126,6 +126,8 @@ export {
   resolveBrowserPanelChromeLabels,
   resolveBrowserPanelTabSelection,
   shouldClearBrowserLocalError,
+  shouldApplyBrowserCommandError,
+  shouldApplyBrowserStateRevision,
 } from "./BrowserPanel";
 export type {
   BrowserPanelTabState,
