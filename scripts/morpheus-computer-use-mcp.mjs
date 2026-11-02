@@ -945,40 +945,51 @@ async function runActionTool({
   );
   const restorationUncertain =
     activation?.ok === true && restoration?.ok !== true;
+  const actionReconciliationRequired =
+    traceItem?.evidence?.reconciliationRequired === true ||
+    traceItem?.evidence?.retrySafe === false ||
+    (traceItem?.evidence?.focusDispatched === true &&
+      traceItem?.evidence?.dispatched !== true);
+  const reconciliationRequired =
+    actionReconciliationRequired || restorationUncertain;
   const actionDispatched = traceItem?.evidence?.dispatched;
   const restorationCode =
     restoration?.code ?? "activation-restore-unconfirmed";
-  const finalEvidence = restorationUncertain
+  const finalEvidence = reconciliationRequired
     ? {
         ...(traceItem?.evidence ?? {}),
         retrySafe: false,
         reconciliationRequired: true,
-        partialSideEffect: {
-          kind: "foreground-restoration-unconfirmed",
-          actionDispatched:
-            actionDispatched === true
-              ? true
-              : actionDispatched === false
-                ? false
-                : undefined,
-          restorationConfirmed: false,
-          restorationCode,
-        },
-        foregroundRestoration: {
-          status: restoration?.status ?? "failed",
-          code: restorationCode,
-        },
+        ...(restorationUncertain
+          ? {
+              partialSideEffect: {
+                ...(traceItem?.evidence?.partialSideEffect ?? {}),
+                foregroundRestorationUnconfirmed: true,
+                actionDispatched:
+                  actionDispatched === true
+                    ? true
+                    : actionDispatched === false
+                      ? false
+                      : undefined,
+                restorationCode,
+              },
+              foregroundRestoration: {
+                status: restoration?.status ?? "failed",
+                code: restorationCode,
+              },
+            }
+          : {}),
       }
     : traceItem?.evidence ?? null;
   return {
-    ok: !restorationUncertain,
+    ok: !reconciliationRequired,
     tool: name,
     sessionId: session.id,
     action: redactAction(prepared.action),
     binding: session.bindingToken
       ? compactBindingFact(session.bindingToken, session.bindingIdentity)
       : null,
-    status: restorationUncertain
+    status: reconciliationRequired
       ? "reconciliation-required"
       : traceItem?.status ?? "completed",
     policy: traceItem?.policy ?? null,
@@ -995,7 +1006,9 @@ async function runActionTool({
         : actionDispatched === false
           ? "The action was not dispatched, but cooperative foreground activation occurred and source restoration is unconfirmed; do not retry automatically."
           : "The action may have been dispatched and source foreground restoration is unconfirmed; do not retry automatically."
-      : traceItem?.error ?? null,
+      : actionReconciliationRequired
+        ? `${traceItem?.error ?? "The action completed only partially."} Do not retry automatically.`
+        : traceItem?.error ?? null,
     permissions: permissionsFromState(state),
     state: sanitizeState(state, {
       ...args,

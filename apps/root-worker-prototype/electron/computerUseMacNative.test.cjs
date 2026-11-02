@@ -6,6 +6,26 @@ const path = require("node:path");
 const test = require("node:test");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
+const activationNativeSourcePath = path.join(
+  __dirname,
+  "computerUseActivationNative.mm",
+);
+
+test("activation restore proves the original exact foreground window", () => {
+  const source = fs.readFileSync(activationNativeSourcePath, "utf8");
+  assert.match(
+    source,
+    /AXUIElementCopyAttributeValue\([\s\S]*kAXFocusedWindowAttribute/,
+  );
+  assert.match(
+    source,
+    /front_source_window_id == fact\.window_id[\s\S]*matching_geometry_count == 1/,
+  );
+  assert.match(
+    source,
+    /RestoreSource[\s\S]*ExactForegroundWindowMatches\(target\)[\s\S]*ExactForegroundWindowMatches\(source\)/,
+  );
+});
 
 test("installed runtime keeps protected desktop APIs inside the Swift helper", () => {
   const protectedApiPattern =

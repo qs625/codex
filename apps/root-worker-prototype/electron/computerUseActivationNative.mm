@@ -141,6 +141,104 @@ bool WindowMatches(const WindowFact& fact) {
     GeometryMatches(window[(id)kCGWindowBounds], fact.geometry);
 }
 
+bool AXFocusedWindowGeometryMatches(const WindowFact& fact) {
+  AXUIElementRef application = AXUIElementCreateApplication(fact.pid);
+  if (application == nullptr) {
+    return false;
+  }
+  CFTypeRef focused = nullptr;
+  AXError focused_error = AXUIElementCopyAttributeValue(
+    application,
+    kAXFocusedWindowAttribute,
+    &focused
+  );
+  CFRelease(application);
+  if (focused_error != kAXErrorSuccess || focused == nullptr ||
+      CFGetTypeID(focused) != AXUIElementGetTypeID()) {
+    if (focused != nullptr) {
+      CFRelease(focused);
+    }
+    return false;
+  }
+  CFTypeRef position_value = nullptr;
+  CFTypeRef size_value = nullptr;
+  bool ok =
+    AXUIElementCopyAttributeValue(
+      static_cast<AXUIElementRef>(focused),
+      kAXPositionAttribute,
+      &position_value
+    ) == kAXErrorSuccess &&
+    AXUIElementCopyAttributeValue(
+      static_cast<AXUIElementRef>(focused),
+      kAXSizeAttribute,
+      &size_value
+    ) == kAXErrorSuccess;
+  CGPoint position = CGPointZero;
+  CGSize size = CGSizeZero;
+  ok = ok &&
+    position_value != nullptr &&
+    size_value != nullptr &&
+    CFGetTypeID(position_value) == AXValueGetTypeID() &&
+    CFGetTypeID(size_value) == AXValueGetTypeID() &&
+    AXValueGetValue(
+      (AXValueRef)position_value,
+      static_cast<AXValueType>(kAXValueCGPointType),
+      &position
+    ) &&
+    AXValueGetValue(
+      (AXValueRef)size_value,
+      static_cast<AXValueType>(kAXValueCGSizeType),
+      &size
+    ) &&
+    position.x == fact.geometry.x &&
+    position.y == fact.geometry.y &&
+    size.width == fact.geometry.width &&
+    size.height == fact.geometry.height;
+  if (position_value != nullptr) {
+    CFRelease(position_value);
+  }
+  if (size_value != nullptr) {
+    CFRelease(size_value);
+  }
+  CFRelease(focused);
+  return ok;
+}
+
+bool ExactForegroundWindowMatches(const WindowFact& fact) {
+  if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier !=
+        fact.pid ||
+      !WindowMatches(fact) ||
+      !AXFocusedWindowGeometryMatches(fact)) {
+    return false;
+  }
+  CFArrayRef raw = CGWindowListCopyWindowInfo(
+    kCGWindowListOptionOnScreenOnly,
+    kCGNullWindowID
+  );
+  if (raw == nullptr) {
+    return false;
+  }
+  NSArray* windows = CFBridgingRelease(raw);
+  NSUInteger matching_geometry_count = 0;
+  CGWindowID front_source_window_id = 0;
+  for (NSDictionary* window in windows) {
+    NSNumber* owner_pid = window[(id)kCGWindowOwnerPID];
+    NSNumber* layer = window[(id)kCGWindowLayer];
+    if (owner_pid.intValue != fact.pid || layer.intValue != 0) {
+      continue;
+    }
+    if (front_source_window_id == 0) {
+      front_source_window_id =
+        [window[(id)kCGWindowNumber] unsignedIntValue];
+    }
+    if (GeometryMatches(window[(id)kCGWindowBounds], fact.geometry)) {
+      matching_geometry_count += 1;
+    }
+  }
+  return front_source_window_id == fact.window_id &&
+    matching_geometry_count == 1;
+}
+
 NSRunningApplication* ResolveApplication(const WindowFact& fact) {
   NSRunningApplication* application =
     [NSRunningApplication runningApplicationWithProcessIdentifier:fact.pid];
@@ -246,10 +344,8 @@ napi_value CooperativeActivate(napi_env env, napi_callback_info info) {
         current.bundleIdentifier == nil ||
         ![current.bundleIdentifier
           isEqualToString:[NSString stringWithUTF8String:source.bundle.c_str()]] ||
-        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier !=
-          source.pid ||
         target_application == nil ||
-        !WindowMatches(source) ||
+        !ExactForegroundWindowMatches(source) ||
         !WindowMatches(target)) {
       return Result(env, false, "activation-exact-fact-mismatch");
     }
@@ -261,15 +357,11 @@ napi_value CooperativeActivate(napi_env env, napi_callback_info info) {
       if (!allowed) {
         bool yield_cancelled = false;
         if (source_application.active &&
-            NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier ==
-              source.pid &&
-            WindowMatches(source)) {
+            ExactForegroundWindowMatches(source)) {
           [source_application activate];
           yield_cancelled =
             source_application.active &&
-            NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier ==
-              source.pid &&
-            WindowMatches(source);
+            ExactForegroundWindowMatches(source);
         }
         return Result(
           env,
@@ -303,8 +395,7 @@ napi_value RestoreSource(napi_env env, napi_callback_info info) {
     NSApplication* source_application = NSApplication.sharedApplication;
     NSRunningApplication* target_application = ResolveApplication(target);
     if (target_application == nil ||
-        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier !=
-          target.pid ||
+        !ExactForegroundWindowMatches(target) ||
         !WindowMatches(source) ||
         !WindowMatches(target)) {
       return Result(env, false, "restore-exact-fact-mismatch");
@@ -313,9 +404,7 @@ napi_value RestoreSource(napi_env env, napi_callback_info info) {
       [source_application activate];
       bool restored =
         source_application.active &&
-        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier ==
-          source.pid &&
-        WindowMatches(source);
+        ExactForegroundWindowMatches(source);
       return Result(
         env,
         restored,

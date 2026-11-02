@@ -296,7 +296,10 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
 process.env[COMPUTER_USE_OVERLAY_SOCKET_ENV] =
   computerUseOverlayBridge.socketPath;
 const computerUseActivationSecret = randomBytes(32).toString("hex");
-const computerUseActivationAuthority = loadComputerUseActivationNative();
+const computerUseActivationAuthority = loadComputerUseActivationNative({
+  allowDevelopmentOverride: !app.isPackaged,
+  isPackaged: app.isPackaged,
+});
 const computerUseActivationBridge = createComputerUseActivationBridgeServer({
   secret: computerUseActivationSecret,
   activationAuthority: computerUseActivationAuthority,
