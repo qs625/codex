@@ -1737,31 +1737,20 @@ function pruneRecords(state) {
   if (state.records.length <= MAX_INTENT_RECORDS) {
     return;
   }
-  const activePrimaryIds = new Set(
-    state.records
-      .filter(
-        (record) =>
-          !record.coalescedInto &&
-          (effectivePhase(record) === "received" ||
-            effectivePhase(record) === "executing"),
-      )
-      .map((record) => record.requestId),
+  const durableRecords = state.records.filter((record) =>
+    RECOVERABLE_PHASES.has(effectivePhase(record)),
   );
-  const primaryRecords = state.records.filter((record) =>
-    activePrimaryIds.has(record.requestId),
+  const auditRecords = state.records.filter(
+    (record) => !RECOVERABLE_PHASES.has(effectivePhase(record)),
   );
-  const remaining = state.records.filter(
-    (record) => !activePrimaryIds.has(record.requestId),
+  const auditLimit = Math.max(
+    0,
+    MAX_INTENT_RECORDS - durableRecords.length,
   );
-  state.records = [
-    ...primaryRecords,
-    ...remaining.slice(
-      Math.max(
-        0,
-        remaining.length - (MAX_INTENT_RECORDS - primaryRecords.length),
-      ),
-    ),
-  ].slice(0, MAX_INTENT_RECORDS);
+  const retainedAuditRecords =
+    auditLimit === 0 ? [] : auditRecords.slice(-auditLimit);
+  const retained = new Set([...durableRecords, ...retainedAuditRecords]);
+  state.records = state.records.filter((record) => retained.has(record));
 }
 
 function normalizeStoredRecord(record) {
