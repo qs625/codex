@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1728" height="1085" viewBox="0 0 3456 2170">
+ <image href="baseline-installed-shell-53eeb4db.png" width="3456" height="2170"/>
+ <rect x="705" y="700" width="1420" height="850" rx="22" fill="#ffffff" stroke="#d9dde2" stroke-width="3"/>
+ <circle cx="775" cy="780" r="23" fill="#278a57"/><path d="M763 780l9 9 18-23" fill="none" stroke="white" stroke-width="5"/>
+ <text x="830" y="770" fill="#20242a" font-family="system-ui" font-size="36" font-weight="650">Updated review.html</text><text x="830" y="828" fill="#727983" font-family="system-ui" font-size="28">1 file · +12 −1</text><text x="2040" y="800" fill="#818994" font-family="system-ui" font-size="48">⌄</text>
+ <rect x="750" y="875" width="1330" height="590" rx="16" fill="#f7f8fa" stroke="#e1e4e8" stroke-width="2"/>
+ <text x="795" y="940" fill="#626a74" font-family="ui-monospace,monospace" font-size="27">@@ -1,4 +1,15 @@</text>
+ <rect x="752" y="980" width="1326" height="58" fill="#fbe8e9"/><text x="795" y="1020" fill="#a13d46" font-family="ui-monospace,monospace" font-size="26">1  − &lt;main&gt;Draft&lt;/main&gt;</text>
+ <rect x="752" y="1038" width="1326" height="58" fill="#e5f5ea"/><text x="795" y="1078" fill="#247447" font-family="ui-monospace,monospace" font-size="26">1  + &lt;main aria-label="UI story"&gt;</text>
+ <rect x="752" y="1096" width="1326" height="58" fill="#e5f5ea"/><text x="795" y="1136" fill="#247447" font-family="ui-monospace,monospace" font-size="26">2  +   &lt;nav&gt;Steps&lt;/nav&gt;</text>
+ <text x="795" y="1206" fill="#40464e" font-family="ui-monospace,monospace" font-size="26">3      &lt;section id="success"&gt;</text>
+ <rect x="752" y="1234" width="1326" height="58" fill="#e5f5ea"/><text x="795" y="1274" fill="#247447" font-family="ui-monospace,monospace" font-size="26">4  +     &lt;button data-morpheus-review-image=…&gt;</text>
+ <text x="1430" y="1415" fill="#747c86" font-family="system-ui" font-size="25">Showing 5 of 13 changed lines · Open in Git Changes</text>
+</svg>

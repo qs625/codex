@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Update tool item · UI story</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101214;--panel:#171a1d;--line:#30353a;--text:#eef0f2;--muted:#969da6;--accent:#8eb0ff}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 Inter,ui-sans-serif,system-ui,sans-serif}
+    .layout{display:grid;grid-template-columns:190px minmax(0,1fr);min-height:100vh}.toc{position:sticky;top:0;height:100vh;padding:22px 16px;border-right:1px solid var(--line);background:#141719;overflow:auto}.toc strong{display:block;margin:0 8px 16px;font-size:13px}.toc a{display:block;padding:7px 8px;border-radius:6px;color:var(--muted);text-decoration:none}.toc a:hover,.toc a:focus-visible{background:#22262a;color:var(--text);outline:none}
+    main{width:min(1120px,100%);padding:30px 38px 80px}h1{font-size:24px;margin:0 0 8px}h2{font-size:18px;margin:0 0 8px}h3{font-size:14px;margin:18px 0 7px}p{color:var(--muted);margin:5px 0 14px}.meta{font:12px ui-monospace,monospace;color:#78818b;margin-bottom:28px}
+    section{padding:26px 0;border-top:1px solid var(--line)}section:first-of-type{border-top:0}.figure-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.75fr);gap:14px;align-items:start}.image-trigger{all:unset;display:block;width:100%;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);cursor:zoom-in}.image-trigger:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.image-trigger img{display:block;width:100%;height:auto}.image-trigger.ref img{aspect-ratio:1100/470;object-fit:contain;background:#111315}figcaption{color:#858d96;font-size:12px;margin-top:7px}
+    .contract{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.note{border-left:2px solid #4c5660;padding:3px 0 3px 12px;color:#a7aeb6}.accept{border-color:#3f7b5a}.reject{border-color:#7c4951}.matrix{width:100%;border-collapse:collapse}.matrix th,.matrix td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:9px 8px}.matrix th{color:#bbc1c8;font-weight:600}.matrix td{color:var(--muted)}
+    .review-lightbox{padding:0;border:0;background:transparent;max-width:none;max-height:none}.review-lightbox::backdrop{background:rgba(0,0,0,.78)}.review-lightbox__dialog{width:min(96vw,1500px);height:min(94vh,980px);display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:14px;border:1px solid #454b52;border-radius:12px;background:#111315}.review-lightbox__image{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;min-height:0}.review-lightbox__caption{color:#b8bec5;margin:0;padding:0 48px 2px 2px}.review-lightbox__close{position:absolute;right:19px;bottom:17px;border:1px solid #464c53;border-radius:7px;background:#25292d;color:white;padding:7px 10px;cursor:pointer}
+    body.dialog-open{overflow:hidden}@media(max-width:760px){.layout{display:block}.toc{position:relative;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:12px;white-space:nowrap}.toc strong{display:inline;margin:0 8px}.toc a{display:inline-block}main{padding:24px 16px 60px}.figure-grid,.contract{grid-template-columns:1fr}.review-lightbox__dialog{width:100vw;height:100vh;max-width:none;max-height:none;border-radius:0}}
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <nav class="toc" aria-label="设计步骤"><strong>Update item</strong><a href="#baseline">Baseline</a><a href="#success">1 · 完成摘要</a><a href="#expand">2 · 展开 diff</a><a href="#running">3 · 多文件进行中</a><a href="#failed">4 · 失败恢复</a><a href="#declined">5 · 拒绝</a><a href="#contract">实现 contract</a><a href="#acceptance">验收</a></nav>
+    <main>
+      <h1>Conversation 文件更新 item</h1>
+      <p>让一次文件修改在 Conversation 中先成为可扫读的完成证明，再按需展开有界 diff；Git Changes 继续承载工作区全量审阅。</p>
+      <div class="meta">installed baseline 53eeb4db · OpenAI Codex source v0.164.0 · 2026-11-02</div>
+
+      <section id="baseline" data-review-step="baseline">
+        <h2>真实 baseline</h2>
+        <p>当前 installed shell 保留三栏密度、Conversation 行节奏、右侧 Git Changes 入口。现状 fileChange 仅投影成普通 tool summary，前端丢弃 typed diff 与 move path。</p>
+        <figure><button class="image-trigger" data-morpheus-review-image="assets/baseline-installed-shell-53eeb4db.png" data-caption="Installed Morpheus shell baseline, release 53eeb4db"><img src="assets/baseline-installed-shell-53eeb4db.png" alt="Installed Morpheus 三栏界面真实 baseline"></button><figcaption>来源：已安装 Morpheus Electron renderer，release 53eeb4db。</figcaption></figure>
+      </section>
+
+      <section id="success" data-review-step="success">
+        <h2>1 · 完成后默认折叠</h2><p>文件写入完成后显示动作、相对路径、文件数与真实增删统计；点击整行展开。下一步：用户按 Enter、Space 或点击查看 diff。</p>
+        <div class="figure-grid">
+          <figure><button class="image-trigger" data-morpheus-review-image="assets/state-collapsed-success.svg" data-caption="Morpheus succeeded file-change item, collapsed"><img src="assets/state-collapsed-success.svg" alt="Morpheus Conversation 中折叠的成功文件更新 item"></button><figcaption>设计：成功是低噪音单行证明，不添加独立卡片标题栏。</figcaption></figure>
+          <figure><button class="image-trigger ref" data-morpheus-review-image="assets/reference-codex-added.svg" data-caption="Exact body of apply_patch_manual_flow_history_approved snapshot" data-source="OpenAI Codex v0.164.0 source snapshot"><img src="assets/reference-codex-added.svg" alt="OpenAI Codex 单文件 Added snapshot 原样输出"></button><figcaption>参考：`apply_patch_manual_flow_history_approved.snap` 单一 snapshot 原样正文。采用文件级动词和 (+x −y)；拒绝复制终端圆点、缩进和品牌样式。</figcaption></figure>
+        </div>
+      </section>
+
+      <section id="expand" data-review-step="expanded">
+        <h2>2 · 原地展开有界 diff</h2><p>展开后只显示首个有意义 hunk 与最多 12 条 changed/context 行，并明确截断。下一步：需要全量审阅时点击路径或右侧 Git Changes。</p>
+        <div class="figure-grid">
+          <figure><button class="image-trigger" data-morpheus-review-image="assets/state-expanded-diff.svg" data-caption="Morpheus expanded bounded diff"><img src="assets/state-expanded-diff.svg" alt="Morpheus Conversation 中展开的有界代码 diff"></button><figcaption>设计：差异留在同一 transaction 内；不在 Conversation 重造完整编辑器。</figcaption></figure>
+          <figure><button class="image-trigger ref" data-morpheus-review-image="assets/reference-codex-added.svg" data-caption="Exact body of apply_patch_manual_flow_history_approved snapshot" data-source="OpenAI Codex v0.164.0 source snapshot"><img src="assets/reference-codex-added.svg" alt="OpenAI Codex 单文件 Added 行号输出"></button><figcaption>采用紧邻 summary 的行号与 +/- 层级；拒绝无限长 transcript。</figcaption></figure>
+        </div>
+      </section>
+
+      <section id="running" data-review-step="running">
+        <h2>3 · 多文件与进行中</h2><p>InProgress 使用同一 item identity 原地更新，文件按 Added / Updated / Renamed / Deleted 排列；完成时只替换状态图标和文案，不另插一条成功 item。</p>
+        <div class="figure-grid">
+          <figure><button class="image-trigger" data-morpheus-review-image="assets/state-multi-running.svg" data-caption="Morpheus multi-file update in progress"><img src="assets/state-multi-running.svg" alt="Morpheus 多文件更新进行中状态"></button><figcaption>设计：rename 仅使用 Update kind 的 typed move_path；不从路径、空 diff 或 raw 文本推断文件类型。</figcaption></figure>
+          <figure><button class="image-trigger ref" data-morpheus-review-image="assets/reference-codex-deleted.svg" data-caption="Exact body of apply_delete_block snapshot" data-source="OpenAI Codex v0.164.0 source snapshot"><img src="assets/reference-codex-deleted.svg" alt="OpenAI Codex 单文件 Deleted snapshot 原样输出"></button><figcaption>采用动作动词；拒绝把 approval declined 混成 patch apply failure。</figcaption></figure>
+        </div>
+      </section>
+
+      <section id="failed" data-review-step="failed">
+        <h2>4 · 失败可诊断、可恢复</h2><p>Failed 保留简短 typed stderr，明确“未修改文件”，提供复制诊断；不提供会暗示重放安全性的 Retry。下一步：agent 根据诊断重新读取上下文并发起新的 patch。</p>
+        <div class="figure-grid">
+          <figure><button class="image-trigger" data-morpheus-review-image="assets/state-failed.svg" data-caption="Morpheus failed patch item"><img src="assets/state-failed.svg" alt="Morpheus patch 应用失败并显示诊断"></button><figcaption>设计：错误详情有界且可复制；Declined 单独显示 “Changes not applied”。</figcaption></figure>
+          <figure><button class="image-trigger ref" data-morpheus-review-image="assets/reference-codex-added.svg" data-caption="Exact body of apply_patch_manual_flow_history_approved snapshot" data-source="OpenAI Codex v0.164.0 source snapshot"><img src="assets/reference-codex-added.svg" alt="OpenAI Codex 成功 patch snapshot 对照"></button><figcaption>官方源码另有独立 “Failed to apply patch” history cell；采用成功/失败语义分离，拒绝其 magenta 品牌色。</figcaption></figure>
+        </div>
+      </section>
+
+      <section id="declined" data-review-step="declined">
+        <h2>5 · Approval 被拒绝</h2><p>ThreadItem status 为 Declined 时使用中性图标与 “Changes not applied”，不着红、不称失败。下一步：仍可查看已提议但未写入的变更。</p>
+        <div class="figure-grid">
+          <figure><button class="image-trigger" data-morpheus-review-image="assets/state-declined.svg" data-caption="Morpheus declined file-change state"><img src="assets/state-declined.svg" alt="真实 Morpheus baseline 上的 Changes not applied 状态"></button><figcaption>设计：保留真实 installed shell，只局部替换 Conversation transaction。</figcaption></figure>
+          <figure><button class="image-trigger ref" data-morpheus-review-image="assets/reference-codex-added.svg" data-caption="Exact body of apply_patch_manual_flow_history_approved snapshot" data-source="OpenAI Codex v0.164.0 source snapshot"><img src="assets/reference-codex-added.svg" alt="OpenAI Codex 已批准并应用状态对照"></button><figcaption>参考仅用于对照 applied 语义；Declined 来自 Morpheus 已验证 typed status，不借用成功色。</figcaption></figure>
+        </div>
+      </section>
+
+      <section id="contract" data-review-section="contract">
+        <h2>实现 contract</h2>
+        <div class="contract">
+          <div class="note accept"><strong>Typed ownership</strong><br>直接投影 ThreadItem 的 `status: InProgress | Completed | Failed | Declined` 与 `FileUpdateChange { path, kind, diff }`；`move_path` 是 Update kind 的 payload。行统计从 typed diff/content 计算，禁止解析 raw assistant/tool 文本。</div>
+          <div class="note"><strong>State identity</strong><br>InProgress/Completed 以 item id 原地替换；reload 后从 persisted ThreadItem 恢复相同折叠态，展开态可不持久化。</div>
+          <div class="note"><strong>Boundaries</strong><br>Conversation = transaction 证明与有界预览；Git Changes = 当前 workspace 全量差异；Inspector = 原始事件审计。</div>
+          <div class="note reject"><strong>Explicit exclusions</strong><br>不新增 queued/cancelled；Declined 来自真实 status。当前 typed facts 没有 binary/unavailable discriminator，本 tranche 不显示 Binary 标签，也不从扩展名、空 diff 或 raw 文本猜 MIME。</div>
+          <div class="note"><strong>Keyboard</strong><br>整行 button 支持 Enter/Space；展开后路径为独立链接；焦点不因状态原地完成而丢失。</div>
+          <div class="note"><strong>Large diff</strong><br>Conversation 最多 12 行、单行视觉截断；显示 “Showing n of m changed lines”，完整内容转 Git Changes。</div>
+        </div>
+      </section>
+
+      <section id="acceptance" data-review-section="acceptance">
+        <h2>验收矩阵</h2>
+        <table class="matrix"><thead><tr><th>场景</th><th>完成证明</th></tr></thead><tbody>
+          <tr><td>单文件 Add/Update/Delete</td><td>动词、相对路径、真实 +/−；mouse/Enter/Space 展开同一 item。</td></tr>
+          <tr><td>多文件 / rename</td><td>总数与逐文件 kind；move_path 显示 source → destination。</td></tr>
+          <tr><td>InProgress → Completed</td><td>同 id 原地更新且只渲染一次；reload 不重复。</td></tr>
+          <tr><td>Failed / Declined</td><td>失败显示有界 stderr 与 no-files-changed；Declined 不着红、不称失败。</td></tr>
+          <tr><td>大 diff / 窄屏</td><td>不横向溢出、不冻结；预览截断，路径可换行，完整 diff 进入 Git Changes。</td></tr>
+          <tr><td>无障碍</td><td>状态不只靠颜色；button 有 accessible name；focus visible；screen reader 宣读 terminal 状态一次。</td></tr>
+        </tbody></table>
+      </section>
+    </main>
+  </div>
+  <dialog class="review-lightbox" aria-label="图片预览"><div class="review-lightbox__dialog"><img class="review-lightbox__image" alt=""><p class="review-lightbox__caption"></p><button class="review-lightbox__close" type="button">关闭</button></div></dialog>
+  <script>
+    const dialog=document.querySelector('.review-lightbox'), image=dialog.querySelector('.review-lightbox__image'), caption=dialog.querySelector('.review-lightbox__caption'), close=dialog.querySelector('.review-lightbox__close');let origin=null;
+    function openPreview(trigger){origin=trigger;const img=trigger.querySelector('img');image.src=img.currentSrc||img.src;image.alt=img.alt;caption.textContent=[trigger.dataset.caption,trigger.dataset.source].filter(Boolean).join(' · ');document.body.classList.add('dialog-open');dialog.showModal();close.focus()}
+    document.querySelectorAll('[data-morpheus-review-image]').forEach(trigger=>trigger.addEventListener('click',()=>openPreview(trigger)));
+    function shut(){if(dialog.open)dialog.close()}close.addEventListener('click',shut);dialog.addEventListener('click',e=>{if(e.target===dialog)shut()});dialog.addEventListener('close',()=>{document.body.classList.remove('dialog-open');image.removeAttribute('src');origin?.focus();origin=null});
+  </script>
+</body>
+</html>

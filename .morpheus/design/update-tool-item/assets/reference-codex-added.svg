@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300" viewBox="0 0 1100 300">
+ <rect width="1100" height="300" fill="#111315"/><text x="42" y="52" fill="#8f969e" font-family="ui-monospace" font-size="16">codex_tui__chatwidget__tests__apply_patch_manual_flow_history_approved.snap</text>
+ <text x="42" y="122" fill="#e1e4e8" font-family="ui-monospace" font-size="23">• Added foo.txt (+1 -0)</text><text x="78" y="172" fill="#8bd5a8" font-family="ui-monospace" font-size="22">1 +hello</text>
+ <text x="42" y="256" fill="#747c86" font-family="ui-monospace" font-size="14">Exact snapshot body · OpenAI Codex v0.164.0 source checkout</text>
+</svg>

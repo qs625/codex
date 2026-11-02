@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="360" viewBox="0 0 1100 360">
+ <rect width="1100" height="360" fill="#111315"/><text x="42" y="52" fill="#8f969e" font-family="ui-monospace" font-size="16">codex_tui__diff_render__tests__apply_delete_block.snap</text>
+ <text x="42" y="112" fill="#e1e4e8" font-family="ui-monospace" font-size="23">• Deleted tmp_delete_example.txt (+0 -3)</text><text x="78" y="162" fill="#ef9a9a" font-family="ui-monospace" font-size="22">1 -first</text><text x="78" y="205" fill="#ef9a9a" font-family="ui-monospace" font-size="22">2 -second</text><text x="78" y="248" fill="#ef9a9a" font-family="ui-monospace" font-size="22">3 -third</text>
+ <text x="42" y="326" fill="#747c86" font-family="ui-monospace" font-size="14">Exact snapshot body · OpenAI Codex v0.164.0 source checkout</text>
+</svg>

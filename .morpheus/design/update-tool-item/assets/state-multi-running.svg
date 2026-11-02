@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1728" height="1085" viewBox="0 0 3456 2170">
+ <image href="baseline-installed-shell-53eeb4db.png" width="3456" height="2170"/>
+ <rect x="705" y="760" width="1420" height="680" rx="22" fill="#ffffff" stroke="#d9dde2" stroke-width="3"/>
+ <circle cx="775" cy="845" r="22" fill="none" stroke="#527fd7" stroke-width="7"/><text x="830" y="836" fill="#20242a" font-family="system-ui" font-size="36" font-weight="650">Updating 4 files…</text><text x="830" y="893" fill="#727983" font-family="system-ui" font-size="28">File changes · in progress</text>
+ <text x="765" y="1000" fill="#247447" font-family="system-ui" font-size="28">Added</text><text x="920" y="1000" fill="#343a42" font-family="ui-monospace" font-size="26">assets/state-failed.svg</text><text x="1900" y="1000" fill="#247447" font-family="ui-monospace" font-size="26">+34 −0</text>
+ <text x="765" y="1090" fill="#356db8" font-family="system-ui" font-size="28">Updated</text><text x="920" y="1090" fill="#343a42" font-family="ui-monospace" font-size="26">review.html</text><text x="1900" y="1090" fill="#343a42" font-family="ui-monospace" font-size="26">+18 −4</text>
+ <text x="765" y="1180" fill="#8b631b" font-family="system-ui" font-size="28">Renamed</text><text x="920" y="1180" fill="#343a42" font-family="ui-monospace" font-size="26">old.svg → assets/reference.svg</text><text x="1900" y="1180" fill="#343a42" font-family="ui-monospace" font-size="26">+0 −0</text>
+ <text x="765" y="1270" fill="#a13d46" font-family="system-ui" font-size="28">Deleted</text><text x="920" y="1270" fill="#343a42" font-family="ui-monospace" font-size="26">draft.html</text><text x="1900" y="1270" fill="#a13d46" font-family="ui-monospace" font-size="26">+0 −21</text>
+</svg>

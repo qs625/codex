@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1728" height="1085" viewBox="0 0 3456 2170">
+ <image href="baseline-installed-shell-53eeb4db.png" width="3456" height="2170"/>
+ <rect x="705" y="900" width="1420" height="280" rx="22" fill="#ffffff" stroke="#d9dde2" stroke-width="3"/>
+ <circle cx="775" cy="990" r="23" fill="#858d97"/><path d="M762 990h26" stroke="white" stroke-width="5"/>
+ <text x="830" y="980" fill="#20242a" font-family="system-ui" font-size="36" font-weight="650">Changes not applied</text><text x="830" y="1040" fill="#727983" font-family="system-ui" font-size="28">Approval was declined · 2 proposed files · workspace unchanged</text>
+ <text x="830" y="1100" fill="#727983" font-family="system-ui" font-size="25">View proposed changes</text>
+</svg>
