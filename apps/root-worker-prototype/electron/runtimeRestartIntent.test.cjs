@@ -2130,3 +2130,179 @@ test("bootstrap recovery outcomes retain request-group identity across mixed pro
     assert.equal((await store.recoverable()).length, 1);
   });
 });
+
+test("a newer restart cannot prune or consume an older partial occurrence", async () => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "runtime-restart-occurrence-test-"),
+  );
+  const filePath = path.join(directory, "intents.json");
+  const occurrenceA = {
+    requestId: "restart-a",
+    requestedByThreadId: "requester-a",
+    reason: "runtime update a",
+    phase: "awaiting_candidate",
+    createdAtMs: 1,
+    updatedAtMs: 2,
+    expectedActivationId: "activation-a",
+    expectedReleaseId: "release-a",
+    sourceGeneration,
+    handoffRecordedByHostInstanceId: "host-old",
+    prepareReport: {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "interrupted",
+          threadId: "participant-a",
+          provider: "native",
+          turnId: "turn-a",
+        },
+      ],
+    },
+  };
+  const consumedAudit = Array.from({ length: 31 }, (_, index) => ({
+    requestId: `consumed-${index}`,
+    requestedByThreadId: `audit-${index}`,
+    phase: "consumed",
+    outcomePhase: "completed",
+    createdAtMs: 10 + index,
+    updatedAtMs: 10 + index,
+  }));
+  await fs.writeFile(
+    filePath,
+    JSON.stringify({
+      version: 3,
+      records: [occurrenceA, ...consumedAudit],
+    }),
+    "utf8",
+  );
+
+  try {
+    const store = createRuntimeRestartIntentStore(filePath, { fs });
+    const occurrenceBExpectation = {
+      activationId: "activation-b",
+      releaseId: "release-b",
+      sourceGeneration,
+    };
+    const occurrenceBReport = {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "interrupted",
+          threadId: "participant-b",
+          provider: "native",
+          turnId: "turn-b",
+        },
+      ],
+    };
+    const executionController = createRuntimeRestartController({
+      store,
+      execute: async (_notification, handoff) => {
+        await handoff.markRuntimeRestartPrepared(occurrenceBReport);
+        await handoff.markExpectedRestartHandoffReady(occurrenceBExpectation);
+        return { ok: true, ...occurrenceBExpectation };
+      },
+      logger: { error: () => {}, warn: () => {} },
+    });
+
+    const acceptedB = await executionController.handle(
+      notification("restart-b", "requester-a"),
+    );
+    assert.equal(acceptedB.coalesced, undefined);
+    assert.equal((await acceptedB.handoff).restarting, true);
+    await executionController.waitForIdle();
+
+    const afterB = await store.recoverable();
+    assert.deepEqual(
+      afterB.map((record) => record.requestId).sort(),
+      ["restart-a", "restart-b"],
+    );
+    assert.equal(
+      afterB.find((record) => record.requestId === "restart-a").prepareReport
+        .threads[0].turnId,
+      "turn-a",
+    );
+
+    const participantAttempts = [];
+    const participantMarkers = new Set();
+    const requesterMarkers = new Set();
+    const requesterDeliveries = [];
+    let failA = true;
+    const createRecoveryController = (recoveryStore, hostInstanceId) =>
+      createRuntimeRestartController({
+        store: recoveryStore,
+        execute: async () => {
+          throw new Error("recovery must not execute another restart");
+        },
+        recoverParticipants: async (record) => {
+          const marker = `${record.requestId}:${record.prepareReport.threads[0].turnId}`;
+          if (participantMarkers.has(marker)) {
+            return { failedThreadIds: [] };
+          }
+          participantAttempts.push(marker);
+          if (record.requestId === "restart-a" && failA) {
+            return { failedThreadIds: ["participant-a"] };
+          }
+          participantMarkers.add(marker);
+          return { failedThreadIds: [] };
+        },
+        recover: async (record) => {
+          if (!requesterMarkers.has(record.requestId)) {
+            requesterMarkers.add(record.requestId);
+            requesterDeliveries.push(record.requestId);
+          }
+        },
+        inspectLauncherStatus: (record) =>
+          committedLauncherStatus({
+            activationId:
+              record.requestId === "restart-a"
+                ? "activation-a"
+                : "activation-b",
+            releaseId:
+              record.requestId === "restart-a" ? "release-a" : "release-b",
+          }),
+        hostInstanceId,
+        logger: { error: () => {}, warn: () => {} },
+      });
+
+    const firstRecovery = await createRecoveryController(
+      store,
+      "host-new",
+    ).recoverPending();
+    assert.deepEqual(firstRecovery.failedThreadIds, ["requester-a"]);
+    assert.deepEqual(firstRecovery.recoveredThreadIds, ["requester-a"]);
+    assert.deepEqual(
+      (await store.recoverable()).map((record) => record.requestId),
+      ["restart-a"],
+    );
+    assert.deepEqual(participantAttempts, [
+      "restart-a:turn-a",
+      "restart-b:turn-b",
+    ]);
+    assert.deepEqual(requesterDeliveries, ["restart-a", "restart-b"]);
+
+    failA = false;
+    const reloadedStore = createRuntimeRestartIntentStore(filePath, { fs });
+    const secondRecovery = await createRecoveryController(
+      reloadedStore,
+      "host-newer",
+    ).recoverPending();
+
+    assert.deepEqual(secondRecovery.recoveredThreadIds, ["requester-a"]);
+    assert.deepEqual(secondRecovery.failedThreadIds, []);
+    assert.deepEqual(await reloadedStore.recoverable(), []);
+    assert.deepEqual(participantAttempts, [
+      "restart-a:turn-a",
+      "restart-b:turn-b",
+      "restart-a:turn-a",
+    ]);
+    assert.deepEqual([...participantMarkers].sort(), [
+      "restart-a:turn-a",
+      "restart-b:turn-b",
+    ]);
+    assert.deepEqual(requesterDeliveries, ["restart-a", "restart-b"]);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
