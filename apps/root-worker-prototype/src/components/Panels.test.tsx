@@ -1288,6 +1288,19 @@ test("SidebarPanel exposes project delete only on project roots", () => {
   assert.doesNotMatch(markup, /Delete chat Alpha chat/);
 });
 
+test("SidebarPanel project delete avoids hidden layout space and reveals for pointer or keyboard focus", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+
+  assert.match(
+    css,
+    /\.project-delete-button \{[\s\S]*width: 0;[\s\S]*min-width: 0;[\s\S]*flex: 0 0 0;[\s\S]*margin: 0;[\s\S]*padding: 0;[\s\S]*overflow: hidden;[\s\S]*opacity: 0;[\s\S]*pointer-events: none;/,
+  );
+  assert.match(
+    css,
+    /\.project-tree-root:hover \.project-delete-button,\s*\.project-tree-root:focus-within \.project-delete-button,\s*\.project-delete-button:focus-visible \{[\s\S]*width: 24px;[\s\S]*flex-basis: 24px;[\s\S]*margin: 7px 5px 0 0;[\s\S]*opacity: 1;[\s\S]*pointer-events: auto;/,
+  );
+});
+
 test("ProjectSection delete calls project archive without selecting the row", () => {
   const root = makeNode(makeThread("root-alpha", "/work/alpha", "Alpha chat"), [
     makeNode(makeThread("owner-alpha", "/work/alpha", "owner_dev")),

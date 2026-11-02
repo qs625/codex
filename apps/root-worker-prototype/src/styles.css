@@ -1479,11 +1479,13 @@ body.macos-window-chrome
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
+  width: 0;
   height: 24px;
-  flex: 0 0 24px;
-  margin-top: 7px;
-  margin-right: 5px;
+  min-width: 0;
+  flex: 0 0 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -1503,7 +1505,11 @@ body.macos-window-chrome
 }
 
 .project-tree-root:hover .project-delete-button,
-.project-tree-root:focus-within .project-delete-button {
+.project-tree-root:focus-within .project-delete-button,
+.project-delete-button:focus-visible {
+  width: 24px;
+  flex-basis: 24px;
+  margin: 7px 5px 0 0;
   opacity: 1;
   pointer-events: auto;
 }
