@@ -342,7 +342,7 @@
             "comment": {
               "type": "string"
             },
-            "destination_thread_id": {
+            "destinationThreadId": {
               "type": "string"
             },
             "id": {
@@ -367,7 +367,7 @@
           },
           "required": [
             "comment",
-            "destination_thread_id",
+            "destinationThreadId",
             "id",
             "selections",
             "source",

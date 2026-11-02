@@ -77,7 +77,7 @@ test("buildTurnInput emits one bounded structured browser annotation", () => {
   assert.deepEqual(input[0], {
     type: "conversationAnnotation",
     id: "draft-1",
-    destination_thread_id: "thread-1",
+    destinationThreadId: "thread-1",
     source: {
       type: "browser_dom",
       annotationSessionId: "session-1",
@@ -123,7 +123,7 @@ test("buildTurnInput rejects annotations for another thread", () => {
   );
 });
 
-test("turn/start JSON carries the required snake-case annotation destination", () => {
+test("turn/start JSON carries the canonical camel-case annotation destination", () => {
   const input = buildTurnInput({
     threadId: "thread-1",
     text: "",
@@ -155,11 +155,8 @@ test("turn/start JSON carries the required snake-case annotation destination", (
   const params = buildTurnStartParams({ threadId: "thread-1" }, input);
   const wire = JSON.parse(JSON.stringify(params));
 
-  assert.equal(
-    wire.input[0].destination_thread_id,
-    "thread-1",
-  );
-  assert.equal("destinationThreadId" in wire.input[0], false);
+  assert.equal(wire.input[0].destinationThreadId, "thread-1");
+  assert.equal("destination_thread_id" in wire.input[0], false);
 });
 
 test("buildTurnInput emits text and typed App DOM annotation together", () => {
@@ -202,7 +199,7 @@ test("buildTurnInput emits text and typed App DOM annotation together", () => {
     {
       type: "conversationAnnotation",
       id: "annotation-1",
-      destination_thread_id: "self-thread",
+      destinationThreadId: "self-thread",
       source: { type: "app_dom", surface: "morpheus_app" },
       selections: [{
         type: "app_dom",
@@ -319,27 +316,27 @@ test("buildTurnInput binds multiple App and mixed annotations to the exact wire 
     input.map((annotation) => ({
       id: annotation.id,
       sourceType: annotation.source.type,
-      destination: annotation.destination_thread_id,
-      hasCamelDestination: "destinationThreadId" in annotation,
+      destination: annotation.destinationThreadId,
+      hasSnakeDestination: "destination_thread_id" in annotation,
     })),
     [
       {
         id: "app-1",
         sourceType: "app_dom",
         destination: "thread-1",
-        hasCamelDestination: false,
+        hasSnakeDestination: false,
       },
       {
         id: "app-2",
         sourceType: "app_dom",
         destination: "thread-1",
-        hasCamelDestination: false,
+        hasSnakeDestination: false,
       },
       {
         id: "browser-1",
         sourceType: "browser_dom",
         destination: "thread-1",
-        hasCamelDestination: false,
+        hasSnakeDestination: false,
       },
     ],
   );
