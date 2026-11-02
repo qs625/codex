@@ -2388,7 +2388,6 @@ function browserPanelForWindow(window) {
   panel.openDevToolsForTab = (tab) => panel.devToolsController.openForTab(tab);
 
   browserPanelsByWindowId.set(window.id, panel);
-  createBrowserPanelTab(panel, { activate: true });
   return panel;
 }
 
@@ -3680,7 +3679,6 @@ async function closeBrowserPanelTab(panel, tabId) {
   return closeBrowserPanelTabLifecycle(panel, tabId, {
     detachAttachedView: detachBrowserPanelTabFromAllSurfaces,
     disposeTab: disposeBrowserPanelTab,
-    createTab: createBrowserPanelTab,
     attachActiveView: attachActiveBrowserPanelView,
   });
 }
@@ -3705,13 +3703,11 @@ function removeDestroyedBrowserPanelTab(panel, tab) {
   if (panel.destroying || panel.window.isDestroyed()) {
     return;
   }
-  if (panel.tabs.length === 0) {
-    createBrowserPanelTab(panel, { activate: true });
-  } else if (wasActive) {
+  if (wasActive) {
     const nextTab =
       panel.tabs[Math.min(index, panel.tabs.length - 1)] ?? panel.tabs[0];
-    panel.activeTabId = nextTab.id;
-    if (panel.visibleSurfaceIds.has(DEFAULT_BROWSER_SURFACE_ID)) {
+    panel.activeTabId = nextTab?.id ?? null;
+    if (nextTab && panel.visibleSurfaceIds.has(DEFAULT_BROWSER_SURFACE_ID)) {
       attachActiveBrowserPanelView(panel, { raise: true });
     }
   }
