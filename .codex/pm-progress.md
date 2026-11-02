@@ -17,8 +17,8 @@ inter-agent directionality/Annotation UI design behind explicit user approval.
   base_commit `e1fe005b8`; status
   `design_complete_awaiting_user_approval`; next_action wait for explicit user
   confirmation of the revised authoritative design before assigning any
-  implementation owner; validation fixed designer reviewer Final PASS; commit
-  `f5c70cbe8`.
+  implementation owner; validation fixed designer reviewer Final PASS after
+  inbound-right revision; commit `acf2e4bda`.
 
 ## Installed Runtime Slice
 
