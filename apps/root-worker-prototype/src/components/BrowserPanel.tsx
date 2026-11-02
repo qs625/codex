@@ -58,6 +58,7 @@ export type BrowserWorkspaceTabDescriptor = Extract<
 type BrowserPanelActiveState = Omit<BrowserPanelTabState, "id">;
 
 type BrowserPanelState = BrowserPanelActiveState & {
+  revision: number;
   activeTabId: string | null;
   tabs: BrowserPanelTabState[];
 };
@@ -174,6 +175,7 @@ function nextBrowserPanelSurfaceId() {
 }
 
 const EMPTY_BROWSER_STATE: BrowserPanelState = {
+  revision: 0,
   url: null,
   title: null,
   loading: false,
@@ -381,6 +383,10 @@ function projectBrowserPanelStateForSurface(
   const normalizedActiveTab = selection.normalizedActiveTab;
   return {
     normalizedState: {
+      revision:
+        typeof candidateState.revision === "number"
+          ? candidateState.revision
+          : 0,
       url: normalizedActiveTab?.url ?? candidateState.url,
       title: normalizedActiveTab?.title ?? candidateState.title,
       loading: normalizedActiveTab?.loading ?? candidateState.loading,
@@ -479,6 +485,9 @@ export function BrowserPanel({
     useState<string | null>(null);
   const [state, setState] = useState<BrowserPanelState>(EMPTY_BROWSER_STATE);
   const stateRef = useRef<BrowserPanelState>(EMPTY_BROWSER_STATE);
+  const lastAppliedBrowserStateRevisionRef = useRef(
+    EMPTY_BROWSER_STATE.revision,
+  );
   const [localError, setLocalError] = useState<string | null>(null);
   const [openingDevTools, setOpeningDevTools] = useState(false);
   const [reviewImagePreview, setReviewImagePreview] =
@@ -619,6 +628,15 @@ export function BrowserPanel({
   };
 
   const applyBrowserState = (nextState: BrowserPanelState) => {
+    if (
+      !shouldApplyBrowserStateRevision(
+        lastAppliedBrowserStateRevisionRef.current,
+        nextState.revision,
+      )
+    ) {
+      return stateRef.current;
+    }
+    lastAppliedBrowserStateRevisionRef.current = nextState.revision;
     const projection = projectBrowserPanelStateForSurface(
       nextState,
       browserSurfaceRef.current,
@@ -636,6 +654,20 @@ export function BrowserPanel({
     }
     passiveBoundsCorrectionRef.current?.();
     return normalizedState;
+  };
+  const applyBrowserCommandError = (
+    commandError: unknown,
+    commandRevision: number,
+    fallbackError = "",
+  ) => {
+    if (
+      shouldApplyBrowserCommandError(
+        commandRevision,
+        lastAppliedBrowserStateRevisionRef.current,
+      )
+    ) {
+      setLocalError(toBrowserError(commandError) || fallbackError);
+    }
   };
   const showNativeBrowserView = async (
     browserApi: BrowserPanelApi,
@@ -736,6 +768,7 @@ export function BrowserPanel({
         return;
       }
       const requestEpoch = ++reviewImageRequestEpochRef.current;
+      const commandRevision = lastAppliedBrowserStateRevisionRef.current;
       void browserApi
         .readReviewImageAsset({
           tabId: event.tabId,
@@ -784,7 +817,7 @@ export function BrowserPanel({
         .catch((error) => {
           closeIssuedHandle(event);
           if (requestEpoch === reviewImageRequestEpochRef.current) {
-            setLocalError(toBrowserError(error));
+            applyBrowserCommandError(error, commandRevision);
           }
         });
     });
@@ -818,6 +851,7 @@ export function BrowserPanel({
     workspaceBrowserTabCreatePendingRef.current = true;
     const existingTabIds = new Set(stateRef.current.tabs.map((tab) => tab.id));
     setLocalError(null);
+    const commandRevision = lastAppliedBrowserStateRevisionRef.current;
     void browserApi
       .createBrowserTab({ activate: false })
       .then((nextState) => {
@@ -828,7 +862,10 @@ export function BrowserPanel({
         );
         if (createdTab) {
           if (active && !nativeOverlayActive && !resizing) {
-            void showNativeBrowserView(browserApi, createdTab);
+            const showRevision = lastAppliedBrowserStateRevisionRef.current;
+            void showNativeBrowserView(browserApi, createdTab).catch((error) =>
+              applyBrowserCommandError(error, showRevision),
+            );
           }
           onWorkspaceBrowserTabBound?.({
             kind: "browser",
@@ -839,8 +876,10 @@ export function BrowserPanel({
         }
       })
       .catch((commandError) =>
-        setLocalError(
-          toBrowserError(commandError) || "Could not create a tab.",
+        applyBrowserCommandError(
+          commandError,
+          commandRevision,
+          "Could not create a tab.",
         ),
       )
       .finally(() => {
@@ -902,6 +941,7 @@ export function BrowserPanel({
     setAddress(normalized.url);
     lastAddressTabIdRef.current = activeTab?.id ?? null;
     setLocalError(null);
+    const commandRevision = lastAppliedBrowserStateRevisionRef.current;
     const browserApi = currentBrowserPanelApi();
     if (!browserApi) {
       setLocalError("In-app browser is unavailable in this environment.");
@@ -927,7 +967,7 @@ export function BrowserPanel({
         applyBrowserState(nextState);
       },
       onError: (navigationError) =>
-        setLocalError(toBrowserError(navigationError)),
+        applyBrowserCommandError(navigationError, commandRevision),
       onHandled: (token) => onNavigationRequestHandled?.(token),
     });
   }, [activeTab, navigationRequest, onNavigationRequestHandled]);
@@ -1002,10 +1042,11 @@ export function BrowserPanel({
       resizing ||
       managerNativeViewBlocked;
     const hideBrowserViewIfOwned = () => {
+      const commandRevision = lastAppliedBrowserStateRevisionRef.current;
       void browserApi
         .hideBrowserView({ surfaceId })
         .then((nextState) => applyBrowserState(nextState))
-        .catch((error) => setLocalError(toBrowserError(error)));
+        .catch((error) => applyBrowserCommandError(error, commandRevision));
     };
     const measureBounds = () => ({
       ...browserBoundsFromElement(
@@ -1021,9 +1062,10 @@ export function BrowserPanel({
         return;
       }
       lastSentBounds = bounds;
+      const commandRevision = lastAppliedBrowserStateRevisionRef.current;
       void browserApi
         .setBrowserViewBounds(bounds)
-        .catch((error) => setLocalError(toBrowserError(error)));
+        .catch((error) => applyBrowserCommandError(error, commandRevision));
     };
     const scheduleBoundsUpdate = () => {
       if (boundsUpdateFrame !== null) {
@@ -1043,14 +1085,13 @@ export function BrowserPanel({
       hideBrowserViewIfOwned();
     } else {
       const bounds = measureBounds();
+      const commandRevision = lastAppliedBrowserStateRevisionRef.current;
       void browserApi
         .showBrowserView(bounds)
         .then((nextState) => {
           applyBrowserState(nextState);
         })
-        .catch((error) => {
-          setLocalError(toBrowserError(error));
-        });
+        .catch((error) => applyBrowserCommandError(error, commandRevision));
     }
 
     scheduleBoundsUpdate();
@@ -1067,7 +1108,10 @@ export function BrowserPanel({
       }
       resizeObserver.disconnect();
       window.removeEventListener("resize", scheduleBoundsUpdate);
-      void browserApi.hideBrowserView({ surfaceId });
+      const commandRevision = lastAppliedBrowserStateRevisionRef.current;
+      void browserApi
+        .hideBrowserView({ surfaceId })
+        .catch((error) => applyBrowserCommandError(error, commandRevision));
     };
   }, [
     active,
@@ -1083,6 +1127,7 @@ export function BrowserPanel({
     const surfaceId = browserSurfaceIdRef.current;
     const requestId = nativePreviewRequestRef.current + 1;
     nativePreviewRequestRef.current = requestId;
+    const commandRevision = lastAppliedBrowserStateRevisionRef.current;
 
     if (!nativePreviewOverlayActive) {
       const shouldRestoreNativeView = nativePreviewWasActiveRef.current;
@@ -1098,9 +1143,11 @@ export function BrowserPanel({
         !resizing &&
         !managerNativeViewBlocked
       ) {
-        void showNativeBrowserView(browserApi).catch((error) =>
-          setLocalError(toBrowserError(error)),
-        );
+        void showNativeBrowserView(browserApi).catch((error) => {
+          if (nativePreviewRequestRef.current === requestId) {
+            applyBrowserCommandError(error, commandRevision);
+          }
+        });
       }
       return undefined;
     }
@@ -1160,7 +1207,11 @@ export function BrowserPanel({
       ) {
         await showNativeBrowserView(browserApi, restore.activeTab);
       }
-    })().catch((error) => setLocalError(toBrowserError(error)));
+    })().catch((error) => {
+      if (nativePreviewRequestRef.current === requestId) {
+        applyBrowserCommandError(error, commandRevision);
+      }
+    });
 
     return () => {
       nativePreviewRequestRef.current += 1;
@@ -1194,6 +1245,7 @@ export function BrowserPanel({
       setLocalError("In-app browser is unavailable in this environment.");
       return;
     }
+    const commandRevision = lastAppliedBrowserStateRevisionRef.current;
     void (async () => {
       await selectBrowserTabForSurfaceIfNeeded(browserApi);
       await showNativeBrowserView(browserApi);
@@ -1204,7 +1256,7 @@ export function BrowserPanel({
       });
       applyBrowserState(nextState);
     })().catch((navigationError) =>
-      setLocalError(toBrowserError(navigationError)),
+      applyBrowserCommandError(navigationError, commandRevision),
     );
   };
 
@@ -1221,13 +1273,14 @@ export function BrowserPanel({
       return;
     }
     setLocalError(null);
+    const commandRevision = lastAppliedBrowserStateRevisionRef.current;
     void (async () => {
       await selectBrowserTabForSurfaceIfNeeded(browserApi);
       return command(browserApi);
     })()
       .then(applyBrowserState)
       .catch((commandError) =>
-        setLocalError(toBrowserError(commandError) || fallbackError),
+        applyBrowserCommandError(commandError, commandRevision, fallbackError),
       );
   };
   const activeBrowserCommandTarget = () => ({
@@ -1241,6 +1294,7 @@ export function BrowserPanel({
       return;
     }
     setLocalError(null);
+    const commandRevision = lastAppliedBrowserStateRevisionRef.current;
     void runBrowserDevToolsCommand({
       openDevTools: browserApi.openBrowserDevTools,
       onPendingChange: setOpeningDevTools,
@@ -1256,8 +1310,10 @@ export function BrowserPanel({
         }
       })
       .catch((commandError) =>
-        setLocalError(
-          toBrowserError(commandError) || "Could not open DevTools.",
+        applyBrowserCommandError(
+          commandError,
+          commandRevision,
+          "Could not open DevTools.",
         ),
       );
   };
@@ -1692,6 +1748,8 @@ export function BrowserPanel({
             }
             const preview = reviewImagePreview;
             reviewImageRequestEpochRef.current += 1;
+            const closeRequestEpoch = reviewImageRequestEpochRef.current;
+            const commandRevision = lastAppliedBrowserStateRevisionRef.current;
             URL.revokeObjectURL(preview.objectUrl);
             reviewImagePreviewRef.current = null;
             setReviewImagePreview(null);
@@ -1701,7 +1759,11 @@ export function BrowserPanel({
                 assetHandle: preview.assetHandle,
                 requestId: preview.requestId,
               })
-              .catch((error) => setLocalError(toBrowserError(error)));
+              .catch((error) => {
+                if (reviewImageRequestEpochRef.current === closeRequestEpoch) {
+                  applyBrowserCommandError(error, commandRevision);
+                }
+              });
           }}
         />
       ) : null}
@@ -1718,6 +1780,20 @@ export function normalizeBrowserPanelState(
     isManagerVariant: true,
     managerSelectedBrowserTabId: null,
   }).normalizedState;
+}
+
+export function shouldApplyBrowserStateRevision(
+  lastAppliedRevision: number,
+  nextRevision: number,
+) {
+  return nextRevision >= lastAppliedRevision;
+}
+
+export function shouldApplyBrowserCommandError(
+  commandRevision: number,
+  lastAppliedRevision: number,
+) {
+  return commandRevision >= lastAppliedRevision;
 }
 
 export function shouldClearBrowserLocalError(
