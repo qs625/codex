@@ -3673,6 +3673,7 @@ function App() {
     threadId: selectedThreadId,
     onAddToPrompt: addAnnotationToPrompt,
     onSendNow: sendConversationAnnotation,
+    draftAnnotations: selectedComposerDraft.annotations ?? [],
     reopenRequest: appAnnotationReopenRequest,
     confirmedConsumption: appAnnotationConfirmedConsumption,
   });

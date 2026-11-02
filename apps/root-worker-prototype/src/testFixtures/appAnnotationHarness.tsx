@@ -69,6 +69,7 @@ function Harness() {
     [...composer.annotations].reverse().find(isAppDomAnnotationDraft) ?? null;
   const appAnnotation = useAppAnnotationController({
     threadId,
+    draftAnnotations: composer.annotations,
     onAddToPrompt: (draft) => {
       addCount += 1;
       composer.annotations = upsertConversationAnnotationDraft(

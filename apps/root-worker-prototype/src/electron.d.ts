@@ -650,6 +650,12 @@ declare global {
         tabId: string;
         retainedSelectionIds: string[];
         previewSelectionId: string | null;
+        restoredSelections?: Array<{
+          id: string;
+          selectorHint: string;
+          bounds: { x: number; y: number; width: number; height: number };
+          comment: string;
+        }>;
         error?: string | null;
       }) => Promise<{ ok: true }>;
       readReviewImageAsset: (options: {

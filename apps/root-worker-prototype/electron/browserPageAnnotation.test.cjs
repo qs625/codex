@@ -39,12 +39,33 @@ test("selection-state commands are bounded and generation scoped", () => {
       generation: 4,
       retainedSelectionIds: ["one", "two"],
       previewSelectionId: "two",
+      restoredSelections: [
+        {
+          id: "two",
+          selectorHint: "button#save",
+          bounds: { x: 1, y: 2, width: 3, height: 4 },
+          comment: "Restore me",
+        },
+        {
+          id: "",
+          selectorHint: "button",
+          bounds: { x: 1, y: 2, width: 3, height: 4 },
+        },
+      ],
     }),
     {
       version: 1,
       type: "selection-state",
       generation: 4,
       retainedSelectionIds: ["one", "two"],
+      restoredSelections: [
+        {
+          id: "two",
+          selectorHint: "button#save",
+          bounds: { x: 1, y: 2, width: 3, height: 4 },
+          comment: "Restore me",
+        },
+      ],
       previewSelectionId: "two",
       error: null,
     },
@@ -340,6 +361,19 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   const document = new FakeEventTarget();
   document.documentElement = new FakeElement("html");
   document.createElement = (tagName) => new FakeElement(tagName);
+  document.querySelectorAll = (selector) => {
+    const matches = [];
+    const visit = (element) => {
+      if (selector === element.localName) {
+        matches.push(element);
+      }
+      for (const child of element.children) {
+        visit(child);
+      }
+    };
+    visit(document.documentElement);
+    return matches;
+  };
   const window = new FakeEventTarget();
   window.top = window;
   window.location = { href: "https://example.com/components" };
@@ -401,6 +435,32 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   button.textContent = "Save changes";
   button.setAttribute("role", "button");
   document.documentElement.appendChild(button);
+
+  ipcRenderer.emit(
+    commandChannel,
+    {},
+    {
+      version: 1,
+      type: "selection-state",
+      generation: 1,
+      retainedSelectionIds: ["restored-a"],
+      restoredSelections: [
+        {
+          id: "restored-a",
+          selectorHint: "button#radix:menu.sm:hover:bg-blue/50",
+          bounds: { x: 10, y: 20, width: 120, height: 32 },
+          comment: "Restore this comment.",
+        },
+      ],
+      previewSelectionId: "restored-a",
+      error: null,
+    },
+  );
+  const restoredEditor = overlayHost.shadow.children.find(
+    (element) =>
+      element.getAttribute("aria-label") === "Browser annotation comment",
+  );
+  assert.equal(restoredEditor.children[2].value, "Restore this comment.");
 
   document.dispatch("mouseover", { target: button });
   assert.equal(hoverOutline.style.display, "block");

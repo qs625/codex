@@ -4,10 +4,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  browserAnnotationRestoreState,
   browserAnnotationBatchId,
   browserAnnotationEventMatchesGeneration,
   browserAnnotationSelectionFromEvent,
   browserAnnotationTeardownTabIds,
+  continueBrowserAnnotationDraft,
+  latestBrowserAnnotationDraft,
   nextBrowserAnnotationMode,
   upsertConversationAnnotationDraft,
   type BrowserAnnotationDraft,
@@ -96,6 +99,33 @@ test("projects a bounded browser selection without raw DOM", () => {
     bounds: { x: 10.4, y: 20.6, width: 100.2, height: 32.8 },
   });
   assert.equal("element" in selection, false);
+});
+
+test("browser selector hints escape special id and class characters", () => {
+  const selection = browserAnnotationSelectionFromEvent({
+    version: 1,
+    type: "selected",
+    action: "prompt",
+    generation: 3,
+    url: "https://example.com/dashboard",
+    selectionId: "tab-1:3:2",
+    element: {
+      tag: "button",
+      role: "button",
+      name: "Menu",
+      text: "Menu",
+      attributes: {
+        id: "radix:menu",
+        class: "sm:hover:bg-blue/50 compact",
+      },
+      rect: { x: 10, y: 20, width: 100, height: 32 },
+    },
+  });
+
+  assert.equal(
+    selection.selectorHint,
+    "button#radix\\3a menu.sm\\3a hover\\3a bg-blue\\2f 50.compact",
+  );
 });
 
 test("Browser exposes one popup editor and a read-only thread binding", () => {
@@ -233,4 +263,111 @@ test("selection IDs from different tabs cannot collide as draft IDs", () => {
   );
 
   assert.notEqual(tabOneId, tabTwoId);
+});
+
+test("reentry restores only the current thread and tab draft", () => {
+  const selection = {
+    id: "selection-a",
+    summary: "Save",
+    selectorHint: "button#save",
+    role: "button",
+    bounds: { x: 10, y: 20, width: 100, height: 30 },
+  };
+  const draft = (
+    threadId: string,
+    browserTabId: string,
+    id: string,
+  ): BrowserAnnotationDraft => ({
+    version: 1,
+    revision: 1,
+    id,
+    threadId,
+    source: {
+      type: "browser_dom",
+      browserTabId,
+      annotationSessionId: `${browserTabId}:1`,
+      page: { url: "https://example.com", title: "Example" },
+    },
+    selections: [selection],
+    comment: `${threadId}/${browserTabId}`,
+    createdAtMs: 1,
+  });
+  const threadAOld = draft("thread-a", "tab-1", "a-old");
+  const threadB = draft("thread-b", "tab-1", "b");
+  const otherTab = draft("thread-a", "tab-2", "other-tab");
+  const threadANew = {
+    ...draft("thread-a", "tab-1", "a-new"),
+    revision: 2,
+  };
+
+  const restored = latestBrowserAnnotationDraft(
+    [threadAOld, threadB, otherTab, threadANew],
+    "thread-a",
+    "tab-1",
+  );
+  assert.equal(restored?.id, "a-new");
+  assert.deepEqual(browserAnnotationRestoreState(restored), {
+    retainedSelectionIds: ["selection-a"],
+    previewSelectionId: "selection-a",
+    restoredSelections: [
+      {
+        id: "selection-a",
+        selectorHint: "button#save",
+        bounds: { x: 10, y: 20, width: 100, height: 30 },
+        comment: "thread-a/tab-1",
+      },
+    ],
+  });
+  assert.equal(
+    latestBrowserAnnotationDraft([threadAOld], "thread-b", "tab-1"),
+    null,
+  );
+});
+
+test("reentry appends a new browser selection to the exact draft", () => {
+  const first: BrowserAnnotationDraft = {
+    version: 1,
+    revision: 3,
+    id: "draft-a",
+    threadId: "thread-a",
+    source: {
+      type: "browser_dom",
+      browserTabId: "tab-1",
+      annotationSessionId: "tab-1:1",
+      page: { url: "https://example.com", title: "Example" },
+    },
+    selections: [
+      {
+        id: "selection-a",
+        summary: "A",
+        selectorHint: "#a",
+        role: null,
+        bounds: { x: 1, y: 2, width: 3, height: 4 },
+      },
+    ],
+    comment: "A",
+    createdAtMs: 1,
+  };
+  const selectionB = {
+    id: "selection-b",
+    summary: "B",
+    selectorHint: "#b",
+    role: null,
+    bounds: { x: 5, y: 6, width: 7, height: 8 },
+  };
+  const continued = continueBrowserAnnotationDraft({
+    currentDraft: { ...first, id: "new-draft", selections: [selectionB] },
+    fallbackDraft: first,
+    selection: selectionB,
+    comment: "A and B",
+    createdAtMs: 2,
+  });
+
+  assert.equal(continued.id, "draft-a");
+  assert.equal(continued.revision, 4);
+  assert.deepEqual(
+    continued.selections.map((selection) => selection.id),
+    ["selection-a", "selection-b"],
+  );
+  assert.equal(continued.comment, "A and B");
 });
