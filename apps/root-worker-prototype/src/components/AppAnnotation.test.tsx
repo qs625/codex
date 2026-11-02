@@ -10,7 +10,12 @@ import {
   normalizeLegacyAppDomSelectionIdentity,
   resolveAppAnnotationConfirmedConsumption,
 } from "../lib/appDomAnnotation";
-import { upsertConversationAnnotationDraft } from "../lib/browserAnnotation";
+import {
+  latestAppDomAnnotationDraft,
+  upsertConversationAnnotationDraft,
+  type AppDomAnnotationDraft,
+  type ConversationAnnotationDraft,
+} from "../lib/browserAnnotation";
 
 test("App annotation exposes one global entry with no start modal", () => {
   const source = readFileSync(
@@ -44,6 +49,10 @@ test("App annotation uses live DOM targets and saves into the composer", () => {
     source,
     /capturePage|canvas|drawRect|screenshot|pixel|startAppAnnotation/,
   );
+  assert.match(
+    source,
+    /latestAppDomAnnotationDraft\(draftAnnotations, threadId\)[\s\S]*openDraft\(draft\)/,
+  );
 });
 
 test("App annotation owns monotonic ordinals and exact dual actions", () => {
@@ -57,6 +66,30 @@ test("App annotation owns monotonic ordinals and exact dual actions", () => {
   assert.match(source, /"Add to prompt"/);
   assert.match(source, /"Send now"/);
   assert.doesNotMatch(source, /capturePage|canvas|PNG|blob|hash/);
+});
+
+test("App annotation reentry uses the latest draft for the current thread", () => {
+  const draft = (threadId: string, id: string): AppDomAnnotationDraft => ({
+    version: 1,
+    revision: 1,
+    id,
+    threadId,
+    source: { type: "app_dom", surface: "morpheus_app" },
+    selections: [],
+    comment: id,
+    createdAtMs: 1,
+  });
+  const annotations: ConversationAnnotationDraft[] = [
+    draft("thread-a", "a-old"),
+    draft("thread-b", "b"),
+    draft("thread-a", "a-new"),
+  ];
+
+  assert.equal(
+    latestAppDomAnnotationDraft(annotations, "thread-a")?.id,
+    "a-new",
+  );
+  assert.equal(latestAppDomAnnotationDraft(annotations, "thread-c"), null);
 });
 
 test("App annotation legacy selection identity preserves ordinal and comment fallback semantics", () => {

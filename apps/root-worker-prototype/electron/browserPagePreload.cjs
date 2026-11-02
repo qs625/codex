@@ -115,7 +115,13 @@ if (window.top === window) {
       const retained = new Set(command.retainedSelectionIds ?? []);
       if (editorSelectionId && !retained.has(editorSelectionId)) {
         clearSelection();
-        return;
+      }
+      for (const selection of command.restoredSelections ?? []) {
+        if (selectedElements.has(selection.id)) continue;
+        const element = resolveRestoredSelectionElement(selection);
+        if (element) {
+          selectedElements.set(selection.id, element);
+        }
       }
       for (const selectionId of selectedElements.keys()) {
         if (!retained.has(selectionId)) {
@@ -128,6 +134,16 @@ if (window.top === window) {
       deliveryPending = false;
       setEditorActionsDisabled(false);
       previewSelectionId = command.previewSelectionId ?? null;
+      const restoredEditorSelection = (command.restoredSelections ?? []).find(
+        (selection) => selection.id === previewSelectionId,
+      );
+      const restoredEditorElement = previewSelectionId
+        ? selectedElements.get(previewSelectionId)
+        : null;
+      if (restoredEditorSelection && restoredEditorElement) {
+        openEditor(previewSelectionId, restoredEditorElement);
+        editorInput.value = restoredEditorSelection.comment ?? "";
+      }
       scheduleOverlayUpdate();
       return;
     }
@@ -299,6 +315,37 @@ if (window.top === window) {
         height: rect.height,
       },
     };
+  }
+
+  function resolveRestoredSelectionElement(selection) {
+    let candidates = [];
+    try {
+      candidates = [...document.querySelectorAll(selection.selectorHint)];
+    } catch {}
+    if (candidates.length === 0) {
+      const tag = selection.selectorHint.match(/^[a-z][a-z0-9-]*/i)?.[0];
+      try {
+        candidates = [...document.querySelectorAll(tag || "*")];
+      } catch {
+        return null;
+      }
+    }
+    const target = selection.bounds;
+    return (
+      candidates
+        .filter((candidate) => !overlayHost?.contains(candidate))
+        .map((candidate) => {
+          const rect = candidate.getBoundingClientRect();
+          const distance =
+            Math.abs(rect.x - target.x) +
+            Math.abs(rect.y - target.y) +
+            Math.abs(rect.width - target.width) +
+            Math.abs(rect.height - target.height);
+          return { candidate, distance };
+        })
+        .sort((left, right) => left.distance - right.distance)[0]?.candidate ??
+      null
+    );
   }
 
   function ensureOverlay() {

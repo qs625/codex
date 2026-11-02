@@ -1464,6 +1464,7 @@ ipcMain.handle(
         generation: tab.annotationGeneration,
         retainedSelectionIds: options?.retainedSelectionIds,
         previewSelectionId: options?.previewSelectionId,
+        restoredSelections: options?.restoredSelections,
       }),
     );
     return { ok: true };

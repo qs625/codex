@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  browserAnnotationRestoreState,
   browserAnnotationBatchId,
   browserAnnotationEventMatchesGeneration,
   browserAnnotationSelectionFromEvent,
   browserAnnotationTeardownTabIds,
+  continueBrowserAnnotationDraft,
   nextBrowserAnnotationMode,
+  latestBrowserAnnotationDraft,
   type BrowserAnnotationDraft,
   type BrowserAnnotationSelection,
 } from "../lib/browserAnnotation";
@@ -87,6 +90,11 @@ export function useBrowserAnnotationController({
       ? session
       : null;
   enabledTabIdsRef.current = enabledTabIds;
+  const activeDraft = latestBrowserAnnotationDraft(
+    draftBrowserAnnotations,
+    activeRelatedThreadId,
+    activeTab?.id ?? null,
+  );
 
   const clearModeRequest = useCallback((tabId: string) => {
     const request = modeRequestRef.current.get(tabId);
@@ -256,12 +264,14 @@ export function useBrowserAnnotationController({
           setSession({
             threadId,
             browserTabId: payload.tabId,
-            selections: [selection],
+            selections: activeDraft
+              ? [...activeDraft.selections, selection]
+              : [selection],
           });
           setError(null);
           return;
         }
-        const draft: BrowserAnnotationDraft = {
+        const newDraft: BrowserAnnotationDraft = {
           version: 1,
           revision:
             (draftBrowserAnnotations.find(
@@ -282,6 +292,13 @@ export function useBrowserAnnotationController({
           comment: payload.event.comment.trim().slice(0, 1_200),
           createdAtMs: Date.now(),
         };
+        const draft = continueBrowserAnnotationDraft({
+          currentDraft: newDraft,
+          fallbackDraft: activeDraft,
+          selection,
+          comment: newDraft.comment,
+          createdAtMs: newDraft.createdAtMs,
+        });
         if (payload.event.action === "prompt") {
           if (!onAddBrowserAnnotationToPrompt) {
             restoreEditor(
@@ -360,7 +377,29 @@ export function useBrowserAnnotationController({
           next.add(payload.tabId);
           return next;
         });
-        setSession(null);
+        const draft = latestBrowserAnnotationDraft(
+          draftBrowserAnnotations,
+          activeRelatedThreadId,
+          payload.tabId,
+        );
+        setSession(
+          draft
+            ? {
+                threadId: draft.threadId,
+                browserTabId: draft.source.browserTabId,
+                selections: draft.selections,
+              }
+            : null,
+        );
+        void getBrowserApi()
+          ?.setBrowserAnnotationSelections?.({
+            surfaceId: browserSurfaceId,
+            tabId: payload.tabId,
+            ...browserAnnotationRestoreState(draft),
+          })
+          .catch((restoreError) => {
+            setError(`Annotation draft could not be restored: ${formatError(restoreError)}`);
+          });
       } else if (payload.event.type === "cancelled") {
         clearModeRequest(payload.tabId);
         enabledGenerationRef.current.delete(payload.tabId);
@@ -380,6 +419,7 @@ export function useBrowserAnnotationController({
       clearModeRequest,
       onAddBrowserAnnotationToPrompt,
       onSendBrowserAnnotation,
+      activeDraft,
       draftBrowserAnnotations,
       removeEnabledTab,
       restoreEditor,
@@ -395,19 +435,33 @@ export function useBrowserAnnotationController({
   }, [handleEvent]);
 
   useEffect(() => {
-    setSession(null);
+    setSession(
+      enabled && activeDraft
+        ? {
+            threadId: activeDraft.threadId,
+            browserTabId: activeDraft.source.browserTabId,
+            selections: activeDraft.selections,
+          }
+        : null,
+    );
     setError(null);
     if (activeTab) {
       void getBrowserApi()
         ?.setBrowserAnnotationSelections?.({
           surfaceId: browserSurfaceId,
           tabId: activeTab.id,
-          retainedSelectionIds: [],
-          previewSelectionId: null,
+          ...browserAnnotationRestoreState(enabled ? activeDraft : null),
         })
         .catch(() => {});
     }
-  }, [activeRelatedThreadId, activeTab?.id, activeTab?.url]);
+  }, [
+    activeRelatedThreadId,
+    activeTab?.id,
+    activeTab?.url,
+    activeDraft?.id,
+    activeDraft?.revision,
+    enabled,
+  ]);
 
   useEffect(() => {
     const currentTabId = activeTab?.id ?? null;
