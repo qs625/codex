@@ -14,6 +14,7 @@ const {
   createDurableRequesterInputSender,
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
+  deliverRestartParticipantsSettled,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
   mergeAutoResumeResults,
@@ -145,6 +146,47 @@ test("sealed participant recovery retries after a send failure", async () => {
   assert.equal(result.delivered, true);
   assert.equal(attempts, 2);
   assert.equal(marked.length, 1);
+});
+
+test("sealed participant recovery starts every delivery concurrently and settles failures independently", async () => {
+  const startedThreadIds = [];
+  let releaseFirst;
+  const firstDelivery = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+  const autoResumeCoordinator = {
+    async deliverRestartParticipantRecovery({ threadId }) {
+      startedThreadIds.push(threadId);
+      if (threadId === "participant-1") {
+        await firstDelivery;
+        return { delivered: true, threadId };
+      }
+      throw new Error("participant-2 durable send failed");
+    },
+  };
+
+  const pending = deliverRestartParticipantsSettled({
+    autoResumeCoordinator,
+    participants: [
+      { threadId: "participant-1", turnId: "turn-1" },
+      { threadId: "participant-2", turnId: "turn-2" },
+    ],
+    recoveryOccurrenceId: "runtime-restart:r1",
+  });
+  await Promise.resolve();
+
+  assert.deepEqual(startedThreadIds, ["participant-1", "participant-2"]);
+  releaseFirst();
+  const result = await pending;
+
+  assert.deepEqual(result.resumedThreadIds, ["participant-1"]);
+  assert.deepEqual(result.failedThreadIds, ["participant-2"]);
+  assert.deepEqual(result.errors, [
+    {
+      threadId: "participant-2",
+      message: "participant-2 durable send failed",
+    },
+  ]);
 });
 
 test("durable requester sender uses the effective notification turn for active steer", async () => {
