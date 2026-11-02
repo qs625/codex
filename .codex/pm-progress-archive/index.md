@@ -5,6 +5,7 @@
 - Older completed work and stale known issues move into this directory instead of staying in the live progress file.
 
 ## Volumes
+- [2026-11-02-small-ui-installed-effective.md](2026-11-02-small-ui-installed-effective.md): Projects delete zero-idle-width and Workspace tab strip stale-reservation removal, Capsule and installed layout evidence.
 - [2026-11-02-browser-zero-tab-installed-effective.md](2026-11-02-browser-zero-tab-installed-effective.md): Browser first-class zero-tab, stale-state ordering, final renderer projection fix, Runtime Capsule, and installed-effective evidence.
 - [2026-10-31-code-health-installed-effective.md](2026-10-31-code-health-installed-effective.md): compact archive of the completed controller extraction, Rust/Electron narrowing, test-debt repair, review, validation, Runtime Capsule, and installed-effective evidence through canonical `4ec7105e1`.
 - [2026-10-28-pre-tool-inspector-delivery.md](2026-10-28-pre-tool-inspector-delivery.md): exact pre-compaction live progress snapshot retained when cwd watcher, independent subagent context and Tool Inspector became installed effective; the live file now keeps only current design implementation work, the workflow-budget test cleanup and the active release.

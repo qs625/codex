@@ -28,15 +28,6 @@ history/model context, reload behavior, accessibility, and user assets.
   user approval fix generated wire `destination_thread_id` versus expected
   `destinationThreadId`, add real-wire live/reload regressions and keep internal
   provenance in Inspect; validation read-only diagnosis complete; commit none.
-- `project-delete-zero-idle-width`; owner `owner_dev_2`; checkout
-  `source_workspace-dev-2`; branch owner-managed; task_type `ui_bugfix`;
-  depends_on none; files `apps/root-worker-prototype/src/styles.css`,
-  `apps/root-worker-prototype/src/components/Panels.test.tsx`; base_commit
-  `15683c69a`; status `merged_pending_capsule_delivery`; next_action batch into
-  the next complete Runtime Capsule and verify idle/hover/focus installed
-  layout; validation fixed reviewer Final PASS, Panels 40/40, production build
-  PASS, typecheck baseline unchanged; owner commit `cc6dc2ad5`, canonical merge
-  `9c84d3dab`.
 - `update-tool-item-design`; owner `ui_design_2`; checkout none; branch
   canonical design assets; task_type `ui_design`; depends_on none; files
   `.morpheus/design/update-tool-item/review.html` and `assets/`; base_commit
@@ -47,35 +38,32 @@ history/model context, reload behavior, accessibility, and user assets.
 
 ## Installed Runtime Slice
 
-- release: `sha256:53eeb4db747c872f26d5c56dc9df82de740465ed21bfe9ecfecf5326971d8bec`
-  source_commit: `6dca2904a2c25515b3a3b72eeb70c35446497081`
+- release: `sha256:7cb630dcd9d21726e5b2bf643d066eb60ad5781e79a2f093f5d37c9150e404c9`
+  source_commit: `089462809b793026fa255d42fb5c65dfcf22c5c4`
   status: installed_effective
-  committed_at: `2026-11-02T05:04:07.979Z`
-  restart_request: `call_40fbb7a5d06244c8b615d8d91cef9994`
+  committed_at: `2026-11-02T06:50:15.896Z`
+  restart_request: `call_2ec6e14a884c4e2ab934424baf0d7d1d`
   activation: Launcher result `committed_active`; control activation ID
-  `107477bb-c492-436f-be6b-4cc919b0da6c`.
-  included_changes: Browser startup and close-last/destroyed-last preserve
-  authoritative zero-tab state; explicit user/internal navigation creates a
-  tab; local HTML preview atomically creates and targets one tab; main-owned
-  revisions reject stale IPC completions. Explicit `tabs: []` is now treated as
-  modern authoritative state instead of invoking the legacy synthetic-tab
-  fallback.
-  build_validation: Fixed reviewer Final PASS. RightPanel tests pass 130/130;
-  Electron Browser/remote-debug/security passes 112/112; production frontend,
-  release app-server, packaging, signing and manifest/hash verification pass.
-  TypeScript adds no errors beyond the four recorded baseline errors.
+  `3cf9ed11-4b6f-461b-bde7-8126713148b3`.
+  included_changes: Retains the installed Browser zero-tab lifecycle and adds
+  two bounded UI fixes: hidden Projects delete actions occupy zero idle width
+  and reveal on hover/focus; Workspace tab lists reclaim obsolete 158px/94px
+  annotate-trigger reservations so Add is followed only by strip padding.
+  build_validation: Both fixed reviewers Final PASS; Panels 40/40 and focused
+  RightPanel tests PASS; production frontend, release app-server, packaging,
+  signing and manifest/hash verification PASS. TypeScript adds no errors beyond
+  the four recorded baseline errors.
   manifest: Staging activation
-  `capsule-1793595777736-8d1c96e691d649f3` records the exact source and release.
+  `capsule-1793602140842-f7a6af39208a4774` records the exact source and release.
   launcher: The new release is external current, selected, committed, and the
-  running active launch. Launch instance `64072-1793595850232` has payload and
-  process group PID 91410.
-  installed_validation: PID 91410 owns `127.0.0.1:9222`; renderer resolves
-  inside the active artifact and UA is Electron 37.10.3. Startup has no Browser
-  tab. Explicit New Tab creates exactly one; close-last returns to
-  `tabCount=0`, `closeCount=0`, the empty state, and only the New Tab button.
-  Clicking canonical `review.html` from zero-tab creates one tab at opaque
-  `morpheus-file-preview://document/.../review.html`; the design and embedded
-  screenshots render. Closing returns to zero tabs. Console remains 0/0.
+  running active launch. Launch instance `64072-1793602218109` has payload PID
+  20625.
+  installed_validation: PID 20625 owns `127.0.0.1:9222`; renderer resolves
+  inside the active artifact. Workspace tab list is `flex: 1 1 auto` with no
+  max-width; list→Add gap is 6px and Add→strip-right is exactly 8px padding,
+  replacing the prior ~132px blank. Project delete idle width/margin/padding
+  are zero; hover and keyboard focus restore 24px and the original margin,
+  pointer events and ARIA. Console remains 0 errors / 0 warnings.
   known_launcher_state: Historical supervision remains `degraded`, observed at
   `2026-10-13T17:09:25.041Z`, because of old Computer Use helper/process-group
   residue. This delivery does not claim supervision or host process state clean.
