@@ -2,12 +2,10 @@
 
 ## Current Goal
 
-Complete Browser first-class zero-tab lifecycle delivery: startup and
-close-last/destroyed-last remain truly empty, only explicit user or internal
-navigation intent creates a tab, local previews atomically create and target a
-tab, and stale IPC completions cannot restore ghost tabs. Preserve Browser
-security, remote-debug, workspace/detach and preview behavior. Keep the
-inter-agent directionality/Annotation UI design behind explicit user approval.
+Complete the conversation directionality/Annotation design approval, diagnose
+and repair Annotation display projection, refresh the update-tool item design,
+and deliver the bounded Projects delete-button reveal fix. Preserve typed
+history/model context, reload behavior, accessibility, and user assets.
 
 ## Active Work
 
@@ -18,7 +16,32 @@ inter-agent directionality/Annotation UI design behind explicit user approval.
   `design_complete_awaiting_user_approval`; next_action wait for explicit user
   confirmation of the revised authoritative design before assigning any
   implementation owner; validation fixed designer reviewer Final PASS after
-  inbound-right revision; commit `acf2e4bda`.
+  arrow removal, bounded command-event and Annotation acceptance revisions;
+  commit `ae1609661`.
+- `annotation-display-wire-diagnosis`; owner `owner_dev`; checkout
+  `source_workspace-dev`; branch owner-managed; task_type `diagnosis`;
+  depends_on `inter-agent-directionality-annotation-design`; files
+  `codex-rs/app-server-protocol/**`,
+  `apps/root-worker-prototype/src/lib/conversationUserInput.ts`,
+  `apps/root-worker-prototype/src/lib/conversation.ts`; base_commit
+  `15683c69a`; status `diagnosed_waiting_design_approval`; next_action after
+  user approval fix generated wire `destination_thread_id` versus expected
+  `destinationThreadId`, add real-wire live/reload regressions and keep internal
+  provenance in Inspect; validation read-only diagnosis complete; commit none.
+- `project-delete-zero-idle-width`; owner `owner_dev_2`; checkout
+  `source_workspace-dev-2`; branch owner-managed; task_type `ui_bugfix`;
+  depends_on none; files `apps/root-worker-prototype/src/styles.css`,
+  `apps/root-worker-prototype/src/components/Panels.test.tsx`; base_commit
+  `15683c69a`; status `in_progress`; next_action default delete action to zero
+  layout width and restore it on hover/focus-within with keyboard and narrow
+  sidebar coverage, obtain fixed reviewer PASS and commit; validation pending;
+  commit pending.
+- `update-tool-item-design`; owner `ui_design_2`; checkout none; branch
+  canonical design assets; task_type `ui_design`; depends_on none; files
+  `.morpheus/design/update-tool-item/review.html` and `assets/`; base_commit
+  `15683c69a`; status `in_progress`; next_action finish Codex-reference
+  storyboard, fixed reviewer loop and submit for user approval; validation
+  pending; commit pending.
 
 ## Installed Runtime Slice
 
