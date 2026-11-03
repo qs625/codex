@@ -307,7 +307,9 @@ export function RightPanel({
   threads?: Thread[];
   onOpenRelatedThread?: (threadId: string) => void;
   onRelatedThreadChange?: (threadId: string | null) => void;
-  onAddBrowserAnnotationToPrompt?: (draft: BrowserAnnotationDraft) => void;
+  onAddBrowserAnnotationToPrompt?: (
+    draft: BrowserAnnotationDraft,
+  ) => void | Promise<void>;
   onSendBrowserAnnotation?: (draft: BrowserAnnotationDraft) => Promise<void>;
   browserAnnotationReopenRequest?: {
     annotation: BrowserAnnotationDraft;

@@ -140,6 +140,12 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
     ),
     "utf8",
   );
+  const preloadSource = readFileSync(
+    fileURLToPath(
+      new URL("../../electron/browserPagePreload.cjs", import.meta.url),
+    ),
+    "utf8",
+  );
 
   assert.doesNotMatch(panelSource, /Browser Context/);
   assert.doesNotMatch(panelSource, /aria-label="Browser context"/);
@@ -155,7 +161,15 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   assert.match(panelSource, /\{annotationEnabled \|\| annotationError \? \(/);
   assert.match(
     controllerSource,
-    /payload\.event\.action === "prompt"[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)/,
+    /payload\.event\.action === "prompt"[\s\S]*deliveryRef\.current\.add\(deliveryKey\)[\s\S]*Promise\.resolve\(\)[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)[\s\S]*setMode\(payload\.tabId, false\)[\s\S]*deliveryRef\.current\.delete\(deliveryKey\)[\s\S]*restoreEditor\(payload\.tabId, selection\.id, promptError\)/,
+  );
+  assert.match(
+    preloadSource,
+    /command\.type === "selection-state"[\s\S]*if \(editorSelectionId && !retained\.has\(editorSelectionId\)\) \{[\s\S]*clearSelection\(\)[\s\S]*deliveryPending = false/,
+  );
+  assert.match(
+    preloadSource,
+    /command\.type !== "set-mode"[\s\S]*disableAnnotation\(\)[\s\S]*enabled = command\.enabled/,
   );
   assert.match(
     controllerSource,

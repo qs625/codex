@@ -52,7 +52,9 @@ export function useAppAnnotationController({
   confirmedConsumption,
 }: {
   threadId: string | null;
-  onAddToPrompt: (draft: AppDomAnnotationDraft) => void;
+  onAddToPrompt: (
+    draft: AppDomAnnotationDraft,
+  ) => void | Promise<void>;
   onSendNow: (draft: AppDomAnnotationDraft) => Promise<void>;
   draftAnnotations: ConversationAnnotationDraft[];
   reopenRequest: { annotation: ConversationAnnotationDraft; token: number } | null;
@@ -74,6 +76,7 @@ export function useAppAnnotationController({
   const [sessionThreadId, setSessionThreadId] = useState<string | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   const editorRef = useRef<HTMLFormElement | null>(null);
@@ -102,6 +105,7 @@ export function useAppAnnotationController({
     syncedSnapshotKey !== null &&
     syncedSnapshotKey === liveSnapshotKey;
   const sessionIsVisible = active && sessionThreadId === threadId;
+  const submissionPending = isSending || isAdding;
 
   function openDraft(annotation: AppDomAnnotationDraft) {
     if (sendingRef.current) return;
@@ -308,6 +312,12 @@ export function useAppAnnotationController({
   ]);
 
   useEffect(() => {
+    if (sessionIsVisible && currentSelectionId) {
+      commentRef.current?.focus();
+    }
+  }, [currentSelectionId, sessionIsVisible]);
+
+  useEffect(() => {
     if (!sessionIsVisible) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -380,6 +390,7 @@ export function useAppAnnotationController({
     setCandidate(null);
     setSubmissionError(null);
     setIsSending(false);
+    setIsAdding(false);
     setActive(true);
   }
 
@@ -395,6 +406,7 @@ export function useAppAnnotationController({
     setSessionThreadId(null);
     setSubmissionError(null);
     setIsSending(false);
+    setIsAdding(false);
     window.setTimeout(() => triggerRef.current?.focus(), 0);
   }
 
@@ -450,17 +462,22 @@ export function useAppAnnotationController({
     };
   }
 
-  function addToPrompt() {
+  async function addToPrompt() {
     if (sendingRef.current) return;
     const draft = buildDraft();
     if (!draft) return;
+    sendingRef.current = true;
+    setCandidate(null);
+    setIsAdding(true);
+    setSubmissionError(null);
     try {
-      onAddToPrompt(draft);
-      setEditingDraft(draft);
-      setSnapshotPresent(true);
-      setSubmissionError(null);
+      await onAddToPrompt(draft);
+      close(true);
     } catch (error) {
+      sendingRef.current = false;
+      setIsAdding(false);
       setSubmissionError(error instanceof Error ? error.message : String(error));
+      window.setTimeout(() => commentRef.current?.focus(), 0);
     }
   }
 
@@ -507,7 +524,7 @@ export function useAppAnnotationController({
         aria-label={actionLabel}
         aria-pressed={sessionIsVisible}
         title={actionLabel}
-        disabled={!threadId || isSending || (active && !sessionIsVisible)}
+        disabled={!threadId || submissionPending || (active && !sessionIsVisible)}
         onClick={sessionIsVisible ? () => close() : open}
       >
         <PencilIcon />
@@ -589,7 +606,7 @@ export function useAppAnnotationController({
                 ref={commentRef}
                 aria-label={`Comment for selection #${currentRecord.selection.ordinal}`}
                 value={currentRecord.selection.comment}
-                disabled={isSending}
+                disabled={submissionPending}
                 maxLength={1_200}
                 placeholder="Describe what should change…"
                 onChange={(event) => updateCurrentComment(event.target.value)}
@@ -601,15 +618,23 @@ export function useAppAnnotationController({
               </div>
             ) : null}
             <div className="app-annotation-editor-actions">
-              <button type="button" disabled={isSending} onClick={() => close()}>
+              <button
+                type="button"
+                disabled={submissionPending}
+                onClick={() => close()}
+              >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={isSending || !hasSelections || snapshotSynced}
-                onClick={addToPrompt}
+                disabled={submissionPending || !hasSelections || snapshotSynced}
+                onClick={() => {
+                  void addToPrompt();
+                }}
               >
-                {snapshotSynced
+                {isAdding
+                  ? "Adding…"
+                  : snapshotSynced
                   ? "✓ Added to prompt"
                   : snapshotPresent
                     ? "Update prompt"
@@ -618,7 +643,7 @@ export function useAppAnnotationController({
               <button
                 ref={sendRef}
                 type="submit"
-                disabled={isSending || !hasSelections}
+                disabled={submissionPending || !hasSelections}
               >
                 {isSending ? "Sending…" : "Send now"}
               </button>
