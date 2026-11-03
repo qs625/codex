@@ -5787,7 +5787,6 @@ func mcpScopeBridgeRequest(
   }
   var result = response
   result.removeValue(forKey: "id")
-  result.removeValue(forKey: "ok")
   return formatMcpToolResult(result)
 }
 
@@ -8837,9 +8836,7 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   let tool = result["tool"] as? String ?? ""
   let policy = result["policy"] as? [String: Any]
   let evidence = result["evidence"] as? [String: Any]
-  if tool == "computer.inventory" ||
-    tool == "computer.observe" ||
-    policy?["kind"] as? String == "needs-permission" {
+  if result["permissions"] is [String: Any] {
     compact["permissions"] = mcpCompactPermissions(result["permissions"])
   }
   if let policy = policy {

@@ -2289,6 +2289,20 @@ struct Probe {
       ]],
       "state": result["state"] as Any,
     ])
+    let compactScopeSuccess = mcpCompactResult([
+      "ok": true,
+      "tool": "computer.observe",
+      "status": "completed",
+      "scopeRef": "cua-scope-success",
+      "state": "ready",
+      "recoveryOnly": false,
+      "actAllowed": true,
+    ])
+    let essentialScopeSuccess = mcpEssentialCompactFacts(compactScopeSuccess)
+    let minimalScopeSuccess = mcpFitEssentialFactsToBudget(
+      compactScopeSuccess,
+      budgetBytes: 128
+    )
     let compactAct = mcpCompactResult([
       "ok": true,
       "tool": "computer.act",
@@ -3546,6 +3560,11 @@ struct Probe {
       "contractSamples": [
         "inventory": compactInventory,
         "observe": compactObserve,
+        "scopeSuccess": [
+          "regular": compactScopeSuccess,
+          "essential": essentialScopeSuccess,
+          "minimal": minimalScopeSuccess,
+        ],
         "act": compactAct,
         "failure": compactFailure,
         "activationFailure": compactActivationFailure,
@@ -4270,6 +4289,8 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     const chainScopeRef =
       startResponse.result.structuredContent.scopeRef;
     assert.equal(typeof chainScopeRef, "string");
+    assert.equal(startResponse.result.structuredContent.ok, true);
+    assert.equal(startResponse.result.structuredContent.permissions, undefined);
 
     const [observeResponse] = await callSwiftMcp(
       binaryPath,
@@ -4289,6 +4310,11 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       ?.find((match) => typeof match.componentRef === "string")
       ?.componentRef;
     assert.equal(typeof componentRef, "string");
+    assert.equal(observeResponse.result.structuredContent.ok, true);
+    assert.equal(
+      observeResponse.result.structuredContent.permissions,
+      undefined,
+    );
 
     const [actResponse] = await callSwiftMcp(
       binaryPath,
@@ -4398,6 +4424,11 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       recoveredObserveResponse.result.structuredContent.recoveryOnly,
       true,
     );
+    assert.equal(recoveredObserveResponse.result.structuredContent.ok, true);
+    assert.equal(
+      recoveredObserveResponse.result.structuredContent.permissions,
+      undefined,
+    );
     assert.equal(recoveredActResponse.error.code, -32010);
     assert.equal(blockedStartResponse.error.code, -32010);
 
@@ -4416,6 +4447,27 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       { env: chainEnv },
     );
     assert.equal(stopResponse.result.structuredContent.state, "stopped");
+    assert.equal(stopResponse.result.structuredContent.ok, true);
+
+    const [repeatedStopResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.stop",
+          arguments: { scopeRef: chainScopeRef },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(repeatedStopResponse.result.structuredContent.ok, true);
+    assert.equal(
+      repeatedStopResponse.result.structuredContent.terminal,
+      true,
+    );
 
     const [delayedInventoryResponse] = await callSwiftMcp(
       binaryPath,
@@ -5227,6 +5279,21 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     truncated: false,
   });
   assert.equal(output.contractSamples.observe.matches.length, 1);
+  assert.equal(output.contractSamples.scopeSuccess.regular.ok, true);
+  assert.equal(output.contractSamples.scopeSuccess.essential.ok, true);
+  assert.equal(output.contractSamples.scopeSuccess.minimal.ok, true);
+  assert.equal(
+    output.contractSamples.scopeSuccess.regular.permissions,
+    undefined,
+  );
+  assert.equal(
+    output.contractSamples.scopeSuccess.essential.permissions,
+    undefined,
+  );
+  assert.equal(
+    output.contractSamples.scopeSuccess.minimal.permissions,
+    undefined,
+  );
   assert.equal(output.contractSamples.act.observation, undefined);
   assert.equal(output.contractSamples.act.permissions, undefined);
   assert.equal(output.contractSamples.act.execution.mode, undefined);

@@ -97,6 +97,44 @@ test("scope controller waits for handshake and reports recovery admission", asyn
   assert.equal(children[0].signalCode, "SIGTERM");
 });
 
+test("scope controller preserves authoritative success facts", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "scope-controller-ok-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const controller = createComputerUseScopeController({
+    executablePath: "/signed/helper",
+    leasePath: path.join(root, "scope.json"),
+    overlaySocketPath: path.join(root, "overlay.sock"),
+    spawnProcess() {
+      return fakeControllerChild((request) => {
+        if (request.operation === "handshake") {
+          return {
+            admissionMode: "ready",
+            controllerGeneration: "generation-ok",
+            watcherEstablished: true,
+          };
+        }
+        return {
+          ok: true,
+          tool: `computer.${request.operation}`,
+          status: "completed",
+          state: "ready",
+        };
+      });
+    },
+  });
+  t.after(() => controller.forceClose());
+
+  await controller.start();
+  assert.deepEqual(await controller.request("observe", {
+    scopeRef: "cua-scope-ok",
+  }), {
+    ok: true,
+    tool: "computer.observe",
+    status: "completed",
+    state: "ready",
+  });
+});
+
 test("scope controller performs only one controlled restart after a crash", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "scope-restart-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
