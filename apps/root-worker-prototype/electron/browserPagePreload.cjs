@@ -37,7 +37,6 @@ if (window.top === window) {
   let hoverOutline = null;
   let hoverBadge = null;
   let hoverLabel = null;
-  let selectionBadge = null;
   let hoveredElement = null;
   let editor = null;
   let editorError = null;
@@ -46,6 +45,8 @@ if (window.top === window) {
   let deliveryPending = false;
   const selectedElements = new Map();
   const overlayOutlines = new Map();
+  const selectionBadges = new Map();
+  const acceptedSelectionIds = new Set();
   let previewSelectionId = null;
   let selectionCounter = 0;
   let scheduledFrame = null;
@@ -113,8 +114,15 @@ if (window.top === window) {
         return;
       }
       const retained = new Set(command.retainedSelectionIds ?? []);
-      if (editorSelectionId && !retained.has(editorSelectionId)) {
-        clearSelection();
+      acceptedSelectionIds.clear();
+      for (const selectionId of command.acceptedSelectionIds ?? []) {
+        if (retained.has(selectionId)) {
+          acceptedSelectionIds.add(selectionId);
+        }
+      }
+      const nextPreviewSelectionId = command.previewSelectionId ?? null;
+      if (editorSelectionId !== nextPreviewSelectionId) {
+        closeEditor();
       }
       for (const selection of command.restoredSelections ?? []) {
         if (selectedElements.has(selection.id)) continue;
@@ -128,6 +136,8 @@ if (window.top === window) {
           selectedElements.delete(selectionId);
           overlayOutlines.get(selectionId)?.remove();
           overlayOutlines.delete(selectionId);
+          selectionBadges.get(selectionId)?.remove();
+          selectionBadges.delete(selectionId);
         }
       }
       setEditorError(command.error ?? "");
@@ -136,7 +146,7 @@ if (window.top === window) {
       if (command.error && editorInput) {
         editorInput.focus();
       }
-      previewSelectionId = command.previewSelectionId ?? null;
+      previewSelectionId = nextPreviewSelectionId;
       const restoredEditorSelection = (command.restoredSelections ?? []).find(
         (selection) => selection.id === previewSelectionId,
       );
@@ -263,8 +273,17 @@ if (window.top === window) {
     }
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (deliveryPending) {
+      return;
+    }
     const selectionId = `${generation}:${++selectionCounter}`;
-    clearSelection();
+    if (
+      editorSelectionId &&
+      !acceptedSelectionIds.has(editorSelectionId)
+    ) {
+      removeSelection(editorSelectionId);
+    }
+    closeEditor();
     selectedElements.set(selectionId, event.target);
     previewSelectionId = selectionId;
     hoveredElement = null;
@@ -387,7 +406,6 @@ if (window.top === window) {
       whiteSpace: "nowrap",
     });
     overlayShadow?.appendChild(hoverLabel);
-    selectionBadge = createBadge();
   }
 
   function openEditor(selectionId, element) {
@@ -611,6 +629,16 @@ if (window.top === window) {
     return outline;
   }
 
+  function badgeForSelection(selectionId) {
+    const existing = selectionBadges.get(selectionId);
+    if (existing) {
+      return existing;
+    }
+    const badge = createBadge();
+    selectionBadges.set(selectionId, badge);
+    return badge;
+  }
+
   function scheduleOverlayUpdate() {
     if (scheduledFrame !== null) {
       return;
@@ -623,8 +651,11 @@ if (window.top === window) {
 
   function updateOverlay() {
     updateHoverOverlay();
+    let ordinal = 0;
     for (const [selectionId, element] of selectedElements) {
+      ordinal += 1;
       const outline = outlineForSelection(selectionId);
+      const badge = badgeForSelection(selectionId);
       if (!element.isConnected) {
         failAnnotation("selection-stale");
         return;
@@ -641,13 +672,12 @@ if (window.top === window) {
             ? "1"
             : "0.45",
       });
-      if (selectionBadge) {
-        Object.assign(selectionBadge.style, {
-          display: rect.width > 0 && rect.height > 0 ? "block" : "none",
-          left: `${rect.x - 10}px`,
-          top: `${rect.y - 10}px`,
-        });
-      }
+      badge.textContent = String(ordinal);
+      Object.assign(badge.style, {
+        display: rect.width > 0 && rect.height > 0 ? "block" : "none",
+        left: `${rect.x - 10}px`,
+        top: `${rect.y - 10}px`,
+      });
     }
     updateEditorPosition();
   }
@@ -716,12 +746,7 @@ if (window.top === window) {
     });
   }
 
-  function clearSelection() {
-    selectedElements.clear();
-    for (const outline of overlayOutlines.values()) {
-      outline.remove();
-    }
-    overlayOutlines.clear();
+  function closeEditor() {
     previewSelectionId = null;
     editor?.remove();
     editor = null;
@@ -729,9 +754,22 @@ if (window.top === window) {
     editorInput = null;
     editorSelectionId = null;
     deliveryPending = false;
-    if (selectionBadge) {
-      selectionBadge.style.display = "none";
+  }
+
+  function removeSelection(selectionId) {
+    selectedElements.delete(selectionId);
+    acceptedSelectionIds.delete(selectionId);
+    overlayOutlines.get(selectionId)?.remove();
+    overlayOutlines.delete(selectionId);
+    selectionBadges.get(selectionId)?.remove();
+    selectionBadges.delete(selectionId);
+  }
+
+  function clearSelection() {
+    for (const selectionId of [...selectedElements.keys()]) {
+      removeSelection(selectionId);
     }
+    closeEditor();
   }
 
   function cancelAnnotation() {
@@ -766,7 +804,7 @@ if (window.top === window) {
     hoverOutline = null;
     hoverBadge = null;
     hoverLabel = null;
-    selectionBadge = null;
+    selectionBadges.clear();
   }
 
   function sendEvent(payload) {

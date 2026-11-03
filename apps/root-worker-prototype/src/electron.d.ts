@@ -649,6 +649,7 @@ declare global {
         surfaceId?: string | null;
         tabId: string;
         retainedSelectionIds: string[];
+        acceptedSelectionIds?: string[];
         previewSelectionId: string | null;
         restoredSelections?: Array<{
           id: string;

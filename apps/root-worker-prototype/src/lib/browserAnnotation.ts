@@ -108,12 +108,14 @@ export function browserAnnotationRestoreState(
   if (!draft) {
     return {
       retainedSelectionIds: [],
+      acceptedSelectionIds: [],
       previewSelectionId: null,
       restoredSelections: [],
     };
   }
   return {
     retainedSelectionIds: draft.selections.map((selection) => selection.id),
+    acceptedSelectionIds: draft.selections.map((selection) => selection.id),
     previewSelectionId: draft.selections.at(-1)?.id ?? null,
     restoredSelections: draft.selections.map((selection) => ({
       id: selection.id,
@@ -122,6 +124,65 @@ export function browserAnnotationRestoreState(
       comment: draft.comment,
     })),
   };
+}
+
+export function browserAnnotationCollectionRestoreState(
+  annotations: readonly BrowserAnnotationDraft[],
+  threadId: string | null,
+  browserTabId: string | null,
+  previewDraft: BrowserAnnotationDraft | null = null,
+) {
+  const matching = annotations.filter(
+    (annotation) =>
+      annotation.threadId === threadId &&
+      annotation.source.browserTabId === browserTabId,
+  );
+  const restoredById = new Map<
+    string,
+    {
+      id: string;
+      selectorHint: string;
+      bounds: BrowserAnnotationSelection["bounds"];
+      comment: string;
+    }
+  >();
+  for (const annotation of matching) {
+    for (const selection of annotation.selections) {
+      restoredById.set(selection.id, {
+        id: selection.id,
+        selectorHint: selection.selectorHint,
+        bounds: selection.bounds,
+        comment: annotation.comment,
+      });
+    }
+  }
+  const previewSelectionId = previewDraft?.selections.at(-1)?.id ?? null;
+  return {
+    retainedSelectionIds: [...restoredById.keys()],
+    acceptedSelectionIds: [...restoredById.keys()],
+    previewSelectionId,
+    restoredSelections: [...restoredById.values()],
+  };
+}
+
+export function browserAnnotationCollectionSelections(
+  annotations: readonly BrowserAnnotationDraft[],
+  threadId: string | null,
+  browserTabId: string | null,
+) {
+  const selectionsById = new Map<string, BrowserAnnotationSelection>();
+  for (const annotation of annotations) {
+    if (
+      annotation.threadId !== threadId ||
+      annotation.source.browserTabId !== browserTabId
+    ) {
+      continue;
+    }
+    for (const selection of annotation.selections) {
+      selectionsById.set(selection.id, selection);
+    }
+  }
+  return [...selectionsById.values()];
 }
 
 export function browserAnnotationDeliveryKey(

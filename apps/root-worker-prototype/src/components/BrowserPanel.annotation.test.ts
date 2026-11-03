@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  browserAnnotationCollectionRestoreState,
+  browserAnnotationCollectionSelections,
   browserAnnotationRestoreState,
   browserAnnotationBatchId,
   browserAnnotationDeliveryKey,
@@ -230,7 +232,7 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   assert.match(panelSource, /\{annotationEnabled \|\| annotationError \? \(/);
   assert.match(
     controllerSource,
-    /payload\.event\.action === "prompt"[\s\S]*deliveryRef\.current\.add\(deliveryKey\)[\s\S]*acceptedDraftIdsRef\.current\.add\(draft\.id\)[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)[\s\S]*retainedSelectionIds: \[\][\s\S]*previewSelectionId: null[\s\S]*deliveredRef\.current\.add\(deliveryKey\)[\s\S]*setSession\(null\)[\s\S]*acceptedDraftIdsRef\.current\.delete\(draft\.id\)[\s\S]*restoreEditor\(payload\.tabId, selection\.id, promptError\)/,
+    /payload\.event\.action === "prompt"[\s\S]*deliveryRef\.current\.add\(deliveryKey\)[\s\S]*acceptedDraftIdsRef\.current\.add\(draft\.id\)[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)[\s\S]*collectionRestoreState\(draft\)[\s\S]*previewSelectionId: null[\s\S]*deliveredRef\.current\.add\(deliveryKey\)[\s\S]*selections: collectionSelections\(draft\)[\s\S]*acceptedDraftIdsRef\.current\.delete\(draft\.id\)[\s\S]*restoreEditor\(payload\.tabId, selection\.id, promptError, draft\)/,
   );
   assert.doesNotMatch(
     controllerSource,
@@ -238,11 +240,15 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   );
   assert.match(
     controllerSource,
-    /reopenAnnotationRequest\?\.annotation[\s\S]*acceptedDraftIdsRef\.current\.delete\(annotation\.id\)[\s\S]*browserAnnotationDraftDeliveryKeys\(annotation\)[\s\S]*deliveredRef\.current\.delete\(deliveryKey\)[\s\S]*deliveryEpochRef\.current\.set\([\s\S]*reopenedDraftByDeliveryKeyRef\.current\.set\(deliveryKey, annotation\)[\s\S]*browserAnnotationRestoreState\(annotation\)/,
+    /reopenAnnotationRequest\?\.annotation[\s\S]*acceptedDraftIdsRef\.current\.delete\(annotation\.id\)[\s\S]*browserAnnotationDraftDeliveryKeys\(annotation\)[\s\S]*deliveredRef\.current\.delete\(deliveryKey\)[\s\S]*deliveryEpochRef\.current\.set\([\s\S]*reopenedDraftByDeliveryKeyRef\.current\.set\(deliveryKey, annotation\)[\s\S]*browserAnnotationCollectionRestoreState\([\s\S]*annotation/,
   );
   assert.match(
     preloadSource,
-    /command\.type === "selection-state"[\s\S]*if \(editorSelectionId && !retained\.has\(editorSelectionId\)\) \{[\s\S]*clearSelection\(\)[\s\S]*deliveryPending = false/,
+    /command\.type === "selection-state"[\s\S]*acceptedSelectionIds\.clear\(\)[\s\S]*editorSelectionId !== nextPreviewSelectionId[\s\S]*closeEditor\(\)[\s\S]*deliveryPending = false/,
+  );
+  assert.match(
+    preloadSource,
+    /event\.preventDefault\(\);[\s\S]*event\.stopImmediatePropagation\(\);[\s\S]*if \(deliveryPending\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const selectionId/,
   );
   assert.match(
     preloadSource,
@@ -400,6 +406,7 @@ test("reentry restores only the current thread and tab draft", () => {
   assert.equal(restored?.id, "a-new");
   assert.deepEqual(browserAnnotationRestoreState(restored), {
     retainedSelectionIds: ["selection-a"],
+    acceptedSelectionIds: ["selection-a"],
     previewSelectionId: "selection-a",
     restoredSelections: [
       {
@@ -410,6 +417,34 @@ test("reentry restores only the current thread and tab draft", () => {
       },
     ],
   });
+  assert.deepEqual(
+    browserAnnotationCollectionRestoreState(
+      [threadAOld, threadB, otherTab, threadANew],
+      "thread-a",
+      "tab-1",
+    ),
+    {
+      retainedSelectionIds: ["selection-a"],
+      acceptedSelectionIds: ["selection-a"],
+      previewSelectionId: null,
+      restoredSelections: [
+        {
+          id: "selection-a",
+          selectorHint: "button#save",
+          bounds: { x: 10, y: 20, width: 100, height: 30 },
+          comment: "thread-a/tab-1",
+        },
+      ],
+    },
+  );
+  assert.deepEqual(
+    browserAnnotationCollectionSelections(
+      [threadAOld, threadB, otherTab, threadANew],
+      "thread-a",
+      "tab-1",
+    ),
+    [selection],
+  );
   assert.equal(
     latestBrowserAnnotationDraft([threadAOld], "thread-b", "tab-1"),
     null,
