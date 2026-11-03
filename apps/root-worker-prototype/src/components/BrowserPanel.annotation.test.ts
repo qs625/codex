@@ -10,6 +10,7 @@ import {
   browserAnnotationSelectionFromEvent,
   browserAnnotationTeardownTabIds,
   continueBrowserAnnotationDraft,
+  editConversationAnnotationDraftComment,
   latestBrowserAnnotationDraft,
   nextBrowserAnnotationMode,
   upsertConversationAnnotationDraft,
@@ -370,4 +371,41 @@ test("reentry appends a new browser selection to the exact draft", () => {
     ["selection-a", "selection-b"],
   );
   assert.equal(continued.comment, "A and B");
+});
+
+test("comment edit changes only the exact draft and preserves selections", () => {
+  const first: BrowserAnnotationDraft = {
+    version: 1,
+    revision: 1,
+    id: "first",
+    threadId: "thread-a",
+    source: {
+      type: "browser_dom",
+      browserTabId: "tab-1",
+      annotationSessionId: "session-1",
+      page: { url: "https://example.com", title: "Example" },
+    },
+    selections: [
+      {
+        id: "selection-a",
+        summary: "A",
+        selectorHint: "#a",
+        role: null,
+        bounds: { x: 1, y: 2, width: 3, height: 4 },
+      },
+    ],
+    comment: "Before",
+    createdAtMs: 1,
+  };
+  const second = { ...first, id: "second", comment: "Untouched" };
+  const edited = editConversationAnnotationDraftComment(
+    [first, second],
+    "first",
+    "  After  ",
+  );
+
+  assert.equal(edited[0]?.comment, "After");
+  assert.equal(edited[0]?.revision, 2);
+  assert.equal(edited[0]?.selections, first.selections);
+  assert.equal(edited[1], second);
 });

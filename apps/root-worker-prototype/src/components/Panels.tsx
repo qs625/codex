@@ -99,6 +99,29 @@ import type {
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
 const EMPTY_MODEL_PROVIDERS: string[] = [];
 
+export function restoreAnnotationEditButtonFocus(
+  buttonsByAnnotationId: ReadonlyMap<
+    string,
+    Pick<HTMLButtonElement, "focus" | "isConnected">
+  >,
+  annotationId: string,
+  focusToken: object,
+  getCurrentFocusToken: () => object,
+  schedule: (callback: () => void) => void = (callback) => {
+    window.setTimeout(callback, 0);
+  },
+) {
+  const button = buttonsByAnnotationId.get(annotationId);
+  if (!button) {
+    return;
+  }
+  schedule(() => {
+    if (getCurrentFocusToken() === focusToken && button.isConnected) {
+      button.focus();
+    }
+  });
+}
+
 function isAppDomAnnotationDraft(
   annotation: ConversationAnnotationDraft,
 ): annotation is AppDomAnnotationDraft {
@@ -1319,6 +1342,7 @@ export function ConversationPanel({
   conversationCells,
   conversationScrollRef,
   composerDraft,
+  pendingComposerSnapshot,
   focusedConversationItem,
   imageInputRef,
   isHydrationStale,
@@ -1342,6 +1366,7 @@ export function ConversationPanel({
   onOpenArtifactUrl,
   onNavigateToAgent,
   onPauseGoal,
+  onEditDraftAnnotationComment,
   onRemoveDraftAnnotation,
   onRemoveDraftImage,
   onRemoveDraftSkill,
@@ -1370,6 +1395,7 @@ export function ConversationPanel({
   conversationCells: ConversationCell[];
   conversationScrollRef: RefObject<HTMLDivElement | null>;
   composerDraft: ComposerDraft;
+  pendingComposerSnapshot: ComposerDraft | null;
   focusedConversationItem: { itemId: string; token: number } | null;
   imageInputRef: RefObject<HTMLInputElement | null>;
   isHydrationStale: boolean;
@@ -1393,6 +1419,10 @@ export function ConversationPanel({
   onOpenArtifactUrl: (url: string) => void;
   onNavigateToAgent: (threadId: string, agentPath: string) => void;
   onPauseGoal: () => void;
+  onEditDraftAnnotationComment: (
+    annotation: ConversationAnnotationDraft,
+    comment: string,
+  ) => void;
   onRemoveDraftAnnotation: (annotation: ConversationAnnotationDraft) => void;
   onRemoveDraftImage: (imageId: string) => void;
   onRemoveDraftSkill: (path: string) => void;
@@ -1446,6 +1476,45 @@ export function ConversationPanel({
     useState(false);
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
+  const [editingAnnotationId, setEditingAnnotationId] = useState<string | null>(
+    null,
+  );
+  const [editingAnnotationComment, setEditingAnnotationComment] = useState("");
+  const annotationEditButtonRefs = useRef(
+    new Map<string, HTMLButtonElement>(),
+  );
+  const annotationFocusTokenRef = useRef({
+    threadId: selectedThreadId,
+    generation: 0,
+  });
+  if (annotationFocusTokenRef.current.threadId !== selectedThreadId) {
+    annotationFocusTokenRef.current = {
+      threadId: selectedThreadId,
+      generation: annotationFocusTokenRef.current.generation + 1,
+    };
+  }
+  const restoreAnnotationEditFocus = useCallback((annotationId: string) => {
+    restoreAnnotationEditButtonFocus(
+      annotationEditButtonRefs.current,
+      annotationId,
+      annotationFocusTokenRef.current,
+      () => annotationFocusTokenRef.current,
+    );
+  }, []);
+  const pendingAnnotationKeys = useMemo(
+    () =>
+      new Set(
+        (pendingComposerSnapshot?.annotations ?? []).map(
+          (annotation) => `${annotation.id}:${annotation.revision}`,
+        ),
+      ),
+    [pendingComposerSnapshot],
+  );
+  useEffect(() => {
+    setEditingAnnotationId(null);
+    setEditingAnnotationComment("");
+    annotationEditButtonRefs.current.clear();
+  }, [selectedThreadId]);
   const [conversationFocusSource, setConversationFocusSource] = useState<
     "external" | "search"
   >("external");
@@ -1870,63 +1939,153 @@ export function ConversationPanel({
               className="composer-annotation-strip"
               aria-label="Conversation annotations"
             >
-              {draftAnnotations.map((annotation) => (
-                <div
-                  key={annotation.id}
-                  className="composer-annotation-card"
-                >
-                  <button
-                    type="button"
-                    className="composer-annotation-open"
-                    aria-label="Reopen annotation"
-                    onClick={() => onReopenDraftAnnotation(annotation)}
+              {draftAnnotations.map((annotation) => {
+                const isEditing = editingAnnotationId === annotation.id;
+                const isSnapshot = pendingAnnotationKeys.has(
+                  `${annotation.id}:${annotation.revision}`,
+                );
+                const selectionText = isAppDomAnnotationDraft(annotation)
+                  ? annotation.selections
+                      .slice()
+                      .sort((left, right) => left.ordinal - right.ordinal)
+                      .map(
+                        (selection) =>
+                          `#${selection.ordinal} ${selection.summary}`,
+                      )
+                      .join(" · ")
+                  : annotation.selections
+                      .map((selection) => selection.summary)
+                      .join(" · ");
+                return (
+                  <div
+                    key={annotation.id}
+                    className={`composer-annotation-card ${
+                      isSnapshot ? "is-sending-snapshot" : "is-unsent"
+                    }`}
                   >
-                    <span className="composer-annotation-title">
-                      {annotation.source.type === "browser_dom"
-                        ? annotation.source.page.title ||
-                          annotation.source.page.url
-                        : "Morpheus UI"}
-                    </span>
-                    <span className="composer-annotation-meta">
-                      {annotation.source.type === "browser_dom"
-                        ? `Browser DOM · Tab ${annotation.source.browserTabId}`
-                        : "App DOM"}{" "}
-                      ·{" "}
-                      {annotation.selections.length}{" "}
-                      {annotation.selections.length === 1
-                        ? "selection"
-                        : "selections"}
-                    </span>
-                    <span className="composer-annotation-comment">
-                      {annotation.comment || "No draft comment"}
-                    </span>
-                    {isAppDomAnnotationDraft(annotation) ? (
-                      <span className="composer-annotation-selections">
-                        {annotation.selections
-                          .slice()
-                          .sort(
-                            (left, right) => left.ordinal - right.ordinal,
-                          )
-                          .map(
-                            (selection) =>
-                              `#${selection.ordinal} ${selection.summary} — ${
-                                selection.comment || "No comment"
-                              }`,
-                          )
-                          .join(" · ")}
+                    <div className="composer-annotation-main">
+                      <span className="composer-annotation-title">
+                        {annotation.source.type === "browser_dom"
+                          ? annotation.source.page.title || "Browser"
+                          : "Morpheus UI"}
                       </span>
-                    ) : null}
-                  </button>
-                  <button
-                    type="button"
-                    className="composer-annotation-remove"
-                    aria-label="Remove annotation"
-                    onClick={() => onRemoveDraftAnnotation(annotation)}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
+                      <span className="composer-annotation-meta">
+                        {annotation.source.type === "browser_dom"
+                          ? "Browser"
+                          : "App"}{" "}
+                        · {annotation.selections.length}{" "}
+                        {annotation.selections.length === 1
+                          ? "selection"
+                          : "selections"}
+                        {pendingComposerSnapshot
+                          ? isSnapshot
+                            ? " · Sending snapshot"
+                            : " · Unsent"
+                          : ""}
+                      </span>
+                      <span className="composer-annotation-selections">
+                        {selectionText || "Selection unavailable"}
+                      </span>
+                      {isEditing ? (
+                        <div className="composer-annotation-edit">
+                          <label>
+                            <span>Edit annotation comment</span>
+                            <textarea
+                              autoFocus
+                              maxLength={1_200}
+                              value={editingAnnotationComment}
+                              onChange={(event) =>
+                                setEditingAnnotationComment(event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key !== "Escape") return;
+                                event.preventDefault();
+                                setEditingAnnotationId(null);
+                                restoreAnnotationEditFocus(annotation.id);
+                              }}
+                            />
+                          </label>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onEditDraftAnnotationComment(
+                                  annotation,
+                                  editingAnnotationComment,
+                                );
+                                setEditingAnnotationId(null);
+                                restoreAnnotationEditFocus(annotation.id);
+                              }}
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingAnnotationId(null);
+                                restoreAnnotationEditFocus(annotation.id);
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="composer-annotation-comment">
+                          {annotation.comment || "No comment"}
+                        </span>
+                      )}
+                    </div>
+                    <div className="composer-annotation-actions">
+                      <button
+                        type="button"
+                        className="composer-annotation-open"
+                        aria-label={`Reopen annotation from ${
+                          annotation.source.type === "browser_dom"
+                            ? "Browser"
+                            : "App"
+                        }`}
+                        onClick={() => onReopenDraftAnnotation(annotation)}
+                      >
+                        Reopen
+                      </button>
+                      <button
+                        type="button"
+                        className="composer-annotation-edit-button"
+                        aria-label={`Edit comment for ${annotation.selections[0]?.summary ?? "annotation"}`}
+                        disabled={isSnapshot}
+                        ref={(button) => {
+                          if (button) {
+                            annotationEditButtonRefs.current.set(
+                              annotation.id,
+                              button,
+                            );
+                          } else {
+                            annotationEditButtonRefs.current.delete(
+                              annotation.id,
+                            );
+                          }
+                        }}
+                        onClick={() => {
+                          setEditingAnnotationComment(annotation.comment);
+                          setEditingAnnotationId(annotation.id);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="composer-annotation-remove"
+                        aria-label={`Remove annotation for ${annotation.selections[0]?.summary ?? "selection"}`}
+                        disabled={isSnapshot}
+                        onClick={() => onRemoveDraftAnnotation(annotation)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : null}
           {draftImages.length > 0 ? (

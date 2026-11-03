@@ -238,6 +238,22 @@ export function upsertConversationAnnotationDraft(
   return next;
 }
 
+export function editConversationAnnotationDraftComment(
+  annotations: readonly ConversationAnnotationDraft[],
+  annotationId: string,
+  comment: string,
+) {
+  return annotations.map((annotation) =>
+    annotation.id === annotationId
+      ? {
+          ...annotation,
+          revision: annotation.revision + 1,
+          comment: comment.trim().slice(0, 1_200),
+        }
+      : annotation,
+  );
+}
+
 export function browserAnnotationSelectionFromEvent(
   event: BrowserAnnotationSelectedEvent,
   id = event.selectionId,

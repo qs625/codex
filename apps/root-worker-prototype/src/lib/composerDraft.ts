@@ -107,11 +107,35 @@ export function planSubmittedComposerDraftConsumption(
 ): SubmittedComposerDraftConsumption {
   const currentAnnotations = currentDraft.annotations ?? [];
   const submittedAnnotations = submittedDraft.annotations ?? [];
+  const consumesText = currentDraft.text.startsWith(submittedDraft.text);
+  const consumesSkills = hasSkillPrefix(
+    currentDraft.skills,
+    submittedDraft.skills,
+  );
+  const consumesImages = hasImagePrefix(
+    currentDraft.images,
+    submittedDraft.images,
+  );
+  const consumedAnnotationKeys = new Set(
+    submittedAnnotations.map(annotationSnapshotKey),
+  );
+  const consumedAnnotations = currentAnnotations.filter((annotation) =>
+    consumedAnnotationKeys.has(annotationSnapshotKey(annotation)),
+  );
+  const remainingAnnotations = currentAnnotations.filter(
+    (annotation) =>
+      !consumedAnnotationKeys.has(annotationSnapshotKey(annotation)),
+  );
+  const didConsumeText = consumesText && submittedDraft.text.length > 0;
+  const didConsumeSkills =
+    consumesSkills && submittedDraft.skills.length > 0;
+  const didConsumeImages =
+    consumesImages && submittedDraft.images.length > 0;
   if (
-    !currentDraft.text.startsWith(submittedDraft.text) ||
-    !hasSkillPrefix(currentDraft.skills, submittedDraft.skills) ||
-    !hasImagePrefix(currentDraft.images, submittedDraft.images) ||
-    !hasAnnotationPrefix(currentAnnotations, submittedAnnotations)
+    !didConsumeText &&
+    !didConsumeSkills &&
+    !didConsumeImages &&
+    consumedAnnotations.length === 0
   ) {
     return {
       remainingDraft: currentDraft,
@@ -119,21 +143,25 @@ export function planSubmittedComposerDraftConsumption(
       consumedAnnotations: [],
     };
   }
-
   const remainingDraft = {
-    text: currentDraft.text.slice(submittedDraft.text.length),
-    skills: currentDraft.skills.slice(submittedDraft.skills.length),
-    images: currentDraft.images.slice(submittedDraft.images.length),
+    text: consumesText
+      ? currentDraft.text.slice(submittedDraft.text.length)
+      : currentDraft.text,
+    skills: consumesSkills
+      ? currentDraft.skills.slice(submittedDraft.skills.length)
+      : currentDraft.skills,
+    images: consumesImages
+      ? currentDraft.images.slice(submittedDraft.images.length)
+      : currentDraft.images,
     ...(currentDraft.annotations || submittedDraft.annotations
       ? {
-          annotations: currentAnnotations.slice(submittedAnnotations.length),
+          annotations: remainingAnnotations,
         }
       : {}),
   };
-  const consumedImages = currentDraft.images.slice(
-    0,
-    submittedDraft.images.length,
-  );
+  const consumedImages = consumesImages
+    ? currentDraft.images.slice(0, submittedDraft.images.length)
+    : [];
 
   return {
     remainingDraft:
@@ -144,20 +172,12 @@ export function planSubmittedComposerDraftConsumption(
         ? null
         : remainingDraft,
     consumedImages,
-    consumedAnnotations: submittedAnnotations,
+    consumedAnnotations,
   };
 }
 
-function hasAnnotationPrefix(
-  current: ConversationAnnotationDraft[],
-  submitted: ConversationAnnotationDraft[],
-) {
-  return submitted.every(
-    (annotation, index) =>
-      current[index]?.id === annotation.id &&
-      current[index]?.threadId === annotation.threadId &&
-      current[index]?.revision === annotation.revision,
-  );
+function annotationSnapshotKey(annotation: ConversationAnnotationDraft) {
+  return `${annotation.threadId}\u0000${annotation.id}\u0000${annotation.revision}`;
 }
 
 export function consumeSubmittedComposerDraft(

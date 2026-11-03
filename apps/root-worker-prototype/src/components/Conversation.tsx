@@ -462,7 +462,11 @@ export const MessageRow = memo(function MessageRow({
       </div>
       <div className="message-main">
         <div className="message-head">
-          {firstEntry.author ? <strong>{firstEntry.author}</strong> : null}
+          {firstEntry.role === "user" ? (
+            <strong>You</strong>
+          ) : firstEntry.author ? (
+            <strong>{firstEntry.author}</strong>
+          ) : null}
           <span>{entries.at(-1)?.timestamp ?? firstEntry.timestamp}</span>
         </div>
         <div className="message-stack">
@@ -512,7 +516,12 @@ function renderMessageEntryContent(
     const display = annotationDisplayContent(annotation);
     return (
       <section className="conversation-annotation-audit">
-        <p>{display.body}</p>
+        {display.selections.map((selection, index) => (
+          <blockquote key={`${annotation.id}:selection:${index}`}>
+            {selection}
+          </blockquote>
+        ))}
+        {display.comment ? <p>{display.comment}</p> : null}
         <footer>{display.sourceLabel}</footer>
       </section>
     );
@@ -741,6 +750,10 @@ function InterAgentMessageRow({
   const isExpanded = hasLongContent && isOpen;
   const displaysFullContent = !hasLongContent || isExpanded;
   const contentId = `inter-agent-content-${entry.id}`;
+  const incoming = presentation.direction === "incoming";
+  const neutral = presentation.direction === "event";
+  const lifecycle =
+    presentation.kind === "status" || presentation.kind === "completion";
   return (
     <article
       className={`message-row message-row-agent inter-agent-message inter-agent-message-${presentation.direction}`}
@@ -749,6 +762,13 @@ function InterAgentMessageRow({
       data-tool-category="multiAgent"
       data-conversation-entry-ids={entry.id}
       data-conversation-entry-count="1"
+      aria-label={
+        incoming
+          ? `From ${presentation.primaryPath}`
+          : neutral
+            ? `Direction unknown for ${presentation.primaryPath}`
+          : `To ${presentation.targetPaths.join(", ")}`
+      }
     >
       <div
         className="message-avatar agent"
@@ -758,8 +778,8 @@ function InterAgentMessageRow({
         <RobotIcon />
       </div>
       <div className="message-main inter-agent-message-main">
-        <div className="message-stack">
-          <div className="message-bubble">
+        {incoming || neutral ? (
+          <div className="inter-agent-byline">
             <button
               type="button"
               className="inter-agent-mention"
@@ -777,6 +797,43 @@ function InterAgentMessageRow({
             >
               {presentation.title}
             </button>
+            {!lifecycle ? <time>{entry.timestamp}</time> : null}
+          </div>
+        ) : null}
+        <div className="message-stack">
+          <div
+            className={
+              lifecycle
+                ? "message-bubble inter-agent-lifecycle"
+                : "message-bubble"
+            }
+          >
+            {!incoming && !neutral ? (
+              <button
+                type="button"
+                className="inter-agent-mention"
+                data-agent-path={presentation.primaryPath}
+                title={`Open ${presentation.primaryPath}`}
+                disabled={!presentation.agentThreadId || !onNavigateToAgent}
+                onClick={() => {
+                  if (presentation.agentThreadId) {
+                    onNavigateToAgent?.(
+                      presentation.agentThreadId,
+                      presentation.primaryPath,
+                    );
+                  }
+                }}
+              >
+                {presentation.title}
+              </button>
+            ) : null}
+            {lifecycle && presentation.status ? (
+              <div className="inter-agent-lifecycle-status" role="status">
+                <span aria-hidden="true">●</span>
+                <strong>{presentation.status}</strong>
+                <time>{entry.timestamp}</time>
+              </div>
+            ) : null}
             <div
               id={contentId}
               className={`inter-agent-message-content ${
@@ -801,20 +858,40 @@ function InterAgentMessageRow({
                 />
               ) : (
                 <div className="inter-agent-content-text">
-                  <MarkdownContent
-                    text={interAgentContentText(
-                      presentation.body ?? "",
-                      displaysFullContent,
-                      1_200,
-                    )}
-                    linkTabIndex={0}
-                    onOpenUserLink={onOpenUserLink}
-                  />
+                  {presentation.body ? (
+                    <MarkdownContent
+                      text={interAgentContentText(
+                        presentation.body,
+                        displaysFullContent,
+                        1_200,
+                      )}
+                      linkTabIndex={0}
+                      onOpenUserLink={onOpenUserLink}
+                    />
+                  ) : null}
                 </div>
               )}
             </div>
+            {!incoming && !lifecycle && presentation.status ? (
+              <div
+                className={`inter-agent-delivery inter-agent-delivery-${toolStatusClass(
+                  entry.toolStatus,
+                )}`}
+                role="status"
+              >
+                {toolStatusClass(entry.toolStatus) === "blocked"
+                  ? "Delivery failed"
+                  : toolStatusClass(entry.toolStatus) === "doing"
+                    ? "Delivering"
+                    : "Delivered"}
+              </div>
+            ) : null}
           </div>
-          <div className="inter-agent-message-controls">
+          <div
+            className={`inter-agent-message-controls ${
+              incoming || neutral ? "incoming" : ""
+            }`}
+          >
             <button
               type="button"
               className="inter-agent-inspect"

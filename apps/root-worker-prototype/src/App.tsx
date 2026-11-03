@@ -84,6 +84,7 @@ import {
 } from "./lib/images";
 import type { OpenUserLink } from "./lib/markdown";
 import {
+  editConversationAnnotationDraftComment,
   upsertConversationAnnotationDraft,
   type AppDomAnnotationDraft,
   type BrowserAnnotationDraft,
@@ -434,6 +435,10 @@ function App() {
   const [composerDraftsByThreadId, setComposerDraftsByThreadId] =
     useState<ComposerDraftsByThreadId>({});
   const [isSending, setIsSending] = useState(false);
+  const [pendingComposerSubmission, setPendingComposerSubmission] = useState<{
+    threadId: string;
+    draft: ComposerDraft;
+  } | null>(null);
   const [isStoppingTurn, setIsStoppingTurn] = useState(false);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [isSelectedThreadHydrationStale, setIsSelectedThreadHydrationStale] =
@@ -2061,24 +2066,30 @@ function App() {
       return { accepted: false } as const;
     }
     const threadForSend = threadWithRunConfigForSubmit(threadId, thread);
+    setPendingComposerSubmission({ threadId, draft });
+    const completion = submitThreadMessage({
+      attempt,
+      thread: threadForSend,
+      threadId,
+      submissionGate,
+      sendMessage: async (payload) =>
+        (await window.codexDesktop.sendMessage(payload)) as {
+          turn?: Turn | null;
+        },
+      applyTurn: (targetThreadId, turn) => {
+        updateInitializedThreadLocally(targetThreadId, (currentThread) =>
+          updateThreadTurnSnapshot(currentThread, turn),
+        );
+      },
+      consumeDraft,
+    }).finally(() => {
+      setPendingComposerSubmission((current) =>
+        current?.draft === draft ? null : current,
+      );
+    });
     return {
       accepted: true,
-      completion: submitThreadMessage({
-        attempt,
-        thread: threadForSend,
-        threadId,
-        submissionGate,
-        sendMessage: async (payload) =>
-          (await window.codexDesktop.sendMessage(payload)) as {
-            turn?: Turn | null;
-          },
-        applyTurn: (targetThreadId, turn) => {
-          updateInitializedThreadLocally(targetThreadId, (currentThread) =>
-            updateThreadTurnSnapshot(currentThread, turn),
-          );
-        },
-        consumeDraft,
-      }),
+      completion,
     } as const;
   }
 
@@ -2100,6 +2111,20 @@ function App() {
       ...draft,
       annotations: (draft.annotations ?? []).filter(
         (candidate) => candidate.id !== annotation.id,
+      ),
+    }));
+  }
+
+  function editDraftAnnotationComment(
+    annotation: ConversationAnnotationDraft,
+    comment: string,
+  ) {
+    updateComposerDraftForThread(annotation.threadId, (draft) => ({
+      ...draft,
+      annotations: editConversationAnnotationDraftComment(
+        draft.annotations ?? [],
+        annotation.id,
+        comment,
       ),
     }));
   }
@@ -3901,6 +3926,11 @@ function App() {
                 conversationCells={conversationCells}
                 conversationScrollRef={conversationScrollRef}
                 composerDraft={selectedComposerDraft}
+                pendingComposerSnapshot={
+                  pendingComposerSubmission?.threadId === selectedThreadId
+                    ? pendingComposerSubmission.draft
+                    : null
+                }
                 focusedConversationItem={null}
                 imageInputRef={imageInputRef}
                 isHydrationStale={isSelectedThreadHydrationStale}
@@ -3930,6 +3960,9 @@ function App() {
                 onPauseGoal={pauseCurrentThreadGoal}
                 onRemoveDraftAnnotation={
                   removeDraftAnnotation
+                }
+                onEditDraftAnnotationComment={
+                  editDraftAnnotationComment
                 }
                 onRemoveDraftImage={removeDraftImage}
                 onRemoveDraftSkill={removeDraftSkill}

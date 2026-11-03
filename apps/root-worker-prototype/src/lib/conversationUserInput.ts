@@ -36,7 +36,8 @@ export function annotationDisplayContent(
   annotation: ConversationAnnotationUserInput,
 ) {
   return {
-    body: annotation.comment.trim() || "Annotation",
+    selections: annotation.selections.map((selection) => selection.summary),
+    comment: annotation.comment.trim(),
     sourceLabel:
       annotation.source.type === "browser_dom" ? "Browser" : "App",
   };
