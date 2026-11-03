@@ -517,7 +517,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
 
   assert.match(
     helperSource,
-    /func exactForegroundRecipient\([\s\S]*focused\?\.processIdentifier \?\? workspace\?\.processIdentifier[\s\S]*foregroundPid == target\.processIdentifier[\s\S]*focusedWindowId == windowId[\s\S]*workspace-frontmost-application[\s\S]*system-focused-application[\s\S]*direct-application-focused-exact-window/,
+    /func resolveForegroundTransition\([\s\S]*if available\.contains\(targetPid\)[\s\S]*resolution = "target"[\s\S]*resolution = "unexpected"[\s\S]*resolution = "transition"[\s\S]*func exactForegroundRecipientIsVerified\([\s\S]*foregroundResolution == "target"[\s\S]*focusedWindowId == targetWindowId[\s\S]*func exactForegroundRecipient\([\s\S]*systemFocusedPid: focused\?\.processIdentifier[\s\S]*workspaceFrontmostPid: workspace\?\.processIdentifier[\s\S]*foregroundResolution: foreground\.resolution[\s\S]*direct-application-focused-exact-window/,
   );
   assert.match(
     helperSource,
@@ -616,7 +616,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
   assert.match(
     helperSource,
-    /let activationDeadline = Date\(\)\.addingTimeInterval\(1\.5\)[\s\S]*foregroundPid != targetPid[\s\S]*foregroundPid != sourceForegroundPid[\s\S]*unexpectedForegroundObserved = true[\s\S]*primaryProofDeadline[\s\S]*detectUnexpectedForeground: true[\s\S]*requestJxaBundleActivation\([\s\S]*requestSystemEventsActivation\([\s\S]*detectUnexpectedForeground: true/,
+    /let activationDeadline = Date\(\)\.addingTimeInterval\(1\.5\)[\s\S]*latestForeground = currentForegroundTransition\([\s\S]*targetOwnsForeground = latestForeground\.resolution == "target"[\s\S]*targetEverOwnedForeground \|\| targetOwnsForeground[\s\S]*latestForeground\.resolution == "unexpected"[\s\S]*unexpectedForegroundObserved = true[\s\S]*primaryProofDeadline[\s\S]*detectUnexpectedForeground: true[\s\S]*requestJxaBundleActivation\([\s\S]*requestSystemEventsActivation\([\s\S]*detectUnexpectedForeground: true/,
   );
   assert.match(
     helperSource,
@@ -676,12 +676,12 @@ test("Swift act transactions own controlled activation and one best-effort sourc
   );
   assert.match(
     helperSource,
-    /func partialForegroundRecipient\(targetPid: pid_t\) -> Bool[\s\S]*systemFocused\?\.processIdentifier \?\?[\s\S]*NSWorkspace\.shared\.frontmostApplication\?\.processIdentifier[\s\S]*== targetPid[\s\S]*focusedWindowElement\(pid: targetPid\) != nil/,
+    /func partialForegroundRecipient\(targetPid: pid_t\) -> Bool[\s\S]*currentForegroundTransition\([\s\S]*resolution == "target"[\s\S]*focusedWindowElement\(pid: targetPid\) != nil/,
   );
   assert.doesNotMatch(helperSource, /activateIgnoringOtherApps/);
   assert.match(
     helperSource,
-    /func mcpCompactActivationStage\([\s\S]*"permissionClassification"[\s\S]*func mcpCompactForegroundLeaseActivation\([\s\S]*for stage in \["primary", "jxa", "fallback"\][\s\S]*"targetEverOwnedForeground"[\s\S]*func mcpCompactActionResult\([\s\S]*foregroundLease\["activation"\][\s\S]*mcpCompactForegroundLeaseActivation/,
+    /func mcpCompactActivationStage\([\s\S]*"permissionClassification"[\s\S]*func mcpCompactForegroundLeaseActivation\([\s\S]*for stage in \["primary", "jxa", "fallback"\][\s\S]*"targetEverOwnedForeground"[\s\S]*"systemFocusedPid"[\s\S]*"workspaceFrontmostPid"[\s\S]*"disagreement"[\s\S]*func mcpCompactActionResult\([\s\S]*foregroundLease\["activation"\][\s\S]*mcpCompactForegroundLeaseActivation/,
   );
 });
 
@@ -1163,6 +1163,92 @@ struct Probe {
         targetStillMatches: false,
         targetEverOwnedForeground: false,
         unexpectedForegroundObserved: false
+      ),
+    ]
+    let foregroundCases: [String: ForegroundTransitionResolution] = [
+      "axSourceWorkspaceTarget": resolveForegroundTransition(
+        systemFocusedPid: 7,
+        workspaceFrontmostPid: 42,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "axTargetWorkspaceSource": resolveForegroundTransition(
+        systemFocusedPid: 42,
+        workspaceFrontmostPid: 7,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "bothTarget": resolveForegroundTransition(
+        systemFocusedPid: 42,
+        workspaceFrontmostPid: 42,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "bothThirdParty": resolveForegroundTransition(
+        systemFocusedPid: 99,
+        workspaceFrontmostPid: 99,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "axThirdWorkspaceTarget": resolveForegroundTransition(
+        systemFocusedPid: 99,
+        workspaceFrontmostPid: 42,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "sourceThirdTransition": resolveForegroundTransition(
+        systemFocusedPid: 7,
+        workspaceFrontmostPid: 99,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "bothSource": resolveForegroundTransition(
+        systemFocusedPid: 7,
+        workspaceFrontmostPid: 7,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "bothUnknown": resolveForegroundTransition(
+        systemFocusedPid: nil,
+        workspaceFrontmostPid: nil,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "differentThirdParties": resolveForegroundTransition(
+        systemFocusedPid: 98,
+        workspaceFrontmostPid: 99,
+        targetPid: 42,
+        sourcePid: 7
+      ),
+      "nilSourceSingleThird": resolveForegroundTransition(
+        systemFocusedPid: 99,
+        workspaceFrontmostPid: nil,
+        targetPid: 42,
+        sourcePid: nil
+      ),
+    ]
+    let foregroundResolutions = foregroundCases.mapValues {
+      [
+        "resolution": $0.resolution,
+        "disagreement": $0.disagreement,
+      ] as [String: Any]
+    }
+    let transitionThenConverged = [
+      foregroundCases["axSourceWorkspaceTarget"]!.resolution,
+      foregroundCases["bothTarget"]!.resolution,
+    ]
+    let exactRecipientChecks: [String: Bool] = [
+      "exact": exactForegroundRecipientIsVerified(
+        foregroundResolution:
+          foregroundCases["axSourceWorkspaceTarget"]!.resolution,
+        focusedWindowId: 22,
+        targetWindowId: 22
+      ),
+      "windowMismatch": exactForegroundRecipientIsVerified(
+        foregroundResolution:
+          foregroundCases["axSourceWorkspaceTarget"]!.resolution,
+        focusedWindowId: 23,
+        targetWindowId: 22
       ),
     ]
     let activationOutcomes: [String: [String: Any]] = [
@@ -2181,9 +2267,20 @@ struct Probe {
         "retrySafe": true,
         "foregroundLease": [
           "activation": [
-            "code": "activation-target-not-foreground",
-            "retrySafe": true,
-            "targetEverOwnedForeground": false,
+            "code": "activation-reconciliation-required",
+            "retrySafe": false,
+            "reconciliationRequired": true,
+            "targetEverOwnedForeground": true,
+            "foreground": [
+              "resolution": "target",
+              "systemFocusedPid": 7,
+              "workspaceFrontmostPid": 4242,
+              "disagreement": true,
+              "verifiedBy": [
+                "workspace-frontmost-application",
+                "foreground-source-transition",
+              ],
+            ],
             "request": [
               "primary": [
                 "backend": "appkit-accessibility-exact-pid",
@@ -3326,6 +3423,9 @@ struct Probe {
       "missing": missing == nil,
       "jxaEligibility": jxaEligibility,
       "activationRouting": activationRouting,
+      "foregroundResolutions": foregroundResolutions,
+      "transitionThenConverged": transitionThenConverged,
+      "exactRecipientChecks": exactRecipientChecks,
       "activationOutcomes": activationOutcomes,
       "fakePermission": fakePermission,
       "fakeTimeout": fakeTimeout,
@@ -4233,6 +4333,53 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     targetEverForeground: false,
     thirdPartyForeground: false,
   });
+  assert.deepEqual(output.foregroundResolutions, {
+    axSourceWorkspaceTarget: {
+      disagreement: true,
+      resolution: "target",
+    },
+    axTargetWorkspaceSource: {
+      disagreement: true,
+      resolution: "target",
+    },
+    bothTarget: {
+      disagreement: false,
+      resolution: "target",
+    },
+    bothThirdParty: {
+      disagreement: false,
+      resolution: "unexpected",
+    },
+    bothSource: {
+      disagreement: false,
+      resolution: "source",
+    },
+    bothUnknown: {
+      disagreement: false,
+      resolution: "unknown",
+    },
+    differentThirdParties: {
+      disagreement: true,
+      resolution: "transition",
+    },
+    nilSourceSingleThird: {
+      disagreement: false,
+      resolution: "unexpected",
+    },
+    axThirdWorkspaceTarget: {
+      disagreement: true,
+      resolution: "target",
+    },
+    sourceThirdTransition: {
+      disagreement: true,
+      resolution: "transition",
+    },
+  });
+  assert.deepEqual(output.transitionThenConverged, ["target", "target"]);
+  assert.deepEqual(output.exactRecipientChecks, {
+    exact: true,
+    windowMismatch: false,
+  });
   assert.equal(output.activationOutcomes.success.status, "completed");
   assert.equal(output.activationOutcomes.permission.status, "permission-denied");
   assert.equal(output.activationOutcomes.timeout.status, "timeout");
@@ -4419,7 +4566,13 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.contractSamples.failure.recipient, undefined);
   const activation =
     output.contractSamples.activationFailure.result.activation;
-  assert.equal(activation.targetEverOwnedForeground, false);
+  assert.equal(activation.targetEverOwnedForeground, true);
+  assert.deepEqual(activation.foreground, {
+    disagreement: true,
+    resolution: "target",
+    systemFocusedPid: 7,
+    workspaceFrontmostPid: 4242,
+  });
   assert.equal(
     activation.stages.primary.backend,
     "appkit-accessibility-exact-pid",

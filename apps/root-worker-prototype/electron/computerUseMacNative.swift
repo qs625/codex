@@ -1760,27 +1760,122 @@ func unsupportedDispatch(
   json(result)
 }
 
+struct ForegroundTransitionResolution {
+  let resolution: String
+  let systemFocusedPid: pid_t?
+  let workspaceFrontmostPid: pid_t?
+  let disagreement: Bool
+  let verifiedBy: [String]
+}
+
+func resolveForegroundTransition(
+  systemFocusedPid: pid_t?,
+  workspaceFrontmostPid: pid_t?,
+  targetPid: pid_t,
+  sourcePid: pid_t?
+) -> ForegroundTransitionResolution {
+  let available = [systemFocusedPid, workspaceFrontmostPid].compactMap { $0 }
+  let disagreement = systemFocusedPid != nil &&
+    workspaceFrontmostPid != nil &&
+    systemFocusedPid != workspaceFrontmostPid
+  var verifiedBy: [String] = []
+  if systemFocusedPid == targetPid {
+    verifiedBy.append("system-focused-application")
+  }
+  if workspaceFrontmostPid == targetPid {
+    verifiedBy.append("workspace-frontmost-application")
+  }
+  let resolution: String
+  if available.contains(targetPid) {
+    resolution = "target"
+  } else if let sourcePid,
+    !available.isEmpty,
+    available.allSatisfy({ $0 == sourcePid }) {
+    resolution = "source"
+  } else if available.isEmpty {
+    resolution = "unknown"
+  } else {
+    let thirdParty = available.filter {
+      $0 != targetPid && (sourcePid == nil || $0 != sourcePid)
+    }
+    if thirdParty.count == available.count &&
+      Set(thirdParty).count == 1 {
+      resolution = "unexpected"
+    } else {
+      resolution = "transition"
+    }
+  }
+  if disagreement {
+    verifiedBy.append("foreground-source-transition")
+  }
+  return ForegroundTransitionResolution(
+    resolution: resolution,
+    systemFocusedPid: systemFocusedPid,
+    workspaceFrontmostPid: workspaceFrontmostPid,
+    disagreement: disagreement,
+    verifiedBy: verifiedBy
+  )
+}
+
+func currentForegroundTransition(
+  targetPid: pid_t,
+  sourcePid: pid_t?
+) -> ForegroundTransitionResolution {
+  resolveForegroundTransition(
+    systemFocusedPid: accessibilityFocusedApplication()?.processIdentifier,
+    workspaceFrontmostPid:
+      NSWorkspace.shared.frontmostApplication?.processIdentifier,
+    targetPid: targetPid,
+    sourcePid: sourcePid
+  )
+}
+
+func foregroundTransitionEvidence(
+  _ resolution: ForegroundTransitionResolution
+) -> [String: Any] {
+  [
+    "resolution": resolution.resolution,
+    "systemFocusedPid": resolution.systemFocusedPid.map(Int.init) as Any,
+    "workspaceFrontmostPid":
+      resolution.workspaceFrontmostPid.map(Int.init) as Any,
+    "disagreement": resolution.disagreement,
+    "verifiedBy": resolution.verifiedBy,
+  ]
+}
+
+func exactForegroundRecipientIsVerified(
+  foregroundResolution: String,
+  focusedWindowId: Int?,
+  targetWindowId: Int
+) -> Bool {
+  foregroundResolution == "target" &&
+    focusedWindowId == targetWindowId
+}
+
 func exactForegroundRecipient(
   target: NSRunningApplication,
   windowId: Int
 ) -> (ok: Bool, evidence: [String: Any]) {
   let workspace = NSWorkspace.shared.frontmostApplication
   let focused = accessibilityFocusedApplication()
+  let foreground = resolveForegroundTransition(
+    systemFocusedPid: focused?.processIdentifier,
+    workspaceFrontmostPid: workspace?.processIdentifier,
+    targetPid: target.processIdentifier,
+    sourcePid: nil
+  )
   let directFocusedWindow = focusedWindowElement(pid: target.processIdentifier)
   let focusedSummary = directFocusedWindow.map {
     windowSummary($0, pid: target.processIdentifier)
   }
   let focusedWindowId = number(focusedSummary?["windowId"]).map(Int.init)
-  let foregroundPid =
-    focused?.processIdentifier ?? workspace?.processIdentifier
-  let ok = foregroundPid == target.processIdentifier &&
-    focusedWindowId == windowId
-  let verifiedBy = [
-    focused == nil
-      ? "workspace-frontmost-application"
-      : "system-focused-application",
-    "direct-application-focused-exact-window",
-  ]
+  let ok = exactForegroundRecipientIsVerified(
+    foregroundResolution: foreground.resolution,
+    focusedWindowId: focusedWindowId,
+    targetWindowId: windowId
+  )
+  var verifiedBy = foreground.verifiedBy
+  verifiedBy.append("direct-application-focused-exact-window")
   return (
     ok,
     [
@@ -1792,6 +1887,8 @@ func exactForegroundRecipient(
       "systemFocusedPid": focused.map { Int($0.processIdentifier) } as Any,
       "systemFocusedWindowId": focusedWindowId as Any,
       "systemFocusedApplicationLookup": focused == nil ? "unavailable" : "available",
+      "foregroundResolution": foreground.resolution,
+      "foregroundDisagreement": foreground.disagreement,
       "verifiedBy": verifiedBy,
     ]
   )
@@ -2303,12 +2400,17 @@ func foregroundSourceLease() -> ForegroundSourceLease? {
 }
 
 func foregroundSourceApplicationMatches(_ expected: ForegroundSourceLease) -> Bool {
-  let systemFocused = accessibilityFocusedApplication()
-  guard let app = systemFocused ?? NSWorkspace.shared.frontmostApplication else {
+  let foreground = currentForegroundTransition(
+    targetPid: expected.processIdentifier,
+    sourcePid: nil
+  )
+  guard foreground.resolution == "target",
+    let app = NSWorkspace.shared.runningApplications.first(where: {
+      $0.processIdentifier == expected.processIdentifier
+    }) else {
     return false
   }
-  return app.processIdentifier == expected.processIdentifier &&
-    app.bundleIdentifier == expected.bundleIdentifier
+  return app.bundleIdentifier == expected.bundleIdentifier
 }
 
 func foregroundSourceLeaseMatches(_ expected: ForegroundSourceLease) -> Bool {
@@ -2316,9 +2418,14 @@ func foregroundSourceLeaseMatches(_ expected: ForegroundSourceLease) -> Bool {
     let expectedElement = expected.element else {
     return false
   }
-  guard let app =
-      accessibilityFocusedApplication() ??
-      NSWorkspace.shared.frontmostApplication,
+  let foreground = currentForegroundTransition(
+    targetPid: expected.processIdentifier,
+    sourcePid: nil
+  )
+  guard foreground.resolution == "target",
+    let app = NSWorkspace.shared.runningApplications.first(where: {
+      $0.processIdentifier == expected.processIdentifier
+    }),
     app.activationPolicy == .regular,
     let bundleIdentifier = app.bundleIdentifier,
     let focused = focusedWindowElement(pid: app.processIdentifier),
@@ -2354,6 +2461,7 @@ func foregroundSourceLeaseMatches(_ expected: ForegroundSourceLease) -> Bool {
 func activateExactWindowForBoundAction(
   targetPid: pid_t,
   targetProcessStartedAtMs: Int64,
+  sourcePid: pid_t?,
   bundleIdentifier: String,
   windowId: Int,
   expectedGeometry: [String: Double],
@@ -2428,9 +2536,6 @@ func activateExactWindowForBoundAction(
       ]
     )
   }
-  let sourceForegroundPid =
-    accessibilityFocusedApplication()?.processIdentifier ??
-    NSWorkspace.shared.frontmostApplication?.processIdentifier
   let primaryRequest = requestApplicationActivation(
     processIdentifier: targetPid,
     bundleIdentifier: bundleIdentifier
@@ -2443,6 +2548,10 @@ func activateExactWindowForBoundAction(
   var targetOwnsForeground = false
   var targetEverOwnedForeground = false
   var unexpectedForegroundObserved = false
+  var latestForeground = currentForegroundTransition(
+    targetPid: targetPid,
+    sourcePid: sourcePid
+  )
   func proveExactTarget(
     until deadline: Date,
     detectUnexpectedForeground: Bool = false
@@ -2462,16 +2571,15 @@ func activateExactWindowForBoundAction(
         targetStillMatches = false
         return nil
       }
-      let foregroundPid =
-        accessibilityFocusedApplication()?.processIdentifier ??
-        NSWorkspace.shared.frontmostApplication?.processIdentifier
-      targetOwnsForeground = foregroundPid == targetPid
+      latestForeground = currentForegroundTransition(
+        targetPid: targetPid,
+        sourcePid: sourcePid
+      )
+      targetOwnsForeground = latestForeground.resolution == "target"
       targetEverOwnedForeground =
         targetEverOwnedForeground || targetOwnsForeground
       if detectUnexpectedForeground,
-        let foregroundPid,
-        foregroundPid != targetPid,
-        foregroundPid != sourceForegroundPid {
+        latestForeground.resolution == "unexpected" {
         unexpectedForegroundObserved = true
         return nil
       }
@@ -2491,6 +2599,7 @@ func activateExactWindowForBoundAction(
             "activated": true,
             "request": request,
             "targetEverOwnedForeground": targetEverOwnedForeground,
+            "foreground": foregroundTransitionEvidence(latestForeground),
             "recipient": targetProof.evidence,
             "visibility": visibility.evidence,
           ]
@@ -2590,6 +2699,7 @@ func activateExactWindowForBoundAction(
         "message": "The exact target did not acquire foreground; no target dispatch occurred.",
         "request": request,
         "targetEverOwnedForeground": targetEverOwnedForeground,
+        "foreground": foregroundTransitionEvidence(latestForeground),
       ]
     )
   }
@@ -2608,6 +2718,7 @@ func activateExactWindowForBoundAction(
       "request": request,
       "targetEverOwnedForeground": targetEverOwnedForeground,
       "unexpectedForegroundObserved": unexpectedForegroundObserved,
+      "foreground": foregroundTransitionEvidence(latestForeground),
       "recipient": targetProof.evidence,
       "visibility": visibility.evidence,
     ]
@@ -2762,9 +2873,10 @@ func restoreSourceAfterBoundAction(
   var restored = false
   func confirmExactSource(until confirmationDeadline: Date) {
     while !restored && Date() < confirmationDeadline {
-      if (accessibilityFocusedApplication()?.processIdentifier ??
-          NSWorkspace.shared.frontmostApplication?.processIdentifier) ==
-          original.processIdentifier,
+      if currentForegroundTransition(
+          targetPid: original.processIdentifier,
+          sourcePid: targetPid
+        ).resolution == "target",
         let freshSelection = resolveForegroundSourceWindow(original) {
         _ = AXUIElementPerformAction(
           freshSelection.element,
@@ -2811,9 +2923,10 @@ func restoreSourceAfterBoundAction(
 }
 
 func partialForegroundRecipient(targetPid: pid_t) -> Bool {
-  let systemFocused = accessibilityFocusedApplication()
-  return (systemFocused?.processIdentifier ??
-      NSWorkspace.shared.frontmostApplication?.processIdentifier) == targetPid &&
+  currentForegroundTransition(
+    targetPid: targetPid,
+    sourcePid: nil
+  ).resolution == "target" &&
     focusedWindowElement(pid: targetPid) != nil
 }
 
@@ -7116,6 +7229,7 @@ func mcpRunAction(
       let activation = activateExactWindowForBoundAction(
         targetPid: targetPid,
         targetProcessStartedAtMs: targetProcessStartedAtMs,
+        sourcePid: foregroundLeaseOriginal?.processIdentifier,
         bundleIdentifier: bundleIdentifier,
         windowId: targetWindowId,
         expectedGeometry: expectedGeometry,
@@ -8845,6 +8959,18 @@ func mcpCompactForegroundLeaseActivation(
     "code",
   ] {
     mcpAssign(&compact, key, value[key])
+  }
+  if let foreground = value["foreground"] as? [String: Any] {
+    var compactForeground: [String: Any] = [:]
+    for key in [
+      "resolution",
+      "systemFocusedPid",
+      "workspaceFrontmostPid",
+      "disagreement",
+    ] {
+      mcpAssign(&compactForeground, key, foreground[key])
+    }
+    mcpAssign(&compact, "foreground", compactForeground)
   }
   return mcpPrunedJsonObject(compact)
 }
