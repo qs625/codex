@@ -30,6 +30,7 @@ const {
   resolveNewThreadProjectScopedOptions,
   resolveNewThreadProviderControls,
   resolveNewThreadStartParamsForProject,
+  restoreAnnotationEditButtonFocus,
 } = await import("./Panels");
 
 type ReactElementProps = {
@@ -575,6 +576,44 @@ test("ConversationPanel distinguishes immutable sending annotations from editabl
   assert.doesNotMatch(
     markup,
     /aria-label="Edit comment for B" disabled=""/,
+  );
+});
+
+test("annotation edit focus restoration targets the exact annotation", () => {
+  const focused: string[] = [];
+  const buttons = new Map([
+    ["annotation-a", { focus: () => focused.push("annotation-a") }],
+    ["annotation-b", { focus: () => focused.push("annotation-b") }],
+  ]);
+  const scheduled: Array<() => void> = [];
+
+  restoreAnnotationEditButtonFocus(
+    buttons,
+    "annotation-b",
+    (callback) => scheduled.push(callback),
+  );
+
+  assert.deepEqual(focused, []);
+  assert.equal(scheduled.length, 1);
+  scheduled[0]?.();
+  assert.deepEqual(focused, ["annotation-b"]);
+});
+
+test("annotation Save, Cancel, and Escape restore focus without crossing threads", () => {
+  const source = readFileSync(new URL("./Panels.tsx", import.meta.url), "utf8");
+
+  assert.equal(
+    [...source.matchAll(/restoreAnnotationEditFocus\(annotation\.id\)/g)]
+      .length,
+    3,
+  );
+  assert.match(
+    source,
+    /useEffect\(\(\) => \{\s*setEditingAnnotationId\(null\);\s*setEditingAnnotationComment\(""\);\s*annotationEditButtonRefs\.current\.clear\(\);\s*\}, \[selectedThreadId\]\);/,
+  );
+  assert.match(
+    source,
+    /ref=\{\(button\) => \{[\s\S]*annotationEditButtonRefs\.current\.set\(\s*annotation\.id,\s*button,[\s\S]*annotationEditButtonRefs\.current\.delete\(\s*annotation\.id,/,
   );
 });
 

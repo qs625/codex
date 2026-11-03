@@ -741,6 +741,124 @@ test("accepted annotation renders selection then comment then light source", () 
   assert.doesNotMatch(markup, /tab-1|session-1|button#save|example\.com/);
 });
 
+test("text and accepted annotations render as independent authored timeline rows", () => {
+  const annotation = (
+    id: string,
+    summary: string,
+    comment: string,
+    source: "browser_dom" | "app_dom",
+  ) => ({
+    type: "conversationAnnotation" as const,
+    id,
+    destinationThreadId: "thread-1",
+    source:
+      source === "browser_dom"
+        ? {
+            type: "browser_dom" as const,
+            browserTabId: `tab-${id}`,
+            annotationSessionId: `session-${id}`,
+            pageUrl: `https://example.com/${id}`,
+            pageTitle: id,
+          }
+        : {
+            type: "app_dom" as const,
+            surface: "morpheus_app" as const,
+          },
+    comment,
+    selections: [
+      source === "browser_dom"
+        ? {
+            type: "browser_dom" as const,
+            id: `selection-${id}`,
+            summary,
+            selectorHint: `#${id}`,
+            role: "button",
+          }
+        : {
+            type: "app_dom" as const,
+            id: `selection-${id}`,
+            ordinal: 1,
+            summary,
+            comment,
+            descriptor: {
+              surface: "morpheus_app" as const,
+              region: "conversation" as const,
+              tag: "article",
+              role: null,
+              label: summary,
+              textExcerpt: null,
+              ancestryHints: [],
+            },
+          },
+    ],
+  });
+  const thread = {
+    id: "thread-1",
+    sessionId: "session-1",
+    forkedFromId: null,
+    preview: "",
+    ephemeral: false,
+    modelProvider: "openai",
+    model: "gpt-5",
+    reasoningEffort: null,
+    createdAt: 1,
+    updatedAt: 1,
+    lifecycleStatus: { type: "active", activeFlags: [] },
+    path: null,
+    cwd: "/tmp",
+    cliVersion: "test",
+    source: "cli",
+    threadSource: null,
+    agentNickname: null,
+    agentRole: null,
+    gitInfo: null,
+    name: null,
+    skills: [],
+    turns: [
+      {
+        id: "turn-1",
+        items: [
+          {
+            type: "userMessage",
+            id: "durable-user-message",
+            content: [
+              { type: "text", text: "ordinary text", text_elements: [] },
+              annotation("browser-note", "Browser selection", "Browser note", "browser_dom"),
+              annotation("app-note", "App selection", "App note", "app_dom"),
+            ],
+          },
+        ],
+        itemsView: "full",
+        status: "completed",
+        error: null,
+        startedAt: 1,
+        completedAt: 1,
+        durationMs: 0,
+      },
+    ],
+  } satisfies Thread;
+  const { cells } = buildConversationState(thread);
+  const markup = renderToStaticMarkup(
+    <>
+      {cells.map((cell) => (
+        <MessageRow key={cell.id} entries={cell.entries} />
+      ))}
+    </>,
+  );
+
+  assert.equal(cells.length, 3);
+  assert.equal(
+    [...markup.matchAll(/class="message-row message-row-user"/g)].length,
+    3,
+  );
+  assert.equal([...markup.matchAll(/<strong>You<\/strong>/g)].length, 3);
+  assert.ok(markup.indexOf("ordinary text") < markup.indexOf("Browser selection"));
+  assert.ok(markup.indexOf("Browser selection") < markup.indexOf("App selection"));
+  assert.match(markup, /Browser note[\s\S]*<footer>Browser<\/footer>/);
+  assert.match(markup, /App note[\s\S]*<footer>App<\/footer>/);
+  assert.doesNotMatch(markup, /tab-browser-note|session-browser-note|example\.com|#browser-note/);
+});
+
 test("message rows render URL-backed generated image attachments as images", () => {
   const imageUrl = "data:image/png;base64,cG5n";
   const markup = renderToStaticMarkup(

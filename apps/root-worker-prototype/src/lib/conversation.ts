@@ -193,7 +193,12 @@ export function buildConversationState(
       turnItems = turn.items.slice(firstItemIndex);
     }
 
-    for (const item of turnItems) {
+    for (
+      let turnItemIndex = 0;
+      turnItemIndex < turnItems.length;
+      turnItemIndex += 1
+    ) {
+      const item = turnItems[turnItemIndex]!;
       if (
         item.type === "injectedContext" &&
         (item.kind !== "compactionBoundary" ||
@@ -233,6 +238,10 @@ export function buildConversationState(
         : undefined;
       const rebuiltEntries =
         displayItem.type !== "contextCompaction" &&
+        !(
+          displayItem.type === "collabAgentMessage" &&
+          displayItem.operation === "childCompletion"
+        ) &&
         previousFlatItem &&
         previousFlatItem.id === displayItem.id &&
         previousFlatItem.item === displayItem &&
@@ -242,6 +251,10 @@ export function buildConversationState(
               author,
               timestamp,
               commandLookup,
+              suppressLegacyChildCompletion:
+                displayItem.type === "collabAgentMessage" &&
+                displayItem.operation === "childCompletion" &&
+                hasAdjacentMatchingCollabStatus(turnItems, turnItemIndex),
             }).map((entry) => ({
               ...entry,
               turnId: turn.id,
@@ -635,41 +648,16 @@ function buildConversationItemEntries(
     author,
     timestamp,
     commandLookup,
+    suppressLegacyChildCompletion = false,
   }: {
     author: string;
     timestamp: string;
     commandLookup: Map<string, string>;
+    suppressLegacyChildCompletion?: boolean;
   },
 ): ConversationEntry[] {
   if (item.type === "userMessage") {
-    const attachments = attachmentsFromUserInput(item.content);
-    const text = formatUserInputContent(item.content);
-    const entries: ConversationEntry[] = text
-      ? [{
-        id: item.id,
-        kind: "message" as const,
-        author: "You",
-        role: "user" as const,
-        text,
-        timestamp,
-        attachments,
-      }]
-      : [];
-    for (const [index, annotation] of annotationsFromUserInput(
-      item.content,
-    ).entries()) {
-      entries.push({
-        id: `${item.id}:annotation:${index}`,
-        kind: "message",
-        author: "You",
-        role: "user",
-        text: "",
-        timestamp,
-        attachments: [],
-        annotation,
-      });
-    }
-    return entries;
+    return buildUserMessageEntries(item, timestamp);
   }
 
   if (item.type === "agentMessage") {
@@ -821,7 +809,10 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "collabAgentMessage") {
-    if (item.operation === "childCompletion") {
+    if (
+      item.operation === "childCompletion" &&
+      suppressLegacyChildCompletion
+    ) {
       return [];
     }
     return [
@@ -1183,6 +1174,100 @@ function buildConversationItemEntries(
       attachments: [],
     },
   ];
+}
+
+function buildUserMessageEntries(
+  item: Extract<ThreadItem, { type: "userMessage" }>,
+  timestamp: string,
+) {
+  const annotations = annotationsFromUserInput(item.content);
+  if (annotations.length === 0) {
+    const text = formatUserInputContent(item.content);
+    return text
+      ? [buildOrdinaryUserMessageEntry(item.id, item.content, timestamp)]
+      : [];
+  }
+
+  const entries: ConversationEntry[] = [];
+  let ordinaryStartIndex = 0;
+  const flushOrdinaryInputs = (endIndex: number) => {
+    if (ordinaryStartIndex >= endIndex) {
+      return;
+    }
+    const inputs = item.content.slice(ordinaryStartIndex, endIndex);
+    if (formatUserInputContent(inputs)) {
+      entries.push(
+        buildOrdinaryUserMessageEntry(
+          `${item.id}:content:${ordinaryStartIndex}`,
+          inputs,
+          timestamp,
+        ),
+      );
+    }
+  };
+
+  item.content.forEach((input, inputIndex) => {
+    if (input.type !== "conversationAnnotation") {
+      return;
+    }
+    flushOrdinaryInputs(inputIndex);
+    const annotation = annotationsFromUserInput([input])[0];
+    if (annotation) {
+      entries.push({
+        id: `${item.id}:annotation:${inputIndex}`,
+        kind: "message",
+        author: "You",
+        role: "user",
+        text: "",
+        timestamp,
+        attachments: [],
+        annotation,
+      });
+    }
+    ordinaryStartIndex = inputIndex + 1;
+  });
+  flushOrdinaryInputs(item.content.length);
+  return entries;
+}
+
+function buildOrdinaryUserMessageEntry(
+  id: string,
+  content: Extract<ThreadItem, { type: "userMessage" }>["content"],
+  timestamp: string,
+): ConversationEntry {
+  return {
+    id,
+    kind: "message",
+    author: "You",
+    role: "user",
+    text: formatUserInputContent(content),
+    timestamp,
+    attachments: attachmentsFromUserInput(content),
+  };
+}
+
+function hasAdjacentMatchingCollabStatus(
+  items: ThreadItem[],
+  itemIndex: number,
+) {
+  const message = items[itemIndex];
+  if (
+    !message ||
+    message.type !== "collabAgentMessage" ||
+    message.operation !== "childCompletion" ||
+    !message.senderThreadId
+  ) {
+    return false;
+  }
+  return [items[itemIndex - 1], items[itemIndex + 1]].some(
+    (candidate) =>
+      candidate?.type === "collabAgentStatusUpdate" &&
+      candidate.lifecycleStatus.lifecycleStatus.type === "final" &&
+      candidate.senderThreadId === message.senderThreadId &&
+      candidate.senderPath === message.senderPath &&
+      candidate.recipientThreadId === message.recipientThreadId &&
+      candidate.recipientPath === message.recipientPath,
+  );
 }
 
 function summarizeConversationArtifact(

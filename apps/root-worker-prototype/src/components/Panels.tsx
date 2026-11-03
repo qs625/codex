@@ -99,6 +99,19 @@ import type {
 type GoalActionKind = "set" | "pause" | "resume" | "clear";
 const EMPTY_MODEL_PROVIDERS: string[] = [];
 
+export function restoreAnnotationEditButtonFocus(
+  buttonsByAnnotationId: ReadonlyMap<
+    string,
+    Pick<HTMLButtonElement, "focus">
+  >,
+  annotationId: string,
+  schedule: (callback: () => void) => void = (callback) => {
+    window.setTimeout(callback, 0);
+  },
+) {
+  schedule(() => buttonsByAnnotationId.get(annotationId)?.focus());
+}
+
 function isAppDomAnnotationDraft(
   annotation: ConversationAnnotationDraft,
 ): annotation is AppDomAnnotationDraft {
@@ -1457,7 +1470,15 @@ export function ConversationPanel({
     null,
   );
   const [editingAnnotationComment, setEditingAnnotationComment] = useState("");
-  const annotationEditButtonRef = useRef<HTMLButtonElement | null>(null);
+  const annotationEditButtonRefs = useRef(
+    new Map<string, HTMLButtonElement>(),
+  );
+  const restoreAnnotationEditFocus = useCallback((annotationId: string) => {
+    restoreAnnotationEditButtonFocus(
+      annotationEditButtonRefs.current,
+      annotationId,
+    );
+  }, []);
   const pendingAnnotationKeys = useMemo(
     () =>
       new Set(
@@ -1470,6 +1491,7 @@ export function ConversationPanel({
   useEffect(() => {
     setEditingAnnotationId(null);
     setEditingAnnotationComment("");
+    annotationEditButtonRefs.current.clear();
   }, [selectedThreadId]);
   const [conversationFocusSource, setConversationFocusSource] = useState<
     "external" | "search"
@@ -1957,10 +1979,7 @@ export function ConversationPanel({
                                 if (event.key !== "Escape") return;
                                 event.preventDefault();
                                 setEditingAnnotationId(null);
-                                window.setTimeout(
-                                  () => annotationEditButtonRef.current?.focus(),
-                                  0,
-                                );
+                                restoreAnnotationEditFocus(annotation.id);
                               }}
                             />
                           </label>
@@ -1973,6 +1992,7 @@ export function ConversationPanel({
                                   editingAnnotationComment,
                                 );
                                 setEditingAnnotationId(null);
+                                restoreAnnotationEditFocus(annotation.id);
                               }}
                             >
                               Save
@@ -1981,10 +2001,7 @@ export function ConversationPanel({
                               type="button"
                               onClick={() => {
                                 setEditingAnnotationId(null);
-                                window.setTimeout(
-                                  () => annotationEditButtonRef.current?.focus(),
-                                  0,
-                                );
+                                restoreAnnotationEditFocus(annotation.id);
                               }}
                             >
                               Cancel
@@ -2015,8 +2032,19 @@ export function ConversationPanel({
                         className="composer-annotation-edit-button"
                         aria-label={`Edit comment for ${annotation.selections[0]?.summary ?? "annotation"}`}
                         disabled={isSnapshot}
-                        onClick={(event) => {
-                          annotationEditButtonRef.current = event.currentTarget;
+                        ref={(button) => {
+                          if (button) {
+                            annotationEditButtonRefs.current.set(
+                              annotation.id,
+                              button,
+                            );
+                          } else {
+                            annotationEditButtonRefs.current.delete(
+                              annotation.id,
+                            );
+                          }
+                        }}
+                        onClick={() => {
                           setEditingAnnotationComment(annotation.comment);
                           setEditingAnnotationId(annotation.id);
                         }}

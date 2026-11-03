@@ -222,19 +222,39 @@ test("projects mixed text and ordered App/Browser generated-wire annotations wit
       })),
       [
         {
-          id: "mixed-user-message",
+          id: "mixed-user-message:content:0",
           text: "Please address both notes.",
           annotationId: null,
         },
         {
-          id: "mixed-user-message:annotation:0",
+          id: "mixed-user-message:annotation:1",
           text: "",
           annotationId: "app-annotation-1",
         },
         {
-          id: "mixed-user-message:annotation:1",
+          id: "mixed-user-message:annotation:2",
           text: "",
           annotationId: "browser-annotation-1",
+        },
+      ],
+    );
+    assert.deepEqual(
+      buildConversationCells(entries).map((cell) => ({
+        id: cell.id,
+        entries: cell.entries.map((entry) => entry.id),
+      })),
+      [
+        {
+          id: "mixed-user-message:content:0",
+          entries: ["mixed-user-message:content:0"],
+        },
+        {
+          id: "mixed-user-message:annotation:1",
+          entries: ["mixed-user-message:annotation:1"],
+        },
+        {
+          id: "mixed-user-message:annotation:2",
+          entries: ["mixed-user-message:annotation:2"],
         },
       ],
     );
@@ -2755,7 +2775,17 @@ test("groups consecutive agent messages without crossing semantic boundaries", (
       {
         id: "agent-4",
         kind: "message",
-        entries: ["agent-4", "agent-5"],
+        entries: ["agent-4"],
+      },
+      {
+        id: "child-1",
+        kind: "tool",
+        entries: ["child-1"],
+      },
+      {
+        id: "agent-5",
+        kind: "message",
+        entries: ["agent-5"],
       },
     ],
   );
@@ -3452,6 +3482,172 @@ test("projects the typed lifecycle fact once when legacy completion coexists", (
   assert.deepEqual(cells[0]?.entries.map((entry) => entry.id), ["status-1"]);
 });
 
+test("recomputes adjacent completion dedupe when typed status arrives later", () => {
+  const legacyCompletion = {
+    type: "collabAgentMessage" as const,
+    id: "child-1",
+    operation: "childCompletion" as const,
+    senderThreadId: "thread-2",
+    senderPath: "/root/worker",
+    recipientThreadId: "thread-1",
+    recipientPath: "/root",
+    otherRecipientPaths: [],
+    content: "done",
+    triggerTurn: true,
+  };
+  const initialThread = makeThread([legacyCompletion]);
+  const previous = buildConversationState(initialThread);
+  const nextThread = {
+    ...initialThread,
+    turns: [
+      {
+        ...initialThread.turns[0]!,
+        items: [
+          legacyCompletion,
+          {
+            type: "collabAgentStatusUpdate" as const,
+            id: "status-1",
+            senderThreadId: "thread-2",
+            senderPath: "/root/worker",
+            recipientThreadId: "thread-1",
+            recipientPath: "/root",
+            lifecycleStatus: {
+              path: "/root/worker",
+              lifecycleStatus: {
+                type: "final" as const,
+                result: {
+                  type: "completed" as const,
+                  lastAgentMessage: "done",
+                },
+              },
+              message: "done",
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  assert.deepEqual(
+    buildConversationState(nextThread, previous).entries.map(
+      (entry) => entry.id,
+    ),
+    ["status-1"],
+  );
+});
+
+test("dedupes a legacy completion when matching typed status comes first", () => {
+  const status = {
+    type: "collabAgentStatusUpdate" as const,
+    id: "status-1",
+    senderThreadId: "thread-2",
+    senderPath: "/root/worker",
+    recipientThreadId: "thread-1",
+    recipientPath: "/root",
+    lifecycleStatus: {
+      path: "/root/worker",
+      lifecycleStatus: {
+        type: "final" as const,
+        result: {
+          type: "completed" as const,
+          lastAgentMessage: "done",
+        },
+      },
+      message: "done",
+    },
+  };
+  const entries = buildConversationEntries(
+    makeThread([
+      status,
+      {
+        type: "collabAgentMessage",
+        id: "child-1",
+        operation: "childCompletion",
+        senderThreadId: "thread-2",
+        senderPath: "/root/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        otherRecipientPaths: [],
+        content: "done",
+        triggerTurn: true,
+      },
+    ]),
+  );
+
+  assert.deepEqual(entries.map((entry) => entry.id), ["status-1"]);
+});
+
+test("keeps a legacy-only typed child completion visible", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "collabAgentMessage",
+        id: "legacy-child-completion",
+        operation: "childCompletion",
+        senderThreadId: "thread-2",
+        senderPath: "/root/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        otherRecipientPaths: [],
+        content: "legacy result",
+        triggerTurn: true,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.id, "legacy-child-completion");
+  assert.equal(entries[0]?.toolCategory, "childCompletion");
+  assert.equal(entries[0]?.interAgent?.body, "legacy result");
+});
+
+test("does not dedupe a legacy completion across a non-adjacent fact", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "collabAgentMessage",
+        id: "legacy-child-completion",
+        operation: "childCompletion",
+        senderThreadId: "thread-2",
+        senderPath: "/root/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        otherRecipientPaths: [],
+        content: "legacy result",
+        triggerTurn: true,
+      },
+      {
+        type: "agentMessage",
+        id: "boundary",
+        text: "separate fact",
+        phase: null,
+        memoryCitation: null,
+      },
+      {
+        type: "collabAgentStatusUpdate",
+        id: "status-1",
+        senderThreadId: "thread-2",
+        senderPath: "/root/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        lifecycleStatus: {
+          path: "/root/worker",
+          lifecycleStatus: {
+            type: "final",
+            result: { type: "completed", lastAgentMessage: "typed result" },
+          },
+          message: "typed result",
+        },
+      },
+    ]),
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.id),
+    ["legacy-child-completion", "boundary", "status-1"],
+  );
+});
+
 test("keeps ordinary agent JSON messages visible", () => {
   const text = JSON.stringify({
     content: "example JSON, not a subagent notification",
@@ -3726,7 +3922,7 @@ test("summarizes wait_agent with receiver path and timeout", () => {
   );
 });
 
-test("omits malformed lifecycle identity fields without guessing", () => {
+test("keeps malformed lifecycle facts visible without guessing identity", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3760,9 +3956,28 @@ test("omits malformed lifecycle identity fields without guessing", () => {
     ]),
   );
 
-  assert.equal(entries.length, 1);
-  assert.equal(entries[0]?.interAgent?.title, "@unknown");
-  assert.equal(entries[0]?.interAgent?.primaryPath, "unknown");
+  assert.deepEqual(
+    entries.map((entry) => ({
+      id: entry.id,
+      title: entry.interAgent?.title,
+      primaryPath: entry.interAgent?.primaryPath,
+      direction: entry.interAgent?.direction,
+    })),
+    [
+      {
+        id: "msg-1",
+        title: "@unknown",
+        primaryPath: "unknown",
+        direction: "event",
+      },
+      {
+        id: "status-1",
+        title: "@unknown",
+        primaryPath: "unknown",
+        direction: "event",
+      },
+    ],
+  );
 });
 
 test("does not render child completion envelopes in event-driven tools as multi-agent tools", () => {
