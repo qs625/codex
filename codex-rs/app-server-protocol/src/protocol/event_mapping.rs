@@ -784,6 +784,7 @@ mod tests {
                         text: message,
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 }),
                 completed_at_ms: 1,
             }),

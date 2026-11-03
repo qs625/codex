@@ -3,6 +3,8 @@ use std::path::Path;
 use codex_utils_image::ImageProcessingError;
 use codex_utils_image::PromptImageMode;
 use codex_utils_image::load_for_prompt_bytes;
+use protocol::items::ModelInputProvenance;
+use protocol::items::ModelInputProvenanceSegment;
 use protocol::models::ContentItem;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::models::ResponseInputItem;
@@ -24,61 +26,84 @@ pub fn ensure_image_attachment_ids(items: &mut [UserInput]) {
     }
 }
 
-pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInputItem {
+#[derive(Clone)]
+pub struct ProjectedUserInput {
+    pub response_input_item: ResponseInputItem,
+    pub model_input_provenance: ModelInputProvenance,
+}
+
+pub fn project_user_input(items: Vec<UserInput>) -> ProjectedUserInput {
     let mut image_index = 0;
-    ResponseInputItem::Message {
-        role: "user".to_string(),
-        content: items
-            .into_iter()
-            .flat_map(|item| match item {
-                UserInput::Text { text, .. } => vec![ContentItem::InputText { text }],
-                UserInput::Image {
-                    image_url,
-                    attachment_id,
-                } => {
-                    image_index += 1;
-                    let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
-                    image_content_items(image_url, &attachment_id)
+    let mut content = Vec::new();
+    let mut segments = Vec::new();
+    for (source_input_index, item) in items.into_iter().enumerate() {
+        let is_annotation = matches!(item, UserInput::ConversationAnnotation { .. });
+        let item_content = match item {
+            UserInput::Text { text, .. } => vec![ContentItem::InputText { text }],
+            UserInput::Image {
+                image_url,
+                attachment_id,
+            } => {
+                image_index += 1;
+                let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
+                image_content_items(image_url, &attachment_id)
+            }
+            UserInput::LocalImage {
+                path,
+                attachment_id,
+            } => {
+                image_index += 1;
+                let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
+                match std::fs::read(&path) {
+                    Ok(file_bytes) => local_image_content_items_with_label_number(
+                        &path,
+                        file_bytes,
+                        Some(image_index),
+                        Some(attachment_id),
+                        PromptImageMode::ResizeToFit,
+                    ),
+                    Err(err) => vec![local_image_error_placeholder(&path, err)],
                 }
-                UserInput::LocalImage {
-                    path,
-                    attachment_id,
-                } => {
-                    image_index += 1;
-                    let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
-                    match std::fs::read(&path) {
-                        Ok(file_bytes) => local_image_content_items_with_label_number(
-                            &path,
-                            file_bytes,
-                            Some(image_index),
-                            Some(attachment_id),
-                            PromptImageMode::ResizeToFit,
-                        ),
-                        Err(err) => vec![local_image_error_placeholder(&path, err)],
-                    }
-                }
-                UserInput::ConversationAnnotation {
+            }
+            UserInput::ConversationAnnotation {
+                id,
+                destination_thread_id,
+                source,
+                comment,
+                selections,
+            } => vec![ContentItem::InputText {
+                text: protocol::user_input::ConversationAnnotationInput {
                     id,
                     destination_thread_id,
                     source,
                     comment,
                     selections,
-                } => vec![ContentItem::InputText {
-                    text: protocol::user_input::ConversationAnnotationInput {
-                        id,
-                        destination_thread_id,
-                        source,
-                        comment,
-                        selections,
-                    }
-                    .prompt_text(),
-                }],
-                UserInput::Skill { .. } | UserInput::Mention { .. } => Vec::new(),
-                _ => Vec::new(),
-            })
-            .collect(),
-        phase: None,
+                }
+                .prompt_text(),
+            }],
+            UserInput::Skill { .. } | UserInput::Mention { .. } => Vec::new(),
+            _ => Vec::new(),
+        };
+        if is_annotation {
+            segments.push(ModelInputProvenanceSegment {
+                source_input_index,
+                content: item_content.clone(),
+            });
+        }
+        content.extend(item_content);
     }
+    ProjectedUserInput {
+        response_input_item: ResponseInputItem::Message {
+            role: "user".to_string(),
+            content,
+            phase: None,
+        },
+        model_input_provenance: ModelInputProvenance { segments },
+    }
+}
+
+pub fn response_input_item_from_user_input(items: Vec<UserInput>) -> ResponseInputItem {
+    project_user_input(items).response_input_item
 }
 
 pub fn local_image_content_items_with_label_number(
@@ -448,12 +473,14 @@ mod tests {
                 page_title: "Dashboard".to_string(),
             },
             comment: "Make the range configurable.".to_string(),
-            selections: vec![protocol::user_input::ConversationAnnotationSelection::BrowserDom {
-                id: "selection-1".to_string(),
-                summary: "Conversion chart".to_string(),
-                selector_hint: "section#conversion.chart".to_string(),
-                role: Some("region".to_string()),
-            }],
+            selections: vec![
+                protocol::user_input::ConversationAnnotationSelection::BrowserDom {
+                    id: "selection-1".to_string(),
+                    summary: "Conversion chart".to_string(),
+                    selector_hint: "section#conversion.chart".to_string(),
+                    role: Some("region".to_string()),
+                },
+            ],
         };
         let expected = input.prompt_text();
         let item = response_input_item_from_user_input(vec![UserInput::ConversationAnnotation {
@@ -473,29 +500,32 @@ mod tests {
 
     #[test]
     fn app_dom_annotation_is_typed_history_and_model_visible_text() {
-        let item = response_input_item_from_user_input(vec![UserInput::ConversationAnnotation {
+        let annotation = UserInput::ConversationAnnotation {
             id: "annotation-1".to_string(),
             destination_thread_id: "thread-1".to_string(),
             source: protocol::user_input::ConversationAnnotationSource::AppDom {
                 surface: "morpheus_app".to_string(),
             },
-            selections: vec![protocol::user_input::ConversationAnnotationSelection::AppDom {
-                id: "selection-1".to_string(),
-                ordinal: 3,
-                summary: "Assistant response".to_string(),
-                comment: "Increase the spacing.".to_string(),
-                descriptor: protocol::user_input::AppDomAnnotationDescriptor {
-                    surface: "morpheus_app".to_string(),
-                    region: "conversation".to_string(),
-                    tag: "article".to_string(),
-                    role: Some("article".to_string()),
-                    label: Some("Assistant response".to_string()),
-                    text_excerpt: None,
-                    ancestry_hints: vec!["main[role=main".to_string()],
+            selections: vec![
+                protocol::user_input::ConversationAnnotationSelection::AppDom {
+                    id: "selection-1".to_string(),
+                    ordinal: 3,
+                    summary: "Assistant response".to_string(),
+                    comment: "Increase the spacing.".to_string(),
+                    descriptor: protocol::user_input::AppDomAnnotationDescriptor {
+                        surface: "morpheus_app".to_string(),
+                        region: "conversation".to_string(),
+                        tag: "article".to_string(),
+                        role: Some("article".to_string()),
+                        label: Some("Assistant response".to_string()),
+                        text_excerpt: None,
+                        ancestry_hints: vec!["main[role=main".to_string()],
+                    },
                 },
-            }],
+            ],
             comment: "Increase the spacing.".to_string(),
-        }]);
+        };
+        let item = response_input_item_from_user_input(vec![annotation.clone()]);
 
         assert!(matches!(
             item,
@@ -505,5 +535,23 @@ mod tests {
                         && text.contains("3. Assistant response")
                         && text.contains("comment=Increase the spacing."))
         ));
+
+        let provenance = project_user_input(vec![
+            UserInput::Text {
+                text: "before".to_string(),
+                text_elements: Vec::new(),
+            },
+            annotation,
+        ])
+        .model_input_provenance;
+        assert_eq!(provenance.segments.len(), 1);
+        assert!(
+            matches!(
+                provenance.segments[0].content.as_slice(),
+                [ContentItem::InputText { text }]
+                    if text.contains("App DOM") && text.contains("3. Assistant response")
+            ),
+            "provenance should preserve the exact annotation model-input text"
+        );
     }
 }

@@ -11060,6 +11060,40 @@
       ],
       "type": "string"
     },
+    "ModelInputProvenance": {
+      "properties": {
+        "segments": {
+          "items": {
+            "$ref": "#/definitions/ModelInputProvenanceSegment"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "segments"
+      ],
+      "type": "object"
+    },
+    "ModelInputProvenanceSegment": {
+      "properties": {
+        "content": {
+          "items": {
+            "$ref": "#/definitions/ContentItem"
+          },
+          "type": "array"
+        },
+        "sourceInputIndex": {
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "content",
+        "sourceInputIndex"
+      ],
+      "type": "object"
+    },
     "ModelListParams": {
       "properties": {
         "cursor": {
@@ -18447,6 +18481,16 @@
             },
             "id": {
               "type": "string"
+            },
+            "modelInputProvenance": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ModelInputProvenance"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": {
               "enum": [

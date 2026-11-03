@@ -66,6 +66,7 @@ fn patch_apply_begin_updates_active_turn_snapshot_with_file_change() {
                     text: "apply patch".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             },
             ThreadItem::FileChange {
                 id: "patch-call".into(),
@@ -134,6 +135,7 @@ fn apply_patch_approval_request_updates_active_turn_snapshot_with_file_change() 
                     text: "apply patch".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             },
             ThreadItem::FileChange {
                 id: "patch-call-attempt-1".into(),

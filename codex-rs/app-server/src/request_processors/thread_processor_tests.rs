@@ -633,6 +633,7 @@ mod thread_processor_behavior_tests {
                     text: "live".to_string(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }],
             items_view: TurnItemsView::Full,
             error: None,

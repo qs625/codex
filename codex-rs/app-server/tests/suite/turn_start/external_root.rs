@@ -872,7 +872,7 @@ async fn external_root_turn_start_accepts_text_input() -> Result<()> {
     let user_item_started = read_external_root_item_started(&mut mcp, &thread_id).await?;
     assert_eq!(user_item_started.turn_id, turn.id);
     let user_item_started_id = match user_item_started.item {
-        ThreadItem::UserMessage { id, content } => {
+        ThreadItem::UserMessage { id, content, .. } => {
             assert_eq!(
                 content,
                 vec![V2UserInput::Text {
@@ -888,7 +888,7 @@ async fn external_root_turn_start_accepts_text_input() -> Result<()> {
     let user_item = read_external_root_item_completed(&mut mcp, &thread_id, &turn.id).await?;
     assert_eq!(user_item.turn_id, turn.id);
     match user_item.item {
-        ThreadItem::UserMessage { id, content } => {
+        ThreadItem::UserMessage { id, content, .. } => {
             assert_eq!(id, user_item_started_id);
             assert_eq!(
                 content,

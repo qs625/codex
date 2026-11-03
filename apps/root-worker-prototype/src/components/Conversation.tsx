@@ -42,6 +42,7 @@ type MessageRowProps = {
   entries: ConversationEntry[];
   onOpenLocalFile?: (target: string) => void;
   onOpenUserLink?: OpenUserLink;
+  onInspectAnnotation?: (entryId: string, trigger: HTMLElement) => void;
 };
 
 type EventRowProps = {
@@ -442,6 +443,7 @@ export const MessageRow = memo(function MessageRow({
   entries,
   onOpenLocalFile,
   onOpenUserLink,
+  onInspectAnnotation,
 }: MessageRowProps) {
   const firstEntry = entries[0];
   const shouldUseSingleBubble =
@@ -478,6 +480,7 @@ export const MessageRow = memo(function MessageRow({
                     entry,
                     onOpenLocalFile,
                     onOpenUserLink,
+                    onInspectAnnotation,
                   )}
                 </section>
               ))}
@@ -496,6 +499,7 @@ export const MessageRow = memo(function MessageRow({
                   entry,
                   onOpenLocalFile,
                   onOpenUserLink,
+                  onInspectAnnotation,
                 )}
               </div>
             ))
@@ -510,6 +514,7 @@ function renderMessageEntryContent(
   entry: ConversationEntry,
   onOpenLocalFile?: (path: string) => void,
   onOpenUserLink?: OpenUserLink,
+  onInspectAnnotation?: (entryId: string, trigger: HTMLElement) => void,
 ) {
   if (entry.annotation) {
     const annotation = entry.annotation;
@@ -522,7 +527,20 @@ function renderMessageEntryContent(
           </blockquote>
         ))}
         {display.comment ? <p>{display.comment}</p> : null}
-        <footer>{display.sourceLabel}</footer>
+        <footer>
+          <span>{display.sourceLabel}</span>
+          <button
+            type="button"
+            className="annotation-inspect-trigger"
+            aria-label="Inspect annotation input"
+            aria-controls="tool-inspector-panel"
+            onClick={(event) =>
+              onInspectAnnotation?.(entry.id, event.currentTarget)
+            }
+          >
+            Inspect annotation input
+          </button>
+        </footer>
       </section>
     );
   }

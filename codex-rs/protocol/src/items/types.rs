@@ -44,6 +44,24 @@ pub enum TurnItem {
 pub struct UserMessageItem {
     pub id: String,
     pub content: Vec<UserInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model_input_provenance: Option<ModelInputProvenance>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ModelInputProvenance {
+    pub segments: Vec<ModelInputProvenanceSegment>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ModelInputProvenanceSegment {
+    pub source_input_index: usize,
+    pub content: Vec<crate::models::ContentItem>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq)]
@@ -443,6 +461,7 @@ fn context_compaction_replacement_item_from_response_item(
                         _ => None,
                     })
                     .collect(),
+                model_input_provenance: None,
             }),
         ),
         ResponseItem::Message {
@@ -599,8 +618,8 @@ mod tests {
                 }),
             }],
         };
-        let serialized = serde_json::to_value(&tools)
-            .expect("initialization tools context should serialize");
+        let serialized =
+            serde_json::to_value(&tools).expect("initialization tools context should serialize");
         assert_eq!(serialized.get("kind"), Some(&json!("initializationTools")));
         assert_eq!(
             serialized.get("injectionReason"),
@@ -610,16 +629,14 @@ mod tests {
             serialized.pointer("/sections/0/structured/type"),
             Some(&json!("tools"))
         );
-        let completed = crate::protocol::EventMsg::ItemCompleted(
-            crate::protocol::ItemCompletedEvent {
+        let completed =
+            crate::protocol::EventMsg::ItemCompleted(crate::protocol::ItemCompletedEvent {
                 thread_id: crate::ThreadId::new(),
                 turn_id: "turn-1".into(),
                 item: TurnItem::InjectedContext(tools),
                 completed_at_ms: 1,
-            },
-        );
-        let completed_json =
-            serde_json::to_value(completed).expect("serialize live ItemCompleted");
+            });
+        let completed_json = serde_json::to_value(completed).expect("serialize live ItemCompleted");
         assert_eq!(
             completed_json.pointer("/item/injectionReason"),
             Some(&json!("initialization"))

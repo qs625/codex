@@ -761,6 +761,7 @@ fn thread_history_preserves_user_message_that_mentions_subagent_notification_mar
                 text: message,
                 text_elements: Vec::new(),
             }],
+            model_input_provenance: None,
         }]
     );
 }
@@ -798,6 +799,7 @@ fn thread_history_preserves_raw_marker_text_with_user_message_metadata() {
                     text_elements: Vec::new(),
                 },
             ],
+            model_input_provenance: None,
         }
     );
 }
@@ -895,6 +897,7 @@ fn thread_history_preserves_ordinary_user_json_with_operation_field() {
                 text: message,
                 text_elements: Vec::new(),
             }],
+            model_input_provenance: None,
         }]
     );
 }
@@ -1432,6 +1435,7 @@ fn live_projection_filters_raw_subagent_notification_user_item() {
                     text: raw_subagent_notification_message(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }),
             completed_at_ms: 1,
         });
@@ -1578,6 +1582,7 @@ fn live_projection_preserves_user_item_that_mentions_subagent_notification_marke
                     text: message.clone(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }),
             completed_at_ms: 1,
         });
@@ -1598,6 +1603,7 @@ fn live_projection_preserves_user_item_that_mentions_subagent_notification_marke
                 text: message,
                 text_elements: Vec::new(),
             }],
+            model_input_provenance: None,
         }
     );
 }

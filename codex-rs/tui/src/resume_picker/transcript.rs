@@ -45,7 +45,7 @@ pub(crate) fn thread_to_transcript_cells(
     let mut cells: TranscriptCells = Vec::new();
     for item in thread.turns.iter().flat_map(|turn| turn.items.iter()) {
         match item {
-            ThreadItem::UserMessage { id, content } => {
+            ThreadItem::UserMessage { id, content, .. } => {
                 let item = UserMessageItem {
                     id: id.clone(),
                     content: content

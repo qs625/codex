@@ -89,6 +89,7 @@ use super::*;
                     text: "hello".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }]
         );
     }
@@ -593,6 +594,7 @@ use super::*;
                     text: "second".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }
         );
     }

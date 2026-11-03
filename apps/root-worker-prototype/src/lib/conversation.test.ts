@@ -123,6 +123,19 @@ test("projects durable browser annotation input as a typed audit entry", () => {
         type: "userMessage",
         id: "user-browser-annotation",
         content: [annotation],
+        modelInputProvenance: {
+          segments: [
+            {
+              sourceInputIndex: 0,
+              content: [
+                {
+                  type: "input_text",
+                  text: "Conversation annotation\n- Conversion chart",
+                },
+              ],
+            },
+          ],
+        },
       },
     ]),
   );
@@ -152,6 +165,13 @@ test("projects durable browser annotation input as a typed audit entry", () => {
       },
     ],
   });
+  assert.deepEqual(entries[0]?.structuredUserInput, annotation);
+  assert.deepEqual(entries[0]?.modelInputContent, [
+    {
+      type: "input_text",
+      text: "Conversation annotation\n- Conversion chart",
+    },
+  ]);
 });
 
 test("projects mixed text and ordered App/Browser generated-wire annotations without duplication", () => {
@@ -206,6 +226,18 @@ test("projects mixed text and ordered App/Browser generated-wire annotations wit
       appAnnotation,
       browserAnnotation,
     ],
+    modelInputProvenance: {
+      segments: [
+        {
+          sourceInputIndex: 1,
+          content: [{ type: "input_text" as const, text: "App prompt" }],
+        },
+        {
+          sourceInputIndex: 2,
+          content: [{ type: "input_text" as const, text: "Browser prompt" }],
+        },
+      ],
+    },
   };
 
   const liveEntries = buildConversationEntries(makeThread([item]));
@@ -219,22 +251,29 @@ test("projects mixed text and ordered App/Browser generated-wire annotations wit
         id: entry.id,
         text: entry.text,
         annotationId: entry.annotation?.id ?? null,
+        modelInput:
+          entry.modelInputContent?.[0]?.type === "input_text"
+            ? entry.modelInputContent[0].text
+            : null,
       })),
       [
         {
           id: "mixed-user-message:content:0",
           text: "Please address both notes.",
           annotationId: null,
+          modelInput: null,
         },
         {
           id: "mixed-user-message:annotation:1",
           text: "",
           annotationId: "app-annotation-1",
+          modelInput: "App prompt",
         },
         {
           id: "mixed-user-message:annotation:2",
           text: "",
           annotationId: "browser-annotation-1",
+          modelInput: "Browser prompt",
         },
       ],
     );

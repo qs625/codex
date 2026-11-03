@@ -60,7 +60,11 @@ impl ThreadHistoryBuilder {
             .unwrap_or_else(|| self.new_turn(/*id*/ None));
         let id = self.next_item_id();
         self.legacy_user_message_item_ids.insert(id.clone());
-        turn.items.push(ThreadItem::UserMessage { id, content });
+        turn.items.push(ThreadItem::UserMessage {
+            id,
+            content,
+            model_input_provenance: None,
+        });
         self.current_turn = Some(turn);
     }
 

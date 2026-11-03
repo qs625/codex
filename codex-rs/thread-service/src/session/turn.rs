@@ -160,35 +160,29 @@ pub(super) fn can_reuse_initial_user_input_projection(input: &[UserInput]) -> bo
 pub(super) fn reusable_initial_user_input_projection(
     input: &[UserInput],
     model_context_window: Option<i64>,
-) -> Option<ResponseItem> {
+) -> Option<(ResponseItem, protocol::items::ModelInputProvenance)> {
     model_context_window
         .filter(|context_window| *context_window > 0)
         .filter(|_| can_reuse_initial_user_input_projection(input))
         .map(|_| {
-            let item: ResponseInputItem =
-                codex_model_input::response_input_item_from_user_input(input.to_vec());
-            ResponseItem::from(item)
+            let projected = codex_model_input::project_user_input(input.to_vec());
+            (
+                ResponseItem::from(projected.response_input_item),
+                projected.model_input_provenance,
+            )
         })
 }
 
 pub(super) fn select_user_input_response_item<F>(
     input: &[UserInput],
-    initial_tool_input: Vec<ResponseItem>,
+    initial_projection: Option<(ResponseItem, protocol::items::ModelInputProvenance)>,
     reproject: F,
-) -> ResponseItem
+) -> (ResponseItem, protocol::items::ModelInputProvenance)
 where
-    F: FnOnce(Vec<UserInput>) -> ResponseItem,
+    F: FnOnce(Vec<UserInput>) -> (ResponseItem, protocol::items::ModelInputProvenance),
 {
     if can_reuse_initial_user_input_projection(input) {
-        assert_eq!(
-            initial_tool_input.len(),
-            1,
-            "nonempty user input must have exactly one initial tool input item"
-        );
-        initial_tool_input
-            .into_iter()
-            .next()
-            .expect("initial tool input length was checked")
+        initial_projection.expect("reusable nonempty user input must have an initial projection")
     } else {
         reproject(input.to_vec())
     }
@@ -303,7 +297,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 .as_ref()
                 .map_or_else(
                     || estimate_user_input_tokens(&input),
-                    estimate_response_item_tokens,
+                    |(item, _)| estimate_response_item_tokens(item),
                 )
                 .is_some_and(|tokens| tokens > context_window)
         });
@@ -509,11 +503,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     let initial_tool_input = (!input.is_empty())
         .then(|| {
             reusable_initial_user_input_projection
-                .take()
+                .as_ref()
+                .map(|(item, _)| item.clone())
                 .unwrap_or_else(|| {
-                    let item: ResponseInputItem =
-                        codex_model_input::response_input_item_from_user_input(input.clone());
-                    ResponseItem::from(item)
+                    let projected = codex_model_input::project_user_input(input.clone());
+                    ResponseItem::from(projected.response_input_item)
                 })
         })
         .into_iter()
@@ -590,11 +584,17 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     let additional_contexts = if input.is_empty() {
         Vec::new()
     } else {
-        let response_item = select_user_input_response_item(&input, initial_tool_input, |input| {
-            let initial_input_for_turn: ResponseInputItem =
-                codex_model_input::response_input_item_from_user_input(input);
-            initial_input_for_turn.clone().into()
-        });
+        let (response_item, model_input_provenance) = select_user_input_response_item(
+            &input,
+            reusable_initial_user_input_projection.take(),
+            |input| {
+                let projected = codex_model_input::project_user_input(input);
+                (
+                    ResponseItem::from(projected.response_input_item),
+                    projected.model_input_provenance,
+                )
+            },
+        );
         let user_prompt_submit_outcome = run_user_prompt_submit_hooks(
             sess.as_ref(),
             turn_context.as_ref(),
@@ -611,8 +611,13 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             return None;
         }
         let current_input_start = sess.history_len().await;
-        sess.record_user_prompt_and_emit_turn_item(turn_context.as_ref(), &input, response_item)
-            .await;
+        sess.record_user_prompt_and_emit_turn_item(
+            turn_context.as_ref(),
+            &input,
+            response_item,
+            model_input_provenance,
+        )
+        .await;
         current_input_history_start = Some(current_input_start);
         user_prompt_submit_outcome.additional_contexts
     };
@@ -1865,16 +1870,20 @@ async fn run_sampling_request_inner(
             output_schema: turn_context.final_output_json_schema.clone(),
             output_schema_strict: !is_guardian_reviewer_source(&turn_context.session_source),
         });
-        let prepared_tools_json =
-            tool_service_api::create_tools_json_for_responses_api(&prompt.tools).map_err(|err| {
-                CodexErr::Fatal(format!("failed to prepare provider tool definitions: {err}"))
-            })?;
+        let prepared_tools_json = tool_service_api::create_tools_json_for_responses_api(
+            &prompt.tools,
+        )
+        .map_err(|err| {
+            CodexErr::Fatal(format!(
+                "failed to prepare provider tool definitions: {err}"
+            ))
+        })?;
         sess.persist_initial_tools_before_dispatch(
             &turn_context,
             &prepared_tools_json,
             &cancellation_token,
         )
-            .await?;
+        .await?;
         let err = match try_run_sampling_request(TrySamplingRequest {
             tool_inputs: Arc::clone(&tool_inputs),
             sess: Arc::clone(&sess),

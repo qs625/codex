@@ -121,6 +121,7 @@ use super::*;
                             text: "generate an image".into(),
                             text_elements: Vec::new(),
                         }],
+                        model_input_provenance: None,
                     },
                     ThreadItem::ImageGeneration {
                         id: "ig_123".into(),
@@ -242,6 +243,7 @@ use super::*;
                     text: "Please do the thing".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }
         );
         assert_eq!(
@@ -265,6 +267,7 @@ use super::*;
                     text: "Let's try again".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }
         );
         assert_eq!(
@@ -340,6 +343,7 @@ use super::*;
                         text: "First".into(),
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 },
                 ThreadItem::AgentMessage {
                     id: "item-2".into(),
@@ -358,6 +362,7 @@ use super::*;
                         text: "Third".into(),
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 },
                 ThreadItem::AgentMessage {
                     id: "item-4".into(),
@@ -455,6 +460,7 @@ use super::*;
                         text: "Start".into(),
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 },
                 ThreadItem::UserMessage {
                     id: "item-2".into(),
@@ -462,6 +468,7 @@ use super::*;
                         text: "Steer".into(),
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 },
             ]
         );

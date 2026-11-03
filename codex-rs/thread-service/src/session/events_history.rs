@@ -231,7 +231,12 @@ mod init_context_tool_fact_tests {
         );
 
         let selected = prepared_display_fact(
-            &[initialization.clone(), first_boundary.clone(), later_boundary, unrelated],
+            &[
+                initialization.clone(),
+                first_boundary.clone(),
+                later_boundary,
+                unrelated,
+            ],
             "context-1",
         );
         assert!(matches!(
@@ -3983,8 +3988,7 @@ impl Session {
                 .enumerate()
                 .filter(|(_, section)| section.kind == "tools")
                 .collect::<Vec<_>>();
-            let persisted_fact_requires_tools_upgrade =
-                match persisted_tool_sections.as_slice() {
+            let persisted_fact_requires_tools_upgrade = match persisted_tool_sections.as_slice() {
                 [(persisted_index, persisted_tool_section)] => {
                     let expected_order = *persisted_index as u32;
                     let Some(order) = persisted_tool_section.order else {
@@ -4015,7 +4019,10 @@ impl Session {
                     false
                 }
                 [] if standalone_compaction_tools.is_some()
-                    || sibling_compaction_boundary.is_some() => false,
+                    || sibling_compaction_boundary.is_some() =>
+                {
+                    false
+                }
                 [] if persisted_context.kind == Some(InjectedContextKind::Initialization) => {
                     let TurnItem::InjectedContext(expected_context) = &item else {
                         unreachable!("prepared-context audit is always injected context");
@@ -4154,8 +4161,7 @@ impl Session {
         }
         let completed = EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: self.conversation_id,
-            turn_id: preserved_display_turn_id
-                .unwrap_or_else(|| turn_context.sub_id.clone()),
+            turn_id: preserved_display_turn_id.unwrap_or_else(|| turn_context.sub_id.clone()),
             item,
             completed_at_ms: now_unix_timestamp_ms(),
         });
@@ -4503,13 +4509,17 @@ impl Session {
         turn_context: &TurnContext,
         input: &[UserInput],
         response_item: ResponseItem,
+        model_input_provenance: protocol::items::ModelInputProvenance,
     ) {
         // Persist the user message to history, but emit the turn item from `UserInput` so
         // UI-only `text_elements` are preserved. `ResponseItem::Message` does not carry
         // those spans, and `record_response_item_and_emit_turn_item` would drop them.
         self.record_conversation_items(turn_context, std::slice::from_ref(&response_item))
             .await;
-        let turn_item = TurnItem::UserMessage(UserMessageItem::new(input));
+        let turn_item = TurnItem::UserMessage(UserMessageItem::with_model_input_provenance(
+            input,
+            model_input_provenance,
+        ));
         self.emit_turn_item_started(turn_context, &turn_item).await;
         self.emit_turn_item_completed(turn_context, turn_item).await;
         self.ensure_rollout_materialized().await;

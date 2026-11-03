@@ -93,6 +93,7 @@ pub trait HookRuntimeHost: Send + Sync {
         turn: &Self::Turn,
         content: Vec<UserInput>,
         response_item: ResponseItem,
+        model_input_provenance: protocol::items::ModelInputProvenance,
     ) -> impl Future<Output = ()> + Send;
 }
 
@@ -115,6 +116,7 @@ pub enum PendingInputRecord {
     UserMessage {
         content: Vec<UserInput>,
         response_item: ResponseItem,
+        model_input_provenance: protocol::items::ModelInputProvenance,
         additional_contexts: Vec<String>,
     },
     ConversationItem {
@@ -444,6 +446,7 @@ where
         PendingInputItem::UserMessage {
             content,
             response_item,
+            model_input_provenance,
         } => {
             let user_prompt_submit_outcome = if let Some(TurnItem::UserMessage(user_message)) =
                 codex_turn_items::parse_turn_item(&response_item)
@@ -462,6 +465,7 @@ where
                 PendingInputHookDisposition::Accepted(Box::new(PendingInputRecord::UserMessage {
                     content,
                     response_item,
+                    model_input_provenance,
                     additional_contexts: user_prompt_submit_outcome.additional_contexts,
                 }))
             };
@@ -495,6 +499,11 @@ where
             PendingInputHookDisposition::Accepted(Box::new(PendingInputRecord::UserMessage {
                 content: user_message.content,
                 response_item,
+                model_input_provenance: user_message.model_input_provenance.unwrap_or(
+                    protocol::items::ModelInputProvenance {
+                        segments: Vec::new(),
+                    },
+                ),
                 additional_contexts: user_prompt_submit_outcome.additional_contexts,
             }))
         }
@@ -513,10 +522,16 @@ where
         PendingInputRecord::UserMessage {
             content,
             response_item,
+            model_input_provenance,
             additional_contexts,
         } => {
-            host.record_user_prompt_and_emit_turn_item(turn, content, response_item)
-                .await;
+            host.record_user_prompt_and_emit_turn_item(
+                turn,
+                content,
+                response_item,
+                model_input_provenance,
+            )
+            .await;
             record_additional_contexts(host, turn, additional_contexts).await;
         }
         PendingInputRecord::ConversationItem { response_item } => {

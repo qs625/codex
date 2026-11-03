@@ -1222,6 +1222,11 @@ function buildUserMessageEntries(
         timestamp,
         attachments: [],
         annotation,
+        structuredUserInput: annotation,
+        modelInputContent:
+          item.modelInputProvenance?.segments.find(
+            (segment) => segment.sourceInputIndex === inputIndex,
+          )?.content ?? null,
       });
     }
     ordinaryStartIndex = inputIndex + 1;

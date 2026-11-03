@@ -17,6 +17,7 @@ import {
   planTerminalOutputPreviewWrite,
   scanTopLevelJsonArrayElements,
 } from "./Conversation";
+import { AnnotationInputInspector } from "./AnnotationInputInspector";
 import {
   ConversationVirtualList,
   buildConversationRowClassName,
@@ -39,6 +40,63 @@ import {
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
 import type { ConversationCell, ConversationEntry, Thread } from "../types";
+
+test("annotation input inspector renders typed input, captured model input, and provenance warning", () => {
+  const annotation = {
+    type: "conversationAnnotation" as const,
+    id: "annotation-1",
+    destinationThreadId: "thread-1",
+    source: { type: "app_dom" as const, surface: "morpheus_app" },
+    comment: "Clarify this.",
+    selections: [],
+  };
+  const entry: ConversationEntry = {
+    id: "user-1:annotation:0",
+    kind: "message",
+    author: "You",
+    role: "user",
+    text: "",
+    timestamp: "now",
+    attachments: [],
+    annotation,
+    structuredUserInput: annotation,
+    modelInputContent: [
+      { type: "input_text", text: "Conversation annotation: Clarify this." },
+    ],
+  };
+  const markup = renderToStaticMarkup(
+    <AnnotationInputInspector entry={entry} onClose={() => {}} />,
+  );
+  assert.match(markup, /Structured user input/);
+  assert.match(markup, /Model input/);
+  assert.match(markup, /Conversation annotation: Clarify this\./);
+  assert.match(markup, /Display projection is not input\./);
+});
+
+test("annotation input inspector marks legacy model provenance unavailable", () => {
+  const entry: ConversationEntry = {
+    id: "legacy-annotation",
+    kind: "message",
+    author: "You",
+    role: "user",
+    text: "",
+    timestamp: "now",
+    attachments: [],
+    annotation: {
+      type: "conversationAnnotation",
+      id: "annotation-legacy",
+      destinationThreadId: "thread-1",
+      source: { type: "app_dom", surface: "morpheus_app" },
+      comment: "",
+      selections: [],
+    },
+    modelInputContent: null,
+  };
+  const markup = renderToStaticMarkup(
+    <AnnotationInputInspector entry={entry} onClose={() => {}} />,
+  );
+  assert.match(markup, /Unavailable for this historical item\./);
+});
 import { MarkdownImageBasePathProvider } from "../lib/markdown";
 
 test("context row is selectable and does not borrow tool execution status", () => {
@@ -854,8 +912,12 @@ test("text and accepted annotations render as independent authored timeline rows
   assert.equal([...markup.matchAll(/<strong>You<\/strong>/g)].length, 3);
   assert.ok(markup.indexOf("ordinary text") < markup.indexOf("Browser selection"));
   assert.ok(markup.indexOf("Browser selection") < markup.indexOf("App selection"));
-  assert.match(markup, /Browser note[\s\S]*<footer>Browser<\/footer>/);
-  assert.match(markup, /App note[\s\S]*<footer>App<\/footer>/);
+  assert.match(markup, /Browser note[\s\S]*<footer><span>Browser<\/span>/);
+  assert.match(markup, /App note[\s\S]*<footer><span>App<\/span>/);
+  assert.equal(
+    [...markup.matchAll(/aria-label="Inspect annotation input"/g)].length,
+    2,
+  );
   assert.doesNotMatch(markup, /tab-browser-note|session-browser-note|example\.com|#browser-note/);
 });
 

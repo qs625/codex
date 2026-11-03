@@ -996,9 +996,7 @@ async fn compaction_tool_capture_is_presence_based_and_write_once() {
     assert_eq!(captures[0].sections[0].text, "[]");
 }
 
-fn typed_tools_items(
-    items: &[RolloutItem],
-) -> Vec<&protocol::items::InjectedContextItem> {
+fn typed_tools_items(items: &[RolloutItem]) -> Vec<&protocol::items::InjectedContextItem> {
     items
         .iter()
         .filter_map(|item| {
@@ -1020,11 +1018,7 @@ fn typed_tools_items(
         .collect()
 }
 
-async fn install_test_compact(
-    session: &Session,
-    turn_context: &TurnContext,
-    summary: &str,
-) {
+async fn install_test_compact(session: &Session, turn_context: &TurnContext, summary: &str) {
     let compacted_history = vec![ResponseItem::Message {
         id: None,
         role: "assistant".to_string(),
@@ -1564,9 +1558,7 @@ async fn compact_recovers_original_tools_fact_from_an_ancestor_segment() {
         .replace_display_rollout_items(broken_checkpoint)
         .await;
     assert!(typed_tools_items(&current_segment_items(session.as_ref()).await).is_empty());
-    assert!(
-        typed_tools_items(&session.live_display_snapshot().await.items).is_empty()
-    );
+    assert!(typed_tools_items(&session.live_display_snapshot().await.items).is_empty());
 
     session
         .emit_compaction_tools_if_missing(turn_context.as_ref(), &[])
@@ -1576,12 +1568,7 @@ async fn compact_recovers_original_tools_fact_from_an_ancestor_segment() {
         "lineage recovery must not mutate live display before Compact succeeds"
     );
 
-    install_test_compact(
-        session.as_ref(),
-        turn_context.as_ref(),
-        "repaired compact",
-    )
-    .await;
+    install_test_compact(session.as_ref(), turn_context.as_ref(), "repaired compact").await;
     let persisted_items = current_segment_items(session.as_ref()).await;
     let persisted_tools = typed_tools_items(&persisted_items);
     assert_eq!(persisted_tools.len(), 1);
@@ -1668,9 +1655,7 @@ async fn compact_recovers_latest_tools_fact_across_legacy_ancestor_segments() {
         .flush()
         .await
         .expect("flush cold checkpoint fixture");
-    session
-        .replace_display_rollout_items(cold_checkpoint)
-        .await;
+    session.replace_display_rollout_items(cold_checkpoint).await;
     assert!(typed_tools_items(&session.live_display_snapshot().await.items).is_empty());
 
     session
@@ -1705,9 +1690,8 @@ async fn compact_checkpoints_preserve_initialization_tools_as_the_canonical_fact
     attach_thread_persistence(&mut session).await;
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
-    let mut tools =
-        crate::session::events_history::initial_tools_display_item(&[])
-            .expect("initialization tools item");
+    let mut tools = crate::session::events_history::initial_tools_display_item(&[])
+        .expect("initialization tools item");
     let TurnItem::InjectedContext(item) = &mut tools else {
         unreachable!("tools helper returned a different item");
     };
@@ -3760,6 +3744,7 @@ async fn steer_input_keeps_typed_annotation_with_model_visible_prompt() {
         PendingInputItem::UserMessage {
             content,
             response_item,
+            model_input_provenance,
         },
     ] = pending.as_slice()
     else {
@@ -3770,6 +3755,16 @@ async fn steer_input_keeps_typed_annotation_with_model_visible_prompt() {
         response_input_text(std::slice::from_ref(response_item))
             .contains("Conversation annotation"),
         "provider input should retain the canonical annotation prompt"
+    );
+    assert_eq!(model_input_provenance.segments.len(), 1);
+    let protocol::models::ContentItem::InputText { text } =
+        &model_input_provenance.segments[0].content[0]
+    else {
+        panic!("expected annotation provenance text");
+    };
+    assert!(
+        response_input_text(std::slice::from_ref(response_item)).contains(text),
+        "steer provenance must be a segment of the exact queued provider item"
     );
 
     for pending_input_item in pending {
@@ -6453,6 +6448,9 @@ async fn steered_input_reopens_async_input_for_current_turn() {
                     text_elements: Vec::new(),
                 }])
                 .into(),
+                protocol::items::ModelInputProvenance {
+                    segments: Vec::new(),
+                },
             ),
             PendingInputItem::from(communication),
         ],
@@ -6509,6 +6507,9 @@ async fn stale_defer_async_input_does_not_override_steered_input() {
                     text_elements: Vec::new(),
                 }])
                 .into(),
+                protocol::items::ModelInputProvenance {
+                    segments: Vec::new(),
+                },
             ),
             PendingInputItem::from(communication),
         ],

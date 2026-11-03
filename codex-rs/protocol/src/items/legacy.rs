@@ -56,6 +56,18 @@ impl UserMessageItem {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             content: content.to_vec(),
+            model_input_provenance: None,
+        }
+    }
+
+    pub fn with_model_input_provenance(
+        content: &[UserInput],
+        model_input_provenance: crate::items::ModelInputProvenance,
+    ) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            content: content.to_vec(),
+            model_input_provenance: Some(model_input_provenance),
         }
     }
 

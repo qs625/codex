@@ -253,6 +253,7 @@ impl ThreadHistoryBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::ThreadId;
     use protocol::items::TurnItem;
     use protocol::items::UserMessageItem;
     use protocol::protocol::ItemCompletedEvent;
@@ -260,7 +261,6 @@ mod tests {
     use protocol::user_input::ConversationAnnotationSelection;
     use protocol::user_input::ConversationAnnotationSource;
     use protocol::user_input::UserInput;
-    use protocol::ThreadId;
 
     fn app_annotation() -> UserInput {
         UserInput::ConversationAnnotation {
@@ -340,7 +340,44 @@ mod tests {
             vec![ThreadItem::UserMessage {
                 id: typed_id,
                 content: vec![annotation.into()],
+                model_input_provenance: None,
             }]
+        );
+    }
+
+    #[test]
+    fn typed_annotation_model_input_provenance_survives_rollout_replay() {
+        let annotation = app_annotation();
+        let expected = "exact provider annotation input".to_string();
+        let mut completed = typed_user_completion("turn-1", &annotation);
+        let TurnItem::UserMessage(user_message) = &mut completed.item else {
+            panic!("expected typed user message");
+        };
+        user_message.model_input_provenance = Some(protocol::items::ModelInputProvenance {
+            segments: vec![protocol::items::ModelInputProvenanceSegment {
+                source_input_index: 0,
+                content: vec![protocol::models::ContentItem::InputText {
+                    text: expected.clone(),
+                }],
+            }],
+        });
+        let mut builder = ThreadHistoryBuilder::new();
+        builder.handle_item_completed(&completed);
+
+        let turns = builder.finish();
+        let [
+            ThreadItem::UserMessage {
+                model_input_provenance: Some(provenance),
+                ..
+            },
+        ] = turns[0].items.as_slice()
+        else {
+            panic!("expected replayed provenance");
+        };
+        assert_eq!(provenance.segments[0].source_input_index, 0);
+        assert_eq!(
+            provenance.segments[0].content,
+            vec![protocol::models::ContentItem::InputText { text: expected }]
         );
     }
 
@@ -375,7 +412,12 @@ mod tests {
         let annotation = app_annotation();
         let mut builder = ThreadHistoryBuilder::new();
         builder.handle_user_message(&legacy_user("lossy alias"));
-        let turn_id = builder.current_turn.as_ref().expect("legacy turn").id.clone();
+        let turn_id = builder
+            .current_turn
+            .as_ref()
+            .expect("legacy turn")
+            .id
+            .clone();
         let completed = typed_user_completion(&turn_id, &annotation);
         let typed_id = completed.item.id().to_string();
 
@@ -387,6 +429,7 @@ mod tests {
             vec![ThreadItem::UserMessage {
                 id: typed_id,
                 content: vec![annotation.into()],
+                model_input_provenance: None,
             }]
         );
     }
