@@ -133,6 +133,37 @@ test("app-server environment includes enhanced PATH and MORPHEUS_HOME", () => {
   assert.ok(env.PATH.includes("/usr/local/bin"));
 });
 
+test("app-server environment preserves the helper identity already selected for the scope controller", () => {
+  const helper = {
+    executablePath: "/immutable/current/helper",
+    bundleIdentifier: "com.example.current-helper",
+    bundlePath: "/immutable/current/Helper.app",
+    stableHelperAppPath: "/Applications/Helper.app",
+    stable: false,
+  };
+  const env = buildAppServerEnvironment(
+    {
+      HOME: "/Users/alice",
+      PATH: "/usr/bin",
+    },
+    {
+      resolvedComputerUseHelper: helper,
+      platform: "darwin",
+      resourcesPath: "/would-have-triggered-a-second-resolution",
+      shellPath: "",
+    },
+  );
+  assert.equal(
+    env.MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE,
+    helper.executablePath,
+  );
+  assert.equal(
+    env.MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_ID,
+    helper.bundleIdentifier,
+  );
+  assert.equal(env.MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH, helper.bundlePath);
+});
+
 test("app-server environment supports sparse desktop launch env", () => {
   const env = buildAppServerEnvironment(
     {

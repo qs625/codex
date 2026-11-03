@@ -20,7 +20,15 @@ const {
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
-const { AppServerClient } = require("./appServerClient.cjs");
+const {
+  AppServerClient,
+  findPackagedComputerUseHelper,
+  materializeCurrentComputerUseHelperApp,
+} = require("./appServerClient.cjs");
+const {
+  createComputerUseScopeController,
+  createUnavailableComputerUseScopeController,
+} = require("./computerUseScopeController.cjs");
 const {
   browserNavigationDecision,
   browserNavigationEventDecision,
@@ -271,6 +279,13 @@ if (!payloadLaunchClaim.ok) {
   );
   app.exit(payloadLaunchClaim.exitCode);
 }
+const computerUseHelperMaterialization =
+  materializeCurrentComputerUseHelperApp();
+const packagedComputerUseHelper = findPackagedComputerUseHelper({
+  ignoreStableComputerUseHelperApp:
+    computerUseHelperMaterialization.status === "failed",
+});
+let computerUseScopeController;
 const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
   overlayControllerFactory: () =>
     createComputerUseOverlayController({
@@ -286,18 +301,43 @@ const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
         }),
     }),
   beforeUpdate: () => app.whenReady(),
+  scopeRequest: (operation, args) =>
+    computerUseScopeController.request(operation, args),
   logger: console,
 });
+computerUseScopeController = packagedComputerUseHelper?.executablePath
+  ? createComputerUseScopeController({
+      executablePath: packagedComputerUseHelper.executablePath,
+      leasePath: path.join(
+        app.getPath("userData"),
+        "computer-use-scope-lease.json",
+      ),
+      overlaySocketPath: computerUseOverlayBridge.socketPath,
+      logger: console,
+    })
+  : createUnavailableComputerUseScopeController(
+      packagedComputerUseHelper?.fallbackReason ??
+        "Computer Use helper executable is unavailable",
+    );
 process.env[COMPUTER_USE_OVERLAY_SOCKET_ENV] =
   computerUseOverlayBridge.socketPath;
+computerUseScopeController.onCrash(() => {
+  void computerUseOverlayBridge.destroyOverlay({ force: true }).finally(() => {
+    void computerUseScopeController.restartAfterCrash();
+  });
+});
 const appServerClient = new AppServerClient({
   autoStart: false,
+  environmentOptions: {
+    resolvedComputerUseHelper: packagedComputerUseHelper,
+  },
 });
 if (payloadLaunchClaim.ok) {
   void computerUseOverlayBridge.start()
+    .then(() => computerUseScopeController.start())
     .catch((error) => {
       console.warn(
-        "[prototype] Computer Use bridge failed to start",
+        "[prototype] Computer Use scope substrate failed to start",
         error instanceof Error ? error.message : String(error),
       );
     })
@@ -355,6 +395,8 @@ const installedArtifactUpdateLifecycle =
     resolvePlan: () => resolveInstalledArtifactUpdatePlanInWorker(),
     runtimeLauncher,
     updateArtifacts: (plan) => updateInstalledArtifactsInWorker(plan),
+    prepareComputerUseForRestart: () =>
+      computerUseScopeController.request("prepareRestart", {}),
     gracefulShutdownAppServer: (reason, restart = null) =>
       appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch", {
         ...(restart
@@ -409,6 +451,7 @@ let bootstrapRuntimeRecovery = null;
 let runtimeRestartController = null;
 let runtimeRestartIntentStore = null;
 let quittingAfterAppServerStop = false;
+let quitReadyToExit = false;
 let fatalPayloadExitRequested = false;
 let startupRuntimeRecovery = { hasDurableRestartRecovery: false };
 const defaultWorkspace = resolveDefaultWorkspace();
@@ -1983,24 +2026,30 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", (event) => {
   bootstrapRuntimeRecovery?.dispose?.();
+  if (quitReadyToExit) {
+    return;
+  }
+  event.preventDefault();
   if (quittingAfterAppServerStop) {
     return;
   }
   quittingAfterAppServerStop = true;
-  event.preventDefault();
-  const stopAppServer = appServerClient.status.connected
-    ? appServerClient.stop("application quit")
-    : Promise.resolve();
-  void Promise.allSettled([
-    stopAppServer,
-    computerUseOverlayBridge.close(),
-  ])
-    .then((results) => {
-      const appServerResult = results[0];
-      if (appServerResult.status === "rejected") {
-        throw appServerResult.reason;
+  const closeComputerUseScopeForQuit = async () => {
+    for (;;) {
+      const result = await computerUseScopeController.close();
+      if (result?.closed !== false) {
+        return;
       }
-    })
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  };
+  void closeComputerUseScopeForQuit()
+    .then(() => computerUseOverlayBridge.close())
+    .then(() =>
+      appServerClient.status.connected
+        ? appServerClient.stop("application quit")
+        : undefined,
+    )
     .catch((error) => {
       console.error(
         "[prototype] app-server stop during app quit failed",
@@ -2010,6 +2059,7 @@ app.on("before-quit", (event) => {
       );
     })
     .finally(() => {
+      quitReadyToExit = true;
       app.exit(0);
     });
 });

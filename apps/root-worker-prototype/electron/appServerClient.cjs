@@ -57,6 +57,7 @@ class AppServerClient extends EventEmitter {
     super();
     this.spawnProcess = options.spawnProcess ?? spawn;
     this.privateEnvironment = { ...(options.privateEnvironment ?? {}) };
+    this.environmentOptions = { ...(options.environmentOptions ?? {}) };
     this.child = null;
     this.pending = new Map();
     this.nextRequestId = 1;
@@ -355,7 +356,7 @@ class AppServerClient extends EventEmitter {
 
   async start() {
     const env = {
-      ...buildAppServerEnvironment(process.env),
+      ...buildAppServerEnvironment(process.env, this.environmentOptions),
       ...this.privateEnvironment,
     };
     const morpheusHome = env.MORPHEUS_HOME;
@@ -523,6 +524,7 @@ module.exports = {
   buildMobileConnectionLaunch,
   findPackagedAppServerBinaryPath,
   findPackagedComputerUseHelper,
+  materializeCurrentComputerUseHelperApp,
   prepareAppServerWorkspace,
   resolveDefaultAppServerBinary,
   resolveAppServerCommand,
@@ -575,15 +577,19 @@ function buildAppServerEnvironment(baseEnv = process.env, environmentOptions = {
     environmentOptions.stableComputerUseHelperAppPath ??
     baseEnv.MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH ??
     COMPUTER_USE_STABLE_HELPER_APP_PATH;
-  const selfHealResult = materializeCurrentComputerUseHelperApp({
-    ...environmentOptions,
-    stableComputerUseHelperAppPath: stableHelperAppPath,
-  });
-  const helper = findPackagedComputerUseHelper({
-    ...environmentOptions,
-    ignoreStableComputerUseHelperApp: selfHealResult.status === "failed",
-    stableComputerUseHelperAppPath: stableHelperAppPath,
-  });
+  const helper =
+    environmentOptions.resolvedComputerUseHelper ??
+    (() => {
+      const selfHealResult = materializeCurrentComputerUseHelperApp({
+        ...environmentOptions,
+        stableComputerUseHelperAppPath: stableHelperAppPath,
+      });
+      return findPackagedComputerUseHelper({
+        ...environmentOptions,
+        ignoreStableComputerUseHelperApp: selfHealResult.status === "failed",
+        stableComputerUseHelperAppPath: stableHelperAppPath,
+      });
+    })();
   env.MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH =
     helper?.stableHelperAppPath ?? stableHelperAppPath;
   if (helper?.executablePath) {

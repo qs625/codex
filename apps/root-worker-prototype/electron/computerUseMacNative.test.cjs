@@ -5,6 +5,12 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { pathToFileURL } = require("node:url");
+const {
+  createComputerUseOverlayBridgeServer,
+} = require("./computerUseOverlayBridge.cjs");
+const {
+  createComputerUseScopeController,
+} = require("./computerUseScopeController.cjs");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -928,6 +934,7 @@ async function launchControlledWindowFixture(
   const swiftc = findSwiftc();
   assert.ok(swiftc, "swiftc is required for the controlled window fixture");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-window-"));
+  let processIdentifier = null;
   const bundleIdentifier = `com.morpheus.tests.${fixtureName.toLowerCase()}.${path
     .basename(root)
     .replace(/[^A-Za-z0-9.-]/g, "-")
@@ -937,6 +944,23 @@ async function launchControlledWindowFixture(
   const executableDirectory = path.join(contentsPath, "MacOS");
   const executablePath = path.join(executableDirectory, fixtureName);
   const sourcePath = path.join(root, `${fixtureName}.swift`);
+  t.after(async () => {
+    if (processIdentifier !== null) {
+      try {
+        process.kill(processIdentifier, "SIGTERM");
+      } catch {}
+      const exitDeadline = Date.now() + 5_000;
+      while (Date.now() < exitDeadline) {
+        try {
+          process.kill(processIdentifier, 0);
+        } catch {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+    fs.rmSync(root, { force: true, recursive: true });
+  });
   fs.mkdirSync(executableDirectory, { recursive: true });
   fs.writeFileSync(
     path.join(contentsPath, "Info.plist"),
@@ -947,6 +971,8 @@ async function launchControlledWindowFixture(
 <key>CFBundleIdentifier</key><string>${bundleIdentifier}</string>
 <key>CFBundleName</key><string>${fixtureName}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
 </dict></plist>`,
   );
   fs.writeFileSync(
@@ -954,24 +980,54 @@ async function launchControlledWindowFixture(
     `import AppKit
 import Foundation
 
+final class DelayedReopenDelegate: NSObject, NSApplicationDelegate {
+  let window: NSWindow?
+
+  init(window: NSWindow?) {
+    self.window = window
+  }
+
+  func applicationShouldHandleReopen(
+    _ sender: NSApplication,
+    hasVisibleWindows flag: Bool
+  ) -> Bool {
+    self.window?.orderOut(nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(7)) {
+      self.window?.makeKeyAndOrderFront(nil)
+      sender.activate(ignoringOtherApps: true)
+    }
+    return false
+  }
+}
+
 @main
 struct ${fixtureName} {
   static func main() {
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
-${hasWindow ? `    let window = NSWindow(
+${hasWindow ? `    let window: NSWindow? = NSWindow(
       contentRect: NSRect(x: 120, y: 120, width: 480, height: 320),
       styleMask: [.titled, .closable, .resizable],
       backing: .buffered,
       defer: false
     )
-    window.title = "Morpheus Computer Use ${fixtureName}"
-    window.makeKeyAndOrderFront(nil)
-` : ""}
+    window?.title = "Morpheus Computer Use ${fixtureName}"
+    let field = NSTextField(frame: NSRect(x: 40, y: 180, width: 300, height: 28))
+    field.stringValue = "before"
+    field.setAccessibilityLabel("Harmless Field")
+    window?.contentView?.addSubview(field)
+    let button = NSButton(frame: NSRect(x: 40, y: 120, width: 180, height: 32))
+    button.title = "Harmless Button"
+    button.setAccessibilityLabel("Harmless Button")
+    window?.contentView?.addSubview(button)
+    window?.makeKeyAndOrderFront(nil)
+` : "    let window: NSWindow? = nil"}
+    let delegate = DelayedReopenDelegate(window: window)
+    app.delegate = delegate
     app.activate(ignoringOtherApps: true)
     FileHandle.standardOutput.write(Data("READY\\n".utf8))
     app.run()
-${hasWindow ? "    _ = window" : ""}
+    _ = delegate
   }
 }
 `,
@@ -999,7 +1055,6 @@ ${hasWindow ? "    _ = window" : ""}
     0,
     `could not launch fixture app\nstdout:\n${launched.stdout}\nstderr:\n${launched.stderr}`,
   );
-  let processIdentifier = null;
   const deadline = Date.now() + 10_000;
   const canonicalExecutablePath = fs.realpathSync(executablePath);
   while (processIdentifier === null && Date.now() < deadline) {
@@ -1026,21 +1081,6 @@ ${hasWindow ? "    _ = window" : ""}
     0,
     `could not focus fixture process ${processIdentifier}\nstderr:\n${focused.stderr}`,
   );
-  t.after(async () => {
-    try {
-      process.kill(processIdentifier, "SIGTERM");
-    } catch {}
-    const exitDeadline = Date.now() + 5_000;
-    while (Date.now() < exitDeadline) {
-      try {
-        process.kill(processIdentifier, 0);
-      } catch {
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    fs.rmSync(root, { force: true, recursive: true });
-  });
   await new Promise((resolve) => setTimeout(resolve, 500));
   return {
     bundleIdentifier,
@@ -3676,9 +3716,15 @@ struct Probe {
   return outputPath;
 }
 
-function callSwiftMcp(binaryPath, messages, commandArguments = ["mcp-server"]) {
+function callSwiftMcp(
+  binaryPath,
+  messages,
+  commandArguments = ["mcp-server"],
+  { env = process.env } = {},
+) {
   return new Promise((resolve, reject) => {
     const child = spawn(binaryPath, commandArguments, {
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";
@@ -3841,7 +3887,6 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     },
     ...[
       "computer.start_session",
-      "computer.stop",
       "computer.permissions_status",
       "computer.find_text",
       "computer.bind_app",
@@ -3853,7 +3898,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     })),
   ]);
 
-  assert.equal(responses.length, 8);
+  assert.equal(responses.length, 7);
   assert.deepEqual(responses[0].result.serverInfo, {
     name: "morpheus-computer-use",
     version: "0.1.0",
@@ -3861,7 +3906,13 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.equal(responses[0].result.protocolVersion, "2025-06-18");
   assert.deepEqual(
     responses[1].result.tools.map((tool) => tool.name),
-    ["computer.inventory", "computer.observe", "computer.act"],
+    [
+      "computer.inventory",
+      "computer.observe",
+      "computer.start",
+      "computer.act",
+      "computer.stop",
+    ],
   );
   const inventoryTool = responses[1].result.tools.find(
     (tool) => tool.name === "computer.inventory",
@@ -3872,13 +3923,25 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   const actTool = responses[1].result.tools.find(
     (tool) => tool.name === "computer.act",
   );
+  const startTool = responses[1].result.tools.find(
+    (tool) => tool.name === "computer.start",
+  );
+  const stopTool = responses[1].result.tools.find(
+    (tool) => tool.name === "computer.stop",
+  );
   assert.deepEqual(inventoryTool.inputSchema.required, []);
-  assert.deepEqual(observeTool.inputSchema.required, ["targetRef"]);
+  assert.deepEqual(observeTool.inputSchema.required, []);
+  assert.equal(observeTool.inputSchema.oneOf, undefined);
+  assert.match(observeTool.description, /exactly one targetRef or scopeRef/);
   assert.equal(observeTool.inputSchema.properties.targetRef.type, "string");
+  assert.equal(observeTool.inputSchema.properties.scopeRef.type, "string");
   assert.equal(observeTool.inputSchema.properties.query.type, "string");
   assert.equal(observeTool.inputSchema.properties.maxMatches.maximum, 20);
-  assert.deepEqual(actTool.inputSchema.required, ["targetRef"]);
-  assert.equal(actTool.inputSchema.properties.targetRef.type, "string");
+  assert.deepEqual(startTool.inputSchema.required, ["targetRef"]);
+  assert.equal(startTool.inputSchema.properties.prepareForeground.type, "boolean");
+  assert.deepEqual(actTool.inputSchema.required, ["scopeRef"]);
+  assert.equal(actTool.inputSchema.properties.scopeRef.type, "string");
+  assert.equal(actTool.inputSchema.properties.targetRef, undefined);
   assert.equal(actTool.inputSchema.properties.observationId, undefined);
   assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
   assert.equal(actTool.inputSchema.properties.actions.minItems, 1);
@@ -3887,19 +3950,9 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.equal(observeTool.annotations.readOnlyHint, true);
   assert.equal(actTool.annotations.destructiveHint, true);
   assert.equal(actTool.annotations.openWorldHint, true);
-  assert.match(
-    actTool.description,
-    /stops on the first failed, blocked, or reconciliation-required step/,
-  );
-  assert.match(
-    actTool.description,
-    /restores the prior foreground best-effort once/,
-  );
-  assert.match(actTool.description, /freshly resolves and revalidates process launch identity/);
-  assert.match(
-    actTool.description,
-    /cleans up its temporary binding\/overlay automatically/,
-  );
+  assert.deepEqual(stopTool.inputSchema.required, ["scopeRef"]);
+  assert.match(actTool.description, /never implicitly activates an app/);
+  assert.match(startTool.description, /persistent exact-window frame/);
   const inventory = responses[2].result.structuredContent.inventory;
   assert.equal(inventory.targetCapabilityTtlMs, 60_000);
   assert.ok(Array.isArray(inventory.apps));
@@ -3910,6 +3963,8 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     assert.match(response.error.message, /Unsupported Computer Use MCP tool/);
   }
 
+  const syntacticallyValidUnknownScopeRef =
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
   const invalidActionShapes = await callSwiftMcp(binaryPath, [
     {},
     { action: { type: "move", x: 1, y: 1 }, actions: [{ type: "move", x: 1, y: 1 }] },
@@ -3928,17 +3983,41 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     method: "tools/call",
     params: {
       name: "computer.act",
-      arguments: { targetRef: "cua-target-v1.invalid", ...arguments_ },
+      arguments: { scopeRef: syntacticallyValidUnknownScopeRef, ...arguments_ },
     },
   })));
   for (const response of invalidActionShapes) {
     assert.equal(response.error.code, -32602);
   }
-  assert.match(invalidActionShapes[0].error.message, /Exactly one/);
-  assert.match(invalidActionShapes[1].error.message, /Exactly one/);
-  assert.match(invalidActionShapes[2].error.message, /must not be empty/);
-  assert.match(invalidActionShapes[3].error.message, /maximum batch size/);
-  assert.match(invalidActionShapes[4].error.message, /elementIndex is not supported/);
+
+  const invalidStop = await callSwiftMcp(binaryPath, [{
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "computer.stop",
+      arguments: { scopeRef: "invalid" },
+    },
+  }]);
+  assert.equal(invalidStop[0].error.code, -32602);
+  assert.match(invalidStop[0].error.message, /scopeRef|256-bit capability/i);
+
+  const oldAct = await callSwiftMcp(binaryPath, [{
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "computer.act",
+      arguments: {
+        targetRef: inventory.apps
+          .flatMap((app) => app.windows)
+          .find((window) => typeof window.targetRef === "string")?.targetRef,
+        action: { type: "move", x: 1, y: 1 },
+      },
+    },
+  }]);
+  assert.equal(oldAct[0].error.code, -32602);
+  assert.match(oldAct[0].error.message, /requires scopeRef/);
 
   const firstWindow = inventory.apps
     .flatMap((app) => app.windows)
@@ -3968,116 +4047,6 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       x: descriptor.geometry.x + descriptor.geometry.width / 2,
       y: descriptor.geometry.y + 12,
     };
-    const exactSource = await launchControlledWindowFixture(
-      t,
-      "ExactSourceFixture",
-    );
-    const crossProcessSingleAction = await callSwiftMcp(binaryPath, [
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.act",
-          arguments: {
-            targetRef: firstWindow.targetRef,
-            action: { type: "click", ...titleBarPoint },
-          },
-        },
-      },
-    ]);
-    assert.equal(
-      crossProcessSingleAction[0].result.structuredContent.status,
-      "completed",
-      JSON.stringify(crossProcessSingleAction[0]),
-    );
-    assert.equal(
-      crossProcessSingleAction[0].result.structuredContent.execution.executed,
-      true,
-      JSON.stringify(crossProcessSingleAction[0]),
-    );
-    assert.equal(
-      crossProcessSingleAction[0].result.structuredContent
-        .foregroundRestoration.status,
-      "completed",
-      JSON.stringify(crossProcessSingleAction[0]),
-    );
-    assert.equal(
-      crossProcessSingleAction[0].result.structuredContent
-        .foregroundRestoration.restored,
-      true,
-    );
-    assert.equal(
-      crossProcessSingleAction[0].result.structuredContent
-        .foregroundRestoration.sourcePid,
-      exactSource.processIdentifier,
-    );
-    assert.notEqual(
-      crossProcessSingleAction[0].result.structuredContent
-        .foregroundRestoration.sourceIdentityKind,
-      "application",
-    );
-
-    const applicationOnlySource = await launchControlledWindowFixture(
-      t,
-      "ApplicationOnlySourceFixture",
-      { hasWindow: false },
-    );
-    const crossProcessBatchAction = await callSwiftMcp(binaryPath, [
-      {
-        jsonrpc: "2.0",
-        id: 2,
-        method: "tools/call",
-        params: {
-          name: "computer.act",
-          arguments: {
-            targetRef: firstWindow.targetRef,
-            actions: [
-              { type: "click", ...titleBarPoint },
-              {
-                type: "click",
-                x: titleBarPoint.x + 8,
-                y: titleBarPoint.y,
-              },
-            ],
-          },
-        },
-      },
-    ]);
-    assert.equal(
-      crossProcessBatchAction[0].result.structuredContent.status,
-      "completed",
-      JSON.stringify(crossProcessBatchAction[0]),
-    );
-    assert.equal(
-      crossProcessBatchAction[0].result.structuredContent.summary.requestedCount,
-      2,
-    );
-    assert.equal(
-      crossProcessBatchAction[0].result.structuredContent.summary.completedCount,
-      2,
-    );
-    assert.equal(
-      crossProcessBatchAction[0].result.structuredContent
-        .foregroundRestoration.sourceIdentityKind,
-      "application",
-    );
-    assert.equal(
-      crossProcessBatchAction[0].result.structuredContent
-        .foregroundRestoration.status,
-      "completed",
-    );
-    assert.equal(
-      crossProcessBatchAction[0].result.structuredContent
-        .foregroundRestoration.restored,
-      true,
-    );
-    assert.equal(
-      crossProcessBatchAction[0].result.structuredContent
-        .foregroundRestoration.sourcePid,
-      applicationOnlySource.processIdentifier,
-    );
-
     const invalidRefs = [
       ["malformed", "cua-target-v1.not-json", /Malformed Computer Use targetRef/],
       [
@@ -4140,6 +4109,571 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       }]);
       assert.equal(response.error.code, -32602, name);
       assert.match(response.error.message, expected, name);
+    }
+
+    const leaseFaultRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), "computer-use-lease-fault-"),
+    );
+    fs.chmodSync(leaseFaultRoot, 0o700);
+    t.after(() =>
+      fs.rmSync(leaseFaultRoot, { force: true, recursive: true }),
+    );
+    const scopeRef = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const generation = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    for (const stage of [
+      "temp-open",
+      "write",
+      "file-fsync",
+      "rename",
+      "unlink",
+      "parent-open",
+      "parent-fsync",
+      "after-unlink-parent-fsync",
+    ]) {
+      const leasePath = path.join(leaseFaultRoot, `${stage}.json`);
+      fs.writeFileSync(
+        leasePath,
+        JSON.stringify({
+          version: 1,
+          generation,
+          scopeRef,
+          identity: {
+            bundleIdentifier: descriptor.bundleIdentifier,
+            pid: descriptor.pid,
+            processStartedAtMs: descriptor.processStartedAtMs,
+            windowId: descriptor.windowId,
+            geometry: descriptor.geometry,
+          },
+          source: null,
+          openIntent: false,
+          openCommitted: false,
+          requestedStop: false,
+          quitTakeover: false,
+          state: "ready",
+          createdAtMs: Date.now(),
+          updatedAtMs: Date.now(),
+        }),
+        { mode: 0o600 },
+      );
+      const faultResponses = await callSwiftMcp(
+        binaryPath,
+        [
+          {
+            id: "handshake",
+            operation: "handshake",
+            arguments: { protocolVersion: 1 },
+          },
+          {
+            id: "stop",
+            operation: "stop",
+            arguments: { scopeRef },
+          },
+        ],
+        ["scope-controller", "--lease-path", leasePath],
+        {
+          env: {
+            ...process.env,
+            MORPHEUS_COMPUTER_USE_SCOPE_LEASE_FAULT: stage,
+          },
+        },
+      );
+      assert.equal(faultResponses[0].ok, true, stage);
+      assert.equal(faultResponses[1].ok, false, stage);
+      assert.equal(faultResponses[1].code, -32020, stage);
+      assert.match(faultResponses[1].error, /Injected .*Computer Use scope lease/, stage);
+      assert.equal(fs.existsSync(leasePath), true, stage);
+      if (stage === "after-unlink-parent-fsync") {
+        assert.equal(
+          JSON.parse(fs.readFileSync(leasePath, "utf8")).state,
+          "reconciliation",
+        );
+      }
+    }
+
+    const chainRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), "computer-use-real-chain-"),
+    );
+    fs.chmodSync(chainRoot, 0o700);
+    const socketPath = path.join(chainRoot, "overlay.sock");
+    const leasePath = path.join(chainRoot, "scope.json");
+    let scopeController;
+    const bridge = createComputerUseOverlayBridgeServer({
+      socketPath,
+      scopeRequest: (operation, argumentsValue) =>
+        scopeController.request(operation, argumentsValue),
+      overlayControllerFactory: async () => ({
+        async update() {
+          return { available: true, visible: true, ownerLease: 1 };
+        },
+        async destroy() {
+          return { available: true, visible: false, destroyed: true };
+        },
+      }),
+    });
+    scopeController = createComputerUseScopeController({
+      executablePath: binaryPath,
+      leasePath,
+      overlaySocketPath: socketPath,
+    });
+    t.after(async () => {
+      await scopeController.close({ force: true });
+      await bridge.close();
+      fs.rmSync(chainRoot, { force: true, recursive: true });
+    });
+    await bridge.start();
+    const chainAdmission = await scopeController.start();
+    assert.equal(chainAdmission.mode, "ready");
+    const chainEnv = {
+      ...process.env,
+      MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH: socketPath,
+    };
+    spawnSync("open", ["-a", "Finder"], { encoding: "utf8" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const [beforeInventoryResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "computer.inventory", arguments: {} },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    const beforeInventory =
+      beforeInventoryResponse.result.structuredContent.inventory;
+    const sourcePid = beforeInventory.apps.find((app) => app.frontmost)
+      ?.processIdentifier;
+    assert.notEqual(sourcePid, fixture.processIdentifier);
+    const chainTarget = beforeInventory.apps
+      .find((app) => app.processIdentifier === fixture.processIdentifier)
+      ?.windows.find((window) => typeof window.targetRef === "string");
+    assert.ok(chainTarget?.targetRef);
+
+    const [startResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.start",
+          arguments: {
+            targetRef: chainTarget.targetRef,
+            prepareForeground: false,
+          },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    const chainScopeRef =
+      startResponse.result.structuredContent.scopeRef;
+    assert.equal(typeof chainScopeRef, "string");
+
+    const [observeResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.observe",
+          arguments: { scopeRef: chainScopeRef, query: "Harmless Field" },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    const componentRef = observeResponse.result.structuredContent.matches
+      ?.find((match) => typeof match.componentRef === "string")
+      ?.componentRef;
+    assert.equal(typeof componentRef, "string");
+
+    const [actResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.act",
+          arguments: {
+            scopeRef: chainScopeRef,
+            action: { type: "setText", componentRef, text: "after" },
+          },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(actResponse.error, undefined, JSON.stringify(actResponse));
+    assert.equal(actResponse.result.structuredContent.status, "completed");
+
+    const [afterObserve, afterInventoryResponse] = await callSwiftMcp(
+      binaryPath,
+      [
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "computer.observe",
+            arguments: { scopeRef: chainScopeRef, query: "after" },
+          },
+        },
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "computer.inventory", arguments: {} },
+        },
+      ],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.ok(afterObserve.result.structuredContent.matches.length > 0);
+    assert.equal(
+      afterInventoryResponse.result.structuredContent.inventory.apps.find(
+        (app) => app.frontmost,
+      )?.processIdentifier,
+      sourcePid,
+    );
+
+    const originalControllerGeneration = chainAdmission.controllerGeneration;
+    await scopeController.close({ force: true });
+    scopeController = createComputerUseScopeController({
+      executablePath: binaryPath,
+      leasePath,
+      overlaySocketPath: socketPath,
+    });
+    const recoveredAdmission = await scopeController.start();
+    assert.equal(recoveredAdmission.mode, "recovery-blocked");
+    assert.notEqual(
+      recoveredAdmission.controllerGeneration,
+      originalControllerGeneration,
+    );
+    const [recoveredObserveResponse, recoveredActResponse, blockedStartResponse] =
+      await callSwiftMcp(
+        binaryPath,
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: "computer.observe",
+              arguments: { scopeRef: chainScopeRef },
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: {
+              name: "computer.act",
+              arguments: {
+                scopeRef: chainScopeRef,
+                action: { type: "setText", text: "must-not-run", query: "after" },
+              },
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 3,
+            method: "tools/call",
+            params: {
+              name: "computer.start",
+              arguments: {
+                targetRef: chainTarget.targetRef,
+                prepareForeground: false,
+              },
+            },
+          },
+        ],
+        ["mcp-server"],
+        { env: chainEnv },
+      );
+    assert.equal(
+      recoveredObserveResponse.result.structuredContent.recoveryOnly,
+      true,
+    );
+    assert.equal(recoveredActResponse.error.code, -32010);
+    assert.equal(blockedStartResponse.error.code, -32010);
+
+    const [stopResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.stop",
+          arguments: { scopeRef: chainScopeRef },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(stopResponse.result.structuredContent.state, "stopped");
+
+    const [delayedInventoryResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.inventory",
+          arguments: { bundle: fixture.bundleIdentifier },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    const delayedTarget =
+      delayedInventoryResponse.result.structuredContent.inventory.apps
+        .flatMap((app) => app.windows)
+        .find((window) => typeof window.targetRef === "string");
+    assert.ok(delayedTarget?.targetRef);
+    const delayedStartedAt = Date.now();
+    const [delayedStartResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.start",
+          arguments: {
+            targetRef: delayedTarget.targetRef,
+            prepareForeground: true,
+          },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    const delayedScopeRef =
+      delayedStartResponse.result.structuredContent.scopeRef;
+    assert.equal(delayedStartResponse.result.structuredContent.state, "activating");
+    const [delayedStopResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.stop",
+          arguments: { scopeRef: delayedScopeRef },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(delayedStopResponse.result.structuredContent.state, "stopping");
+
+    let delayedTerminal = null;
+    const delayedDeadline = Date.now() + 15_000;
+    while (Date.now() < delayedDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const [delayedObserveResponse] = await callSwiftMcp(
+        binaryPath,
+        [{
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "computer.observe",
+            arguments: { scopeRef: delayedScopeRef },
+          },
+        }],
+        ["mcp-server"],
+        { env: chainEnv },
+      );
+      if (delayedObserveResponse.result?.structuredContent?.state === "stopped") {
+        delayedTerminal = delayedObserveResponse.result.structuredContent;
+        break;
+      }
+    }
+    assert.ok(delayedTerminal, "late committed open must terminalize after restore");
+    assert.ok(
+      Date.now() - delayedStartedAt > 6_000,
+      "late target must remain recoverable beyond six seconds",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    const [settledInventoryResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "computer.inventory", arguments: {} },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(
+      settledInventoryResponse.result.structuredContent.inventory.apps.find(
+        (app) => app.frontmost,
+      )?.processIdentifier,
+      sourcePid,
+      "late open must not produce an unowned foreground switch",
+    );
+
+    const [quitInventoryResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.inventory",
+          arguments: { bundle: fixture.bundleIdentifier },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    const quitTarget =
+      quitInventoryResponse.result.structuredContent.inventory.apps
+        .flatMap((app) => app.windows)
+        .find((window) => typeof window.targetRef === "string");
+    assert.ok(quitTarget?.targetRef);
+    const [quitStartResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.start",
+          arguments: {
+            targetRef: quitTarget.targetRef,
+            prepareForeground: false,
+          },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(quitStartResponse.result.structuredContent.state, "ready");
+    const quitPreparation = await scopeController.request("prepareQuit", {
+      quitTakeover: true,
+    });
+    assert.equal(quitPreparation.flushed, true);
+    assert.equal(quitPreparation.terminal, true);
+    assert.equal(fs.existsSync(leasePath), false);
+
+    await scopeController.close({ force: true });
+    fs.writeFileSync(leasePath, "{\"version\":1,\"state\":\"ready\"}", {
+      mode: 0o600,
+    });
+    scopeController = createComputerUseScopeController({
+      executablePath: binaryPath,
+      leasePath,
+      overlaySocketPath: socketPath,
+    });
+    const corruptAdmission = await scopeController.start();
+    assert.equal(corruptAdmission.mode, "recovery-blocked");
+    assert.equal(corruptAdmission.recovery.status, "reconciliation");
+    assert.equal(corruptAdmission.recovery.leaseReadable, false);
+
+    await scopeController.close({ force: true });
+    fs.rmSync(leasePath, { force: true });
+    const [faultStartInventoryResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.inventory",
+          arguments: { bundle: fixture.bundleIdentifier },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    const faultStartTarget =
+      faultStartInventoryResponse.result.structuredContent.inventory.apps
+        .flatMap((app) => app.windows)
+        .find((window) => typeof window.targetRef === "string");
+    assert.ok(faultStartTarget?.targetRef);
+    for (const stage of ["parent-open", "parent-fsync"]) {
+      scopeController = createComputerUseScopeController({
+        executablePath: binaryPath,
+        leasePath,
+        overlaySocketPath: socketPath,
+        environment: {
+          ...process.env,
+          MORPHEUS_COMPUTER_USE_SCOPE_LEASE_FAULT: stage,
+        },
+      });
+      const injectedAdmission = await scopeController.start();
+      assert.equal(injectedAdmission.mode, "ready", stage);
+      const [failedStart] = await callSwiftMcp(
+        binaryPath,
+        [{
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "computer.start",
+            arguments: {
+              targetRef: faultStartTarget.targetRef,
+              prepareForeground: false,
+            },
+          },
+        }],
+        ["mcp-server"],
+        { env: chainEnv },
+      );
+      assert.equal(failedStart.error.code, -32020, stage);
+      const restartGate = await scopeController.request("prepareRestart", {});
+      assert.equal(restartGate.blocked, true, stage);
+      assert.equal(restartGate.recovery.status, "reconciliation", stage);
+      const persistedScopeRef = JSON.parse(
+        fs.readFileSync(leasePath, "utf8"),
+      ).scopeRef;
+      const [secondStart] = await callSwiftMcp(
+        binaryPath,
+        [{
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "computer.start",
+            arguments: {
+              targetRef: faultStartTarget.targetRef,
+              prepareForeground: false,
+            },
+          },
+        }],
+        ["mcp-server"],
+        { env: chainEnv },
+      );
+      assert.equal(secondStart.error.code, -32010, stage);
+      await scopeController.close({ force: true });
+
+      scopeController = createComputerUseScopeController({
+        executablePath: binaryPath,
+        leasePath,
+        overlaySocketPath: socketPath,
+      });
+      const restartedAdmission = await scopeController.start();
+      assert.equal(restartedAdmission.mode, "recovery-blocked", stage);
+      assert.equal(
+        restartedAdmission.recovery.scopeRef,
+        persistedScopeRef,
+        stage,
+      );
+      const stopped = await scopeController.request("stop", {
+        scopeRef: persistedScopeRef,
+      });
+      assert.equal(stopped.state, "stopped", stage);
+      await scopeController.close({ force: true });
+      fs.rmSync(leasePath, { force: true });
     }
   }
 });
