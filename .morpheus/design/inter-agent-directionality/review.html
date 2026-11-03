@@ -11,7 +11,7 @@
 </head>
 <body>
 <div class="shell">
-<nav class="index" aria-label="Inter-agent UI story"><strong>Directionality</strong><a href="#baseline">Baseline</a><a href="#step-a">A · Agent input</a><a href="#step-b">B · Agent output</a><a href="#step-c">C · Command event</a><a href="#step-d">D · Lifecycle</a><a href="#step-e">E · Failure</a><a href="#step-f">F · Annotation</a><a href="#step-g">G · User input</a><a href="#contract">Contract</a></nav>
+<nav class="index" aria-label="Inter-agent UI story"><strong>Directionality</strong><a href="#baseline">Baseline</a><a href="#step-a">A · Agent input</a><a href="#step-b">B · Agent output</a><a href="#step-c">C · Command event</a><a href="#step-d">D · Lifecycle</a><a href="#step-e">E · Failure</a><a href="#step-f">F · Annotation message</a><a href="#step-h">H · Draft added</a><a href="#step-i">I · Reopen + accumulate</a><a href="#step-j">J · Edit / remove</a><a href="#step-k">K · Sending snapshot</a><a href="#step-l">L · Send failed</a><a href="#step-m">M · Accepted + suffix</a><a href="#step-g">G · User input</a><a href="#contract">Contract</a></nav>
 <main class="story">
 <p class="intro">唯一权威设计 · 右侧＝进入当前 thread / agent 的 typed input fact；左侧＝当前 agent 产生的内容与本侧状态。视觉方向只靠相对位置，文字保持最小；对齐不改变 chronology。</p>
 
@@ -27,10 +27,10 @@
 </section>
 
 <section id="step-a" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="A">
-  <p class="eyebrow">A · Agent message received</p><h2>`@sender` 与正文锚定右侧</h2>
-  <p class="copy"><b>动作：</b>other agent 向当前查看的 agent 投递 Message。<b>动作后：</b>右侧普通消息只显示 `@sender`、必要时间与正文，不再叠加方向词或类型标签。</p>
+  <p class="eyebrow">A · Agent message received</p><h2>Sender 外置于右上，正文框只保留内容</h2>
+  <p class="copy"><b>动作：</b>other agent 向当前查看的 agent 投递 Message。<b>动作后：</b>右侧普通消息把 agent 名称或 path 放在消息框外、紧邻右上方并右对齐；消息框首字符直接来自真实正文，不注入 sender 标记。</p>
   <div class="evidence">
-    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-a-parent-receives-followup.png" data-caption="@owner_dev 消息右对齐" data-source="Morpheus contextual design · installed baseline + Slack hierarchy reference"><img src="assets/state-a-parent-receives-followup.png" alt="完整 Morpheus UI，@owner_dev 消息右对齐，self assistant output 左对齐"></button><figcaption><span class="source">完整状态</span>视觉只保留 `@sender`、正文、时间与右侧位置；SR 另读“来自 @sender”。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-a-parent-receives-followup.png" data-caption="owner_dev 外置于消息框右上，消息右对齐" data-source="Morpheus contextual design · installed baseline + Slack hierarchy reference"><img src="assets/state-a-parent-receives-followup.png" alt="完整 Morpheus UI，owner_dev 位于右侧消息框外的右上方，正文框直接从真实内容开始"></button><figcaption><span class="source">完整状态</span>speaker、正文、时间与右侧位置分层；SR 另读“来自 owner_dev”。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-incoming.png" data-caption="当前 incoming followup baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-followup-incoming.png" alt="当前 incoming followup 仅显示 @owner_dev_2 的真实 baseline"></button><figcaption><span class="source">Baseline</span>替换单一 @identity header，不改正文。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack 官方帮助中心真实消息 mention" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 官方帮助中心截图，消息作者、时间与 inline mention 层级清晰"></button><figcaption><span class="source">参考 · Slack 官方 · 对齐证据缺口</span>仅采用作者/时间/正文层级；Slack 不证明 inbound-right，本设计拒绝聊天气泡与品牌色。</figcaption></figure>
   </div>
@@ -38,10 +38,10 @@
 </section>
 
 <section id="step-b" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="B">
-  <p class="eyebrow">B · Agent message sent</p><h2>`@recipient` 与正文锚定左侧</h2>
-  <p class="copy"><b>动作：</b>当前 agent 向 parent / peer 发送 Message。<b>动作后：</b>左侧普通消息只显示轻量 `@recipient`、正文与必要时间；投递状态以尾注/图标附着原消息。</p>
+  <p class="eyebrow">B · Agent message sent</p><h2>Outgoing 保持产品样式，`@receiver` 留在框内</h2>
+  <p class="copy"><b>动作：</b>当前 agent 向 parent / peer 发送 Message。<b>动作后：</b>左侧 outgoing inter-agent message 沿用当前产品样式，receiver 名称/path 以 `@receiver` 首行留在消息框内部，真实正文紧随其后；投递状态以尾注/图标附着原消息。</p>
   <div class="evidence">
-    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-b-child-sent-followup.png" data-caption="@self 消息左对齐并以轻量图标确认投递" data-source="Morpheus contextual design · baseline + Slack hierarchy reference"><img src="assets/state-b-child-sent-followup.png" alt="完整 Morpheus UI，@self 消息左对齐，正文尾部以轻量勾号确认投递"></button><figcaption><span class="source">完整状态</span>视觉只保留 `@recipient`、正文、时间与左侧位置；多 recipient 为 `@primary +N`。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-b-child-sent-followup.png" data-caption="@self 保持在左侧 outgoing 消息框内部，并以轻量图标确认投递" data-source="Morpheus contextual design · baseline + Slack hierarchy reference"><img src="assets/state-b-child-sent-followup.png" alt="完整 Morpheus UI，左侧 outgoing inter-agent 消息框内首行显示 @self，真实正文在其下方，并以轻量勾号确认投递"></button><figcaption><span class="source">完整状态</span>多 recipient 在框内 receiver 行使用 `primary +N`；左侧不与右侧 incoming 做镜像。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-outgoing.png" data-caption="当前 outgoing followup baseline" data-source="Morpheus installed Electron · real outgoing followup"><img src="assets/baseline-installed-followup-outgoing.png" alt="当前 outgoing followup 仅显示 @ui_design 的真实 baseline"></button><figcaption><span class="source">Baseline</span>现状无法直接知道谁发给谁。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack 真实消息作者与 mention 层级" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 官方消息作者和 inline mention 参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用作者、时间、正文分层；拒绝把 recipient 做成大标签。</figcaption></figure>
   </div>
@@ -62,10 +62,10 @@
 </section>
 
 <section id="step-d" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="D">
-  <p class="eyebrow">D · Child lifecycle</p><h2>Lifecycle 使用单行状态，结果最多追加一行</h2>
-  <p class="copy"><b>动作：</b>child 先进入 Waiting，后产生 Final Completed notification。<b>动作后：</b>两条 typed facts 依次右对齐；Waiting 保持单行，Final 的真实 bounded last_agent_message 仅作紧邻二级行，不撑成大卡。</p>
+  <p class="eyebrow">D · Child lifecycle</p><h2>Lifecycle 复用右侧 input 结构，但保持 typed state 语义</h2>
+  <p class="copy"><b>动作：</b>child 先进入 Waiting，后产生 Final Completed notification。<b>动作后：</b>两条 typed facts 使用与右侧 input 相同的容器宽度、边线与间距依次右对齐；agent identity 位于容器外右上，Waiting typed state 与 Final bounded result 留在容器内。</p>
   <div class="evidence">
-    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-d-waiting-to-final.png" data-caption="@owner_dev Waiting 与 Final Completed 依序右对齐" data-source="Morpheus contextual design · real Final evidence + Linear reference"><img src="assets/state-d-waiting-to-final.png" alt="完整 Morpheus UI，@owner_dev Waiting 为单行，Final Completed 为状态行加一行真实 bounded result"></button><figcaption><span class="source">完整状态</span>`@agent`、状态、时间与位置共同表达；旧 Waiting 不被覆盖。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-d-waiting-to-final.png" data-caption="owner_dev 外置于右上，Waiting 与 Final Completed 使用右侧 input 同构容器" data-source="Morpheus contextual design · real Final evidence + Linear reference"><img src="assets/state-d-waiting-to-final.png" alt="完整 Morpheus UI，owner_dev 位于两个右侧 lifecycle 容器外的右上方，容器内依次显示 Waiting typed state 与 Final Completed bounded result"></button><figcaption><span class="source">完整状态</span>容器同构不改变事实类型；typed icon/state、时间与 chronology 防止 lifecycle 被误读为普通 message。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-lifecycle-final.png" data-caption="当前真实 Final Completed row baseline" data-source="Morpheus installed Electron · typed Final Completed"><img src="assets/baseline-installed-lifecycle-final.png" alt="当前真实 Final Completed lifecycle row baseline"></button><figcaption><span class="source">真实 Final baseline</span>Error / Shutdown 当前无可见样本，禁止从 message 文案猜测。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 activity 状态参考" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实 activity item 与 completion indicator 参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用单行状态与摘要；拒绝覆盖先前事件。</figcaption></figure>
   </div>
@@ -73,10 +73,10 @@
 </section>
 
 <section id="step-e" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="E">
-  <p class="eyebrow">E · Outgoing delivery failure</p><h2>左侧原 Message 原位失败，不复制消息</h2>
-  <p class="copy"><b>动作：</b>recipient unavailable 或 typed reject。<b>动作后：</b>原 Message 保留 `@recipient` 与正文，失败以单行尾注附着；完整 typed error 由 Inspect 持有。</p>
+  <p class="eyebrow">E · Outgoing delivery failure</p><h2>框内 `@receiver` 保留，原 Message 原位失败</h2>
+  <p class="copy"><b>动作：</b>recipient unavailable 或 typed reject。<b>动作后：</b>原 Message 的 recipient path 继续作为框内首行 `@receiver`；真实正文保持不变，失败以单行尾注附着同一消息，完整 typed error 由 Inspect 持有。</p>
   <div class="evidence">
-    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-e-delivery-failed.png" data-caption="@self/ui_design/reviewer 消息左对齐并附轻量失败尾注" data-source="Morpheus contextual design · baseline + Linear reference"><img src="assets/state-e-delivery-failed.png" alt="完整 Morpheus UI，@self/ui_design/reviewer 消息左对齐，正文下方单行显示 Delivery failed 与 Recipient unavailable"></button><figcaption><span class="source">完整状态 · 视觉样本缺口</span>状态不改变左右归属；不新增 Retry 或重复 failure row。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-e-delivery-failed.png" data-caption="@/self/ui_design/reviewer 保持在左侧 outgoing 消息框内部，并附轻量失败尾注" data-source="Morpheus contextual design · baseline + Linear reference"><img src="assets/state-e-delivery-failed.png" alt="完整 Morpheus UI，左侧 outgoing 消息框内首行显示 @/self/ui_design/reviewer，真实正文下方单行显示 Delivery failed 与 Recipient unavailable"></button><figcaption><span class="source">完整状态 · 视觉样本缺口</span>receiver 行与正文分层；状态不改变左右归属，不新增 Retry 或重复 failure row。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-followup-outgoing.png" data-caption="当前 outgoing followup 真实 baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-followup-outgoing.png" alt="当前 outgoing followup 真实 baseline"></button><figcaption><span class="source">Baseline</span>保留正文与 Inspect message ownership。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 activity 状态层级参考" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实 activity 状态层级参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用状态/摘要层级；拒绝 transient toast 作为唯一错误证据。</figcaption></figure>
   </div>
@@ -84,20 +84,88 @@
 </section>
 
 <section id="step-f" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="F">
-  <p class="eyebrow">F · Annotation</p><h2>`You`、正文与轻来源锚定右侧</h2>
-  <p class="copy"><b>动作：</b>用户在 Browser / Review 提交批注。<b>动作后：</b>原话必须立即成为右侧 `You` conversation item，并带一行轻量来源；后续 assistant / agent response 按 chronology 出现在左侧。Reload / history replay 后该 Annotation item 仍恢复。</p>
+  <p class="eyebrow">F · Annotation conversation item</p><h2>`You` 外置，框内只呈现 selection、comment 与轻来源</h2>
+  <p class="copy"><b>动作：</b>用户成功提交 Browser / Review annotation。<b>动作后：</b>`You` 位于右侧 annotation 容器外的右上方；框内从真实 selection quote 开始，再显示用户 comment，最后只保留一行轻来源。后续普通 assistant response 保持当前产品样式，不从 inter-agent 规则外推；Reload / history replay 恢复同一结构。</p>
   <div class="evidence">
-    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-f-annotation-message.png" data-caption="You annotation 右对齐，后续 assistant output 左对齐" data-source="Morpheus contextual design · current annotation conversation baseline"><img src="assets/state-f-annotation-message.png" alt="完整 Morpheus UI，You annotation 右对齐并显示正文与轻来源，后续 self 回复左对齐"></button><figcaption><span class="source">完整状态</span>正文保持用户原话；destination、tab internal id、selector 与 envelope 只在 Inspect。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-f-annotation-message.png" data-caption="You 外置于右上，annotation 框内按 selection、comment、轻来源分层" data-source="Morpheus contextual design · current annotation conversation baseline"><img src="assets/state-f-annotation-message.png" alt="完整 Morpheus UI，You 位于右侧 annotation 框外的右上方，框内依次显示真实 selection quote、用户 comment 和轻来源"></button><figcaption><span class="source">完整状态 · success</span>quote 内的 @sender 是用户真实选区，不是系统注入 identity；内部 provenance 只进 Inspect。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-f-annotation-reload.png" data-caption="Reload 后 selection 与 comment 稳定恢复且不重复" data-source="Morpheus contextual design · persisted history contract"><img src="assets/state-f-annotation-reload.png" alt="完整 Morpheus UI，reload 后 annotation 的 selection quote、comment 与轻来源稳定恢复且没有重复"></button><figcaption><span class="source">完整状态 · reload</span>persisted display 与 model-visible typed input 来自同一事实。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="用户本轮真实 annotation 与后续响应的安装态 conversation baseline" data-source="Morpheus installed Electron · current /self conversation · 2026-11-02"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 conversation，显示用户关于 annotate message 不可见的真实反馈与后续响应"></button><figcaption><span class="source">Baseline · 当前 conversation</span>真实反馈已出现，但来自 annotation 的正文尚无独立 durable user message 事实。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack 真实 user message 的作者、正文与时间层级" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 官方消息作者、正文和时间层级参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用正文优先与轻 metadata；拒绝把 provenance envelope 铺进正文。</figcaption></figure>
   </div>
-  <p class="contract-note">验收：Annotate 提交成功后正文立即可见，reload / history replay 后仍存在，并与 model-visible typed input 一致；不得变成 display-suppressed input。默认只显示正文与轻量来源，DOM selection、internal draft id、destination、selector、path 归 Inspect。Sending… 与提交失败都原位附着在同一 You message；持久化或投递失败时显示 Delivery failed，不伪装成功、不提供 Retry。</p>
+  <p class="contract-note">仅 selection 时只显示 quote；仅 comment 时显示 comment-only；二者都空则不创建 item。长 selection 默认限制 2–3 行并可原位展开。URL、DOM path、selector、destination、thread/tab/session/internal ids 只进 Inspect。</p>
+  <p class="next">下一动作：从 composer 添加第一条 annotation draft，继续 <a href="#step-h">H</a></p>
+</section>
+
+<section id="step-h" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="H">
+  <p class="eyebrow">H · Add draft</p><h2>Selection 与 comment 作为一个可管理 draft</h2>
+  <p class="copy"><b>动作：</b>用户在 Browser 选中内容、写 comment 并 Add。<b>动作后：</b>composer tray 出现一条 draft，按来源、selection quote、comment、Edit / Remove 排列；主输入区仍可继续编辑。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-h-annotation-draft-added.png" data-caption="单条 Browser annotation draft 已加入 composer tray" data-source="Morpheus contextual design · installed baseline + Slack hierarchy reference"><img src="assets/state-h-annotation-draft-added.png" alt="完整 Morpheus UI，composer tray 显示一条 Browser annotation draft，包含 selection quote、comment、Edit 和 Remove"></button><figcaption><span class="source">完整状态</span>轻来源只说明 Browser / App；不显示 URL 或内部定位信息。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 installed annotation conversation baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 annotation conversation baseline"></button><figcaption><span class="source">Baseline</span>沿用现有 composer 与 conversation shell。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack 作者、quote 与正文层级参考" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 官方消息内容层级参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用可扫读层级；拒绝重型附件卡。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：关闭或取消 Annotate，再重新打开并继续添加，继续 <a href="#step-i">I</a></p>
+</section>
+
+<section id="step-i" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="I">
+  <p class="eyebrow">I · Close / cancel → reopen → accumulate</p><h2>未发送 drafts 保留，并按加入顺序累积</h2>
+  <p class="copy"><b>动作：</b>用户关闭或取消 Annotate，随后重新打开并从 App 添加第二条。<b>动作后：</b>原 Browser draft 仍在，新 App draft 追加其后；tray 达到上限后内部滚动/折叠，不持续推高 composer。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-i-annotation-reopen-accumulate.png" data-caption="Reopen 后原 draft 保留并追加 App draft" data-source="Morpheus contextual design · observed installed lifecycle defect + Linear density reference"><img src="assets/state-i-annotation-reopen-accumulate.png" alt="完整 Morpheus UI，重新打开 Annotate 后 Browser draft 仍保留，新的 App draft 按顺序追加，tray 高度有界"></button><figcaption><span class="source">完整状态</span>close / cancel 只关闭 surface，不清 draft ownership。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 installed annotation baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 annotation baseline"></button><figcaption><span class="source">Baseline · 已观察缺陷</span>当前 reopen 后 draft 不可见；此处定义目标 contract。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 紧凑 activity 密度参考" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 紧凑 activity item 参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用有界密度；拒绝无限纵向增长。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：修改 comment 或移除 draft，继续 <a href="#step-j">J</a></p>
+</section>
+
+<section id="step-j" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="J">
+  <p class="eyebrow">J · Edit / remove</p><h2>Comment 原位编辑，selection 保持只读可见</h2>
+  <p class="copy"><b>动作：</b>用户选择 Edit 或 Remove。<b>动作后：</b>Edit 只打开该 draft 的 comment 编辑态，selection 仍可核对；Save / Cancel 返回 tray。Remove 只删除目标 draft，并提供可读按钮名。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-j-annotation-edit.png" data-caption="Annotation draft comment 原位编辑" data-source="Morpheus contextual design · existing composer action pattern"><img src="assets/state-j-annotation-edit.png" alt="完整 Morpheus UI，annotation draft 进入编辑态，selection quote 只读可见，comment 可编辑，并提供 Save、Cancel、Remove"></button><figcaption><span class="source">完整状态</span>不新增详情面板；Escape 等同 Cancel 并把焦点还给 Edit。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 composer context baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 composer context baseline"></button><figcaption><span class="source">Baseline</span>沿用现有输入 surface。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack inline content hierarchy reference" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack inline 内容层级参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用原位内容层级；拒绝 modal workflow。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：发送当前文本与 drafts snapshot，继续 <a href="#step-k">K</a></p>
+</section>
+
+<section id="step-k" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="K">
+  <p class="eyebrow">K · Sending snapshot</p><h2>发送 snapshot 与新增 unsent suffix 分离</h2>
+  <p class="copy"><b>动作：</b>用户发送普通文本与两条 drafts，并在 pending 期间新增第三条。<b>动作后：</b>已提交部分显示 `Sending snapshot · 2`；新增 draft 留在 composer，标为 `Unsent · 1`，不进入进行中的请求。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-k-annotation-sending.png" data-caption="Sending snapshot 与 Unsent suffix 明确分离" data-source="Morpheus contextual design · immutable submit snapshot contract"><img src="assets/state-k-annotation-sending.png" alt="完整 Morpheus UI，两条 annotation 显示 Sending snapshot，pending 期间新增的一条 annotation 留在 composer 并显示 Unsent"></button><figcaption><span class="source">完整状态 · pending</span>发送按钮禁用范围只覆盖 snapshot；suffix 仍可编辑。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 send context baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 send context baseline"></button><figcaption><span class="source">Baseline</span>状态附着原 composer / message，不新增 toast。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear current state indicator reference" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear current state indicator 参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用轻量当前状态；拒绝覆盖未发送内容。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：snapshot 持久化或投递失败，继续 <a href="#step-l">L</a></p>
+</section>
+
+<section id="step-l" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="L">
+  <p class="eyebrow">L · Send failed</p><h2>失败保留全部 drafts，不生成 conversation item</h2>
+  <p class="copy"><b>动作：</b>snapshot 持久化或投递失败。<b>动作后：</b>两条 snapshot drafts 与一条 suffix 合并回可编辑 tray，显示 `Drafts retained · 3` 和原位错误；conversation 不出现伪成功 item。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-l-annotation-failed.png" data-caption="发送失败后全部 drafts 原位保留" data-source="Morpheus contextual design · durable failure recovery contract"><img src="assets/state-l-annotation-failed.png" alt="完整 Morpheus UI，annotation 发送失败后显示 Drafts retained 3，全部 drafts 可编辑，conversation 没有新增成功 item"></button><figcaption><span class="source">完整状态 · failure</span>错误与 drafts 同域；不清空、不自动重试、不伪造成功。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 failure context baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 annotation failure context baseline"></button><figcaption><span class="source">Baseline</span>保留 conversation chronology。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear error/activity hierarchy reference" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear error 和 activity hierarchy 参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用原位状态；拒绝 transient toast 作为唯一证据。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：另一次提交成功，继续 <a href="#step-m">M</a></p>
+</section>
+
+<section id="step-m" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="M">
+  <p class="eyebrow">M · Accepted + unsent suffix</p><h2>成功只清 snapshot，conversation 保持提交顺序</h2>
+  <p class="copy"><b>动作：</b>普通文本与两条 snapshot annotations 被接受。<b>动作后：</b>右侧依次显示普通 message 与两条 annotation items，每条 `You` 都外置于对应框的右上；第三条未提交 suffix 仍在 composer。Reload 后 accepted items 恢复一次，suffix 仍按其自身 draft 生命周期处理。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-m-annotation-accepted.png" data-caption="每条 You 外置于框外右上，accepted annotations 进入 conversation，unsent suffix 保留" data-source="Morpheus contextual design · persisted typed input contract"><img src="assets/state-m-annotation-accepted.png" alt="完整 Morpheus UI，普通消息与两条 accepted annotations 的 You 均位于各自框外右上，第三条未提交 annotation 仍留在 composer"></button><figcaption><span class="source">完整状态 · accepted</span>每条 item 均为 selection → comment → light source；只清本次 snapshot。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-f-annotation-reload.png" data-caption="Accepted annotation reload stability" data-source="Morpheus contextual design · persisted history contract"><img src="assets/state-f-annotation-reload.png" alt="完整 Morpheus UI，reload 后 accepted annotation 稳定恢复且不重复"></button><figcaption><span class="source">完整状态 · reload</span>history replay 不丢 selection/comment，不重复投影。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 conversation baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 conversation baseline"></button><figcaption><span class="source">Baseline</span>复用同一 ordered timeline。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack ordered message hierarchy reference" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack ordered message hierarchy 参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用消息顺序与作者层级；拒绝把多 annotation 合成不可审计 blob。</figcaption></figure>
+  </div>
   <p class="next">下一动作：普通 user message 进入当前 agent，继续 <a href="#step-g">G</a></p>
 </section>
 
 <section id="step-g" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="G">
-  <p class="eyebrow">G · User message</p><h2>普通 user input 只显示 `You` 与正文</h2>
-  <p class="copy"><b>动作：</b>用户向当前 thread 发送消息。<b>动作后：</b>typed recipient 指向当前 agent，因此右对齐；当前 agent 的 assistant response 后续左对齐。</p>
+  <p class="eyebrow">G · User message</p><h2>`You` 外置于右上，正文框从真实输入开始</h2>
+  <p class="copy"><b>动作：</b>用户向当前 thread 发送消息。<b>动作后：</b>`You` 位于消息框外、紧邻右上方并右对齐；框内首字符来自真实 user content，不注入 recipient / identity。typed recipient 指向当前 agent，因此右对齐；后续普通 assistant response 保持当前产品样式。</p>
   <div class="evidence">
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-g-user-message-inbound.png" data-caption="普通 user input 右对齐与 assistant output 左对齐" data-source="Morpheus contextual design · current conversation baseline + Slack hierarchy reference"><img src="assets/state-g-user-message-inbound.png" alt="完整 Morpheus UI，You 到 self 的普通 user message 右对齐，self assistant response 左对齐"></button><figcaption><span class="source">完整状态</span>方向来自 typed recipient / viewed agent 关系，不按显示名或 author 文案判断。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 user message 与 assistant response 同左边线的真实 baseline" data-source="Morpheus installed Electron · current /self conversation"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 user message 与 assistant response 都使用左边线的 conversation baseline"></button><figcaption><span class="source">Baseline</span>同一时间线保留，只改变视觉锚点与最大宽度。</figcaption></figure>
@@ -111,16 +179,20 @@
   <div class="matrix">
     <div><strong>Relative rule</strong>recipient / wake target 是当前 viewed agent 的 input fact则锚定右侧；由当前 agent 产生或执行的 output、outgoing Message、tool activity、本侧 Status 锚定左侧。切换查看 agent 后按新 viewer 重算视觉归属，不改 typed fact。</div>
     <div><strong>Chronology + ownership</strong>左右只是同一 ordered ThreadItem timeline 的 presentation；reload/history replay/model-visible content 复用同一 typed fact，不复制、不重排、不创建 display-only history。</div>
-    <div><strong>Compact status/event</strong>Waiting、Final Completed、Command completed/failed 都采用约 32–40px 的 tool-item 密度 row；只含小图标、状态、时间与可选 Inspect。Final 的真实 bounded last_agent_message 最多追加一行二级文本。</div>
+    <div><strong>Compact status/event</strong>Command completed/failed 保持约 32–40px 的 tool-item 密度 row。Lifecycle 不再使用独立中性 row：Waiting / Final Completed 复用对应侧 input 容器的宽度、边线与间距，但以 typed icon/state、时间与 bounded result 明确其 lifecycle 类型。</div>
     <div><strong>Command boundary</strong>用户发起命令与运行中的 tool card 属当前 agent 侧活动，保持左侧；pending-input command result 在右侧默认仅投影 completed / failed、时间与必要短状态。失败不显示错误正文。</div>
-    <div><strong>Message + Inspect</strong>Message 视觉只含 `@identity`、正文、时间与轻量 delivery 尾注；command result 的整行或 Inspect 精准打开既有 Tool Inspector transaction。完整 command、stdout/stderr、exit code、typed payload、command id、typed error、internal ids 与 annotation provenance 均归 Inspect；不新增详情面板。</div>
-    <div><strong>Lifecycle</strong>当前 agent 自身 Waiting / Final status 锚定左侧；other child 的 lifecycle fact 锚定右侧。Waiting 只显示 typed reason；Final Completed 可带真实 bounded last_agent_message，不能从普通正文合成，也不能撑成大卡。</div>
-    <div><strong>Edge rules</strong>多 recipient：只要 current agent 在 typed recipients 中即右；发送方视觉显示 `@primary +N`。self-message固定左并标 `Self message`；有 current target 的 system/runtime notice靠右，无 target 的全局 notice与 init context 全宽中性。Child notification / EventSubscription 无 tool transaction 时只显示真实 provenance，不能伪造 Tool Inspector 跳转。</div>
+    <div><strong>Message identity + body</strong>左右明确非镜像。右侧 incoming input 的 sender/byline 位于框外右上；左侧 outgoing inter-agent message 保持当前产品样式，receiver 以框内首行 `@receiver` 显示，正文从下一行开始，并沿用 `primary +N`。普通 assistant response 不套用 inter-agent speaker 规则。真实正文或 selection 自带 mention 原样保留。</div>
+    <div><strong>Inspect boundary</strong>command result 的整行或 Inspect 精准打开既有 Tool Inspector transaction。完整 command、stdout/stderr、exit code、typed payload、command id、typed error、internal ids 与 annotation provenance 均归 Inspect；不新增详情面板。</div>
+    <div><strong>Lifecycle</strong>进入 viewed agent 的 other-child lifecycle fact 使用右侧 input 同构容器，identity 外置右上。当前 agent 自身 Waiting / Final 锚定左侧并保持现有产品状态样式，不从 incoming 规则推导镜像 speaker。容器内只放 typed state、时间、必要 reason 与 bounded result；保留 chronology/reload，不能伪装或序列化成普通 message。</div>
+    <div><strong>Edge rules</strong>多 recipient：只要 current agent 在 typed recipients 中即右；右侧 speaker/byline 或左侧框内 receiver 行分别显示 `primary +N`。self-message 固定左并标 `Self message`；有 current target 的 system/runtime notice 靠右，无 target 的全局 notice与 init context 全宽中性。Child notification / EventSubscription 无 tool transaction 时只显示真实 provenance，不能伪造 Tool Inspector 跳转。</div>
     <div><strong>Long / card layout</strong>桌面消息最大约 72–78% 宽；长文本在本侧换行，code/tool card可扩到 88% 但保持锚点边线。失败、delivery中、annotation source均附着原 item；不增加 Retry 或第二条 failure row。</div>
     <div><strong>Narrow screen</strong>≤640px 不做对半双栏：所有 item 可用接近全宽，input 保留右边线与 12px 左 indent，agent-side 保留左边线与 12px 右 indent；DOM/order不变，禁止把时间线按左右分组。</div>
-    <div><strong>A11y + keyboard</strong>视觉不显示方向词，但 position / color 不是 SR 唯一编码：隐藏 label 分别读“来自 @x”或“发给 @x”；状态 row 读完整 typed state。装饰 glyph `aria-hidden`；Tab / Inspect 顺序跟 chronology，整行可聚焦时与 Inspect 使用同一 transaction target。</div>
+    <div><strong>A11y + keyboard</strong>视觉不显示 Incoming / Outgoing / From / To，但 position / color 不是 SR 唯一编码：隐藏 label 分别读“来自 x”或“发给 x”；状态 row 读完整 typed state。装饰 glyph `aria-hidden`；Tab 顺序跟 chronology。Edit / Remove 有目标化 accessible name，Escape 取消编辑并归还焦点；reduced motion 禁用非必要过渡。</div>
     <div><strong>Evidence limit</strong>Slack / Linear 只支持作者层级与 compact event hierarchy，没有真实 App 证明 inbound-right。该空间语义来自用户明确 product contract；拒绝复制聊天气泡、read receipt、presence 或左右分栏 inbox。</div>
-    <div><strong>Annotation acceptance</strong>Annotate 成功提交后立即生成右侧 user-authored conversation item；正文与轻来源默认可见，reload / history replay 后恢复，且 persisted display 与 model-visible typed input 一致。DOM selection、internal draft id、destination、selector、path 仅进 Inspect。</div>
+    <div><strong>Annotation item</strong>成功后生成右侧 user-authored item，`You` 外置于框的右上；框内顺序固定为 selection quote → comment → light source。仅 selection 显示 quote；仅 comment 使用 comment-only；二者都空不创建。长 selection 默认 2–3 行，可原位展开。多 annotation 按提交顺序独立投影。</div>
+    <div><strong>Draft lifecycle</strong>Add 后 draft 归当前 composer；close / cancel / reopen 不清除。Browser / App 多批次按加入顺序累积；tray 高度有界并内部滚动/折叠。Edit 只改 comment、selection 只读可核对；Remove 只删目标 draft。</div>
+    <div><strong>Submit snapshot</strong>Send 捕获 immutable snapshot；pending 期间新增内容成为可编辑 unsent suffix。失败时 snapshot 与 suffix 合并回全部可编辑 drafts，不生成 conversation item；成功只清 snapshot，suffix 保留。</div>
+    <div><strong>Persistence + provenance</strong>Accepted selection/comment 在 reload / history replay 后稳定恢复且不重复，并与 model-visible typed input 一致。默认不显示 URL、DOM path、selector、destination、thread/tab/session/internal ids；这些只进 Inspect。</div>
     <div><strong>Non-goals</strong>不新增页面/面板，不改 pending-input、delivery、dedupe、history schema/protocol 或 model context 语义；只投影既有 typed ownership。Annotation 必须复用并修复既有 display/history persistence，不能隐藏。</div>
   </div>
   <p class="contract-note risk"><strong>风险：</strong>历史兼容 item 若缺 senderPath / recipientPath，不可猜测；视觉显示 `@unknown`，SR 说明方向未知，原始事实留给 Inspector。视觉摘要不会删除 persisted/reload/model-visible typed fact；长 path 截断不能造成两个 agent 视觉同名。</p>
