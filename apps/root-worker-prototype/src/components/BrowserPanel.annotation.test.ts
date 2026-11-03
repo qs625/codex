@@ -6,6 +6,9 @@ import { fileURLToPath } from "node:url";
 import {
   browserAnnotationRestoreState,
   browserAnnotationBatchId,
+  browserAnnotationDeliveryKey,
+  browserAnnotationDeliveryWasReopened,
+  browserAnnotationDraftDeliveryKeys,
   browserAnnotationEventMatchesGeneration,
   browserAnnotationSelectionFromEvent,
   browserAnnotationTeardownTabIds,
@@ -67,6 +70,72 @@ test("annotation teardown includes both ready and pending tabs without duplicate
       ]).keys(),
     ),
     ["ready", "shared", "pending"],
+  );
+});
+
+test("explicit reopen releases only the delivered keys for that annotation", () => {
+  const draft: BrowserAnnotationDraft = {
+    version: 1,
+    revision: 1,
+    id: "draft-1",
+    threadId: "thread-1",
+    source: {
+      type: "browser_dom",
+      browserTabId: "tab-1",
+      annotationSessionId: "tab-1:7",
+      page: { url: "https://example.com", title: "Example" },
+    },
+    selections: [
+      {
+        id: "selection-1",
+        summary: "First",
+        selectorHint: "#first",
+        role: null,
+        bounds: { x: 0, y: 0, width: 10, height: 10 },
+      },
+    ],
+    comment: "Initial",
+    createdAtMs: 1,
+  };
+  const delivered = new Set([
+    browserAnnotationDeliveryKey("tab-1:7", "selection-1"),
+    browserAnnotationDeliveryKey("tab-1:7", "unrelated"),
+  ]);
+
+  assert.equal(
+    delivered.has(browserAnnotationDeliveryKey("tab-1:7", "selection-1")),
+    true,
+    "duplicate selected events remain suppressed before explicit reopen",
+  );
+  for (const key of browserAnnotationDraftDeliveryKeys(draft)) {
+    delivered.delete(key);
+  }
+
+  assert.equal(
+    delivered.has(browserAnnotationDeliveryKey("tab-1:7", "selection-1")),
+    false,
+    "explicit reopen permits Update prompt for the same selection",
+  );
+  assert.equal(
+    delivered.has(browserAnnotationDeliveryKey("tab-1:7", "unrelated")),
+    true,
+    "reopen does not release unrelated delivered selections",
+  );
+});
+
+test("a deferred Add cleanup cannot relock a selection reopened in flight", () => {
+  const startedEpoch = 0;
+  let currentEpoch = startedEpoch;
+  assert.equal(
+    browserAnnotationDeliveryWasReopened(startedEpoch, currentEpoch),
+    false,
+  );
+
+  currentEpoch += 1;
+  assert.equal(
+    browserAnnotationDeliveryWasReopened(startedEpoch, currentEpoch),
+    true,
+    "the stale Add settlement must restore the reopened editor instead of adding delivered suppression",
   );
 });
 
@@ -161,7 +230,15 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   assert.match(panelSource, /\{annotationEnabled \|\| annotationError \? \(/);
   assert.match(
     controllerSource,
-    /payload\.event\.action === "prompt"[\s\S]*deliveryRef\.current\.add\(deliveryKey\)[\s\S]*Promise\.resolve\(\)[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)[\s\S]*setMode\(payload\.tabId, false\)[\s\S]*deliveryRef\.current\.delete\(deliveryKey\)[\s\S]*restoreEditor\(payload\.tabId, selection\.id, promptError\)/,
+    /payload\.event\.action === "prompt"[\s\S]*deliveryRef\.current\.add\(deliveryKey\)[\s\S]*acceptedDraftIdsRef\.current\.add\(draft\.id\)[\s\S]*onAddBrowserAnnotationToPrompt\(draft\)[\s\S]*retainedSelectionIds: \[\][\s\S]*previewSelectionId: null[\s\S]*deliveredRef\.current\.add\(deliveryKey\)[\s\S]*setSession\(null\)[\s\S]*acceptedDraftIdsRef\.current\.delete\(draft\.id\)[\s\S]*restoreEditor\(payload\.tabId, selection\.id, promptError\)/,
+  );
+  assert.doesNotMatch(
+    controllerSource,
+    /payload\.event\.action === "prompt"[\s\S]{0,2000}setMode\(payload\.tabId, false\)/,
+  );
+  assert.match(
+    controllerSource,
+    /reopenAnnotationRequest\?\.annotation[\s\S]*acceptedDraftIdsRef\.current\.delete\(annotation\.id\)[\s\S]*browserAnnotationDraftDeliveryKeys\(annotation\)[\s\S]*deliveredRef\.current\.delete\(deliveryKey\)[\s\S]*deliveryEpochRef\.current\.set\([\s\S]*reopenedDraftByDeliveryKeyRef\.current\.set\(deliveryKey, annotation\)[\s\S]*browserAnnotationRestoreState\(annotation\)/,
   );
   assert.match(
     preloadSource,

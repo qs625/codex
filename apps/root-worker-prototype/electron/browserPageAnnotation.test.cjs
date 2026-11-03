@@ -304,6 +304,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
       this.innerText = "";
       this.textContent = "";
       this.value = "";
+      this.focused = false;
       this.rect = { x: 10, y: 20, width: 120, height: 32 };
       this.shadow = null;
     }
@@ -333,7 +334,9 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
       return this.rect;
     }
 
-    focus() {}
+    focus() {
+      this.focused = true;
+    }
 
     setAttribute(name, value) {
       this.attributes.set(name, String(value));
@@ -524,6 +527,11 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     },
   );
   assert.equal(editor.isConnected, false);
+  assert.equal(overlayHost.isConnected, true);
+  assert.equal(
+    sent.filter(({ payload }) => payload.type === "cancelled").length,
+    0,
+  );
 
   document.dispatch("click", {
     target: button,
@@ -534,6 +542,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     (element) =>
       element.getAttribute("aria-label") === "Browser annotation comment",
   );
+  assert.equal(sendEditor.isConnected, true);
   sendEditor.children[2].value = "Send this once.";
   const submitEvent = {
     preventDefault() {},
@@ -547,6 +556,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     );
   assert.equal(sendEvents().length, 1);
   const sendSelectionId = sendEvents()[0].payload.selectionId;
+  sendEditor.children[2].focused = false;
   ipcRenderer.emit(
     commandChannel,
     {},
@@ -561,6 +571,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   );
   assert.equal(sendEditor.isConnected, true);
   assert.equal(sendEditor.children[3].textContent, "Temporary send failure.");
+  assert.equal(sendEditor.children[2].focused, true);
   sendEditor.dispatch("submit", submitEvent);
   assert.equal(sendEvents().length, 2);
 
