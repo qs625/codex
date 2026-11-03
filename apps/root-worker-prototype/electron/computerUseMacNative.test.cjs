@@ -579,7 +579,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
   assert.match(
     helperSource,
-    /targetEverOwnedForeground =[\s\S]*targetEverOwnedForeground \|\| targetOwnsForeground[\s\S]*if targetStillMatches && !targetEverOwnedForeground[\s\S]*"retrySafe": true[\s\S]*"The exact target did not acquire foreground; no target dispatch occurred\."[\s\S]*"activated": targetEverOwnedForeground[\s\S]*"reconciliationRequired": true/,
+    /targetEverOwnedForeground =[\s\S]*targetEverOwnedForeground \|\| targetOwnsForeground[\s\S]*activationCanTryNextBackend\([\s\S]*unexpectedForegroundObserved: unexpectedForegroundObserved[\s\S]*"retrySafe": true[\s\S]*"The exact target did not acquire foreground; no target dispatch occurred\."[\s\S]*"activated": targetEverOwnedForeground[\s\S]*"reconciliationRequired": true/,
   );
   assert.doesNotMatch(
     helperSource,
@@ -588,11 +588,39 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   assert.doesNotMatch(helperSource, /if requestOk && targetExact/);
   assert.match(
     helperSource,
-    /func requestApplicationActivation\([\s\S]*processIdentifier: pid_t[\s\S]*runningApplications\.first[\s\S]*processIdentifier == processIdentifier[\s\S]*bundleIdentifier == bundleIdentifier[\s\S]*app\.activate\(options: \[\.activateAllWindows\]\)[\s\S]*AXUIElementCreateApplication\(processIdentifier\)[\s\S]*kAXFrontmostAttribute[\s\S]*func runBoundedActivationProcess\([\s\S]*terminateDeadline[\s\S]*SIGKILL[\s\S]*if exited \{[\s\S]*process\.waitUntilExit\(\)[\s\S]*func requestSystemEventsActivation\([\s\S]*first process whose unix id is targetPid/,
+    /func requestApplicationActivation\([\s\S]*app\.activate\(options: \[\.activateAllWindows\]\)[\s\S]*kAXFrontmostAttribute/,
+  );
+  assert.match(
+    helperSource,
+    /func jxaActivationCandidateIsUnique\([\s\S]*matches\.count == 1[\s\S]*processStartedAtMs == processStartedAtMs/,
+  );
+  assert.match(
+    helperSource,
+    /func runBoundedJxaActivationProcess\([\s\S]*terminateDeadline = min\(deadline[\s\S]*SIGKILL[\s\S]*guard exited else[\s\S]*fileHandleForReading\.close\(\)[\s\S]*readDataToEndOfFile\(\)/,
+  );
+  assert.match(
+    helperSource,
+    /func activationProcessOutcome\([\s\S]*activation-jxa-automation-permission-denied/,
+  );
+  assert.match(
+    helperSource,
+    /func requestJxaBundleActivation\([\s\S]*candidate\.activationPolicy == \.regular[\s\S]*jxaActivationCandidateIsUnique\([\s\S]*mcpProcessStartedAtMs\(app\) == processStartedAtMs[\s\S]*explicitWindowId: windowId[\s\S]*coordinateRectsMatch\(geometry, expectedGeometry, tolerance: 0\)[\s\S]*controlledBundleActivationScript/,
+  );
+  assert.match(
+    helperSource,
+    /func runBoundedActivationProcess\([\s\S]*func requestSystemEventsActivation\([\s\S]*first process whose unix id is targetPid/,
   );
   assert.doesNotMatch(
     helperSource,
-    /makeKeyAndOrderFront|CGWarpMouseCursorPosition|NSPasteboard\.general|controlledActivationScript|GetProcessForPID|SetFrontProcessWithOptions/,
+    /makeKeyAndOrderFront|CGWarpMouseCursorPosition|NSPasteboard\.general|GetProcessForPID|SetFrontProcessWithOptions/,
+  );
+  assert.match(
+    helperSource,
+    /let activationDeadline = Date\(\)\.addingTimeInterval\(1\.5\)[\s\S]*foregroundPid != targetPid[\s\S]*foregroundPid != sourceForegroundPid[\s\S]*unexpectedForegroundObserved = true[\s\S]*primaryProofDeadline[\s\S]*detectUnexpectedForeground: true[\s\S]*requestJxaBundleActivation\([\s\S]*requestSystemEventsActivation\([\s\S]*detectUnexpectedForeground: true/,
+  );
+  assert.match(
+    helperSource,
+    /mcpProcessStartedAtMs\(freshTarget\) == targetProcessStartedAtMs[\s\S]*freshSelection[\s\S]*coordinateRectsMatch\(freshGeometry, expectedGeometry, tolerance: 0\)[\s\S]*targetProof\.ok && visibility\.ok/,
   );
   assert.match(
     helperSource,
@@ -653,7 +681,7 @@ test("Swift act transactions own controlled activation and one best-effort sourc
   assert.doesNotMatch(helperSource, /activateIgnoringOtherApps/);
   assert.match(
     helperSource,
-    /func mcpCompactActionResult\([\s\S]*"retrySafe"[\s\S]*"reconciliationRequired"[\s\S]*"partialSideEffect"/,
+    /func mcpCompactActivationStage\([\s\S]*"permissionClassification"[\s\S]*func mcpCompactForegroundLeaseActivation\([\s\S]*for stage in \["primary", "jxa", "fallback"\][\s\S]*"targetEverOwnedForeground"[\s\S]*func mcpCompactActionResult\([\s\S]*foregroundLease\["activation"\][\s\S]*mcpCompactForegroundLeaseActivation/,
   );
 });
 
@@ -1079,6 +1107,103 @@ struct Probe {
       focusedIndex: 1,
       mainIndex: 0,
       explicitWindowId: 999
+    )
+    let jxaCandidates = [
+      JxaActivationCandidateFact(
+        processIdentifier: 42,
+        processStartedAtMs: 100,
+        bundleIdentifier: "com.example.target",
+        regular: true
+      ),
+    ]
+    let jxaEligibility: [String: Bool] = [
+      "unique": jxaActivationCandidateIsUnique(
+        jxaCandidates,
+        processIdentifier: 42,
+        processStartedAtMs: 100,
+        bundleIdentifier: "com.example.target"
+      ),
+      "multiple": jxaActivationCandidateIsUnique(
+        jxaCandidates + [
+          JxaActivationCandidateFact(
+            processIdentifier: 43,
+            processStartedAtMs: 101,
+            bundleIdentifier: "com.example.target",
+            regular: true
+          ),
+        ],
+        processIdentifier: 42,
+        processStartedAtMs: 100,
+        bundleIdentifier: "com.example.target"
+      ),
+      "replaced": jxaActivationCandidateIsUnique(
+        jxaCandidates,
+        processIdentifier: 42,
+        processStartedAtMs: 999,
+        bundleIdentifier: "com.example.target"
+      ),
+    ]
+    let activationRouting: [String: Bool] = [
+      "successNoTransition": activationCanTryNextBackend(
+        targetStillMatches: true,
+        targetEverOwnedForeground: false,
+        unexpectedForegroundObserved: false
+      ),
+      "targetEverForeground": activationCanTryNextBackend(
+        targetStillMatches: true,
+        targetEverOwnedForeground: true,
+        unexpectedForegroundObserved: false
+      ),
+      "thirdPartyForeground": activationCanTryNextBackend(
+        targetStillMatches: true,
+        targetEverOwnedForeground: false,
+        unexpectedForegroundObserved: true
+      ),
+      "processReplaced": activationCanTryNextBackend(
+        targetStillMatches: false,
+        targetEverOwnedForeground: false,
+        unexpectedForegroundObserved: false
+      ),
+    ]
+    let activationOutcomes: [String: [String: Any]] = [
+      "success": activationProcessOutcome(
+        timedOut: false,
+        exited: true,
+        exitedNormally: true,
+        exitCode: 0,
+        permissionDenied: false
+      ),
+      "permission": activationProcessOutcome(
+        timedOut: false,
+        exited: true,
+        exitedNormally: true,
+        exitCode: 1,
+        permissionDenied: true
+      ),
+      "timeout": activationProcessOutcome(
+        timedOut: true,
+        exited: false,
+        exitedNormally: false,
+        exitCode: -1,
+        permissionDenied: false
+      ),
+    ]
+    let fakePermission = runBoundedJxaActivationProcess(
+      executablePath: "/bin/sh",
+      arguments: ["-c", "echo 'not authorized (-1743) automation' >&2; exit 1"],
+      deadline: Date().addingTimeInterval(1)
+    )
+    let fakeTimeoutStartedAt = Date()
+    let fakeTimeout = runBoundedJxaActivationProcess(
+      executablePath: "/bin/sh",
+      arguments: [
+        "-c",
+        "trap '' TERM; while :; do printf 'stderr-fill-0123456789' >&2; done",
+      ],
+      deadline: Date().addingTimeInterval(0.1)
+    )
+    let fakeTimeoutElapsedMs = Int(
+      Date().timeIntervalSince(fakeTimeoutStartedAt) * 1_000
     )
     let coordinateKinds: [String: Any] = [
       "firefoxComboBox": coordinateActionKind(
@@ -2045,7 +2170,83 @@ struct Probe {
       "error": "no safe target-bound implementation",
       "state": result["state"] as Any,
     ])
+    let compactActivationFailure = mcpCompactResult([
+      "ok": false,
+      "tool": "computer.act",
+      "status": "failed",
+      "action": ["type": "click"],
+      "evidence": [
+        "ok": false,
+        "dispatched": false,
+        "retrySafe": true,
+        "foregroundLease": [
+          "activation": [
+            "code": "activation-target-not-foreground",
+            "retrySafe": true,
+            "targetEverOwnedForeground": false,
+            "request": [
+              "primary": [
+                "backend": "appkit-accessibility-exact-pid",
+                "status": "requested",
+                "code": "activation-exact-application-requested",
+                "targetPid": 4242,
+              ],
+              "jxa": [
+                "backend": "jxa-unique-bundle",
+                "status": "permission-denied",
+                "code": "activation-jxa-automation-permission-denied",
+                "exited": true,
+                "permissionClassification": "denied",
+                "targetPid": 4242,
+              ],
+              "fallback": [
+                "backend": "system-events-exact-pid",
+                "status": "timeout",
+                "code": "activation-process-timeout",
+                "exited": false,
+                "permissionClassification": "unavailable",
+                "targetPid": 4242,
+              ],
+            ],
+          ],
+        ],
+      ],
+    ])
+    let activationEssential = mcpEssentialCompactFacts(compactActivationFailure)
+    let activationSafety = (
+      activationEssential["result"] as? [String: Any]
+    ).flatMap(mcpMinimalSafetyEvidence)
     let longText = String(repeating: "界", count: 2_000)
+    var activationBudgetInput = compactActivationFailure
+    activationBudgetInput["binding"] = [
+      "token": "cua-target-v1.activation-budget",
+      "application": [
+        "processIdentifier": 4242,
+        "identifier": "com.example.target",
+      ],
+      "window": ["id": 416674],
+    ]
+    activationBudgetInput["policy"] = [
+      "kind": "target-bound-action-unsupported",
+      "allowed": false,
+      "reason": longText,
+    ]
+    activationBudgetInput["target"] = [
+      "application": ["identifier": "com.example.target.\\(longText)"],
+      "window": ["id": 416674, "category": "standard"],
+    ]
+    if var activationResult =
+      activationBudgetInput["result"] as? [String: Any] {
+      activationResult["noise"] = Dictionary(
+        uniqueKeysWithValues: (0..<100).map {
+          ("activation-field-\\($0)", longText)
+        }
+      )
+      activationBudgetInput["result"] = activationResult
+    }
+    let activationBudgetCompact = mcpEnforceCompactBudget(
+      activationBudgetInput
+    )
     let longMatches: [[String: Any]] = (0..<20).map { index in
       [
         "role": "AXButton",
@@ -3123,6 +3324,12 @@ struct Probe {
       "rankedIndex": ranked?.index as Any,
       "explicitIndex": explicit?.index as Any,
       "missing": missing == nil,
+      "jxaEligibility": jxaEligibility,
+      "activationRouting": activationRouting,
+      "activationOutcomes": activationOutcomes,
+      "fakePermission": fakePermission,
+      "fakeTimeout": fakeTimeout,
+      "fakeTimeoutElapsedMs": fakeTimeoutElapsedMs,
       "coordinateKinds": coordinateKinds,
       "coordinateTraversalClassifications":
         coordinateTraversalClassifications,
@@ -3164,13 +3371,19 @@ struct Probe {
         "observe": compactObserve,
         "act": compactAct,
         "failure": compactFailure,
+        "activationFailure": compactActivationFailure,
       ],
       "contractBytes": [
         "inventory": try jsonBytes(compactInventory),
         "observe": try jsonBytes(compactObserve),
         "act": try jsonBytes(compactAct),
         "failure": try jsonBytes(compactFailure),
+        "activationFailure": try jsonBytes(compactActivationFailure),
       ],
+      "activationEssential": activationEssential,
+      "activationSafety": activationSafety as Any,
+      "activationBudgetCompact": activationBudgetCompact,
+      "activationBudgetCompactBytes": try jsonBytes(activationBudgetCompact),
       "longCompactBytes": try jsonBytes(longCompact),
       "longCompact": longCompact,
       "forcedFallbackBytes": try jsonBytes(forcedFallback),
@@ -3450,7 +3663,7 @@ test("Swift MCP target descriptors are cross-process, expiring, and freshly reva
   assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|eval\(/i);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*primaryProofDeadline[\s\S]*proveExactTarget\(until: primaryProofDeadline\)[\s\S]*if targetStillMatches && !targetEverOwnedForeground[\s\S]*requestSystemEventsActivation\([\s\S]*proveExactTarget\(until: activationDeadline\)/,
+    /func activateExactWindowForBoundAction\([\s\S]*primaryProofDeadline[\s\S]*proveExactTarget\(until: primaryProofDeadline\)[\s\S]*requestJxaBundleActivation\([\s\S]*detectUnexpectedForeground: true[\s\S]*!unexpectedForegroundObserved[\s\S]*requestSystemEventsActivation\([\s\S]*proveExactTarget\(until: activationDeadline\)/,
   );
 });
 
@@ -4009,6 +4222,28 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.rankedIndex, 0);
   assert.equal(output.explicitIndex, 1);
   assert.equal(output.missing, true);
+  assert.deepEqual(output.jxaEligibility, {
+    multiple: false,
+    replaced: false,
+    unique: true,
+  });
+  assert.deepEqual(output.activationRouting, {
+    processReplaced: false,
+    successNoTransition: true,
+    targetEverForeground: false,
+    thirdPartyForeground: false,
+  });
+  assert.equal(output.activationOutcomes.success.status, "completed");
+  assert.equal(output.activationOutcomes.permission.status, "permission-denied");
+  assert.equal(output.activationOutcomes.timeout.status, "timeout");
+  assert.equal(output.fakePermission.status, "permission-denied");
+  assert.equal(output.fakePermission.permissionClassification, "denied");
+  assert.equal(output.fakeTimeout.status, "timeout");
+  assert.equal(output.fakeTimeout.exited, false);
+  assert.ok(
+    output.fakeTimeoutElapsedMs < 1_000,
+    `fake timeout runner exceeded its bound: ${output.fakeTimeoutElapsedMs}ms`,
+  );
   assert.equal(output.missingCrop, true);
   assert.deepEqual(output.coordinateHitIdentityClassifications, {
     samePidExactOverlay: "trusted-overlay",
@@ -4182,6 +4417,35 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.contractSamples.failure.execution.executed, false);
   assert.equal(output.contractSamples.failure.result.dispatched, false);
   assert.equal(output.contractSamples.failure.recipient, undefined);
+  const activation =
+    output.contractSamples.activationFailure.result.activation;
+  assert.equal(activation.targetEverOwnedForeground, false);
+  assert.equal(
+    activation.stages.primary.backend,
+    "appkit-accessibility-exact-pid",
+  );
+  assert.equal(activation.stages.jxa.status, "permission-denied");
+  assert.equal(
+    activation.stages.jxa.code,
+    "activation-jxa-automation-permission-denied",
+  );
+  assert.equal(activation.stages.jxa.permissionClassification, "denied");
+  assert.equal(activation.stages.fallback.status, "timeout");
+  assert.deepEqual(
+    output.activationEssential.result.activation,
+    activation,
+  );
+  assert.deepEqual(output.activationSafety.activation, activation);
+  assert.ok(output.activationBudgetCompactBytes <= 1200);
+  assert.deepEqual(
+    output.activationBudgetCompact.safetyEvidence.activation,
+    activation,
+  );
+  assert.equal(
+    output.activationBudgetCompact.binding.application.processIdentifier,
+    4242,
+  );
+  assert.equal(output.activationBudgetCompact.binding.window.id, 416674);
   for (const [name, bytes] of Object.entries(output.contractBytes)) {
     assert.ok(
       bytes <= 1200,
