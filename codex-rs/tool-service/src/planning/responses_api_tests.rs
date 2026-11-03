@@ -141,7 +141,7 @@ fn computer_act_schema_converts_for_responses_api() {
         input_schema: json!({
             "type": "object",
             "properties": {
-                "observationId": {"type": "string"},
+                "targetRef": {"type": "string"},
                 "action": {
                     "type": "object",
                     "additionalProperties": true
@@ -156,7 +156,7 @@ fn computer_act_schema_converts_for_responses_api() {
                     "maxItems": 16
                 }
             },
-            "required": ["observationId"],
+            "required": ["targetRef"],
             "additionalProperties": false
         }),
         output_schema: None,
@@ -176,9 +176,9 @@ fn computer_act_schema_converts_for_responses_api() {
     let parameters =
         serde_json::to_value(&converted.parameters).expect("serialize converted parameters");
     assert_eq!(parameters["type"], json!("object"));
-    assert_eq!(parameters["required"], json!(["observationId"]));
+    assert_eq!(parameters["required"], json!(["targetRef"]));
     assert_eq!(
-        parameters["properties"]["observationId"]["type"],
+        parameters["properties"]["targetRef"]["type"],
         json!("string")
     );
     assert_eq!(parameters["properties"]["action"]["type"], json!("object"));
