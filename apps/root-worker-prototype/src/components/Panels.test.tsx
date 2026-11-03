@@ -582,14 +582,23 @@ test("ConversationPanel distinguishes immutable sending annotations from editabl
 test("annotation edit focus restoration targets the exact annotation", () => {
   const focused: string[] = [];
   const buttons = new Map([
-    ["annotation-a", { focus: () => focused.push("annotation-a") }],
-    ["annotation-b", { focus: () => focused.push("annotation-b") }],
+    [
+      "annotation-a",
+      { focus: () => focused.push("annotation-a"), isConnected: true },
+    ],
+    [
+      "annotation-b",
+      { focus: () => focused.push("annotation-b"), isConnected: true },
+    ],
   ]);
   const scheduled: Array<() => void> = [];
+  const focusToken = {};
 
   restoreAnnotationEditButtonFocus(
     buttons,
     "annotation-b",
+    focusToken,
+    () => focusToken,
     (callback) => scheduled.push(callback),
   );
 
@@ -597,6 +606,37 @@ test("annotation edit focus restoration targets the exact annotation", () => {
   assert.equal(scheduled.length, 1);
   scheduled[0]?.();
   assert.deepEqual(focused, ["annotation-b"]);
+});
+
+test("scheduled annotation focus never resolves a replacement button by id", () => {
+  const focused: string[] = [];
+  const oldButton = {
+    focus: () => focused.push("old"),
+    isConnected: true,
+  };
+  const newButton = {
+    focus: () => focused.push("new"),
+    isConnected: true,
+  };
+  const buttons = new Map([["shared-id", oldButton]]);
+  const scheduled: Array<() => void> = [];
+  const oldThreadToken = {};
+  let currentThreadToken = oldThreadToken;
+
+  restoreAnnotationEditButtonFocus(
+    buttons,
+    "shared-id",
+    oldThreadToken,
+    () => currentThreadToken,
+    (callback) => scheduled.push(callback),
+  );
+  oldButton.isConnected = false;
+  buttons.clear();
+  currentThreadToken = {};
+  buttons.set("shared-id", newButton);
+  scheduled[0]?.();
+
+  assert.deepEqual(focused, []);
 });
 
 test("annotation Save, Cancel, and Escape restore focus without crossing threads", () => {

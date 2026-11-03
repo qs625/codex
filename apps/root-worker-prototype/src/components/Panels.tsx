@@ -102,14 +102,24 @@ const EMPTY_MODEL_PROVIDERS: string[] = [];
 export function restoreAnnotationEditButtonFocus(
   buttonsByAnnotationId: ReadonlyMap<
     string,
-    Pick<HTMLButtonElement, "focus">
+    Pick<HTMLButtonElement, "focus" | "isConnected">
   >,
   annotationId: string,
+  focusToken: object,
+  getCurrentFocusToken: () => object,
   schedule: (callback: () => void) => void = (callback) => {
     window.setTimeout(callback, 0);
   },
 ) {
-  schedule(() => buttonsByAnnotationId.get(annotationId)?.focus());
+  const button = buttonsByAnnotationId.get(annotationId);
+  if (!button) {
+    return;
+  }
+  schedule(() => {
+    if (getCurrentFocusToken() === focusToken && button.isConnected) {
+      button.focus();
+    }
+  });
 }
 
 function isAppDomAnnotationDraft(
@@ -1473,10 +1483,22 @@ export function ConversationPanel({
   const annotationEditButtonRefs = useRef(
     new Map<string, HTMLButtonElement>(),
   );
+  const annotationFocusTokenRef = useRef({
+    threadId: selectedThreadId,
+    generation: 0,
+  });
+  if (annotationFocusTokenRef.current.threadId !== selectedThreadId) {
+    annotationFocusTokenRef.current = {
+      threadId: selectedThreadId,
+      generation: annotationFocusTokenRef.current.generation + 1,
+    };
+  }
   const restoreAnnotationEditFocus = useCallback((annotationId: string) => {
     restoreAnnotationEditButtonFocus(
       annotationEditButtonRefs.current,
       annotationId,
+      annotationFocusTokenRef.current,
+      () => annotationFocusTokenRef.current,
     );
   }, []);
   const pendingAnnotationKeys = useMemo(

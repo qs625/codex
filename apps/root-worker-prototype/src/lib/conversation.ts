@@ -1254,20 +1254,46 @@ function hasAdjacentMatchingCollabStatus(
   if (
     !message ||
     message.type !== "collabAgentMessage" ||
-    message.operation !== "childCompletion" ||
-    !message.senderThreadId
+    message.operation !== "childCompletion"
   ) {
     return false;
   }
+  const messageIdentity = [
+    message.senderThreadId,
+    message.senderPath,
+    message.recipientThreadId,
+    message.recipientPath,
+  ];
+  if (!messageIdentity.every(isNonEmptyString)) {
+    return false;
+  }
   return [items[itemIndex - 1], items[itemIndex + 1]].some(
-    (candidate) =>
-      candidate?.type === "collabAgentStatusUpdate" &&
-      candidate.lifecycleStatus.lifecycleStatus.type === "final" &&
-      candidate.senderThreadId === message.senderThreadId &&
-      candidate.senderPath === message.senderPath &&
-      candidate.recipientThreadId === message.recipientThreadId &&
-      candidate.recipientPath === message.recipientPath,
+    (candidate) => {
+      if (
+        candidate?.type !== "collabAgentStatusUpdate" ||
+        candidate.lifecycleStatus.lifecycleStatus.type !== "final"
+      ) {
+        return false;
+      }
+      const candidateIdentity = [
+        candidate.senderThreadId,
+        candidate.senderPath,
+        candidate.recipientThreadId,
+        candidate.recipientPath,
+      ];
+      return (
+        candidateIdentity.every(isNonEmptyString) &&
+        candidate.senderThreadId === message.senderThreadId &&
+        candidate.senderPath === message.senderPath &&
+        candidate.recipientThreadId === message.recipientThreadId &&
+        candidate.recipientPath === message.recipientPath
+      );
+    },
   );
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function summarizeConversationArtifact(

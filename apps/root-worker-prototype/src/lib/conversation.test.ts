@@ -3648,6 +3648,70 @@ test("does not dedupe a legacy completion across a non-adjacent fact", () => {
   );
 });
 
+test("does not dedupe adjacent completion facts with invalid typed identity", () => {
+  const sameNonStringValue = { path: "/root/worker" };
+  const invalidIdentityCases = [
+    { label: "missing senderPath", field: "senderPath", value: undefined },
+    {
+      label: "missing recipientThreadId",
+      field: "recipientThreadId",
+      value: undefined,
+    },
+    {
+      label: "missing recipientPath",
+      field: "recipientPath",
+      value: undefined,
+    },
+    {
+      label: "non-string senderPath",
+      field: "senderPath",
+      value: sameNonStringValue,
+    },
+  ] as const;
+
+  for (const invalidIdentity of invalidIdentityCases) {
+    const legacy = {
+      type: "collabAgentMessage",
+      id: `legacy-${invalidIdentity.label}`,
+      operation: "childCompletion",
+      senderThreadId: "thread-2",
+      senderPath: "/root/worker",
+      recipientThreadId: "thread-1",
+      recipientPath: "/root",
+      otherRecipientPaths: [],
+      content: "legacy result",
+      triggerTurn: true,
+      [invalidIdentity.field]: invalidIdentity.value,
+    };
+    const status = {
+      type: "collabAgentStatusUpdate",
+      id: `status-${invalidIdentity.label}`,
+      senderThreadId: "thread-2",
+      senderPath: "/root/worker",
+      recipientThreadId: "thread-1",
+      recipientPath: "/root",
+      lifecycleStatus: {
+        path: "/root/worker",
+        lifecycleStatus: {
+          type: "final",
+          result: { type: "completed", lastAgentMessage: "typed result" },
+        },
+        message: "typed result",
+      },
+      [invalidIdentity.field]: invalidIdentity.value,
+    };
+    const entries = buildConversationEntries(
+      makeThread([legacy as never, status as never]),
+    );
+
+    assert.deepEqual(
+      entries.map((entry) => entry.id),
+      [legacy.id, status.id],
+      invalidIdentity.label,
+    );
+  }
+});
+
 test("keeps ordinary agent JSON messages visible", () => {
   const text = JSON.stringify({
     content: "example JSON, not a subagent notification",
