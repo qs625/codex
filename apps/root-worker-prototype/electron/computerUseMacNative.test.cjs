@@ -512,7 +512,11 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
   assert.match(
     helperSource,
-    /func exactWindowVisibilityProof\([\s\S]*\.intersects\(targetBounds\)[\s\S]*full-target-bounds-occlusion-scan[\s\S]*func exactWindowVisibility\([\s\S]*CGPreflightScreenCaptureAccess\(\)/,
+    /func exactWindowOcclusionProof\([\s\S]*blockerBounds\.intersects\(proofRegion\)[\s\S]*coordinate-action-region-occlusion-scan[\s\S]*func exactWindowVisibilityProof\([\s\S]*actionRegion: nil[\s\S]*func exactWindowActionRegionVisibilityProof\([\s\S]*coordinateActionRegion\(around: point\)/,
+  );
+  assert.doesNotMatch(
+    helperSource,
+    /ownerName.*Dock|bundleIdentifier.*com\.apple\.dock/,
   );
   assert.match(
     helperSource,
@@ -534,7 +538,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
   assert.match(
     helperSource,
-    /func verifiedCoordinateFallback\([\s\S]*let initialVisibility = exactWindowVisibility\([\s\S]*guard initialRecipient\.ok, initialVisibility\.ok[\s\S]*let dispatchVisibility = exactWindowVisibility\([\s\S]*guard dispatchRecipient\.ok, dispatchVisibility\.ok/,
+    /func verifiedCoordinateFallback\([\s\S]*let initialVisibility = exactWindowActionRegionVisibility\([\s\S]*guard initialRecipient\.ok, initialVisibility\.ok[\s\S]*let dispatchVisibility = exactWindowActionRegionVisibility\([\s\S]*guard dispatchRecipient\.ok, dispatchVisibility\.ok/,
   );
   assert.match(routingSource, /keyboardSetUnicodeString\(/);
   assert.match(routingSource, /modifierKeyCode\([\s\S]*modifiers\.reversed\(\)/);
@@ -554,7 +558,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestApplicationActivation\(bundleIdentifier: bundleIdentifier\)[\s\S]*targetStillMatches[\s\S]*targetProof\.ok[\s\S]*visibility\.ok/,
+    /func activateExactWindowForBoundAction\([\s\S]*coordinateActionPoint: CGPoint\?[\s\S]*func visibilityProof\(\)[\s\S]*exactWindowActionRegionVisibility\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestApplicationActivation\(bundleIdentifier: bundleIdentifier\)[\s\S]*targetStillMatches[\s\S]*targetProof\.ok[\s\S]*visibility\.ok/,
   );
   assert.match(
     helperSource,
@@ -595,7 +599,7 @@ test("Swift bound actions own controlled activation and exact conditional restor
   );
   assert.match(
     runSource,
-    /activateExactWindowForBoundAction\([\s\S]*observeMcpSession\(session, reason: "pre-dispatch-foreground"\)[\s\S]*mcpValidateBindingGuard/,
+    /actionType == "click"[\s\S]*mcpPoint\(normalized\)[\s\S]*activateExactWindowForBoundAction\([\s\S]*coordinateActionPoint: coordinateActionPoint[\s\S]*observeMcpSession\(session, reason: "pre-dispatch-foreground"\)[\s\S]*mcpValidateBindingGuard/,
   );
   assert.match(
     runSource,
@@ -1391,6 +1395,76 @@ struct Probe {
           CGRect(x: 0, y: 800, width: 1000, height: 800),
         ]
       ).ok,
+    ]
+    let coordinatePoint = CGPoint(x: 100, y: 40)
+    func coordinateVisibility(
+      windows: [[String: Any]]
+    ) -> (ok: Bool, evidence: [String: Any]) {
+      exactWindowActionRegionVisibilityProof(
+        targetPid: 42,
+        windowId: 123,
+        bounds: keyboardTargetBounds,
+        point: coordinatePoint,
+        trustedOverlayPid: nil,
+        trustedOverlayWindowId: nil,
+        windows: windows,
+        screenFrames: [CGRect(x: 0, y: 0, width: 1000, height: 800)]
+      )
+    }
+    let dockOutsideActionRegion = coordinateVisibility(windows: [
+      windowFact(
+        id: 16, pid: 3583, x: 10, y: 450, width: 640, height: 50,
+        ownerName: "Dock"
+      ),
+      keyboardTargetWindow,
+    ])
+    let dockCoveringActionRegion = coordinateVisibility(windows: [
+      windowFact(
+        id: 16, pid: 3583, x: 99, y: 39, width: 4, height: 4,
+        ownerName: "Dock"
+      ),
+      keyboardTargetWindow,
+    ])
+    let otherAppCoveringActionRegion = coordinateVisibility(windows: [
+      windowFact(
+        id: 600, pid: 77, x: 99, y: 39, width: 4, height: 4,
+        ownerName: "Other App"
+      ),
+      keyboardTargetWindow,
+    ])
+    let transparentActionRegionCover = coordinateVisibility(windows: [
+      windowFact(
+        id: 601, pid: 77, x: 99, y: 39, width: 4, height: 4,
+        alpha: 0, ownerName: "Other App"
+      ),
+      keyboardTargetWindow,
+    ])
+    let edgeActionRegion = exactWindowActionRegionVisibilityProof(
+      targetPid: 42,
+      windowId: 123,
+      bounds: keyboardTargetBounds,
+      point: CGPoint(x: 10, y: 20),
+      trustedOverlayPid: nil,
+      trustedOverlayWindowId: nil,
+      windows: [keyboardTargetWindow],
+      screenFrames: [CGRect(x: 0, y: 0, width: 1000, height: 800)]
+    )
+    let coordinateVisibilityClassifications: [String: Any] = [
+      "dockOutsideActionRegionAllowed": dockOutsideActionRegion.ok,
+      "dockCoveringActionRegionBlocked": !dockCoveringActionRegion.ok,
+      "otherAppCoveringActionRegionBlocked": !otherAppCoveringActionRegion.ok,
+      "transparentActionRegionCoverIgnored": transparentActionRegionCover.ok,
+      "targetMissingBlocked": !coordinateVisibility(windows: []).ok,
+      "proofKind": dockOutsideActionRegion.evidence["proofKind"] as Any,
+      "nonOverlappingSurfaceCount":
+        dockOutsideActionRegion.evidence["nonOverlappingSurfaceCount"] as Any,
+      "dockBlockerOwner":
+        ((dockCoveringActionRegion.evidence["blockers"] as? [[String: Any]])?
+          .first?["ownerName"]) as Any,
+      "dockBlockerBounds":
+        ((dockCoveringActionRegion.evidence["blockers"] as? [[String: Any]])?
+          .first?["bounds"]) as Any,
+      "edgeActionRegion": edgeActionRegion.evidence["actionRegion"] as Any,
     ]
     let overlaySummary: [String: Any] = [
       "title": "",
@@ -2791,6 +2865,8 @@ struct Probe {
         coordinateWindowBoundaryClassifications,
       "keyboardVisibilityClassifications":
         keyboardVisibilityClassifications,
+      "coordinateVisibilityClassifications":
+        coordinateVisibilityClassifications,
       "trustedOverlayIdentifiers": trustedOverlayIdentifiers,
       "trustedOverlayStatuses": trustedOverlayStatuses,
       "coordinateDiagnosticVisibility": coordinateDiagnosticVisibility,
@@ -3514,6 +3590,28 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     upperDisplayAccepted: true,
     lowerDisplayAccepted: true,
     verticalSpanRejected: false,
+  });
+  assert.deepEqual(output.coordinateVisibilityClassifications, {
+    dockOutsideActionRegionAllowed: true,
+    dockCoveringActionRegionBlocked: true,
+    otherAppCoveringActionRegionBlocked: true,
+    transparentActionRegionCoverIgnored: true,
+    targetMissingBlocked: true,
+    proofKind: "coordinate-action-region",
+    nonOverlappingSurfaceCount: 1,
+    dockBlockerOwner: "Dock",
+    dockBlockerBounds: {
+      x: 99,
+      y: 39,
+      width: 4,
+      height: 4,
+    },
+    edgeActionRegion: {
+      x: 10,
+      y: 20,
+      width: 1,
+      height: 1,
+    },
   });
   assert.deepEqual(output.trustedOverlayIdentifiers, {
     samePidSameBounds: 9002,
