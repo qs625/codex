@@ -308,7 +308,7 @@ mod tests {
                 json!({
                     "type": "object",
                     "properties": {
-                        "observationId": {"type": "string"},
+                        "targetRef": {"type": "string"},
                         "action": {"type": "object", "additionalProperties": true},
                         "actions": {
                             "type": "array",
@@ -317,7 +317,7 @@ mod tests {
                             "maxItems": 16
                         }
                     },
-                    "required": ["observationId"],
+                    "required": ["targetRef"],
                     "additionalProperties": false
                 }),
             ),

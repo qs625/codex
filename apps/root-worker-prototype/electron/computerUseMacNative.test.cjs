@@ -123,7 +123,7 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   );
   assert.match(
     helperSource,
-    /let elements = observationReference\["elements"\][\s\S]*if elementLimit < elements\.count[\s\S]*result\["elementsTruncated"\] = true/,
+    /func mcpDecodeTargetRef\([\s\S]*Set\(payload\.keys\) == Set\([\s\S]*subtractingReportingOverflow\(issuedAtMs\)[\s\S]*!ttlOverflow, ttlMs == mcpTargetCapabilityTtlMs/,
   );
 });
 
@@ -450,7 +450,7 @@ test("Swift target-bound MCP actions publish the persistent cursor without visib
   assert.doesNotMatch(helperSource, /CGWarpMouseCursorPosition/);
 });
 
-test("Swift observe keeps cursor state transaction-local without publishing a persistent overlay", () => {
+test("Swift observe returns current facts without retaining a capability session", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
 
   assert.match(
@@ -459,7 +459,7 @@ test("Swift observe keeps cursor state transaction-local without publishing a pe
   );
   assert.match(
     helperSource,
-    /func mcpObserveCapability\([\s\S]*observeMcpSession\(session, reason: "capability-observe"\)[\s\S]*state\.storeObservation\(session, id: observationId\)/,
+    /func mcpObserveCapability\([\s\S]*mcpRequireTargetCapability\(targetRef\)[\s\S]*mcpBoundSession\([\s\S]*reason: "target-observe"[\s\S]*defer \{ mcpDestroyOverlay\(session\) \}/,
   );
   assert.match(
     helperSource,
@@ -467,7 +467,7 @@ test("Swift observe keeps cursor state transaction-local without publishing a pe
   );
   const observeStart = helperSource.indexOf("func mcpObserveCapability(");
   const observeEnd = helperSource.indexOf(
-    "func mcpRequireObservationCapability(",
+    "func mcpActions(",
     observeStart,
   );
   assert.doesNotMatch(
@@ -493,7 +493,7 @@ test("Swift P1 facade shares resolution facts and bounds full AX detail", () => 
   );
   assert.match(
     helperSource,
-    /func observe\([\s\S]*let targetMatches = targetIdentifier\.map \{[\s\S]*matchingApplications\(app: \$0, bundle: nil\)[\s\S]*requestedMatches = targetMatches/,
+    /func observe\([\s\S]*let targetPid = number\(object\["targetPid"\]\)[\s\S]*let targetMatches = NSWorkspace\.shared\.runningApplications\.filter[\s\S]*requestedMatches = targetMatches/,
   );
   assert.match(
     helperSource,
@@ -725,7 +725,7 @@ test("Swift transient observation failure retains the owned host and logical cur
   );
   assert.match(
     helperSource,
-    /func mcpObserveCapability\([\s\S]*observeMcpSession\(session, reason: "capability-observe"\)[\s\S]*if let query = args\["query"\] as\? String[\s\S]*mcpFindText/,
+    /func mcpObserveCapability\([\s\S]*reason: "target-observe"[\s\S]*if let query = args\["query"\] as\? String[\s\S]*mcpFindText/,
   );
   assert.match(
     helperSource,
@@ -786,10 +786,7 @@ test("Swift exact-window lifecycle rejects stale snapshots and reports binding f
     helperSource,
     /for attempt in 0\.\.\.1[\s\S]*mcpRotateOverlayOwner\(session\)[\s\S]*session\.overlayOwnerLease = number\(response\["ownerLease"\]\)/,
   );
-  assert.match(
-    helperSource,
-    /func cleanup\(\)[\s\S]*for session in observations\.values \{[\s\S]*mcpDestroyOverlay\(session\)/,
-  );
+  assert.doesNotMatch(helperSource, /observations:|func cleanup\(\)/);
   assert.match(
     helperSource,
     /func mcpDestroyOverlay\(\s*_ session: McpComputerUseSession,/,
@@ -867,6 +864,116 @@ function compileNativeHelper(t) {
     `swiftc failed\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
   );
   return outputPath;
+}
+
+async function launchControlledWindowFixture(t) {
+  const swiftc = findSwiftc();
+  assert.ok(swiftc, "swiftc is required for the controlled window fixture");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-window-"));
+  const bundleIdentifier = `com.morpheus.tests.target-fixture.${path
+    .basename(root)
+    .replace(/[^A-Za-z0-9.-]/g, "-")
+    .toLowerCase()}`;
+  const bundlePath = path.join(root, "TargetFixture.app");
+  const contentsPath = path.join(bundlePath, "Contents");
+  const executableDirectory = path.join(contentsPath, "MacOS");
+  const executablePath = path.join(executableDirectory, "TargetFixture");
+  const sourcePath = path.join(root, "TargetFixture.swift");
+  fs.mkdirSync(executableDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(contentsPath, "Info.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>TargetFixture</string>
+<key>CFBundleIdentifier</key><string>${bundleIdentifier}</string>
+<key>CFBundleName</key><string>TargetFixture</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>`,
+  );
+  fs.writeFileSync(
+    sourcePath,
+    `import AppKit
+import Foundation
+
+@main
+struct TargetFixture {
+  static func main() {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let window = NSWindow(
+      contentRect: NSRect(x: 120, y: 120, width: 480, height: 320),
+      styleMask: [.titled, .closable, .resizable],
+      backing: .buffered,
+      defer: false
+    )
+    window.title = "Morpheus Computer Use Target Fixture"
+    window.makeKeyAndOrderFront(nil)
+    app.activate(ignoringOtherApps: true)
+    FileHandle.standardOutput.write(Data("READY\\n".utf8))
+    app.run()
+    _ = window
+  }
+}
+`,
+  );
+  const compiled = spawnSync(
+    swiftc,
+    [
+      sourcePath,
+      "-parse-as-library",
+      "-framework",
+      "AppKit",
+      "-o",
+      executablePath,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(
+    compiled.status,
+    0,
+    `fixture swiftc failed\nstdout:\n${compiled.stdout}\nstderr:\n${compiled.stderr}`,
+  );
+  const launched = spawnSync("open", ["-n", bundlePath], { encoding: "utf8" });
+  assert.equal(
+    launched.status,
+    0,
+    `could not launch fixture app\nstdout:\n${launched.stdout}\nstderr:\n${launched.stderr}`,
+  );
+  let processIdentifier = null;
+  const deadline = Date.now() + 10_000;
+  const canonicalExecutablePath = fs.realpathSync(executablePath);
+  while (processIdentifier === null && Date.now() < deadline) {
+    const processes = spawnSync("ps", ["-axo", "pid=,command="], {
+      encoding: "utf8",
+    });
+    const match = processes.stdout
+      .split("\n")
+      .map((line) => line.trim().match(/^(\d+)\s+(.+)$/))
+      .find((entry) => entry?.[2]?.startsWith(canonicalExecutablePath));
+    processIdentifier = match ? Number(match[1]) : null;
+  }
+  assert.ok(processIdentifier, "controlled window fixture process did not launch");
+  t.after(async () => {
+    try {
+      process.kill(processIdentifier, "SIGTERM");
+    } catch {}
+    const exitDeadline = Date.now() + 5_000;
+    while (Date.now() < exitDeadline) {
+      try {
+        process.kill(processIdentifier, 0);
+      } catch {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    fs.rmSync(root, { force: true, recursive: true });
+  });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  return {
+    bundleIdentifier,
+    processIdentifier,
+  };
 }
 
 function compileNativeProbe(t) {
@@ -1980,7 +2087,6 @@ struct Probe {
       "error": longText,
     ])
     let exactBindingToken = "cua-app-12345678-1234-1234-1234-123456789abc"
-    let exactObservationId = "cua-observation-12345678-1234-1234-1234-123456789abc"
     let appInterfaceCompact = mcpEnforceCompactBudget([
       "protocol": "computer-use-facts-v1",
       "ok": true,
@@ -1990,12 +2096,6 @@ struct Probe {
         "token": exactBindingToken,
         "application": ["identifier": "com.example.target"],
         "window": ["id": 123],
-      ],
-      "observationRef": [
-        "observationId": exactObservationId,
-        "generation": 42,
-        "elementReferenceKind": "ax-property-selector-v1",
-        "elements": longMatches,
       ],
       "observation": [
         "noise": Dictionary(
@@ -2071,13 +2171,6 @@ struct Probe {
           ],
           "window": ["id": 416674],
         ],
-        "observationRef": [
-          "observationId": "cua-observation-installed-shape",
-          "generation": 17,
-          "geometry": ["x": 0, "y": 0, "width": 1200, "height": 900],
-          "elementReferenceKind": "ax-property-selector-v1",
-          "elements": [["id": 1, "role": "AXWindow", "label": longText]],
-        ],
         "action": ["type": "click", "x": 780, "y": 680],
         "policy": blockedCase.1,
         "result": [
@@ -2147,11 +2240,6 @@ struct Probe {
           "name": longText,
         ],
         "window": ["id": 123, "geometry": ["x": 0, "y": 0, "width": 100, "height": 100]],
-      ],
-      "observationRef": [
-        "observationId": exactObservationId,
-        "generation": 42,
-        "elementReferenceKind": "ax-property-selector-v1",
       ],
       "error": longText,
     ])
@@ -2939,6 +3027,46 @@ struct Probe {
       keys: ["101:1", "202:2"],
       requiresForeground: true
     )
+    let descriptorNow = nowUnixTimestampMs()
+    let maxBundleIdentifier = String(repeating: "a", count: 255)
+    let nearLimitTargetRef = try mcpEncodeTargetRef(McpTargetCapability(
+      processIdentifier: getpid(),
+      processStartedAtMs: 1,
+      bundleIdentifier: maxBundleIdentifier,
+      windowId: 1,
+      geometry: ["x": 0, "y": 0, "width": 100, "height": 100],
+      issuedAtMs: descriptorNow,
+      expiresAtMs: descriptorNow + mcpTargetCapabilityTtlMs
+    ))
+    let decodedNearLimitTarget = try mcpDecodeTargetRef(
+      nearLimitTargetRef,
+      nowMs: descriptorNow
+    )
+    let compactInventoryBoundary = mcpCompactInventory([
+      "apps": [[
+        "name": "Boundary",
+        "bundleIdentifier": maxBundleIdentifier,
+        "processIdentifier": Int(getpid()),
+        "processStartedAtMs": 1,
+        "windows": (0..<10).map { index in
+          [
+            "title": "Window \\(index)",
+            "bounds": ["x": index, "y": index, "width": 100, "height": 100],
+            "targetRef": nearLimitTargetRef,
+            "windowId": index + 1,
+          ] as [String: Any]
+        },
+      ]],
+      "appCount": 1,
+      "windowCount": 10,
+      "accessibilityTrusted": true,
+      "screenRecordingGranted": true,
+      "targetCapabilityTtlMs": mcpTargetCapabilityTtlMs,
+    ])
+    let compactBoundaryApps = compactInventoryBoundary["apps"] as? [[String: Any]]
+    let compactBoundaryWindows = compactBoundaryApps?.first?["windows"] as? [[String: Any]]
+    let compactTokenPreserved =
+      compactBoundaryWindows?.first?["targetRef"] as? String == nearLimitTargetRef
     let captureGroup = DispatchGroup()
     let captureQueue = DispatchQueue(
       label: "computer-use-result-capture-probe",
@@ -3026,7 +3154,6 @@ struct Probe {
       "appInterfaceCompact": appInterfaceCompact,
       "appInterfaceBlockedCompacts": appInterfaceBlockedCompacts,
       "exactBindingToken": exactBindingToken,
-      "exactObservationId": exactObservationId,
       "impossibleAppInterfaceCompactBytes": try jsonBytes(impossibleAppInterfaceCompact),
       "impossibleAppInterfaceCompact": impossibleAppInterfaceCompact,
       "screenshotOptionSequence": [
@@ -3129,31 +3256,13 @@ struct Probe {
         "sameTargetAxElapsedMs": sameTargetAxElapsedMs,
         "foregroundElapsedMs": foregroundElapsedMs,
       ],
-      "observationCapabilityFreshness": [
-        "fresh": mcpObservationCapabilityIsFresh(
-          expiresAtMs: 1_100,
-          expectedStartedAtMs: 50,
-          currentStartedAtMs: 50,
-          nowMs: 1_000
-        ),
-        "expired": mcpObservationCapabilityIsFresh(
-          expiresAtMs: 999,
-          expectedStartedAtMs: 50,
-          currentStartedAtMs: 50,
-          nowMs: 1_000
-        ),
-        "processReplaced": mcpObservationCapabilityIsFresh(
-          expiresAtMs: 1_100,
-          expectedStartedAtMs: 50,
-          currentStartedAtMs: 51,
-          nowMs: 1_000
-        ),
-        "missingStartIdentity": mcpObservationCapabilityIsFresh(
-          expiresAtMs: 1_100,
-          expectedStartedAtMs: 50,
-          currentStartedAtMs: nil,
-          nowMs: 1_000
-        ),
+      "targetDescriptorBoundary": [
+        "tokenBytes": nearLimitTargetRef.utf8.count,
+        "bundleBytes": decodedNearLimitTarget.bundleIdentifier.utf8.count,
+        "roundTripBundle": decodedNearLimitTarget.bundleIdentifier == maxBundleIdentifier,
+        "compactReturnedWindowCount": compactInventoryBoundary["returnedWindowCount"] as Any,
+        "compactTruncated": compactInventoryBoundary["truncated"] as Any,
+        "compactTokenPreserved": compactTokenPreserved,
       ],
       "requestLocalCaptureMarkers": capturedMarkers.sorted(),
     ]
@@ -3236,11 +3345,33 @@ function callSwiftMcp(binaryPath, messages, commandArguments = ["mcp-server"]) {
   });
 }
 
-test("Swift MCP capabilities are exact-window scoped, expiring, and single-use", () => {
+function decodeTargetRef(targetRef) {
+  const prefix = "cua-target-v1.";
+  assert.ok(targetRef.startsWith(prefix));
+  return JSON.parse(
+    Buffer.from(targetRef.slice(prefix.length), "base64url").toString("utf8"),
+  );
+}
+
+function encodeTargetRef(payload) {
+  return `cua-target-v1.${Buffer.from(
+    JSON.stringify(payload),
+    "utf8",
+  ).toString("base64url")}`;
+}
+
+function encodeTargetRefWithRawTimes(payload, issuedAtMs, expiresAtMs) {
+  const json = JSON.stringify(payload)
+    .replace(/"issuedAtMs":-?\d+/, `"issuedAtMs":${issuedAtMs}`)
+    .replace(/"expiresAtMs":-?\d+/, `"expiresAtMs":${expiresAtMs}`);
+  return `cua-target-v1.${Buffer.from(json, "utf8").toString("base64url")}`;
+}
+
+test("Swift MCP target descriptors are cross-process, expiring, and freshly revalidated", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(
     helperSource,
-    /let mcpTargetCapabilityTtlMs: Int64 = 60_000[\s\S]*let mcpObservationCapabilityTtlMs: Int64 = 30_000/,
+    /let mcpTargetCapabilityTtlMs: Int64 = 60_000[\s\S]*let mcpTargetRefPrefix = "cua-target-v1\."/,
   );
   assert.match(
     helperSource,
@@ -3252,15 +3383,23 @@ test("Swift MCP capabilities are exact-window scoped, expiring, and single-use",
   );
   assert.match(
     helperSource,
-    /func mcpRequireTargetCapability[\s\S]*mcpProcessStartedAtMs\(app\) == capability\.processStartedAtMs[\s\S]*mcpJsonObjectsEqual\(geometry, capability\.geometry\)/,
+    /func mcpDecodeTargetRef[\s\S]*Set\(payload\.keys\) == Set\([\s\S]*subtractingReportingOverflow\(issuedAtMs\)[\s\S]*ttlMs == mcpTargetCapabilityTtlMs/,
   );
   assert.match(
     helperSource,
-    /func mcpRequireObservationCapability[\s\S]*expiresAtMs >= nowUnixTimestampMs\(\)[\s\S]*processStartedAtMs[\s\S]*mcpJsonObjectsEqual\(currentGeometry, geometry\)/,
+    /func mcpRequireTargetCapability[\s\S]*mcpProcessStartedAtMs\(app\) == capability\.processStartedAtMs[\s\S]*Computer Use target window geometry changed/,
   );
   assert.match(
     helperSource,
-    /guard state\.takeObservation\(observationId\) === session[\s\S]*observationId is already in use or was consumed/,
+    /func appSummary\([\s\S]*else if !trusted, let explicitWindowId[\s\S]*mcpWindowServerWindows\(pid: app\.processIdentifier\)[\s\S]*"source": "window-server"/,
+  );
+  assert.match(
+    helperSource,
+    /let targetPid = number\(object\["targetPid"\]\)[\s\S]*candidate\.processIdentifier != targetPid[\s\S]*request\["targetPid"\] = Int\(targetPid\)/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpValidateBindingGuard[\s\S]*processStartedAtMs[\s\S]*mcpBindingIdentityMatches[\s\S]*mcpJsonObjectsEqual/,
   );
   assert.match(
     helperSource,
@@ -3276,8 +3415,9 @@ test("Swift MCP capabilities are exact-window scoped, expiring, and single-use",
   );
   assert.match(
     helperSource,
-    /func mcpValidateBindingGuard[\s\S]*mcpBindingIdentityMatches[\s\S]*matches\.count == 1/,
+    /elementIndex is not supported; use a stable query selector or coordinates/,
   );
+  assert.doesNotMatch(helperSource, /observationId|observationRef|storeObservation|takeObservation/);
   assert.match(
     helperSource,
     /nativeAction\["targetPid"\] = targetPid[\s\S]*nativeAction\["dispatchGuard"\] = dispatchGuard/,
@@ -3294,6 +3434,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   if (!binaryPath) {
     return;
   }
+  const fixture = await launchControlledWindowFixture(t);
   const directObserve = spawnSync(
     binaryPath,
     ["observe"],
@@ -3311,7 +3452,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       method: "tools/call",
       params: {
         name: "computer.inventory",
-        arguments: {},
+        arguments: { bundle: fixture.bundleIdentifier },
       },
     },
     ...[
@@ -3352,8 +3493,9 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.equal(observeTool.inputSchema.properties.targetRef.type, "string");
   assert.equal(observeTool.inputSchema.properties.query.type, "string");
   assert.equal(observeTool.inputSchema.properties.maxMatches.maximum, 20);
-  assert.deepEqual(actTool.inputSchema.required, ["observationId"]);
-  assert.equal(actTool.inputSchema.properties.observationId.type, "string");
+  assert.deepEqual(actTool.inputSchema.required, ["targetRef"]);
+  assert.equal(actTool.inputSchema.properties.targetRef.type, "string");
+  assert.equal(actTool.inputSchema.properties.observationId, undefined);
   assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
   assert.equal(actTool.inputSchema.properties.actions.minItems, 1);
   assert.equal(actTool.inputSchema.oneOf, undefined);
@@ -3369,6 +3511,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     actTool.description,
     /restores the prior foreground best-effort once/,
   );
+  assert.match(actTool.description, /freshly resolves and revalidates process launch identity/);
   assert.match(
     actTool.description,
     /cleans up its temporary binding\/overlay automatically/,
@@ -3383,6 +3526,159 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     assert.match(response.error.message, /Unsupported Computer Use MCP tool/);
   }
 
+  const invalidActionShapes = await callSwiftMcp(binaryPath, [
+    {},
+    { action: { type: "move", x: 1, y: 1 }, actions: [{ type: "move", x: 1, y: 1 }] },
+    { actions: [] },
+    {
+      actions: Array.from({ length: 17 }, () => ({
+        type: "move",
+        x: 1,
+        y: 1,
+      })),
+    },
+    { action: { type: "setText", elementIndex: 0, text: "x", query: "Field" } },
+  ].map((arguments_, index) => ({
+    jsonrpc: "2.0",
+    id: index + 1,
+    method: "tools/call",
+    params: {
+      name: "computer.act",
+      arguments: { targetRef: "cua-target-v1.invalid", ...arguments_ },
+    },
+  })));
+  for (const response of invalidActionShapes) {
+    assert.equal(response.error.code, -32602);
+  }
+  assert.match(invalidActionShapes[0].error.message, /Exactly one/);
+  assert.match(invalidActionShapes[1].error.message, /Exactly one/);
+  assert.match(invalidActionShapes[2].error.message, /must not be empty/);
+  assert.match(invalidActionShapes[3].error.message, /maximum batch size/);
+  assert.match(invalidActionShapes[4].error.message, /elementIndex is not supported/);
+
+  const firstWindow = inventory.apps
+    .flatMap((app) => app.windows)
+    .find((window) => typeof window.targetRef === "string");
+  assert.ok(firstWindow, "controlled fixture must produce an inventory targetRef");
+  {
+    const crossProcessObserve = await callSwiftMcp(binaryPath, [{
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "computer.observe",
+        arguments: { targetRef: firstWindow.targetRef },
+      },
+    }]);
+    assert.equal(
+      crossProcessObserve[0].error,
+      undefined,
+      JSON.stringify(crossProcessObserve[0]),
+    );
+    assert.equal(crossProcessObserve[0].result.structuredContent.ok, true);
+    assert.equal(crossProcessObserve[0].result.structuredContent.observationId, undefined);
+    assert.equal(crossProcessObserve[0].result.structuredContent.observationRef, undefined);
+
+    const crossProcessActions = await callSwiftMcp(binaryPath, [
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.act",
+          arguments: {
+            targetRef: firstWindow.targetRef,
+            action: { type: "move", x: 10, y: 10 },
+          },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "computer.act",
+          arguments: {
+            targetRef: firstWindow.targetRef,
+            actions: [
+              { type: "move", x: 10, y: 10 },
+              { type: "move", x: 20, y: 20 },
+            ],
+          },
+        },
+      },
+    ]);
+    assert.equal(crossProcessActions[0].result.structuredContent.status, "completed");
+    assert.equal(
+      crossProcessActions[1].result.structuredContent.summary.requestedCount,
+      2,
+    );
+
+    const descriptor = decodeTargetRef(firstWindow.targetRef);
+    const invalidRefs = [
+      ["malformed", "cua-target-v1.not-json", /Malformed Computer Use targetRef/],
+      [
+        "overflowing-ttl",
+        encodeTargetRefWithRawTimes(
+          descriptor,
+          "-9223372036854775808",
+          "9223372036854775807",
+        ),
+        /Malformed Computer Use targetRef/,
+      ],
+      [
+        "out-of-range-int64",
+        encodeTargetRefWithRawTimes(
+          descriptor,
+          "9223372036854775808",
+          "9223372036854835808",
+        ),
+        /Malformed Computer Use targetRef/,
+      ],
+      [
+        "expired",
+        encodeTargetRef({ ...descriptor, issuedAtMs: 1, expiresAtMs: 60_001 }),
+        /Expired Computer Use targetRef/,
+      ],
+      [
+        "process-replaced",
+        encodeTargetRef({
+          ...descriptor,
+          processStartedAtMs: descriptor.processStartedAtMs + 1,
+        }),
+        /target process was replaced/,
+      ],
+      [
+        "window-changed",
+        encodeTargetRef({ ...descriptor, windowId: Number.MAX_SAFE_INTEGER }),
+        /target window changed/,
+      ],
+      [
+        "geometry-changed",
+        encodeTargetRef({
+          ...descriptor,
+          geometry: {
+            ...descriptor.geometry,
+            width: descriptor.geometry.width + 1,
+          },
+        }),
+        /target window geometry changed/,
+      ],
+    ];
+    for (const [name, targetRef, expected] of invalidRefs) {
+      const [response] = await callSwiftMcp(binaryPath, [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.observe",
+          arguments: { targetRef },
+        },
+      }]);
+      assert.equal(response.error.code, -32602, name);
+      assert.match(response.error.message, expected, name);
+    }
+  }
 });
 
 test("tracked development launcher builds a missing helper and rebuilds stale Swift source", async (t) => {
@@ -3761,8 +4057,10 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   ]);
   assert.deepEqual(output.contractSamples.inventory.inventory, {
     appCount: 0,
+    returnedWindowCount: 0,
     windowCount: 0,
     targetCapabilityTtlMs: 60000,
+    truncated: false,
   });
   assert.equal(output.contractSamples.observe.matches.length, 1);
   assert.equal(output.contractSamples.act.observation, undefined);
@@ -3819,15 +4117,7 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     output.appInterfaceCompact.binding.token,
     output.exactBindingToken,
   );
-  assert.equal(
-    output.appInterfaceCompact.observationRef.observationId,
-    output.exactObservationId,
-  );
-  assert.equal(output.appInterfaceCompact.observationRef.generation, 42);
-  assert.equal(
-    output.appInterfaceCompact.observationRef.elementReferenceKind,
-    "ax-property-selector-v1",
-  );
+  assert.equal(output.appInterfaceCompact.observationRef, undefined);
   const blockedExpectations = {
     backgroundAxWindowOnly: {
       policy: "target-bound-action-unsupported",
@@ -4137,11 +4427,11 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   );
   assert.ok(output.transactionCoordinator.sameTargetAxElapsedMs >= 300);
   assert.ok(output.transactionCoordinator.foregroundElapsedMs >= 300);
-  assert.deepEqual(output.observationCapabilityFreshness, {
-    fresh: true,
-    expired: false,
-    processReplaced: false,
-    missingStartIdentity: false,
-  });
+  assert.equal(output.targetDescriptorBoundary.bundleBytes, 255);
+  assert.equal(output.targetDescriptorBoundary.roundTripBundle, true);
+  assert.ok(output.targetDescriptorBoundary.tokenBytes <= 4096);
+  assert.equal(output.targetDescriptorBoundary.compactReturnedWindowCount, 8);
+  assert.equal(output.targetDescriptorBoundary.compactTruncated, true);
+  assert.equal(output.targetDescriptorBoundary.compactTokenPreserved, true);
   assert.deepEqual(output.requestLocalCaptureMarkers, ["alpha", "beta"]);
 });
