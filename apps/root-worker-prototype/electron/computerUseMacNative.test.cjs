@@ -524,6 +524,10 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
   assert.match(
     helperSource,
+    /func exactWindowPointVisibilityProof\([\s\S]*isNonOccludingSystemCursorSurface\(window\)[\s\S]*strict-system-cursor-surface-exclusion/,
+  );
+  assert.match(
+    helperSource,
     /func quartzDisplayBounds\([\s\S]*NSScreenNumber[\s\S]*CGDisplayBounds/,
   );
   assert.doesNotMatch(routingSource, /window-server-full-window-sampling/);
@@ -1411,6 +1415,86 @@ struct Probe {
         screenFrames: [CGRect(x: 0, y: 0, width: 1000, height: 800)]
       )
     }
+    func pointVisibility(
+      windows: [[String: Any]]
+    ) -> (ok: Bool, evidence: [String: Any]) {
+      exactWindowPointVisibilityProof(
+        targetPid: 42,
+        windowId: 123,
+        point: coordinatePoint,
+        trustedOverlayPid: nil,
+        trustedOverlayWindowId: nil,
+        windows: windows
+      )
+    }
+    let strictSystemCursorAtActionPoint = windowFact(
+      id: 4, pid: 607, x: 99, y: 39, width: 4, height: 4,
+      ownerName: "Window Server", windowName: "Cursor",
+      layer: Int(CGWindowLevelForKey(.cursorWindow)), isOnscreen: true,
+      sharingState: Int(CGWindowSharingType.readOnly.rawValue),
+      storeType: Int(CGWindowBackingType.backingStoreBuffered.rawValue)
+    )
+    let cursorLookalikeAtActionPoint = windowFact(
+      id: 5, pid: 607, x: 99, y: 39, width: 4, height: 4,
+      ownerName: "Window Server", windowName: "Cursor", layer: 0,
+      isOnscreen: true,
+      sharingState: Int(CGWindowSharingType.readOnly.rawValue),
+      storeType: Int(CGWindowBackingType.backingStoreBuffered.rawValue)
+    )
+    func blockingPointSurface(
+      id: Int,
+      pid: Int,
+      ownerName: String,
+      windowName: String
+    ) -> [String: Any] {
+      windowFact(
+        id: id, pid: pid, x: 99, y: 39, width: 4, height: 4,
+        ownerName: ownerName, windowName: windowName
+      )
+    }
+    let pointVisibilityClassifications: [String: Any] = [
+      "strictSystemCursorAllowed": pointVisibility(windows: [
+        strictSystemCursorAtActionPoint,
+        keyboardTargetWindow,
+      ]).ok,
+      "cursorLookalikeBlocked": !pointVisibility(windows: [
+        cursorLookalikeAtActionPoint,
+        keyboardTargetWindow,
+      ]).ok,
+      "dockBlocked": !pointVisibility(windows: [
+        blockingPointSurface(
+          id: 16, pid: 3583, ownerName: "Dock", windowName: ""
+        ),
+        keyboardTargetWindow,
+      ]).ok,
+      "launchpadBlocked": !pointVisibility(windows: [
+        blockingPointSurface(
+          id: 17, pid: 3583, ownerName: "Dock", windowName: "Launchpad"
+        ),
+        keyboardTargetWindow,
+      ]).ok,
+      "menuBlocked": !pointVisibility(windows: [
+        blockingPointSurface(
+          id: 18, pid: 607, ownerName: "Window Server", windowName: "Menubar"
+        ),
+        keyboardTargetWindow,
+      ]).ok,
+      "otherAppBlocked": !pointVisibility(windows: [
+        blockingPointSurface(
+          id: 19, pid: 77, ownerName: "Other App", windowName: "Panel"
+        ),
+        keyboardTargetWindow,
+      ]).ok,
+      "regionAndPointAgree": coordinateVisibility(windows: [
+        strictSystemCursorAtActionPoint,
+        keyboardTargetWindow,
+      ]).ok,
+      "ignoredSystemCursorSurfaceCount":
+        pointVisibility(windows: [
+          strictSystemCursorAtActionPoint,
+          keyboardTargetWindow,
+        ]).evidence["ignoredSystemCursorSurfaceCount"] as Any,
+    ]
     let dockOutsideActionRegion = coordinateVisibility(windows: [
       windowFact(
         id: 16, pid: 3583, x: 10, y: 450, width: 640, height: 50,
@@ -2867,6 +2951,8 @@ struct Probe {
         keyboardVisibilityClassifications,
       "coordinateVisibilityClassifications":
         coordinateVisibilityClassifications,
+      "pointVisibilityClassifications":
+        pointVisibilityClassifications,
       "trustedOverlayIdentifiers": trustedOverlayIdentifiers,
       "trustedOverlayStatuses": trustedOverlayStatuses,
       "coordinateDiagnosticVisibility": coordinateDiagnosticVisibility,
@@ -3612,6 +3698,16 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
       width: 1,
       height: 1,
     },
+  });
+  assert.deepEqual(output.pointVisibilityClassifications, {
+    strictSystemCursorAllowed: true,
+    cursorLookalikeBlocked: true,
+    dockBlocked: true,
+    launchpadBlocked: true,
+    menuBlocked: true,
+    otherAppBlocked: true,
+    regionAndPointAgree: true,
+    ignoredSystemCursorSurfaceCount: 1,
   });
   assert.deepEqual(output.trustedOverlayIdentifiers, {
     samePidSameBounds: 9002,

@@ -2007,7 +2007,26 @@ func exactWindowPointVisibility(
       ]
     )
   }
+  return exactWindowPointVisibilityProof(
+    targetPid: targetPid,
+    windowId: windowId,
+    point: point,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId,
+    windows: windows
+  )
+}
+
+func exactWindowPointVisibilityProof(
+  targetPid: pid_t,
+  windowId: Int,
+  point: CGPoint,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?,
+  windows: [[String: Any]]
+) -> (ok: Bool, evidence: [String: Any]) {
   var topmostCoveringWindow: [String: Any]?
+  var ignoredSystemCursorSurfaceCount = 0
   for window in windows {
     let ownerPid = pid_t(number(window[kCGWindowOwnerPID as String]) ?? -1)
     let candidateWindowId = number(window[kCGWindowNumber as String]).map(Int.init)
@@ -2015,6 +2034,10 @@ func exactWindowPointVisibility(
       let trustedOverlayWindowId = trustedOverlayWindowId,
       ownerPid == trustedOverlayPid,
       candidateWindowId == trustedOverlayWindowId {
+      continue
+    }
+    if isNonOccludingSystemCursorSurface(window) {
+      ignoredSystemCursorSurfaceCount += 1
       continue
     }
     let alpha = number(window[kCGWindowAlpha as String]) ?? 1
@@ -2053,9 +2076,11 @@ func exactWindowPointVisibility(
       "topmostCoveringWindowId": coveringWindowId as Any,
       "trustedOverlayPid": trustedOverlayPid.map(Int.init) as Any,
       "trustedOverlayWindowId": trustedOverlayWindowId as Any,
+      "ignoredSystemCursorSurfaceCount": ignoredSystemCursorSurfaceCount,
       "verifiedBy": [
         "window-server-onscreen-order",
         "topmost-point-coverage",
+        "strict-system-cursor-surface-exclusion",
       ],
     ]
   )
