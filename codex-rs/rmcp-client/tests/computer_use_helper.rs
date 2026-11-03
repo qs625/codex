@@ -298,51 +298,59 @@ async fn rmcp_client_can_list_and_call_computer_use_helper() -> anyhow::Result<(
     let tools = client
         .list_tools(/*params*/ None, Some(Duration::from_secs(5)))
         .await?;
-    assert_eq!(tools.tools.len(), 8);
-    assert!(
+    assert_eq!(tools.tools.len(), 3);
+    assert_eq!(
         tools
             .tools
             .iter()
-            .any(|tool| tool.name == "computer.permissions_status")
+            .map(|tool| tool.name.as_ref())
+            .collect::<Vec<_>>(),
+        ["computer.inventory", "computer.observe", "computer.act"]
     );
-    let start_session = tools
+    let inventory = tools
         .tools
         .iter()
-        .find(|tool| tool.name == "computer.start_session")
-        .expect("computer.start_session should be exposed");
-    let start_schema = serde_json::to_value(&start_session.input_schema)?;
-    assert_eq!(start_schema["properties"]["bind"]["type"], json!("boolean"));
+        .find(|tool| tool.name == "computer.inventory")
+        .expect("computer.inventory should be exposed");
+    let inventory_schema = serde_json::to_value(&inventory.input_schema)?;
+    assert_eq!(
+        inventory_schema["properties"]["windowId"]["type"],
+        json!("integer")
+    );
+    let act = tools
+        .tools
+        .iter()
+        .find(|tool| tool.name == "computer.act")
+        .expect("computer.act should be exposed");
+    let act_schema = serde_json::to_value(&act.input_schema)?;
+    assert_eq!(act_schema["oneOf"].as_array().map(Vec::len), Some(2));
+    let act_annotations = act
+        .annotations
+        .as_ref()
+        .expect("computer.act should carry host approval annotations");
+    assert_eq!(act_annotations.destructive_hint, Some(true));
+    assert_eq!(act_annotations.open_world_hint, Some(true));
+    assert_eq!(act_annotations.read_only_hint, Some(false));
 
     let result = client
         .call_tool(
-            "computer.permissions_status".to_string(),
-            Some(json!({
-                "includeObservation": false,
-                "includeDiagnostics": true
-            })),
+            "computer.inventory".to_string(),
+            Some(json!({})),
             None,
             Some(Duration::from_secs(5)),
         )
         .await?;
     let structured = result
         .structured_content
-        .expect("permissions_status should return structured content");
+        .expect("inventory should return structured content");
     assert_eq!(structured["ok"], json!(true));
     assert_eq!(
-        structured["debug"]["fullResult"]["diagnostics"]["permissionSubject"]
-            ["packagedNativeHelperExecutable"],
-        json!(true)
+        structured["inventory"]["targetCapabilityTtlMs"],
+        json!(60_000)
     );
-    assert_eq!(
-        structured["debug"]["fullResult"]["diagnostics"]["permissionSubject"]
-            ["stablePermissionSubject"],
-        json!(true)
-    );
-    assert_eq!(
-        structured["debug"]["fullResult"]["diagnostics"]["permissionSubject"]
-            ["nativeControlSubject"],
-        json!("stable-swift-native-mcp-server")
-    );
+    assert!(structured["inventory"]["apps"].is_array());
+    assert!(structured["inventory"]["accessibilityTrusted"].is_boolean());
+    assert!(structured["inventory"]["screenRecordingGranted"].is_boolean());
 
     client.shutdown().await;
     Ok(())
@@ -418,32 +426,26 @@ async fn rmcp_client_can_launch_computer_use_helper_through_env_vars_allowlist()
             .await?
             .tools
             .len(),
-        8
+        3
     );
 
     let result = client
         .call_tool(
-            "computer.permissions_status".to_string(),
-            Some(json!({
-                "includeObservation": false,
-                "includeDiagnostics": true
-            })),
+            "computer.inventory".to_string(),
+            Some(json!({})),
             None,
             Some(Duration::from_secs(5)),
         )
         .await?;
     let structured = result
         .structured_content
-        .expect("permissions_status should return structured content");
+        .expect("inventory should return structured content");
     assert_eq!(
-        structured["debug"]["fullResult"]["diagnostics"]["permissionSubject"]
-            ["stablePermissionSubject"],
-        json!(true)
+        structured["inventory"]["targetCapabilityTtlMs"],
+        json!(60_000)
     );
-    assert_eq!(
-        structured["debug"]["fullResult"]["diagnostics"]["mcpServer"]["overlaySocketPath"],
-        json!(helper_env.path().join("overlay.sock"))
-    );
+    assert!(structured["inventory"]["apps"].is_array());
+    assert!(structured["permissions"]["accessibilityTrusted"].is_boolean());
 
     client.shutdown().await;
     Ok(())

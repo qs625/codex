@@ -226,9 +226,9 @@ mod tests {
         let mut mcp_tools = numbered_mcp_tools(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD);
         let computer_use_tool = make_mcp_tool(
             COMPUTER_USE_MCP_SERVER_NAME,
-            "computer.permissions_status",
+            "computer.act",
             "mcp__computer_use__",
-            "computer_permissions_status",
+            "computer_act",
             /*connector_id*/ None,
             /*connector_name*/ None,
         );
@@ -251,7 +251,7 @@ mod tests {
             .as_ref()
             .expect("large non-computer-use tool sets should remain searchable");
         assert!(
-            !tool_names(deferred_tools).contains("mcp__computer_use__computer_permissions_status")
+            !tool_names(deferred_tools).contains("mcp__computer_use__computer_act")
         );
     }
 
