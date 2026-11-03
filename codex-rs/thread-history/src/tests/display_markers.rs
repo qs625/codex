@@ -287,6 +287,7 @@ fn keeps_ordinary_user_json_with_operation_in_history() {
                 text: message,
                 text_elements: Vec::new(),
             }],
+            model_input_provenance: None,
         }]
     );
 }
@@ -420,6 +421,7 @@ fn preserves_loaded_skills_in_user_message_history() {
                     text_elements: Vec::new(),
                 },
             ],
+            model_input_provenance: None,
         }
     );
 }
@@ -478,6 +480,7 @@ fn typed_user_completion_suppresses_later_native_legacy_alias() {
                 text: "hello".into(),
                 text_elements: Vec::new(),
             }],
+            model_input_provenance: None,
         }
     );
 }
@@ -525,6 +528,7 @@ fn typed_user_completion_builds_external_user_message_without_legacy_event() {
                 text: "resume external work".into(),
                 text_elements: Vec::new(),
             }],
+            model_input_provenance: None,
         }]
     );
 }

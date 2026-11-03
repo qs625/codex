@@ -7659,8 +7659,21 @@ body.macos-window-chrome
 }
 
 .conversation-annotation-audit footer {
-  justify-content: flex-start;
+  justify-content: space-between;
   flex-wrap: wrap;
+}
+
+.conversation-annotation-audit .annotation-inspect-trigger {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #2563eb;
+  font: inherit;
+  cursor: pointer;
+}
+
+.conversation-annotation-audit .annotation-inspect-trigger:hover {
+  text-decoration: underline;
 }
 
 .conversation-annotation-audit footer .success {

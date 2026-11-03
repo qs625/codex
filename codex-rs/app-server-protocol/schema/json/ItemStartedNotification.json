@@ -288,6 +288,80 @@
       ],
       "type": "string"
     },
+    "ContentItem": {
+      "oneOf": [
+        {
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "input_text"
+              ],
+              "title": "InputTextContentItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "type"
+          ],
+          "title": "InputTextContentItem",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "detail": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ImageDetail"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "image_url": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "input_image"
+              ],
+              "title": "InputImageContentItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "image_url",
+            "type"
+          ],
+          "title": "InputImageContentItem",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "output_text"
+              ],
+              "title": "OutputTextContentItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "type"
+          ],
+          "title": "OutputTextContentItem",
+          "type": "object"
+        }
+      ]
+    },
     "ConversationAnnotationSelection": {
       "oneOf": [
         {
@@ -574,6 +648,15 @@
         "text"
       ],
       "type": "object"
+    },
+    "ImageDetail": {
+      "enum": [
+        "auto",
+        "low",
+        "high",
+        "original"
+      ],
+      "type": "string"
     },
     "InitContextAgentFact": {
       "properties": {
@@ -1435,6 +1518,40 @@
         }
       ]
     },
+    "ModelInputProvenance": {
+      "properties": {
+        "segments": {
+          "items": {
+            "$ref": "#/definitions/ModelInputProvenanceSegment"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "segments"
+      ],
+      "type": "object"
+    },
+    "ModelInputProvenanceSegment": {
+      "properties": {
+        "content": {
+          "items": {
+            "$ref": "#/definitions/ContentItem"
+          },
+          "type": "array"
+        },
+        "sourceInputIndex": {
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "content",
+        "sourceInputIndex"
+      ],
+      "type": "object"
+    },
     "ModelStreamRecoveryReason": {
       "enum": [
         "streamDisconnected",
@@ -1641,6 +1758,16 @@
             },
             "id": {
               "type": "string"
+            },
+            "modelInputProvenance": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ModelInputProvenance"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": {
               "enum": [

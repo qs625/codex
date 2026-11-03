@@ -95,12 +95,14 @@ impl HookRuntimeHost for Session {
         turn: &Self::Turn,
         content: Vec<UserInput>,
         response_item: ResponseItem,
+        model_input_provenance: protocol::items::ModelInputProvenance,
     ) {
         Session::record_user_prompt_and_emit_turn_item(
             self,
             turn,
             content.as_slice(),
             response_item,
+            model_input_provenance,
         )
         .await;
     }

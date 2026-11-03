@@ -281,6 +281,8 @@ export type { Model } from "./Model";
 export type { ModelAvailabilityNux } from "./ModelAvailabilityNux";
 export type { ModelContextQuarantineReference } from "./ModelContextQuarantineReference";
 export type { ModelInputItemKind } from "./ModelInputItemKind";
+export type { ModelInputProvenance } from "./ModelInputProvenance";
+export type { ModelInputProvenanceSegment } from "./ModelInputProvenanceSegment";
 export type { ModelListParams } from "./ModelListParams";
 export type { ModelListResponse } from "./ModelListResponse";
 export type { ModelProviderCapabilitiesReadParams } from "./ModelProviderCapabilitiesReadParams";

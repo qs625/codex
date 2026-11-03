@@ -54,9 +54,19 @@ export type InterAgentDisplayContentPart =
 export type ThreadItem = ThreadItemTimestamps &
   (
     | {
-        type: "userMessage";
-        id: string;
-        content: Array<{
+      type: "userMessage";
+      id: string;
+      modelInputProvenance?: {
+        segments: Array<{
+          sourceInputIndex: number;
+          content: Array<
+            | { type: "input_text"; text: string }
+            | { type: "input_image"; image_url: string; detail?: string }
+            | { type: "output_text"; text: string }
+          >;
+        }>;
+      };
+      content: Array<{
           type: string;
           text?: string;
           image_url?: string;
@@ -1024,6 +1034,12 @@ export type ConversationEntry = {
     path?: string;
   }>;
   annotation?: ConversationAnnotationUserInput;
+  structuredUserInput?: ConversationAnnotationUserInput;
+  modelInputContent?: Array<
+    | { type: "input_text"; text: string }
+    | { type: "input_image"; image_url: string; detail?: string }
+    | { type: "output_text"; text: string }
+  > | null;
   toolName?: string;
   toolStatus?: string;
   toolDurationMs?: number | null;

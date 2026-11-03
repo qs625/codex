@@ -5812,6 +5812,7 @@ session_picker_view = "dense"
                             text: String::from("hello from user"),
                             text_elements: Vec::new(),
                         }],
+                        model_input_provenance: None,
                     },
                     ThreadItem::AgentMessage {
                         id: String::from("agent-1"),

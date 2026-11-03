@@ -1378,6 +1378,7 @@ export function ConversationPanel({
   onSendMessage,
   onSelectInjectedContext,
   onSelectToolTransaction,
+  onInspectAnnotation,
   inspectableToolTransactionIds,
   isToolInspectorOpen,
   onStopTurn,
@@ -1440,6 +1441,7 @@ export function ConversationPanel({
     sectionIndex?: number | null,
   ) => void;
   onSelectToolTransaction: (itemId: string, trigger: HTMLElement) => void;
+  onInspectAnnotation?: (entryId: string, trigger: HTMLElement) => void;
   inspectableToolTransactionIds: ReadonlySet<string>;
   isToolInspectorOpen: boolean;
   onStopTurn: () => void;
@@ -1854,6 +1856,7 @@ export function ConversationPanel({
                 isToolInspectorOpen={isToolInspectorOpen}
                 onSelectInjectedContext={onSelectInjectedContext}
                 onSelectToolTransaction={onSelectToolTransaction}
+                onInspectAnnotation={onInspectAnnotation}
               />
             </MarkdownImageBasePathProvider>
           ) : (

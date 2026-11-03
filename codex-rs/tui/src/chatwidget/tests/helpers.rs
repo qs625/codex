@@ -724,6 +724,7 @@ pub(super) fn replay_user_message_inputs(
         AppServerThreadItem::UserMessage {
             id: item_id.to_string(),
             content,
+            model_input_provenance: None,
         },
         "turn-1".to_string(),
         replay_kind,
@@ -950,6 +951,7 @@ pub(super) fn complete_user_message_for_inputs(
             item: AppServerThreadItem::UserMessage {
                 id: item_id.to_string(),
                 content,
+                model_input_provenance: None,
             },
         }),
         /*replay_kind*/ None,

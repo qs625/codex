@@ -1,3 +1,4 @@
+use protocol::items::ModelInputProvenance;
 use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::InterAgentCommunication;
@@ -10,6 +11,7 @@ pub enum PendingInputItem {
     UserMessage {
         content: Vec<UserInput>,
         response_item: ResponseItem,
+        model_input_provenance: ModelInputProvenance,
     },
     HookInspectable(ResponseItem),
     ResponseItem(ResponseItem),
@@ -36,10 +38,15 @@ impl PendingInputItem {
         }
     }
 
-    pub fn user_message(content: Vec<UserInput>, response_item: ResponseItem) -> Self {
+    pub fn user_message(
+        content: Vec<UserInput>,
+        response_item: ResponseItem,
+        model_input_provenance: ModelInputProvenance,
+    ) -> Self {
         Self::UserMessage {
             content,
             response_item,
+            model_input_provenance,
         }
     }
 }

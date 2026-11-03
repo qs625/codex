@@ -7,8 +7,8 @@ use protocol::openai_models::ModelInfo;
 use protocol::protocol::CodexErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::Event;
-use protocol::user_input::UserInput;
 use protocol::user_input::ConversationAnnotationSource;
+use protocol::user_input::UserInput;
 use serial_test::serial;
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -113,13 +113,24 @@ fn deterministic_user_input_projection_is_reused_once() {
         let count = Cell::new(0);
         let initial = counted_user_input_projection(input.clone(), &count);
         let expected = initial.clone();
-        let selected =
-            crate::session::turn::select_user_input_response_item(&input, vec![initial], |input| {
-                counted_user_input_projection(input, &count)
-            });
+        let selected = crate::session::turn::select_user_input_response_item(
+            &input,
+            Some((
+                initial,
+                codex_model_input::project_user_input(input.clone()).model_input_provenance,
+            )),
+            |input| {
+                (
+                    counted_user_input_projection(input, &count),
+                    protocol::items::ModelInputProvenance {
+                        segments: Vec::new(),
+                    },
+                )
+            },
+        );
 
         assert_eq!(count.get(), 1);
-        assert_eq!(selected, expected);
+        assert_eq!(selected.0, expected);
     }
 }
 
@@ -132,20 +143,22 @@ fn one_megabyte_text_projection_is_moved_without_deep_clone() {
     let initial =
         crate::session::turn::reusable_initial_user_input_projection(&input, Some(i64::MAX))
             .expect("positive context window should cache deterministic input");
-    let initial_text_ptr = input_text_ptr(&initial);
-    let cached_tokens = crate::session::turn::estimate_response_item_tokens(&initial);
+    let initial_text_ptr = input_text_ptr(&initial.0);
+    let cached_tokens = crate::session::turn::estimate_response_item_tokens(&initial.0);
     let legacy_tokens = crate::session::turn::estimate_user_input_tokens(&input);
     assert_eq!(cached_tokens, legacy_tokens);
-    assert_eq!(input_text_ptr(&initial), initial_text_ptr);
+    assert_eq!(input_text_ptr(&initial.0), initial_text_ptr);
 
     let selected =
-        crate::session::turn::select_user_input_response_item(&input, vec![initial], |input| {
-            let item: ResponseInputItem =
-                codex_model_input::response_input_item_from_user_input(input);
-            item.into()
+        crate::session::turn::select_user_input_response_item(&input, Some(initial), |input| {
+            let projected = codex_model_input::project_user_input(input);
+            (
+                projected.response_input_item.into(),
+                projected.model_input_provenance,
+            )
         });
 
-    assert_eq!(input_text_ptr(&selected), initial_text_ptr);
+    assert_eq!(input_text_ptr(&selected.0), initial_text_ptr);
 }
 
 #[test]
@@ -209,7 +222,7 @@ fn cached_deterministic_projection_preserves_json_and_token_estimate() {
     ];
 
     for input in deterministic_inputs {
-        let cached =
+        let (cached, provenance) =
             crate::session::turn::reusable_initial_user_input_projection(&input, Some(i64::MAX))
                 .expect("deterministic input should be cached");
         let legacy: ResponseItem =
@@ -222,6 +235,13 @@ fn cached_deterministic_projection_preserves_json_and_token_estimate() {
         assert_eq!(
             crate::session::turn::estimate_response_item_tokens(&cached),
             crate::session::turn::estimate_user_input_tokens(&input)
+        );
+        assert_eq!(
+            provenance.segments.len(),
+            input
+                .iter()
+                .filter(|item| matches!(item, UserInput::ConversationAnnotation { .. }))
+                .count()
         );
     }
 }
@@ -256,14 +276,19 @@ fn local_image_projection_is_repeated_at_the_later_selection_point() {
             .save(&image_path)
             .expect("write valid image after the first projection");
 
-        let selected = crate::session::turn::select_user_input_response_item(
-            &input,
-            vec![initial.clone()],
-            |input| counted_user_input_projection(input, &count),
-        );
+        let selected =
+            crate::session::turn::select_user_input_response_item(&input, None, |input| {
+                (
+                    counted_user_input_projection(input, &count),
+                    protocol::items::ModelInputProvenance {
+                        segments: Vec::new(),
+                    },
+                )
+            });
 
         assert_eq!(count.get(), 2);
-        assert_ne!(selected, initial);
+        assert_ne!(selected.0, initial);
+        let selected = selected.0;
         let ResponseItem::Message { content, .. } = selected else {
             panic!("expected user message response item");
         };
@@ -6392,21 +6417,23 @@ async fn post_compact_tools_fail_closed_when_rollout_lineage_is_incomplete() {
             if message.contains("complete rollout lineage segment")
                 && message.contains("missing-segment.jsonl")
     ));
-    assert!(session
-        .live_display_snapshot()
-        .await
-        .items
-        .iter()
-        .any(|item| matches!(
-            item,
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
-                if matches!(
-                    &event.item,
-                    TurnItem::InjectedContext(context)
-                        if context.kind
-                            == Some(protocol::items::InjectedContextKind::CompactionBoundary)
-                )
-        )));
+    assert!(
+        session
+            .live_display_snapshot()
+            .await
+            .items
+            .iter()
+            .any(|item| matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(
+                        &event.item,
+                        TurnItem::InjectedContext(context)
+                            if context.kind
+                                == Some(protocol::items::InjectedContextKind::CompactionBoundary)
+                    )
+            ))
+    );
 }
 
 #[tokio::test]

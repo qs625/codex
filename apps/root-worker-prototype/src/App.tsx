@@ -43,6 +43,7 @@ import {
 } from "./components/SelfCommandDialog";
 import { TerminalPanel } from "./components/TerminalPanel";
 import { ToolInspectorPanel } from "./components/ToolInspector";
+import { AnnotationInputInspector } from "./components/AnnotationInputInspector";
 import {
   BrowserIcon,
   PlusIcon,
@@ -466,6 +467,9 @@ function App() {
   } | null>(null);
   const [isToolInspectorOpen, setIsToolInspectorOpen] = useState(false);
   const toolInspectorTriggerRef = useRef<HTMLElement | null>(null);
+  const [annotationInspectorSelection, setAnnotationInspectorSelection] =
+    useState<{ threadId: string; entryId: string } | null>(null);
+  const annotationInspectorTriggerRef = useRef<HTMLElement | null>(null);
   const [activeWorkspaceTabId, setActiveWorkspaceTabId] = useState<
     string | null
   >(null);
@@ -1028,6 +1032,8 @@ function App() {
     setToolInspectorSelection(null);
     setIsToolInspectorOpen(false);
     toolInspectorTriggerRef.current = null;
+    setAnnotationInspectorSelection(null);
+    annotationInspectorTriggerRef.current = null;
   }, [selectedThreadId]);
   const initContextSnapshots = useMemo(
     () => collectInitContextSnapshots(selectedThread),
@@ -1063,6 +1069,24 @@ function App() {
       toolInspectorSelection.itemId,
     );
   }, [selectedThread, toolInspectorSelection]);
+  const selectedAnnotationInspectorEntry = useMemo(() => {
+    if (
+      !selectedThread ||
+      !annotationInspectorSelection ||
+      annotationInspectorSelection.threadId !== selectedThread.id
+    ) {
+      return null;
+    }
+    return (
+      conversationCells
+        .flatMap((cell) => cell.entries)
+        .find(
+          (entry) =>
+            entry.id === annotationInspectorSelection.entryId &&
+            entry.annotation != null,
+        ) ?? null
+    );
+  }, [annotationInspectorSelection, conversationCells, selectedThread]);
   const inspectableToolTransactionIds = useMemo(
     () =>
       new Set(
@@ -3143,7 +3167,8 @@ function App() {
     isSelfCommandOpen ||
     isSettingsOpen ||
     isCreatingChatThread ||
-    (isToolInspectorOpen && selectedToolInspectorItem != null);
+    (isToolInspectorOpen && selectedToolInspectorItem != null) ||
+    selectedAnnotationInspectorEntry != null;
 
   function handleGitDiffPreviewChange(state: GitDiffPreviewState) {
     setGitDiffPreview(state);
@@ -3200,8 +3225,40 @@ function App() {
     }
     const selection = { threadId: selectedThread.id, itemId };
     toolInspectorTriggerRef.current = trigger;
+    setAnnotationInspectorSelection(null);
     setToolInspectorSelection(selection);
     setIsToolInspectorOpen(true);
+  }
+
+  function inspectAnnotationInput(entryId: string, trigger: HTMLElement) {
+    if (!selectedThread) {
+      return;
+    }
+    const entry = conversationCells
+      .flatMap((cell) => cell.entries)
+      .find((candidate) => candidate.id === entryId && candidate.annotation);
+    if (!entry) {
+      return;
+    }
+    annotationInspectorTriggerRef.current = trigger;
+    setIsToolInspectorOpen(false);
+    setAnnotationInspectorSelection({
+      threadId: selectedThread.id,
+      entryId,
+    });
+  }
+
+  function closeAnnotationInputInspector() {
+    setAnnotationInspectorSelection(null);
+    window.requestAnimationFrame(() => {
+      const trigger = annotationInspectorTriggerRef.current;
+      if (trigger?.isConnected && trigger.getClientRects().length > 0) {
+        trigger.focus();
+      } else {
+        conversationScrollRef.current?.focus();
+      }
+      annotationInspectorTriggerRef.current = null;
+    });
   }
 
   function closeToolInspector() {
@@ -3980,6 +4037,7 @@ function App() {
                 onSendMessage={() => void sendMessage()}
                 onSelectInjectedContext={selectInjectedContext}
                 onSelectToolTransaction={selectToolTransaction}
+                onInspectAnnotation={inspectAnnotationInput}
                 inspectableToolTransactionIds={
                   inspectableToolTransactionIds
                 }
@@ -4253,6 +4311,14 @@ function App() {
             <ToolInspectorPanel
               item={selectedToolInspectorItem}
               onClose={closeToolInspector}
+            />
+          </div>
+        ) : null}
+        {selectedAnnotationInspectorEntry ? (
+          <div className="tool-inspector-layer">
+            <AnnotationInputInspector
+              entry={selectedAnnotationInspectorEntry}
+              onClose={closeAnnotationInputInspector}
             />
           </div>
         ) : null}

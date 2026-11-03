@@ -50,6 +50,7 @@ type ConversationVirtualListProps = {
     sectionIndex?: number | null,
   ) => void;
   onSelectToolTransaction?: (itemId: string, trigger: HTMLElement) => void;
+  onInspectAnnotation?: (entryId: string, trigger: HTMLElement) => void;
 };
 
 type ViewportState = {
@@ -261,6 +262,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   isToolInspectorOpen = false,
   onSelectInjectedContext,
   onSelectToolTransaction,
+  onInspectAnnotation,
 }: ConversationVirtualListProps) {
   const measuredHeightsRef = useRef<Map<string, number>>(new Map());
   const measuredCellIdsRef = useRef<Set<string>>(new Set());
@@ -788,6 +790,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
                 onNavigateToAgent,
                 handleToolOpenChange,
                 onSelectToolTransaction,
+                onInspectAnnotation,
                 selectedInjectedContextItemId,
                 onSelectInjectedContext,
               )}
@@ -830,6 +833,9 @@ function renderConversationCell(
   onToolOpenChange: (cellId: string, isOpen: boolean) => void,
   onSelectToolTransaction:
     | ((itemId: string, trigger: HTMLElement) => void)
+    | undefined,
+  onInspectAnnotation:
+    | ((entryId: string, trigger: HTMLElement) => void)
     | undefined,
   selectedInjectedContextItemId: string | null,
   onSelectInjectedContext?: (
@@ -885,6 +891,7 @@ function renderConversationCell(
       entries={cell.entries}
       onOpenLocalFile={onOpenLocalFile}
       onOpenUserLink={onOpenArtifactUrl}
+      onInspectAnnotation={onInspectAnnotation}
     />
   );
 }

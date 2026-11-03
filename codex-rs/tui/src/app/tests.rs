@@ -298,6 +298,7 @@ async fn enqueue_primary_thread_session_replays_turns_before_initial_prompt_subm
                     text: "earlier prompt".to_string(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }],
         )],
     )
@@ -3374,6 +3375,7 @@ async fn side_thread_snapshot_hides_forked_parent_transcript() {
                 text: "parent prompt should stay hidden".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_input_provenance: None,
         }],
     );
 
@@ -4789,6 +4791,7 @@ async fn replay_thread_snapshot_replays_turn_history_in_order() {
                             text: "first prompt".to_string(),
                             text_elements: Vec::new(),
                         }],
+                        model_input_provenance: None,
                     }],
                     status: TurnStatus::Completed,
                     error: None,
@@ -4806,6 +4809,7 @@ async fn replay_thread_snapshot_replays_turn_history_in_order() {
                                 text: "third prompt".to_string(),
                                 text_elements: Vec::new(),
                             }],
+                            model_input_provenance: None,
                         },
                         ThreadItem::AgentMessage {
                             id: "assistant-2".to_string(),
@@ -4955,6 +4959,7 @@ async fn refreshed_snapshot_session_persists_resumed_turns() {
                 text: "restored prompt".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_input_provenance: None,
         }],
     )];
     let resumed_session = ThreadSessionState {

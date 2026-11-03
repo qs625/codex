@@ -76,7 +76,11 @@ pub fn thread_item_from_legacy_user_message(
     if is_legacy_structured_user_inputs(&content) {
         return None;
     }
-    Some(ThreadItem::UserMessage { id: id(), content })
+    Some(ThreadItem::UserMessage {
+        id: id(),
+        content,
+        model_input_provenance: None,
+    })
 }
 
 pub fn thread_item_from_legacy_agent_message(
@@ -328,6 +332,7 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
             Some(ThreadItem::UserMessage {
                 id: user.id,
                 content,
+                model_input_provenance: user.model_input_provenance,
             })
         }
         CoreTurnItem::HookPrompt(hook_prompt) => Some(ThreadItem::HookPrompt {
@@ -551,12 +556,14 @@ mod tests {
                 page_title: "Dashboard".to_string(),
             },
             comment: "Make the range configurable.".to_string(),
-            selections: vec![protocol::user_input::ConversationAnnotationSelection::BrowserDom {
-                id: "selection-1".to_string(),
-                summary: "Conversion chart".to_string(),
-                selector_hint: "section#conversion.chart".to_string(),
-                role: Some("region".to_string()),
-            }],
+            selections: vec![
+                protocol::user_input::ConversationAnnotationSelection::BrowserDom {
+                    id: "selection-1".to_string(),
+                    summary: "Conversion chart".to_string(),
+                    selector_hint: "section#conversion.chart".to_string(),
+                    role: Some("region".to_string()),
+                },
+            ],
         };
         let projected = project_event_msg_item(&EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: ThreadId::new(),
@@ -564,6 +571,14 @@ mod tests {
             item: TurnItem::UserMessage(UserMessageItem {
                 id: "user-1".to_string(),
                 content: vec![annotation],
+                model_input_provenance: Some(protocol::items::ModelInputProvenance {
+                    segments: vec![protocol::items::ModelInputProvenanceSegment {
+                        source_input_index: 0,
+                        content: vec![protocol::models::ContentItem::InputText {
+                            text: "canonical provider annotation input".to_string(),
+                        }],
+                    }],
+                }),
             }),
             completed_at_ms: 10,
         }))
@@ -576,6 +591,10 @@ mod tests {
         let annotation_wire = &encoded["content"][0];
         assert_eq!(annotation_wire["destinationThreadId"], "thread-1");
         assert_eq!(annotation_wire.get("destination_thread_id"), None);
+        assert_eq!(
+            encoded["modelInputProvenance"]["segments"][0]["content"][0]["text"],
+            "canonical provider annotation input"
+        );
         let restored: ThreadItem = serde_json::from_value(encoded).expect("restore projected item");
 
         assert_eq!(restored, item);
@@ -653,6 +672,7 @@ mod tests {
             item: TurnItem::UserMessage(UserMessageItem {
                 id: "user-1".to_string(),
                 content: vec![annotation],
+                model_input_provenance: None,
             }),
             completed_at_ms: 10,
         }))
@@ -729,6 +749,8 @@ mod tests {
                         path: PathBuf::from("/tmp/local.png"),
                     },
                 ],
+
+                model_input_provenance: None,
             }),
         );
     }

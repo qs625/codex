@@ -121,6 +121,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                             text: "generate an image".into(),
                             text_elements: Vec::new(),
                         }],
+                        model_input_provenance: None,
                     },
                     ThreadItem::ImageGeneration {
                         id: "ig_123".into(),
@@ -242,6 +243,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                     text: "Please do the thing".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }
         );
         assert_eq!(
@@ -265,6 +267,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                     text: "Let's try again".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }
         );
         assert_eq!(
@@ -340,6 +343,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                         text: "First".into(),
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 },
                 ThreadItem::AgentMessage {
                     id: "item-2".into(),
@@ -358,6 +362,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                         text: "Third".into(),
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 },
                 ThreadItem::AgentMessage {
                     id: "item-4".into(),
@@ -455,6 +460,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                         text: "Start".into(),
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 },
                 ThreadItem::UserMessage {
                     id: "item-2".into(),
@@ -462,6 +468,7 @@ fn external_shutdown_terminal_status_marks_turn_completed_without_display_item()
                         text: "Steer".into(),
                         text_elements: Vec::new(),
                     }],
+                    model_input_provenance: None,
                 },
             ]
         );

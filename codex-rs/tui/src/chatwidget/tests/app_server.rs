@@ -220,6 +220,7 @@ async fn live_app_server_user_message_item_completed_does_not_duplicate_rendered
                     text: "Hi, are you there?".to_string(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             },
         }),
         /*replay_kind*/ None,

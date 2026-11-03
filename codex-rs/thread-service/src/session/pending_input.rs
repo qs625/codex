@@ -66,11 +66,12 @@ impl Session {
         }
 
         let mut turn_state = active_turn.turn_state.lock().await;
-        let response_item =
-            codex_model_input::response_input_item_from_user_input(validated.input.clone()).into();
+        let projected = codex_model_input::project_user_input(validated.input.clone());
+        let response_item = projected.response_input_item.into();
         turn_state.push_pending_input(PendingInputItem::user_message(
             validated.input,
             response_item,
+            projected.model_input_provenance,
         ));
         turn_state.accept_async_input_for_current_turn();
         self.note_thread_wait_event(ThreadWaitSource::UserInput);
@@ -101,11 +102,14 @@ impl Session {
         {
             return Err(input);
         }
+        let projected = codex_model_input::project_user_input(input.clone());
         self.idle_pending_input
             .lock()
             .await
-            .push(PendingInputItem::from(
-                codex_model_input::response_input_item_from_user_input(input),
+            .push(PendingInputItem::user_message(
+                input,
+                projected.response_input_item.into(),
+                projected.model_input_provenance,
             ));
         self.note_thread_wait_event(ThreadWaitSource::UserInput);
         Ok(())

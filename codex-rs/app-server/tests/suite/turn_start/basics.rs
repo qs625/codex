@@ -144,7 +144,7 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
 
     assert_eq!(user_message_item_started.turn_id, turn.id);
     let user_message_item_id = match user_message_item_started.item {
-        ThreadItem::UserMessage { id, content } => {
+        ThreadItem::UserMessage { id, content, .. } => {
             assert_eq!(
                 content,
                 vec![V2UserInput::Text {
@@ -173,7 +173,7 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
     .await??;
     assert_eq!(user_message_item_completed.turn_id, turn.id);
     match user_message_item_completed.item {
-        ThreadItem::UserMessage { id, content } => {
+        ThreadItem::UserMessage { id, content, .. } => {
             assert_eq!(id, user_message_item_id);
             assert_eq!(content.len(), 1);
         }

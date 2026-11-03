@@ -2063,6 +2063,7 @@ mod tests {
                                 text: "hello from history".to_string(),
                                 text_elements: Vec::new(),
                             }],
+                            model_input_provenance: None,
                         },
                         app_server_protocol::ThreadItem::AgentMessage {
                             id: "assistant-1".to_string(),

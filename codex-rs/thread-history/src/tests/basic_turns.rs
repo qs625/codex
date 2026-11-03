@@ -119,6 +119,7 @@ fn replays_client_recovery_from_limited_rollout() {
                         url: "https://example.com/one.png".into(),
                     }
                 ],
+                model_input_provenance: None,
             }
         );
         assert_eq!(
@@ -151,6 +152,7 @@ fn replays_client_recovery_from_limited_rollout() {
                     text: "Second turn".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }
         );
         assert_eq!(
