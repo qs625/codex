@@ -441,6 +441,31 @@ where
     H: HookRuntimeHost,
 {
     let response_item = match pending_input_item {
+        PendingInputItem::UserMessage {
+            content,
+            response_item,
+        } => {
+            let user_prompt_submit_outcome = if let Some(TurnItem::UserMessage(user_message)) =
+                codex_turn_items::parse_turn_item(&response_item)
+            {
+                run_user_prompt_submit_hooks(host, turn, user_message.message()).await
+            } else {
+                return PendingInputHookDisposition::Accepted(Box::new(
+                    PendingInputRecord::ConversationItem { response_item },
+                ));
+            };
+            return if user_prompt_submit_outcome.should_stop {
+                PendingInputHookDisposition::Blocked {
+                    additional_contexts: user_prompt_submit_outcome.additional_contexts,
+                }
+            } else {
+                PendingInputHookDisposition::Accepted(Box::new(PendingInputRecord::UserMessage {
+                    content,
+                    response_item,
+                    additional_contexts: user_prompt_submit_outcome.additional_contexts,
+                }))
+            };
+        }
         PendingInputItem::HookInspectable(item) => item,
         PendingInputItem::ResponseItem(item) => {
             return PendingInputHookDisposition::Accepted(Box::new(

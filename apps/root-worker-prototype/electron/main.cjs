@@ -153,6 +153,7 @@ const {
   sendSelfCommandToThread,
 } = require("./selfProjectThread.cjs");
 const { buildTurnInput } = require("./turnInput.cjs");
+const { buildSteerRequest } = require("./sendMessageRequest.cjs");
 const {
   applyThreadRuntimeOverlay,
   buildTurnStartParams,
@@ -1787,16 +1788,12 @@ registerIpcHandler("codex:lspStatus", (filePath) =>
 );
 
 ipcMain.handle("codex:sendMessage", async (_event, payload) => {
-  const input = buildTurnInput(payload);
-
-  if (payload.expectedTurnId) {
-    return appServerClient.request("turn/steer", {
-      threadId: payload.threadId,
-      expectedTurnId: payload.expectedTurnId,
-      input,
-    });
+  const steerRequest = buildSteerRequest(payload);
+  if (steerRequest) {
+    return appServerClient.request(steerRequest.method, steerRequest.params);
   }
 
+  const input = buildTurnInput(payload);
   return startThreadTurn(payload, input);
 });
 

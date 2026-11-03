@@ -1,11 +1,16 @@
 use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::InterAgentCommunication;
+use protocol::user_input::UserInput;
 
 /// Typed input buffered between mailbox/user/tool events and the next model
 /// request.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PendingInputItem {
+    UserMessage {
+        content: Vec<UserInput>,
+        response_item: ResponseItem,
+    },
     HookInspectable(ResponseItem),
     ResponseItem(ResponseItem),
     InterAgentCommunication(InterAgentCommunication),
@@ -15,18 +20,26 @@ impl PendingInputItem {
     pub fn trigger_turn(&self) -> bool {
         match self {
             Self::InterAgentCommunication(communication) => communication.trigger_turn,
-            Self::HookInspectable(_) | Self::ResponseItem(_) => true,
+            Self::UserMessage { .. } | Self::HookInspectable(_) | Self::ResponseItem(_) => true,
         }
     }
 
     pub fn into_response_item(self) -> ResponseItem {
         match self {
+            Self::UserMessage { response_item, .. } => response_item,
             Self::HookInspectable(item) => item,
             Self::ResponseItem(item) => item,
             Self::InterAgentCommunication(communication) => ResponseItem::InterAgentCommunication {
                 id: None,
                 communication,
             },
+        }
+    }
+
+    pub fn user_message(content: Vec<UserInput>, response_item: ResponseItem) -> Self {
+        Self::UserMessage {
+            content,
+            response_item,
         }
     }
 }

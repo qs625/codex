@@ -3727,6 +3727,87 @@ async fn steer_input_returns_active_turn_id() {
 }
 
 #[tokio::test]
+async fn steer_input_keeps_typed_annotation_with_model_visible_prompt() {
+    let (sess, tc, rx) = make_session_and_context_with_rx().await;
+    sess.start_task(
+        Arc::clone(&tc),
+        vec![UserInput::Text {
+            text: "initial request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
+
+    let annotation = UserInput::ConversationAnnotation {
+        id: "annotation-1".to_string(),
+        destination_thread_id: "thread-1".to_string(),
+        source: protocol::user_input::ConversationAnnotationSource::AppDom {
+            surface: "morpheus_app".to_string(),
+        },
+        comment: "Keep this annotation typed.".to_string(),
+        selections: Vec::new(),
+    };
+    sess.steer_input(vec![annotation.clone()], Some(&tc.sub_id), None)
+        .await
+        .expect("typed annotation should steer the active turn");
+
+    let pending = sess.get_pending_input().await;
+    let [
+        PendingInputItem::UserMessage {
+            content,
+            response_item,
+        },
+    ] = pending.as_slice()
+    else {
+        panic!("expected a typed pending user message, got {pending:?}");
+    };
+    assert_eq!(content, std::slice::from_ref(&annotation));
+    assert!(
+        response_input_text(std::slice::from_ref(response_item))
+            .contains("Conversation annotation"),
+        "provider input should retain the canonical annotation prompt"
+    );
+
+    for pending_input_item in pending {
+        match hooks::inspect_pending_input(sess.as_ref(), tc.as_ref(), pending_input_item).await {
+            hooks::PendingInputHookDisposition::Accepted(pending_input) => {
+                hooks::record_pending_input(sess.as_ref(), tc.as_ref(), *pending_input).await;
+            }
+            hooks::PendingInputHookDisposition::Blocked { .. } => {
+                panic!("typed annotation should not be blocked")
+            }
+        }
+    }
+
+    let completed = timeout(Duration::from_secs(2), async {
+        loop {
+            if let EventMsg::ItemCompleted(completed) =
+                rx.recv().await.expect("item completed event").msg
+            {
+                break completed;
+            }
+        }
+    })
+    .await
+    .expect("typed annotation completion should be emitted");
+    assert!(matches!(
+        completed.item,
+        TurnItem::UserMessage(UserMessageItem { content, .. })
+            if content == vec![annotation]
+    ));
+
+    let history = sess.clone_history().await;
+    assert!(
+        response_input_text(history.raw_items()).contains("Conversation annotation"),
+        "model-visible history should retain the canonical annotation prompt"
+    );
+}
+
+#[tokio::test]
 async fn prepend_pending_input_keeps_older_tail_ahead_of_newer_input() {
     let (sess, tc, _rx) = make_session_and_context_with_rx().await;
     let input = vec![UserInput::Text {
@@ -6362,10 +6443,17 @@ async fn steered_input_reopens_async_input_for_current_turn() {
     assert_eq!(
         sess.get_pending_input().await,
         vec![
-            PendingInputItem::from(ResponseInputItem::from(vec![UserInput::Text {
-                text: "follow up".to_string(),
-                text_elements: Vec::new(),
-            }])),
+            PendingInputItem::user_message(
+                vec![UserInput::Text {
+                    text: "follow up".to_string(),
+                    text_elements: Vec::new(),
+                }],
+                ResponseInputItem::from(vec![UserInput::Text {
+                    text: "follow up".to_string(),
+                    text_elements: Vec::new(),
+                }])
+                .into(),
+            ),
             PendingInputItem::from(communication),
         ],
     );
@@ -6411,10 +6499,17 @@ async fn stale_defer_async_input_does_not_override_steered_input() {
     assert_eq!(
         sess.get_pending_input().await,
         vec![
-            PendingInputItem::from(ResponseInputItem::from(vec![UserInput::Text {
-                text: "follow up".to_string(),
-                text_elements: Vec::new(),
-            }])),
+            PendingInputItem::user_message(
+                vec![UserInput::Text {
+                    text: "follow up".to_string(),
+                    text_elements: Vec::new(),
+                }],
+                ResponseInputItem::from(vec![UserInput::Text {
+                    text: "follow up".to_string(),
+                    text_elements: Vec::new(),
+                }])
+                .into(),
+            ),
             PendingInputItem::from(communication),
         ],
     );

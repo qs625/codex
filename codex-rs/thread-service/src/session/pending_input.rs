@@ -66,8 +66,11 @@ impl Session {
         }
 
         let mut turn_state = active_turn.turn_state.lock().await;
-        turn_state.push_pending_input(PendingInputItem::from(
-            codex_model_input::response_input_item_from_user_input(validated.input),
+        let response_item =
+            codex_model_input::response_input_item_from_user_input(validated.input.clone()).into();
+        turn_state.push_pending_input(PendingInputItem::user_message(
+            validated.input,
+            response_item,
         ));
         turn_state.accept_async_input_for_current_turn();
         self.note_thread_wait_event(ThreadWaitSource::UserInput);
@@ -615,7 +618,9 @@ fn matches_child_completion(item: &PendingInputItem, child_thread_id: ThreadId) 
             communication.operation == InterAgentOperation::ChildCompletion
                 && communication.sender_thread_id == Some(child_thread_id)
         }
-        PendingInputItem::ResponseItem(_) | PendingInputItem::HookInspectable(_) => false,
+        PendingInputItem::UserMessage { .. }
+        | PendingInputItem::ResponseItem(_)
+        | PendingInputItem::HookInspectable(_) => false,
     }
 }
 
@@ -641,6 +646,7 @@ fn thread_wait_source_for_pending_input_item(item: &PendingInputItem) -> ThreadW
         PendingInputItem::InterAgentCommunication(communication) => {
             thread_wait_source_for_communication(communication)
         }
+        PendingInputItem::UserMessage { .. } => ThreadWaitSource::UserInput,
         PendingInputItem::ResponseItem(ResponseItem::Message { role, .. })
         | PendingInputItem::HookInspectable(ResponseItem::Message { role, .. })
             if role == "user" =>
@@ -774,6 +780,8 @@ fn thread_poll_event_for_pending_input(
                 created_at_ms: *created_at_ms,
             },
         ),
-        PendingInputItem::ResponseItem(_) | PendingInputItem::HookInspectable(_) => None,
+        PendingInputItem::UserMessage { .. }
+        | PendingInputItem::ResponseItem(_)
+        | PendingInputItem::HookInspectable(_) => None,
     }
 }
