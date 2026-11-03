@@ -275,8 +275,11 @@ function createComputerUseScopeController({
         acknowledged,
         controllerProcessGeneration: generation,
         terminal: preparation?.terminal === true,
+        recoveryRequired: preparation?.recoveryRequired === true,
         disposition:
-          acknowledged && preparation?.terminal === true
+          acknowledged &&
+          preparation?.terminal === true &&
+          preparation?.recoveryRequired !== true
             ? "terminal-clean"
             : acknowledged
               ? "durable-quit-takeover"

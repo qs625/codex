@@ -186,7 +186,7 @@ test("scope controller blocks startup until the recovery watcher is established"
   await controller.forceClose();
 });
 
-test("scope controller closes after one durable nonterminal quit takeover", async (t) => {
+test("scope controller preserves unresolved cleanup after caller-terminal quit takeover", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "scope-close-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const events = [];
@@ -207,8 +207,9 @@ test("scope controller closes after one durable nonterminal quit takeover", asyn
               flushed: true,
               takeoverAcknowledged: true,
               takeoverDurable: true,
-              terminal: false,
-              state: "stopping",
+              terminal: true,
+              recoveryRequired: true,
+              state: "stopped",
             };
       });
       const originalKill = child.kill;
@@ -225,14 +226,16 @@ test("scope controller closes after one durable nonterminal quit takeover", asyn
   assert.deepEqual(takeover, {
     acknowledged: true,
     controllerProcessGeneration: 1,
-    terminal: false,
+    terminal: true,
+    recoveryRequired: true,
     disposition: "durable-quit-takeover",
     preparation: {
       flushed: true,
       takeoverAcknowledged: true,
       takeoverDurable: true,
-      terminal: false,
-      state: "stopping",
+      terminal: true,
+      recoveryRequired: true,
+      state: "stopped",
     },
   });
   assert.deepEqual(events, ["handshake", "prepareQuitTakeover"]);
