@@ -124,6 +124,31 @@ export function browserAnnotationRestoreState(
   };
 }
 
+export function browserAnnotationDeliveryKey(
+  annotationSessionId: string,
+  selectionId: string,
+) {
+  return `${annotationSessionId}:${selectionId}`;
+}
+
+export function browserAnnotationDraftDeliveryKeys(
+  draft: BrowserAnnotationDraft,
+) {
+  return draft.selections.map((selection) =>
+    browserAnnotationDeliveryKey(
+      draft.source.annotationSessionId,
+      selection.id,
+    ),
+  );
+}
+
+export function browserAnnotationDeliveryWasReopened(
+  startedEpoch: number,
+  currentEpoch: number,
+) {
+  return currentEpoch !== startedEpoch;
+}
+
 export function continueBrowserAnnotationDraft({
   currentDraft,
   fallbackDraft,

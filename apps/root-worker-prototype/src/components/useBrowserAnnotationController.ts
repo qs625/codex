@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   browserAnnotationRestoreState,
   browserAnnotationBatchId,
+  browserAnnotationDeliveryKey,
+  browserAnnotationDeliveryWasReopened,
+  browserAnnotationDraftDeliveryKeys,
   browserAnnotationEventMatchesGeneration,
   browserAnnotationSelectionFromEvent,
   browserAnnotationTeardownTabIds,
@@ -83,6 +86,11 @@ export function useBrowserAnnotationController({
   } | null>(null);
   const deliveryRef = useRef(new Set<string>());
   const deliveredRef = useRef(new Set<string>());
+  const deliveryEpochRef = useRef(new Map<string, number>());
+  const reopenedDraftByDeliveryKeyRef = useRef(
+    new Map<string, BrowserAnnotationDraft>(),
+  );
+  const acceptedDraftIdsRef = useRef(new Set<string>());
   const [error, setError] = useState<string | null>(null);
 
   const enabled = activeTab ? enabledTabIds.has(activeTab.id) : false;
@@ -93,7 +101,9 @@ export function useBrowserAnnotationController({
       : null;
   enabledTabIdsRef.current = enabledTabIds;
   const activeDraft = latestBrowserAnnotationDraft(
-    draftBrowserAnnotations,
+    draftBrowserAnnotations.filter(
+      (draft) => !acceptedDraftIdsRef.current.has(draft.id),
+    ),
     activeRelatedThreadId,
     activeTab?.id ?? null,
   );
@@ -310,7 +320,10 @@ export function useBrowserAnnotationController({
             );
             return;
           }
-          const deliveryKey = `${payload.tabId}:${payload.event.generation}:${payload.event.selectionId}`;
+          const deliveryKey = browserAnnotationDeliveryKey(
+            annotationSessionId,
+            payload.event.selectionId,
+          );
           if (
             deliveryRef.current.has(deliveryKey) ||
             deliveredRef.current.has(deliveryKey)
@@ -318,20 +331,79 @@ export function useBrowserAnnotationController({
             return;
           }
           deliveryRef.current.add(deliveryKey);
+          const deliveryEpoch = deliveryEpochRef.current.get(deliveryKey) ?? 0;
+          acceptedDraftIdsRef.current.add(draft.id);
           void Promise.resolve()
             .then(() => onAddBrowserAnnotationToPrompt(draft))
-            .then(() => setMode(payload.tabId, false))
             .then(
               () => {
-                deliveryRef.current.delete(deliveryKey);
-                setSession(null);
-                setError(null);
+                const browserApi = getBrowserApi();
+                if (!browserApi?.setBrowserAnnotationSelections) {
+                  throw new Error("Annotation preload is unavailable.");
+                }
+                return browserApi
+                  .setBrowserAnnotationSelections({
+                    surfaceId: browserSurfaceId,
+                    tabId: payload.tabId,
+                    retainedSelectionIds: [],
+                    previewSelectionId: null,
+                    error: null,
+                  })
+                  .then(() => {
+                    deliveryRef.current.delete(deliveryKey);
+                    const currentEpoch =
+                      deliveryEpochRef.current.get(deliveryKey) ?? 0;
+                    if (
+                      browserAnnotationDeliveryWasReopened(
+                        deliveryEpoch,
+                        currentEpoch,
+                      )
+                    ) {
+                      const reopenedDraft =
+                        reopenedDraftByDeliveryKeyRef.current.get(deliveryKey);
+                      if (reopenedDraft) {
+                        return browserApi.setBrowserAnnotationSelections({
+                          surfaceId: browserSurfaceId,
+                          tabId: payload.tabId,
+                          ...browserAnnotationRestoreState(reopenedDraft),
+                        });
+                      }
+                      return;
+                    }
+                    deliveredRef.current.add(deliveryKey);
+                    reopenedDraftByDeliveryKeyRef.current.delete(deliveryKey);
+                    setSession(null);
+                    setError(null);
+                  });
               },
               (promptError) => {
                 deliveryRef.current.delete(deliveryKey);
+                acceptedDraftIdsRef.current.delete(draft.id);
                 restoreEditor(payload.tabId, selection.id, promptError);
               },
-            );
+            )
+            .catch((cleanupError) => {
+              deliveryRef.current.delete(deliveryKey);
+              const currentEpoch =
+                deliveryEpochRef.current.get(deliveryKey) ?? 0;
+              if (
+                browserAnnotationDeliveryWasReopened(
+                  deliveryEpoch,
+                  currentEpoch,
+                )
+              ) {
+                setError(
+                  `Annotation editor cleanup was superseded by reopen: ${formatError(cleanupError)}`,
+                );
+                return;
+              }
+              deliveredRef.current.add(deliveryKey);
+              reopenedDraftByDeliveryKeyRef.current.delete(deliveryKey);
+              setSession(null);
+              setError(
+                `Annotation added, but cleanup failed: ${formatError(cleanupError)}`,
+              );
+            });
           return;
         }
         if (!onSendBrowserAnnotation) {
@@ -342,7 +414,10 @@ export function useBrowserAnnotationController({
           );
           return;
         }
-        const deliveryKey = `${payload.tabId}:${payload.event.generation}:${payload.event.selectionId}`;
+        const deliveryKey = browserAnnotationDeliveryKey(
+          annotationSessionId,
+          payload.event.selectionId,
+        );
         if (
           deliveryRef.current.has(deliveryKey) ||
           deliveredRef.current.has(deliveryKey)
@@ -524,13 +599,39 @@ export function useBrowserAnnotationController({
     ) {
       return;
     }
+    acceptedDraftIdsRef.current.delete(annotation.id);
+    for (const deliveryKey of browserAnnotationDraftDeliveryKeys(annotation)) {
+      deliveredRef.current.delete(deliveryKey);
+      deliveryEpochRef.current.set(
+        deliveryKey,
+        (deliveryEpochRef.current.get(deliveryKey) ?? 0) + 1,
+      );
+      reopenedDraftByDeliveryKeyRef.current.set(deliveryKey, annotation);
+    }
     setSession({
       threadId: annotation.threadId,
       browserTabId: annotation.source.browserTabId,
       selections: annotation.selections,
     });
     setError(null);
-  }, [reopenAnnotationRequest?.token, activeRelatedThreadId, activeTab?.id]);
+    if (enabled) {
+      void getBrowserApi()
+        ?.setBrowserAnnotationSelections?.({
+          surfaceId: browserSurfaceId,
+          tabId: activeTab.id,
+          ...browserAnnotationRestoreState(annotation),
+        })
+        .catch((restoreError) => {
+          setError(
+            `Annotation draft could not be restored: ${formatError(restoreError)}`,
+          );
+        });
+    }
+  }, [
+    reopenAnnotationRequest?.token,
+    activeRelatedThreadId,
+    activeTab?.id,
+  ]);
 
   const toggle = async () => {
     if (!activeTab) {

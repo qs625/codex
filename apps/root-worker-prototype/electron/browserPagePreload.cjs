@@ -133,6 +133,9 @@ if (window.top === window) {
       setEditorError(command.error ?? "");
       deliveryPending = false;
       setEditorActionsDisabled(false);
+      if (command.error && editorInput) {
+        editorInput.focus();
+      }
       previewSelectionId = command.previewSelectionId ?? null;
       const restoredEditorSelection = (command.restoredSelections ?? []).find(
         (selection) => selection.id === previewSelectionId,
