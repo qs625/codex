@@ -1897,6 +1897,7 @@ func exactForegroundRecipient(
 
 struct ForegroundSourceLease {
   let processIdentifier: pid_t
+  let processStartedAtMs: Int64
   let bundleIdentifier: String
   let windowId: Int?
   let geometry: [String: Double]?
@@ -1994,11 +1995,13 @@ func sourceLeaseIdentityMatches(
 
 func requestApplicationActivation(
   processIdentifier: pid_t,
+  processStartedAtMs: Int64,
   bundleIdentifier: String
 ) -> [String: Any] {
   guard let app = NSWorkspace.shared.runningApplications.first(where: {
     $0.processIdentifier == processIdentifier &&
-      $0.bundleIdentifier == bundleIdentifier
+      $0.bundleIdentifier == bundleIdentifier &&
+      mcpProcessStartedAtMs($0) == processStartedAtMs
   }) else {
     return [
       "ok": false,
@@ -2349,8 +2352,23 @@ func runBoundedActivationProcess(
 
 func requestSystemEventsActivation(
   processIdentifier: pid_t,
+  processStartedAtMs: Int64,
+  bundleIdentifier: String,
   deadline: Date? = nil
 ) -> [String: Any] {
+  guard NSWorkspace.shared.runningApplications.contains(where: {
+    $0.processIdentifier == processIdentifier &&
+      $0.bundleIdentifier == bundleIdentifier &&
+      mcpProcessStartedAtMs($0) == processStartedAtMs
+  }) else {
+    return [
+      "ok": false,
+      "status": "unavailable",
+      "code": "activation-target-identity-stale",
+      "targetPid": Int(processIdentifier),
+      "backend": "system-events-exact-pid",
+    ]
+  }
   let focusScript = """
   on run argv
     if (count of argv) is not 1 then error "invalid pid"
@@ -2376,6 +2394,7 @@ func foregroundSourceLease() -> ForegroundSourceLease? {
   guard let app = NSWorkspace.shared.frontmostApplication,
     app.activationPolicy == .regular,
     let bundleIdentifier = app.bundleIdentifier,
+    let processStartedAtMs = mcpProcessStartedAtMs(app),
     systemFocused == nil || systemFocused?.processIdentifier == app.processIdentifier else {
     return nil
   }
@@ -2383,6 +2402,7 @@ func foregroundSourceLease() -> ForegroundSourceLease? {
     let geometry = axRect(window) else {
     return ForegroundSourceLease(
       processIdentifier: app.processIdentifier,
+      processStartedAtMs: processStartedAtMs,
       bundleIdentifier: bundleIdentifier,
       windowId: nil,
       geometry: nil,
@@ -2399,6 +2419,7 @@ func foregroundSourceLease() -> ForegroundSourceLease? {
     ), sameAxElement(unique.element, window) else {
       return ForegroundSourceLease(
         processIdentifier: app.processIdentifier,
+        processStartedAtMs: processStartedAtMs,
         bundleIdentifier: bundleIdentifier,
         windowId: nil,
         geometry: nil,
@@ -2409,6 +2430,7 @@ func foregroundSourceLease() -> ForegroundSourceLease? {
   }
   return ForegroundSourceLease(
     processIdentifier: app.processIdentifier,
+    processStartedAtMs: processStartedAtMs,
     bundleIdentifier: bundleIdentifier,
     windowId: windowId,
     geometry: geometry,
@@ -2426,7 +2448,9 @@ func foregroundSourceApplicationMatches(_ expected: ForegroundSourceLease) -> Bo
   )
   guard foreground.resolution == "target",
     let app = NSWorkspace.shared.runningApplications.first(where: {
-      $0.processIdentifier == expected.processIdentifier
+      $0.processIdentifier == expected.processIdentifier &&
+        $0.bundleIdentifier == expected.bundleIdentifier &&
+        mcpProcessStartedAtMs($0) == expected.processStartedAtMs
     }) else {
     return false
   }
@@ -2444,7 +2468,9 @@ func foregroundSourceLeaseMatches(_ expected: ForegroundSourceLease) -> Bool {
   )
   guard foreground.resolution == "target",
     let app = NSWorkspace.shared.runningApplications.first(where: {
-      $0.processIdentifier == expected.processIdentifier
+      $0.processIdentifier == expected.processIdentifier &&
+        $0.bundleIdentifier == expected.bundleIdentifier &&
+        mcpProcessStartedAtMs($0) == expected.processStartedAtMs
     }),
     app.activationPolicy == .regular,
     let bundleIdentifier = app.bundleIdentifier,
@@ -2716,6 +2742,9 @@ func activateExactWindowForBoundAction(
 func resolveForegroundSourceWindow(
   _ source: ForegroundSourceLease
 ) -> WindowSelection? {
+  guard foregroundSourceProcessMatches(source) else {
+    return nil
+  }
   if let windowId = source.windowId {
     guard let selection = preferredWindow(
       pid: source.processIdentifier,
@@ -2734,6 +2763,14 @@ func resolveForegroundSourceWindow(
   )
 }
 
+func foregroundSourceProcessMatches(_ source: ForegroundSourceLease) -> Bool {
+  NSWorkspace.shared.runningApplications.contains {
+    $0.processIdentifier == source.processIdentifier &&
+      $0.bundleIdentifier == source.bundleIdentifier &&
+      mcpProcessStartedAtMs($0) == source.processStartedAtMs
+  }
+}
+
 func restoreSourceAfterBoundAction(
   original: ForegroundSourceLease?,
   targetPid: pid_t,
@@ -2742,6 +2779,14 @@ func restoreSourceAfterBoundAction(
 ) -> [String: Any] {
   guard let original = original else {
     return ["status": "skipped", "reason": "source-window-lease-unavailable"]
+  }
+  guard foregroundSourceProcessMatches(original) else {
+    return [
+      "status": "skipped",
+      "restored": false,
+      "reason": "source-process-identity-stale",
+      "sourceIdentityKind": original.identityKind,
+    ]
   }
   if original.processIdentifier == targetPid &&
       original.windowId == targetWindowId {
@@ -2779,7 +2824,8 @@ func restoreSourceAfterBoundAction(
   }
   guard let app = NSWorkspace.shared.runningApplications.first(where: {
     $0.processIdentifier == original.processIdentifier &&
-      $0.bundleIdentifier == original.bundleIdentifier
+      $0.bundleIdentifier == original.bundleIdentifier &&
+      mcpProcessStartedAtMs($0) == original.processStartedAtMs
   }) else {
     return [
       "status": "skipped",
@@ -2796,6 +2842,7 @@ func restoreSourceAfterBoundAction(
     var request: [String: Any] = [
       "primary": requestApplicationActivation(
         processIdentifier: original.processIdentifier,
+        processStartedAtMs: original.processStartedAtMs,
         bundleIdentifier: original.bundleIdentifier
       ),
     ]
@@ -2815,8 +2862,18 @@ func restoreSourceAfterBoundAction(
           "sourceIdentityKind": original.identityKind,
         ]
       }
+      guard foregroundSourceProcessMatches(original) else {
+        return [
+          "status": "skipped",
+          "restored": false,
+          "reason": "source-process-identity-stale",
+          "sourceIdentityKind": original.identityKind,
+        ]
+      }
       request["fallback"] = requestSystemEventsActivation(
-        processIdentifier: original.processIdentifier
+        processIdentifier: original.processIdentifier,
+        processStartedAtMs: original.processStartedAtMs,
+        bundleIdentifier: original.bundleIdentifier
       )
       while !restored && Date() < deadline {
         usleep(20_000)
@@ -2855,6 +2912,7 @@ func restoreSourceAfterBoundAction(
   var request: [String: Any] = [
     "primary": requestApplicationActivation(
       processIdentifier: original.processIdentifier,
+      processStartedAtMs: original.processStartedAtMs,
       bundleIdentifier: original.bundleIdentifier
     ),
   ]
@@ -2890,8 +2948,18 @@ func restoreSourceAfterBoundAction(
         "sourceIdentityKind": original.identityKind,
       ]
     }
+    guard foregroundSourceProcessMatches(original) else {
+      return [
+        "status": "skipped",
+        "restored": false,
+        "reason": "source-process-identity-stale",
+        "sourceIdentityKind": original.identityKind,
+      ]
+    }
     request["fallback"] = requestSystemEventsActivation(
-      processIdentifier: original.processIdentifier
+      processIdentifier: original.processIdentifier,
+      processStartedAtMs: original.processStartedAtMs,
+      bundleIdentifier: original.bundleIdentifier
     )
     confirmExactSource(until: deadline)
   }
@@ -8828,6 +8896,9 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   ]
   mcpAssign(&compact, "scopeRef", result["scopeRef"])
   mcpAssign(&compact, "foreground", result["foreground"])
+  mcpAssign(&compact, "foregroundDisabled", result["foregroundDisabled"])
+  mcpAssign(&compact, "cleanup", result["cleanup"])
+  mcpAssign(&compact, "recoveryRequired", result["recoveryRequired"])
   if let scalarState = result["state"] as? String {
     compact["state"] = scalarState
   }
@@ -9328,6 +9399,11 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
   for key in [
     "recoveryOnly",
     "actAllowed",
+    "foregroundDisabled",
+    "cleanup",
+    "recoveryRequired",
+    "matches",
+    "matchesTruncated",
     "binding",
     "sequence",
     "action",
@@ -9342,11 +9418,32 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
   ] {
     mcpAssign(&fallback, key, secondPass[key])
   }
+  mcpAssign(&fallback, "foregroundDisabled", value["foregroundDisabled"])
+  mcpAssign(&fallback, "recoveryRequired", value["recoveryRequired"])
+  if let cleanup = mcpEssentialCleanupFact(value["cleanup"]) {
+    fallback["cleanup"] = cleanup
+  }
+  if let matches = value["matches"] as? [[String: Any]] {
+    let componentMatches = matches.compactMap { match -> [String: Any]? in
+      guard let componentRef = match["componentRef"] as? String else {
+        return nil
+      }
+      return ["componentRef": componentRef]
+    }
+    fallback["matches"] = Array(componentMatches.prefix(1))
+    if componentMatches.count > 1 {
+      fallback["matchesTruncated"] = true
+    }
+  }
   var boundedFallback = mcpBoundCompactValue(
     mcpPrunedJsonObject(fallback),
     stringLimit: 80,
     arrayLimit: 1
   ) as? [String: Any] ?? fallback
+  boundedFallback = mcpRestoreOpaqueCapabilities(
+    original: fallback,
+    bounded: boundedFallback
+  )
   if var result = boundedFallback["result"] as? [String: Any],
     mcpJsonByteCount(boundedFallback) > mcpCompactBudgetBytes {
     result.removeValue(forKey: "matches")
@@ -9497,8 +9594,26 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
     "tool": value["tool"] ?? "computer.unknown",
     "status": value["status"] ?? "unknown",
   ]
-  for key in ["sequence", "error", "recoveryOnly", "actAllowed"] {
+  for key in [
+    "sequence", "error", "recoveryOnly", "actAllowed",
+    "foregroundDisabled", "recoveryRequired",
+  ] {
     mcpAssign(&essential, key, value[key])
+  }
+  if let cleanup = mcpEssentialCleanupFact(value["cleanup"]) {
+    essential["cleanup"] = cleanup
+  }
+  if let matches = value["matches"] as? [[String: Any]] {
+    let componentMatches = matches.compactMap { match -> [String: Any]? in
+      guard let componentRef = match["componentRef"] as? String else {
+        return nil
+      }
+      return ["componentRef": componentRef]
+    }
+    essential["matches"] = Array(componentMatches.prefix(1))
+    if componentMatches.count > 1 {
+      essential["matchesTruncated"] = true
+    }
   }
   mcpAssign(&essential, "activation", value["activation"])
   if let binding = value["binding"] as? [String: Any] {
@@ -9632,16 +9747,55 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
   return mcpPrunedJsonObject(essential)
 }
 
+func mcpEssentialCleanupFact(_ value: Any?) -> [String: Any]? {
+  guard let cleanup = value as? [String: Any] else {
+    return nil
+  }
+  var fact: [String: Any] = [:]
+  for key in [
+    "status",
+    "state",
+    "originalScopeRef",
+    "sourceStatus",
+    "pollingStatus",
+    "restorationPhase",
+    "reason",
+    "quitTakeover",
+  ] {
+    mcpAssign(&fact, key, cleanup[key])
+  }
+  if let restoration = cleanup["restoration"] as? [String: Any] {
+    var restorationFact: [String: Any] = [:]
+    for key in ["status", "restored", "reason"] {
+      mcpAssign(&restorationFact, key, restoration[key])
+    }
+    mcpAssign(&fact, "restoration", restorationFact)
+  }
+  return mcpPrunedJsonObject(fact)
+}
+
+func mcpRestoreOpaqueEssentialFacts(
+  _ candidate: inout [String: Any],
+  essential: [String: Any]
+) {
+  for key in ["cleanup", "matches", "matchesTruncated"] {
+    if let value = essential[key] {
+      candidate[key] = value
+    }
+  }
+}
+
 func mcpFitEssentialFactsToBudget(
   _ value: [String: Any],
   budgetBytes: Int
 ) -> [String: Any] {
   let essential = mcpEssentialCompactFacts(value)
   for byteLimit in [48, 32, 24, 16, 12, 8, 4] {
-    let candidate = mcpBoundCompactUtf8Strings(
+    var candidate = mcpBoundCompactUtf8Strings(
       essential,
       maxBytes: byteLimit
     ) as? [String: Any] ?? essential
+    mcpRestoreOpaqueEssentialFacts(&candidate, essential: essential)
     if mcpJsonByteCount(candidate) <= budgetBytes {
       return candidate
     }
@@ -9671,10 +9825,11 @@ func mcpFitEssentialFactsToBudget(
     execution.removeValue(forKey: "dispatch")
     minimal["execution"] = execution
   }
-  let boundedMinimal = mcpBoundCompactUtf8Strings(
+  var boundedMinimal = mcpBoundCompactUtf8Strings(
     mcpPrunedJsonObject(minimal),
     maxBytes: 4
   ) as? [String: Any] ?? minimal
+  mcpRestoreOpaqueEssentialFacts(&boundedMinimal, essential: essential)
   if mcpJsonByteCount(boundedMinimal) <= budgetBytes {
     return boundedMinimal
   }
@@ -9686,6 +9841,11 @@ func mcpFitEssentialFactsToBudget(
   ]
   mcpAssign(&safetyMinimal, "recoveryOnly", essential["recoveryOnly"])
   mcpAssign(&safetyMinimal, "actAllowed", essential["actAllowed"])
+  mcpAssign(&safetyMinimal, "foregroundDisabled", essential["foregroundDisabled"])
+  mcpAssign(&safetyMinimal, "cleanup", essential["cleanup"])
+  mcpAssign(&safetyMinimal, "recoveryRequired", essential["recoveryRequired"])
+  mcpAssign(&safetyMinimal, "matches", essential["matches"])
+  mcpAssign(&safetyMinimal, "matchesTruncated", essential["matchesTruncated"])
   mcpAssign(&safetyMinimal, "action", essential["action"])
   mcpAssign(&safetyMinimal, "binding", essential["binding"])
   mcpAssign(&safetyMinimal, "policy", essential["policy"])
@@ -9708,10 +9868,46 @@ func mcpFitEssentialFactsToBudget(
       "executed": execution["executed"] as? Bool == true,
     ]
   }
-  return mcpBoundCompactUtf8Strings(
+  var boundedSafetyMinimal = mcpBoundCompactUtf8Strings(
     mcpPrunedJsonObject(safetyMinimal),
     maxBytes: 12
   ) as? [String: Any] ?? safetyMinimal
+  mcpRestoreOpaqueEssentialFacts(
+    &boundedSafetyMinimal,
+    essential: essential
+  )
+  if mcpJsonByteCount(boundedSafetyMinimal) <= budgetBytes {
+    return boundedSafetyMinimal
+  }
+  var failure: [String: Any] = [
+    "protocol": "computer-use-facts-v1",
+    "ok": false,
+    "tool": value["tool"] ?? "computer.unknown",
+    "status": "failed",
+    "actAllowed": false,
+    "error": [
+      "code": "component-capability-exceeds-compact-budget",
+      "message":
+        "The Computer Use component capability and cleanup facts could not fit in the result budget.",
+    ],
+  ]
+  mcpAssign(&failure, "foregroundDisabled", essential["foregroundDisabled"])
+  mcpAssign(&failure, "cleanup", essential["cleanup"])
+  mcpAssign(&failure, "recoveryRequired", essential["recoveryRequired"])
+  if mcpJsonByteCount(failure) <= budgetBytes {
+    return failure
+  }
+  return [
+    "protocol": "computer-use-facts-v1",
+    "ok": false,
+    "tool": value["tool"] ?? "computer.unknown",
+    "status": "failed",
+    "actAllowed": false,
+    "error": [
+      "code": "cleanup-facts-exceed-compact-budget",
+      "message": "Computer Use cleanup facts could not fit in the result budget.",
+    ],
+  ]
 }
 
 func mcpCompactVerificationMask(_ values: Any?) -> Int {
@@ -10189,19 +10385,76 @@ let scopeControllerMaxLeaseBytes = 64 * 1024
 let scopeControllerStates = Set([
   "ready", "activating", "stopping", "stopped", "reconciliation",
 ])
+let scopeCleanupPollDeadlineMs: Int64 = 30_000
+
+func scopeTerminalTombstone(_ record: [String: Any]) -> [String: Any] {
+  [
+    "scopeRef": record["scopeRef"] ?? NSNull(),
+    "stoppedAtMs": nowUnixTimestampMs(),
+  ]
+}
+
+func scopeCleanupGuard(_ record: [String: Any]) throws -> [String: Any] {
+  guard record["openCommitted"] as? Bool == true,
+    let scopeRef = record["scopeRef"] as? String,
+    let identity = record["identity"] as? [String: Any],
+    number(record["openCommittedAtMs"]) != nil
+  else {
+    throw McpServerError(
+      code: -32020,
+      message: "Committed Computer Use cleanup evidence is incomplete"
+    )
+  }
+  let source = record["source"] as? [String: Any]
+  let now = nowUnixTimestampMs()
+  return [
+    "version": 1,
+    "originalScopeRef": scopeRef,
+    "status": "unresolved",
+    "state": "pending",
+    "identity": identity,
+    "source": source as Any? ?? NSNull(),
+    "sourceStatus": source == nil ? "unavailable" : "captured",
+    "openCommittedAtMs": record["openCommittedAtMs"] as Any,
+    "quitTakeover": record["quitTakeover"] as? Bool == true,
+    "createdAtMs": now,
+    "updatedAtMs": now,
+    "pollDeadlineAtMs": now + scopeCleanupPollDeadlineMs,
+    "pollingStatus": "active",
+  ]
+}
+
+func scopeLeaseEnvelope(
+  authority: [String: Any]?,
+  terminalTombstone: [String: Any]?,
+  cleanupGuard: [String: Any]?
+) -> [String: Any] {
+  [
+    "version": 2,
+    "authority": authority as Any? ?? NSNull(),
+    "terminalTombstone": terminalTombstone as Any? ?? NSNull(),
+    "cleanupGuard": cleanupGuard as Any? ?? NSNull(),
+    "updatedAtMs": nowUnixTimestampMs(),
+  ]
+}
 
 final class ScopeControllerRuntime {
   let leasePath: String
   let controllerGeneration: String
   private let lock = NSLock()
   private var lease: [String: Any]?
+  private var terminalTombstone: [String: Any]?
+  private var cleanupGuard: [String: Any]?
   private var recoveryError: String?
   private var watcherEstablished = false
   private var activeSession: McpComputerUseSession?
   private var activeTarget: McpTargetCapability?
   private var sourceLease: ForegroundSourceLease?
+  private var cleanupTarget: McpTargetCapability?
+  private var cleanupSource: ForegroundSourceLease?
   private var tombstoneScopeRef: String?
   private var watcherGeneration: UInt64 = 0
+  private var cleanupWatcherGeneration: UInt64 = 0
   private var recoveredAuthority = false
   private let componentMacKey = SymmetricKey(size: .bits256)
 
@@ -10209,13 +10462,38 @@ final class ScopeControllerRuntime {
     self.leasePath = leasePath
     self.controllerGeneration = scopeRandomCapability()
     do {
-      lease = try scopeLoadLease(path: leasePath)
+      if let loaded = try scopeLoadLease(path: leasePath) {
+        if number(loaded["version"]).map(Int.init) == 2 {
+          lease = loaded["authority"] as? [String: Any]
+          terminalTombstone = loaded["terminalTombstone"] as? [String: Any]
+          cleanupGuard = loaded["cleanupGuard"] as? [String: Any]
+        } else if loaded["requestedStop"] as? Bool == true,
+          loaded["openCommitted"] as? Bool == true,
+          loaded["quitTakeover"] as? Bool == true,
+          loaded["source"] is [String: Any] {
+          let guardRecord = try scopeCleanupGuard(loaded)
+          let tombstone = scopeTerminalTombstone(loaded)
+          let migrated = scopeLeaseEnvelope(
+            authority: nil,
+            terminalTombstone: tombstone,
+            cleanupGuard: guardRecord
+          )
+          try scopeWriteLease(path: leasePath, lease: migrated)
+          terminalTombstone = tombstone
+          cleanupGuard = guardRecord
+        } else {
+          lease = loaded
+        }
+      }
     } catch {
       recoveryError = "\(error)"
     }
     if lease != nil {
       recoveredAuthority = true
       recoverActiveScope()
+    }
+    if cleanupGuard != nil {
+      recoverCleanupGuard()
     }
     watcherEstablished = true
   }
@@ -10262,6 +10540,7 @@ final class ScopeControllerRuntime {
     }
     if let source = record["source"] as? [String: Any],
       let sourcePid = number(source["pid"]).map(pid_t.init),
+      let sourceStartedAtMs = number(source["processStartedAtMs"]).map(Int64.init),
       let sourceBundle = source["bundleIdentifier"] as? String {
       let sourceWindowId = number(source["windowId"]).map(Int.init)
       let selection = sourceWindowId.flatMap {
@@ -10269,6 +10548,7 @@ final class ScopeControllerRuntime {
       }
       sourceLease = ForegroundSourceLease(
         processIdentifier: sourcePid,
+        processStartedAtMs: sourceStartedAtMs,
         bundleIdentifier: sourceBundle,
         windowId: sourceWindowId,
         geometry: source["geometry"] as? [String: Double],
@@ -10283,6 +10563,51 @@ final class ScopeControllerRuntime {
       activeSession = session
     }
     startScopeWatcher()
+  }
+
+  private func recoverCleanupGuard() {
+    guard let guardRecord = cleanupGuard,
+      let identity = guardRecord["identity"] as? [String: Any],
+      let bundle = identity["bundleIdentifier"] as? String,
+      let pid = number(identity["pid"]).map(pid_t.init),
+      let startedAt = number(identity["processStartedAtMs"]).map(Int64.init),
+      let windowId = number(identity["windowId"]).map(Int.init),
+      let geometry = identity["geometry"] as? [String: Any],
+      let pollingStatus = guardRecord["pollingStatus"] as? String
+    else {
+      recoveryError = "Computer Use cleanup guard identity is incomplete"
+      return
+    }
+    cleanupTarget = McpTargetCapability(
+      processIdentifier: pid,
+      processStartedAtMs: startedAt,
+      bundleIdentifier: bundle,
+      windowId: windowId,
+      geometry: geometry,
+      issuedAtMs: guardRecord["createdAtMs"] as? Int64 ?? 1,
+      expiresAtMs: Int64.max
+    )
+    if let source = guardRecord["source"] as? [String: Any],
+      let sourcePid = number(source["pid"]).map(pid_t.init),
+      let sourceStartedAtMs = number(source["processStartedAtMs"]).map(Int64.init),
+      let sourceBundle = source["bundleIdentifier"] as? String {
+      let sourceWindowId = number(source["windowId"]).map(Int.init)
+      let selection = sourceWindowId.flatMap {
+        preferredWindow(pid: sourcePid, explicitWindowId: $0)
+      }
+      cleanupSource = ForegroundSourceLease(
+        processIdentifier: sourcePid,
+        processStartedAtMs: sourceStartedAtMs,
+        bundleIdentifier: sourceBundle,
+        windowId: sourceWindowId,
+        geometry: source["geometry"] as? [String: Double],
+        element: selection?.element,
+        identityKind: source["identityKind"] as? String ?? "application"
+      )
+    }
+    if pollingStatus != "suspended" {
+      startCleanupWatcher()
+    }
   }
 
   func handle(operation: String, arguments: [String: Any]) throws -> [String: Any] {
@@ -10305,6 +10630,8 @@ final class ScopeControllerRuntime {
         "blocked": leaseIsNonterminal,
         "admissionMode": leaseIsNonterminal ? "recovery-blocked" : "ready",
         "recovery": recoveryFact(),
+        "cleanupHandoffDurable": !leaseIsNonterminal && cleanupGuard != nil,
+        "cleanup": cleanupFact(),
       ]
     case "start", "act":
       if operation == "start" {
@@ -10345,6 +10672,12 @@ final class ScopeControllerRuntime {
       ]
     }
     guard let lease = lease else {
+      if cleanupGuard != nil {
+        return [
+          "status": "cleanup-unresolved",
+          "cleanup": cleanupFact(),
+        ]
+      }
       return NSNull()
     }
     return [
@@ -10355,18 +10688,40 @@ final class ScopeControllerRuntime {
       "openIntent": lease["openIntent"] ?? false,
       "openCommitted": lease["openCommitted"] ?? false,
       "updatedAtMs": lease["updatedAtMs"] ?? NSNull(),
+      "cleanup": cleanupFact(),
+    ]
+  }
+
+  private func cleanupFact() -> Any {
+    guard let guardRecord = cleanupGuard else {
+      return NSNull()
+    }
+    return [
+      "status": guardRecord["status"] ?? "unresolved",
+      "state": guardRecord["state"] ?? "reconciliation",
+      "originalScopeRef": guardRecord["originalScopeRef"] ?? NSNull(),
+      "sourceStatus": guardRecord["sourceStatus"] ?? "unavailable",
+      "pollingStatus": guardRecord["pollingStatus"] ?? "active",
+      "restorationPhase": guardRecord["restorationPhase"] ?? NSNull(),
+      "restoration": guardRecord["restoration"] ?? NSNull(),
+      "reason": guardRecord["reason"] ?? NSNull(),
+      "quitTakeover": guardRecord["quitTakeover"] ?? false,
     ]
   }
 
   private func observe(_ arguments: [String: Any]) throws -> [String: Any] {
     let requested = try scopeRequiredRef(arguments)
-    if requested == tombstoneScopeRef {
+    if requested == tombstoneScopeRef ||
+      requested == terminalTombstone?["scopeRef"] as? String ||
+      requested == cleanupGuard?["originalScopeRef"] as? String {
       return [
         "ok": true, "tool": "computer.observe", "status": "completed",
         "scopeRef": requested,
         "state": "stopped",
         "terminal": true,
         "actAllowed": false,
+        "recoveryRequired": cleanupGuard != nil,
+        "cleanup": cleanupFact(),
       ]
     }
     guard recoveryError == nil,
@@ -10384,10 +10739,12 @@ final class ScopeControllerRuntime {
       "recoveryOnly": recoveredAuthority || activeSession == nil,
       "actAllowed": !recoveredAuthority && activeSession != nil &&
         (lease["state"] as? String == "ready"),
+      "foregroundDisabled": lease["foregroundDisabled"] as? Bool == true,
       "foreground": scopeForegroundFact(),
       "observation": activeSession?.observation as Any,
       "overlay": activeSession?.overlay as Any,
       "recovery": recoveryFact(),
+      "cleanup": cleanupFact(),
     ]
     if let query = arguments["query"] as? String,
       !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -10425,14 +10782,20 @@ final class ScopeControllerRuntime {
   }
 
   private func startScope(_ arguments: [String: Any]) throws -> [String: Any] {
+    let prepareForeground = arguments["prepareForeground"] as? Bool ?? false
     guard recoveryError == nil, !leaseIsNonterminal, activeSession == nil else {
       throw McpServerError(
         code: -32010,
         message: "Computer Use start is blocked by a nonterminal scope or recovery"
       )
     }
+    if prepareForeground && cleanupGuard != nil {
+      throw McpServerError(
+        code: -32010,
+        message: "Computer Use foreground activation is blocked by unresolved cleanup"
+      )
+    }
     let targetRef = try mcpRequiredString(arguments["targetRef"], "targetRef")
-    let prepareForeground = arguments["prepareForeground"] as? Bool ?? false
     let target = try mcpRequireTargetCapability(targetRef)
     let session = try mcpBoundSession(
       targetRef: targetRef,
@@ -10465,6 +10828,7 @@ final class ScopeControllerRuntime {
       "openCommitted": false,
       "requestedStop": false,
       "quitTakeover": false,
+      "foregroundDisabled": cleanupGuard != nil,
       "state": prepareForeground ? "activating" : "ready",
       "foreground": [
         "status": prepareForeground ? "pending" : "not-requested",
@@ -10601,6 +10965,8 @@ final class ScopeControllerRuntime {
       "overlay": session.overlay,
       "openIntent": record["openIntent"] as Any,
       "openCommitted": record["openCommitted"] as Any,
+      "foregroundDisabled": record["foregroundDisabled"] as Any,
+      "cleanup": cleanupFact(),
     ]
   }
 
@@ -10620,6 +10986,24 @@ final class ScopeControllerRuntime {
       arguments,
       allowComponentRefSelector: true
     )
+    let foregroundDisabled = currentLease["foregroundDisabled"] as? Bool == true
+    if foregroundDisabled {
+      let unsafe = actions.first { action in
+        guard let type = action["type"] as? String else {
+          return true
+        }
+        return scopeActionRequiresForeground(type) ||
+          !["setText", "selectText"].contains(type) ||
+          !(action["componentRef"] is String) ||
+          action["query"] != nil
+      }
+      if unsafe != nil {
+        throw McpServerError(
+          code: -32013,
+          message: "Unresolved foreground cleanup permits only freshly component-bound Accessibility text actions"
+        )
+      }
+    }
     guard observeMcpSession(session, reason: "scope-act") else {
       throw McpServerError(code: -32012, message: "Computer Use scope target is stale")
     }
@@ -10706,6 +11090,8 @@ final class ScopeControllerRuntime {
       "steps": steps,
       "overlay": session.overlay,
       "foreground": scopeForegroundFact(),
+      "foregroundDisabled": foregroundDisabled,
+      "cleanup": cleanupFact(),
     ]
   }
 
@@ -10714,13 +11100,17 @@ final class ScopeControllerRuntime {
     quitTakeover: Bool
   ) throws -> [String: Any] {
     let requested = try scopeRequiredRef(arguments)
-    if requested == tombstoneScopeRef {
+    if requested == tombstoneScopeRef ||
+      requested == terminalTombstone?["scopeRef"] as? String ||
+      requested == cleanupGuard?["originalScopeRef"] as? String {
       return [
         "ok": true, "tool": "computer.stop", "status": "completed",
         "scopeRef": requested,
         "state": "stopped",
         "terminal": true,
         "idempotent": true,
+        "recoveryRequired": cleanupGuard != nil,
+        "cleanup": cleanupFact(),
       ]
     }
     guard recoveryError == nil,
@@ -10739,30 +11129,50 @@ final class ScopeControllerRuntime {
     let targetAlreadyArrived = current["state"] as? String == "ready"
     let manualSwitchAfterArrival = committed && targetAlreadyArrived &&
       activeTarget.map { !scopeExactForeground($0) } == true
-    current["state"] = committed && !manualSwitchAfterArrival
-      ? "stopping"
-      : "stopped"
+    current["state"] = "stopped"
     activeSession.map { mcpDestroyOverlay($0) }
-    try persistScopeLease(current)
-    lease = current
-    if !committed || manualSwitchAfterArrival {
-      try removeTerminalScopeLease(current)
-      lease = nil
-      tombstoneScopeRef = requested
-      activeSession = nil
-      activeTarget = nil
-      sourceLease = nil
-    } else {
-      startScopeWatcher()
+    let tombstone = scopeTerminalTombstone(current)
+    let nextCleanup =
+      committed && !manualSwitchAfterArrival
+        ? try scopeCleanupGuard(current)
+        : cleanupGuard
+    do {
+      try persistEnvelope(
+        authority: nil,
+        tombstone: tombstone,
+        cleanup: nextCleanup
+      )
+    } catch {
+      current["state"] = "reconciliation"
+      lease = current
+      recoveredAuthority = true
+      recoveryError = "\(error)"
+      if let mutation = error as? ScopeLeaseMutationError {
+        throw McpServerError(code: -32020, message: mutation.message)
+      }
+      throw error
+    }
+    lease = nil
+    terminalTombstone = tombstone
+    tombstoneScopeRef = requested
+    activeSession = nil
+    activeTarget = nil
+    sourceLease = nil
+    watcherGeneration &+= 1
+    if nextCleanup != nil && cleanupGuard == nil {
+      cleanupGuard = nextCleanup
+      recoverCleanupGuard()
     }
     return [
       "ok": true,
       "tool": "computer.stop",
       "status": "completed",
       "scopeRef": requested,
-      "state": current["state"] as Any,
-      "terminal": !committed || manualSwitchAfterArrival,
+      "state": "stopped",
+      "terminal": true,
       "quitTakeover": quitTakeover,
+      "recoveryRequired": nextCleanup != nil,
+      "cleanup": cleanupFact(),
     ]
   }
 
@@ -10782,6 +11192,8 @@ final class ScopeControllerRuntime {
         "takeoverAcknowledged": true,
         "takeoverDurable": true,
         "terminal": true,
+        "recoveryRequired": cleanupGuard != nil,
+        "cleanup": cleanupFact(),
       ]
     }
     var result = try requestStop(["scopeRef": scopeRef], quitTakeover: true)
@@ -10827,7 +11239,7 @@ final class ScopeControllerRuntime {
     result["flushed"] = true
     result["takeoverAcknowledged"] = true
     result["takeoverDurable"] = true
-    result["recoveryRequired"] = result["terminal"] as? Bool != true
+    result["recoveryRequired"] = cleanupGuard != nil
     return result
   }
 
@@ -10843,16 +11255,34 @@ final class ScopeControllerRuntime {
   private func scopeExactForeground(_ target: McpTargetCapability) -> Bool {
     guard let app = NSWorkspace.shared.runningApplications.first(where: {
       $0.processIdentifier == target.processIdentifier &&
-        $0.bundleIdentifier == target.bundleIdentifier
+        $0.bundleIdentifier == target.bundleIdentifier &&
+        mcpProcessStartedAtMs($0) == target.processStartedAtMs
     }) else {
       return false
     }
     return exactForegroundRecipient(target: app, windowId: target.windowId).ok
   }
 
+  private func cleanupTargetIdentityIsFresh(
+    _ target: McpTargetCapability
+  ) -> Bool {
+    NSWorkspace.shared.runningApplications.contains {
+      $0.processIdentifier == target.processIdentifier &&
+        $0.bundleIdentifier == target.bundleIdentifier &&
+        mcpProcessStartedAtMs($0) == target.processStartedAtMs
+    }
+  }
+
   private func persistScopeLease(_ record: [String: Any]) throws {
     do {
-      try scopeWriteLease(path: leasePath, lease: record)
+      try scopeWriteLease(
+        path: leasePath,
+        lease: scopeLeaseEnvelope(
+          authority: record,
+          terminalTombstone: terminalTombstone,
+          cleanupGuard: cleanupGuard
+        )
+      )
     } catch let error as ScopeLeaseMutationError
       where error.phase == .afterRename {
       var reconciled = record
@@ -10866,24 +11296,163 @@ final class ScopeControllerRuntime {
   }
 
   private func removeTerminalScopeLease(_ record: [String: Any]) throws {
+    let tombstone = scopeTerminalTombstone(record)
     do {
-      try scopeRemoveTerminalLease(path: leasePath)
+      try scopeWriteLease(
+        path: leasePath,
+        lease: scopeLeaseEnvelope(
+          authority: nil,
+          terminalTombstone: tombstone,
+          cleanupGuard: cleanupGuard
+        )
+      )
+      terminalTombstone = tombstone
     } catch let error as ScopeLeaseMutationError
-      where error.phase == .afterUnlink {
+      where error.phase == .afterRename {
       var reconciled = record
       reconciled["state"] = "reconciliation"
-      reconciled["terminalCleanupAmbiguity"] = "after-unlink"
+      reconciled["terminalCleanupAmbiguity"] = "after-rename"
       reconciled["updatedAtMs"] = nowUnixTimestampMs()
       lease = reconciled
       recoveredAuthority = true
-      do {
-        try persistScopeLease(reconciled)
-      } catch {
-        // A failed re-materialization remains represented by the in-memory
-        // reconciliation authority established above. A post-rename failure
-        // also leaves the attempted reconciliation record at leasePath.
-      }
       throw McpServerError(code: -32020, message: error.message)
+    }
+  }
+
+  private func persistEnvelope(
+    authority: [String: Any]?,
+    tombstone: [String: Any]?,
+    cleanup: [String: Any]?
+  ) throws {
+    try scopeWriteLease(
+      path: leasePath,
+      lease: scopeLeaseEnvelope(
+        authority: authority,
+        terminalTombstone: tombstone,
+        cleanupGuard: cleanup
+      )
+    )
+  }
+
+  private func startCleanupWatcher() {
+    cleanupWatcherGeneration &+= 1
+    let generation = cleanupWatcherGeneration
+    scheduleCleanupWatcher(generation: generation, delayMs: 100)
+  }
+
+  private func scheduleCleanupWatcher(generation: UInt64, delayMs: Int) {
+    DispatchQueue.global(qos: .utility).asyncAfter(
+      deadline: .now() + .milliseconds(delayMs)
+    ) { [weak self] in
+      guard let self = self else { return }
+      self.lock.lock()
+      defer { self.lock.unlock() }
+      guard self.cleanupWatcherGeneration == generation,
+        var guardRecord = self.cleanupGuard,
+        let target = self.cleanupTarget
+      else {
+        return
+      }
+      func suspend(_ reason: String) {
+        guardRecord["state"] = "reconciliation"
+        guardRecord["status"] = "unresolved"
+        guardRecord["pollingStatus"] = "suspended"
+        guardRecord["reason"] = reason
+        guardRecord["updatedAtMs"] = nowUnixTimestampMs()
+        do {
+          try self.persistEnvelope(
+            authority: self.lease,
+            tombstone: self.terminalTombstone,
+            cleanup: guardRecord
+          )
+          self.cleanupGuard = guardRecord
+        } catch {
+          self.recoveryError = "\(error)"
+        }
+      }
+      if !self.cleanupTargetIdentityIsFresh(target) {
+        suspend("target-identity-stale")
+        return
+      }
+      if nowUnixTimestampMs() >=
+        (number(guardRecord["pollDeadlineAtMs"]).map(Int64.init) ?? 0) {
+        suspend("expired-unobserved")
+        return
+      }
+      if self.scopeExactForeground(target) {
+        guardRecord["state"] = "restoring"
+        guardRecord["restorationPhase"] = "planned"
+        guardRecord["updatedAtMs"] = nowUnixTimestampMs()
+        do {
+          try self.persistEnvelope(
+            authority: self.lease,
+            tombstone: self.terminalTombstone,
+            cleanup: guardRecord
+          )
+          self.cleanupGuard = guardRecord
+        } catch {
+          self.recoveryError = "\(error)"
+          return
+        }
+        guard self.cleanupTargetIdentityIsFresh(target),
+          self.scopeExactForeground(target)
+        else {
+          suspend("target-changed-before-restoration")
+          return
+        }
+        let restoration = restoreSourceAfterBoundAction(
+          original: self.cleanupSource,
+          targetPid: target.processIdentifier,
+          targetWindowId: target.windowId
+        )
+        guardRecord["restoration"] = restoration
+        guardRecord["updatedAtMs"] = nowUnixTimestampMs()
+        if scopeRestorationIsTerminal(restoration) {
+          guardRecord["status"] = "completed"
+          guardRecord["state"] = "completed"
+          guardRecord["restorationPhase"] = "completed"
+          do {
+            var nextAuthority = self.lease
+            nextAuthority?["foregroundDisabled"] = false
+            try self.persistEnvelope(
+              authority: nextAuthority,
+              tombstone: self.terminalTombstone,
+              cleanup: nil
+            )
+            self.lease = nextAuthority
+            self.cleanupGuard = nil
+            self.cleanupTarget = nil
+            self.cleanupSource = nil
+            self.cleanupWatcherGeneration &+= 1
+          } catch {
+            guardRecord["status"] = "unresolved"
+            guardRecord["state"] = "reconciliation"
+            guardRecord["restorationPhase"] = "failed"
+            guardRecord["reason"] = "cleanup-completion-persistence-failed"
+            self.cleanupGuard = guardRecord
+            self.recoveryError = "\(error)"
+          }
+        } else {
+          guardRecord["status"] = "unresolved"
+          guardRecord["state"] = "reconciliation"
+          guardRecord["restorationPhase"] = "failed"
+          guardRecord["pollingStatus"] = "suspended"
+          guardRecord["reason"] = "source-restoration-unconfirmed"
+          do {
+            try self.persistEnvelope(
+              authority: self.lease,
+              tombstone: self.terminalTombstone,
+              cleanup: guardRecord
+            )
+            self.cleanupGuard = guardRecord
+          } catch {
+            self.recoveryError = "\(error)"
+          }
+        }
+        return
+      }
+      let next = min(2_000, max(100, delayMs * 2))
+      self.scheduleCleanupWatcher(generation: generation, delayMs: next)
     }
   }
 
@@ -11023,6 +11592,7 @@ func scopeSourceFact(_ source: ForegroundSourceLease?) -> Any {
   return [
     "bundleIdentifier": source.bundleIdentifier,
     "pid": Int(source.processIdentifier),
+    "processStartedAtMs": source.processStartedAtMs,
     "windowId": source.windowId as Any,
     "geometry": source.geometry as Any,
     "identityKind": source.identityKind,
@@ -11318,6 +11888,83 @@ func scopeLoadLease(path: String) throws -> [String: Any]? {
 }
 
 func scopeValidateLease(_ lease: [String: Any]) throws {
+  if number(lease["version"]).map(Int.init) == 2 {
+    guard let authorityValue = lease["authority"],
+      authorityValue is NSNull || authorityValue is [String: Any],
+      let tombstoneValue = lease["terminalTombstone"],
+      tombstoneValue is NSNull || tombstoneValue is [String: Any],
+      let cleanupValue = lease["cleanupGuard"],
+      cleanupValue is NSNull || cleanupValue is [String: Any],
+      number(lease["updatedAtMs"]) != nil
+    else {
+      throw McpServerError(code: -32020, message: "Computer Use scope envelope is invalid")
+    }
+    let authority = lease["authority"] as? [String: Any]
+    let tombstone = lease["terminalTombstone"] as? [String: Any]
+    let cleanup = lease["cleanupGuard"] as? [String: Any]
+    if let authority {
+      try scopeValidateAuthorityRecord(authority)
+    }
+    if let tombstone {
+      guard let scopeRef = tombstone["scopeRef"] as? String,
+        scopeCapabilityData(scopeRef) != nil,
+        number(tombstone["stoppedAtMs"]) != nil
+      else {
+        throw McpServerError(code: -32020, message: "Computer Use terminal tombstone is invalid")
+      }
+    }
+    if let cleanup {
+      let sourceStatus = cleanup["sourceStatus"] as? String
+      let sourceValue = cleanup["source"]
+      let source = sourceValue as? [String: Any]
+      let sourceIsValid =
+        sourceStatus == "unavailable" && sourceValue is NSNull ||
+        sourceStatus == "captured" &&
+          sourceValue is [String: Any] &&
+          source?["bundleIdentifier"] is String &&
+          number(source?["pid"]) != nil &&
+          number(source?["processStartedAtMs"]) != nil &&
+          source?["identityKind"] is String
+      guard number(cleanup["version"]).map(Int.init) == 1,
+        let originalScopeRef = cleanup["originalScopeRef"] as? String,
+        scopeCapabilityData(originalScopeRef) != nil,
+        cleanup["status"] as? String == "unresolved",
+        ["pending", "restoring", "reconciliation"].contains(
+          cleanup["state"] as? String ?? ""
+        ),
+        let identity = cleanup["identity"] as? [String: Any],
+        identity["bundleIdentifier"] is String,
+        number(identity["pid"]) != nil,
+        number(identity["processStartedAtMs"]) != nil,
+        number(identity["windowId"]) != nil,
+        identity["geometry"] is [String: Any],
+        sourceIsValid,
+        number(cleanup["openCommittedAtMs"]) != nil,
+        cleanup["quitTakeover"] is Bool,
+        number(cleanup["createdAtMs"]) != nil,
+        number(cleanup["updatedAtMs"]) != nil,
+        number(cleanup["pollDeadlineAtMs"]) != nil,
+        ["active", "suspended"].contains(
+          cleanup["pollingStatus"] as? String ?? ""
+        ),
+        authority?["scopeRef"] as? String != originalScopeRef
+      else {
+        throw McpServerError(code: -32020, message: "Computer Use cleanup guard is invalid")
+      }
+      if let authority,
+        authority["foregroundDisabled"] as? Bool != true {
+        throw McpServerError(
+          code: -32020,
+          message: "Computer Use authority must disable foreground while cleanup is unresolved"
+        )
+      }
+    }
+    return
+  }
+  try scopeValidateAuthorityRecord(lease)
+}
+
+func scopeValidateAuthorityRecord(_ lease: [String: Any]) throws {
   guard number(lease["version"]).map(Int.init) == 1,
     let generation = lease["generation"] as? String,
     scopeCapabilityData(generation) != nil,

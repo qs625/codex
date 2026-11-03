@@ -416,7 +416,7 @@ function readComputerUseHelperExecutable(appPath) {
   );
 }
 
-test("complete candidate selection exits with the capsule switch code", async () => {
+test("cleanup-only Computer Use guard hands off before candidate selection", async () => {
   const events = [];
   const exits = [];
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
@@ -462,7 +462,16 @@ test("complete candidate selection exits with the capsule switch code", async ()
     },
     async prepareComputerUseForRestart() {
       events.push({ type: "computer-use-prepare" });
-      return { blocked: false, admissionMode: "ready" };
+      return {
+        blocked: false,
+        admissionMode: "ready",
+        cleanupHandoffDurable: true,
+        cleanup: {
+          status: "unresolved",
+          state: "reconciliation",
+          pollingStatus: "suspended",
+        },
+      };
     },
     async gracefulShutdownAppServer(reason) {
       events.push({ type: "shutdown", reason });
