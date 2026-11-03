@@ -44,6 +44,7 @@ function createBrowserPageAnnotationCommand({ enabled, generation }) {
 }
 
 function createBrowserPageAnnotationSelectionCommand({
+  acceptedSelectionIds,
   error,
   generation,
   retainedSelectionIds,
@@ -60,6 +61,7 @@ function createBrowserPageAnnotationSelectionCommand({
     type: "selection-state",
     generation,
     retainedSelectionIds: normalizeSelectionIds(retainedSelectionIds),
+    acceptedSelectionIds: normalizeSelectionIds(acceptedSelectionIds),
     restoredSelections: normalizeRestoredSelections(restoredSelections),
     previewSelectionId:
       previewSelectionId == null

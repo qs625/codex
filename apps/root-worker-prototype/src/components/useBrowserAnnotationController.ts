@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  browserAnnotationRestoreState,
+  browserAnnotationCollectionRestoreState,
+  browserAnnotationCollectionSelections,
   browserAnnotationBatchId,
   browserAnnotationDeliveryKey,
   browserAnnotationDeliveryWasReopened,
@@ -107,6 +108,44 @@ export function useBrowserAnnotationController({
     activeRelatedThreadId,
     activeTab?.id ?? null,
   );
+  const annotationsWithDraft = useCallback(
+    (draft: BrowserAnnotationDraft) => [
+      ...draftBrowserAnnotations.filter(
+        (annotation) => annotation.id !== draft.id,
+      ),
+      draft,
+    ],
+    [draftBrowserAnnotations],
+  );
+  const collectionRestoreState = useCallback(
+    (previewDraft: BrowserAnnotationDraft | null = null) =>
+      browserAnnotationCollectionRestoreState(
+        previewDraft ? annotationsWithDraft(previewDraft) : draftBrowserAnnotations,
+        activeRelatedThreadId,
+        activeTab?.id ?? null,
+        previewDraft,
+      ),
+    [
+      activeRelatedThreadId,
+      activeTab?.id,
+      annotationsWithDraft,
+      draftBrowserAnnotations,
+    ],
+  );
+  const collectionSelections = useCallback(
+    (previewDraft: BrowserAnnotationDraft | null = null) =>
+      browserAnnotationCollectionSelections(
+        previewDraft ? annotationsWithDraft(previewDraft) : draftBrowserAnnotations,
+        activeRelatedThreadId,
+        activeTab?.id ?? null,
+      ),
+    [
+      activeRelatedThreadId,
+      activeTab?.id,
+      annotationsWithDraft,
+      draftBrowserAnnotations,
+    ],
+  );
 
   const clearModeRequest = useCallback((tabId: string) => {
     const request = modeRequestRef.current.get(tabId);
@@ -128,14 +167,30 @@ export function useBrowserAnnotationController({
   }, []);
 
   const restoreEditor = useCallback(
-    (tabId: string, selectionId: string, restoreError: unknown) => {
+    (
+      tabId: string,
+      selectionId: string,
+      restoreError: unknown,
+      draft?: BrowserAnnotationDraft,
+    ) => {
       const message = formatError(restoreError);
+      const acceptedState = collectionRestoreState();
+      const editorState = draft
+        ? collectionRestoreState(draft)
+        : {
+            ...acceptedState,
+            retainedSelectionIds: [
+              ...acceptedState.retainedSelectionIds,
+              selectionId,
+            ],
+            previewSelectionId: selectionId,
+          };
       void getBrowserApi()
         ?.setBrowserAnnotationSelections?.({
           surfaceId: browserSurfaceId,
           tabId,
-          retainedSelectionIds: [selectionId],
-          previewSelectionId: selectionId,
+          ...editorState,
+          acceptedSelectionIds: acceptedState.acceptedSelectionIds,
           error: message,
         })
         .catch((ackError) => {
@@ -144,7 +199,7 @@ export function useBrowserAnnotationController({
           );
         });
     },
-    [],
+    [collectionRestoreState],
   );
 
   const setMode = useCallback(
@@ -273,12 +328,11 @@ export function useBrowserAnnotationController({
           selection.id,
         );
         if (payload.event.type === "editing") {
+          const acceptedSelections = collectionSelections();
           setSession({
             threadId,
             browserTabId: payload.tabId,
-            selections: activeDraft
-              ? [...activeDraft.selections, selection]
-              : [selection],
+            selections: acceptedSelections,
           });
           setError(null);
           return;
@@ -317,6 +371,7 @@ export function useBrowserAnnotationController({
               payload.tabId,
               selection.id,
               "Conversation composer is unavailable.",
+              draft,
             );
             return;
           }
@@ -345,7 +400,7 @@ export function useBrowserAnnotationController({
                   .setBrowserAnnotationSelections({
                     surfaceId: browserSurfaceId,
                     tabId: payload.tabId,
-                    retainedSelectionIds: [],
+                    ...collectionRestoreState(draft),
                     previewSelectionId: null,
                     error: null,
                   })
@@ -365,21 +420,30 @@ export function useBrowserAnnotationController({
                         return browserApi.setBrowserAnnotationSelections({
                           surfaceId: browserSurfaceId,
                           tabId: payload.tabId,
-                          ...browserAnnotationRestoreState(reopenedDraft),
+                          ...browserAnnotationCollectionRestoreState(
+                            annotationsWithDraft(reopenedDraft),
+                            activeRelatedThreadId,
+                            payload.tabId,
+                            reopenedDraft,
+                          ),
                         });
                       }
                       return;
                     }
                     deliveredRef.current.add(deliveryKey);
                     reopenedDraftByDeliveryKeyRef.current.delete(deliveryKey);
-                    setSession(null);
+                    setSession({
+                      threadId,
+                      browserTabId: payload.tabId,
+                      selections: collectionSelections(draft),
+                    });
                     setError(null);
                   });
               },
               (promptError) => {
                 deliveryRef.current.delete(deliveryKey);
                 acceptedDraftIdsRef.current.delete(draft.id);
-                restoreEditor(payload.tabId, selection.id, promptError);
+                restoreEditor(payload.tabId, selection.id, promptError, draft);
               },
             )
             .catch((cleanupError) => {
@@ -411,6 +475,7 @@ export function useBrowserAnnotationController({
             payload.tabId,
             selection.id,
             "Thread submission is unavailable.",
+            draft,
           );
           return;
         }
@@ -441,7 +506,7 @@ export function useBrowserAnnotationController({
             },
             (sendError) => {
               deliveryRef.current.delete(deliveryKey);
-              restoreEditor(payload.tabId, selection.id, sendError);
+              restoreEditor(payload.tabId, selection.id, sendError, draft);
             },
           );
       } else if (payload.event.type === "ready") {
@@ -458,17 +523,17 @@ export function useBrowserAnnotationController({
           next.add(payload.tabId);
           return next;
         });
-        const draft = latestBrowserAnnotationDraft(
+        const restoredSelections = browserAnnotationCollectionSelections(
           draftBrowserAnnotations,
           activeRelatedThreadId,
           payload.tabId,
         );
         setSession(
-          draft
+          activeRelatedThreadId
             ? {
-                threadId: draft.threadId,
-                browserTabId: draft.source.browserTabId,
-                selections: draft.selections,
+                threadId: activeRelatedThreadId,
+                browserTabId: payload.tabId,
+                selections: restoredSelections,
               }
             : null,
         );
@@ -476,7 +541,11 @@ export function useBrowserAnnotationController({
           ?.setBrowserAnnotationSelections?.({
             surfaceId: browserSurfaceId,
             tabId: payload.tabId,
-            ...browserAnnotationRestoreState(draft),
+            ...browserAnnotationCollectionRestoreState(
+              draftBrowserAnnotations,
+              activeRelatedThreadId,
+              payload.tabId,
+            ),
           })
           .catch((restoreError) => {
             setError(`Annotation draft could not be restored: ${formatError(restoreError)}`);
@@ -501,6 +570,8 @@ export function useBrowserAnnotationController({
       onAddBrowserAnnotationToPrompt,
       onSendBrowserAnnotation,
       activeDraft,
+      annotationsWithDraft,
+      collectionSelections,
       draftBrowserAnnotations,
       removeEnabledTab,
       restoreEditor,
@@ -517,11 +588,11 @@ export function useBrowserAnnotationController({
 
   useEffect(() => {
     setSession(
-      enabled && activeDraft
+      enabled && activeRelatedThreadId && activeTab
         ? {
-            threadId: activeDraft.threadId,
-            browserTabId: activeDraft.source.browserTabId,
-            selections: activeDraft.selections,
+            threadId: activeRelatedThreadId,
+            browserTabId: activeTab.id,
+            selections: collectionSelections(),
           }
         : null,
     );
@@ -531,7 +602,11 @@ export function useBrowserAnnotationController({
         ?.setBrowserAnnotationSelections?.({
           surfaceId: browserSurfaceId,
           tabId: activeTab.id,
-          ...browserAnnotationRestoreState(enabled ? activeDraft : null),
+          ...browserAnnotationCollectionRestoreState(
+            enabled ? draftBrowserAnnotations : [],
+            activeRelatedThreadId,
+            activeTab.id,
+          ),
         })
         .catch(() => {});
     }
@@ -539,8 +614,8 @@ export function useBrowserAnnotationController({
     activeRelatedThreadId,
     activeTab?.id,
     activeTab?.url,
-    activeDraft?.id,
-    activeDraft?.revision,
+    draftBrowserAnnotations,
+    collectionSelections,
     enabled,
   ]);
 
@@ -611,7 +686,7 @@ export function useBrowserAnnotationController({
     setSession({
       threadId: annotation.threadId,
       browserTabId: annotation.source.browserTabId,
-      selections: annotation.selections,
+      selections: collectionSelections(annotation),
     });
     setError(null);
     if (enabled) {
@@ -619,7 +694,12 @@ export function useBrowserAnnotationController({
         ?.setBrowserAnnotationSelections?.({
           surfaceId: browserSurfaceId,
           tabId: activeTab.id,
-          ...browserAnnotationRestoreState(annotation),
+          ...browserAnnotationCollectionRestoreState(
+            annotationsWithDraft(annotation),
+            activeRelatedThreadId,
+            activeTab.id,
+            annotation,
+          ),
         })
         .catch((restoreError) => {
           setError(
@@ -631,6 +711,8 @@ export function useBrowserAnnotationController({
     reopenAnnotationRequest?.token,
     activeRelatedThreadId,
     activeTab?.id,
+    annotationsWithDraft,
+    collectionSelections,
   ]);
 
   const toggle = async () => {

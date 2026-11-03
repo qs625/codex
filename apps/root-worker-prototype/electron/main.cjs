@@ -1409,6 +1409,7 @@ ipcMain.handle(
     tab.view.webContents.send(
       BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
       createBrowserPageAnnotationSelectionCommand({
+        acceptedSelectionIds: options?.acceptedSelectionIds,
         error: options?.error,
         generation: tab.annotationGeneration,
         retainedSelectionIds: options?.retainedSelectionIds,
