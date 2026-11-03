@@ -20,12 +20,16 @@ const developmentHelperLauncherPath = path.join(
   "computer-use-helper.mjs",
 );
 
-test("Swift MCP activation restore proves the original exact foreground window", () => {
+test("Swift MCP activation restore preserves typed exact or app-level source proof", () => {
   const source = fs.readFileSync(nativeSourcePath, "utf8");
-  assert.match(source, /func exactForegroundWindowFactMatches/);
+  assert.match(source, /func foregroundSourceLeaseMatches/);
   assert.match(source, /func requestApplicationActivation/);
-  assert.match(source, /func restoreExactWindowAfterBoundAction/);
-  assert.match(source, /exactForegroundWindowFactMatches\(original\)/);
+  assert.match(source, /func restoreSourceAfterBoundAction/);
+  assert.match(source, /foregroundSourceLeaseMatches\(original\)/);
+  assert.match(
+    source,
+    /identityKind == "application"[\s\S]*foregroundSourceApplicationMatches\(original\)[\s\S]*"restorationStrength": "application"/,
+  );
   assert.match(source, /AXUIElementPerformAction\(selection\.element, kAXRaiseAction/);
 });
 
@@ -446,7 +450,7 @@ test("Swift target-bound MCP actions publish the persistent cursor without visib
   assert.doesNotMatch(helperSource, /CGWarpMouseCursorPosition/);
 });
 
-test("Swift MCP start establishes and publishes a session-owned exact-window cursor", () => {
+test("Swift observe keeps cursor state transaction-local without publishing a persistent overlay", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
 
   assert.match(
@@ -455,11 +459,20 @@ test("Swift MCP start establishes and publishes a session-owned exact-window cur
   );
   assert.match(
     helperSource,
-    /observeMcpSession\(session, reason: "start"\)[\s\S]*"state": session\.state\(\)/,
+    /func mcpObserveCapability\([\s\S]*observeMcpSession\(session, reason: "capability-observe"\)[\s\S]*state\.storeObservation\(session, id: observationId\)/,
   );
   assert.match(
     helperSource,
     /func mcpInitializeSessionCursor\([\s\S]*window\["minimized"\] as\? Bool != true[\s\S]*width \/ 2[\s\S]*cursorSource = "session-start"[\s\S]*cursorNeedsInitialization = false/,
+  );
+  const observeStart = helperSource.indexOf("func mcpObserveCapability(");
+  const observeEnd = helperSource.indexOf(
+    "func mcpRequireObservationCapability(",
+    observeStart,
+  );
+  assert.doesNotMatch(
+    helperSource.slice(observeStart, observeEnd),
+    /mcpPublishOverlay\(/,
   );
   assert.match(
     helperSource,
@@ -508,7 +521,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
   assert.match(
     helperSource,
-    /func exactForegroundWindowFact\([\s\S]*NSWorkspace\.shared\.frontmostApplication[\s\S]*app\.activationPolicy == \.regular[\s\S]*systemFocused == nil \|\| systemFocused\?\.processIdentifier == app\.processIdentifier[\s\S]*focusedWindowElement\(pid: app\.processIdentifier\)/,
+    /func foregroundSourceLease\([\s\S]*NSWorkspace\.shared\.frontmostApplication[\s\S]*app\.activationPolicy == \.regular[\s\S]*systemFocused == nil \|\| systemFocused\?\.processIdentifier == app\.processIdentifier[\s\S]*focusedWindowElement\(pid: app\.processIdentifier\)/,
   );
   assert.match(
     helperSource,
@@ -580,7 +593,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
 });
 
-test("Swift bound actions own controlled activation and exact conditional restoration", () => {
+test("Swift act transactions own controlled activation and one best-effort source restoration", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const runStart = helperSource.indexOf("func mcpRunAction(");
   const runEnd = helperSource.indexOf(
@@ -589,7 +602,7 @@ test("Swift bound actions own controlled activation and exact conditional restor
   );
   const runSource = helperSource.slice(runStart, runEnd);
   const restoreStart = helperSource.indexOf(
-    "func restoreExactWindowAfterBoundAction(",
+    "func restoreSourceAfterBoundAction(",
   );
   const restoreEnd = helperSource.indexOf(
     "func exactWindowPointVisibility(",
@@ -607,12 +620,12 @@ test("Swift bound actions own controlled activation and exact conditional restor
   );
   assert.match(
     runSource,
-    /usleep\(1_000_000\)[\s\S]*reason: foregroundLeaseActivation == nil[\s\S]*"post-action-target-settle"[\s\S]*mcpPostActionVisualFeedback\([\s\S]*restoreExactWindowAfterBoundAction/,
+    /usleep\(1_000_000\)[\s\S]*reason: foregroundLeaseActivation == nil[\s\S]*"post-action-target-settle"[\s\S]*mcpPostActionVisualFeedback\(/,
   );
   assert.match(runSource, /"businessConsumptionAcknowledged": false/);
   assert.match(
-    runSource,
-    /evidenceObject\["ok"\] = false[\s\S]*evidenceObject\["retrySafe"\] = false[\s\S]*evidenceObject\["reconciliationRequired"\] = true[\s\S]*foregroundRestorationUnconfirmed/,
+    helperSource,
+    /func mcpActCapability\([\s\S]*restoreForegroundAtEnd: false[\s\S]*restoreSourceAfterBoundAction\([\s\S]*"foregroundRestoration": restoration/,
   );
   assert.match(
     restoreSource,
@@ -620,11 +633,11 @@ test("Swift bound actions own controlled activation and exact conditional restor
   );
   assert.match(
     restoreSource,
-    /preferredWindow\([\s\S]*explicitWindowId: original\.windowId[\s\S]*coordinateRectsMatch\(geometry, original\.geometry, tolerance: 0\)[\s\S]*"original-exact-window-unavailable"/,
+    /resolveForegroundSourceWindow\(original\)[\s\S]*coordinateRectsMatch\(geometry, expectedGeometry, tolerance: 0\)[\s\S]*"source-window-lease-changed-before-restore"/,
   );
   assert.match(
     restoreSource,
-    /let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow[\s\S]*guard targetStillOwnsForegroundBeforeRestore[\s\S]*requestApplicationActivation\([\s\S]*AXUIElementPerformAction\(selection\.element, kAXRaiseAction[\s\S]*exactForegroundWindowFactMatches\(original\)/,
+    /let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow[\s\S]*guard targetStillOwnsForegroundBeforeRestore[\s\S]*requestApplicationActivation\([\s\S]*AXUIElementPerformAction\(selection\.element, kAXRaiseAction[\s\S]*foregroundSourceLeaseMatches\(original\)/,
   );
   assert.match(
     helperSource,
@@ -710,15 +723,9 @@ test("Swift transient observation failure retains the owned host and logical cur
     helperSource,
     /preserveSessionError: !postObservationSucceeded[\s\S]*"postActionObservationError": postObservationError as Any/,
   );
-  const findTextStart = helperSource.indexOf('case "computer.find_text":');
-  const findTextEnd = helperSource.indexOf(
-    'case "computer.act":',
-    findTextStart,
-  );
-  const findTextSource = helperSource.slice(findTextStart, findTextEnd);
   assert.match(
-    findTextSource,
-    /let observationSucceeded = observeMcpSession\(session, reason: "pre-action"\)[\s\S]*preserveSessionError: !observationSucceeded[\s\S]*preActionObservationError: preActionObservationError/,
+    helperSource,
+    /func mcpObserveCapability\([\s\S]*observeMcpSession\(session, reason: "capability-observe"\)[\s\S]*if let query = args\["query"\] as\? String[\s\S]*mcpFindText/,
   );
   assert.match(
     helperSource,
@@ -779,14 +786,10 @@ test("Swift exact-window lifecycle rejects stale snapshots and reports binding f
     helperSource,
     /for attempt in 0\.\.\.1[\s\S]*mcpRotateOverlayOwner\(session\)[\s\S]*session\.overlayOwnerLease = number\(response\["ownerLease"\]\)/,
   );
-  const stopStart = helperSource.indexOf('case "computer.stop":');
-  const stopEnd = helperSource.indexOf("\n  default:", stopStart);
-  const stopSource = helperSource.slice(stopStart, stopEnd);
   assert.match(
-    stopSource,
-    /if let session = session \{\s*mcpDestroyOverlay\(session\)\s*\}/,
+    helperSource,
+    /func cleanup\(\)[\s\S]*for session in observations\.values \{[\s\S]*mcpDestroyOverlay\(session\)/,
   );
-  assert.doesNotMatch(stopSource, /mcpDestroyOverlay\(nil\)|"force"/);
   assert.match(
     helperSource,
     /func mcpDestroyOverlay\(\s*_ session: McpComputerUseSession,/,
@@ -1832,43 +1835,32 @@ struct Probe {
       includeImageContent: false,
       includeDiagnostics: true
     )
-    let compactPermissions = mcpCompactResult([
+    let compactInventory = mcpCompactResult([
       "ok": true,
-      "tool": "computer.permissions_status",
-      "sessionId": "default",
+      "tool": "computer.inventory",
       "status": "completed",
       "permissions": [
         "accessibilityTrusted": true,
         "screenRecording": "granted",
       ],
-      "diagnostics": [
-        "mcpServer": ["pid": 42],
-        "permissionSubject": [
-          "bundleIdentifier": "com.openai.root-worker-prototype.computer-use.dev",
-          "signingIdentifier": "com.openai.root-worker-prototype.computer-use.dev",
-          "effectiveHelperAppPath": "/Applications/Root Worker Computer Use.app",
-          "stablePermissionSubject": true,
-          "authorizationContinuity": "code-hash",
-        ],
+      "inventory": [
+        "apps": [],
+        "appCount": 0,
+        "windowCount": 0,
+        "targetCapabilityTtlMs": 60_000,
       ],
     ])
-    let compactFind = mcpCompactResult([
+    let compactObserve = mcpCompactResult([
       "ok": true,
-      "tool": "computer.find_text",
-      "sessionId": "default",
+      "tool": "computer.observe",
       "status": "completed",
-      "evidence": [
-        "ok": true,
-        "method": "accessibility-text-match",
-        "matchStatus": "unique",
-        "matches": [[
+      "matches": [[
           "role": "AXButton",
           "title": "Continue",
           "pressable": true,
           "bounds": ["x": 20, "y": 40, "width": 100, "height": 30],
           "center": ["x": 70, "y": 55],
-        ]],
-      ],
+      ]],
       "state": result["state"] as Any,
     ])
     let compactAct = mcpCompactResult([
@@ -1934,15 +1926,9 @@ struct Probe {
     }
     let longCompact = mcpCompactResult([
       "ok": true,
-      "tool": "computer.find_text",
-      "sessionId": longText,
+      "tool": "computer.observe",
       "status": "completed",
-      "evidence": [
-        "ok": true,
-        "method": "accessibility-text-match",
-        "matchStatus": "multiple",
-        "matches": longMatches,
-      ],
+      "matches": longMatches,
       "limitations": (0..<12).map { index in
         ["code": "long-\\(index)-\\(longText)", "message": longText]
       },
@@ -2542,19 +2528,6 @@ struct Probe {
       highRiskAction,
       session: frontmostSession
     )
-    let confirmedSession = McpComputerUseSession(
-      id: "confirmed",
-      args: [
-        "app": "target.app",
-        "windowId": 123,
-        "confirmRisk": "high",
-      ]
-    )
-    confirmedSession.observation = frontmostSession.observation
-    let confirmedHighRiskPolicy = mcpPolicyForAction(
-      highRiskAction,
-      session: confirmedSession
-    )
     let explicitWindowSession = McpComputerUseSession(
       id: "explicit-window",
       args: ["app": "target.app", "windowId": 999]
@@ -2629,20 +2602,15 @@ struct Probe {
         "message": error.message,
       ]
     }
-    var directLegacySessions: [String: McpComputerUseSession] = [:]
     var directLegacyError: [String: Any] = [:]
     do {
-      _ = try callMcpTool(
-        "computer.act",
-        [
-          "action": [
-            "type": "key",
-            "key": "tab",
-            "executionMode": "foreground",
-          ],
+      _ = try mcpActions([
+        "action": [
+          "type": "key",
+          "key": "tab",
+          "executionMode": "foreground",
         ],
-        sessions: &directLegacySessions
-      )
+      ])
     } catch let error as McpServerError {
       directLegacyError = [
         "code": error.code,
@@ -2933,6 +2901,71 @@ struct Probe {
       to: closedPeerSockets[0],
       deadline: socketDeadline(timeoutMs: 100)
     )
+    func coordinatorElapsedMs(
+      keys: [String],
+      requiresForeground: Bool
+    ) -> UInt64 {
+      let coordinator = McpTransactionCoordinator()
+      let group = DispatchGroup()
+      let queue = DispatchQueue(
+        label: "computer-use-coordinator-probe",
+        attributes: .concurrent
+      )
+      let started = monotonicNanoseconds()
+      for key in keys {
+        group.enter()
+        queue.async {
+          coordinator.withTransaction(
+            targetKey: key,
+            requiresForeground: requiresForeground
+          ) {
+            usleep(180_000)
+          }
+          group.leave()
+        }
+      }
+      group.wait()
+      return (monotonicNanoseconds() - started) / 1_000_000
+    }
+    let differentTargetAxElapsedMs = coordinatorElapsedMs(
+      keys: ["101:1", "202:2"],
+      requiresForeground: false
+    )
+    let sameTargetAxElapsedMs = coordinatorElapsedMs(
+      keys: ["101:1", "101:1"],
+      requiresForeground: false
+    )
+    let foregroundElapsedMs = coordinatorElapsedMs(
+      keys: ["101:1", "202:2"],
+      requiresForeground: true
+    )
+    let captureGroup = DispatchGroup()
+    let captureQueue = DispatchQueue(
+      label: "computer-use-result-capture-probe",
+      attributes: .concurrent
+    )
+    let captureLock = NSLock()
+    var capturedMarkers: [String] = []
+    for marker in ["alpha", "beta"] {
+      captureGroup.enter()
+      captureQueue.async {
+        let box = NativeCommandResultBox()
+        Thread.current.threadDictionary[nativeCommandResultBoxKey] = box
+        usleep(marker == "alpha" ? 40_000 : 10_000)
+        json(["ok": true, "marker": marker])
+        let captured = box.result?["marker"] as? String
+        Thread.current.threadDictionary.removeObject(
+          forKey: nativeCommandResultBoxKey
+        )
+        if let captured {
+          captureLock.lock()
+          capturedMarkers.append(captured)
+          captureLock.unlock()
+        }
+        captureGroup.leave()
+      }
+    }
+    captureGroup.wait()
     let output: [String: Any] = [
       "rankedIndex": ranked?.index as Any,
       "explicitIndex": explicit?.index as Any,
@@ -2974,14 +3007,14 @@ struct Probe {
         withJSONObject: mcpJsonValue(withDiagnostics["structuredContent"] as Any)
       ).count,
       "contractSamples": [
-        "permissions": compactPermissions,
-        "find": compactFind,
+        "inventory": compactInventory,
+        "observe": compactObserve,
         "act": compactAct,
         "failure": compactFailure,
       ],
       "contractBytes": [
-        "permissions": try jsonBytes(compactPermissions),
-        "find": try jsonBytes(compactFind),
+        "inventory": try jsonBytes(compactInventory),
+        "observe": try jsonBytes(compactObserve),
         "act": try jsonBytes(compactAct),
         "failure": try jsonBytes(compactFailure),
       ],
@@ -3037,13 +3070,11 @@ struct Probe {
       "permissionPolicy": permissionPolicy,
       "planOnlyPolicy": planOnlyPolicy,
       "highRiskPolicy": highRiskPolicy,
-      "confirmedHighRiskPolicy": confirmedHighRiskPolicy,
       "explicitWindowPolicy": explicitWindowPolicy,
       "missingWindowPolicies": missingWindowPolicies,
       "minimizedWindowPolicies": minimizedWindowPolicies,
       "legacyExecutionModeError": legacyExecutionModeError,
       "directLegacyExecutionModeError": directLegacyError,
-      "directLegacySessionCount": directLegacySessions.count,
       "targetVisibilityEvidence": targetVisibilityEvidence,
       "visualProofFailure": visualProofFailure,
       "keyboardSuccessProof": keyboardSuccessProof,
@@ -3093,6 +3124,38 @@ struct Probe {
         "writeElapsedMs": writeElapsedMs,
         "closedPeerWriteFailed": closedPeerWriteFailed,
       ],
+      "transactionCoordinator": [
+        "differentTargetAxElapsedMs": differentTargetAxElapsedMs,
+        "sameTargetAxElapsedMs": sameTargetAxElapsedMs,
+        "foregroundElapsedMs": foregroundElapsedMs,
+      ],
+      "observationCapabilityFreshness": [
+        "fresh": mcpObservationCapabilityIsFresh(
+          expiresAtMs: 1_100,
+          expectedStartedAtMs: 50,
+          currentStartedAtMs: 50,
+          nowMs: 1_000
+        ),
+        "expired": mcpObservationCapabilityIsFresh(
+          expiresAtMs: 999,
+          expectedStartedAtMs: 50,
+          currentStartedAtMs: 50,
+          nowMs: 1_000
+        ),
+        "processReplaced": mcpObservationCapabilityIsFresh(
+          expiresAtMs: 1_100,
+          expectedStartedAtMs: 50,
+          currentStartedAtMs: 51,
+          nowMs: 1_000
+        ),
+        "missingStartIdentity": mcpObservationCapabilityIsFresh(
+          expiresAtMs: 1_100,
+          expectedStartedAtMs: 50,
+          currentStartedAtMs: nil,
+          nowMs: 1_000
+        ),
+      ],
+      "requestLocalCaptureMarkers": capturedMarkers.sorted(),
     ]
     let data = try JSONSerialization.data(withJSONObject: mcpJsonValue(output))
     FileHandle.standardOutput.write(data)
@@ -3157,7 +3220,8 @@ function callSwiftMcp(binaryPath, messages, commandArguments = ["mcp-server"]) {
             .trim()
             .split("\n")
             .filter(Boolean)
-            .map((line) => JSON.parse(line)),
+            .map((line) => JSON.parse(line))
+            .sort((left, right) => Number(left.id) - Number(right.id)),
         );
       } catch (error) {
         reject(
@@ -3172,39 +3236,43 @@ function callSwiftMcp(binaryPath, messages, commandArguments = ["mcp-server"]) {
   });
 }
 
-test("Swift MCP app bindings are exact-window scoped and invalidate opaque tokens", () => {
+test("Swift MCP capabilities are exact-window scoped, expiring, and single-use", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(
     helperSource,
-    /func mcpStartBoundSession[\s\S]*mcpExactBindingIdentity\(candidate\.observation\)[\s\S]*candidate\.bindingToken = "cua-app-/,
+    /let mcpTargetCapabilityTtlMs: Int64 = 60_000[\s\S]*let mcpObservationCapabilityTtlMs: Int64 = 30_000/,
   );
   assert.match(
     helperSource,
-    /case "computer\.bind_app":[\s\S]*mcpStartBoundSession/,
+    /struct McpTargetCapability[\s\S]*processIdentifier: pid_t[\s\S]*processStartedAtMs: Int64[\s\S]*windowId: Int[\s\S]*expiresAtMs: Int64/,
   );
   assert.match(
     helperSource,
-    /case "computer\.start_session":[\s\S]*args\["bind"\] as\? Bool == true[\s\S]*mcpStartBoundSession/,
+    /func mcpInventory[\s\S]*guard let bundleIdentifier = app\.bundleIdentifier,\s*let processStartedAtMs = mcpProcessStartedAtMs\(app\) else \{\s*continue/,
   );
   assert.match(
     helperSource,
-    /let replaced = sessions\[id\][\s\S]*sessions\[id\] = candidate[\s\S]*mcpDestroyOverlay\(replaced\)/,
+    /func mcpRequireTargetCapability[\s\S]*mcpProcessStartedAtMs\(app\) == capability\.processStartedAtMs[\s\S]*mcpJsonObjectsEqual\(geometry, capability\.geometry\)/,
   );
   assert.match(
     helperSource,
-    /func mcpExactBindingIdentity[\s\S]*processIdentifier[\s\S]*bundleIdentifier[\s\S]*windowId/,
+    /func mcpRequireObservationCapability[\s\S]*expiresAtMs >= nowUnixTimestampMs\(\)[\s\S]*processStartedAtMs[\s\S]*mcpJsonObjectsEqual\(currentGeometry, geometry\)/,
   );
   assert.match(
     helperSource,
-    /func mcpRequireBinding[\s\S]*sessions\.values\.first\(where: \{ \$0\.bindingToken == token \}\)/,
+    /guard state\.takeObservation\(observationId\) === session[\s\S]*observationId is already in use or was consumed/,
   );
   assert.match(
     helperSource,
-    /case "computer\.stop":[\s\S]*mcpBindingSession[\s\S]*sessions\.removeValue\(forKey: id\)/,
+    /let maxMcpBatchActions = 16[\s\S]*actions exceeds the maximum batch size/,
   );
   assert.match(
     helperSource,
-    /func mcpPrepareBoundAction[\s\S]*Coordinate, keyboard, and element-index actions require observationId[\s\S]*\["setText", "selectText"\]/,
+    /state\.coordinator\.withTransaction[\s\S]*summary[\s\S]*requestedCount[\s\S]*completedCount[\s\S]*failedIndex[\s\S]*stopReason/,
+  );
+  assert.match(
+    helperSource,
+    /defer \{ mcpDestroyOverlay\(session\) \}[\s\S]*restoreSourceAfterBoundAction[\s\S]*"atomic": false[\s\S]*"externalSideEffectsRolledBack": false/,
   );
   assert.match(
     helperSource,
@@ -3242,65 +3310,25 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       id: 3,
       method: "tools/call",
       params: {
-        name: "computer.permissions_status",
-        arguments: { includeObservation: true, includeDiagnostics: true },
+        name: "computer.inventory",
+        arguments: {},
       },
     },
-    {
+    ...[
+      "computer.start_session",
+      "computer.stop",
+      "computer.permissions_status",
+      "computer.find_text",
+      "computer.bind_app",
+    ].map((name, index) => ({
       jsonrpc: "2.0",
-      id: 4,
+      id: index + 4,
       method: "tools/call",
-      params: {
-        name: "computer.start_session",
-        arguments: {
-          sessionId: "production-entrypoint",
-          planOnly: true,
-          includeScreenshotData: false,
-          includeDiagnostics: true,
-        },
-      },
-    },
-    {
-      jsonrpc: "2.0",
-      id: 5,
-      method: "tools/call",
-      params: {
-        name: "computer.observe",
-        arguments: {
-          sessionId: "production-entrypoint",
-          includeScreenshotData: false,
-          includeDiagnostics: true,
-        },
-      },
-    },
-    {
-      jsonrpc: "2.0",
-      id: 6,
-      method: "tools/call",
-      params: {
-        name: "computer.act",
-        arguments: {
-          sessionId: "production-entrypoint",
-          includeDiagnostics: true,
-          action: {
-            type: "typeText",
-            text: "must-not-be-dispatched",
-          },
-        },
-      },
-    },
-    {
-      jsonrpc: "2.0",
-      id: 7,
-      method: "tools/call",
-      params: {
-        name: "computer.stop",
-        arguments: { sessionId: "production-entrypoint" },
-      },
-    },
+      params: { name, arguments: {} },
+    })),
   ]);
 
-  assert.equal(responses.length, 7);
+  assert.equal(responses.length, 8);
   assert.deepEqual(responses[0].result.serverInfo, {
     name: "morpheus-computer-use",
     version: "0.1.0",
@@ -3308,22 +3336,10 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.equal(responses[0].result.protocolVersion, "2025-06-18");
   assert.deepEqual(
     responses[1].result.tools.map((tool) => tool.name),
-    [
-      "computer.inventory",
-      "computer.bind_app",
-      "computer.start_session",
-      "computer.observe",
-      "computer.find_text",
-      "computer.act",
-      "computer.stop",
-      "computer.permissions_status",
-    ],
+    ["computer.inventory", "computer.observe", "computer.act"],
   );
-  const startTool = responses[1].result.tools.find(
-    (tool) => tool.name === "computer.start_session",
-  );
-  const bindTool = responses[1].result.tools.find(
-    (tool) => tool.name === "computer.bind_app",
+  const inventoryTool = responses[1].result.tools.find(
+    (tool) => tool.name === "computer.inventory",
   );
   const observeTool = responses[1].result.tools.find(
     (tool) => tool.name === "computer.observe",
@@ -3331,94 +3347,51 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   const actTool = responses[1].result.tools.find(
     (tool) => tool.name === "computer.act",
   );
-  const stopTool = responses[1].result.tools.find(
-    (tool) => tool.name === "computer.stop",
-  );
-  assert.deepEqual(bindTool.inputSchema.required, ["app"]);
-  assert.equal(observeTool.inputSchema.properties.bindingToken.type, "string");
-  assert.equal(actTool.inputSchema.properties.bindingToken.type, "string");
+  assert.deepEqual(inventoryTool.inputSchema.required, []);
+  assert.deepEqual(observeTool.inputSchema.required, ["targetRef"]);
+  assert.equal(observeTool.inputSchema.properties.targetRef.type, "string");
+  assert.equal(observeTool.inputSchema.properties.query.type, "string");
+  assert.equal(observeTool.inputSchema.properties.maxMatches.maximum, 20);
+  assert.deepEqual(actTool.inputSchema.required, ["observationId"]);
   assert.equal(actTool.inputSchema.properties.observationId.type, "string");
-  assert.equal(actTool.inputSchema.properties.elementIndex.maximum, 79);
-  assert.equal(stopTool.inputSchema.properties.bindingToken.type, "string");
-  assert.equal(startTool.inputSchema.properties.windowId.type, "integer");
-  assert.equal(startTool.inputSchema.properties.bind.type, "boolean");
+  assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
+  assert.equal(actTool.inputSchema.properties.actions.minItems, 1);
+  assert.deepEqual(actTool.inputSchema.oneOf, [
+    {
+      required: ["action"],
+      not: { required: ["actions"] },
+    },
+    {
+      required: ["actions"],
+      not: { required: ["action"] },
+    },
+  ]);
+  assert.equal(inventoryTool.annotations.readOnlyHint, true);
+  assert.equal(observeTool.annotations.readOnlyHint, true);
+  assert.equal(actTool.annotations.destructiveHint, true);
+  assert.equal(actTool.annotations.openWorldHint, true);
   assert.match(
-    startTool.inputSchema.properties.includeScreenshotData.description,
-    /native MCP image content blocks/,
-  );
-  assert.doesNotMatch(
-    actTool.inputSchema.properties.action.description,
-    /executionMode|foreground mode|background mode/,
-  );
-  assert.match(
-    actTool.inputSchema.properties.action.description,
-    /temporary exact-window foreground lease/,
-  );
-  assert.match(
-    actTool.inputSchema.properties.action.description,
-    /unbound keyboard actions never activate another app/,
-  );
-  assert.match(
-    actTool.inputSchema.properties.action.description,
-    /never claims application or business-layer consumption/,
+    actTool.description,
+    /stops on the first failed, blocked, or reconciliation-required step/,
   );
   assert.match(
-    actTool.inputSchema.properties.action.description,
-    /typed unsupported result/,
+    actTool.description,
+    /restores the prior foreground best-effort once/,
   );
   assert.match(
-    actTool.inputSchema.properties.action.description,
-    /setText and selectText remain target-bound Accessibility actions/,
+    actTool.description,
+    /cleans up its temporary binding\/overlay automatically/,
   );
-  assert.match(
-    actTool.inputSchema.properties.action.description,
-    /supported confirmText uses AXConfirm/,
-  );
-  assert.equal(
-    responses[2].result.structuredContent.debug.fullResult.diagnostics.contract,
-    "helper-as-mcp-server",
-  );
-  assert.equal(
-    responses[2].result.structuredContent.debug.fullResult.diagnostics.helperMode,
-    "swift-native-mcp-server",
-  );
-  assert.equal(
-    responses[2].result.structuredContent.debug.fullResult.diagnostics.runtimeSubject
-      .ownsAccessibility,
-    false,
-  );
-  assert.equal(
-    responses[2].result.structuredContent.debug.fullResult.diagnostics.runtimeSubject
-      .ownsScreenRecording,
-    false,
-  );
-  assert.equal(
-    responses[2].result.structuredContent.debug.fullResult.state.id,
-    "default",
-  );
-  assert.equal(
-    responses[3].result.structuredContent.debug.fullResult.state.id,
-    "production-entrypoint",
-  );
-  assert.equal(
-    responses[4].result.structuredContent.debug.fullResult.state.observation.ok,
-    true,
-  );
-  assert.equal(
-    responses[5].result.structuredContent.debug.fullResult.policy.kind,
-    "plan-only",
-  );
-  assert.equal(
-    responses[5].result.structuredContent.debug.fullResult.evidence.dispatched,
-    false,
-  );
-  assert.equal(responses[6].result.structuredContent.status, "completed");
-  assert.equal(
-    responses[6].result.structuredContent.protocol,
-    "computer-use-facts-v1",
-  );
-  assert.equal(responses[6].result.structuredContent.state, undefined);
-  assert.equal(responses[6].result.structuredContent.observation, undefined);
+  const inventory = responses[2].result.structuredContent.inventory;
+  assert.equal(inventory.targetCapabilityTtlMs, 60_000);
+  assert.ok(Array.isArray(inventory.apps));
+  assert.equal(typeof inventory.accessibilityTrusted, "boolean");
+  assert.equal(typeof inventory.screenRecordingGranted, "boolean");
+  for (const response of responses.slice(3)) {
+    assert.equal(response.error.code, -32601);
+    assert.match(response.error.message, /Unsupported Computer Use MCP tool/);
+  }
+
 });
 
 test("tracked development launcher builds a missing helper and rebuilds stale Swift source", async (t) => {
@@ -3787,20 +3760,20 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   );
   assert.ok(output.withDiagnostics.structuredContent.debug.fullResult.state);
   assert.ok(output.compactBytes < output.diagnosticBytes / 2);
-  assert.deepEqual(Object.keys(output.contractSamples.permissions).sort(), [
-    "helper",
+  assert.deepEqual(Object.keys(output.contractSamples.inventory).sort(), [
+    "inventory",
     "ok",
     "permissions",
     "protocol",
-    "sessionId",
     "status",
     "tool",
   ]);
-  assert.equal(output.contractSamples.permissions.diagnostics, undefined);
-  assert.deepEqual(output.contractSamples.permissions.helper, {
-    identifier: "com.openai.root-worker-prototype.computer-use.dev",
-    stable: true,
+  assert.deepEqual(output.contractSamples.inventory.inventory, {
+    appCount: 0,
+    windowCount: 0,
+    targetCapabilityTtlMs: 60000,
   });
+  assert.equal(output.contractSamples.observe.matches.length, 1);
   assert.equal(output.contractSamples.act.observation, undefined);
   assert.equal(output.contractSamples.act.permissions, undefined);
   assert.equal(output.contractSamples.act.execution.mode, undefined);
@@ -4045,9 +4018,11 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.permissionPolicy.allowed, false);
   assert.equal(output.planOnlyPolicy.kind, "plan-only");
   assert.equal(output.planOnlyPolicy.allowed, false);
-  assert.equal(output.highRiskPolicy.kind, "requires-confirmation");
-  assert.equal(output.highRiskPolicy.allowed, false);
-  assert.equal(output.confirmedHighRiskPolicy.allowed, true);
+  assert.equal(output.highRiskPolicy.kind, "side-effect");
+  assert.equal(output.highRiskPolicy.allowed, true);
+  assert.equal(output.highRiskPolicy.confirmationAuthority, "host-policy");
+  assert.equal(output.highRiskPolicy.hostGated, true);
+  assert.equal(output.highRiskPolicy.helperVerifiedApproval, false);
   assert.equal(output.explicitWindowPolicy.kind, "target-window-mismatch");
   assert.equal(output.explicitWindowPolicy.allowed, false);
   for (const policy of [
@@ -4067,7 +4042,6 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     output.directLegacyExecutionModeError.message,
     /executionMode is no longer supported/,
   );
-  assert.equal(output.directLegacySessionCount, 0);
   assert.equal(output.targetVisibilityEvidence.targetVisibility, "background");
   assert.equal(output.visualProofFailure.visualProof.proofStatus, "failed");
   assert.match(
@@ -4166,4 +4140,17 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.socketDeadline.writeTimedOut, true);
   assert.ok(output.socketDeadline.writeElapsedMs < 750);
   assert.equal(output.socketDeadline.closedPeerWriteFailed, true);
+  assert.ok(
+    output.transactionCoordinator.differentTargetAxElapsedMs <
+      output.transactionCoordinator.sameTargetAxElapsedMs - 80,
+  );
+  assert.ok(output.transactionCoordinator.sameTargetAxElapsedMs >= 300);
+  assert.ok(output.transactionCoordinator.foregroundElapsedMs >= 300);
+  assert.deepEqual(output.observationCapabilityFreshness, {
+    fresh: true,
+    expired: false,
+    processReplaced: false,
+    missingStartIdentity: false,
+  });
+  assert.deepEqual(output.requestLocalCaptureMarkers, ["alpha", "beta"]);
 });

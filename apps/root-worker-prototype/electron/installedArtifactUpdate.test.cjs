@@ -67,7 +67,7 @@ if [ "$#" -eq 1 ] && [ "$1" = "mcp-server" ]; then
         printf '%s\\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"morpheus-computer-use","version":"0.1.0"},"capabilities":{"tools":{}}}}'
         ;;
       *'"method":"tools/list"'*|*'"method": "tools/list"'*)
-        printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"computer.start_session"},{"name":"computer.observe"},{"name":"computer.find_text"},{"name":"computer.act"},{"name":"computer.stop"},{"name":"computer.permissions_status"}]}}'
+        printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"computer.inventory"},{"name":"computer.observe"},{"name":"computer.act"}]}}'
         ;;
     esac
   done
@@ -1626,7 +1626,10 @@ test("materialized stable Computer Use helper launches MCP server", async () => 
 
     const responses = await waitForLineJsonResponses(child, 2);
     assert.equal(responses[0].result.serverInfo.name, "morpheus-computer-use");
-    assert.equal(responses[1].result.tools.length, 6);
+    assert.deepEqual(
+      responses[1].result.tools.map((tool) => tool.name),
+      ["computer.inventory", "computer.observe", "computer.act"],
+    );
     child.stdin.end();
     await waitForChildExit(child);
   } finally {
