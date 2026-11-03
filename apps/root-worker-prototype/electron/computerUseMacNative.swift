@@ -2056,16 +2056,6 @@ func jxaActivationCandidateIsUnique(
     matches[0].processStartedAtMs == processStartedAtMs
 }
 
-func activationCanTryNextBackend(
-  targetStillMatches: Bool,
-  targetEverOwnedForeground: Bool,
-  unexpectedForegroundObserved: Bool
-) -> Bool {
-  targetStillMatches &&
-    !targetEverOwnedForeground &&
-    !unexpectedForegroundObserved
-}
-
 func activationProcessOutcome(
   timedOut: Bool,
   exited: Bool,
@@ -2095,6 +2085,35 @@ func activationProcessOutcome(
     "exited": exited,
     "permissionClassification": permissionDenied ? "denied" : "not-detected",
   ]
+}
+
+func singleJxaActivationProofDeadlineMs(
+  requestEndMs: Int,
+  proofWindowMs: Int = 1_000,
+  totalCapMs: Int = 2_200
+) -> Int {
+  min(max(0, totalCapMs), max(0, requestEndMs) + max(0, proofWindowMs))
+}
+
+func activationProofSampleIsInBounds(
+  sampleMs: Int,
+  proofDeadlineMs: Int
+) -> Bool {
+  sampleMs < proofDeadlineMs
+}
+
+func activationFailureDisposition(
+  targetStillMatches: Bool,
+  targetEverOwnedForeground: Bool,
+  unexpectedForegroundObserved: Bool
+) -> String {
+  if !targetStillMatches {
+    return "target-replaced"
+  }
+  if targetEverOwnedForeground || unexpectedForegroundObserved {
+    return "reconciliation"
+  }
+  return "retry-safe"
 }
 
 func runBoundedJxaActivationProcess(
@@ -2536,27 +2555,52 @@ func activateExactWindowForBoundAction(
       ]
     )
   }
-  let primaryRequest = requestApplicationActivation(
+  let activationStartedAtNs = monotonicNanoseconds()
+  func elapsedMs() -> Int {
+    let now = monotonicNanoseconds()
+    guard activationStartedAtNs > 0, now >= activationStartedAtNs else {
+      return 0
+    }
+    return Int((now - activationStartedAtNs) / 1_000_000)
+  }
+  let requestStartMs = elapsedMs()
+  var jxaRequest = requestJxaBundleActivation(
     processIdentifier: targetPid,
-    bundleIdentifier: bundleIdentifier
+    processStartedAtMs: targetProcessStartedAtMs,
+    bundleIdentifier: bundleIdentifier,
+    windowId: windowId,
+    expectedGeometry: expectedGeometry,
+    deadline: Date().addingTimeInterval(1)
   )
-  let activationDeadline = Date().addingTimeInterval(1.5)
-  var request: [String: Any] = ["primary": primaryRequest]
+  let requestEndMs = elapsedMs()
+  jxaRequest["requestStartMs"] = requestStartMs
+  jxaRequest["requestEndMs"] = requestEndMs
+  let request: [String: Any] = ["jxa": jxaRequest]
   var targetStillMatches = true
   var targetProof = exactForegroundRecipient(target: target, windowId: windowId)
   var visibility = visibilityProof()
   var targetOwnsForeground = false
   var targetEverOwnedForeground = false
   var unexpectedForegroundObserved = false
+  var firstTargetObservedMs: Int?
   var latestForeground = currentForegroundTransition(
     targetPid: targetPid,
     sourcePid: sourcePid
   )
-  func proveExactTarget(
-    until deadline: Date,
-    detectUnexpectedForeground: Bool = false
-  ) -> [String: Any]? {
-    while Date() < deadline {
+  func timingEvidence() -> [String: Any] {
+    [
+      "requestTimeoutMs": 1_000,
+      "proofWindowMs": 1_000,
+      "totalCapMs": 2_200,
+      "firstTargetObservedMs": firstTargetObservedMs as Any,
+      "completedMs": elapsedMs(),
+    ]
+  }
+  func proveExactTarget(untilElapsedMs deadlineMs: Int) -> [String: Any]? {
+    while activationProofSampleIsInBounds(
+      sampleMs: elapsedMs(),
+      proofDeadlineMs: deadlineMs
+    ) {
       guard let freshTarget = NSWorkspace.shared.runningApplications.first(where: {
           $0.processIdentifier == targetPid &&
             $0.bundleIdentifier == bundleIdentifier
@@ -2576,10 +2620,12 @@ func activateExactWindowForBoundAction(
         sourcePid: sourcePid
       )
       targetOwnsForeground = latestForeground.resolution == "target"
+      if targetOwnsForeground && firstTargetObservedMs == nil {
+        firstTargetObservedMs = elapsedMs()
+      }
       targetEverOwnedForeground =
         targetEverOwnedForeground || targetOwnsForeground
-      if detectUnexpectedForeground,
-        latestForeground.resolution == "unexpected" {
+      if latestForeground.resolution == "unexpected" {
         unexpectedForegroundObserved = true
         return nil
       }
@@ -2593,12 +2639,17 @@ func activateExactWindowForBoundAction(
           windowId: windowId
         )
         visibility = visibilityProof()
-        if targetProof.ok && visibility.ok {
+        if targetProof.ok && visibility.ok &&
+          activationProofSampleIsInBounds(
+            sampleMs: elapsedMs(),
+            proofDeadlineMs: deadlineMs
+          ) {
           return [
             "verified": true,
             "activated": true,
             "request": request,
             "targetEverOwnedForeground": targetEverOwnedForeground,
+            "timing": timingEvidence(),
             "foreground": foregroundTransitionEvidence(latestForeground),
             "recipient": targetProof.evidence,
             "visibility": visibility.evidence,
@@ -2609,85 +2660,19 @@ func activateExactWindowForBoundAction(
     }
     return nil
   }
-  let primaryProofDeadline = min(
-    activationDeadline,
-    Date().addingTimeInterval(0.25)
+  let proofDeadlineMs = singleJxaActivationProofDeadlineMs(
+    requestEndMs: requestEndMs
   )
-  if let evidence = proveExactTarget(
-    until: primaryProofDeadline,
-    detectUnexpectedForeground: true
-  ) {
+  if let evidence = proveExactTarget(untilElapsedMs: proofDeadlineMs) {
     return (true, evidence)
   }
-  if activationCanTryNextBackend(
+  let timing = timingEvidence()
+  let failureDisposition = activationFailureDisposition(
     targetStillMatches: targetStillMatches,
     targetEverOwnedForeground: targetEverOwnedForeground,
     unexpectedForegroundObserved: unexpectedForegroundObserved
-  ) {
-    let jxaDeadline = min(
-      activationDeadline.addingTimeInterval(-0.45),
-      Date().addingTimeInterval(0.65)
-    )
-    if Date().addingTimeInterval(0.05) < jxaDeadline {
-      request["jxa"] = requestJxaBundleActivation(
-        processIdentifier: targetPid,
-        processStartedAtMs: targetProcessStartedAtMs,
-        bundleIdentifier: bundleIdentifier,
-        windowId: windowId,
-        expectedGeometry: expectedGeometry,
-        deadline: jxaDeadline
-      )
-      if let evidence = proveExactTarget(
-        until: min(
-          activationDeadline,
-          Date().addingTimeInterval(0.25)
-        ),
-        detectUnexpectedForeground: true
-      ) {
-        return (true, evidence)
-      }
-    } else {
-      request["jxa"] = [
-        "backend": "jxa-unique-bundle",
-        "status": "skipped",
-        "code": "activation-jxa-insufficient-deadline",
-        "permissionClassification": "not-checked",
-        "targetPid": Int(targetPid),
-      ]
-    }
-  }
-  if activationCanTryNextBackend(
-    targetStillMatches: targetStillMatches,
-    targetEverOwnedForeground: targetEverOwnedForeground,
-    unexpectedForegroundObserved: unexpectedForegroundObserved
-  ) {
-    let fallbackDeadline = activationDeadline.addingTimeInterval(-0.05)
-    if Date().addingTimeInterval(0.05) < fallbackDeadline {
-      request["fallback"] = requestSystemEventsActivation(
-        processIdentifier: targetPid,
-        deadline: fallbackDeadline
-      )
-      if let evidence = proveExactTarget(
-        until: activationDeadline,
-        detectUnexpectedForeground: true
-      ) {
-        return (true, evidence)
-      }
-    } else {
-      request["fallback"] = [
-        "backend": "system-events-exact-pid",
-        "status": "skipped",
-        "code": "activation-system-events-insufficient-deadline",
-        "permissionClassification": "not-checked",
-        "targetPid": Int(targetPid),
-      ]
-    }
-  }
-  if activationCanTryNextBackend(
-    targetStillMatches: targetStillMatches,
-    targetEverOwnedForeground: targetEverOwnedForeground,
-    unexpectedForegroundObserved: unexpectedForegroundObserved
-  ) {
+  )
+  if failureDisposition == "retry-safe" {
     return (
       false,
       [
@@ -2699,6 +2684,7 @@ func activateExactWindowForBoundAction(
         "message": "The exact target did not acquire foreground; no target dispatch occurred.",
         "request": request,
         "targetEverOwnedForeground": targetEverOwnedForeground,
+        "timing": timing,
         "foreground": foregroundTransitionEvidence(latestForeground),
       ]
     )
@@ -2711,13 +2697,14 @@ func activateExactWindowForBoundAction(
       "retrySafe": false,
       "reconciliationRequired": true,
       "status": "reconciliation-required",
-      "code": targetStillMatches
-        ? "activation-reconciliation-required"
-        : "activation-target-replaced",
+      "code": failureDisposition == "target-replaced"
+        ? "activation-target-replaced"
+        : "activation-reconciliation-required",
       "message": "Activation did not produce an authoritative safe outcome; do not retry automatically.",
       "request": request,
       "targetEverOwnedForeground": targetEverOwnedForeground,
       "unexpectedForegroundObserved": unexpectedForegroundObserved,
+      "timing": timing,
       "foreground": foregroundTransitionEvidence(latestForeground),
       "recipient": targetProof.evidence,
       "visibility": visibility.evidence,
@@ -8749,7 +8736,11 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
     if let action {
       compact["action"] = ["type": action["type"] ?? "unknown"]
     }
-    compact["result"] = mcpCompactActionResult(result)
+    var compactResult = mcpCompactActionResult(result)
+    if let activation = compactResult.removeValue(forKey: "activation") {
+      compact["activation"] = activation
+    }
+    compact["result"] = compactResult
     compact["execution"] = mcpCompactExecution(result)
     if let restoration = result["foregroundRestoration"] as? [String: Any] {
       compact["foregroundRestoration"] = mcpPrunedJsonObject([
@@ -8932,6 +8923,8 @@ func mcpCompactActivationStage(_ value: [String: Any]) -> [String: Any] {
     "exited",
     "permissionClassification",
     "targetPid",
+    "requestStartMs",
+    "requestEndMs",
   ] {
     mcpAssign(&compact, key, value[key])
   }
@@ -8944,7 +8937,7 @@ func mcpCompactForegroundLeaseActivation(
   var compact: [String: Any] = [:]
   if let request = value["request"] as? [String: Any] {
     var stages: [String: Any] = [:]
-    for stage in ["primary", "jxa", "fallback"] {
+    for stage in ["jxa"] {
       if let stageValue = request[stage] as? [String: Any] {
         stages[stage] = mcpCompactActivationStage(stageValue)
       }
@@ -8971,6 +8964,19 @@ func mcpCompactForegroundLeaseActivation(
       mcpAssign(&compactForeground, key, foreground[key])
     }
     mcpAssign(&compact, "foreground", compactForeground)
+  }
+  if let timing = value["timing"] as? [String: Any] {
+    var compactTiming: [String: Any] = [:]
+    for key in [
+      "requestTimeoutMs",
+      "proofWindowMs",
+      "totalCapMs",
+      "firstTargetObservedMs",
+      "completedMs",
+    ] {
+      mcpAssign(&compactTiming, key, timing[key])
+    }
+    mcpAssign(&compact, "timing", compactTiming)
   }
   return mcpPrunedJsonObject(compact)
 }
@@ -9182,6 +9188,7 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
     "result",
     "execution",
     "foregroundRestoration",
+    "activation",
     "error",
   ] {
     mcpAssign(&fallback, key, secondPass[key])
@@ -9230,6 +9237,7 @@ func mcpEnforceAppInterfaceCompactBudget(_ value: [String: Any]) -> [String: Any
     let result = essential["result"] as? [String: Any]
     let safetyEvidence = result.flatMap(mcpMinimalSafetyEvidence)
     let hasActivationSafety =
+      value["activation"] != nil ||
       (safetyEvidence?["activation"] as? [String: Any]) != nil
     let executed = (essential["execution"] as? [String: Any])?["executed"]
       as? Bool
@@ -9246,6 +9254,7 @@ func mcpEnforceAppInterfaceCompactBudget(_ value: [String: Any]) -> [String: Any
       ]
       mcpAssign(&safetyCandidate, "binding", binding)
       mcpAssign(&safetyCandidate, "action", essential["action"])
+      mcpAssign(&safetyCandidate, "activation", essential["activation"])
       if let policy = essential["policy"] {
         safetyCandidate["policy"] = mcpBoundCompactUtf8Strings(
           policy,
@@ -9303,6 +9312,7 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
   for key in ["sequence", "error"] {
     mcpAssign(&essential, key, value[key])
   }
+  mcpAssign(&essential, "activation", value["activation"])
   if let binding = value["binding"] as? [String: Any] {
     let application = binding["application"] as? [String: Any]
     let window = binding["window"] as? [String: Any]
@@ -9494,6 +9504,7 @@ func mcpFitEssentialFactsToBudget(
     "foregroundRestoration",
     essential["foregroundRestoration"]
   )
+  mcpAssign(&safetyMinimal, "activation", essential["activation"])
   if let result = essential["result"] as? [String: Any],
     let limitation = result["limitation"] {
     safetyMinimal["result"] = ["limitation": limitation]
