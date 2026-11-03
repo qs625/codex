@@ -680,12 +680,65 @@ test("message rows expose role classes for chat alignment", () => {
 
   assert.match(userMarkup, /class="message-row message-row-user"/);
   assert.match(userMarkup, /class="message-avatar user"/);
+  assert.match(userMarkup, /<strong>You<\/strong>/);
+  assert.ok(
+    userMarkup.indexOf("please update the layout") >
+      userMarkup.indexOf("<strong>You</strong>"),
+  );
   assert.match(userMarkup, /data-conversation-row="message"/);
   assert.match(userMarkup, /data-conversation-role="user"/);
   assert.match(userMarkup, /data-conversation-entry-ids="user-1"/);
   assert.match(agentMarkup, /class="message-row message-row-agent"/);
   assert.match(agentMarkup, /class="message-avatar agent"/);
   assert.match(agentMarkup, /data-conversation-role="agent"/);
+});
+
+test("accepted annotation renders selection then comment then light source", () => {
+  const markup = renderToStaticMarkup(
+    <MessageRow
+      entries={[
+        {
+          id: "annotation-1",
+          kind: "message",
+          author: "You",
+          role: "user",
+          text: "Make this clearer.",
+          timestamp: "09:40",
+          attachments: [],
+          annotation: {
+            type: "conversationAnnotation",
+            id: "annotation-1",
+            destinationThreadId: "thread-1",
+            source: {
+              type: "browser_dom",
+              browserTabId: "tab-1",
+              annotationSessionId: "session-1",
+              pageUrl: "https://example.com",
+              pageTitle: "Example",
+            },
+            comment: "Make this clearer.",
+            selections: [
+              {
+                type: "browser_dom",
+                id: "selection-1",
+                summary: "Save changes",
+                selectorHint: "button#save",
+                role: "button",
+              },
+            ],
+          },
+        },
+      ]}
+    />,
+  );
+  const selectionIndex = markup.indexOf("Save changes");
+  const commentIndex = markup.indexOf("Make this clearer.");
+  const sourceIndex = markup.indexOf(">Browser<");
+
+  assert.ok(selectionIndex >= 0);
+  assert.ok(commentIndex > selectionIndex);
+  assert.ok(sourceIndex > commentIndex);
+  assert.doesNotMatch(markup, /tab-1|session-1|button#save|example\.com/);
 });
 
 test("message rows render URL-backed generated image attachments as images", () => {
@@ -779,7 +832,7 @@ test("tool rows expose semantic attributes for display diagnostics", () => {
   assert.match(markup, /data-conversation-entry-ids="tool-1"/);
 });
 
-test("inter-agent messages reuse the ordinary agent avatar and bubble without route chrome", () => {
+test("incoming inter-agent messages externalize typed sender without changing body", () => {
   const markup = renderToStaticMarkup(
     <ToolRow
       entries={[
@@ -819,8 +872,7 @@ test("inter-agent messages reuse the ordinary agent avatar and bubble without ro
     markup,
     /class="message-row message-row-agent inter-agent-message/,
   );
-  assert.match(markup, /class="message-avatar agent"/);
-  assert.match(markup, /aria-label="Agent avatar"/);
+  assert.match(markup, /class="inter-agent-byline"/);
   assert.match(markup, /class="message-bubble"/);
   assert.match(markup, /data-agent-path="\/self\/owner_dev_2"/);
   assert.match(markup, /title="Open \/self\/owner_dev_2"/);
@@ -828,12 +880,61 @@ test("inter-agent messages reuse the ordinary agent avatar and bubble without ro
   assert.match(markup, /@owner_dev_2/);
   assert.doesNotMatch(markup, />@\/self\/owner_dev_2</);
   assert.match(markup, /I found the issue/);
+  assert.match(markup, /aria-label="From \/self\/owner_dev_2"/);
   assert.match(markup, />Inspect message<\/button>/);
   assert.doesNotMatch(markup, /role="button"/);
   assert.doesNotMatch(markup, /You/);
   assert.doesNotMatch(markup, /-&gt;/);
   assert.doesNotMatch(markup, /inter-agent-card/);
   assert.doesNotMatch(markup, /Operation[\s\S]*followupTask/);
+});
+
+test("typed lifecycle facts keep waiting and final as distinct incoming rows", () => {
+  const entry = (
+    id: string,
+    status: string,
+    body: string | null,
+    kind: "status" | "completion",
+  ): ConversationEntry => ({
+    id,
+    kind: "tool",
+    author: "/self",
+    role: "system",
+    text: status,
+    timestamp: id === "waiting" ? "09:42" : "09:43",
+    attachments: [],
+    toolName: "agent lifecycle",
+    toolStatus: kind === "completion" ? "completed" : "inProgress",
+    toolCategory: "childCompletion",
+    interAgent: {
+      kind,
+      direction: "incoming",
+      senderPath: "/self/owner_dev",
+      agentThreadId: "thread-owner",
+      targetPaths: ["/self"],
+      primaryPath: "/self/owner_dev",
+      title: "@owner_dev",
+      body,
+      status,
+      chips: [],
+    },
+  });
+  const waiting = renderToStaticMarkup(
+    <ToolRow entries={[entry("waiting", "Waiting · child", null, "status")]} />,
+  );
+  const final = renderToStaticMarkup(
+    <ToolRow
+      entries={[
+        entry("final", "Final completed", "Delivered result", "completion"),
+      ]}
+    />,
+  );
+
+  assert.match(waiting, /Waiting · child/);
+  assert.match(final, /Final completed/);
+  assert.match(final, /Delivered result/);
+  assert.match(waiting, /inter-agent-message-incoming/);
+  assert.match(final, /inter-agent-message-incoming/);
 });
 
 test("ordered inter-agent parts preserve missing-image position", () => {

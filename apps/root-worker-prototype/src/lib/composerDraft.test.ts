@@ -359,6 +359,38 @@ test("preserves browser annotations when the submitted prefix no longer matches"
   );
 });
 
+test("consumes accepted fields while preserving a revised annotation and suffix", () => {
+  const submitted = makeSubmittedDraft();
+  const submittedAnnotation = makeBrowserAnnotation("annotation-1");
+  const revisedAnnotation = {
+    ...submittedAnnotation,
+    revision: submittedAnnotation.revision + 1,
+    comment: "Edited while the send was pending",
+  };
+  const addedAnnotation = makeBrowserAnnotation("annotation-2");
+  submitted.annotations = [submittedAnnotation];
+  const current: ComposerDraft = {
+    text: `${submitted.text} and keep this`,
+    skills: [...submitted.skills],
+    images: [...submitted.images],
+    annotations: [revisedAnnotation, addedAnnotation],
+  };
+
+  const consumption = planSubmittedComposerDraftConsumption(
+    current,
+    submitted,
+  );
+
+  assert.deepEqual(consumption.remainingDraft, {
+    text: " and keep this",
+    skills: [],
+    images: [],
+    annotations: [revisedAnnotation, addedAnnotation],
+  });
+  assert.deepEqual(consumption.consumedImages, submitted.images);
+  assert.deepEqual(consumption.consumedAnnotations, []);
+});
+
 test("consumes only the submitted prefix added before a send completes", () => {
   const submitted = makeSubmittedDraft();
   const addedImage = makeImage("image-2");
@@ -389,7 +421,7 @@ test("consumes only the submitted prefix added before a send completes", () => {
   assert.equal(consumption.remainingDraft?.images[0], addedImage);
 });
 
-test("preserves edits that cannot be proven to extend the submitted draft", () => {
+test("reconciles each submitted field independently", () => {
   const submitted = makeSubmittedDraft();
   const editedText = {
     ...submitted,
@@ -407,14 +439,42 @@ test("preserves edits that cannot be proven to extend the submitted draft", () =
     images: [makeImage("replacement"), ...submitted.images],
   };
 
-  for (const current of [editedText, reorderedSkills, replacedImages]) {
-    const consumption = planSubmittedComposerDraftConsumption(
-      current,
-      submitted,
-    );
-    assert.equal(consumption.remainingDraft, current);
-    assert.deepEqual(consumption.consumedImages, []);
-  }
+  assert.deepEqual(
+    planSubmittedComposerDraftConsumption(editedText, submitted),
+    {
+      remainingDraft: {
+        text: editedText.text,
+        skills: [],
+        images: [],
+      },
+      consumedImages: submitted.images,
+      consumedAnnotations: [],
+    },
+  );
+  assert.deepEqual(
+    planSubmittedComposerDraftConsumption(reorderedSkills, submitted),
+    {
+      remainingDraft: {
+        text: "",
+        skills: reorderedSkills.skills,
+        images: [],
+      },
+      consumedImages: submitted.images,
+      consumedAnnotations: [],
+    },
+  );
+  assert.deepEqual(
+    planSubmittedComposerDraftConsumption(replacedImages, submitted),
+    {
+      remainingDraft: {
+        text: "",
+        skills: [],
+        images: replacedImages.images,
+      },
+      consumedImages: [],
+      consumedAnnotations: [],
+    },
+  );
 });
 
 test("consumes only the submitted thread and reports exactly removed images", () => {
@@ -449,12 +509,36 @@ test("consumes only the submitted thread and reports exactly removed images", ()
   assert.deepEqual(consumption.consumedImages, [submitted.images[0]]);
 });
 
-test("keeps the draft store reference when submitted content cannot be matched", () => {
+test("independently consumes matched fields from the draft store", () => {
   const submitted = makeSubmittedDraft();
   const drafts = {
     "thread-a": {
       ...submitted,
       text: "edited while sending",
+    },
+  };
+
+  const consumption = consumeSubmittedComposerDraft(
+    drafts,
+    "thread-a",
+    submitted,
+  );
+
+  assert.deepEqual(consumption.draftsByThreadId["thread-a"], {
+    text: "edited while sending",
+    skills: [],
+    images: [],
+  });
+  assert.deepEqual(consumption.consumedImages, submitted.images);
+});
+
+test("keeps the draft store reference when no submitted field can be matched", () => {
+  const submitted = makeSubmittedDraft();
+  const drafts = {
+    "thread-a": {
+      text: "edited while sending",
+      skills: [{ name: "replacement", path: "skills/replacement.md" }],
+      images: [makeImage("replacement")],
     },
   };
 

@@ -3046,7 +3046,7 @@ test("shows legacy sendMessage collab messages as follow-up messages", () => {
   assert.match(entries[0]?.toolDetails ?? "", /Operation\nfollowupTask/);
 });
 
-test("builds incoming messages while projecting lifecycle updates to zero rows", () => {
+test("builds incoming messages and typed lifecycle updates in chronology", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3095,6 +3095,18 @@ test("builds incoming messages while projecting lifecycle updates to zero rows",
         status: "received",
         chips: [],
       },
+      {
+        kind: "completion",
+        direction: "incoming",
+        senderPath: "/self/owner_dev_2",
+        agentThreadId: "thread-2",
+        targetPaths: ["/root"],
+        primaryPath: "/self/owner_dev_2",
+        title: "@owner_dev_2",
+        body: "done",
+        status: "Final completed",
+        chips: [],
+      },
     ],
   );
 });
@@ -3133,7 +3145,7 @@ test("formats inter-agent mention labels without changing path identity", () => 
   );
 });
 
-test("projects every typed lifecycle state to zero conversation rows", () => {
+test("projects every typed lifecycle state without guessing from prose", () => {
   const lifecycleStatuses = [
     { type: "initializing" },
     { type: "active", activeFlags: ["running"] },
@@ -3165,7 +3177,23 @@ test("projects every typed lifecycle state to zero conversation rows", () => {
     ),
   );
 
-  assert.deepEqual(entries, []);
+  assert.deepEqual(
+    entries.map((entry) => [
+      entry.id,
+      entry.interAgent?.status,
+      entry.interAgent?.body,
+    ]),
+    [
+      ["status-0", "Initializing", "lifecycle only"],
+      ["status-1", "Active · running", "lifecycle only"],
+      ["status-2", "Waiting · child", "lifecycle only"],
+      ["status-3", "System error", "retrying"],
+      ["status-4", "Final completed", "done"],
+      ["status-5", "Final errored", "failed"],
+      ["status-6", "Final interrupted", "lifecycle only"],
+      ["status-7", "Final shutdown", "lifecycle only"],
+    ],
+  );
 });
 
 test("shows typed list_agents collab tool calls", () => {
@@ -3354,7 +3382,7 @@ test("summarizes mixed native and external list_agents provider states", () => {
   );
 });
 
-test("projects external code agent completion status updates to zero rows", () => {
+test("projects external code agent completion from typed status", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3378,10 +3406,13 @@ test("projects external code agent completion status updates to zero rows", () =
     ]),
   );
 
-  assert.deepEqual(entries, []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.interAgent?.title, "@claude");
+  assert.equal(entries[0]?.interAgent?.status, "Final completed");
+  assert.equal(entries[0]?.interAgent?.body, "done");
 });
 
-test("projects child completions and subagent notifications to zero cells", () => {
+test("projects the typed lifecycle fact once when legacy completion coexists", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3417,7 +3448,8 @@ test("projects child completions and subagent notifications to zero cells", () =
 
   const cells = buildConversationCells(entries);
 
-  assert.deepEqual(cells, []);
+  assert.equal(cells.length, 1);
+  assert.deepEqual(cells[0]?.entries.map((entry) => entry.id), ["status-1"]);
 });
 
 test("keeps ordinary agent JSON messages visible", () => {
@@ -3443,7 +3475,7 @@ test("keeps ordinary agent JSON messages visible", () => {
   );
 });
 
-test("keeps surrounding message order when lifecycle rows are omitted", () => {
+test("keeps lifecycle chronology between surrounding messages", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3481,12 +3513,13 @@ test("keeps surrounding message order when lifecycle rows are omitted", () => {
     entries.map((entry) => [entry.id, entry.kind, entry.text]),
     [
       ["user-1", "message", "wait for worker"],
+      ["status-1", "tool", "worker finished"],
       ["agent-1", "message", "The worker is done."],
     ],
   );
 });
 
-test("does not surface long child completion lifecycle details", () => {
+test("bounds long child completion lifecycle details", () => {
   const longMessage = [
     "first line",
     "second line",
@@ -3536,7 +3569,9 @@ test("does not surface long child completion lifecycle details", () => {
     ]),
   );
 
-  assert.deepEqual(entries, []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.id, "status-1");
+  assert.ok((entries[0]?.interAgent?.body?.length ?? 0) <= 120);
 });
 
 test("uses event-driven item timestamps instead of the parent turn timestamp", () => {
@@ -3654,7 +3689,7 @@ test("uses meaningful multi-agent titles only for received message work", () => 
 
   assert.deepEqual(
     entries.map((entry) => entry.toolName),
-    ["received from /root"],
+    ["received from /root", "agent lifecycle"],
   );
 });
 
@@ -3691,7 +3726,7 @@ test("summarizes wait_agent with receiver path and timeout", () => {
   );
 });
 
-test("omits non-string lifecycle history fields without crashing", () => {
+test("omits malformed lifecycle identity fields without guessing", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3725,7 +3760,9 @@ test("omits non-string lifecycle history fields without crashing", () => {
     ]),
   );
 
-  assert.deepEqual(entries, []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.interAgent?.title, "@unknown");
+  assert.equal(entries[0]?.interAgent?.primaryPath, "unknown");
 });
 
 test("does not render child completion envelopes in event-driven tools as multi-agent tools", () => {
@@ -5776,7 +5813,7 @@ test("preserves marker-like agent messages as visible message entries", () => {
   assert.equal(entries[0]?.text, markerText);
 });
 
-test("omits repeated standalone lifecycle notifications", () => {
+test("preserves repeated standalone lifecycle facts in chronology", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -5815,7 +5852,10 @@ test("omits repeated standalone lifecycle notifications", () => {
   );
   const cells = buildConversationCells(entries);
 
-  assert.deepEqual(cells, []);
+  assert.deepEqual(
+    cells.map((cell) => cell.id),
+    ["status-1", "status-2"],
+  );
 });
 
 test("renders completed image generation inline before the following assistant message", () => {

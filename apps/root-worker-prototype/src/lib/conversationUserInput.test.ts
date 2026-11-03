@@ -145,7 +145,8 @@ test("generated annotation wire projects only user comment and light source by d
 
   const display = annotationDisplayContent(annotation);
   assert.deepEqual(display, {
-    body: "Make this clearer.",
+    selections: ["Save button"],
+    comment: "Make this clearer.",
     sourceLabel: "Browser",
   });
   const serializedDisplay = JSON.stringify(display);

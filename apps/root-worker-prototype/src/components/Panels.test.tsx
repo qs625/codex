@@ -252,6 +252,7 @@ function renderConversationPanel(
         images: [],
         skills: [],
       }}
+      pendingComposerSnapshot={null}
       focusedConversationItem={null}
       goal={null}
       goalAction={null}
@@ -275,6 +276,7 @@ function renderConversationPanel(
       onOpenLocalFile={() => {}}
       onNavigateToAgent={() => {}}
       onPauseGoal={() => {}}
+      onEditDraftAnnotationComment={() => {}}
       onRemoveDraftAnnotation={() => {}}
       onRemoveDraftImage={() => {}}
       onRemoveDraftSkill={() => {}}
@@ -511,10 +513,69 @@ test("ConversationPanel renders browser annotations above the composer", () => {
 
   assert.match(markup, /Conversation annotations/);
   assert.match(markup, /Settings/);
-  assert.match(markup, /Tab browser-tab-1 · 1 selection/);
+  assert.match(markup, /Browser · 1 selection/);
+  assert.match(markup, /Save changes/);
   assert.match(markup, /Tighten this copy/);
   assert.match(markup, /Reopen annotation/);
+  assert.match(markup, /Edit comment for Save changes/);
   assert.match(markup, /Remove annotation/);
+});
+
+test("ConversationPanel distinguishes immutable sending annotations from editable suffix", () => {
+  const sending = {
+    version: 1 as const,
+    revision: 1,
+    id: "sending",
+    threadId: "thread-1",
+    source: {
+      type: "browser_dom" as const,
+      annotationSessionId: "session-1",
+      browserTabId: "tab-1",
+      page: { url: "https://example.com", title: "Example" },
+    },
+    comment: "Sending",
+    createdAtMs: 1,
+    selections: [
+      {
+        id: "selection-a",
+        summary: "A",
+        selectorHint: "#a",
+        role: null,
+        bounds: { x: 1, y: 2, width: 3, height: 4 },
+      },
+    ],
+  };
+  const suffix = {
+    ...sending,
+    id: "suffix",
+    comment: "Suffix",
+    selections: [{ ...sending.selections[0], id: "selection-b", summary: "B" }],
+  };
+  const markup = renderConversationPanel({
+    composerDraft: {
+      text: "",
+      images: [],
+      skills: [],
+      annotations: [sending, suffix],
+    },
+    pendingComposerSnapshot: {
+      text: "",
+      images: [],
+      skills: [],
+      annotations: [sending],
+    },
+  });
+
+  assert.match(markup, /Sending snapshot/);
+  assert.match(markup, /Unsent/);
+  assert.match(
+    markup,
+    /aria-label="Edit comment for A" disabled=""/,
+  );
+  assert.doesNotMatch(
+    markup,
+    /aria-label="Edit comment for B" disabled=""/,
+  );
 });
 
 test("ConversationPanel preserves App DOM ordinal gaps in the composer card", () => {
@@ -569,8 +630,8 @@ test("ConversationPanel preserves App DOM ordinal gaps in the composer card", ()
     },
   });
 
-  assert.match(markup, /#1 First target — First/);
-  assert.match(markup, /#3 Third target — Third/);
+  assert.match(markup, /#1 First target · #3 Third target/);
+  assert.match(markup, /#1 First\n#3 Third/);
   assert.doesNotMatch(markup, /#2/);
   assert.match(markup, /existing text/);
 });
