@@ -7275,18 +7275,13 @@ func mcpRunAction(
       session.policy = finalPolicy
     }
   } catch {
+    let failureEvidence = mcpActivationFailureEvidence(
+      error: "\(error)",
+      activation: foregroundLeaseActivation
+    )
+    rawEvidence = failureEvidence
     let reconciliationRequired =
-      foregroundLeaseActivation?["reconciliationRequired"] as? Bool == true
-    rawEvidence = [
-      "ok": false,
-      "dispatchAttempted": false,
-      "dispatched": false,
-      "error": "\(error)",
-      "foregroundLease": foregroundLeaseActivation as Any,
-      "retrySafe": reconciliationRequired ? false :
-        (foregroundLeaseActivation?["retrySafe"] as? Bool ?? true),
-      "reconciliationRequired": reconciliationRequired,
-    ]
+      failureEvidence["reconciliationRequired"] as? Bool == true
     status = reconciliationRequired ? "reconciliation-required" : "failed"
     errorMessage = "\(error)"
   }
@@ -7317,13 +7312,11 @@ func mcpRunAction(
       targetWindowId: targetWindowId
     )
     if var evidenceObject = evidence as? [String: Any] {
-      evidenceObject["foregroundLease"] = [
-        "activation": foregroundLeaseActivation as Any,
-        "settleWindowMs": 1_000,
-        "postTargetObservationCaptured": postObservationSucceeded,
-        "restoration": foregroundLeaseRestoration as Any,
-        "businessConsumptionAcknowledged": false,
-      ]
+      evidenceObject["foregroundLease"] = mcpForegroundLeaseEvidence(
+        activation: foregroundLeaseActivation,
+        restoration: foregroundLeaseRestoration,
+        postTargetObservationCaptured: postObservationSucceeded
+      )
       evidence = evidenceObject
     }
   }
@@ -7644,6 +7637,48 @@ func mcpActionEvidence(
     return rawEvidence
   }
   evidence["targetVisibility"] = before?["targetVisibility"] ?? "unknown"
+  return evidence
+}
+
+func mcpForegroundLeaseEvidence(
+  activation: [String: Any]?,
+  restoration: [String: Any]?,
+  postTargetObservationCaptured: Bool
+) -> [String: Any] {
+  var evidence: [String: Any] = [
+    "settleWindowMs": 1_000,
+    "postTargetObservationCaptured": postTargetObservationCaptured,
+    "businessConsumptionAcknowledged": false,
+  ]
+  if let activation {
+    evidence["activation"] = activation
+  }
+  if let restoration {
+    evidence["restoration"] = restoration
+  }
+  return evidence
+}
+
+func mcpActivationFailureEvidence(
+  error: String,
+  activation: [String: Any]?
+) -> [String: Any] {
+  let reconciliationRequired =
+    activation?["reconciliationRequired"] as? Bool == true
+  var evidence: [String: Any] = [
+    "ok": false,
+    "dispatchAttempted": false,
+    "dispatched": false,
+    "error": error,
+    "retrySafe": reconciliationRequired ? false :
+      (activation?["retrySafe"] as? Bool ?? true),
+    "reconciliationRequired": reconciliationRequired,
+  ]
+  if let activation {
+    evidence["foregroundLease"] = [
+      "activation": activation,
+    ]
+  }
   return evidence
 }
 
