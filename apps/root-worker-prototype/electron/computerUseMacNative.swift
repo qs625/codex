@@ -1793,6 +1793,7 @@ func activateExactWindowForBoundAction(
   windowId: Int,
   expectedGeometry: [String: Double],
   original: ExactWindowForegroundFact?,
+  coordinateActionPoint: CGPoint?,
   trustedOverlayPid: pid_t?,
   trustedOverlayWindowId: Int?
 ) -> (ok: Bool, evidence: [String: Any]) {
@@ -1819,14 +1820,28 @@ func activateExactWindowForBoundAction(
     )
   }
 
+  func visibilityProof() -> (ok: Bool, evidence: [String: Any]) {
+    if let coordinateActionPoint {
+      return exactWindowActionRegionVisibility(
+        targetPid: targetPid,
+        windowId: windowId,
+        bounds: geometry,
+        point: coordinateActionPoint,
+        trustedOverlayPid: trustedOverlayPid,
+        trustedOverlayWindowId: trustedOverlayWindowId
+      )
+    }
+    return exactWindowVisibility(
+      targetPid: targetPid,
+      windowId: windowId,
+      bounds: geometry,
+      trustedOverlayPid: trustedOverlayPid,
+      trustedOverlayWindowId: trustedOverlayWindowId
+    )
+  }
+
   let alreadyForeground = exactForegroundRecipient(target: target, windowId: windowId)
-  let alreadyVisible = exactWindowVisibility(
-    targetPid: targetPid,
-    windowId: windowId,
-    bounds: geometry,
-    trustedOverlayPid: trustedOverlayPid,
-    trustedOverlayWindowId: trustedOverlayWindowId
-  )
+  let alreadyVisible = visibilityProof()
   if alreadyForeground.ok && alreadyVisible.ok {
     return (
       true,
@@ -1850,13 +1865,7 @@ func activateExactWindowForBoundAction(
     _ = AXUIElementPerformAction(selection.element, kAXRaiseAction as CFString)
     targetProof = exactForegroundRecipient(target: target, windowId: windowId)
   }
-  let visibility = exactWindowVisibility(
-    targetPid: targetPid,
-    windowId: windowId,
-    bounds: geometry,
-    trustedOverlayPid: trustedOverlayPid,
-    trustedOverlayWindowId: trustedOverlayWindowId
-  )
+  let visibility = visibilityProof()
   let targetExact = targetStillMatches && targetProof.ok && visibility.ok
   let sourceExact = exactForegroundWindowFactMatches(original)
   let targetOwnsForeground =
@@ -1998,7 +2007,26 @@ func exactWindowPointVisibility(
       ]
     )
   }
+  return exactWindowPointVisibilityProof(
+    targetPid: targetPid,
+    windowId: windowId,
+    point: point,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId,
+    windows: windows
+  )
+}
+
+func exactWindowPointVisibilityProof(
+  targetPid: pid_t,
+  windowId: Int,
+  point: CGPoint,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?,
+  windows: [[String: Any]]
+) -> (ok: Bool, evidence: [String: Any]) {
   var topmostCoveringWindow: [String: Any]?
+  var ignoredSystemCursorSurfaceCount = 0
   for window in windows {
     let ownerPid = pid_t(number(window[kCGWindowOwnerPID as String]) ?? -1)
     let candidateWindowId = number(window[kCGWindowNumber as String]).map(Int.init)
@@ -2006,6 +2034,10 @@ func exactWindowPointVisibility(
       let trustedOverlayWindowId = trustedOverlayWindowId,
       ownerPid == trustedOverlayPid,
       candidateWindowId == trustedOverlayWindowId {
+      continue
+    }
+    if isNonOccludingSystemCursorSurface(window) {
+      ignoredSystemCursorSurfaceCount += 1
       continue
     }
     let alpha = number(window[kCGWindowAlpha as String]) ?? 1
@@ -2044,9 +2076,11 @@ func exactWindowPointVisibility(
       "topmostCoveringWindowId": coveringWindowId as Any,
       "trustedOverlayPid": trustedOverlayPid.map(Int.init) as Any,
       "trustedOverlayWindowId": trustedOverlayWindowId as Any,
+      "ignoredSystemCursorSurfaceCount": ignoredSystemCursorSurfaceCount,
       "verifiedBy": [
         "window-server-onscreen-order",
         "topmost-point-coverage",
+        "strict-system-cursor-surface-exclusion",
       ],
     ]
   )
@@ -2158,10 +2192,11 @@ func isNonOccludingSystemCursorSurface(_ window: [String: Any]) -> Bool {
   return true
 }
 
-func exactWindowVisibilityProof(
+func exactWindowOcclusionProof(
   targetPid: pid_t,
   windowId: Int,
   bounds: [String: Double],
+  actionRegion: CGRect?,
   trustedOverlayPid: pid_t?,
   trustedOverlayWindowId: Int?,
   windows: [[String: Any]],
@@ -2183,6 +2218,32 @@ func exactWindowVisibilityProof(
     )
   }
   let targetBounds = CGRect(x: x, y: y, width: width, height: height)
+  let proofRegion = actionRegion.map { $0.intersection(targetBounds) } ?? targetBounds
+  guard !proofRegion.isNull,
+    !proofRegion.isInfinite,
+    proofRegion.width > 0,
+    proofRegion.height > 0 else {
+    return (
+      false,
+      [
+        "verified": false,
+        "source": "window-server-z-order",
+        "reason": "The action visibility region must be positive and contained by the exact target window.",
+        "targetBounds": [
+          "x": targetBounds.minX,
+          "y": targetBounds.minY,
+          "width": targetBounds.width,
+          "height": targetBounds.height,
+        ],
+        "actionRegion": [
+          "x": proofRegion.minX,
+          "y": proofRegion.minY,
+          "width": proofRegion.width,
+          "height": proofRegion.height,
+        ],
+      ]
+    )
+  }
   guard screenFrames.contains(where: { $0.contains(targetBounds) }) else {
     return (
       false,
@@ -2195,6 +2256,7 @@ func exactWindowVisibilityProof(
   }
   var blockers: [[String: Any]] = []
   var ignoredSystemCursorSurfaceCount = 0
+  var nonOverlappingSurfaceCount = 0
   var foundTarget = false
   for window in windows {
     let ownerPid = Int(number(window[kCGWindowOwnerPID as String]) ?? -1)
@@ -2221,21 +2283,35 @@ func exactWindowVisibilityProof(
       let blockerWidth = number(rawBounds["Width"]),
       let blockerHeight = number(rawBounds["Height"]),
       blockerWidth > 0,
-      blockerHeight > 0,
-      CGRect(
+      blockerHeight > 0 else {
+      continue
+    }
+    let blockerBounds = CGRect(
         x: blockerX,
         y: blockerY,
         width: blockerWidth,
         height: blockerHeight
-      ).intersects(targetBounds) else {
+      )
+    guard blockerBounds.intersects(proofRegion) else {
+      nonOverlappingSurfaceCount += 1
       continue
     }
     blockers.append([
       "ownerPid": ownerPid,
       "windowId": candidateWindowId as Any,
+      "ownerName": window[kCGWindowOwnerName as String] as Any,
+      "bounds": [
+        "x": blockerBounds.minX,
+        "y": blockerBounds.minY,
+        "width": blockerBounds.width,
+        "height": blockerBounds.height,
+      ],
     ])
   }
   let verified = foundTarget && blockers.isEmpty
+  let proofKind = actionRegion == nil
+    ? "full-target-bounds"
+    : "coordinate-action-region"
   return (
     verified,
     [
@@ -2244,15 +2320,95 @@ func exactWindowVisibilityProof(
       "targetPid": Int(targetPid),
       "targetWindowId": windowId,
       "targetFound": foundTarget,
+      "proofKind": proofKind,
+      "targetBounds": [
+        "x": targetBounds.minX,
+        "y": targetBounds.minY,
+        "width": targetBounds.width,
+        "height": targetBounds.height,
+      ],
+      "actionRegion": [
+        "x": proofRegion.minX,
+        "y": proofRegion.minY,
+        "width": proofRegion.width,
+        "height": proofRegion.height,
+      ],
       "blockerCount": blockers.count,
       "blockers": Array(blockers.prefix(4)),
+      "nonOverlappingSurfaceCount": nonOverlappingSurfaceCount,
       "ignoredSystemCursorSurfaceCount": ignoredSystemCursorSurfaceCount,
       "verifiedBy": [
         "window-server-onscreen-order",
-        "full-target-bounds-occlusion-scan",
+        actionRegion == nil
+          ? "full-target-bounds-occlusion-scan"
+          : "coordinate-action-region-occlusion-scan",
         "single-display-containment",
       ],
     ]
+  )
+}
+
+func exactWindowVisibilityProof(
+  targetPid: pid_t,
+  windowId: Int,
+  bounds: [String: Double],
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?,
+  windows: [[String: Any]],
+  screenFrames: [CGRect]
+) -> (ok: Bool, evidence: [String: Any]) {
+  return exactWindowOcclusionProof(
+    targetPid: targetPid,
+    windowId: windowId,
+    bounds: bounds,
+    actionRegion: nil,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId,
+    windows: windows,
+    screenFrames: screenFrames
+  )
+}
+
+func coordinateActionRegion(around point: CGPoint) -> CGRect {
+  CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2)
+}
+
+func exactWindowActionRegionVisibilityProof(
+  targetPid: pid_t,
+  windowId: Int,
+  bounds: [String: Double],
+  point: CGPoint,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?,
+  windows: [[String: Any]],
+  screenFrames: [CGRect]
+) -> (ok: Bool, evidence: [String: Any]) {
+  guard let x = bounds["x"],
+    let y = bounds["y"],
+    let width = bounds["width"],
+    let height = bounds["height"],
+    width > 0,
+    height > 0,
+    CGRect(x: x, y: y, width: width, height: height).contains(point) else {
+    return (
+      false,
+      [
+        "verified": false,
+        "source": "window-server-z-order",
+        "reason": "The coordinate action point must be contained by the exact target window.",
+        "point": ["x": point.x, "y": point.y],
+      ]
+    )
+  }
+  return exactWindowOcclusionProof(
+    targetPid: targetPid,
+    windowId: windowId,
+    bounds: bounds,
+    actionRegion: coordinateActionRegion(around: point),
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId,
+    windows: windows,
+    screenFrames: screenFrames
   )
 }
 
@@ -2292,6 +2448,40 @@ func exactWindowVisibility(
     targetPid: targetPid,
     windowId: windowId,
     bounds: bounds,
+    trustedOverlayPid: trustedOverlayPid,
+    trustedOverlayWindowId: trustedOverlayWindowId,
+    windows: windows,
+    screenFrames: quartzDisplayBounds()
+  )
+}
+
+func exactWindowActionRegionVisibility(
+  targetPid: pid_t,
+  windowId: Int,
+  bounds: [String: Double],
+  point: CGPoint,
+  trustedOverlayPid: pid_t?,
+  trustedOverlayWindowId: Int?
+) -> (ok: Bool, evidence: [String: Any]) {
+  guard CGPreflightScreenCaptureAccess(),
+    let windows = CGWindowListCopyWindowInfo(
+      [.optionOnScreenOnly, .excludeDesktopElements],
+      kCGNullWindowID
+    ) as? [[String: Any]] else {
+    return (
+      false,
+      [
+        "verified": false,
+        "source": "window-server-z-order",
+        "reason": "Screen Recording permission and WindowServer ordering are required.",
+      ]
+    )
+  }
+  return exactWindowActionRegionVisibilityProof(
+    targetPid: targetPid,
+    windowId: windowId,
+    bounds: bounds,
+    point: point,
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId,
     windows: windows,
@@ -3124,10 +3314,11 @@ func verifiedCoordinateFallback(
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId
   )
-  let initialVisibility = exactWindowVisibility(
+  let initialVisibility = exactWindowActionRegionVisibility(
     targetPid: target.processIdentifier,
     windowId: windowId,
     bounds: bounds,
+    point: point,
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId
   )
@@ -3172,10 +3363,11 @@ func verifiedCoordinateFallback(
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId
   )
-  let dispatchVisibility = exactWindowVisibility(
+  let dispatchVisibility = exactWindowActionRegionVisibility(
     targetPid: target.processIdentifier,
     windowId: windowId,
     bounds: bounds,
+    point: point,
     trustedOverlayPid: trustedOverlayPid,
     trustedOverlayWindowId: trustedOverlayWindowId
   )
@@ -5957,12 +6149,18 @@ func mcpRunAction(
         "width": expectedWidth,
         "height": expectedHeight,
       ]
+      let coordinateActionPoint = actionType == "click"
+        ? mcpPoint(normalized).map {
+          CGPoint(x: $0["x"] ?? 0, y: $0["y"] ?? 0)
+        }
+        : nil
       let activation = activateExactWindowForBoundAction(
         targetPid: targetPid,
         bundleIdentifier: bundleIdentifier,
         windowId: targetWindowId,
         expectedGeometry: expectedGeometry,
         original: foregroundLeaseOriginal,
+        coordinateActionPoint: coordinateActionPoint,
         trustedOverlayPid: number(session.overlay["hostProcessIdentifier"]).map(pid_t.init),
         trustedOverlayWindowId: number(session.overlay["hostWindowId"]).map(Int.init)
       )
@@ -8770,7 +8968,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "name": "computer.act",
       "description": "Run a typed Computer Use action through the shared safety policy, permission gate, and audit trail.",
       "inputSchema": objectSchema([
-        "action": ["type": "object", "description": "Computer Use action. A bound click from a fresh observation may acquire a temporary exact-window foreground lease, revalidate identity, geometry, and full visibility, prefer semantic AX, and narrowly use the existing coordinate fallback. Bound keyboard actions may use the same lease; unbound keyboard actions never activate another app. typeText sends one bounded Unicode event payload; key/pressKey support Enter, Escape, Tab, arrows, delete, space, and mapped keys; hotkey adds command/shift/option/control modifiers. Keyboard fallback still requires unchanged geometry, full-window WindowServer visibility, Accessibility and Screen Recording permissions, secure input disabled, and stable recipient proof before/after. The lease captures target post-action evidence before conditionally restoring the original exact window, and never moves the system cursor. pressText remains a semantic text-match press; setText and selectText remain target-bound Accessibility actions; supported confirmText uses AXConfirm. Paste and unsupported pointer actions fail closed with a typed unsupported result. A successful dispatch or one-second UI settle window never claims application or business-layer consumption.", "additionalProperties": true],
+        "action": ["type": "object", "description": "Computer Use action. A bound click from a fresh observation may acquire a temporary exact-window foreground lease, revalidate identity and geometry, prove its bounded coordinate action region is unoccluded, prefer semantic AX, and narrowly use the existing coordinate fallback. Bound keyboard actions may use the same lease; unbound keyboard actions never activate another app. typeText sends one bounded Unicode event payload; key/pressKey support Enter, Escape, Tab, arrows, delete, space, and mapped keys; hotkey adds command/shift/option/control modifiers. Keyboard fallback still requires unchanged geometry, full-window WindowServer visibility, Accessibility and Screen Recording permissions, secure input disabled, and stable recipient proof before/after. The lease captures target post-action evidence before conditionally restoring the original exact window, and never moves the system cursor. pressText remains a semantic text-match press; setText and selectText remain target-bound Accessibility actions; supported confirmText uses AXConfirm. Paste and unsupported pointer actions fail closed with a typed unsupported result. A successful dispatch or one-second UI settle window never claims application or business-layer consumption.", "additionalProperties": true],
         "sessionId": stringSchema("Session id returned by computer.start_session."),
         "bindingToken": stringSchema("Opaque binding token returned by computer.bind_app."),
         "observationId": stringSchema("Observation id returned for the current binding generation. Required for coordinate and keyboard actions."),
