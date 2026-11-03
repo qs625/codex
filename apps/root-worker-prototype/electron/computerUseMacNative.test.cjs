@@ -657,7 +657,26 @@ test("Swift act transactions own controlled activation and one best-effort sourc
     runSource,
     /usleep\(1_000_000\)[\s\S]*reason: foregroundLeaseActivation == nil[\s\S]*"post-action-target-settle"[\s\S]*mcpPostActionVisualFeedback\(/,
   );
-  assert.match(runSource, /"businessConsumptionAcknowledged": false/);
+  assert.match(
+    runSource,
+    /mcpForegroundLeaseEvidence\([\s\S]*activation: foregroundLeaseActivation[\s\S]*restoration: foregroundLeaseRestoration/,
+  );
+  assert.match(
+    runSource,
+    /let failureEvidence = mcpActivationFailureEvidence\([\s\S]*activation: foregroundLeaseActivation[\s\S]*rawEvidence = failureEvidence/,
+  );
+  assert.doesNotMatch(
+    runSource,
+    /foregroundLeaseActivation as Any|foregroundLeaseRestoration as Any/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpForegroundLeaseEvidence\([\s\S]*if let activation \{[\s\S]*evidence\["activation"\] = activation[\s\S]*if let restoration \{[\s\S]*evidence\["restoration"\] = restoration/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpActivationFailureEvidence\([\s\S]*if let activation \{[\s\S]*evidence\["foregroundLease"\] = \[[\s\S]*"activation": activation/,
+  );
   assert.match(
     helperSource,
     /func mcpActCapability\([\s\S]*restoreForegroundAtEnd: false[\s\S]*restoreSourceAfterBoundAction\([\s\S]*"foregroundRestoration": restoration/,
@@ -2280,54 +2299,53 @@ struct Probe {
       "error": "no safe target-bound implementation",
       "state": result["state"] as Any,
     ])
+    let activationFailureFact: [String: Any] = [
+      "code": "activation-reconciliation-required",
+      "retrySafe": false,
+      "reconciliationRequired": true,
+      "targetEverOwnedForeground": true,
+      "foreground": [
+        "resolution": "target",
+        "systemFocusedPid": 7,
+        "workspaceFrontmostPid": 4242,
+        "disagreement": true,
+        "verifiedBy": [
+          "workspace-frontmost-application",
+          "foreground-source-transition",
+        ],
+      ],
+      "timing": [
+        "requestTimeoutMs": 1_000,
+        "proofWindowMs": 1_000,
+        "totalCapMs": 2_200,
+        "firstTargetObservedMs": 1_640,
+        "completedMs": 1_820,
+      ],
+      "request": [
+        "jxa": [
+          "backend": "jxa-unique-bundle",
+          "status": "permission-denied",
+          "code": "activation-jxa-automation-permission-denied",
+          "exited": true,
+          "permissionClassification": "denied",
+          "targetPid": 4242,
+          "requestStartMs": 0,
+          "requestEndMs": 820,
+        ],
+      ],
+    ]
+    let serializedActivationFailure = mcpActivationFailureEvidence(
+      error: "McpServerError(code: -32602, message: activation failed)",
+      activation: activationFailureFact
+    )
+    let serializedActivationFailureIsJson =
+      JSONSerialization.isValidJSONObject(serializedActivationFailure)
     let compactActivationFailure = mcpCompactResult([
       "ok": false,
       "tool": "computer.act",
       "status": "reconciliation-required",
       "action": ["type": "click"],
-      "evidence": [
-        "ok": false,
-        "dispatched": false,
-        "retrySafe": false,
-        "reconciliationRequired": true,
-        "foregroundLease": [
-          "activation": [
-            "code": "activation-reconciliation-required",
-            "retrySafe": false,
-            "reconciliationRequired": true,
-            "targetEverOwnedForeground": true,
-            "foreground": [
-              "resolution": "target",
-              "systemFocusedPid": 7,
-              "workspaceFrontmostPid": 4242,
-              "disagreement": true,
-              "verifiedBy": [
-                "workspace-frontmost-application",
-                "foreground-source-transition",
-              ],
-            ],
-            "timing": [
-              "requestTimeoutMs": 1_000,
-              "proofWindowMs": 1_000,
-              "totalCapMs": 2_200,
-              "firstTargetObservedMs": 1_640,
-              "completedMs": 1_820,
-            ],
-            "request": [
-              "jxa": [
-                "backend": "jxa-unique-bundle",
-                "status": "permission-denied",
-                "code": "activation-jxa-automation-permission-denied",
-                "exited": true,
-                "permissionClassification": "denied",
-                "targetPid": 4242,
-                "requestStartMs": 0,
-                "requestEndMs": 820,
-              ],
-            ],
-          ],
-        ],
-      ],
+      "evidence": serializedActivationFailure,
     ])
     let activationEssential = mcpEssentialCompactFacts(compactActivationFailure)
     let activationSafety = activationEssential["activation"]
@@ -3501,6 +3519,7 @@ struct Probe {
       ],
       "activationEssential": activationEssential,
       "activationSafety": activationSafety as Any,
+      "serializedActivationFailureIsJson": serializedActivationFailureIsJson,
       "activationBudgetCompact": activationBudgetCompact,
       "activationBudgetCompactBytes": try jsonBytes(activationBudgetCompact),
       "longCompactBytes": try jsonBytes(longCompact),
@@ -4600,6 +4619,7 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.contractSamples.failure.recipient, undefined);
   const activation =
     output.contractSamples.activationFailure.activation;
+  assert.equal(output.serializedActivationFailureIsJson, true);
   assert.equal(activation.targetEverOwnedForeground, true);
   assert.deepEqual(activation.foreground, {
     disagreement: true,
