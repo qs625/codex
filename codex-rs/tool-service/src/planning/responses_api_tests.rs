@@ -4,6 +4,7 @@ use super::ResponsesApiNamespaceTool;
 use super::ResponsesApiTool;
 use super::dynamic_tool_to_responses_api_tool;
 use super::mcp_tool_to_deferred_responses_api_tool;
+use super::mcp_tool_to_responses_api_tool;
 use super::tool_definition_to_responses_api_tool;
 use crate::JsonSchema;
 use crate::ToolDefinition;
@@ -129,6 +130,59 @@ fn mcp_tool_to_deferred_responses_api_tool_sets_defer_loading() {
             output_schema: None,
         }
     );
+}
+
+#[test]
+fn computer_act_schema_converts_for_responses_api() {
+    let tool = McpTool {
+        name: "computer.act".to_string(),
+        title: None,
+        description: Some("Run one action or a bounded batch.".to_string()),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "observationId": {"type": "string"},
+                "action": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                    },
+                    "minItems": 1,
+                    "maxItems": 16
+                }
+            },
+            "required": ["observationId"],
+            "additionalProperties": false
+        }),
+        output_schema: None,
+        annotations: None,
+        execution: None,
+        icons: None,
+        meta: None,
+    };
+
+    let converted = mcp_tool_to_responses_api_tool(
+        &ToolName::namespaced("mcp__computer_use__", "computer_act"),
+        &tool,
+    )
+    .expect("computer.act schema should convert");
+
+    assert_eq!(converted.name, "computer_act");
+    let parameters =
+        serde_json::to_value(&converted.parameters).expect("serialize converted parameters");
+    assert_eq!(parameters["type"], json!("object"));
+    assert_eq!(parameters["required"], json!(["observationId"]));
+    assert_eq!(
+        parameters["properties"]["observationId"]["type"],
+        json!("string")
+    );
+    assert_eq!(parameters["properties"]["action"]["type"], json!("object"));
+    assert_eq!(parameters["properties"]["actions"]["type"], json!("array"));
 }
 
 #[test]

@@ -33,6 +33,7 @@ use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
 use tool_service_api::ToolOutput;
 use tool_service_api::ToolPayload;
+use tracing::warn;
 
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
@@ -174,10 +175,22 @@ pub(crate) async fn dispatch(
 fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
     let tool_name = tool.canonical_tool_name();
     let namespace_name = tool_name.namespace.as_ref()?;
-    let function = if deferred {
-        mcp_tool_to_deferred_responses_api_tool(&tool_name, &tool.tool).ok()?
+    let conversion = if deferred {
+        mcp_tool_to_deferred_responses_api_tool(&tool_name, &tool.tool)
     } else {
-        mcp_tool_to_responses_api_tool(&tool_name, &tool.tool).ok()?
+        mcp_tool_to_responses_api_tool(&tool_name, &tool.tool)
+    };
+    let function = match conversion {
+        Ok(function) => function,
+        Err(error) => {
+            warn!(
+                server_name = %tool.server_name,
+                tool_name = %tool.tool.name,
+                error = %error,
+                "skipping MCP tool with an invalid input schema"
+            );
+            return None;
+        }
     };
     let description = tool
         .namespace_description
@@ -248,6 +261,80 @@ async fn dispatch_mcp_tool_call(
         original_image_detail_supported: turn.can_request_original_image_detail(),
         truncation_policy: turn.truncation_policy(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mcp_types::McpTool;
+    use serde_json::json;
+
+    fn computer_tool(name: &str, callable_name: &str, input_schema: Value) -> ToolInfo {
+        ToolInfo {
+            server_name: "computer-use".to_string(),
+            supports_parallel_tool_calls: false,
+            server_origin: None,
+            callable_name: callable_name.to_string(),
+            callable_namespace: "mcp__computer_use__".to_string(),
+            namespace_description: None,
+            tool: McpTool::new(name, format!("Computer Use tool: {name}"), input_schema),
+            connector_id: None,
+            connector_name: None,
+            plugin_display_names: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn exposes_all_three_computer_use_tools_with_convertible_act_schema() {
+        let tools = [
+            computer_tool(
+                "computer.inventory",
+                "computer_inventory",
+                json!({"type": "object", "properties": {}}),
+            ),
+            computer_tool(
+                "computer.observe",
+                "computer_observe",
+                json!({
+                    "type": "object",
+                    "properties": {"targetRef": {"type": "string"}},
+                    "required": ["targetRef"],
+                    "additionalProperties": false
+                }),
+            ),
+            computer_tool(
+                "computer.act",
+                "computer_act",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "observationId": {"type": "string"},
+                        "action": {"type": "object", "additionalProperties": true},
+                        "actions": {
+                            "type": "array",
+                            "items": {"type": "object", "additionalProperties": true},
+                            "minItems": 1,
+                            "maxItems": 16
+                        }
+                    },
+                    "required": ["observationId"],
+                    "additionalProperties": false
+                }),
+            ),
+        ];
+
+        let specs = tools
+            .iter()
+            .filter_map(|tool| tool_info_to_spec(tool, false))
+            .collect::<Vec<_>>();
+
+        assert_eq!(specs.len(), 3);
+        assert!(
+            specs
+                .iter()
+                .all(|spec| matches!(spec, ToolSpec::Namespace(_)))
+        );
+    }
 }
 
 async fn dispatch_list_mcp_resources(

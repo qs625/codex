@@ -323,7 +323,10 @@ async fn rmcp_client_can_list_and_call_computer_use_helper() -> anyhow::Result<(
         .find(|tool| tool.name == "computer.act")
         .expect("computer.act should be exposed");
     let act_schema = serde_json::to_value(&act.input_schema)?;
-    assert_eq!(act_schema["oneOf"].as_array().map(Vec::len), Some(2));
+    assert_eq!(act_schema["required"], json!(["observationId"]));
+    assert!(act_schema.get("oneOf").is_none());
+    assert_eq!(act_schema["properties"]["actions"]["minItems"], json!(1));
+    assert_eq!(act_schema["properties"]["actions"]["maxItems"], json!(16));
     let act_annotations = act
         .annotations
         .as_ref()

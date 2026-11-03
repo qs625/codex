@@ -9402,7 +9402,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
         "destructiveHint": true,
         "openWorldHint": true,
       ],
-      "inputSchema": exclusiveActionSchema([
+      "inputSchema": objectSchema([
         "observationId": stringSchema("Opaque fresh observation capability returned by computer.observe."),
         "action": ["type": "object", "description": "One typed Computer Use action. For setText/selectText, elementIndex is scoped to this observation generation.", "additionalProperties": true],
         "actions": [
@@ -9412,24 +9412,9 @@ func mcpToolDefinitions() -> [[String: Any]] {
           "minItems": 1,
           "maxItems": maxMcpBatchActions,
         ],
-      ]),
+      ], required: ["observationId"]),
     ],
   ]
-}
-
-func exclusiveActionSchema(_ properties: [String: Any]) -> [String: Any] {
-  var schema = objectSchema(properties, required: ["observationId"])
-  schema["oneOf"] = [
-    [
-      "required": ["action"],
-      "not": ["required": ["actions"]],
-    ],
-    [
-      "required": ["actions"],
-      "not": ["required": ["action"]],
-    ],
-  ]
-  return schema
 }
 
 func objectSchema(_ properties: [String: Any], required: [String] = []) -> [String: Any] {
