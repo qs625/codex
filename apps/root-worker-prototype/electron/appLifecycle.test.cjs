@@ -451,6 +451,7 @@ test("complete candidate selection exits with the capsule switch code", async ()
       },
     },
     async updateArtifacts() {
+      events.push({ type: "build" });
       return {
         ok: true,
         activationId: "candidate-1",
@@ -458,6 +459,10 @@ test("complete candidate selection exits with the capsule switch code", async ()
         releaseId: `sha256:${"a".repeat(64)}`,
         manifest: { target: { os: "darwin", arch: "arm64" } },
       };
+    },
+    async prepareComputerUseForRestart() {
+      events.push({ type: "computer-use-prepare" });
+      return { blocked: false, admissionMode: "ready" };
     },
     async gracefulShutdownAppServer(reason) {
       events.push({ type: "shutdown", reason });
@@ -484,6 +489,8 @@ test("complete candidate selection exits with the capsule switch code", async ()
     events.map((event) => event.type),
     [
       "status",
+      "build",
+      "computer-use-prepare",
       "select",
       "status",
       "handoff-ready",
@@ -505,7 +512,7 @@ test("complete candidate selection exits with the capsule switch code", async ()
       },
     },
   });
-  assert.deepEqual(events[1], {
+  assert.deepEqual(events[3], {
     type: "select",
     request: {
       activationId: "candidate-1",
@@ -513,7 +520,7 @@ test("complete candidate selection exits with the capsule switch code", async ()
       reason: "update",
     },
   });
-  assert.deepEqual(events[2], {
+  assert.deepEqual(events[4], {
     type: "status",
     status: {
       lifecycle: {
@@ -526,13 +533,13 @@ test("complete candidate selection exits with the capsule switch code", async ()
       },
     },
   });
-  assert.deepEqual(events[4], {
+  assert.deepEqual(events[6], {
     type: "arm",
     request: { activationId: "candidate-1" },
   });
-  assert.equal(events[5].status.lifecycle.phase, "shuttingDownAppServer");
-  assert.deepEqual(events[6], { type: "shutdown", reason: "update" });
-  assert.deepEqual(events[3], {
+  assert.equal(events[7].status.lifecycle.phase, "shuttingDownAppServer");
+  assert.deepEqual(events[8], { type: "shutdown", reason: "update" });
+  assert.deepEqual(events[5], {
     type: "handoff-ready",
     expectation: {
       activationId: "candidate-1",
@@ -540,6 +547,102 @@ test("complete candidate selection exits with the capsule switch code", async ()
       sourceGeneration: null,
     },
   });
+});
+
+test("nonterminal Computer Use scope blocks before selection and app-server shutdown", async () => {
+  const events = [];
+  const cleaned = [];
+  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
+    async resolvePlan() {
+      return {};
+    },
+    runtimeLauncher: {
+      supported: true,
+      async selectCandidate() {
+        events.push("select");
+      },
+      async armCandidate() {
+        events.push("arm");
+      },
+    },
+    async updateArtifacts() {
+      events.push("build");
+      return {
+        ok: true,
+        activationId: "candidate-1",
+        incomingRoot: "/tmp/incoming/candidate-1",
+        releaseId: "release-1",
+      };
+    },
+    async prepareComputerUseForRestart() {
+      events.push("computer-use-prepare");
+      return {
+        blocked: true,
+        admissionMode: "recovery-blocked",
+        recovery: {
+          status: "stopping",
+          scopeRef: "opaque",
+          requestedStop: true,
+          quitTakeover: true,
+        },
+      };
+    },
+    async gracefulShutdownAppServer() {
+      events.push("shutdown");
+    },
+    async cleanupPreparedArtifact(target) {
+      cleaned.push(target);
+    },
+  });
+
+  const result = await lifecycle.requestUpdateAndRelaunch("update");
+
+  assert.equal(result.ok, false);
+  assert.equal(result.blocked, true);
+  assert.equal(result.code, "computer-use-scope-nonterminal");
+  assert.equal(result.recovery.status, "stopping");
+  assert.equal(result.recovery.quitTakeover, true);
+  assert.deepEqual(events, ["build", "computer-use-prepare"]);
+  assert.deepEqual(cleaned, ["/tmp/incoming/candidate-1"]);
+});
+
+test("Computer Use restart preparation failure propagates before selection", async () => {
+  const events = [];
+  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
+    async resolvePlan() {
+      return {};
+    },
+    runtimeLauncher: {
+      supported: true,
+      async selectCandidate() {
+        events.push("select");
+      },
+    },
+    async updateArtifacts() {
+      events.push("build");
+      return {
+        ok: true,
+        activationId: "candidate-1",
+        releaseId: "release-1",
+      };
+    },
+    async prepareComputerUseForRestart() {
+      events.push("computer-use-prepare");
+      const error = new Error("scope controller unavailable");
+      error.code = "scope-controller-unavailable";
+      throw error;
+    },
+    async gracefulShutdownAppServer() {
+      events.push("shutdown");
+    },
+  });
+
+  const result = await lifecycle.requestUpdateAndRelaunch("update");
+
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "scope-controller-unavailable");
+  assert.match(result.reason, /scope controller unavailable/);
+  assert.deepEqual(events, ["build", "computer-use-prepare"]);
 });
 
 test("armed candidate keeps supervised ownership when app-server prepare persistence throws", async () => {

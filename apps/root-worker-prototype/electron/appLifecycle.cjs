@@ -263,6 +263,7 @@ function createInstalledArtifactUpdateLifecycleAdapter({
   runCommand = runLifecycleCommand,
   broadcastStatus,
   gracefulShutdownAppServer,
+  prepareComputerUseForRestart,
   logger = console,
 } = {}) {
   let inFlight = null;
@@ -282,6 +283,7 @@ function createInstalledArtifactUpdateLifecycleAdapter({
         appExit,
         cleanupPreparedArtifact,
         gracefulShutdownAppServer,
+        prepareComputerUseForRestart,
         resolvePlan,
         runtimeLauncher,
         updateArtifacts,
@@ -317,6 +319,7 @@ async function resolveAndRunInstalledArtifactUpdate({
   runCommand,
   broadcastStatus,
   gracefulShutdownAppServer,
+  prepareComputerUseForRestart,
   logger,
   reason,
   requestId,
@@ -367,6 +370,7 @@ async function resolveAndRunInstalledArtifactUpdate({
     markExpectedRestartHandoffReady,
     markRuntimeRestartPrepared,
     gracefulShutdownAppServer,
+    prepareComputerUseForRestart,
   });
 }
 
@@ -380,6 +384,7 @@ async function runInstalledArtifactUpdate({
   runCommand,
   broadcastStatus,
   gracefulShutdownAppServer,
+  prepareComputerUseForRestart,
   logger,
   reason,
   requestId,
@@ -416,6 +421,22 @@ async function runInstalledArtifactUpdate({
       throw new Error(
         update?.reason ?? "Runtime Capsule production did not complete",
       );
+    }
+    if (typeof prepareComputerUseForRestart === "function") {
+      const preparation = await prepareComputerUseForRestart({
+        activationId: update.activationId,
+        releaseId: update.releaseId,
+        requestId,
+      });
+      if (preparation?.blocked === true) {
+        const blocked = new Error(
+          "Runtime restart is blocked by a nonterminal Computer Use scope",
+        );
+        blocked.code = "computer-use-scope-nonterminal";
+        blocked.blocked = true;
+        blocked.recovery = preparation.recovery ?? null;
+        throw blocked;
+      }
     }
     if (!runtimeLauncher?.supported) {
       throw new Error("Runtime Capsule launcher is unavailable");
@@ -751,6 +772,9 @@ function installedUpdateFailure(
     releaseId: update?.releaseId ?? null,
     inPlace: false,
     partial: Boolean(error?.partial),
+    blocked: Boolean(error?.blocked),
+    ...(error?.code ? { code: error.code } : {}),
+    ...(error?.recovery ? { recovery: error.recovery } : {}),
     relaunching: false,
     reloaded: false,
     updated: Boolean(error?.updated),

@@ -5,10 +5,14 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const {
+  appendBoundedLineFrames,
+} = require("./boundedLineFraming.cjs");
 
 const COMPUTER_USE_OVERLAY_SOCKET_ENV =
   "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH";
 const DEFAULT_OVERLAY_BRIDGE_TIMEOUT_MS = 3000;
+const MAX_OVERLAY_BRIDGE_MESSAGE_BYTES = 256 * 1024;
 
 function defaultComputerUseOverlaySocketPath({
   tmpDir = os.tmpdir(),
@@ -25,6 +29,7 @@ function defaultComputerUseOverlaySocketPath({
 function createComputerUseOverlayBridgeServer({
   socketPath = defaultComputerUseOverlaySocketPath(),
   overlayControllerFactory,
+  scopeRequest = null,
   beforeUpdate = null,
   logger = console,
 } = {}) {
@@ -34,6 +39,7 @@ function createComputerUseOverlayBridgeServer({
   let controller = null;
   let server = null;
   let started = false;
+  const activeSockets = new Set();
 
   async function controllerForRequest() {
     if (!controller) {
@@ -56,6 +62,13 @@ function createComputerUseOverlayBridgeServer({
       const result = await controller?.destroy?.(message.payload ?? {});
       return result ?? { available: true, visible: false, destroyed: true };
     }
+    if (message.type === "scope") {
+      if (typeof scopeRequest !== "function") {
+        throw new Error("Computer Use scope controller is unavailable");
+      }
+      validateScopeBridgeMessage(message);
+      return await scopeRequest(message.operation, message.arguments);
+    }
     throw new Error(`Unsupported overlay bridge message: ${String(message.type)}`);
   }
 
@@ -65,14 +78,25 @@ function createComputerUseOverlayBridgeServer({
     }
     prepareOverlaySocketPath(socketPath);
     server = net.createServer((socket) => {
-      let buffer = "";
-      socket.setEncoding("utf8");
+      let buffer = Buffer.alloc(0);
+      activeSockets.add(socket);
+      socket.once("close", () => activeSockets.delete(socket));
       socket.on("data", (chunk) => {
-        buffer += chunk;
-        while (buffer.includes("\n")) {
-          const index = buffer.indexOf("\n");
-          const line = buffer.slice(0, index);
-          buffer = buffer.slice(index + 1);
+        let decoded;
+        try {
+          decoded = appendBoundedLineFrames(
+            buffer,
+            chunk,
+            MAX_OVERLAY_BRIDGE_MESSAGE_BYTES,
+            "Computer Use bridge request is too large",
+          );
+        } catch {
+          socket.destroy();
+          return;
+        }
+        buffer = decoded.remainder;
+        for (const frame of decoded.frames) {
+          const line = frame.toString("utf8");
           if (!line.trim()) {
             continue;
           }
@@ -100,8 +124,19 @@ function createComputerUseOverlayBridgeServer({
     if (!server) {
       return;
     }
-    await new Promise((resolve) => server.close(() => resolve()));
+    const closingServer = server;
     server = null;
+    for (const socket of activeSockets) {
+      socket.destroy();
+    }
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 1_000);
+      timer.unref?.();
+      closingServer.close(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
     started = false;
     try {
       fs.rmSync(socketPath, { force: true });
@@ -110,11 +145,75 @@ function createComputerUseOverlayBridgeServer({
 
   return {
     close,
+    async destroyOverlay(payload = { force: true }) {
+      const result = await controller?.destroy?.(payload);
+      return result ?? { available: true, visible: false, destroyed: true };
+    },
     get socketPath() {
       return socketPath;
     },
     start,
   };
+}
+
+function validateScopeBridgeMessage(message) {
+  const id = message?.id;
+  if (
+    typeof id !== "string" ||
+    id.length < 1 ||
+    id.length > 128 ||
+    !/^[A-Za-z0-9:._-]+$/.test(id)
+  ) {
+    throw new Error("Invalid Computer Use scope request id");
+  }
+  const operation = message?.operation;
+  const schemas = {
+    observe: {
+      allowed: new Set(["scopeRef", "query", "maxMatches"]),
+      valid: (args) => typeof args.scopeRef === "string",
+    },
+    start: {
+      allowed: new Set(["targetRef", "prepareForeground"]),
+      valid: (args) =>
+        typeof args.targetRef === "string" &&
+        (args.prepareForeground === undefined ||
+          typeof args.prepareForeground === "boolean"),
+    },
+    act: {
+      allowed: new Set(["scopeRef", "action", "actions"]),
+      valid: (args) =>
+        typeof args.scopeRef === "string" &&
+        (isPlainObject(args.action) !== Array.isArray(args.actions)),
+    },
+    stop: {
+      allowed: new Set(["scopeRef"]),
+      valid: (args) => typeof args.scopeRef === "string",
+    },
+  };
+  const schema = schemas[operation];
+  if (!schema) {
+    throw new Error("Unsupported Computer Use scope bridge operation");
+  }
+  const args = message?.arguments;
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    throw new Error("Computer Use scope bridge arguments must be an object");
+  }
+  if (
+    Object.keys(args).some((key) => !schema.allowed.has(key)) ||
+    !schema.valid(args)
+  ) {
+    throw new Error("Invalid Computer Use scope bridge arguments");
+  }
+  if (
+    Buffer.byteLength(JSON.stringify(message), "utf8") >
+    MAX_OVERLAY_BRIDGE_MESSAGE_BYTES
+  ) {
+    throw new Error("Computer Use scope bridge request is too large");
+  }
+}
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 function createComputerUseOverlayBridgeClient({
@@ -229,6 +328,7 @@ async function respondToLine(socket, line, handler) {
       `${JSON.stringify({
         id: message?.id ?? null,
         ok: false,
+        code: error?.code ?? null,
         error: errorMessage(error),
       })}\n`,
     );
@@ -294,6 +394,8 @@ function errorMessage(error) {
 
 module.exports = {
   COMPUTER_USE_OVERLAY_SOCKET_ENV,
+  MAX_OVERLAY_BRIDGE_MESSAGE_BYTES,
   createComputerUseOverlayBridgeClient,
   createComputerUseOverlayBridgeServer,
+  validateScopeBridgeMessage,
 };

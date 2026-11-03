@@ -632,7 +632,7 @@ mod tests {
                 json!({
                     "type": "object",
                     "properties": {
-                        "targetRef": {"type": "string"},
+                        "scopeRef": {"type": "string"},
                         "action": {"type": "object", "additionalProperties": true},
                         "actions": {
                             "type": "array",
@@ -641,7 +641,7 @@ mod tests {
                             "maxItems": 16
                         }
                     },
-                    "required": ["targetRef"],
+                    "required": ["scopeRef"],
                     "additionalProperties": false
                 }),
             ),

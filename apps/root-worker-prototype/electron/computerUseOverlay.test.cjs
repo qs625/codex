@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
@@ -14,7 +15,141 @@ const {
 const {
   createComputerUseOverlayBridgeClient,
   createComputerUseOverlayBridgeServer,
+  MAX_OVERLAY_BRIDGE_MESSAGE_BYTES,
+  validateScopeBridgeMessage,
 } = require("./computerUseOverlayBridge.cjs");
+
+test("scope bridge accepts only bounded allowlisted controller requests", () => {
+  assert.doesNotThrow(() =>
+    validateScopeBridgeMessage({
+      id: "request-1",
+      type: "scope",
+      operation: "observe",
+      arguments: { scopeRef: "opaque" },
+    }),
+  );
+  assert.throws(
+    () =>
+      validateScopeBridgeMessage({
+        id: "request-2",
+        type: "scope",
+        operation: "exec",
+        arguments: {},
+      }),
+    /Unsupported Computer Use scope bridge operation/,
+  );
+  assert.throws(
+    () =>
+      validateScopeBridgeMessage({
+        id: "../request",
+        type: "scope",
+        operation: "observe",
+        arguments: {},
+      }),
+    /Invalid Computer Use scope request id/,
+  );
+});
+
+test("overlay bridge bounds unterminated input and closes held sockets", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "overlay-bounded-"));
+  const socketPath = path.join(root, "bridge.sock");
+  const bridge = createComputerUseOverlayBridgeServer({
+    socketPath,
+    overlayControllerFactory: async () => ({
+      destroy: async () => ({ destroyed: true }),
+      update: async () => ({ visible: true }),
+    }),
+  });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  await bridge.start();
+  const socket = net.createConnection(socketPath);
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+  });
+  socket.on("error", () => {});
+  socket.write(Buffer.alloc(MAX_OVERLAY_BRIDGE_MESSAGE_BYTES + 1, "x"));
+  await new Promise((resolve) => socket.once("close", resolve));
+
+  const held = net.createConnection(socketPath);
+  await new Promise((resolve, reject) => {
+    held.once("connect", resolve);
+    held.once("error", reject);
+  });
+  const heldClosed = new Promise((resolve) => held.once("close", resolve));
+  await bridge.close();
+  await heldClosed;
+  assert.equal(held.destroyed, true);
+});
+
+test("scope bridge reconnects to the same controller-owned scope", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "scope-reconnect-"));
+  const socketPath = path.join(root, "bridge.sock");
+  const calls = [];
+  const bridge = createComputerUseOverlayBridgeServer({
+    socketPath,
+    overlayControllerFactory: async () => ({
+      destroy: async () => ({ available: true, destroyed: true }),
+      update: async () => ({ available: true, visible: true }),
+    }),
+    scopeRequest: async (operation, argumentsValue) => {
+      calls.push({ operation, arguments: argumentsValue });
+      return {
+        tool: `computer.${operation}`,
+        scopeRef: argumentsValue.scopeRef,
+        controllerGeneration: "generation-a",
+      };
+    },
+  });
+  t.after(async () => {
+    await bridge.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  await bridge.start();
+
+  async function reconnectingRequest(id, operation, argumentsValue) {
+    return await new Promise((resolve, reject) => {
+      const socket = net.createConnection(socketPath);
+      let buffer = "";
+      socket.setEncoding("utf8");
+      socket.once("error", reject);
+      socket.on("data", (chunk) => {
+        buffer += chunk;
+        if (!buffer.includes("\n")) {
+          return;
+        }
+        socket.end();
+        resolve(JSON.parse(buffer.slice(0, buffer.indexOf("\n"))));
+      });
+      socket.once("connect", () => {
+        socket.write(`${JSON.stringify({
+          id,
+          type: "scope",
+          operation,
+          arguments: argumentsValue,
+        })}\n`);
+      });
+    });
+  }
+
+  const scopeRef = "same-scope";
+  for (const operation of ["observe", "act", "stop"]) {
+    const response = await reconnectingRequest(
+      `request-${operation}`,
+      operation,
+      operation === "act"
+        ? { scopeRef, action: { type: "move", x: 1, y: 1 } }
+        : { scopeRef },
+    );
+    assert.equal(response.ok, true);
+    assert.equal(response.scopeRef, scopeRef);
+    assert.equal(response.controllerGeneration, "generation-a");
+  }
+  assert.deepEqual(
+    calls.map(({ operation }) => operation),
+    ["observe", "act", "stop"],
+  );
+});
 
 async function waitForOverlayTest(predicate) {
   for (let attempt = 0; attempt < 20; attempt += 1) {

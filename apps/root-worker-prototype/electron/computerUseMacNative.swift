@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import CryptoKit
 import Darwin
 import Foundation
 import ScreenCaptureKit
@@ -5761,10 +5762,33 @@ func mcpOverlayRequest(_ message: [String: Any]) -> [String: Any] {
     return [
       "available": false,
       "visible": false,
+      "code": response["code"] as Any,
       "reason": response["error"] ?? "Overlay bridge rejected the update.",
     ]
   }
   return response
+}
+
+func mcpScopeBridgeRequest(
+  operation: String,
+  arguments: [String: Any]
+) throws -> [String: Any] {
+  let response = mcpOverlayRequest([
+    "type": "scope",
+    "operation": operation,
+    "arguments": arguments,
+  ])
+  guard response["available"] as? Bool != false else {
+    throw McpServerError(
+      code: number(response["code"]).map(Int.init) ?? -32010,
+      message: response["reason"] as? String ??
+        "Computer Use scope controller is unavailable"
+    )
+  }
+  var result = response
+  result.removeValue(forKey: "id")
+  result.removeValue(forKey: "ok")
+  return formatMcpToolResult(result)
 }
 
 func mcpPoint(_ value: Any?) -> [String: Double]? {
@@ -6446,7 +6470,25 @@ func mcpObserveCapability(
   )
 }
 
-func mcpActions(_ args: [String: Any]) throws -> [[String: Any]] {
+func mcpObserveExactFive(_ args: [String: Any]) throws -> [String: Any] {
+  let targetRef = args["targetRef"] as? String
+  let scopeRef = args["scopeRef"] as? String
+  guard (targetRef == nil) != (scopeRef == nil) else {
+    throw McpServerError(
+      code: -32602,
+      message: "Exactly one of targetRef or scopeRef is required"
+    )
+  }
+  if scopeRef != nil {
+    return try mcpScopeBridgeRequest(operation: "observe", arguments: args)
+  }
+  return try mcpObserveCapability(args)
+}
+
+func mcpActions(
+  _ args: [String: Any],
+  allowComponentRefSelector: Bool = false
+) throws -> [[String: Any]] {
   let single = args["action"] as? [String: Any]
   let batch = args["actions"] as? [[String: Any]]
   guard (single == nil) != (batch == nil) else {
@@ -6472,7 +6514,13 @@ func mcpActions(_ args: [String: Any]) throws -> [[String: Any]] {
         message: "elementIndex is not supported; use a stable query selector or coordinates"
       )
     }
-    _ = try normalizeMcpAction(action)
+    var validationAction = action
+    if allowComponentRefSelector,
+      action["componentRef"] is String,
+      action["query"] == nil {
+      validationAction["query"] = "__component_ref__"
+    }
+    _ = try normalizeMcpAction(validationAction)
   }
   return actions
 }
@@ -6631,9 +6679,22 @@ func handleMcpMessageV2(
         "inventory": inventory,
       ])
     case "computer.observe":
-      return try mcpObserveCapability(args)
+      return try mcpObserveExactFive(args)
+    case "computer.start":
+      return try mcpScopeBridgeRequest(operation: "start", arguments: args)
     case "computer.act":
-      return try mcpActCapability(args, state: state)
+      guard args["targetRef"] == nil, args["scopeRef"] is String else {
+        throw McpServerError(
+          code: -32602,
+          message: "computer.act requires scopeRef; targetRef is not supported"
+        )
+      }
+      _ = try scopeRequiredRef(args)
+      _ = try mcpActions(args, allowComponentRefSelector: true)
+      return try mcpScopeBridgeRequest(operation: "act", arguments: args)
+    case "computer.stop":
+      _ = try scopeRequiredRef(args)
+      return try mcpScopeBridgeRequest(operation: "stop", arguments: args)
     default:
       throw McpServerError(
         code: -32601,
@@ -6839,7 +6900,7 @@ func mcpValidateBindingGuard(
   _ bindingGuard: [String: Any],
   session: McpComputerUseSession
 ) throws {
-  guard let expiresAtMs = number(bindingGuard["expiresAtMs"]).map(Int64.init),
+  guard let expiresAtMs = bindingGuard["expiresAtMs"] as? Int64,
     expiresAtMs >= nowUnixTimestampMs() else {
     throw McpServerError(code: -32602, message: "Expired Computer Use targetRef")
   }
@@ -7069,7 +7130,8 @@ func mcpRunAction(
   bindingGuard: [String: Any]? = nil,
   postActionVisualMode: String = "auto",
   foregroundSource: ForegroundSourceLease? = nil,
-  restoreForegroundAtEnd: Bool = true
+  restoreForegroundAtEnd: Bool = true,
+  allowForegroundActivation: Bool = true
 ) throws -> [String: Any] {
   guard !session.hasActiveLease else {
     throw McpServerError(code: -32602, message: "Computer Use session is busy with an active action")
@@ -7078,9 +7140,9 @@ func mcpRunAction(
   defer { session.hasActiveLease = false }
   let normalized = try normalizeMcpAction(action)
   let actionType = normalized["type"] as? String ?? ""
+  let requiresForegroundInput = scopeActionRequiresForeground(actionType)
   let foregroundLeaseEligible = bindingGuard != nil &&
-    (actionType == "click" ||
-      ["type", "typeText", "key", "pressKey", "hotkey"].contains(actionType))
+    requiresForegroundInput && allowForegroundActivation
   var foregroundLeaseOriginal: ForegroundSourceLease?
   var foregroundLeaseTargetPid: pid_t?
   var foregroundLeaseTargetWindowId: Int?
@@ -7180,6 +7242,21 @@ func mcpRunAction(
   var errorMessage: String?
   var finalPolicy = policy
   do {
+    if requiresForegroundInput && !allowForegroundActivation {
+      guard let identity = session.bindingIdentity,
+        let targetPid = number(identity["processIdentifier"]).map(pid_t.init),
+        let targetWindowId = number(identity["windowId"]).map(Int.init),
+        let target = NSWorkspace.shared.runningApplications.first(where: {
+          $0.processIdentifier == targetPid
+        }),
+        exactForegroundRecipient(target: target, windowId: targetWindowId).ok
+      else {
+        throw McpServerError(
+          code: -32013,
+          message: "Foreground input lost exact-ready proof before dispatch"
+        )
+      }
+    }
     if foregroundLeaseEligible {
       guard let identity = session.bindingIdentity,
         let targetPid = number(identity["processIdentifier"]).map(pid_t.init),
@@ -7416,6 +7493,13 @@ func mcpRunAction(
     "permissions": mcpPermissions(from: session.observation),
     "state": session.state(),
   ]
+}
+
+func scopeActionRequiresForeground(_ actionType: String) -> Bool {
+  Set([
+    "click", "doubleClick", "rightClick", "scroll", "drag",
+    "type", "typeText", "key", "pressKey", "hotkey", "paste",
+  ]).contains(actionType)
 }
 
 func mcpPostActionVisualFeedback(
@@ -8743,6 +8827,11 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
     "tool": result["tool"] ?? "computer.unknown",
     "status": result["status"] ?? "unknown",
   ]
+  mcpAssign(&compact, "scopeRef", result["scopeRef"])
+  mcpAssign(&compact, "foreground", result["foreground"])
+  if let scalarState = result["state"] as? String {
+    compact["state"] = scalarState
+  }
   mcpAssign(&compact, "sequence", observation?["sequence"] ?? state?["sequence"])
   mcpAssign(&compact, "error", result["error"])
   let tool = result["tool"] as? String ?? ""
@@ -8766,6 +8855,14 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   case "computer.observe":
     compact["observation"] = mcpCompactObservation(state, observation: observation)
     mcpAssign(&compact, "matches", result["matches"])
+    mcpAssign(&compact, "scopeRef", result["scopeRef"])
+    mcpAssign(&compact, "recoveryOnly", result["recoveryOnly"])
+    mcpAssign(&compact, "actAllowed", result["actAllowed"])
+  case "computer.start", "computer.stop":
+    mcpAssign(&compact, "overlay", result["overlay"])
+    mcpAssign(&compact, "terminal", result["terminal"])
+    mcpAssign(&compact, "openIntent", result["openIntent"])
+    mcpAssign(&compact, "openCommitted", result["openCommitted"])
   case "computer.act":
     let action = result["action"] as? [String: Any]
     if let action {
@@ -9183,11 +9280,12 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
   if value["binding"] != nil {
     return mcpEnforceAppInterfaceCompactBudget(value)
   }
-  let firstPass = mcpBoundCompactValue(
+  var firstPass = mcpBoundCompactValue(
     value,
     stringLimit: 160,
     arrayLimit: 8
   ) as? [String: Any] ?? value
+  firstPass = mcpRestoreOpaqueCapabilities(original: value, bounded: firstPass)
   if mcpJsonByteCount(firstPass) <= mcpCompactBudgetBytes {
     return firstPass
   }
@@ -9196,6 +9294,10 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
     stringLimit: 100,
     arrayLimit: 1
   ) as? [String: Any] ?? firstPass
+  secondPass = mcpRestoreOpaqueCapabilities(
+    original: firstPass,
+    bounded: secondPass
+  )
   for key in [
     "observation",
     "overlay",
@@ -9203,6 +9305,19 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
     "limitations",
   ] where mcpJsonByteCount(secondPass) > mcpCompactBudgetBytes {
     secondPass.removeValue(forKey: key)
+  }
+  if mcpJsonByteCount(secondPass) > mcpCompactBudgetBytes,
+    secondPass["tool"] as? String == "computer.observe",
+    let matches = secondPass["matches"] as? [[String: Any]] {
+    let capabilityOnlyMatches = matches.compactMap { match -> [String: Any]? in
+      guard let componentRef = match["componentRef"] as? String else {
+        return nil
+      }
+      return ["componentRef": componentRef]
+    }
+    if !capabilityOnlyMatches.isEmpty {
+      secondPass["matches"] = capabilityOnlyMatches
+    }
   }
   if mcpJsonByteCount(secondPass) <= mcpCompactBudgetBytes {
     return mcpPrunedJsonObject(secondPass)
@@ -9214,6 +9329,8 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
     "status": secondPass["status"] ?? "unknown",
   ]
   for key in [
+    "recoveryOnly",
+    "actAllowed",
     "binding",
     "sequence",
     "action",
@@ -9246,6 +9363,45 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
     boundedFallback,
     budgetBytes: mcpCompactBudgetBytes
   )
+}
+
+func mcpRestoreOpaqueCapabilities(
+  original: [String: Any],
+  bounded: [String: Any]
+) -> [String: Any] {
+  let capabilityKeys = Set(["componentRef", "targetRef", "scopeRef"])
+  var restored = bounded
+  for (key, boundedValue) in bounded {
+    guard let originalValue = original[key] else {
+      continue
+    }
+    if capabilityKeys.contains(key),
+      let capability = originalValue as? String {
+      restored[key] = capability
+      continue
+    }
+    if let originalObject = originalValue as? [String: Any],
+      let boundedObject = boundedValue as? [String: Any] {
+      restored[key] = mcpRestoreOpaqueCapabilities(
+        original: originalObject,
+        bounded: boundedObject
+      )
+      continue
+    }
+    if let originalArray = originalValue as? [[String: Any]],
+      let boundedArray = boundedValue as? [[String: Any]] {
+      restored[key] = boundedArray.enumerated().map { index, item in
+        guard index < originalArray.count else {
+          return item
+        }
+        return mcpRestoreOpaqueCapabilities(
+          original: originalArray[index],
+          bounded: item
+        )
+      }
+    }
+  }
+  return restored
 }
 
 func mcpEnforceAppInterfaceCompactBudget(_ value: [String: Any]) -> [String: Any] {
@@ -9344,7 +9500,7 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
     "tool": value["tool"] ?? "computer.unknown",
     "status": value["status"] ?? "unknown",
   ]
-  for key in ["sequence", "error"] {
+  for key in ["sequence", "error", "recoveryOnly", "actAllowed"] {
     mcpAssign(&essential, key, value[key])
   }
   mcpAssign(&essential, "activation", value["activation"])
@@ -9531,6 +9687,8 @@ func mcpFitEssentialFactsToBudget(
     "tool": value["tool"] ?? "computer.unknown",
     "status": value["status"] ?? "unknown",
   ]
+  mcpAssign(&safetyMinimal, "recoveryOnly", essential["recoveryOnly"])
+  mcpAssign(&safetyMinimal, "actAllowed", essential["actAllowed"])
   mcpAssign(&safetyMinimal, "action", essential["action"])
   mcpAssign(&safetyMinimal, "binding", essential["binding"])
   mcpAssign(&safetyMinimal, "policy", essential["policy"])
@@ -10030,6 +10188,1268 @@ func mcpJsonValue(_ value: Any?) -> Any {
   return "\(value)"
 }
 
+let scopeControllerMaxLeaseBytes = 64 * 1024
+let scopeControllerStates = Set([
+  "ready", "activating", "stopping", "stopped", "reconciliation",
+])
+
+final class ScopeControllerRuntime {
+  let leasePath: String
+  let controllerGeneration: String
+  private let lock = NSLock()
+  private var lease: [String: Any]?
+  private var recoveryError: String?
+  private var watcherEstablished = false
+  private var activeSession: McpComputerUseSession?
+  private var activeTarget: McpTargetCapability?
+  private var sourceLease: ForegroundSourceLease?
+  private var tombstoneScopeRef: String?
+  private var watcherGeneration: UInt64 = 0
+  private var recoveredAuthority = false
+  private let componentMacKey = SymmetricKey(size: .bits256)
+
+  init(leasePath: String) {
+    self.leasePath = leasePath
+    self.controllerGeneration = scopeRandomCapability()
+    do {
+      lease = try scopeLoadLease(path: leasePath)
+    } catch {
+      recoveryError = "\(error)"
+    }
+    if lease != nil {
+      recoveredAuthority = true
+      recoverActiveScope()
+    }
+    watcherEstablished = true
+  }
+
+  private func recoverActiveScope() {
+    guard let record = lease,
+      let identity = record["identity"] as? [String: Any],
+      let bundle = identity["bundleIdentifier"] as? String,
+      let pid = number(identity["pid"]).map(pid_t.init),
+      let startedAt = number(identity["processStartedAtMs"]).map(Int64.init),
+      let windowId = number(identity["windowId"]).map(Int.init),
+      let geometry = identity["geometry"] as? [String: Any]
+    else {
+      recoveryError = "Computer Use recovery lease identity is incomplete"
+      return
+    }
+    let target = McpTargetCapability(
+      processIdentifier: pid,
+      processStartedAtMs: startedAt,
+      bundleIdentifier: bundle,
+      windowId: windowId,
+      geometry: geometry,
+      issuedAtMs: record["createdAtMs"] as? Int64 ?? 1,
+      expiresAtMs: Int64.max
+    )
+    let session = McpComputerUseSession(
+      id: "recovery-\(UUID().uuidString)",
+      args: [
+        "app": bundle,
+        "pid": Int(pid),
+        "windowId": windowId,
+        "includeScreenshotData": false,
+        "includePerception": true,
+        "perceptionLimit": 80,
+        "axDetail": "bounded",
+      ]
+    )
+    activeTarget = target
+    if record["openIntent"] as? Bool == true &&
+      record["openCommitted"] as? Bool != true {
+      var reconciled = record
+      reconciled["state"] = "reconciliation"
+      lease = reconciled
+    }
+    if let source = record["source"] as? [String: Any],
+      let sourcePid = number(source["pid"]).map(pid_t.init),
+      let sourceBundle = source["bundleIdentifier"] as? String {
+      let sourceWindowId = number(source["windowId"]).map(Int.init)
+      let selection = sourceWindowId.flatMap {
+        preferredWindow(pid: sourcePid, explicitWindowId: $0)
+      }
+      sourceLease = ForegroundSourceLease(
+        processIdentifier: sourcePid,
+        bundleIdentifier: sourceBundle,
+        windowId: sourceWindowId,
+        geometry: source["geometry"] as? [String: Double],
+        element: selection?.element,
+        identityKind: source["identityKind"] as? String ?? "application"
+      )
+    }
+    if observeMcpSession(session, reason: "scope-recovery"),
+      let observed = mcpExactBindingIdentity(session.observation) {
+      session.bindingToken = record["scopeRef"] as? String
+      session.bindingIdentity = observed
+      activeSession = session
+    }
+    startScopeWatcher()
+  }
+
+  func handle(operation: String, arguments: [String: Any]) throws -> [String: Any] {
+    lock.lock()
+    defer { lock.unlock() }
+    switch operation {
+    case "handshake":
+      guard number(arguments["protocolVersion"]).map(Int.init) == 1 else {
+        throw McpServerError(code: -32602, message: "Unsupported scope controller protocol")
+      }
+      return handshake()
+    case "observe":
+      return try observe(arguments)
+    case "stop":
+      return try requestStop(arguments, quitTakeover: false)
+    case "prepareQuitTakeover":
+      return try prepareQuitTakeover()
+    case "prepareRestart":
+      return [
+        "blocked": leaseIsNonterminal,
+        "admissionMode": leaseIsNonterminal ? "recovery-blocked" : "ready",
+        "recovery": recoveryFact(),
+      ]
+    case "start", "act":
+      if operation == "start" {
+        return try startScope(arguments)
+      }
+      return try actScope(arguments)
+    default:
+      throw McpServerError(code: -32601, message: "Unsupported scope controller operation")
+    }
+  }
+
+  private var leaseIsNonterminal: Bool {
+    if recoveryError != nil {
+      return true
+    }
+    guard let state = lease?["state"] as? String else {
+      return false
+    }
+    return state != "stopped"
+  }
+
+  private func handshake() -> [String: Any] {
+    [
+      "protocolVersion": 1,
+      "controllerGeneration": controllerGeneration,
+      "admissionMode": leaseIsNonterminal ? "recovery-blocked" : "ready",
+      "watcherEstablished": watcherEstablished,
+      "recovery": recoveryFact(),
+    ]
+  }
+
+  private func recoveryFact() -> Any {
+    if let recoveryError = recoveryError {
+      return [
+        "status": "reconciliation",
+        "reason": recoveryError,
+        "leaseReadable": false,
+      ]
+    }
+    guard let lease = lease else {
+      return NSNull()
+    }
+    return [
+      "status": lease["state"] ?? "reconciliation",
+      "scopeRef": lease["scopeRef"] ?? NSNull(),
+      "requestedStop": lease["requestedStop"] ?? false,
+      "quitTakeover": lease["quitTakeover"] ?? false,
+      "openIntent": lease["openIntent"] ?? false,
+      "openCommitted": lease["openCommitted"] ?? false,
+      "updatedAtMs": lease["updatedAtMs"] ?? NSNull(),
+    ]
+  }
+
+  private func observe(_ arguments: [String: Any]) throws -> [String: Any] {
+    let requested = try scopeRequiredRef(arguments)
+    if requested == tombstoneScopeRef {
+      return [
+        "ok": true, "tool": "computer.observe", "status": "completed",
+        "scopeRef": requested,
+        "state": "stopped",
+        "terminal": true,
+        "actAllowed": false,
+      ]
+    }
+    guard recoveryError == nil,
+      let lease = lease,
+      lease["scopeRef"] as? String == requested
+    else {
+      throw McpServerError(code: -32602, message: "Unknown or stale Computer Use scopeRef")
+    }
+    var result: [String: Any] = [
+      "ok": true,
+      "tool": "computer.observe",
+      "status": "completed",
+      "scopeRef": requested,
+      "state": lease["state"] ?? "reconciliation",
+      "recoveryOnly": recoveredAuthority || activeSession == nil,
+      "actAllowed": !recoveredAuthority && activeSession != nil &&
+        (lease["state"] as? String == "ready"),
+      "foreground": scopeForegroundFact(),
+      "observation": activeSession?.observation as Any,
+      "overlay": activeSession?.overlay as Any,
+      "recovery": recoveryFact(),
+    ]
+    if let query = arguments["query"] as? String,
+      !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      let session = activeSession,
+      let geometry = mcpWindowGeometry(session.bindingIdentity) {
+      let matchResult = mcpFindText(
+        query: query,
+        maxMatches: boundedMcpInt(
+          arguments["maxMatches"],
+          fallback: 20,
+          min: 1,
+          max: 20
+        ),
+        session: session
+      )
+      result["query"] = query
+      let matches = matchResult["matches"] as? [[String: Any]] ?? []
+      result["matches"] = matches.compactMap { match -> [String: Any]? in
+        guard let fingerprint = mcpElementPropertyFingerprint(
+          match,
+          windowGeometry: geometry
+        ) else {
+          return nil
+        }
+        var issued = match
+        issued["componentRef"] = try? scopeEncodeComponentRef(
+          fingerprint: fingerprint,
+          generation: controllerGeneration,
+          key: componentMacKey
+        )
+        return issued
+      }
+    }
+    return result
+  }
+
+  private func startScope(_ arguments: [String: Any]) throws -> [String: Any] {
+    guard recoveryError == nil, !leaseIsNonterminal, activeSession == nil else {
+      throw McpServerError(
+        code: -32010,
+        message: "Computer Use start is blocked by a nonterminal scope or recovery"
+      )
+    }
+    let targetRef = try mcpRequiredString(arguments["targetRef"], "targetRef")
+    let prepareForeground = arguments["prepareForeground"] as? Bool ?? false
+    let target = try mcpRequireTargetCapability(targetRef)
+    let session = try mcpBoundSession(
+      targetRef: targetRef,
+      target: target,
+      reason: "scope-start"
+    )
+    let scopeRef = scopeRandomCapability()
+    let generation = scopeRandomCapability()
+    let source = foregroundSourceLease()
+    let center: [String: Double] = [
+      "x": (number(target.geometry["x"]) ?? 0) +
+        (number(target.geometry["width"]) ?? 0) / 2,
+      "y": (number(target.geometry["y"]) ?? 0) +
+        (number(target.geometry["height"]) ?? 0) / 2,
+    ]
+    session.status = prepareForeground ? "activating" : "ready"
+    var record: [String: Any] = [
+      "version": 1,
+      "generation": generation,
+      "scopeRef": scopeRef,
+      "identity": [
+        "bundleIdentifier": target.bundleIdentifier,
+        "pid": Int(target.processIdentifier),
+        "processStartedAtMs": target.processStartedAtMs,
+        "windowId": target.windowId,
+        "geometry": target.geometry,
+      ],
+      "source": scopeSourceFact(source),
+      "openIntent": false,
+      "openCommitted": false,
+      "requestedStop": false,
+      "quitTakeover": false,
+      "state": prepareForeground ? "activating" : "ready",
+      "foreground": [
+        "status": prepareForeground ? "pending" : "not-requested",
+      ],
+      "createdAtMs": nowUnixTimestampMs(),
+      "updatedAtMs": nowUnixTimestampMs(),
+    ]
+    try persistScopeLease(record)
+    lease = record
+    recoveredAuthority = false
+    activeSession = session
+    activeTarget = target
+    sourceLease = source
+    tombstoneScopeRef = nil
+    let published = mcpPublishOverlay(
+      session,
+      point: center,
+      actionType: "scope-start",
+      actionState: session.status,
+      method: "scope",
+      recordMovement: false
+    )
+    guard published["visible"] as? Bool == true else {
+      mcpDestroyOverlay(session)
+      record["state"] = "stopped"
+      record["updatedAtMs"] = nowUnixTimestampMs()
+      try persistScopeLease(record)
+      try removeTerminalScopeLease(record)
+      lease = nil
+      activeSession = nil
+      activeTarget = nil
+      sourceLease = nil
+      throw McpServerError(code: -32014, message: "Computer Use scope overlay could not be published")
+    }
+    if prepareForeground {
+      record["openIntent"] = true
+      record["openIntentAtMs"] = nowUnixTimestampMs()
+      record["updatedAtMs"] = nowUnixTimestampMs()
+      do {
+        try persistScopeLease(record)
+      } catch {
+        mcpDestroyOverlay(session)
+        record["state"] = "reconciliation"
+        lease = record
+        startScopeWatcher()
+        throw McpServerError(
+          code: -32020,
+          message: "Computer Use activation intent persistence failed; scope requires reconciliation: \(scopeRef)"
+        )
+      }
+      lease = record
+      let process = Process()
+      process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+      guard let exactApplication = NSWorkspace.shared.runningApplications.first(where: {
+        $0.processIdentifier == target.processIdentifier &&
+          $0.bundleIdentifier == target.bundleIdentifier &&
+          mcpProcessStartedAtMs($0) == target.processStartedAtMs
+      }) else {
+        record["state"] = "stopped"
+        record["openOutcome"] = "target-stale-before-spawn"
+        record["updatedAtMs"] = nowUnixTimestampMs()
+        mcpDestroyOverlay(session)
+        do {
+          try persistScopeLease(record)
+          try removeTerminalScopeLease(record)
+        } catch {
+          var reconciled = lease ?? record
+          reconciled["state"] = "reconciliation"
+          reconciled["targetStaleBeforeSpawn"] = true
+          reconciled["updatedAtMs"] = nowUnixTimestampMs()
+          lease = reconciled
+          recoveredAuthority = true
+          startScopeWatcher()
+          throw error
+        }
+        tombstoneScopeRef = scopeRef
+        activeSession = nil
+        activeTarget = nil
+        sourceLease = nil
+        lease = nil
+        throw McpServerError(
+          code: -32012,
+          message: "Computer Use target became stale before activation"
+        )
+      }
+      process.arguments = exactApplication.bundleURL.map { [$0.path] } ??
+        ["-b", target.bundleIdentifier]
+      do {
+        try process.run()
+      } catch {
+        record["state"] = "stopped"
+        record["openOutcome"] = "spawn-failed"
+        record["openError"] = "\(error)"
+        record["updatedAtMs"] = nowUnixTimestampMs()
+        try persistScopeLease(record)
+        mcpDestroyOverlay(session)
+        tombstoneScopeRef = scopeRef
+        activeSession = nil
+        activeTarget = nil
+        sourceLease = nil
+        lease = nil
+        try removeTerminalScopeLease(record)
+        throw McpServerError(
+          code: -32011,
+          message: "Computer Use activation request could not be started"
+        )
+      }
+      record["openCommitted"] = true
+      record["openCommittedAtMs"] = nowUnixTimestampMs()
+      record["openRequestPid"] = Int(process.processIdentifier)
+      record["openOutcome"] = "spawned"
+      record["updatedAtMs"] = nowUnixTimestampMs()
+      do {
+        try persistScopeLease(record)
+        lease = record
+      } catch {
+        record["state"] = "reconciliation"
+        lease = record
+        startScopeWatcher()
+        throw McpServerError(
+          code: -32020,
+          message: "Computer Use activation was issued but commitment persistence is ambiguous; scopeRef=\(scopeRef)"
+        )
+      }
+      startScopeWatcher()
+    }
+    return [
+      "ok": true,
+      "tool": "computer.start",
+      "status": "completed",
+      "scopeRef": scopeRef,
+      "state": record["state"] as Any,
+      "foreground": record["foreground"] as Any,
+      "overlay": session.overlay,
+      "openIntent": record["openIntent"] as Any,
+      "openCommitted": record["openCommitted"] as Any,
+    ]
+  }
+
+  private func actScope(_ arguments: [String: Any]) throws -> [String: Any] {
+    let requested = try scopeRequiredRef(arguments)
+    guard recoveryError == nil,
+      let currentLease = lease,
+      currentLease["scopeRef"] as? String == requested,
+      currentLease["state"] as? String == "ready",
+      !recoveredAuthority,
+      let session = activeSession,
+      let target = activeTarget
+    else {
+      throw McpServerError(code: -32010, message: "Computer Use scope is not act-enabled")
+    }
+    let actions = try mcpActions(
+      arguments,
+      allowComponentRefSelector: true
+    )
+    guard observeMcpSession(session, reason: "scope-act") else {
+      throw McpServerError(code: -32012, message: "Computer Use scope target is stale")
+    }
+    let needsForeground = actions.contains {
+      guard let type = $0["type"] as? String else { return false }
+      return scopeActionRequiresForeground(type)
+    }
+    if needsForeground && !scopeExactForeground(target) {
+      throw McpServerError(
+        code: -32013,
+        message: "Foreground input requires an exact-ready Computer Use scope"
+      )
+    }
+    let prepared = try actions.map { action -> ([String: Any], [String: Any]) in
+      var resolvedAction = action
+      var componentFingerprint: [String: Any]?
+      if let componentRef = action["componentRef"] as? String {
+        componentFingerprint = try scopeDecodeComponentRef(
+          componentRef,
+          expectedGeneration: controllerGeneration,
+          key: componentMacKey
+        )
+        resolvedAction.removeValue(forKey: "componentRef")
+        if resolvedAction["query"] == nil {
+          guard let query = scopeComponentQuery(componentFingerprint) else {
+            throw McpServerError(
+              code: -32602,
+              message: "The referenced Accessibility component has no stable semantic selector"
+            )
+          }
+          resolvedAction["query"] = query
+        }
+      }
+      let prepared = try mcpPrepareBoundAction(
+        resolvedAction,
+        target: target,
+        session: session
+      )
+      var guardFact = prepared.1
+      guardFact["expiresAtMs"] = Int64.max
+      if let componentFingerprint = componentFingerprint,
+        let geometry = mcpWindowGeometry(session.bindingIdentity),
+        let candidates = (session.observation?["perception"] as? [String: Any])?[
+          "accessibilityElements"
+        ] as? [[String: Any]],
+        let unique = scopeUniqueComponent(
+          fingerprint: componentFingerprint,
+          candidates: candidates,
+          geometry: geometry
+        ) {
+        guardFact["element"] = unique
+        guardFact["elementGeometry"] = geometry
+      } else if componentFingerprint != nil {
+        throw McpServerError(
+          code: -32602,
+          message: "The referenced Accessibility component is stale or ambiguous"
+        )
+      }
+      return (prepared.0, guardFact)
+    }
+    var steps: [[String: Any]] = []
+    for item in prepared {
+      let step = try mcpRunAction(
+        item.0,
+        session: session,
+        bindingGuard: item.1,
+        postActionVisualMode: "auto",
+        foregroundSource: nil,
+        restoreForegroundAtEnd: false,
+        allowForegroundActivation: false
+      )
+      steps.append(step)
+      if step["status"] as? String != "completed" {
+        break
+      }
+    }
+    return [
+      "ok": steps.count == actions.count &&
+        steps.allSatisfy { $0["status"] as? String == "completed" },
+      "tool": "computer.act",
+      "status": steps.count == actions.count ? "completed" : "stopped",
+      "scopeRef": requested,
+      "state": "ready",
+      "steps": steps,
+      "overlay": session.overlay,
+      "foreground": scopeForegroundFact(),
+    ]
+  }
+
+  private func requestStop(
+    _ arguments: [String: Any],
+    quitTakeover: Bool
+  ) throws -> [String: Any] {
+    let requested = try scopeRequiredRef(arguments)
+    if requested == tombstoneScopeRef {
+      return [
+        "ok": true, "tool": "computer.stop", "status": "completed",
+        "scopeRef": requested,
+        "state": "stopped",
+        "terminal": true,
+        "idempotent": true,
+      ]
+    }
+    guard recoveryError == nil,
+      var current = lease,
+      current["scopeRef"] as? String == requested
+    else {
+      throw McpServerError(code: -32602, message: "Unknown or stale Computer Use scopeRef")
+    }
+    current["requestedStop"] = true
+    current["requestedStopAtMs"] = nowUnixTimestampMs()
+    current["updatedAtMs"] = nowUnixTimestampMs()
+    if quitTakeover {
+      current["quitTakeover"] = true
+    }
+    let committed = current["openCommitted"] as? Bool == true
+    let targetAlreadyArrived = current["state"] as? String == "ready"
+    let manualSwitchAfterArrival = committed && targetAlreadyArrived &&
+      activeTarget.map { !scopeExactForeground($0) } == true
+    current["state"] = committed && !manualSwitchAfterArrival
+      ? "stopping"
+      : "stopped"
+    activeSession.map { mcpDestroyOverlay($0) }
+    try persistScopeLease(current)
+    lease = current
+    if !committed || manualSwitchAfterArrival {
+      try removeTerminalScopeLease(current)
+      lease = nil
+      tombstoneScopeRef = requested
+      activeSession = nil
+      activeTarget = nil
+      sourceLease = nil
+    } else {
+      startScopeWatcher()
+    }
+    return [
+      "ok": true,
+      "tool": "computer.stop",
+      "status": "completed",
+      "scopeRef": requested,
+      "state": current["state"] as Any,
+      "terminal": !committed || manualSwitchAfterArrival,
+      "quitTakeover": quitTakeover,
+    ]
+  }
+
+  private func prepareQuitTakeover() throws -> [String: Any] {
+    guard recoveryError == nil else {
+      return [
+        "flushed": false,
+        "takeoverAcknowledged": false,
+        "takeoverDurable": false,
+        "terminal": false,
+        "recovery": recoveryFact(),
+      ]
+    }
+    guard let scopeRef = lease?["scopeRef"] as? String else {
+      return [
+        "flushed": true,
+        "takeoverAcknowledged": true,
+        "takeoverDurable": true,
+        "terminal": true,
+      ]
+    }
+    var result = try requestStop(["scopeRef": scopeRef], quitTakeover: true)
+    if result["terminal"] as? Bool != true,
+      var current = lease,
+      let target = activeTarget,
+      scopeExactForeground(target) {
+      current["restorationPhase"] = "planned"
+      current["state"] = "reconciliation"
+      current["updatedAtMs"] = nowUnixTimestampMs()
+      try persistScopeLease(current)
+      lease = current
+      let restoration = restoreSourceAfterBoundAction(
+        original: sourceLease,
+        targetPid: target.processIdentifier,
+        targetWindowId: target.windowId
+      )
+      current["restoration"] = restoration
+      current["updatedAtMs"] = nowUnixTimestampMs()
+      if scopeRestorationIsTerminal(restoration) {
+        current["restorationPhase"] = "completed"
+        current["state"] = "stopped"
+        try persistScopeLease(current)
+        try removeTerminalScopeLease(current)
+        tombstoneScopeRef = scopeRef
+        lease = nil
+        activeSession = nil
+        activeTarget = nil
+        sourceLease = nil
+        watcherGeneration &+= 1
+        result["state"] = "stopped"
+        result["terminal"] = true
+      } else {
+        current["restorationPhase"] = "failed"
+        current["state"] = "reconciliation"
+        try persistScopeLease(current)
+        lease = current
+        result["state"] = "reconciliation"
+        result["terminal"] = false
+      }
+      result["restoration"] = restoration
+    }
+    result["flushed"] = true
+    result["takeoverAcknowledged"] = true
+    result["takeoverDurable"] = true
+    result["recoveryRequired"] = result["terminal"] as? Bool != true
+    return result
+  }
+
+  private func scopeForegroundFact() -> [String: Any] {
+    guard let target = activeTarget else {
+      return ["status": "recovery"]
+    }
+    return [
+      "status": scopeExactForeground(target) ? "exact" : "background",
+    ]
+  }
+
+  private func scopeExactForeground(_ target: McpTargetCapability) -> Bool {
+    guard let app = NSWorkspace.shared.runningApplications.first(where: {
+      $0.processIdentifier == target.processIdentifier &&
+        $0.bundleIdentifier == target.bundleIdentifier
+    }) else {
+      return false
+    }
+    return exactForegroundRecipient(target: app, windowId: target.windowId).ok
+  }
+
+  private func persistScopeLease(_ record: [String: Any]) throws {
+    do {
+      try scopeWriteLease(path: leasePath, lease: record)
+    } catch let error as ScopeLeaseMutationError
+      where error.phase == .afterRename {
+      var reconciled = record
+      reconciled["state"] = "reconciliation"
+      reconciled["persistenceAmbiguity"] = "after-rename"
+      reconciled["updatedAtMs"] = nowUnixTimestampMs()
+      lease = reconciled
+      recoveredAuthority = true
+      throw McpServerError(code: -32020, message: error.message)
+    }
+  }
+
+  private func removeTerminalScopeLease(_ record: [String: Any]) throws {
+    do {
+      try scopeRemoveTerminalLease(path: leasePath)
+    } catch let error as ScopeLeaseMutationError
+      where error.phase == .afterUnlink {
+      var reconciled = record
+      reconciled["state"] = "reconciliation"
+      reconciled["terminalCleanupAmbiguity"] = "after-unlink"
+      reconciled["updatedAtMs"] = nowUnixTimestampMs()
+      lease = reconciled
+      recoveredAuthority = true
+      do {
+        try persistScopeLease(reconciled)
+      } catch {
+        // A failed re-materialization remains represented by the in-memory
+        // reconciliation authority established above. A post-rename failure
+        // also leaves the attempted reconciliation record at leasePath.
+      }
+      throw McpServerError(code: -32020, message: error.message)
+    }
+  }
+
+  private func startScopeWatcher() {
+    watcherGeneration &+= 1
+    let generation = watcherGeneration
+    scheduleScopeWatcher(generation: generation, delayMs: 100)
+  }
+
+  private func scheduleScopeWatcher(generation: UInt64, delayMs: Int) {
+    DispatchQueue.global(qos: .utility).asyncAfter(
+      deadline: .now() + .milliseconds(delayMs)
+    ) { [weak self] in
+      guard let self = self else { return }
+      self.lock.lock()
+      defer { self.lock.unlock() }
+      guard self.watcherGeneration == generation,
+        var current = self.lease,
+        let target = self.activeTarget
+      else {
+        return
+      }
+      let exact = self.scopeExactForeground(target)
+      let requestedStop = current["requestedStop"] as? Bool == true
+      if current["state"] as? String == "reconciliation" && !requestedStop {
+        let next = min(2_000, max(100, delayMs * 2))
+        self.scheduleScopeWatcher(generation: generation, delayMs: next)
+        return
+      }
+      let restorationPlanned =
+        current["restorationPhase"] as? String == "planned"
+      if requestedStop &&
+        (exact || restorationPlanned ||
+          current["restoration"] as? [String: Any] != nil) {
+        if current["restoration"] as? [String: Any] == nil &&
+          !restorationPlanned {
+          current["restorationPhase"] = "planned"
+          current["state"] = "reconciliation"
+          current["updatedAtMs"] = nowUnixTimestampMs()
+          do {
+            try self.persistScopeLease(current)
+            self.lease = current
+          } catch {
+            self.lease = current
+            let next = min(2_000, max(100, delayMs * 2))
+            self.scheduleScopeWatcher(generation: generation, delayMs: next)
+            return
+          }
+        }
+        let restoration = current["restoration"] as? [String: Any] ??
+          restoreSourceAfterBoundAction(
+            original: self.sourceLease,
+            targetPid: target.processIdentifier,
+            targetWindowId: target.windowId
+          )
+        current["restoration"] = restoration
+        let terminal = scopeRestorationIsTerminal(restoration)
+        current["restorationPhase"] = terminal ? "completed" : "failed"
+        current["state"] = terminal ? "stopped" : "reconciliation"
+        current["updatedAtMs"] = nowUnixTimestampMs()
+        do {
+          try self.persistScopeLease(current)
+          guard terminal else {
+            self.lease = current
+            let next = min(2_000, max(100, delayMs * 2))
+            self.scheduleScopeWatcher(generation: generation, delayMs: next)
+            return
+          }
+          try self.removeTerminalScopeLease(current)
+          self.tombstoneScopeRef = current["scopeRef"] as? String
+          self.lease = nil
+          self.activeSession = nil
+          self.activeTarget = nil
+          self.sourceLease = nil
+          self.watcherGeneration &+= 1
+        } catch {
+          current["state"] = "reconciliation"
+          self.lease = current
+          let next = min(2_000, max(100, delayMs * 2))
+          self.scheduleScopeWatcher(generation: generation, delayMs: next)
+        }
+        return
+      }
+      if exact && !requestedStop {
+        current["state"] = "ready"
+        current["foreground"] = ["status": "exact"]
+        current["updatedAtMs"] = nowUnixTimestampMs()
+        do {
+          try self.persistScopeLease(current)
+          self.lease = current
+        } catch {
+          current["state"] = "reconciliation"
+          self.lease = current
+        }
+      } else if current["state"] as? String == "ready" {
+        current["foreground"] = ["status": "background"]
+        current["updatedAtMs"] = nowUnixTimestampMs()
+        do {
+          try self.persistScopeLease(current)
+          self.lease = current
+        } catch {
+          current["state"] = "reconciliation"
+          self.lease = current
+        }
+      }
+      let next = min(2_000, max(100, delayMs * 2))
+      self.scheduleScopeWatcher(generation: generation, delayMs: next)
+    }
+  }
+}
+
+func scopeComponentQuery(_ fingerprint: [String: Any]?) -> String? {
+  guard let fingerprint = fingerprint else {
+    return nil
+  }
+  for key in ["title", "description", "value"] {
+    if let value = fingerprint[key] as? String {
+      let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !normalized.isEmpty {
+        return normalized
+      }
+    }
+  }
+  return nil
+}
+
+func scopeRestorationIsTerminal(_ restoration: [String: Any]) -> Bool {
+  if restoration["status"] as? String == "completed" {
+    return true
+  }
+  return restoration["status"] as? String == "skipped" &&
+    restoration["reason"] as? String == "target-was-original-foreground"
+}
+
+func scopeSourceFact(_ source: ForegroundSourceLease?) -> Any {
+  guard let source = source else { return NSNull() }
+  return [
+    "bundleIdentifier": source.bundleIdentifier,
+    "pid": Int(source.processIdentifier),
+    "windowId": source.windowId as Any,
+    "geometry": source.geometry as Any,
+    "identityKind": source.identityKind,
+  ]
+}
+
+let scopeComponentRefPrefix = "cua-component-v1."
+let scopeComponentRefTtlMs: Int64 = 60_000
+
+func scopeEncodeComponentRef(
+  fingerprint: [String: Any],
+  generation: String,
+  key: SymmetricKey,
+  issuedAtMs: Int64 = nowUnixTimestampMs()
+) throws -> String {
+  let payload: [String: Any] = [
+    "version": 1,
+    "generation": generation,
+    "issuedAtMs": issuedAtMs,
+    "expiresAtMs": issuedAtMs + scopeComponentRefTtlMs,
+    "fingerprint": fingerprint,
+  ]
+  let canonical = try scopeCanonicalComponentPayload(payload)
+  let signature = Data(HMAC<SHA256>.authenticationCode(
+    for: canonical,
+    using: key
+  ))
+  let payloadData = try JSONSerialization.data(
+    withJSONObject: payload,
+    options: [.sortedKeys]
+  )
+  return scopeComponentRefPrefix +
+    mcpTargetRefBase64UrlEncode(payloadData) + "." +
+    mcpTargetRefBase64UrlEncode(signature)
+}
+
+func scopeDecodeComponentRef(
+  _ token: String,
+  expectedGeneration: String,
+  key: SymmetricKey,
+  nowMs: Int64 = nowUnixTimestampMs()
+) throws -> [String: Any] {
+  guard token.hasPrefix(scopeComponentRefPrefix) else {
+    throw McpServerError(code: -32602, message: "Malformed Computer Use componentRef")
+  }
+  let encoded = String(token.dropFirst(scopeComponentRefPrefix.count))
+    .split(separator: ".", omittingEmptySubsequences: false)
+  guard encoded.count == 2,
+    let payloadData = mcpTargetRefBase64UrlDecode(String(encoded[0])),
+    let signature = mcpTargetRefBase64UrlDecode(String(encoded[1])),
+    signature.count == 32,
+    let payload = try? JSONSerialization.jsonObject(
+      with: payloadData
+    ) as? [String: Any],
+    Set(payload.keys) == Set([
+      "version", "generation", "issuedAtMs", "expiresAtMs", "fingerprint",
+    ]),
+    number(payload["version"]).map(Int.init) == 1,
+    payload["generation"] as? String == expectedGeneration,
+    let issuedAtMs = number(payload["issuedAtMs"]).map(Int64.init),
+    let expiresAtMs = number(payload["expiresAtMs"]).map(Int64.init),
+    expiresAtMs - issuedAtMs == scopeComponentRefTtlMs,
+    issuedAtMs <= nowMs + 5_000,
+    expiresAtMs >= nowMs,
+    let fingerprint = payload["fingerprint"] as? [String: Any]
+  else {
+    throw McpServerError(
+      code: -32602,
+      message: "Forged, stale, or malformed Computer Use componentRef"
+    )
+  }
+  let canonical = try scopeCanonicalComponentPayload(payload)
+  guard HMAC<SHA256>.isValidAuthenticationCode(
+    signature,
+    authenticating: canonical,
+    using: key
+  ) else {
+    throw McpServerError(code: -32602, message: "Forged Computer Use componentRef")
+  }
+  return fingerprint
+}
+
+func scopeCanonicalComponentPayload(
+  _ payload: [String: Any]
+) throws -> Data {
+  guard let version = number(payload["version"]).map(Int64.init),
+    let generation = payload["generation"] as? String,
+    let issuedAtMs = number(payload["issuedAtMs"]).map(Int64.init),
+    let expiresAtMs = number(payload["expiresAtMs"]).map(Int64.init),
+    let fingerprint = payload["fingerprint"] as? [String: Any],
+    let bounds = fingerprint["relativeBounds"] as? [String: Any]
+  else {
+    throw McpServerError(code: -32602, message: "Invalid componentRef payload")
+  }
+  var result = Data()
+  func appendInt(_ value: Int64) {
+    var encoded = value.bigEndian
+    withUnsafeBytes(of: &encoded) { result.append(contentsOf: $0) }
+  }
+  func appendString(_ value: String?) {
+    let bytes = Data((value ?? "").utf8)
+    appendInt(Int64(bytes.count))
+    result.append(bytes)
+  }
+  func appendDouble(_ value: Any?) throws {
+    guard let exact = number(value), exact.isFinite else {
+      throw McpServerError(code: -32602, message: "Invalid componentRef numeric field")
+    }
+    var bits = exact.bitPattern.bigEndian
+    withUnsafeBytes(of: &bits) { result.append(contentsOf: $0) }
+  }
+  appendInt(version)
+  appendString(generation)
+  appendInt(issuedAtMs)
+  appendInt(expiresAtMs)
+  appendString(fingerprint["role"] as? String)
+  appendString(fingerprint["subrole"] as? String)
+  appendString(fingerprint["title"] as? String)
+  appendString(fingerprint["value"] as? String)
+  appendString(fingerprint["description"] as? String)
+  appendInt(fingerprint["writable"] as? Bool == true ? 1 : 0)
+  appendInt(fingerprint["pressable"] as? Bool == true ? 1 : 0)
+  try appendDouble(bounds["x"])
+  try appendDouble(bounds["y"])
+  try appendDouble(bounds["width"])
+  try appendDouble(bounds["height"])
+  return result
+}
+
+func scopeUniqueComponent(
+  fingerprint: [String: Any],
+  candidates: [[String: Any]],
+  geometry: [String: Any]
+) -> [String: Any]? {
+  let matches = candidates.filter {
+    guard let candidate = mcpElementPropertyFingerprint(
+      $0,
+      windowGeometry: geometry
+    ) else {
+      return false
+    }
+    guard let expectedData = try? scopeCanonicalFingerprint(fingerprint),
+      let candidateData = try? scopeCanonicalFingerprint(candidate)
+    else {
+      return false
+    }
+    return expectedData == candidateData
+  }
+  return matches.count == 1 ? matches[0] : nil
+}
+
+func scopeCanonicalFingerprint(_ fingerprint: [String: Any]) throws -> Data {
+  try scopeCanonicalComponentPayload([
+    "version": 1,
+    "generation": "",
+    "issuedAtMs": 0,
+    "expiresAtMs": scopeComponentRefTtlMs,
+    "fingerprint": fingerprint,
+  ])
+}
+
+func runScopeController(leasePath: String) {
+  let runtime = ScopeControllerRuntime(leasePath: leasePath)
+  while let line = readLine(strippingNewline: true) {
+    guard line.utf8.count <= 256 * 1024,
+      let data = line.data(using: .utf8),
+      let request = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let id = request["id"] as? String,
+      !id.isEmpty,
+      id.count <= 128,
+      let operation = request["operation"] as? String,
+      let arguments = request["arguments"] as? [String: Any]
+    else {
+      writeScopeControllerResponse([
+        "id": NSNull(),
+        "ok": false,
+        "code": "invalid-request",
+        "error": "Invalid scope controller request",
+      ])
+      continue
+    }
+    do {
+      let result = try runtime.handle(operation: operation, arguments: arguments)
+      writeScopeControllerResponse(["id": id, "ok": true, "result": result])
+    } catch let error as McpServerError {
+      writeScopeControllerResponse([
+        "id": id,
+        "ok": false,
+        "code": error.code,
+        "error": error.message,
+      ])
+    } catch {
+      writeScopeControllerResponse([
+        "id": id,
+        "ok": false,
+        "code": "scope-controller-error",
+        "error": "\(error)",
+      ])
+    }
+  }
+}
+
+func writeScopeControllerResponse(_ response: [String: Any]) {
+  guard let data = try? JSONSerialization.data(
+    withJSONObject: mcpJsonValue(response),
+    options: []
+  ) else {
+    return
+  }
+  FileHandle.standardOutput.write(data)
+  FileHandle.standardOutput.write(Data([10]))
+}
+
+func scopeRequiredRef(_ arguments: [String: Any]) throws -> String {
+  guard let value = arguments["scopeRef"] as? String,
+    scopeCapabilityData(value) != nil
+  else {
+    throw McpServerError(code: -32602, message: "scopeRef must be a 256-bit capability")
+  }
+  return value
+}
+
+func scopeRandomCapability() -> String {
+  var bytes = [UInt8](repeating: 0, count: 32)
+  precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
+  return Data(bytes).base64EncodedString()
+    .replacingOccurrences(of: "+", with: "-")
+    .replacingOccurrences(of: "/", with: "_")
+    .replacingOccurrences(of: "=", with: "")
+}
+
+func scopeCapabilityData(_ value: String) -> Data? {
+  guard value.count == 43,
+    value.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil
+  else {
+    return nil
+  }
+  var base64 = value
+    .replacingOccurrences(of: "-", with: "+")
+    .replacingOccurrences(of: "_", with: "/")
+  base64.append("=")
+  guard let data = Data(base64Encoded: base64), data.count == 32 else {
+    return nil
+  }
+  return data
+}
+
+func scopeLoadLease(path: String) throws -> [String: Any]? {
+  let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+  if descriptor < 0 {
+    if errno == ENOENT {
+      return nil
+    }
+    throw McpServerError(code: -32020, message: "Could not safely open Computer Use scope lease")
+  }
+  defer { close(descriptor) }
+  var info = stat()
+  guard fstat(descriptor, &info) == 0 else {
+    throw McpServerError(code: -32020, message: "Could not inspect Computer Use scope lease")
+  }
+  guard (info.st_mode & S_IFMT) == S_IFREG,
+    info.st_uid == getuid(),
+    (info.st_mode & 0o077) == 0,
+    info.st_size >= 0,
+    info.st_size <= scopeControllerMaxLeaseBytes
+  else {
+    throw McpServerError(code: -32020, message: "Computer Use scope lease is unsafe")
+  }
+  var data = Data()
+  var buffer = [UInt8](repeating: 0, count: 4096)
+  while true {
+    let count = Darwin.read(descriptor, &buffer, buffer.count)
+    if count == 0 {
+      break
+    }
+    if count < 0 && errno == EINTR {
+      continue
+    }
+    guard count > 0,
+      data.count + count <= scopeControllerMaxLeaseBytes
+    else {
+      throw McpServerError(code: -32020, message: "Computer Use scope lease is unreadable")
+    }
+    data.append(contentsOf: buffer.prefix(count))
+  }
+  guard data.count <= scopeControllerMaxLeaseBytes,
+    let lease = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+  else {
+    throw McpServerError(code: -32020, message: "Computer Use scope lease is corrupt")
+  }
+  try scopeValidateLease(lease)
+  return lease
+}
+
+func scopeValidateLease(_ lease: [String: Any]) throws {
+  guard number(lease["version"]).map(Int.init) == 1,
+    let generation = lease["generation"] as? String,
+    scopeCapabilityData(generation) != nil,
+    let scopeRef = lease["scopeRef"] as? String,
+    scopeCapabilityData(scopeRef) != nil,
+    let state = lease["state"] as? String,
+    scopeControllerStates.contains(state),
+    lease["openIntent"] is Bool,
+    lease["openCommitted"] is Bool,
+    lease["requestedStop"] is Bool,
+    number(lease["createdAtMs"]) != nil,
+    number(lease["updatedAtMs"]) != nil
+  else {
+    throw McpServerError(code: -32020, message: "Computer Use scope lease schema is invalid")
+  }
+}
+
+enum ScopeLeaseMutationPhase {
+  case afterRename
+  case afterUnlink
+}
+
+struct ScopeLeaseMutationError: Error {
+  let phase: ScopeLeaseMutationPhase
+  let message: String
+}
+
+func scopeWriteLease(path: String, lease: [String: Any]) throws {
+  try scopeValidateLease(lease)
+  let parent = URL(fileURLWithPath: path).deletingLastPathComponent().path
+  var parentInfo = stat()
+  guard lstat(parent, &parentInfo) == 0,
+    (parentInfo.st_mode & S_IFMT) == S_IFDIR,
+    parentInfo.st_uid == getuid(),
+    (parentInfo.st_mode & 0o077) == 0
+  else {
+    throw McpServerError(code: -32020, message: "Computer Use scope lease parent is unsafe")
+  }
+  let data = try JSONSerialization.data(withJSONObject: mcpJsonValue(lease), options: [.sortedKeys])
+  guard data.count <= scopeControllerMaxLeaseBytes else {
+    throw McpServerError(code: -32020, message: "Computer Use scope lease is too large")
+  }
+  let temporary = "\(path).tmp.\(getpid()).\(UUID().uuidString)"
+  try scopeInjectLeaseFault("temp-open")
+  let descriptor = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
+  guard descriptor >= 0 else {
+    throw McpServerError(code: -32020, message: "Could not create Computer Use scope lease")
+  }
+  var succeeded = false
+  defer {
+    close(descriptor)
+    if !succeeded {
+      unlink(temporary)
+    }
+  }
+  try scopeInjectLeaseFault("write")
+  guard writeAll(data, to: descriptor) else {
+    throw McpServerError(code: -32020, message: "Could not persist Computer Use scope lease")
+  }
+  try scopeInjectLeaseFault("file-fsync")
+  guard fsync(descriptor) == 0 else {
+    throw McpServerError(code: -32020, message: "Could not durably flush Computer Use scope lease")
+  }
+  try scopeInjectLeaseFault("rename")
+  guard rename(temporary, path) == 0 else {
+    throw McpServerError(code: -32020, message: "Could not atomically replace Computer Use scope lease")
+  }
+  succeeded = true
+  do {
+    try scopeSyncLeaseDirectory(parent)
+  } catch {
+    throw ScopeLeaseMutationError(
+      phase: .afterRename,
+      message: "Computer Use scope lease was replaced but directory durability is ambiguous: \(error)"
+    )
+  }
+}
+
+func scopeRemoveTerminalLease(path: String) throws {
+  try scopeInjectLeaseFault("unlink")
+  let result = unlink(path)
+  if result != 0 && errno != ENOENT {
+    throw McpServerError(code: -32020, message: "Could not remove terminal Computer Use scope lease")
+  }
+  let parent = URL(fileURLWithPath: path).deletingLastPathComponent().path
+  do {
+    try scopeInjectLeaseFault("after-unlink-parent-fsync")
+  } catch {
+    throw ScopeLeaseMutationError(
+      phase: .afterUnlink,
+      message: "Injected terminal Computer Use scope lease removal durability ambiguity"
+    )
+  }
+  do {
+    try scopeSyncLeaseDirectory(parent)
+  } catch {
+    throw ScopeLeaseMutationError(
+      phase: .afterUnlink,
+      message: "Terminal Computer Use scope lease removal durability is ambiguous: \(error)"
+    )
+  }
+}
+
+func scopeSyncLeaseDirectory(_ parent: String) throws {
+  try scopeInjectLeaseFault("parent-open")
+  let descriptor = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  guard descriptor >= 0 else {
+    throw McpServerError(code: -32020, message: "Could not open Computer Use scope lease directory")
+  }
+  defer { close(descriptor) }
+  try scopeInjectLeaseFault("parent-fsync")
+  guard fsync(descriptor) == 0 else {
+    throw McpServerError(code: -32020, message: "Could not durably flush Computer Use scope lease directory")
+  }
+}
+
+func scopeInjectLeaseFault(_ stage: String) throws {
+  let configured = ProcessInfo.processInfo.environment[
+    "MORPHEUS_COMPUTER_USE_SCOPE_LEASE_FAULT"
+  ]
+  guard configured == stage else {
+    return
+  }
+  throw McpServerError(
+    code: -32020,
+    message: "Injected Computer Use scope lease \(stage) failure"
+  )
+}
+
 func mcpRequiredString(_ value: Any?, _ name: String) throws -> String {
   guard let string = value as? String, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
     throw McpServerError(code: -32602, message: "\(name) must be a non-empty string")
@@ -10072,7 +11492,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
     ],
     [
       "name": "computer.observe",
-      "description": "Observe one exact inventory target and return current bounded Accessibility and exact-window visual facts. The result is audit data, not an action capability. An optional query returns current text matches.",
+      "description": "Observe exactly one targetRef or scopeRef and return current bounded Accessibility and exact-window visual facts. The result is audit data, not an action capability. An optional query returns current text matches.",
       "annotations": [
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -10080,20 +11500,34 @@ func mcpToolDefinitions() -> [[String: Any]] {
       ],
       "inputSchema": objectSchema([
         "targetRef": stringSchema("Opaque target capability returned by computer.inventory."),
+        "scopeRef": stringSchema("Opaque scope capability returned by computer.start."),
         "query": stringSchema("Optional visible text query evaluated against this observation."),
         "maxMatches": integerSchema("Maximum matches to return, from 1 to 20.", 1, 20),
+      ]),
+    ],
+    [
+      "name": "computer.start",
+      "description": "Create the single global Computer Use scope for one exact target. The scope immediately publishes a persistent exact-window frame and virtual cursor. Foreground preparation is explicit and asynchronous.",
+      "annotations": [
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true,
+      ],
+      "inputSchema": objectSchema([
+        "targetRef": stringSchema("Opaque target capability returned by computer.inventory."),
+        "prepareForeground": booleanSchema("When true, commit one asynchronous app activation request."),
       ], required: ["targetRef"]),
     ],
     [
       "name": "computer.act",
-      "description": "Run one action or a bounded sequential batch against one exact inventory target. Every step freshly resolves and revalidates process launch identity, exact window identity and geometry, recipient, permissions, and visibility as required; the batch stops on the first failed, blocked, or reconciliation-required step. The transaction is not atomic, does not roll back external side effects, restores the prior foreground best-effort once, cleans up its temporary binding/overlay automatically, and never moves the system cursor.",
+      "description": "Run one action or bounded sequential batch in an existing Computer Use scope. Accessibility-safe actions may run while backgrounded; foreground input requires exact-ready foreground proof. The call never implicitly activates an app and never moves the system cursor.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": true,
         "openWorldHint": true,
       ],
       "inputSchema": objectSchema([
-        "targetRef": stringSchema("Opaque self-contained target descriptor returned by computer.inventory."),
+        "scopeRef": stringSchema("Opaque 256-bit scope capability returned by computer.start."),
         "action": ["type": "object", "description": "One typed Computer Use action. Use stable query selectors or coordinates; elementIndex is not supported.", "additionalProperties": true],
         "actions": [
           "type": "array",
@@ -10102,7 +11536,19 @@ func mcpToolDefinitions() -> [[String: Any]] {
           "minItems": 1,
           "maxItems": maxMcpBatchActions,
         ],
-      ], required: ["targetRef"]),
+      ], required: ["scopeRef"]),
+    ],
+    [
+      "name": "computer.stop",
+      "description": "Idempotently stop a Computer Use scope. Overlay and new dispatch stop immediately; any committed late activation remains owned until restoration or reconciliation completes.",
+      "annotations": [
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true,
+      ],
+      "inputSchema": objectSchema([
+        "scopeRef": stringSchema("Opaque scope capability returned by computer.start."),
+      ], required: ["scopeRef"]),
     ],
   ]
 }
@@ -10133,6 +11579,14 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "mcp-server" 
   exit(0)
 }
 
-json(["ok": false, "error": "Root Worker Computer Use supports only the mcp-server entrypoint"])
+if CommandLine.arguments.count == 4 &&
+  CommandLine.arguments[1] == "scope-controller" &&
+  CommandLine.arguments[2] == "--lease-path" &&
+  CommandLine.arguments[3].hasPrefix("/") {
+  runScopeController(leasePath: CommandLine.arguments[3])
+  exit(0)
+}
+
+json(["ok": false, "error": "Unsupported Root Worker Computer Use entrypoint"])
 exit(1)
 #endif

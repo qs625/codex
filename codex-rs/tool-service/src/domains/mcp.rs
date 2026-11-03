@@ -285,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn exposes_all_three_computer_use_tools_with_convertible_act_schema() {
+    fn exposes_exact_five_computer_use_tools_with_scope_bound_act_schema() {
         let tools = [
             computer_tool(
                 "computer.inventory",
@@ -297,7 +297,22 @@ mod tests {
                 "computer_observe",
                 json!({
                     "type": "object",
-                    "properties": {"targetRef": {"type": "string"}},
+                    "properties": {
+                        "targetRef": {"type": "string"},
+                        "scopeRef": {"type": "string"}
+                    },
+                    "additionalProperties": false
+                }),
+            ),
+            computer_tool(
+                "computer.start",
+                "computer_start",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "targetRef": {"type": "string"},
+                        "prepareForeground": {"type": "boolean"}
+                    },
                     "required": ["targetRef"],
                     "additionalProperties": false
                 }),
@@ -308,7 +323,7 @@ mod tests {
                 json!({
                     "type": "object",
                     "properties": {
-                        "targetRef": {"type": "string"},
+                        "scopeRef": {"type": "string"},
                         "action": {"type": "object", "additionalProperties": true},
                         "actions": {
                             "type": "array",
@@ -317,7 +332,17 @@ mod tests {
                             "maxItems": 16
                         }
                     },
-                    "required": ["targetRef"],
+                    "required": ["scopeRef"],
+                    "additionalProperties": false
+                }),
+            ),
+            computer_tool(
+                "computer.stop",
+                "computer_stop",
+                json!({
+                    "type": "object",
+                    "properties": {"scopeRef": {"type": "string"}},
+                    "required": ["scopeRef"],
                     "additionalProperties": false
                 }),
             ),
@@ -325,10 +350,14 @@ mod tests {
 
         let specs = tools
             .iter()
-            .filter_map(|tool| tool_info_to_spec(tool, false))
+            .map(|tool| {
+                tool_info_to_spec(tool, false).unwrap_or_else(|| {
+                    panic!("exact-5 fixture must expose {}", tool.tool.name)
+                })
+            })
             .collect::<Vec<_>>();
 
-        assert_eq!(specs.len(), 3);
+        assert_eq!(specs.len(), 5);
         assert!(
             specs
                 .iter()
