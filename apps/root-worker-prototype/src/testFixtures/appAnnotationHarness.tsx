@@ -16,6 +16,7 @@ declare global {
       addCount: () => number;
       composerSnapshot: () => string;
       deferNextSend: () => void;
+      failNextAdd: () => void;
       failNextSend: () => void;
       lastAdded: () => AppDomAnnotationDraft | null;
       lastSent: () => AppDomAnnotationDraft | null;
@@ -34,6 +35,7 @@ let pointerDownCount = 0;
 let addCount = 0;
 let sendCount = 0;
 let rejectNextSend = false;
+let rejectNextAdd = false;
 let deferredSend:
   | {
       promise: Promise<void>;
@@ -71,6 +73,10 @@ function Harness() {
     threadId,
     draftAnnotations: composer.annotations,
     onAddToPrompt: (draft) => {
+      if (rejectNextAdd) {
+        rejectNextAdd = false;
+        throw new Error("Synthetic add failure");
+      }
       addCount += 1;
       composer.annotations = upsertConversationAnnotationDraft(
         composer.annotations,
@@ -105,6 +111,9 @@ function Harness() {
     composerSnapshot: () => JSON.stringify(composer),
     deferNextSend: () => {
       deferNextSend = true;
+    },
+    failNextAdd: () => {
+      rejectNextAdd = true;
     },
     failNextSend: () => {
       rejectNextSend = true;

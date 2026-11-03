@@ -394,7 +394,29 @@ test(
       const composerBeforeAdd = await page.evaluate(
         () => window.appAnnotationHarness.composerSnapshot(),
       );
+      await page.evaluate(() => window.appAnnotationHarness.failNextAdd());
       await page.getByRole("button", { name: "Add to prompt" }).click();
+      await page.getByRole("alert").waitFor();
+      assert.equal(
+        await page.getByRole("alert").textContent(),
+        "Synthetic add failure",
+      );
+      assert.equal(await editor.count(), 1);
+      assert.equal(
+        await page.getByPlaceholder("Describe what should change…").inputValue(),
+        "Four",
+      );
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.addCount()),
+        0,
+      );
+      assert.equal(
+        await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()),
+        composerBeforeAdd,
+      );
+
+      await page.getByRole("button", { name: "Add to prompt" }).click();
+      await page.getByTestId("composer-annotation-card").waitFor();
       assert.equal(
         await page.evaluate(() => window.appAnnotationHarness.addCount()),
         1,
@@ -423,16 +445,17 @@ test(
       assert.deepEqual(composerAfterAdd.skills, composerBefore.skills);
       assert.equal(composerAfterAdd.annotations.length, 1);
       assert.equal(await page.getByLabel("Annotation draft").count(), 0);
-      assert.equal(await editor.count(), 1);
-      assert.equal(await committed.count(), 3);
-      assert.equal(
-        await page
-          .getByRole("button", { name: "✓ Added to prompt" })
-          .isDisabled(),
-        true,
-      );
-      await page.getByTestId("composer-annotation-card").waitFor();
+      assert.equal(await editor.count(), 0);
+      assert.equal(await committed.count(), 0);
 
+      await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
+      await editor.waitFor();
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.getAttribute("aria-label") ===
+          "Comment for selection #1",
+      );
+      assert.equal(await committed.count(), 3);
       await page.getByTestId("business-target-4").click();
       await page.evaluate(() => {
         (document.activeElement as HTMLElement | null)?.blur();
@@ -452,6 +475,22 @@ test(
           .locator(".app-annotation-badge.committed")
           .allTextContents(),
         ["1", "3", "5"],
+      );
+      await page.getByRole("button", { name: "Update prompt" }).click();
+      await page.waitForFunction(
+        () => document.querySelector(".app-annotation-editor") === null,
+      );
+      assert.equal(await editor.count(), 0);
+      await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
+      await editor.waitFor();
+      assert.equal(
+        await page.getByPlaceholder("Describe what should change…").inputValue(),
+        "One",
+      );
+      await page.getByTestId("business-target-4").click();
+      assert.equal(
+        await page.getByPlaceholder("Describe what should change…").inputValue(),
+        "Five",
       );
 
       await page.evaluate(() => window.appAnnotationHarness.deferNextSend());
@@ -643,10 +682,14 @@ test(
       assert.ok(narrowEditorBox.x + narrowEditorBox.width <= 388);
       assert.ok(narrowEditorBox.y >= 12);
       assert.ok(narrowEditorBox.y + narrowEditorBox.height <= 888);
+      const narrowComment = page.getByPlaceholder(
+        "Describe what should change…",
+      );
+      await narrowComment.waitFor();
       await page.waitForFunction(
         () =>
-          document.activeElement?.getAttribute("aria-label") ===
-          "Comment for selection #5",
+          document.activeElement?.getAttribute("placeholder") ===
+          "Describe what should change…",
       );
 
       const cdp = await page.context().newCDPSession(page);
@@ -686,7 +729,7 @@ test(
       assert.ok(zoomedEditorBox.y >= 12);
       assert.ok(zoomedEditorBox.y + zoomedEditorBox.height <= 438);
       assert.equal(await editor.getAttribute("data-placement"), "above");
-      await page.getByLabel("Comment for selection #5").evaluate((element) => {
+      await narrowComment.evaluate((element) => {
         (element as HTMLTextAreaElement).style.height = "1000px";
       });
       await page.waitForFunction(() => {

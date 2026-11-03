@@ -135,21 +135,20 @@ test("App annotation treats comments as optional while requiring a selection", (
   assert.match(source, /const hasSelections = sortedRecords\.length > 0/);
   assert.match(
     source,
-    /disabled=\{isSending \|\| !hasSelections \|\| snapshotSynced\}/,
+    /disabled=\{submissionPending \|\| !hasSelections \|\| snapshotSynced\}/,
   );
-  assert.match(source, /disabled=\{isSending \|\| !hasSelections\}/);
+  assert.match(source, /disabled=\{submissionPending \|\| !hasSelections\}/);
   assert.doesNotMatch(source, /allCommentsPresent/);
   assert.match(
     source,
-    /onAddToPrompt\(draft\);[\s\S]*setEditingDraft\(draft\)/,
+    /await onAddToPrompt\(draft\);[\s\S]*close\(true\)/,
   );
-  assert.match(source, /snapshotPresent[\s\S]*snapshotSynced/);
-  assert.match(source, /"✓ Added to prompt"/);
-  assert.match(source, /"Update prompt"/);
-  assert.doesNotMatch(
+  assert.match(
     source,
-    /onAddToPrompt\(draft\);\s*close\(\)/,
+    /catch \(error\) \{[\s\S]*sendingRef\.current = false;[\s\S]*setIsAdding\(false\);[\s\S]*setSubmissionError\([\s\S]*commentRef\.current\?\.focus\(\)/,
   );
+  assert.match(source, /"Update prompt"/);
+  assert.doesNotMatch(source, /setEditingDraft\(draft\)/);
 });
 
 test("App annotation draft keeps its captured destination and repeated Add is keyed upsert", () => {

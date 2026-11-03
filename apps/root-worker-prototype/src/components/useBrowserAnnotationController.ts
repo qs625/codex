@@ -47,7 +47,9 @@ export function useBrowserAnnotationController({
   draftBrowserAnnotations: BrowserAnnotationDraft[];
   formatError: (error: unknown) => string;
   getBrowserApi: () => BrowserAnnotationApi | null;
-  onAddBrowserAnnotationToPrompt?: (draft: BrowserAnnotationDraft) => void;
+  onAddBrowserAnnotationToPrompt?: (
+    draft: BrowserAnnotationDraft,
+  ) => void | Promise<void>;
   onSendBrowserAnnotation?: (draft: BrowserAnnotationDraft) => Promise<void>;
   reopenAnnotationRequest?: {
     annotation: BrowserAnnotationDraft;
@@ -308,24 +310,28 @@ export function useBrowserAnnotationController({
             );
             return;
           }
-          try {
-            onAddBrowserAnnotationToPrompt(draft);
-          } catch (promptError) {
-            restoreEditor(payload.tabId, selection.id, promptError);
+          const deliveryKey = `${payload.tabId}:${payload.event.generation}:${payload.event.selectionId}`;
+          if (
+            deliveryRef.current.has(deliveryKey) ||
+            deliveredRef.current.has(deliveryKey)
+          ) {
             return;
           }
-          void getBrowserApi()
-            ?.setBrowserAnnotationSelections?.({
-              surfaceId: browserSurfaceId,
-              tabId: payload.tabId,
-              retainedSelectionIds: [],
-              previewSelectionId: null,
-            })
-            .catch((selectionError) => {
-              setError(formatError(selectionError));
-            });
-          setSession(null);
-          setError(null);
+          deliveryRef.current.add(deliveryKey);
+          void Promise.resolve()
+            .then(() => onAddBrowserAnnotationToPrompt(draft))
+            .then(() => setMode(payload.tabId, false))
+            .then(
+              () => {
+                deliveryRef.current.delete(deliveryKey);
+                setSession(null);
+                setError(null);
+              },
+              (promptError) => {
+                deliveryRef.current.delete(deliveryKey);
+                restoreEditor(payload.tabId, selection.id, promptError);
+              },
+            );
           return;
         }
         if (!onSendBrowserAnnotation) {

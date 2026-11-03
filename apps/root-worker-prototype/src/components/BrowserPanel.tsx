@@ -435,7 +435,9 @@ export function BrowserPanel({
   relatedThreadId?: string | null;
   onRelatedThreadChange?: (threadId: string | null) => void;
   onOpenRelatedThread?: (threadId: string) => void;
-  onAddBrowserAnnotationToPrompt?: (draft: BrowserAnnotationDraft) => void;
+  onAddBrowserAnnotationToPrompt?: (
+    draft: BrowserAnnotationDraft,
+  ) => void | Promise<void>;
   onSendBrowserAnnotation?: (draft: BrowserAnnotationDraft) => Promise<void>;
   reopenAnnotationRequest?: {
     annotation: BrowserAnnotationDraft;
