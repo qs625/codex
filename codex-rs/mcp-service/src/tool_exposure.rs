@@ -224,15 +224,17 @@ mod tests {
         let config = test_config().await;
         let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
         let mut mcp_tools = numbered_mcp_tools(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD);
-        let computer_use_tool = make_mcp_tool(
-            COMPUTER_USE_MCP_SERVER_NAME,
-            "computer.act",
-            "mcp__computer_use__",
-            "computer_act",
-            /*connector_id*/ None,
-            /*connector_name*/ None,
-        );
-        mcp_tools.push(computer_use_tool.clone());
+        let computer_use_tools = ["inventory", "observe", "act"].map(|name| {
+            make_mcp_tool(
+                COMPUTER_USE_MCP_SERVER_NAME,
+                &format!("computer.{name}"),
+                "mcp__computer_use__",
+                &format!("computer_{name}"),
+                /*connector_id*/ None,
+                /*connector_name*/ None,
+            )
+        });
+        mcp_tools.extend(computer_use_tools.clone());
 
         let exposure = build_mcp_tool_exposure(
             &mcp_tools,
@@ -244,15 +246,13 @@ mod tests {
 
         assert_eq!(
             tool_names(&exposure.direct_tools),
-            tool_names(&[computer_use_tool])
+            tool_names(&computer_use_tools)
         );
         let deferred_tools = exposure
             .deferred_tools
             .as_ref()
             .expect("large non-computer-use tool sets should remain searchable");
-        assert!(
-            !tool_names(deferred_tools).contains("mcp__computer_use__computer_act")
-        );
+        assert!(tool_names(deferred_tools).is_disjoint(&tool_names(&computer_use_tools)));
     }
 
     #[tokio::test]

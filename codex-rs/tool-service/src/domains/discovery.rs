@@ -516,10 +516,22 @@ fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearc
 fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
     let tool_name = tool.canonical_tool_name();
     let namespace_name = tool_name.namespace.as_ref()?;
-    let function = if deferred {
-        mcp_tool_to_deferred_responses_api_tool(&tool_name, &tool.tool).ok()?
+    let conversion = if deferred {
+        mcp_tool_to_deferred_responses_api_tool(&tool_name, &tool.tool)
     } else {
-        mcp_tool_to_responses_api_tool(&tool_name, &tool.tool).ok()?
+        mcp_tool_to_responses_api_tool(&tool_name, &tool.tool)
+    };
+    let function = match conversion {
+        Ok(function) => function,
+        Err(error) => {
+            warn!(
+                server_name = %tool.server_name,
+                tool_name = %tool.tool.name,
+                error = %error,
+                "skipping discoverable MCP tool with an invalid input schema"
+            );
+            return None;
+        }
     };
     let description = tool
         .namespace_description
@@ -591,6 +603,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mcp_types::McpTool;
 
     #[test]
     fn dynamic_source_depends_only_on_projector_validity() {
@@ -602,5 +615,82 @@ mod tests {
                 description: Some("Tools provided by the current Codex thread.".to_string()),
             }]
         );
+    }
+
+    #[test]
+    fn computer_act_is_discoverable_with_runtime_enforced_exclusivity() {
+        let tool = ToolInfo {
+            server_name: "computer-use".to_string(),
+            supports_parallel_tool_calls: false,
+            server_origin: None,
+            callable_name: "computer_act".to_string(),
+            callable_namespace: "mcp__computer_use__".to_string(),
+            namespace_description: None,
+            tool: McpTool::new(
+                "computer.act",
+                "Run one action or a bounded batch.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "observationId": {"type": "string"},
+                        "action": {"type": "object", "additionalProperties": true},
+                        "actions": {
+                            "type": "array",
+                            "items": {"type": "object", "additionalProperties": true},
+                            "minItems": 1,
+                            "maxItems": 16
+                        }
+                    },
+                    "required": ["observationId"],
+                    "additionalProperties": false
+                }),
+            ),
+            connector_id: None,
+            connector_name: None,
+            plugin_display_names: Vec::new(),
+        };
+
+        assert!(tool_info_to_search_info(&tool, true).is_some());
+    }
+
+    #[test]
+    fn invalid_mcp_schema_is_skipped_without_hiding_valid_tools() {
+        let invalid = ToolInfo {
+            server_name: "broken-server".to_string(),
+            supports_parallel_tool_calls: false,
+            server_origin: None,
+            callable_name: "broken".to_string(),
+            callable_namespace: "mcp__broken__".to_string(),
+            namespace_description: None,
+            tool: McpTool::new(
+                "broken",
+                "Invalid ambiguous schema.",
+                json!({
+                    "type": "object",
+                    "properties": {},
+                    "oneOf": [
+                        {"required": ["action"]},
+                        {"required": ["actions"]}
+                    ]
+                }),
+            ),
+            connector_id: None,
+            connector_name: None,
+            plugin_display_names: Vec::new(),
+        };
+        let mut valid = invalid.clone();
+        valid.callable_name = "valid".to_string();
+        valid.tool = McpTool::new(
+            "valid",
+            "Valid schema.",
+            json!({"type": "object", "properties": {}}),
+        );
+
+        let infos = [&invalid, &valid]
+            .into_iter()
+            .filter_map(|tool| tool_info_to_search_info(tool, true))
+            .collect::<Vec<_>>();
+
+        assert_eq!(infos.len(), 1);
     }
 }

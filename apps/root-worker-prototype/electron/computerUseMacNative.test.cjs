@@ -3356,16 +3356,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.equal(actTool.inputSchema.properties.observationId.type, "string");
   assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
   assert.equal(actTool.inputSchema.properties.actions.minItems, 1);
-  assert.deepEqual(actTool.inputSchema.oneOf, [
-    {
-      required: ["action"],
-      not: { required: ["actions"] },
-    },
-    {
-      required: ["actions"],
-      not: { required: ["action"] },
-    },
-  ]);
+  assert.equal(actTool.inputSchema.oneOf, undefined);
   assert.equal(inventoryTool.annotations.readOnlyHint, true);
   assert.equal(observeTool.annotations.readOnlyHint, true);
   assert.equal(actTool.annotations.destructiveHint, true);
