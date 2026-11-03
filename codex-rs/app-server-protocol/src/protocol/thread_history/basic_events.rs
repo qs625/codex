@@ -16,6 +16,14 @@ use protocol::protocol::UserMessageEvent;
 
 impl ThreadHistoryBuilder {
     pub(super) fn handle_user_message(&mut self, payload: &UserMessageEvent) {
+        if self.current_turn.as_ref().is_some_and(|turn| {
+            self.pending_typed_user_legacy_alias_turn_id
+                .as_deref()
+                .is_some_and(|turn_id| turn_id == turn.id)
+        }) {
+            self.pending_typed_user_legacy_alias_turn_id = None;
+            return;
+        }
         let Some(item) = thread_item_from_legacy_user_message(payload, || {
             format!("item-{}", self.next_item_index)
         }) else {
@@ -36,6 +44,8 @@ impl ThreadHistoryBuilder {
             .unwrap_or_else(|| self.new_turn(/*id*/ None));
         let next_item_id = self.next_item_id();
         debug_assert_eq!(item.id(), next_item_id);
+        self.legacy_user_message_item_ids
+            .insert(next_item_id.clone());
         turn.items.push(item);
         self.current_turn = Some(turn);
     }
@@ -216,8 +226,17 @@ impl ThreadHistoryBuilder {
             protocol::items::TurnItem::CollabAgentMessage(_) => {
                 self.handle_projected_event_item(&EventMsg::ItemCompleted(payload.clone()));
             }
-            protocol::items::TurnItem::UserMessage(_)
-            | protocol::items::TurnItem::HookPrompt(_)
+            protocol::items::TurnItem::UserMessage(_) => {
+                let had_legacy_alias = self.turn_has_legacy_user_message(&payload.turn_id);
+                if let Some(ProjectedEventItem::Completed { item, .. }) =
+                    project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
+                {
+                    self.reconcile_typed_user_message(&payload.turn_id, item);
+                    self.pending_typed_user_legacy_alias_turn_id =
+                        (!had_legacy_alias).then(|| payload.turn_id.clone());
+                }
+            }
+            protocol::items::TurnItem::HookPrompt(_)
             | protocol::items::TurnItem::Reasoning(_)
             | protocol::items::TurnItem::WebSearch(_)
             | protocol::items::TurnItem::ImageView(_)
@@ -234,6 +253,60 @@ impl ThreadHistoryBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::items::TurnItem;
+    use protocol::items::UserMessageItem;
+    use protocol::protocol::ItemCompletedEvent;
+    use protocol::user_input::AppDomAnnotationDescriptor;
+    use protocol::user_input::ConversationAnnotationSelection;
+    use protocol::user_input::ConversationAnnotationSource;
+    use protocol::user_input::UserInput;
+    use protocol::ThreadId;
+
+    fn app_annotation() -> UserInput {
+        UserInput::ConversationAnnotation {
+            id: "annotation-1".into(),
+            destination_thread_id: "thread-1".into(),
+            source: ConversationAnnotationSource::AppDom {
+                surface: "morpheus_app".into(),
+            },
+            comment: "Tighten this response.".into(),
+            selections: vec![ConversationAnnotationSelection::AppDom {
+                id: "selection-1".into(),
+                ordinal: 1,
+                summary: "Assistant response".into(),
+                comment: "Tighten this response.".into(),
+                descriptor: AppDomAnnotationDescriptor {
+                    surface: "morpheus_app".into(),
+                    region: "conversation".into(),
+                    tag: "article".into(),
+                    role: Some("article".into()),
+                    label: Some("Assistant response".into()),
+                    text_excerpt: None,
+                    ancestry_hints: Vec::new(),
+                },
+            }],
+        }
+    }
+
+    fn typed_user_completion(turn_id: &str, input: &UserInput) -> ItemCompletedEvent {
+        ItemCompletedEvent {
+            thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+                .expect("thread id"),
+            turn_id: turn_id.into(),
+            item: TurnItem::UserMessage(UserMessageItem::new(std::slice::from_ref(input))),
+            completed_at_ms: 1,
+        }
+    }
+
+    fn legacy_user(message: &str) -> UserMessageEvent {
+        UserMessageEvent {
+            message: message.into(),
+            images: None,
+            local_images: Vec::new(),
+            skills: Vec::new(),
+            text_elements: Vec::new(),
+        }
+    }
 
     #[test]
     fn replay_suppresses_empty_legacy_agent_message_without_consuming_item_id() {
@@ -246,5 +319,95 @@ mod tests {
 
         assert_eq!(builder.next_item_id(), "item-1");
         assert!(builder.finish().is_empty());
+    }
+
+    #[test]
+    fn typed_app_annotation_is_authoritative_over_lossy_legacy_user_alias() {
+        let annotation = app_annotation();
+        let completed = typed_user_completion("turn-1", &annotation);
+        let typed_id = completed.item.id().to_string();
+        let mut builder = ThreadHistoryBuilder::new();
+
+        builder.handle_item_completed(&completed);
+        builder.handle_user_message(&legacy_user(
+            "Conversation annotation\nAnnotation: internal metadata",
+        ));
+
+        let turns = builder.finish();
+        assert_eq!(turns.len(), 1);
+        assert_eq!(
+            turns[0].items,
+            vec![ThreadItem::UserMessage {
+                id: typed_id,
+                content: vec![annotation.into()],
+            }]
+        );
+    }
+
+    #[test]
+    fn consecutive_legacy_only_user_messages_remain_distinct_turns() {
+        let mut builder = ThreadHistoryBuilder::new();
+        builder.handle_user_message(&legacy_user("first"));
+        builder.handle_user_message(&legacy_user("second"));
+
+        let turns = builder.finish();
+        assert_eq!(turns.len(), 2);
+        assert!(matches!(
+            &turns[0].items[..],
+            [ThreadItem::UserMessage { content, .. }]
+                if content == &vec![crate::protocol::UserInput::Text {
+                    text: "first".into(),
+                    text_elements: Vec::new(),
+                }]
+        ));
+        assert!(matches!(
+            &turns[1].items[..],
+            [ThreadItem::UserMessage { content, .. }]
+                if content == &vec![crate::protocol::UserInput::Text {
+                    text: "second".into(),
+                    text_elements: Vec::new(),
+                }]
+        ));
+    }
+
+    #[test]
+    fn legacy_first_user_alias_is_replaced_by_typed_completion() {
+        let annotation = app_annotation();
+        let mut builder = ThreadHistoryBuilder::new();
+        builder.handle_user_message(&legacy_user("lossy alias"));
+        let turn_id = builder.current_turn.as_ref().expect("legacy turn").id.clone();
+        let completed = typed_user_completion(&turn_id, &annotation);
+        let typed_id = completed.item.id().to_string();
+
+        builder.handle_item_completed(&completed);
+
+        let turns = builder.finish();
+        assert_eq!(
+            turns[0].items,
+            vec![ThreadItem::UserMessage {
+                id: typed_id,
+                content: vec![annotation.into()],
+            }]
+        );
+    }
+
+    #[test]
+    fn typed_alias_pending_does_not_suppress_a_later_turn_legacy_message() {
+        let annotation = app_annotation();
+        let mut builder = ThreadHistoryBuilder::new();
+        builder.handle_item_completed(&typed_user_completion("turn-1", &annotation));
+        builder.finish_current_turn();
+        builder.handle_user_message(&legacy_user("next turn"));
+
+        let turns = builder.finish();
+        assert_eq!(turns.len(), 2);
+        assert!(matches!(
+            &turns[1].items[..],
+            [ThreadItem::UserMessage { content, .. }]
+                if content == &vec![crate::protocol::UserInput::Text {
+                    text: "next turn".into(),
+                    text_elements: Vec::new(),
+                }]
+        ));
     }
 }

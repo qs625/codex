@@ -50,6 +50,7 @@ use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
 use protocol::user_input::ConversationAnnotationSelection;
 use protocol::user_input::ConversationAnnotationSource;
+use protocol::user_input::AppDomAnnotationDescriptor;
 use app_test_support::McpProcess;
 use app_test_support::create_fake_rollout_with_source;
 use app_test_support::create_fake_rollout_with_text_elements;
@@ -534,7 +535,7 @@ fn has_single_user_message_turn(thread: &app_server_protocol::Thread, expected_t
     })
 }
 
-fn has_browser_annotation_turn(thread: &app_server_protocol::Thread, expected: &UserInput) -> bool {
+fn has_annotation_turn(thread: &app_server_protocol::Thread, expected: &UserInput) -> bool {
     external_root_user_turn(thread).is_some_and(|turn| {
         turn.items.iter().any(|item| match item {
             ThreadItem::UserMessage { content, .. } => content == &vec![expected.clone()],
@@ -543,7 +544,7 @@ fn has_browser_annotation_turn(thread: &app_server_protocol::Thread, expected: &
     })
 }
 
-async fn wait_for_thread_browser_annotation(
+async fn wait_for_thread_annotation(
     mcp: &mut McpProcess,
     thread_id: &str,
     expected: &UserInput,
@@ -551,7 +552,7 @@ async fn wait_for_thread_browser_annotation(
     let deadline = Instant::now() + DEFAULT_READ_TIMEOUT;
     loop {
         if let Some(thread) = try_read_thread(mcp, thread_id, /*include_turns*/ true).await?
-            && has_browser_annotation_turn(&thread, expected)
+            && has_annotation_turn(&thread, expected)
         {
             return Ok(thread);
         }
@@ -559,6 +560,29 @@ async fn wait_for_thread_browser_annotation(
             return read_thread(mcp, thread_id, /*include_turns*/ true).await;
         }
         sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+async fn wait_for_user_message_item_completed(
+    mcp: &mut McpProcess,
+    thread_id: &str,
+) -> Result<ItemCompletedNotification> {
+    loop {
+        let notification: JSONRPCNotification = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_notification_message("item/completed"),
+        )
+        .await??;
+        let completed: ItemCompletedNotification = serde_json::from_value(
+            notification
+                .params
+                .ok_or_else(|| anyhow::anyhow!("item/completed params missing"))?,
+        )?;
+        if completed.thread_id == thread_id
+            && matches!(completed.item, ThreadItem::UserMessage { .. })
+        {
+            return Ok(completed);
+        }
     }
 }
 
@@ -1286,9 +1310,9 @@ async fn thread_read_hidden_external_root_restores_browser_annotation_after_rest
     .await??;
     let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
 
-    let live_read = wait_for_thread_browser_annotation(&mut mcp, &thread_id, &annotation).await?;
+    let live_read = wait_for_thread_annotation(&mut mcp, &thread_id, &annotation).await?;
     assert!(
-        has_browser_annotation_turn(&live_read, &annotation),
+        has_annotation_turn(&live_read, &annotation),
         "live external history should retain the typed browser annotation"
     );
 
@@ -1297,8 +1321,80 @@ async fn thread_read_hidden_external_root_restores_browser_annotation_after_rest
     let mut restarted = start_external_root_read_mcp(codex_home.path(), fake_bin.path()).await?;
     let reloaded = read_thread(&mut restarted, &thread_id, /*include_turns*/ true).await?;
     assert!(
-        has_browser_annotation_turn(&reloaded, &annotation),
+        has_annotation_turn(&reloaded, &annotation),
         "cold external history should retain the typed browser annotation"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn external_root_app_annotation_is_typed_live_and_after_restart() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let fake_bin = TempDir::new()?;
+    let mut mcp = start_external_root_read_mcp(codex_home.path(), fake_bin.path()).await?;
+    let thread_id =
+        start_named_external_root_thread(&mut mcp, codex_home.path(), "app_annotation_root").await?;
+    let annotation = UserInput::ConversationAnnotation {
+        id: "app-annotation-1".to_string(),
+        destination_thread_id: thread_id.clone(),
+        source: ConversationAnnotationSource::AppDom {
+            surface: "morpheus_app".to_string(),
+        },
+        comment: "Tighten the response.".to_string(),
+        selections: vec![ConversationAnnotationSelection::AppDom {
+            id: "app-selection-1".to_string(),
+            ordinal: 1,
+            summary: "Assistant response".to_string(),
+            comment: "Tighten the response.".to_string(),
+            descriptor: AppDomAnnotationDescriptor {
+                surface: "morpheus_app".to_string(),
+                region: "conversation".to_string(),
+                tag: "article".to_string(),
+                role: Some("article".to_string()),
+                label: Some("Assistant response".to_string()),
+                text_excerpt: None,
+                ancestry_hints: vec!["main[role=main]".to_string()],
+            },
+        }],
+    };
+
+    let turn_req = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread_id.clone(),
+            input: vec![annotation.clone()],
+            ..Default::default()
+        })
+        .await?;
+    let turn_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(turn_req)),
+    )
+    .await??;
+    let _: TurnStartResponse = to_response::<TurnStartResponse>(turn_resp)?;
+
+    let completed = wait_for_user_message_item_completed(&mut mcp, &thread_id).await?;
+    let ThreadItem::UserMessage { content, .. } = completed.item else {
+        unreachable!("helper only returns user messages");
+    };
+    assert_eq!(
+        content,
+        vec![annotation.clone()],
+        "live item/completed must retain the typed App annotation"
+    );
+
+    let live_read = wait_for_thread_annotation(&mut mcp, &thread_id, &annotation).await?;
+    assert!(
+        has_annotation_turn(&live_read, &annotation),
+        "live external history should retain the typed App annotation"
+    );
+
+    drop(mcp);
+
+    let mut restarted = start_external_root_read_mcp(codex_home.path(), fake_bin.path()).await?;
+    let reloaded = read_thread(&mut restarted, &thread_id, /*include_turns*/ true).await?;
+    assert!(
+        has_annotation_turn(&reloaded, &annotation),
+        "cold external history should retain the typed App annotation"
     );
     Ok(())
 }
