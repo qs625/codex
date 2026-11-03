@@ -9,6 +9,7 @@ const { PassThrough } = require("node:stream");
 const test = require("node:test");
 const {
   MAX_SCOPE_CONTROLLER_MESSAGE_BYTES,
+  createComputerUseQuitCoordinator,
   createComputerUseScopeController,
   validateScopeRequest,
 } = require("./computerUseScopeController.cjs");
@@ -37,6 +38,17 @@ function fakeControllerChild(onRequest) {
       }
       const request = JSON.parse(line);
       const result = onRequest(request);
+      if (result?.protocolError) {
+        child.stdout.write(
+          `${JSON.stringify({
+            id: request.id,
+            ok: false,
+            code: result.code,
+            error: result.protocolError,
+          })}\n`,
+        );
+        continue;
+      }
       child.stdout.write(
         `${JSON.stringify({ id: request.id, ok: true, result })}\n`,
       );
@@ -81,7 +93,7 @@ test("scope controller waits for handshake and reports recovery admission", asyn
     requests[0].options.env.MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH,
     path.join(root, "overlay.sock"),
   );
-  await controller.close({ force: true });
+  await controller.forceClose();
   assert.equal(children[0].signalCode, "SIGTERM");
 });
 
@@ -133,14 +145,13 @@ test("scope controller blocks startup until the recovery watcher is established"
 
   const admission = await controller.start();
   assert.equal(admission.mode, "recovery-blocked");
-  await controller.close({ force: true });
+  await controller.forceClose();
 });
 
-test("scope controller close preserves a nonterminal quit takeover until it terminalizes", async (t) => {
+test("scope controller closes after one durable nonterminal quit takeover", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "scope-close-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const events = [];
-  let quitAttempts = 0;
   const controller = createComputerUseScopeController({
     executablePath: "/signed/helper",
     leasePath: path.join(root, "scope.json"),
@@ -154,9 +165,13 @@ test("scope controller close preserves a nonterminal quit takeover until it term
               controllerGeneration: "generation-a",
               watcherEstablished: true,
             }
-          : ++quitAttempts === 1
-            ? { flushed: true, terminal: false, state: "reconciliation" }
-            : { flushed: true, terminal: true, state: "stopped" };
+          : {
+              flushed: true,
+              takeoverAcknowledged: true,
+              takeoverDurable: true,
+              terminal: false,
+              state: "stopping",
+            };
       });
       const originalKill = child.kill;
       child.kill = (signal) => {
@@ -168,29 +183,76 @@ test("scope controller close preserves a nonterminal quit takeover until it term
   });
 
   await controller.start();
-  const pending = await controller.close();
-  assert.deepEqual(pending, {
-    closed: false,
+  const takeover = await controller.prepareQuitTakeover();
+  assert.deepEqual(takeover, {
+    acknowledged: true,
+    controllerProcessGeneration: 1,
     terminal: false,
+    disposition: "durable-quit-takeover",
     preparation: {
       flushed: true,
+      takeoverAcknowledged: true,
+      takeoverDurable: true,
       terminal: false,
-      state: "reconciliation",
+      state: "stopping",
     },
   });
-  assert.deepEqual(events, ["handshake", "prepareQuit"]);
+  assert.deepEqual(events, ["handshake", "prepareQuitTakeover"]);
 
-  const closed = await controller.close();
-  assert.deepEqual(closed, { closed: true, terminal: true });
+  const closed = await controller.closeAfterTakeover(takeover);
+  assert.deepEqual(closed, {
+    closed: true,
+    disposition: "durable-quit-takeover",
+  });
   assert.deepEqual(events, [
     "handshake",
-    "prepareQuit",
-    "prepareQuit",
+    "prepareQuitTakeover",
     "kill:SIGTERM",
   ]);
 });
 
-test("scope controller close does not treat an unexpected child exit as safely closed", async (t) => {
+test("scope controller blocks close when durable quit takeover fails", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "scope-close-failed-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const signals = [];
+  const controller = createComputerUseScopeController({
+    executablePath: "/signed/helper",
+    leasePath: path.join(root, "scope.json"),
+    overlaySocketPath: path.join(root, "overlay.sock"),
+    logger: { error() {}, warn() {} },
+    spawnProcess() {
+      const child = fakeControllerChild((request) =>
+        request.operation === "handshake"
+          ? {
+              admissionMode: "ready",
+              controllerGeneration: "generation-a",
+              watcherEstablished: true,
+            }
+          : {
+              protocolError: "Injected parent directory fsync failure",
+              code: -32020,
+            },
+      );
+      child.kill = (signal) => {
+        signals.push(signal);
+      };
+      return child;
+    },
+  });
+
+  await controller.start();
+  const takeover = await controller.prepareQuitTakeover();
+  assert.equal(takeover.acknowledged, false);
+  assert.equal(takeover.error.code, -32020);
+  assert.deepEqual(await controller.closeAfterTakeover(takeover), {
+    closed: false,
+    disposition: null,
+    blocked: true,
+  });
+  assert.deepEqual(signals, []);
+});
+
+test("scope controller does not treat an unexpected child exit as handed off", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "scope-close-crash-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   let child;
@@ -212,10 +274,183 @@ test("scope controller close does not treat an unexpected child exit as safely c
   child.emit("exit", 1, null);
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.deepEqual(await controller.close(), {
+  const takeover = await controller.prepareQuitTakeover();
+  assert.equal(takeover.acknowledged, false);
+  assert.equal(takeover.disposition, null);
+  assert.deepEqual(await controller.closeAfterTakeover(takeover), {
     closed: false,
-    terminal: false,
+    disposition: null,
+    blocked: true,
   });
+});
+
+test("quit coordinator coalesces repeated before-quit events and quits once after takeover", async () => {
+  const events = [];
+  let resolveTakeover;
+  const takeoverPromise = new Promise((resolve) => {
+    resolveTakeover = resolve;
+  });
+  const coordinator = createComputerUseQuitCoordinator({
+    async prepareQuitTakeover() {
+      events.push("prepare");
+      return takeoverPromise;
+    },
+    async closeAfterTakeover(takeover) {
+      events.push(`close:${takeover.disposition}`);
+      return {
+        closed: true,
+        disposition: takeover.disposition,
+      };
+    },
+    async closeOverlayBridge() {
+      events.push("overlay-close");
+    },
+    async stopAppServer() {
+      events.push("app-server-stop");
+    },
+    quitApp() {
+      events.push("app-quit");
+    },
+    logger: { error() {} },
+  });
+  const firstEvent = { prevented: 0, preventDefault() { this.prevented += 1; } };
+  const secondEvent = { prevented: 0, preventDefault() { this.prevented += 1; } };
+
+  const first = coordinator.handleBeforeQuit(firstEvent);
+  const second = coordinator.handleBeforeQuit(secondEvent);
+  assert.equal(first, second);
+  assert.equal(firstEvent.prevented, 1);
+  assert.equal(secondEvent.prevented, 1);
+  assert.deepEqual(events, ["prepare"]);
+
+  resolveTakeover({
+    acknowledged: true,
+    terminal: false,
+    disposition: "durable-quit-takeover",
+  });
+  const result = await first;
+  assert.equal(result.allowed, true);
+  assert.equal(coordinator.readyToExit, true);
+  assert.deepEqual(events, [
+    "prepare",
+    "close:durable-quit-takeover",
+    "overlay-close",
+    "app-server-stop",
+    "app-quit",
+  ]);
+  const finalEvent = { prevented: 0, preventDefault() { this.prevented += 1; } };
+  const final = await coordinator.handleBeforeQuit(finalEvent);
+  assert.equal(final.allowed, true);
+  assert.equal(finalEvent.prevented, 0);
+  assert.equal(events.filter((event) => event === "app-quit").length, 1);
+});
+
+test("durable takeover still permits one quit when the acknowledged child exits before close", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "scope-takeover-exit-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const events = [];
+  let child;
+  let crashNotifications = 0;
+  const controller = createComputerUseScopeController({
+    executablePath: "/signed/helper",
+    leasePath: path.join(root, "scope.json"),
+    overlaySocketPath: path.join(root, "overlay.sock"),
+    spawnProcess() {
+      child = fakeControllerChild((request) =>
+        request.operation === "handshake"
+          ? {
+              admissionMode: "ready",
+              controllerGeneration: "generation-a",
+              watcherEstablished: true,
+            }
+          : {
+              flushed: true,
+              takeoverAcknowledged: true,
+              takeoverDurable: true,
+              terminal: false,
+              state: "stopping",
+            },
+      );
+      return child;
+    },
+  });
+  controller.onCrash(() => {
+    crashNotifications += 1;
+  });
+  await controller.start();
+  const coordinator = createComputerUseQuitCoordinator({
+    async prepareQuitTakeover() {
+      const takeover = await controller.prepareQuitTakeover();
+      child.emit("exit", 1, null);
+      await new Promise((resolve) => setImmediate(resolve));
+      return takeover;
+    },
+    closeAfterTakeover: (takeover) =>
+      controller.closeAfterTakeover(takeover),
+    async closeOverlayBridge() {
+      events.push("overlay-close");
+    },
+    async stopAppServer() {
+      events.push("app-server-stop");
+    },
+    quitApp() {
+      events.push("app-quit");
+    },
+    logger: { error() {} },
+  });
+  const event = { prevented: 0, preventDefault() { this.prevented += 1; } };
+
+  const result = await coordinator.handleBeforeQuit(event);
+
+  assert.equal(result.allowed, true);
+  assert.equal(event.prevented, 1);
+  assert.equal(result.closed.disposition, "durable-quit-takeover");
+  assert.equal(crashNotifications, 0);
+  assert.deepEqual(events, [
+    "overlay-close",
+    "app-server-stop",
+    "app-quit",
+  ]);
+});
+
+test("quit coordinator remains blocked and keeps the controller alive when takeover durability fails", async () => {
+  let closeCalls = 0;
+  let quitCalls = 0;
+  const errors = [];
+  const coordinator = createComputerUseQuitCoordinator({
+    async prepareQuitTakeover() {
+      return {
+        acknowledged: false,
+        terminal: false,
+        disposition: null,
+        error: Object.assign(new Error("fsync failed"), { code: -32020 }),
+      };
+    },
+    async closeAfterTakeover() {
+      closeCalls += 1;
+    },
+    async closeOverlayBridge() {},
+    async stopAppServer() {},
+    quitApp() {
+      quitCalls += 1;
+    },
+    logger: {
+      error(...args) {
+        errors.push(args);
+      },
+    },
+  });
+  const event = { prevented: 0, preventDefault() { this.prevented += 1; } };
+
+  const result = await coordinator.handleBeforeQuit(event);
+
+  assert.equal(result.blocked, true);
+  assert.equal(event.prevented, 1);
+  assert.equal(closeCalls, 0);
+  assert.equal(quitCalls, 0);
+  assert.equal(coordinator.readyToExit, false);
+  assert.equal(coordinator.inProgress, false);
+  assert.equal(errors.length, 1);
 });
 
 test("scope controller close is bounded when a child ignores TERM and KILL", async (t) => {
@@ -248,7 +483,7 @@ test("scope controller close is bounded when a child ignores TERM and KILL", asy
   });
 
   await controller.start();
-  await controller.close({ force: true });
+  await controller.forceClose();
 
   assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
   assert.equal(controller.admission.mode, "recovery-blocked");

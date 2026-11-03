@@ -26,6 +26,7 @@ const {
   materializeCurrentComputerUseHelperApp,
 } = require("./appServerClient.cjs");
 const {
+  createComputerUseQuitCoordinator,
   createComputerUseScopeController,
   createUnavailableComputerUseScopeController,
 } = require("./computerUseScopeController.cjs");
@@ -332,6 +333,19 @@ const appServerClient = new AppServerClient({
     resolvedComputerUseHelper: packagedComputerUseHelper,
   },
 });
+const computerUseQuitCoordinator = createComputerUseQuitCoordinator({
+  prepareQuitTakeover: () =>
+    computerUseScopeController.prepareQuitTakeover(),
+  closeAfterTakeover: (takeover) =>
+    computerUseScopeController.closeAfterTakeover(takeover),
+  closeOverlayBridge: () => computerUseOverlayBridge.close(),
+  stopAppServer: () =>
+    appServerClient.status.connected
+      ? appServerClient.stop("application quit")
+      : undefined,
+  quitApp: () => app.quit(),
+  logger: console,
+});
 if (payloadLaunchClaim.ok) {
   void computerUseOverlayBridge.start()
     .then(() => computerUseScopeController.start())
@@ -451,7 +465,6 @@ let bootstrapRuntimeRecovery = null;
 let runtimeRestartController = null;
 let runtimeRestartIntentStore = null;
 let quittingAfterAppServerStop = false;
-let quitReadyToExit = false;
 let fatalPayloadExitRequested = false;
 let startupRuntimeRecovery = { hasDurableRestartRecovery: false };
 const defaultWorkspace = resolveDefaultWorkspace();
@@ -2025,43 +2038,18 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
-  bootstrapRuntimeRecovery?.dispose?.();
-  if (quitReadyToExit) {
+  if (computerUseQuitCoordinator.readyToExit) {
     return;
   }
-  event.preventDefault();
-  if (quittingAfterAppServerStop) {
-    return;
+  if (!computerUseQuitCoordinator.inProgress) {
+    bootstrapRuntimeRecovery?.dispose?.();
+    quittingAfterAppServerStop = true;
   }
-  quittingAfterAppServerStop = true;
-  const closeComputerUseScopeForQuit = async () => {
-    for (;;) {
-      const result = await computerUseScopeController.close();
-      if (result?.closed !== false) {
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250));
+  void computerUseQuitCoordinator.handleBeforeQuit(event).then((result) => {
+    if (result?.blocked === true) {
+      quittingAfterAppServerStop = false;
     }
-  };
-  void closeComputerUseScopeForQuit()
-    .then(() => computerUseOverlayBridge.close())
-    .then(() =>
-      appServerClient.status.connected
-        ? appServerClient.stop("application quit")
-        : undefined,
-    )
-    .catch((error) => {
-      console.error(
-        "[prototype] app-server stop during app quit failed",
-        JSON.stringify({
-          reason: error instanceof Error ? error.message : String(error),
-        }),
-      );
-    })
-    .finally(() => {
-      quitReadyToExit = true;
-      app.exit(0);
-    });
+  });
 });
 
 function browserPanelForEvent(event) {

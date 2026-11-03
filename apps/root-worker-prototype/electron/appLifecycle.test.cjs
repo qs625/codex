@@ -579,7 +579,12 @@ test("nonterminal Computer Use scope blocks before selection and app-server shut
       return {
         blocked: true,
         admissionMode: "recovery-blocked",
-        recovery: { status: "stopping", scopeRef: "opaque" },
+        recovery: {
+          status: "stopping",
+          scopeRef: "opaque",
+          requestedStop: true,
+          quitTakeover: true,
+        },
       };
     },
     async gracefulShutdownAppServer() {
@@ -596,6 +601,7 @@ test("nonterminal Computer Use scope blocks before selection and app-server shut
   assert.equal(result.blocked, true);
   assert.equal(result.code, "computer-use-scope-nonterminal");
   assert.equal(result.recovery.status, "stopping");
+  assert.equal(result.recovery.quitTakeover, true);
   assert.deepEqual(events, ["build", "computer-use-prepare"]);
   assert.deepEqual(cleaned, ["/tmp/incoming/candidate-1"]);
 });

@@ -4216,7 +4216,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       overlaySocketPath: socketPath,
     });
     t.after(async () => {
-      await scopeController.close({ force: true });
+      await scopeController.forceClose();
       await bridge.close();
       fs.rmSync(chainRoot, { force: true, recursive: true });
     });
@@ -4341,7 +4341,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     );
 
     const originalControllerGeneration = chainAdmission.controllerGeneration;
-    await scopeController.close({ force: true });
+    await scopeController.forceClose();
     scopeController = createComputerUseScopeController({
       executablePath: binaryPath,
       leasePath,
@@ -4521,6 +4521,8 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       "late open must not produce an unowned foreground switch",
     );
 
+    spawnSync("open", ["-a", "Finder"], { encoding: "utf8" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
     const [quitInventoryResponse] = await callSwiftMcp(
       binaryPath,
       [{
@@ -4550,22 +4552,111 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
           name: "computer.start",
           arguments: {
             targetRef: quitTarget.targetRef,
-            prepareForeground: false,
+            prepareForeground: true,
           },
         },
       }],
       ["mcp-server"],
       { env: chainEnv },
     );
-    assert.equal(quitStartResponse.result.structuredContent.state, "ready");
-    const quitPreparation = await scopeController.request("prepareQuit", {
-      quitTakeover: true,
-    });
-    assert.equal(quitPreparation.flushed, true);
-    assert.equal(quitPreparation.terminal, true);
-    assert.equal(fs.existsSync(leasePath), false);
+    assert.equal(quitStartResponse.result.structuredContent.state, "activating");
+    const quitScopeRef = quitStartResponse.result.structuredContent.scopeRef;
+    const quitTakeover = await scopeController.prepareQuitTakeover();
+    assert.equal(quitTakeover.acknowledged, true);
+    assert.equal(quitTakeover.terminal, false);
+    assert.equal(quitTakeover.disposition, "durable-quit-takeover");
+    assert.equal(quitTakeover.preparation.flushed, true);
+    assert.equal(quitTakeover.preparation.takeoverDurable, true);
+    assert.equal(quitTakeover.preparation.recoveryRequired, true);
+    assert.deepEqual(
+      {
+        requestedStop: JSON.parse(fs.readFileSync(leasePath, "utf8"))
+          .requestedStop,
+        quitTakeover: JSON.parse(fs.readFileSync(leasePath, "utf8"))
+          .quitTakeover,
+      },
+      { requestedStop: true, quitTakeover: true },
+    );
+    assert.deepEqual(
+      await scopeController.closeAfterTakeover(quitTakeover),
+      {
+        closed: true,
+        disposition: "durable-quit-takeover",
+      },
+    );
+    assert.equal(fs.existsSync(leasePath), true);
 
-    await scopeController.close({ force: true });
+    scopeController = createComputerUseScopeController({
+      executablePath: binaryPath,
+      leasePath,
+      overlaySocketPath: socketPath,
+    });
+    const takeoverAdmission = await scopeController.start();
+    assert.equal(takeoverAdmission.mode, "recovery-blocked");
+    assert.equal(takeoverAdmission.recovery.scopeRef, quitScopeRef);
+    assert.equal(takeoverAdmission.recovery.requestedStop, true);
+    assert.equal(takeoverAdmission.recovery.quitTakeover, true);
+    const takeoverObserve = await scopeController.request("observe", {
+      scopeRef: quitScopeRef,
+    });
+    assert.equal(takeoverObserve.recoveryOnly, true);
+    await assert.rejects(
+      scopeController.request("act", {
+        scopeRef: quitScopeRef,
+        action: { type: "setText", query: "Harmless Field", text: "blocked" },
+      }),
+      (error) => error.code === -32010,
+    );
+    await assert.rejects(
+      scopeController.request("start", {
+        targetRef: quitTarget.targetRef,
+        prepareForeground: false,
+      }),
+      (error) => error.code === -32010,
+    );
+    const takeoverStop = await scopeController.request("stop", {
+      scopeRef: quitScopeRef,
+    });
+    assert.equal(takeoverStop.terminal, false);
+    let takeoverSettled = false;
+    let finalTakeoverObservation = null;
+    const takeoverDeadline = Date.now() + 15_000;
+    while (!takeoverSettled && Date.now() < takeoverDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      finalTakeoverObservation = await scopeController.request("observe", {
+        scopeRef: quitScopeRef,
+      });
+      takeoverSettled =
+        finalTakeoverObservation.state === "stopped" ||
+        (
+          fs.existsSync(leasePath) &&
+          JSON.parse(fs.readFileSync(leasePath, "utf8")).restoration != null
+        );
+    }
+    assert.equal(
+      takeoverSettled,
+      true,
+      JSON.stringify({
+        observation: finalTakeoverObservation,
+        lease: fs.existsSync(leasePath)
+          ? JSON.parse(fs.readFileSync(leasePath, "utf8"))
+          : null,
+      }),
+    );
+    if (finalTakeoverObservation.state === "stopped") {
+      assert.equal(fs.existsSync(leasePath), false);
+    } else {
+      const recoveryLease = JSON.parse(fs.readFileSync(leasePath, "utf8"));
+      assert.equal(recoveryLease.state, "reconciliation");
+      assert.equal(recoveryLease.restorationPhase, "failed");
+      assert.equal(recoveryLease.restoration.status, "failed");
+      assert.equal(recoveryLease.quitTakeover, true);
+    }
+    await scopeController.forceClose();
+    fs.rmSync(leasePath, { force: true });
+    spawnSync("open", ["-a", "Finder"], { encoding: "utf8" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
     fs.writeFileSync(leasePath, "{\"version\":1,\"state\":\"ready\"}", {
       mode: 0o600,
     });
@@ -4579,7 +4670,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     assert.equal(corruptAdmission.recovery.status, "reconciliation");
     assert.equal(corruptAdmission.recovery.leaseReadable, false);
 
-    await scopeController.close({ force: true });
+    await scopeController.forceClose();
     fs.rmSync(leasePath, { force: true });
     const [faultStartInventoryResponse] = await callSwiftMcp(
       binaryPath,
@@ -4654,7 +4745,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
         { env: chainEnv },
       );
       assert.equal(secondStart.error.code, -32010, stage);
-      await scopeController.close({ force: true });
+      await scopeController.forceClose();
 
       scopeController = createComputerUseScopeController({
         executablePath: binaryPath,
@@ -4672,7 +4763,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
         scopeRef: persistedScopeRef,
       });
       assert.equal(stopped.state, "stopped", stage);
-      await scopeController.close({ force: true });
+      await scopeController.forceClose();
       fs.rmSync(leasePath, { force: true });
     }
   }

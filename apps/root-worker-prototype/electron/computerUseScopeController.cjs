@@ -13,7 +13,7 @@ const SCOPE_CONTROLLER_OPERATIONS = new Set([
   "act",
   "handshake",
   "observe",
-  "prepareQuit",
+  "prepareQuitTakeover",
   "prepareRestart",
   "start",
   "stop",
@@ -37,7 +37,8 @@ function createComputerUseScopeController({
   let restartAttempted = false;
   let closing = false;
   let closeBlocked = false;
-  let safelyClosed = true;
+  let closedDisposition = null;
+  let preparedQuitTakeover = null;
   let admission = {
     mode: "unavailable",
     recovery: null,
@@ -54,8 +55,10 @@ function createComputerUseScopeController({
   }
 
   function spawnController() {
-    safelyClosed = false;
+    closedDisposition = null;
+    preparedQuitTakeover = null;
     generation += 1;
+    const spawnedGeneration = generation;
     const spawned = spawnProcess(
       executablePath,
       ["scope-controller", "--lease-path", leasePath],
@@ -102,6 +105,21 @@ function createComputerUseScopeController({
       }
       child = null;
       stdoutBuffer = Buffer.alloc(0);
+      if (
+        preparedQuitTakeover?.acknowledged === true &&
+        preparedQuitTakeover?.controllerProcessGeneration ===
+          spawnedGeneration &&
+        ["terminal-clean", "durable-quit-takeover"].includes(
+          preparedQuitTakeover?.disposition,
+        )
+      ) {
+        closing = true;
+        closedDisposition = preparedQuitTakeover.disposition;
+        rejectPending(
+          "Computer Use scope controller exited after durable quit takeover",
+        );
+        return;
+      }
       admission = {
         mode: "recovery-blocked",
         recovery: {
@@ -239,37 +257,55 @@ function createComputerUseScopeController({
     }
   }
 
-  async function close({ force = false } = {}) {
+  async function prepareQuitTakeover() {
+    if (!child?.stdin?.writable) {
+      return {
+        acknowledged: closedDisposition !== null,
+        terminal: closedDisposition === "terminal-clean",
+        disposition: closedDisposition,
+      };
+    }
+    try {
+      const preparation = await request("prepareQuitTakeover", {});
+      const acknowledged =
+        preparation?.flushed === true &&
+        preparation?.takeoverAcknowledged === true &&
+        preparation?.takeoverDurable === true;
+      const takeover = {
+        acknowledged,
+        controllerProcessGeneration: generation,
+        terminal: preparation?.terminal === true,
+        disposition:
+          acknowledged && preparation?.terminal === true
+            ? "terminal-clean"
+            : acknowledged
+              ? "durable-quit-takeover"
+              : null,
+        preparation,
+      };
+      preparedQuitTakeover = acknowledged ? takeover : null;
+      return takeover;
+    } catch (error) {
+      logger.warn?.(
+        "[prototype] Computer Use scope controller quit takeover failed",
+        error instanceof Error ? error.message : String(error),
+      );
+      return {
+        acknowledged: false,
+        terminal: false,
+        disposition: null,
+        error,
+      };
+    }
+  }
+
+  async function closeChild(disposition) {
     const running = child;
     if (!running) {
       return {
-        closed: safelyClosed && !closeBlocked,
-        terminal: safelyClosed && !closeBlocked,
+        closed: closedDisposition !== null && !closeBlocked,
+        disposition: closedDisposition,
       };
-    }
-    if (!force) {
-      try {
-        const preparation = await request("prepareQuit", {
-          quitTakeover: true,
-        });
-        if (preparation?.flushed !== true || preparation?.terminal !== true) {
-          return {
-            closed: false,
-            terminal: false,
-            preparation,
-          };
-        }
-      } catch (error) {
-        logger.warn?.(
-          "[prototype] Computer Use scope controller quit flush failed",
-          error instanceof Error ? error.message : String(error),
-        );
-        return {
-          closed: false,
-          terminal: false,
-          error,
-        };
-      }
     }
     closing = true;
     child = null;
@@ -291,20 +327,45 @@ function createComputerUseScopeController({
         );
         return {
           closed: false,
-          terminal: true,
+          disposition: null,
         };
       }
     }
     closeBlocked = false;
-    safelyClosed = true;
+    closedDisposition = disposition;
     return {
       closed: true,
-      terminal: true,
+      disposition,
     };
   }
 
+  async function closeAfterTakeover(takeover) {
+    if (
+      takeover !== preparedQuitTakeover ||
+      takeover?.acknowledged !== true ||
+      takeover?.controllerProcessGeneration !== generation ||
+      !["terminal-clean", "durable-quit-takeover"].includes(
+        takeover?.disposition,
+      )
+    ) {
+      return {
+        closed: false,
+        disposition: null,
+        blocked: true,
+      };
+    }
+    closing = true;
+    preparedQuitTakeover = null;
+    return closeChild(takeover.disposition);
+  }
+
+  async function forceClose() {
+    return closeChild("forced");
+  }
+
   return {
-    close,
+    closeAfterTakeover,
+    forceClose,
     get admission() {
       return admission;
     },
@@ -313,6 +374,7 @@ function createComputerUseScopeController({
       return () => crashListeners.delete(listener);
     },
     request,
+    prepareQuitTakeover,
     restartAfterCrash,
     start,
   };
@@ -329,9 +391,18 @@ function createUnavailableComputerUseScopeController(reason) {
       mode: "recovery-blocked",
       recovery: { reason },
     },
-    close: async () => ({ closed: true, terminal: true }),
+    closeAfterTakeover: async () => ({
+      closed: true,
+      disposition: "terminal-clean",
+    }),
+    forceClose: async () => ({ closed: true, disposition: "forced" }),
     onCrash: () => () => {},
     request: unavailable,
+    prepareQuitTakeover: async () => ({
+      acknowledged: true,
+      terminal: true,
+      disposition: "terminal-clean",
+    }),
     restartAfterCrash: unavailable,
     start: unavailable,
   };
@@ -426,9 +497,96 @@ function waitForChildExit(child, timeoutMs) {
   });
 }
 
+function createComputerUseQuitCoordinator({
+  prepareQuitTakeover,
+  closeAfterTakeover,
+  closeOverlayBridge,
+  stopAppServer,
+  quitApp,
+  logger = console,
+}) {
+  let readyToExit = false;
+  let inFlight = null;
+
+  function handleBeforeQuit(event) {
+    if (readyToExit) {
+      return Promise.resolve({
+        allowed: true,
+        blocked: false,
+      });
+    }
+    event?.preventDefault?.();
+    if (inFlight) {
+      return inFlight;
+    }
+    inFlight = (async () => {
+      const takeover = await prepareQuitTakeover();
+      if (takeover?.acknowledged !== true) {
+        const error = takeover?.error instanceof Error
+          ? takeover.error
+          : new Error(
+              "Computer Use quit takeover could not durably preserve recovery authority",
+            );
+        error.code ??= "computer-use-quit-takeover-blocked";
+        throw error;
+      }
+      const closed = await closeAfterTakeover(takeover);
+      if (closed?.closed !== true) {
+        const error = new Error(
+          "Computer Use scope controller could not close after durable quit takeover",
+        );
+        error.code = "computer-use-quit-controller-close-blocked";
+        throw error;
+      }
+      await closeOverlayBridge();
+      await stopAppServer();
+      readyToExit = true;
+      quitApp();
+      return {
+        allowed: true,
+        blocked: false,
+        takeover,
+        closed,
+      };
+    })()
+      .catch((error) => {
+        logger.error?.(
+          "[prototype] application quit blocked by Computer Use takeover",
+          JSON.stringify({
+            code:
+              typeof error?.code === "string"
+                ? error.code
+                : "computer-use-quit-takeover-blocked",
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        );
+        return {
+          allowed: false,
+          blocked: true,
+          error,
+        };
+      })
+      .finally(() => {
+        inFlight = null;
+      });
+    return inFlight;
+  }
+
+  return {
+    handleBeforeQuit,
+    get inProgress() {
+      return inFlight !== null;
+    },
+    get readyToExit() {
+      return readyToExit;
+    },
+  };
+}
+
 module.exports = {
   MAX_SCOPE_CONTROLLER_MESSAGE_BYTES,
   SCOPE_CONTROLLER_OPERATIONS,
+  createComputerUseQuitCoordinator,
   createComputerUseScopeController,
   createUnavailableComputerUseScopeController,
   validateScopeRequest,

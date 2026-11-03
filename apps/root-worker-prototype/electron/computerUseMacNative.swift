@@ -10301,8 +10301,8 @@ final class ScopeControllerRuntime {
       return try observe(arguments)
     case "stop":
       return try requestStop(arguments, quitTakeover: false)
-    case "prepareQuit":
-      return try prepareQuit(arguments)
+    case "prepareQuitTakeover":
+      return try prepareQuitTakeover()
     case "prepareRestart":
       return [
         "blocked": leaseIsNonterminal,
@@ -10769,19 +10769,23 @@ final class ScopeControllerRuntime {
     ]
   }
 
-  private func prepareQuit(_ arguments: [String: Any]) throws -> [String: Any] {
-    guard arguments["quitTakeover"] as? Bool == true else {
-      throw McpServerError(code: -32602, message: "prepareQuit requires quitTakeover=true")
-    }
+  private func prepareQuitTakeover() throws -> [String: Any] {
     guard recoveryError == nil else {
       return [
         "flushed": false,
+        "takeoverAcknowledged": false,
+        "takeoverDurable": false,
         "terminal": false,
         "recovery": recoveryFact(),
       ]
     }
     guard let scopeRef = lease?["scopeRef"] as? String else {
-      return ["flushed": true, "terminal": true]
+      return [
+        "flushed": true,
+        "takeoverAcknowledged": true,
+        "takeoverDurable": true,
+        "terminal": true,
+      ]
     }
     var result = try requestStop(["scopeRef": scopeRef], quitTakeover: true)
     if result["terminal"] as? Bool != true,
@@ -10824,6 +10828,9 @@ final class ScopeControllerRuntime {
       result["restoration"] = restoration
     }
     result["flushed"] = true
+    result["takeoverAcknowledged"] = true
+    result["takeoverDurable"] = true
+    result["recoveryRequired"] = result["terminal"] as? Bool != true
     return result
   }
 
