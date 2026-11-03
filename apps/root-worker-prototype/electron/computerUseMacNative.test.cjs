@@ -30,7 +30,7 @@ test("Swift MCP activation restore preserves typed exact or app-level source pro
     source,
     /identityKind == "application"[\s\S]*foregroundSourceApplicationMatches\(original\)[\s\S]*"restorationStrength": "application"/,
   );
-  assert.match(source, /AXUIElementPerformAction\(selection\.element, kAXRaiseAction/);
+  assert.match(source, /AXUIElementPerformAction\([\s\S]*freshSelection\.element,[\s\S]*kAXRaiseAction/);
 });
 
 test("Swift helper exposes only the stdio MCP entrypoint", () => {
@@ -517,7 +517,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
 
   assert.match(
     helperSource,
-    /func exactForegroundRecipient\([\s\S]*workspace\?\.processIdentifier == target\.processIdentifier[\s\S]*focused == nil \|\| focused\?\.processIdentifier == target\.processIdentifier[\s\S]*focusedWindowId == windowId[\s\S]*workspace-frontmost-application[\s\S]*direct-application-focused-exact-window[\s\S]*system-focused-application/,
+    /func exactForegroundRecipient\([\s\S]*focused\?\.processIdentifier \?\? workspace\?\.processIdentifier[\s\S]*foregroundPid == target\.processIdentifier[\s\S]*focusedWindowId == windowId[\s\S]*workspace-frontmost-application[\s\S]*system-focused-application[\s\S]*direct-application-focused-exact-window/,
   );
   assert.match(
     helperSource,
@@ -575,18 +575,25 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*coordinateActionPoint: CGPoint\?[\s\S]*func visibilityProof\(\)[\s\S]*exactWindowActionRegionVisibility\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestApplicationActivation\(bundleIdentifier: bundleIdentifier\)[\s\S]*targetStillMatches[\s\S]*targetProof\.ok[\s\S]*visibility\.ok/,
+    /func activateExactWindowForBoundAction\([\s\S]*coordinateActionPoint: CGPoint\?[\s\S]*func visibilityProof\(\)[\s\S]*exactWindowActionRegionVisibility\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestApplicationActivation\([\s\S]*processIdentifier: targetPid[\s\S]*activationDeadline[\s\S]*freshSelection[\s\S]*kAXRaiseAction[\s\S]*targetProof\.ok && visibility\.ok/,
   );
   assert.match(
     helperSource,
-    /let targetExact = targetStillMatches && targetProof\.ok && visibility\.ok[\s\S]*if targetExact \{/,
+    /targetEverOwnedForeground =[\s\S]*targetEverOwnedForeground \|\| targetOwnsForeground[\s\S]*if targetStillMatches && !targetEverOwnedForeground[\s\S]*"retrySafe": true[\s\S]*"The exact target did not acquire foreground; no target dispatch occurred\."[\s\S]*"activated": targetEverOwnedForeground[\s\S]*"reconciliationRequired": true/,
+  );
+  assert.doesNotMatch(
+    helperSource,
+    /sourceStillExact|The exact source still owns foreground/,
   );
   assert.doesNotMatch(helperSource, /if requestOk && targetExact/);
   assert.match(
     helperSource,
-    /process\.executableURL = URL\(fileURLWithPath: "\/usr\/bin\/osascript"\)[\s\S]*process\.arguments = \[\s*"-l", "JavaScript", "-e", controlledActivationScript, "--",\s*bundleIdentifier,\s*\]/,
+    /func requestApplicationActivation\([\s\S]*processIdentifier: pid_t[\s\S]*runningApplications\.first[\s\S]*processIdentifier == processIdentifier[\s\S]*bundleIdentifier == bundleIdentifier[\s\S]*app\.activate\(options: \[\.activateAllWindows\]\)[\s\S]*AXUIElementCreateApplication\(processIdentifier\)[\s\S]*kAXFrontmostAttribute[\s\S]*func runBoundedActivationProcess\([\s\S]*terminateDeadline[\s\S]*SIGKILL[\s\S]*if exited \{[\s\S]*process\.waitUntilExit\(\)[\s\S]*func requestSystemEventsActivation\([\s\S]*first process whose unix id is targetPid/,
   );
-  assert.doesNotMatch(helperSource, /activateIgnoringOtherApps|makeKeyAndOrderFront|kAXFrontmostAttribute|CGWarpMouseCursorPosition|NSPasteboard\.general/);
+  assert.doesNotMatch(
+    helperSource,
+    /makeKeyAndOrderFront|CGWarpMouseCursorPosition|NSPasteboard\.general|controlledActivationScript|GetProcessForPID|SetFrontProcessWithOptions/,
+  );
   assert.match(
     helperSource,
     /evidenceObject\?\["dispatchMode"\] as\? String == "unsupported"[\s\S]*evidenceObject\?\["dispatched"\] as\? Bool != true[\s\S]*status = "blocked"/,
@@ -629,7 +636,7 @@ test("Swift act transactions own controlled activation and one best-effort sourc
   );
   assert.match(
     restoreSource,
-    /let targetStillOwnsForeground = requireExactTargetWindow[\s\S]*exactForegroundRecipient\(target: target, windowId: targetWindowId\)\.ok[\s\S]*partialForegroundRecipient\(targetPid: targetPid\)[\s\S]*"foreground-changed-before-restore"/,
+    /func targetStillOwnsForeground\(\) -> Bool \{[\s\S]*requireExactTargetWindow[\s\S]*exactForegroundRecipient\(target: target, windowId: targetWindowId\)\.ok[\s\S]*partialForegroundRecipient\(targetPid: targetPid\)[\s\S]*guard targetStillOwnsForeground\(\) else \{[\s\S]*"foreground-changed-before-restore"/,
   );
   assert.match(
     restoreSource,
@@ -637,13 +644,13 @@ test("Swift act transactions own controlled activation and one best-effort sourc
   );
   assert.match(
     restoreSource,
-    /let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow[\s\S]*guard targetStillOwnsForegroundBeforeRestore[\s\S]*requestApplicationActivation\([\s\S]*AXUIElementPerformAction\(selection\.element, kAXRaiseAction[\s\S]*foregroundSourceLeaseMatches\(original\)/,
+    /identityKind == "application"[\s\S]*guard targetStillOwnsForeground\(\)[\s\S]*requestApplicationActivation\([\s\S]*if !restored \{[\s\S]*guard targetStillOwnsForeground\(\) else \{[\s\S]*"status": "skipped"[\s\S]*"restored": false[\s\S]*"reason": "foreground-changed-before-restore"[\s\S]*"sourcePid"[\s\S]*"sourceIdentityKind"[\s\S]*requestSystemEventsActivation\([\s\S]*"source-window-lease-changed-before-restore"[\s\S]*guard targetStillOwnsForeground\(\)[\s\S]*requestApplicationActivation\([\s\S]*resolveForegroundSourceWindow\(original\)[\s\S]*freshSelection\.element[\s\S]*foregroundSourceLeaseMatches\(original\)[\s\S]*if !restored \{[\s\S]*guard targetStillOwnsForeground\(\) else \{[\s\S]*"status": "skipped"[\s\S]*"restored": false[\s\S]*"reason": "foreground-changed-before-restore"[\s\S]*"sourcePid"[\s\S]*"sourceIdentityKind"[\s\S]*requestSystemEventsActivation\(/,
   );
   assert.match(
     helperSource,
-    /func partialForegroundRecipient\(targetPid: pid_t\) -> Bool[\s\S]*NSWorkspace\.shared\.frontmostApplication\?\.processIdentifier == targetPid[\s\S]*systemFocused == nil \|\| systemFocused\?\.processIdentifier == targetPid[\s\S]*focusedWindowElement\(pid: targetPid\) != nil/,
+    /func partialForegroundRecipient\(targetPid: pid_t\) -> Bool[\s\S]*systemFocused\?\.processIdentifier \?\?[\s\S]*NSWorkspace\.shared\.frontmostApplication\?\.processIdentifier[\s\S]*== targetPid[\s\S]*focusedWindowElement\(pid: targetPid\) != nil/,
   );
-  assert.doesNotMatch(helperSource, /activateIgnoringOtherApps|kAXFrontmostAttribute/);
+  assert.doesNotMatch(helperSource, /activateIgnoringOtherApps/);
   assert.match(
     helperSource,
     /func mcpCompactActionResult\([\s\S]*"retrySafe"[\s\S]*"reconciliationRequired"[\s\S]*"partialSideEffect"/,
@@ -866,28 +873,32 @@ function compileNativeHelper(t) {
   return outputPath;
 }
 
-async function launchControlledWindowFixture(t) {
+async function launchControlledWindowFixture(
+  t,
+  fixtureName = "TargetFixture",
+  { hasWindow = true } = {},
+) {
   const swiftc = findSwiftc();
   assert.ok(swiftc, "swiftc is required for the controlled window fixture");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-window-"));
-  const bundleIdentifier = `com.morpheus.tests.target-fixture.${path
+  const bundleIdentifier = `com.morpheus.tests.${fixtureName.toLowerCase()}.${path
     .basename(root)
     .replace(/[^A-Za-z0-9.-]/g, "-")
     .toLowerCase()}`;
-  const bundlePath = path.join(root, "TargetFixture.app");
+  const bundlePath = path.join(root, `${fixtureName}.app`);
   const contentsPath = path.join(bundlePath, "Contents");
   const executableDirectory = path.join(contentsPath, "MacOS");
-  const executablePath = path.join(executableDirectory, "TargetFixture");
-  const sourcePath = path.join(root, "TargetFixture.swift");
+  const executablePath = path.join(executableDirectory, fixtureName);
+  const sourcePath = path.join(root, `${fixtureName}.swift`);
   fs.mkdirSync(executableDirectory, { recursive: true });
   fs.writeFileSync(
     path.join(contentsPath, "Info.plist"),
     `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>TargetFixture</string>
+<key>CFBundleExecutable</key><string>${fixtureName}</string>
 <key>CFBundleIdentifier</key><string>${bundleIdentifier}</string>
-<key>CFBundleName</key><string>TargetFixture</string>
+<key>CFBundleName</key><string>${fixtureName}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>`,
   );
@@ -897,22 +908,23 @@ async function launchControlledWindowFixture(t) {
 import Foundation
 
 @main
-struct TargetFixture {
+struct ${fixtureName} {
   static func main() {
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
-    let window = NSWindow(
+${hasWindow ? `    let window = NSWindow(
       contentRect: NSRect(x: 120, y: 120, width: 480, height: 320),
       styleMask: [.titled, .closable, .resizable],
       backing: .buffered,
       defer: false
     )
-    window.title = "Morpheus Computer Use Target Fixture"
+    window.title = "Morpheus Computer Use ${fixtureName}"
     window.makeKeyAndOrderFront(nil)
+` : ""}
     app.activate(ignoringOtherApps: true)
     FileHandle.standardOutput.write(Data("READY\\n".utf8))
     app.run()
-    _ = window
+${hasWindow ? "    _ = window" : ""}
   }
 }
 `,
@@ -934,7 +946,7 @@ struct TargetFixture {
     0,
     `fixture swiftc failed\nstdout:\n${compiled.stdout}\nstderr:\n${compiled.stderr}`,
   );
-  const launched = spawnSync("open", ["-n", bundlePath], { encoding: "utf8" });
+  const launched = spawnSync("open", [bundlePath], { encoding: "utf8" });
   assert.equal(
     launched.status,
     0,
@@ -954,6 +966,19 @@ struct TargetFixture {
     processIdentifier = match ? Number(match[1]) : null;
   }
   assert.ok(processIdentifier, "controlled window fixture process did not launch");
+  const focused = spawnSync(
+    "osascript",
+    [
+      "-e",
+      `tell application "System Events" to set frontmost of first process whose unix id is ${processIdentifier} to true`,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(
+    focused.status,
+    0,
+    `could not focus fixture process ${processIdentifier}\nstderr:\n${focused.stderr}`,
+  );
   t.after(async () => {
     try {
       process.kill(processIdentifier, "SIGTERM");
@@ -3425,7 +3450,7 @@ test("Swift MCP target descriptors are cross-process, expiring, and freshly reva
   assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|eval\(/i);
   assert.match(
     helperSource,
-    /let controlledActivationScript = """[\s\S]*argv\.length !== 1[\s\S]*\/\^\[A-Za-z0-9\.\-\]\{1,255\}\$\/[\s\S]*Application\(argv\[0\]\)\.activate\(\);[\s\S]*process\.arguments = \[\s*"-l", "JavaScript", "-e", controlledActivationScript, "--",\s*bundleIdentifier,\s*\]/,
+    /func activateExactWindowForBoundAction\([\s\S]*primaryProofDeadline[\s\S]*proveExactTarget\(until: primaryProofDeadline\)[\s\S]*if targetStillMatches && !targetEverOwnedForeground[\s\S]*requestSystemEventsActivation\([\s\S]*proveExactTarget\(until: activationDeadline\)/,
   );
 });
 
@@ -3579,7 +3604,16 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     assert.equal(crossProcessObserve[0].result.structuredContent.observationId, undefined);
     assert.equal(crossProcessObserve[0].result.structuredContent.observationRef, undefined);
 
-    const crossProcessActions = await callSwiftMcp(binaryPath, [
+    const descriptor = decodeTargetRef(firstWindow.targetRef);
+    const titleBarPoint = {
+      x: descriptor.geometry.x + descriptor.geometry.width / 2,
+      y: descriptor.geometry.y + 12,
+    };
+    const exactSource = await launchControlledWindowFixture(
+      t,
+      "ExactSourceFixture",
+    );
+    const crossProcessSingleAction = await callSwiftMcp(binaryPath, [
       {
         jsonrpc: "2.0",
         id: 1,
@@ -3588,10 +3622,49 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
           name: "computer.act",
           arguments: {
             targetRef: firstWindow.targetRef,
-            action: { type: "move", x: 10, y: 10 },
+            action: { type: "click", ...titleBarPoint },
           },
         },
       },
+    ]);
+    assert.equal(
+      crossProcessSingleAction[0].result.structuredContent.status,
+      "completed",
+      JSON.stringify(crossProcessSingleAction[0]),
+    );
+    assert.equal(
+      crossProcessSingleAction[0].result.structuredContent.execution.executed,
+      true,
+      JSON.stringify(crossProcessSingleAction[0]),
+    );
+    assert.equal(
+      crossProcessSingleAction[0].result.structuredContent
+        .foregroundRestoration.status,
+      "completed",
+      JSON.stringify(crossProcessSingleAction[0]),
+    );
+    assert.equal(
+      crossProcessSingleAction[0].result.structuredContent
+        .foregroundRestoration.restored,
+      true,
+    );
+    assert.equal(
+      crossProcessSingleAction[0].result.structuredContent
+        .foregroundRestoration.sourcePid,
+      exactSource.processIdentifier,
+    );
+    assert.notEqual(
+      crossProcessSingleAction[0].result.structuredContent
+        .foregroundRestoration.sourceIdentityKind,
+      "application",
+    );
+
+    const applicationOnlySource = await launchControlledWindowFixture(
+      t,
+      "ApplicationOnlySourceFixture",
+      { hasWindow: false },
+    );
+    const crossProcessBatchAction = await callSwiftMcp(binaryPath, [
       {
         jsonrpc: "2.0",
         id: 2,
@@ -3601,20 +3674,51 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
           arguments: {
             targetRef: firstWindow.targetRef,
             actions: [
-              { type: "move", x: 10, y: 10 },
-              { type: "move", x: 20, y: 20 },
+              { type: "click", ...titleBarPoint },
+              {
+                type: "click",
+                x: titleBarPoint.x + 8,
+                y: titleBarPoint.y,
+              },
             ],
           },
         },
       },
     ]);
-    assert.equal(crossProcessActions[0].result.structuredContent.status, "completed");
     assert.equal(
-      crossProcessActions[1].result.structuredContent.summary.requestedCount,
+      crossProcessBatchAction[0].result.structuredContent.status,
+      "completed",
+      JSON.stringify(crossProcessBatchAction[0]),
+    );
+    assert.equal(
+      crossProcessBatchAction[0].result.structuredContent.summary.requestedCount,
       2,
     );
+    assert.equal(
+      crossProcessBatchAction[0].result.structuredContent.summary.completedCount,
+      2,
+    );
+    assert.equal(
+      crossProcessBatchAction[0].result.structuredContent
+        .foregroundRestoration.sourceIdentityKind,
+      "application",
+    );
+    assert.equal(
+      crossProcessBatchAction[0].result.structuredContent
+        .foregroundRestoration.status,
+      "completed",
+    );
+    assert.equal(
+      crossProcessBatchAction[0].result.structuredContent
+        .foregroundRestoration.restored,
+      true,
+    );
+    assert.equal(
+      crossProcessBatchAction[0].result.structuredContent
+        .foregroundRestoration.sourcePid,
+      applicationOnlySource.processIdentifier,
+    );
 
-    const descriptor = decodeTargetRef(firstWindow.targetRef);
     const invalidRefs = [
       ["malformed", "cua-target-v1.not-json", /Malformed Computer Use targetRef/],
       [

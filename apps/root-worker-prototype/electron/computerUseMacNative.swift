@@ -1771,16 +1771,16 @@ func exactForegroundRecipient(
     windowSummary($0, pid: target.processIdentifier)
   }
   let focusedWindowId = number(focusedSummary?["windowId"]).map(Int.init)
-  let ok = workspace?.processIdentifier == target.processIdentifier &&
-    (focused == nil || focused?.processIdentifier == target.processIdentifier) &&
+  let foregroundPid =
+    focused?.processIdentifier ?? workspace?.processIdentifier
+  let ok = foregroundPid == target.processIdentifier &&
     focusedWindowId == windowId
-  var verifiedBy = [
-    "workspace-frontmost-application",
+  let verifiedBy = [
+    focused == nil
+      ? "workspace-frontmost-application"
+      : "system-focused-application",
     "direct-application-focused-exact-window",
   ]
-  if focused != nil {
-    verifiedBy.append("system-focused-application")
-  }
   return (
     ok,
     [
@@ -1894,46 +1894,58 @@ func sourceLeaseIdentityMatches(
   return axElementMatches && stableAxWindowUnique
 }
 
-let controlledActivationScript = """
-function run(argv) {
-  if (argv.length !== 1 || !/^[A-Za-z0-9.-]{1,255}$/.test(argv[0])) {
-    throw new Error("invalid bundle identifier");
-  }
-  Application(argv[0]).activate();
-}
-"""
-
 func requestApplicationActivation(
-  bundleIdentifier: String,
-  timeoutMs: Int = 1_000
+  processIdentifier: pid_t,
+  bundleIdentifier: String
 ) -> [String: Any] {
-  guard bundleIdentifier.range(
-    of: #"^[A-Za-z0-9.-]{1,255}$"#,
-    options: .regularExpression
-  ) != nil else {
+  guard let app = NSWorkspace.shared.runningApplications.first(where: {
+    $0.processIdentifier == processIdentifier &&
+      $0.bundleIdentifier == bundleIdentifier
+  }) else {
     return [
       "ok": false,
       "status": "unavailable",
-      "code": "activation-bundle-identifier-invalid",
+      "code": "activation-target-unavailable",
     ]
   }
-  let process = Process()
-  process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-  process.arguments = [
-    "-l", "JavaScript", "-e", controlledActivationScript, "--",
-    bundleIdentifier,
+  let workspaceRequested = app.activate(options: [.activateAllWindows])
+  let accessibilityResult = AXUIElementSetAttributeValue(
+    AXUIElementCreateApplication(processIdentifier),
+    kAXFrontmostAttribute as CFString,
+    kCFBooleanTrue
+  )
+  let accessibilityRequested = accessibilityResult == .success
+  let requested = workspaceRequested || accessibilityRequested
+  return [
+    "ok": requested,
+    "status": requested ? "requested" : "rejected",
+    "code": requested
+      ? "activation-exact-application-requested"
+      : "activation-exact-application-rejected",
+    "targetPid": Int(processIdentifier),
+    "workspaceRequested": workspaceRequested,
+    "accessibilityRequestCode": Int(accessibilityResult.rawValue),
   ]
-  let stderr = Pipe()
+}
+
+func runBoundedActivationProcess(
+  executablePath: String,
+  arguments: [String],
+  timeoutMs: Int
+) -> [String: Any] {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: executablePath)
+  process.arguments = arguments
   process.standardInput = FileHandle.nullDevice
   process.standardOutput = FileHandle.nullDevice
-  process.standardError = stderr
+  process.standardError = FileHandle.nullDevice
   do {
     try process.run()
   } catch {
     return [
       "ok": false,
       "status": "unavailable",
-      "code": "activation-osascript-unavailable",
+      "code": "activation-process-unavailable",
       "message": "\(error)",
     ]
   }
@@ -1941,54 +1953,60 @@ func requestApplicationActivation(
   while process.isRunning && Date() < deadline {
     usleep(10_000)
   }
-  var timedOut = false
+  let timedOut = process.isRunning
   if process.isRunning {
-    timedOut = true
     process.terminate()
     let terminateDeadline = Date().addingTimeInterval(0.1)
     while process.isRunning && Date() < terminateDeadline {
       usleep(5_000)
     }
-    if process.isRunning {
-      kill(process.processIdentifier, SIGKILL)
+  }
+  if process.isRunning {
+    kill(process.processIdentifier, SIGKILL)
+    let killDeadline = Date().addingTimeInterval(0.1)
+    while process.isRunning && Date() < killDeadline {
+      usleep(5_000)
     }
   }
-  process.waitUntilExit()
-  let errorText = trim(
-    String(
-      data: stderr.fileHandleForReading.readDataToEndOfFile(),
-      encoding: .utf8
-    ) ?? ""
-  )
-  let permissionDenied = [
-    "not authorized",
-    "not permitted",
-    "automation",
-    "(-1743)",
-  ].contains(where: { errorText.lowercased().contains($0) })
-  let exitedNormally = process.terminationReason == .exit
-  let requestReturned = !timedOut && exitedNormally &&
+  let exited = !process.isRunning
+  if exited {
+    process.waitUntilExit()
+  }
+  let succeeded = !timedOut && exited &&
+    process.terminationReason == .exit &&
     process.terminationStatus == 0
   return [
-    "ok": requestReturned,
-    "status": timedOut
-      ? "timeout"
-      : permissionDenied
-        ? "permission-denied"
-        : exitedNormally ? "completed" : "terminated",
+    "ok": succeeded,
+    "status": timedOut ? "timeout" : succeeded ? "completed" : "failed",
     "code": timedOut
-      ? "activation-osascript-timeout"
-      : permissionDenied
-        ? "activation-automation-permission-denied"
-        : requestReturned
-        ? "activation-request-returned"
-        : exitedNormally
-          ? "activation-osascript-failed"
-          : "activation-osascript-signaled",
-    "exitCode": Int(process.terminationStatus),
-    "terminationReason": process.terminationReason == .exit ? "exit" : "signal",
-    "permissionEvidence": errorText.isEmpty ? NSNull() : errorText,
+      ? "activation-process-timeout"
+      : succeeded
+        ? "activation-process-completed"
+        : "activation-process-failed",
+    "exited": exited,
   ]
+}
+
+func requestSystemEventsActivation(
+  processIdentifier: pid_t
+) -> [String: Any] {
+  let focusScript = """
+  on run argv
+    if (count of argv) is not 1 then error "invalid pid"
+    set targetPid to (item 1 of argv) as integer
+    tell application "System Events"
+      set frontmost of first process whose unix id is targetPid to true
+    end tell
+  end run
+  """
+  var result = runBoundedActivationProcess(
+    executablePath: "/usr/bin/osascript",
+    arguments: ["-e", focusScript, "--", "\(processIdentifier)"],
+    timeoutMs: 600
+  )
+  result["targetPid"] = Int(processIdentifier)
+  result["backend"] = "system-events-exact-pid"
+  return result
 }
 
 func foregroundSourceLease() -> ForegroundSourceLease? {
@@ -2041,13 +2059,11 @@ func foregroundSourceLease() -> ForegroundSourceLease? {
 
 func foregroundSourceApplicationMatches(_ expected: ForegroundSourceLease) -> Bool {
   let systemFocused = accessibilityFocusedApplication()
-  guard let app = NSWorkspace.shared.frontmostApplication else {
+  guard let app = systemFocused ?? NSWorkspace.shared.frontmostApplication else {
     return false
   }
   return app.processIdentifier == expected.processIdentifier &&
-    app.bundleIdentifier == expected.bundleIdentifier &&
-    (systemFocused == nil ||
-      systemFocused?.processIdentifier == expected.processIdentifier)
+    app.bundleIdentifier == expected.bundleIdentifier
 }
 
 func foregroundSourceLeaseMatches(_ expected: ForegroundSourceLease) -> Bool {
@@ -2055,11 +2071,11 @@ func foregroundSourceLeaseMatches(_ expected: ForegroundSourceLease) -> Bool {
     let expectedElement = expected.element else {
     return false
   }
-  let systemFocused = accessibilityFocusedApplication()
-  guard let app = NSWorkspace.shared.frontmostApplication,
+  guard let app =
+      accessibilityFocusedApplication() ??
+      NSWorkspace.shared.frontmostApplication,
     app.activationPolicy == .regular,
     let bundleIdentifier = app.bundleIdentifier,
-    systemFocused == nil || systemFocused?.processIdentifier == app.processIdentifier,
     let focused = focusedWindowElement(pid: app.processIdentifier),
     let geometry = axRect(focused) else {
     return false
@@ -2095,7 +2111,6 @@ func activateExactWindowForBoundAction(
   bundleIdentifier: String,
   windowId: Int,
   expectedGeometry: [String: Double],
-  original: ForegroundSourceLease?,
   coordinateActionPoint: CGPoint?,
   trustedOverlayPid: pid_t?,
   trustedOverlayWindowId: Int?
@@ -2166,40 +2181,77 @@ func activateExactWindowForBoundAction(
       ]
     )
   }
-  let request = requestApplicationActivation(bundleIdentifier: bundleIdentifier)
-  let targetStillMatches = NSWorkspace.shared.runningApplications.contains(where: {
-    $0.processIdentifier == targetPid &&
-      $0.bundleIdentifier == bundleIdentifier
-  })
+  let primaryRequest = requestApplicationActivation(
+    processIdentifier: targetPid,
+    bundleIdentifier: bundleIdentifier
+  )
+  let activationDeadline = Date().addingTimeInterval(1.5)
+  var request: [String: Any] = ["primary": primaryRequest]
+  var targetStillMatches = true
   var targetProof = exactForegroundRecipient(target: target, windowId: windowId)
-  if targetStillMatches &&
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid &&
-      !targetProof.ok {
-    _ = AXUIElementPerformAction(selection.element, kAXRaiseAction as CFString)
-    targetProof = exactForegroundRecipient(target: target, windowId: windowId)
+  var visibility = visibilityProof()
+  var targetOwnsForeground = false
+  var targetEverOwnedForeground = false
+  func proveExactTarget(until deadline: Date) -> [String: Any]? {
+    while Date() < deadline {
+      guard let freshTarget = NSWorkspace.shared.runningApplications.first(where: {
+          $0.processIdentifier == targetPid &&
+            $0.bundleIdentifier == bundleIdentifier
+        }),
+        let freshSelection = preferredWindow(pid: targetPid, explicitWindowId: windowId),
+        number(freshSelection.summary["windowId"]).map(Int.init) == windowId,
+        freshSelection.summary["minimized"] as? Bool != true,
+        let freshGeometry = axRect(freshSelection.element),
+        coordinateRectsMatch(freshGeometry, expectedGeometry, tolerance: 0)
+      else {
+        targetStillMatches = false
+        return nil
+      }
+      targetOwnsForeground =
+        (accessibilityFocusedApplication()?.processIdentifier ??
+          NSWorkspace.shared.frontmostApplication?.processIdentifier) == targetPid
+      targetEverOwnedForeground =
+        targetEverOwnedForeground || targetOwnsForeground
+      if targetOwnsForeground {
+        _ = AXUIElementPerformAction(
+          freshSelection.element,
+          kAXRaiseAction as CFString
+        )
+        targetProof = exactForegroundRecipient(
+          target: freshTarget,
+          windowId: windowId
+        )
+        visibility = visibilityProof()
+        if targetProof.ok && visibility.ok {
+          return [
+            "verified": true,
+            "activated": true,
+            "request": request,
+            "recipient": targetProof.evidence,
+            "visibility": visibility.evidence,
+          ]
+        }
+      }
+      usleep(20_000)
+    }
+    return nil
   }
-  let visibility = visibilityProof()
-  let targetExact = targetStillMatches && targetProof.ok && visibility.ok
-  let sourceStillExact = original.map { source in
-    source.identityKind == "application"
-      ? false
-      : foregroundSourceLeaseMatches(source)
-  } ?? false
-  let targetOwnsForeground =
-    NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid
-  if targetExact {
-    return (
-      true,
-      [
-        "verified": true,
-        "activated": true,
-        "request": request,
-        "recipient": targetProof.evidence,
-        "visibility": visibility.evidence,
-      ]
+  let primaryProofDeadline = min(
+    activationDeadline,
+    Date().addingTimeInterval(0.25)
+  )
+  if let evidence = proveExactTarget(until: primaryProofDeadline) {
+    return (true, evidence)
+  }
+  if targetStillMatches && !targetEverOwnedForeground {
+    request["fallback"] = requestSystemEventsActivation(
+      processIdentifier: targetPid
     )
+    if let evidence = proveExactTarget(until: activationDeadline) {
+      return (true, evidence)
+    }
   }
-  if sourceStillExact {
+  if targetStillMatches && !targetEverOwnedForeground {
     return (
       false,
       [
@@ -2207,8 +2259,8 @@ func activateExactWindowForBoundAction(
         "activated": false,
         "retrySafe": true,
         "status": "rejected",
-        "code": request["code"] as Any,
-        "message": "The exact source still owns foreground; no target dispatch occurred.",
+        "code": "activation-target-not-foreground",
+        "message": "The exact target did not acquire foreground; no target dispatch occurred.",
         "request": request,
       ]
     )
@@ -2217,7 +2269,7 @@ func activateExactWindowForBoundAction(
     false,
     [
       "verified": false,
-      "activated": targetOwnsForeground,
+      "activated": targetEverOwnedForeground,
       "retrySafe": false,
       "reconciliationRequired": true,
       "status": "reconciliation-required",
@@ -2266,15 +2318,34 @@ func restoreSourceAfterBoundAction(
       original.windowId == targetWindowId {
     return ["status": "skipped", "reason": "target-was-original-foreground"]
   }
+  let sourceAlreadyRestored = original.identityKind == "application"
+    ? foregroundSourceApplicationMatches(original)
+    : foregroundSourceLeaseMatches(original)
+  if sourceAlreadyRestored {
+    return [
+      "status": "completed",
+      "restored": true,
+      "reason": "source-already-restored",
+      "sourcePid": Int(original.processIdentifier),
+      "sourceIdentityKind": original.identityKind,
+      "restorationStrength": original.identityKind == "application"
+        ? "application"
+        : original.windowId == nil
+          ? "unique-ax-window"
+          : "exact-window-id",
+    ]
+  }
   guard let target = NSWorkspace.shared.runningApplications.first(where: {
     $0.processIdentifier == targetPid
   }) else {
     return ["status": "skipped", "reason": "foreground-changed-before-restore"]
   }
-  let targetStillOwnsForeground = requireExactTargetWindow
-    ? exactForegroundRecipient(target: target, windowId: targetWindowId).ok
-    : partialForegroundRecipient(targetPid: targetPid)
-  guard targetStillOwnsForeground else {
+  func targetStillOwnsForeground() -> Bool {
+    requireExactTargetWindow
+      ? exactForegroundRecipient(target: target, windowId: targetWindowId).ok
+      : partialForegroundRecipient(targetPid: targetPid)
+  }
+  guard targetStillOwnsForeground() else {
     return ["status": "skipped", "reason": "foreground-changed-before-restore"]
   }
   guard let app = NSWorkspace.shared.runningApplications.first(where: {
@@ -2289,16 +2360,40 @@ func restoreSourceAfterBoundAction(
     ]
   }
   if original.identityKind == "application" {
-    let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow
-      ? exactForegroundRecipient(target: target, windowId: targetWindowId).ok
-      : partialForegroundRecipient(targetPid: targetPid)
-    guard targetStillOwnsForegroundBeforeRestore else {
+    guard targetStillOwnsForeground() else {
       return ["status": "skipped", "reason": "foreground-changed-before-restore"]
     }
-    let request = requestApplicationActivation(
-      bundleIdentifier: original.bundleIdentifier
-    )
-    let restored = foregroundSourceApplicationMatches(original)
+    let deadline = Date().addingTimeInterval(1)
+    var request: [String: Any] = [
+      "primary": requestApplicationActivation(
+        processIdentifier: original.processIdentifier,
+        bundleIdentifier: original.bundleIdentifier
+      ),
+    ]
+    var restored = foregroundSourceApplicationMatches(original)
+    let primaryDeadline = min(deadline, Date().addingTimeInterval(0.25))
+    while !restored && Date() < primaryDeadline {
+      usleep(20_000)
+      restored = foregroundSourceApplicationMatches(original)
+    }
+    if !restored {
+      guard targetStillOwnsForeground() else {
+        return [
+          "status": "skipped",
+          "restored": false,
+          "reason": "foreground-changed-before-restore",
+          "sourcePid": Int(app.processIdentifier),
+          "sourceIdentityKind": original.identityKind,
+        ]
+      }
+      request["fallback"] = requestSystemEventsActivation(
+        processIdentifier: original.processIdentifier
+      )
+      while !restored && Date() < deadline {
+        usleep(20_000)
+        restored = foregroundSourceApplicationMatches(original)
+      }
+    }
     return [
       "status": restored ? "completed" : "failed",
       "restored": restored,
@@ -2324,20 +2419,52 @@ func restoreSourceAfterBoundAction(
       "sourceIdentityKind": original.identityKind,
     ]
   }
-  let targetStillOwnsForegroundBeforeRestore = requireExactTargetWindow
-    ? exactForegroundRecipient(target: target, windowId: targetWindowId).ok
-    : partialForegroundRecipient(targetPid: targetPid)
-  guard targetStillOwnsForegroundBeforeRestore else {
+  guard targetStillOwnsForeground() else {
     return ["status": "skipped", "reason": "foreground-changed-before-restore"]
   }
-  let request = requestApplicationActivation(
-    bundleIdentifier: original.bundleIdentifier
-  )
-  if NSWorkspace.shared.frontmostApplication?.processIdentifier ==
-        original.processIdentifier {
-    _ = AXUIElementPerformAction(selection.element, kAXRaiseAction as CFString)
+  let deadline = Date().addingTimeInterval(1)
+  var request: [String: Any] = [
+    "primary": requestApplicationActivation(
+      processIdentifier: original.processIdentifier,
+      bundleIdentifier: original.bundleIdentifier
+    ),
+  ]
+  var restored = false
+  func confirmExactSource(until confirmationDeadline: Date) {
+    while !restored && Date() < confirmationDeadline {
+      if (accessibilityFocusedApplication()?.processIdentifier ??
+          NSWorkspace.shared.frontmostApplication?.processIdentifier) ==
+          original.processIdentifier,
+        let freshSelection = resolveForegroundSourceWindow(original) {
+        _ = AXUIElementPerformAction(
+          freshSelection.element,
+          kAXRaiseAction as CFString
+        )
+        restored = foregroundSourceLeaseMatches(original)
+      }
+      if !restored {
+        usleep(20_000)
+      }
+    }
   }
-  let restored = foregroundSourceLeaseMatches(original)
+  confirmExactSource(
+    until: min(deadline, Date().addingTimeInterval(0.25))
+  )
+  if !restored {
+    guard targetStillOwnsForeground() else {
+      return [
+        "status": "skipped",
+        "restored": false,
+        "reason": "foreground-changed-before-restore",
+        "sourcePid": Int(app.processIdentifier),
+        "sourceIdentityKind": original.identityKind,
+      ]
+    }
+    request["fallback"] = requestSystemEventsActivation(
+      processIdentifier: original.processIdentifier
+    )
+    confirmExactSource(until: deadline)
+  }
   return [
     "status": restored ? "completed" : "failed",
     "restored": restored,
@@ -2355,8 +2482,8 @@ func restoreSourceAfterBoundAction(
 
 func partialForegroundRecipient(targetPid: pid_t) -> Bool {
   let systemFocused = accessibilityFocusedApplication()
-  return NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid &&
-    (systemFocused == nil || systemFocused?.processIdentifier == targetPid) &&
+  return (systemFocused?.processIdentifier ??
+      NSWorkspace.shared.frontmostApplication?.processIdentifier) == targetPid &&
     focusedWindowElement(pid: targetPid) != nil
 }
 
@@ -6658,7 +6785,6 @@ func mcpRunAction(
         bundleIdentifier: bundleIdentifier,
         windowId: targetWindowId,
         expectedGeometry: expectedGeometry,
-        original: foregroundLeaseOriginal,
         coordinateActionPoint: coordinateActionPoint,
         trustedOverlayPid: number(session.overlay["hostProcessIdentifier"]).map(pid_t.init),
         trustedOverlayWindowId: number(session.overlay["hostWindowId"]).map(Int.init)
@@ -8177,6 +8303,18 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
     }
     compact["result"] = mcpCompactActionResult(result)
     compact["execution"] = mcpCompactExecution(result)
+    if let restoration = result["foregroundRestoration"] as? [String: Any] {
+      compact["foregroundRestoration"] = mcpPrunedJsonObject([
+        "status": restoration["status"] as Any? ?? NSNull(),
+        "restored": restoration["restored"] as Any? ?? NSNull(),
+        "reason": restoration["reason"] as Any? ?? NSNull(),
+        "sourcePid": restoration["sourcePid"] as Any? ?? NSNull(),
+        "sourceIdentityKind":
+          restoration["sourceIdentityKind"] as Any? ?? NSNull(),
+        "restorationStrength":
+          restoration["restorationStrength"] as Any? ?? NSNull(),
+      ])
+    }
     if let summary = result["summary"] {
       compact["summary"] = summary
     }
@@ -8539,6 +8677,7 @@ func mcpEnforceCompactBudget(_ value: [String: Any]) -> [String: Any] {
     "policy",
     "result",
     "execution",
+    "foregroundRestoration",
     "error",
   ] {
     mcpAssign(&fallback, key, secondPass[key])
@@ -8771,6 +8910,9 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
     }
     mcpAssign(&essential, "result", resultFact)
   }
+  if let restoration = value["foregroundRestoration"] as? [String: Any] {
+    essential["foregroundRestoration"] = restoration
+  }
   if let execution = execution {
     var executionFact: [String: Any] = [:]
     for key in ["executed", "dispatch"] {
@@ -8836,6 +8978,11 @@ func mcpFitEssentialFactsToBudget(
   mcpAssign(&safetyMinimal, "action", essential["action"])
   mcpAssign(&safetyMinimal, "binding", essential["binding"])
   mcpAssign(&safetyMinimal, "policy", essential["policy"])
+  mcpAssign(
+    &safetyMinimal,
+    "foregroundRestoration",
+    essential["foregroundRestoration"]
+  )
   if let result = essential["result"] as? [String: Any],
     let limitation = result["limitation"] {
     safetyMinimal["result"] = ["limitation": limitation]
