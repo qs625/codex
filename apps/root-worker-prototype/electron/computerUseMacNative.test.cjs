@@ -1125,6 +1125,23 @@ struct Probe {
         unexpectedForegroundObserved: false
       ),
     ]
+    let fakePermission = runBoundedOpenActivationProcess(
+      executablePath: "/bin/sh",
+      arguments: ["-c", "echo 'not authorized (-1743) automation' >&2; exit 1"],
+      deadline: Date().addingTimeInterval(1)
+    )
+    let fakeTimeoutStartedAt = Date()
+    let fakeTimeout = runBoundedOpenActivationProcess(
+      executablePath: "/bin/sh",
+      arguments: [
+        "-c",
+        "trap '' TERM; while :; do printf 'stderr-fill-0123456789' >&2; done",
+      ],
+      deadline: Date().addingTimeInterval(0.2)
+    )
+    let fakeTimeoutElapsedMs = Int(
+      Date().timeIntervalSince(fakeTimeoutStartedAt) * 1_000
+    )
     let coordinateKinds: [String: Any] = [
       "firefoxComboBox": coordinateActionKind(
         role: "AXComboBox",
@@ -2127,8 +2144,8 @@ struct Probe {
         "completedMs": 1_820,
       ],
       "request": [
-        "native": [
-          "backend": "native-running-application",
+        "open": [
+          "backend": "open-exact-bundle",
           "status": "permission-denied",
           "code": "activation-open-permission-denied",
           "exited": true,
@@ -3337,6 +3354,9 @@ struct Probe {
       "exactRecipientChecks": exactRecipientChecks,
       "activationTimingChecks": activationTimingChecks,
       "activationFailureDispositions": activationFailureDispositions,
+      "fakePermission": fakePermission,
+      "fakeTimeout": fakeTimeout,
+      "fakeTimeoutElapsedMs": fakeTimeoutElapsedMs,
       "coordinateKinds": coordinateKinds,
       "coordinateTraversalClassifications":
         coordinateTraversalClassifications,
@@ -4215,7 +4235,7 @@ test("Swift MCP target descriptors are cross-process, expiring, and freshly reva
   assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|eval\(/i);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*requestNativeBundleActivation\([\s\S]*let request: \[String: Any\] = \["native": nativeRequest\][\s\S]*func proveExactTarget\(untilElapsedMs deadlineMs: Int\)[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
+    /func activateExactWindowForBoundAction\([\s\S]*requestOpenBundleActivation\([\s\S]*let request: \[String: Any\] = \["open": openRequest\][\s\S]*func proveExactTarget\(untilElapsedMs deadlineMs: Int\)[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
   );
   const activationSource = helperSource.slice(
     helperSource.indexOf("func activateExactWindowForBoundAction("),
@@ -4247,8 +4267,15 @@ test("Swift scope acquisition is side-effect free and act owns foreground fallba
     helperSource,
     /func mcpActionNeedsForegroundFallback\([\s\S]*\["type", "typeText", "key", "pressKey", "hotkey", "paste"\][\s\S]*actionType == "click"[\s\S]*hitTestExactWindowTarget\([\s\S]*case \.noActionableContent, \.trustedOverlayCover:[\s\S]*return true[\s\S]*case \.actionable, \.rejected:[\s\S]*return false/,
   );
-  assert.match(helperSource, /func requestNativeBundleActivation\(/);
-  assert.doesNotMatch(helperSource, /func requestOpenBundleActivation\(/);
+  assert.match(
+    helperSource,
+    /func runBoundedOpenActivationProcess\([\s\S]*if timedOut \{[\s\S]*terminateDeadline = Date\(\)\.addingTimeInterval\(0\.1\)[\s\S]*SIGKILL[\s\S]*killDeadline = Date\(\)\.addingTimeInterval\(0\.5\)[\s\S]*guard exited else[\s\S]*fileHandleForReading\.close\(\)[\s\S]*waitUntilExit\(\)[\s\S]*readDataToEndOfFile\(\)/,
+  );
+  assert.match(
+    helperSource,
+    /func requestOpenBundleActivation\([\s\S]*candidate\.activationPolicy == \.regular[\s\S]*activationCandidateIsUnique\([\s\S]*mcpProcessStartedAtMs\(app\) == processStartedAtMs[\s\S]*explicitWindowId: windowId[\s\S]*coordinateRectsMatch\(geometry, expectedGeometry, tolerance: 0\)[\s\S]*app\.bundleURL\?\.path[\s\S]*executablePath: "\/usr\/bin\/open"[\s\S]*arguments: \[bundlePath\]/,
+  );
+  assert.doesNotMatch(helperSource, /func requestNativeBundleActivation\(/);
   const runActionSource = helperSource.slice(
     helperSource.indexOf("func mcpRunAction("),
     helperSource.indexOf("func scopeActionRequiresForeground("),
@@ -4346,6 +4373,14 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     targetReplaced: "target-replaced",
     thirdParty: "reconciliation",
   });
+  assert.equal(output.fakePermission.status, "permission-denied");
+  assert.equal(output.fakePermission.permissionClassification, "denied");
+  assert.equal(output.fakeTimeout.status, "timeout");
+  assert.equal(output.fakeTimeout.exited, true);
+  assert.ok(
+    output.fakeTimeoutElapsedMs < 1_000,
+    `fake timeout runner exceeded its bound: ${output.fakeTimeoutElapsedMs}ms`,
+  );
   assert.equal(output.missingCrop, true);
   assert.deepEqual(output.coordinateHitIdentityClassifications, {
     samePidExactOverlay: "trusted-overlay",
@@ -4544,15 +4579,15 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     systemFocusedPid: 7,
     workspaceFrontmostPid: 4242,
   });
-  assert.deepEqual(Object.keys(activation.stages), ["native"]);
-  assert.equal(activation.stages.native.status, "permission-denied");
+  assert.deepEqual(Object.keys(activation.stages), ["open"]);
+  assert.equal(activation.stages.open.status, "permission-denied");
   assert.equal(
-    activation.stages.native.code,
+    activation.stages.open.code,
     "activation-open-permission-denied",
   );
-  assert.equal(activation.stages.native.permissionClassification, "denied");
-  assert.equal(activation.stages.native.requestStartMs, 0);
-  assert.equal(activation.stages.native.requestEndMs, 820);
+  assert.equal(activation.stages.open.permissionClassification, "denied");
+  assert.equal(activation.stages.open.requestStartMs, 0);
+  assert.equal(activation.stages.open.requestEndMs, 820);
   assert.deepEqual(activation.timing, {
     completedMs: 1820,
     firstTargetObservedMs: 1640,
