@@ -151,7 +151,6 @@ codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-
 
 [dev-dependencies]
 approval-service = { workspace = true }
-assert_cmd = { workspace = true }
 assert_matches = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
@@ -172,8 +171,6 @@ codex-sandboxing = { workspace = true }
 state = { workspace = true }
 thread-store = { workspace = true }
 codex-tool-service = { workspace = true }
-codex-test-binary-support = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
 core_test_support = { workspace = true }
 ctor = { workspace = true }
 dirs = { workspace = true }
