@@ -222,10 +222,6 @@ impl Session {
             .await
     }
 
-    pub(crate) async fn reset_thread_wait_backoff(&self) {
-        self.thread_wait.reset_after_event().await;
-    }
-
     pub(crate) async fn enqueue_mailbox_communication(
         &self,
         communication: InterAgentCommunication,

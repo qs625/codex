@@ -1403,11 +1403,6 @@ pub trait NativeTurnEventRuntime: Send + Sync + 'static {
         request: ThreadPollEventRequest,
     ) -> ThreadServiceFuture<'a, Result<ThreadPollEventTimeoutMetadata, FunctionCallError>>;
 
-    fn reset_thread_wait_backoff<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-    ) -> ThreadServiceFuture<'a, ()>;
-
     fn record_model_items_and_emit_display_events<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,
