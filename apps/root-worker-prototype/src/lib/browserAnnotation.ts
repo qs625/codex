@@ -185,6 +185,21 @@ export function browserAnnotationCollectionSelections(
   return [...selectionsById.values()];
 }
 
+export function browserAnnotationSelectionSyncState(
+  collectionState: ReturnType<typeof browserAnnotationCollectionRestoreState>,
+  previewSelectionId: string | null,
+) {
+  return {
+    ...collectionState,
+    retainedSelectionIds:
+      previewSelectionId &&
+      !collectionState.retainedSelectionIds.includes(previewSelectionId)
+        ? [...collectionState.retainedSelectionIds, previewSelectionId]
+        : collectionState.retainedSelectionIds,
+    previewSelectionId,
+  };
+}
+
 export function browserAnnotationDeliveryKey(
   annotationSessionId: string,
   selectionId: string,

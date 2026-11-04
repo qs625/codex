@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   browserAnnotationCollectionRestoreState,
   browserAnnotationCollectionSelections,
+  browserAnnotationSelectionSyncState,
   browserAnnotationBatchId,
   browserAnnotationDeliveryKey,
   browserAnnotationDeliveryWasReopened,
@@ -83,6 +84,8 @@ export function useBrowserAnnotationController({
   const [session, setSession] = useState<{
     threadId: string;
     browserTabId: string;
+    generation: number;
+    previewSelectionId: string | null;
     selections: BrowserAnnotationSelection[];
   } | null>(null);
   const deliveryRef = useRef(new Set<string>());
@@ -332,6 +335,8 @@ export function useBrowserAnnotationController({
           setSession({
             threadId,
             browserTabId: payload.tabId,
+            generation: payload.event.generation,
+            previewSelectionId: selection.id,
             selections: acceptedSelections,
           });
           setError(null);
@@ -435,6 +440,8 @@ export function useBrowserAnnotationController({
                     setSession({
                       threadId,
                       browserTabId: payload.tabId,
+                      generation: payload.event.generation,
+                      previewSelectionId: null,
                       selections: collectionSelections(draft),
                     });
                     setError(null);
@@ -533,6 +540,8 @@ export function useBrowserAnnotationController({
             ? {
                 threadId: activeRelatedThreadId,
                 browserTabId: payload.tabId,
+                generation: payload.event.generation,
+                previewSelectionId: null,
                 selections: restoredSelections,
               }
             : null,
@@ -587,25 +596,71 @@ export function useBrowserAnnotationController({
   }, [handleEvent]);
 
   useEffect(() => {
-    setSession(
-      enabled && activeRelatedThreadId && activeTab
-        ? {
-            threadId: activeRelatedThreadId,
-            browserTabId: activeTab.id,
-            selections: collectionSelections(),
-          }
-        : null,
-    );
-    setError(null);
-    if (activeTab) {
+    const activeGeneration = activeTab
+      ? (enabledGenerationRef.current.get(activeTab.id) ?? null)
+      : null;
+    const previewSelectionId =
+      enabled &&
+      activeSession &&
+      activeGeneration === activeSession.generation
+        ? activeSession.previewSelectionId
+        : null;
+    const previewDeliveryPending =
+      activeTab &&
+      activeGeneration &&
+      previewSelectionId
+        ? deliveryRef.current.has(
+            browserAnnotationDeliveryKey(
+              `${activeTab.id}:${activeGeneration}`,
+              previewSelectionId,
+            ),
+          )
+        : false;
+    const selections = collectionSelections();
+    setSession((current) => {
+      if (!enabled || !activeRelatedThreadId || !activeTab || !activeGeneration) {
+        return null;
+      }
+      const currentMatches =
+        current?.threadId === activeRelatedThreadId &&
+        current.browserTabId === activeTab.id &&
+        current.generation === activeGeneration;
+      const nextPreviewSelectionId = currentMatches
+        ? current.previewSelectionId
+        : null;
+      if (currentMatches && previewDeliveryPending) {
+        return current;
+      }
+      if (
+        currentMatches &&
+        current.selections.length === selections.length &&
+        current.selections.every(
+          (selection, index) => selection.id === selections[index]?.id,
+        )
+      ) {
+        return current;
+      }
+      return {
+        threadId: activeRelatedThreadId,
+        browserTabId: activeTab.id,
+        generation: activeGeneration,
+        previewSelectionId: nextPreviewSelectionId,
+        selections,
+      };
+    });
+    if (activeTab && !previewDeliveryPending) {
+      const collectionState = browserAnnotationCollectionRestoreState(
+        enabled ? draftBrowserAnnotations : [],
+        activeRelatedThreadId,
+        activeTab.id,
+      );
       void getBrowserApi()
         ?.setBrowserAnnotationSelections?.({
           surfaceId: browserSurfaceId,
           tabId: activeTab.id,
-          ...browserAnnotationCollectionRestoreState(
-            enabled ? draftBrowserAnnotations : [],
-            activeRelatedThreadId,
-            activeTab.id,
+          ...browserAnnotationSelectionSyncState(
+            collectionState,
+            previewSelectionId,
           ),
         })
         .catch(() => {});
@@ -617,6 +672,7 @@ export function useBrowserAnnotationController({
     draftBrowserAnnotations,
     collectionSelections,
     enabled,
+    session,
   ]);
 
   useEffect(() => {
@@ -686,6 +742,9 @@ export function useBrowserAnnotationController({
     setSession({
       threadId: annotation.threadId,
       browserTabId: annotation.source.browserTabId,
+      generation:
+        enabledGenerationRef.current.get(annotation.source.browserTabId) ?? 0,
+      previewSelectionId: annotation.selections.at(-1)?.id ?? null,
       selections: collectionSelections(annotation),
     });
     setError(null);
