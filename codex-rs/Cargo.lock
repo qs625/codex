@@ -13557,7 +13557,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "codex-agent-roles",
- "codex-analytics-api",
  "codex-apply-patch",
  "codex-auth-types",
  "codex-code-mode-api",
@@ -13571,8 +13570,6 @@ dependencies = [
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "codex-utils-output-truncation",
- "exec-server-api",
- "hooks-api",
  "mcp-types",
  "permissions-service-api",
  "protocol",
