@@ -168,6 +168,8 @@ impl ThreadHistoryBuilder {
             .map(|agent| {
                 let mut state = CollabAgentState::from(agent.lifecycle_status.clone());
                 state.path = Some(agent.agent_path.clone());
+                state.agent_nickname = agent.agent_nickname.clone();
+                state.agent_role = agent.agent_role.clone();
                 (agent.agent_path.clone(), state)
             })
             .collect();
