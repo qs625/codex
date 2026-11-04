@@ -20,6 +20,4 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
-app-server-protocol = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-pretty_assertions = { workspace = true }
