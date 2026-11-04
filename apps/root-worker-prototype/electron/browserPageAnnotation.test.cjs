@@ -520,8 +520,34 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     ).length,
     0,
   );
+  const firstPreviewEditor = overlayHost.shadow.children.find(
+    (element) =>
+      element.getAttribute("aria-label") === "Browser annotation comment",
+  );
+  document.dispatch("click", {
+    target: button,
+    preventDefault: () => prevented++,
+    stopImmediatePropagation: () => stopped++,
+  });
+  assert.equal(firstPreviewEditor.isConnected, false);
+  assert.equal(
+    sent.filter(({ payload }) => payload.type === "editing").length,
+    2,
+  );
+  assert.deepEqual(
+    overlayHost.shadow.children
+      .filter(
+        (element) =>
+          element.style.borderRadius === "999px" &&
+          element.style.display === "block",
+      )
+      .map((badge) => badge.textContent),
+    ["1"],
+    "an unaccepted preview is replaced instead of accumulating",
+  );
   const editor = overlayHost.shadow.children.find(
     (element) =>
+      element.isConnected &&
       element.getAttribute("aria-label") === "Browser annotation comment",
   );
   const editorInput = editor.children[2];
@@ -565,7 +591,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   assert.equal(pendingEditor.isConnected, true);
   assert.equal(
     sent.filter(({ payload }) => payload.type === "editing").length,
-    1,
+    2,
   );
   assert.equal(
     sent.filter(({ payload }) => payload.type === "selected").length,

@@ -200,6 +200,34 @@ export function browserAnnotationSelectionSyncState(
   };
 }
 
+export function browserAnnotationVisibleSelectionCount(
+  selections: readonly BrowserAnnotationSelection[],
+  previewSelectionId: string | null,
+) {
+  const selectionIds = new Set(
+    selections.map((selection) => selection.id),
+  );
+  if (previewSelectionId) {
+    selectionIds.add(previewSelectionId);
+  }
+  return selectionIds.size;
+}
+
+export function browserAnnotationVisibleSelections(
+  acceptedSelections: readonly BrowserAnnotationSelection[],
+  previewSelection: BrowserAnnotationSelection | null,
+) {
+  if (!previewSelection) {
+    return [...acceptedSelections];
+  }
+  return [
+    ...acceptedSelections.filter(
+      (selection) => selection.id !== previewSelection.id,
+    ),
+    previewSelection,
+  ];
+}
+
 export function browserAnnotationDeliveryKey(
   annotationSessionId: string,
   selectionId: string,

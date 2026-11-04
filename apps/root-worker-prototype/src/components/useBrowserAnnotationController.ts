@@ -11,6 +11,8 @@ import {
   browserAnnotationEventMatchesGeneration,
   browserAnnotationSelectionFromEvent,
   browserAnnotationTeardownTabIds,
+  browserAnnotationVisibleSelectionCount,
+  browserAnnotationVisibleSelections,
   continueBrowserAnnotationDraft,
   nextBrowserAnnotationMode,
   latestBrowserAnnotationDraft,
@@ -337,7 +339,10 @@ export function useBrowserAnnotationController({
             browserTabId: payload.tabId,
             generation: payload.event.generation,
             previewSelectionId: selection.id,
-            selections: acceptedSelections,
+            selections: browserAnnotationVisibleSelections(
+              acceptedSelections,
+              selection,
+            ),
           });
           setError(null);
           return;
@@ -616,7 +621,7 @@ export function useBrowserAnnotationController({
             ),
           )
         : false;
-    const selections = collectionSelections();
+    const acceptedSelections = collectionSelections();
     setSession((current) => {
       if (!enabled || !activeRelatedThreadId || !activeTab || !activeGeneration) {
         return null;
@@ -628,6 +633,15 @@ export function useBrowserAnnotationController({
       const nextPreviewSelectionId = currentMatches
         ? current.previewSelectionId
         : null;
+      const previewSelection = nextPreviewSelectionId
+        ? (current?.selections.find(
+            (selection) => selection.id === nextPreviewSelectionId,
+          ) ?? null)
+        : null;
+      const selections = browserAnnotationVisibleSelections(
+        acceptedSelections,
+        previewSelection,
+      );
       if (currentMatches && previewDeliveryPending) {
         return current;
       }
@@ -795,7 +809,12 @@ export function useBrowserAnnotationController({
   return {
     enabled,
     error,
-    selectionCount: activeSession ? activeSession.selections.length : null,
+    selectionCount: activeSession
+      ? browserAnnotationVisibleSelectionCount(
+          activeSession.selections,
+          activeSession.previewSelectionId,
+        )
+      : null,
     toggle,
   };
 }

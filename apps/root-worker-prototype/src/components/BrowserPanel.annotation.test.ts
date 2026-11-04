@@ -15,6 +15,8 @@ import {
   browserAnnotationEventMatchesGeneration,
   browserAnnotationSelectionFromEvent,
   browserAnnotationTeardownTabIds,
+  browserAnnotationVisibleSelectionCount,
+  browserAnnotationVisibleSelections,
   continueBrowserAnnotationDraft,
   editConversationAnnotationDraftComment,
   latestBrowserAnnotationDraft,
@@ -315,6 +317,64 @@ test("unrelated controller syncs retain the active browser preview", () => {
     browserAnnotationSelectionSyncState(accepted, null).previewSelectionId,
     null,
     "explicit termination does not retain a preview",
+  );
+});
+
+test("annotation count replaces an unaccepted preview and accumulates accepted selections", () => {
+  const accepted = {
+    id: "selection-1",
+    summary: "First",
+    selectorHint: "#first",
+    role: null,
+    bounds: { x: 1, y: 2, width: 3, height: 4 },
+  };
+
+  assert.equal(
+    browserAnnotationVisibleSelectionCount([], "preview-1"),
+    1,
+    "the first real click counts its editing preview",
+  );
+  assert.equal(
+    browserAnnotationVisibleSelectionCount([], "preview-2"),
+    1,
+    "a second unaccepted click replaces the preview instead of accumulating",
+  );
+  assert.equal(
+    browserAnnotationVisibleSelectionCount([accepted], "selection-2"),
+    2,
+    "a click after Add to prompt accumulates after the accepted selection",
+  );
+  assert.equal(
+    browserAnnotationVisibleSelectionCount([accepted], accepted.id),
+    1,
+    "reopening an accepted selection does not double count it",
+  );
+  const replacement = {
+    ...accepted,
+    id: "selection-2",
+    summary: "Second",
+    selectorHint: "#second",
+  };
+  assert.deepEqual(
+    browserAnnotationVisibleSelections([], replacement).map(
+      (selection) => selection.id,
+    ),
+    ["selection-2"],
+    "the session stores the replacement preview as its only visible selection",
+  );
+  assert.deepEqual(
+    browserAnnotationVisibleSelections([accepted], replacement).map(
+      (selection) => selection.id,
+    ),
+    ["selection-1", "selection-2"],
+    "the session stores accepted retained selections plus the current preview",
+  );
+  assert.deepEqual(
+    browserAnnotationVisibleSelections([accepted], accepted).map(
+      (selection) => selection.id,
+    ),
+    ["selection-1"],
+    "the session deduplicates a reopened selection by selectionId",
   );
 });
 
