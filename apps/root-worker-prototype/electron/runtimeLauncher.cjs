@@ -5,6 +5,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
+const RUNTIME_LAUNCHER_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+
 function createRuntimeLauncher({
   env = process.env,
   spawnSync: spawn = spawnSync,
@@ -155,6 +157,7 @@ function invokeLauncher(launcherPath, args, options = {}) {
   const result = (options.spawnSync ?? spawnSync)(launcherPath, args, {
     encoding: "utf8",
     env: options.env ?? process.env,
+    maxBuffer: RUNTIME_LAUNCHER_MAX_BUFFER_BYTES,
     stdio: "pipe",
   });
   if (result?.error) {
@@ -212,6 +215,7 @@ function normalizeString(value) {
 }
 
 module.exports = {
+  RUNTIME_LAUNCHER_MAX_BUFFER_BYTES,
   createRuntimeLauncher,
   invokeLauncher,
   normalizeSelectionResult,

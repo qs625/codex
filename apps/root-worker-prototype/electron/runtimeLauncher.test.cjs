@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const {
+  RUNTIME_LAUNCHER_MAX_BUFFER_BYTES,
   createRuntimeLauncher,
   invokeLauncher,
 } = require("./runtimeLauncher.cjs");
@@ -131,4 +132,46 @@ test("launcher invocation surfaces typed launcher failures", () => {
       }),
     /selection failed/,
   );
+});
+
+test("launcher invocation preserves typed JSON larger than the Node default buffer", () => {
+  const payloadBytes = 2 * 1024 * 1024;
+  const result = invokeLauncher(
+    process.execPath,
+    [
+      "-e",
+      [
+        `const diagnostics = "x".repeat(${payloadBytes});`,
+        "process.stdout.write(JSON.stringify({",
+        "ok: true,",
+        'result: { status: "ready", diagnostics },',
+        "}));",
+      ].join(""),
+    ],
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.result.status, "ready");
+  assert.equal(result.result.diagnostics.length, payloadBytes);
+});
+
+test("launcher invocation configures the explicit bounded output limit", () => {
+  let invocationOptions = null;
+  invokeLauncher("/tmp/MorpheusLauncher", ["status"], {
+    spawnSync(_command, _args, options) {
+      invocationOptions = options;
+      return {
+        status: 0,
+        stdout: '{"ok":true,"result":{"status":"ready"}}',
+        stderr: "",
+      };
+    },
+  });
+
+  assert.equal(
+    invocationOptions.maxBuffer,
+    RUNTIME_LAUNCHER_MAX_BUFFER_BYTES,
+  );
+  assert.equal(invocationOptions.stdio, "pipe");
+  assert.equal(invocationOptions.encoding, "utf8");
 });
