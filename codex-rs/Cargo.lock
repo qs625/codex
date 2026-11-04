@@ -13397,7 +13397,6 @@ version = "0.0.0"
 dependencies = [
  "app-server-protocol",
  "codex-utils-absolute-path",
- "pretty_assertions",
  "protocol",
  "serde_json",
  "tracing",
