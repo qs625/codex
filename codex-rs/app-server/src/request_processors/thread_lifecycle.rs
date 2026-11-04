@@ -1196,7 +1196,6 @@ mod tests {
     use thread_service_api::LiveThreadSnapshot;
     use thread_service_api::LiveThreadUsageSnapshot;
     use thread_service_api::ThreadConfigSnapshot;
-    use thread_store_api::StoredThreadHistory;
 
     #[test]
     fn listener_attach_uses_two_narrow_identity_fences() {
@@ -1384,17 +1383,6 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadDisplaySnapshot>>
         {
-            Box::pin(async { panic!("not used by listener attach tests") })
-        }
-
-        fn live_thread_history(
-            &self,
-            _thread_id: ThreadId,
-            _include_archived: bool,
-        ) -> thread_service_api::ThreadServiceFuture<
-            '_,
-            thread_store_api::ThreadStoreResult<StoredThreadHistory>,
-        > {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
     }
