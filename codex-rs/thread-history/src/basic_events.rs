@@ -1,5 +1,6 @@
 use super::PendingAgentMessageResponse;
 use super::ThreadHistoryBuilder;
+use app_server_protocol::CollabAgentState;
 use app_server_protocol::MemoryCitation;
 use app_server_protocol::ProjectedEventItem;
 use app_server_protocol::ThreadItem;
@@ -9,7 +10,10 @@ use app_server_protocol::project_event_msg_item;
 use protocol::models::MessagePhase;
 use protocol::protocol::AgentReasoningEvent;
 use protocol::protocol::AgentReasoningRawContentEvent;
+use protocol::protocol::AgentStatus;
 use protocol::protocol::EventMsg;
+use protocol::protocol::InterAgentCommunication;
+use protocol::protocol::InterAgentOperation;
 use protocol::protocol::ItemCompletedEvent;
 use protocol::protocol::ItemStartedEvent;
 use protocol::protocol::UserMessageEvent;
@@ -28,7 +32,77 @@ fn assistant_message_thread_item(
     }
 }
 
+fn parse_legacy_subagent_notification(text: &str) -> Option<(String, AgentStatus)> {
+    const START_MARKER: &str = "<subagent_notification>";
+    const END_MARKER: &str = "</subagent_notification>";
+
+    let text = text.trim();
+    let body = text
+        .strip_prefix(START_MARKER)?
+        .strip_suffix(END_MARKER)?
+        .trim();
+    let mut object = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(body).ok()?;
+    let agent_path = object.remove("agent_path")?.as_str()?.to_string();
+    let status = serde_json::from_value(object.remove("status")?).ok()?;
+    Some((agent_path, status))
+}
+
 impl ThreadHistoryBuilder {
+    fn is_legacy_child_completion_alias(&self, turn_id: &str, text: &str) -> bool {
+        let Ok(communication) = serde_json::from_str::<InterAgentCommunication>(text) else {
+            return false;
+        };
+        if communication.operation != InterAgentOperation::ChildCompletion {
+            return false;
+        }
+        let Some((notification_agent_path, notification_status)) =
+            parse_legacy_subagent_notification(&communication.content)
+        else {
+            return false;
+        };
+        let sender_path = communication.author.to_string();
+        let recipient_path = communication.recipient.to_string();
+        if notification_agent_path != sender_path {
+            return false;
+        }
+        let sender_thread_id = communication.sender_thread_id.map(|id| id.to_string());
+        let recipient_thread_id = communication.recipient_thread_id.map(|id| id.to_string());
+        let lifecycle_status = CollabAgentState::from(notification_status).lifecycle_status;
+
+        let matches_typed_completion = |item: &ThreadItem| {
+            let ThreadItem::CollabAgentStatusUpdate {
+                sender_thread_id: typed_sender_thread_id,
+                sender_path: typed_sender_path,
+                recipient_thread_id: typed_recipient_thread_id,
+                recipient_path: typed_recipient_path,
+                lifecycle_status: typed_lifecycle_status,
+                ..
+            } = item
+            else {
+                return false;
+            };
+            typed_sender_path == &sender_path
+                && typed_recipient_path == &recipient_path
+                && typed_lifecycle_status.lifecycle_status == lifecycle_status
+                && sender_thread_id
+                    .as_deref()
+                    .is_none_or(|id| typed_sender_thread_id.as_deref() == Some(id))
+                && recipient_thread_id
+                    .as_deref()
+                    .is_none_or(|id| typed_recipient_thread_id.as_deref() == Some(id))
+        };
+
+        self.current_turn
+            .as_ref()
+            .filter(|turn| turn.id == turn_id)
+            .is_some_and(|turn| turn.items.iter().any(|item| matches_typed_completion(item)))
+            || self
+                .turns
+                .iter()
+                .filter(|turn| turn.id == turn_id)
+                .any(|turn| turn.items.iter().any(|item| matches_typed_completion(item)))
+    }
+
     pub(super) fn handle_user_message(&mut self, payload: &UserMessageEvent) {
         let content = self.build_user_inputs(payload);
         if is_legacy_structured_user_inputs(&content) {
@@ -248,6 +322,11 @@ impl ThreadHistoryBuilder {
                 if let Some(ProjectedEventItem::Completed { item, .. }) =
                     project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
                 {
+                    if let ThreadItem::AgentMessage { text, .. } = &item
+                        && self.is_legacy_child_completion_alias(&payload.turn_id, text)
+                    {
+                        return;
+                    }
                     if let ThreadItem::AgentMessage {
                         id, text, phase, ..
                     } = &item
