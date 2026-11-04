@@ -522,7 +522,6 @@ module.exports = {
   buildAppServerEnvironment,
   buildDefaultAppServerCommand,
   buildMobileConnectionLaunch,
-  findPackagedAppServerBinaryPath,
   findPackagedComputerUseHelper,
   materializeCurrentComputerUseHelperApp,
   prepareAppServerWorkspace,
