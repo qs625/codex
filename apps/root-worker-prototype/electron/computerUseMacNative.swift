@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 import CryptoKit
 import Darwin
 import Foundation
+import Network
 import ScreenCaptureKit
 import Security
 
@@ -2090,37 +2091,6 @@ func activationCandidateIsUnique(
     matches[0].processStartedAtMs == processStartedAtMs
 }
 
-func activationProcessOutcome(
-  timedOut: Bool,
-  exited: Bool,
-  exitedNormally: Bool,
-  exitCode: Int32,
-  permissionDenied: Bool
-) -> [String: Any] {
-  let succeeded = !timedOut && exited && exitedNormally && exitCode == 0
-  return [
-    "ok": succeeded,
-    "status": timedOut
-      ? "timeout"
-      : permissionDenied
-        ? "permission-denied"
-        : succeeded
-          ? "completed"
-          : exitedNormally ? "failed" : "signaled",
-    "code": timedOut
-      ? "activation-open-timeout"
-      : permissionDenied
-        ? "activation-open-permission-denied"
-        : succeeded
-          ? "activation-open-request-returned"
-          : exitedNormally
-            ? "activation-open-failed"
-            : "activation-open-signaled",
-    "exited": exited,
-    "permissionClassification": permissionDenied ? "denied" : "not-detected",
-  ]
-}
-
 func singleActivationProofDeadlineMs(
   requestEndMs: Int,
   proofWindowMs: Int = 1_000,
@@ -2150,89 +2120,7 @@ func activationFailureDisposition(
   return "retry-safe"
 }
 
-func runBoundedOpenActivationProcess(
-  executablePath: String,
-  arguments: [String],
-  deadline: Date
-) -> [String: Any] {
-  guard Date() < deadline else {
-    return activationProcessOutcome(
-      timedOut: true,
-      exited: false,
-      exitedNormally: false,
-      exitCode: -1,
-      permissionDenied: false
-    )
-  }
-  let process = Process()
-  process.executableURL = URL(fileURLWithPath: executablePath)
-  process.arguments = arguments
-  let stderr = Pipe()
-  process.standardInput = FileHandle.nullDevice
-  process.standardOutput = FileHandle.nullDevice
-  process.standardError = stderr
-  do {
-    try process.run()
-  } catch {
-    return [
-      "ok": false,
-      "status": "unavailable",
-      "code": "activation-open-process-unavailable",
-      "exited": false,
-      "permissionClassification": "not-checked",
-    ]
-  }
-  while process.isRunning && Date() < deadline {
-    usleep(10_000)
-  }
-  let timedOut = process.isRunning
-  if process.isRunning && Date() < deadline {
-    process.terminate()
-    let terminateDeadline = min(deadline, Date().addingTimeInterval(0.1))
-    while process.isRunning && Date() < terminateDeadline {
-      usleep(5_000)
-    }
-  }
-  if process.isRunning {
-    kill(process.processIdentifier, SIGKILL)
-    while process.isRunning && Date() < deadline {
-      usleep(5_000)
-    }
-  }
-  let exited = !process.isRunning
-  guard exited else {
-    try? stderr.fileHandleForReading.close()
-    return activationProcessOutcome(
-      timedOut: true,
-      exited: false,
-      exitedNormally: false,
-      exitCode: -1,
-      permissionDenied: false
-    )
-  }
-  process.waitUntilExit()
-  let errorText = trim(
-    String(
-      data: stderr.fileHandleForReading.readDataToEndOfFile(),
-      encoding: .utf8
-    ) ?? ""
-  ).lowercased()
-  let permissionDenied = [
-    "not authorized",
-    "not permitted",
-    "automation",
-    "(-1743)",
-  ].contains(where: { errorText.contains($0) })
-  return activationProcessOutcome(
-    timedOut: timedOut,
-    exited: true,
-    exitedNormally: process.terminationReason == .exit,
-    exitCode: process.terminationStatus,
-    permissionDenied: permissionDenied
-  )
-}
-
-func requestOpenBundleActivation(
+func requestNativeBundleActivation(
   processIdentifier: pid_t,
   processStartedAtMs: Int64,
   bundleIdentifier: String,
@@ -2241,7 +2129,7 @@ func requestOpenBundleActivation(
   deadline: Date
 ) -> [String: Any] {
   let base: [String: Any] = [
-    "backend": "open-exact-bundle",
+    "backend": "native-running-application",
     "targetPid": Int(processIdentifier),
   ]
   guard Date() < deadline,
@@ -2253,7 +2141,7 @@ func requestOpenBundleActivation(
     return base.merging([
       "ok": false,
       "status": "skipped",
-      "code": "activation-open-invalid-request",
+      "code": "activation-native-invalid-request",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
@@ -2280,7 +2168,7 @@ func requestOpenBundleActivation(
     return base.merging([
       "ok": false,
       "status": "ambiguous",
-      "code": "activation-open-bundle-ambiguous",
+      "code": "activation-native-bundle-ambiguous",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
@@ -2300,89 +2188,19 @@ func requestOpenBundleActivation(
     return base.merging([
       "ok": false,
       "status": "skipped",
-      "code": "activation-open-target-changed",
+      "code": "activation-native-target-changed",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
-  guard let bundlePath = app.bundleURL?.path, bundlePath.hasPrefix("/") else {
-    return base.merging([
-      "ok": false,
-      "status": "skipped",
-      "code": "activation-open-bundle-path-unavailable",
-      "permissionClassification": "not-checked",
-    ]) { _, new in new }
-  }
-
-  return base.merging(runBoundedOpenActivationProcess(
-    executablePath: "/usr/bin/open",
-    arguments: [bundlePath],
-    deadline: deadline
-  )) { _, new in new }
-}
-
-func runBoundedActivationProcess(
-  executablePath: String,
-  arguments: [String],
-  deadline: Date
-) -> [String: Any] {
-  guard Date() < deadline else {
-    return [
-      "ok": false,
-      "status": "timeout",
-      "code": "activation-process-timeout",
-      "exited": false,
-    ]
-  }
-  let process = Process()
-  process.executableURL = URL(fileURLWithPath: executablePath)
-  process.arguments = arguments
-  process.standardInput = FileHandle.nullDevice
-  process.standardOutput = FileHandle.nullDevice
-  process.standardError = FileHandle.nullDevice
-  do {
-    try process.run()
-  } catch {
-    return [
-      "ok": false,
-      "status": "unavailable",
-      "code": "activation-process-unavailable",
-      "message": "\(error)",
-    ]
-  }
-  while process.isRunning && Date() < deadline {
-    usleep(10_000)
-  }
-  let timedOut = process.isRunning
-  if process.isRunning && Date() < deadline {
-    process.terminate()
-    let terminateDeadline = min(deadline, Date().addingTimeInterval(0.1))
-    while process.isRunning && Date() < terminateDeadline {
-      usleep(5_000)
-    }
-  }
-  if process.isRunning {
-    kill(process.processIdentifier, SIGKILL)
-    while process.isRunning && Date() < deadline {
-      usleep(5_000)
-    }
-  }
-  let exited = !process.isRunning
-  if exited {
-    process.waitUntilExit()
-  }
-  let succeeded = !timedOut && exited &&
-    process.terminationReason == .exit &&
-    process.terminationStatus == 0
-  return [
-    "ok": succeeded,
-    "status": timedOut ? "timeout" : succeeded ? "completed" : "failed",
-    "code": timedOut
-      ? "activation-process-timeout"
-      : succeeded
-        ? "activation-process-completed"
-        : "activation-process-failed",
-    "exited": exited,
-  ]
+  let requested = app.activate(options: [.activateAllWindows])
+  return base.merging([
+    "ok": requested,
+    "status": requested ? "completed" : "failed",
+    "code": requested
+      ? "activation-native-request-returned"
+      : "activation-native-request-rejected",
+    "permissionClassification": "not-applicable",
+  ]) { _, new in new }
 }
 
 func requestSystemEventsActivation(
@@ -2404,20 +2222,19 @@ func requestSystemEventsActivation(
       "backend": "system-events-exact-pid",
     ]
   }
-  let focusScript = """
-  on run argv
-    if (count of argv) is not 1 then error "invalid pid"
-    set targetPid to (item 1 of argv) as integer
-    tell application "System Events"
-      set frontmost of first process whose unix id is targetPid to true
-    end tell
-  end run
-  """
-  var result = runBoundedActivationProcess(
-    executablePath: "/usr/bin/osascript",
-    arguments: ["-e", focusScript, "--", "\(processIdentifier)"],
-    deadline: deadline ?? Date().addingTimeInterval(0.6)
-  )
+  guard let app = liveRunningApplications().first(where: {
+    $0.processIdentifier == processIdentifier &&
+      $0.bundleIdentifier == bundleIdentifier &&
+      mcpProcessStartedAtMs($0) == processStartedAtMs
+  }) else {
+    return ["ok": false, "status": "unavailable", "code": "activation-target-identity-stale"]
+  }
+  let requested = app.activate(options: [.activateAllWindows])
+  var result: [String: Any] = [
+    "ok": requested,
+    "status": requested ? "completed" : "failed",
+    "code": requested ? "activation-native-request-returned" : "activation-native-request-rejected",
+  ]
   result["targetPid"] = Int(processIdentifier)
   result["backend"] = "system-events-exact-pid"
   result["permissionClassification"] = "unavailable"
@@ -2626,7 +2443,7 @@ func activateExactWindowForBoundAction(
     return Int((now - activationStartedAtNs) / 1_000_000)
   }
   let requestStartMs = elapsedMs()
-  var openRequest = requestOpenBundleActivation(
+  var nativeRequest = requestNativeBundleActivation(
     processIdentifier: targetPid,
     processStartedAtMs: targetProcessStartedAtMs,
     bundleIdentifier: bundleIdentifier,
@@ -2635,9 +2452,9 @@ func activateExactWindowForBoundAction(
     deadline: Date().addingTimeInterval(1)
   )
   let requestEndMs = elapsedMs()
-  openRequest["requestStartMs"] = requestStartMs
-  openRequest["requestEndMs"] = requestEndMs
-  let request: [String: Any] = ["open": openRequest]
+  nativeRequest["requestStartMs"] = requestStartMs
+  nativeRequest["requestEndMs"] = requestEndMs
+  let request: [String: Any] = ["native": nativeRequest]
   var targetStillMatches = true
   var targetProof = exactForegroundRecipient(target: target, windowId: windowId)
   var visibility = visibilityProof()
@@ -5287,7 +5104,6 @@ let mcpServerInfo: [String: Any] = [
 ]
 let mcpProtocolVersion = "2025-06-18"
 let maxMcpScreenshotBytes = 12 * 1024 * 1024
-let computerUseOverlaySocketEnvironment = "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH"
 let maxMcpPointerPathItems = 48
 let mcpAgentCursorMoveSamples = 10
 let mcpTargetCapabilityTtlMs: Int64 = 60_000
@@ -5307,6 +5123,141 @@ struct McpTargetCapability {
 
 final class McpComputerUseRuntimeState {
   let coordinator = McpTransactionCoordinator()
+  let scopes = InMemoryScopeRuntime()
+}
+
+final class NativeComputerUseOverlayView: NSView {
+  var cursor: NSPoint?
+  var status = "ready"
+
+  override var isOpaque: Bool { false }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.clear.setFill()
+    dirtyRect.fill()
+    let border = bounds.insetBy(dx: 1.5, dy: 1.5)
+    NSColor(calibratedRed: 0.10, green: 0.78, blue: 0.76, alpha: 0.92).setStroke()
+    let outline = NSBezierPath(roundedRect: border, xRadius: 9, yRadius: 9)
+    outline.lineWidth = 3
+    outline.stroke()
+    guard let cursor else { return }
+    let halo = NSBezierPath(ovalIn: NSRect(x: cursor.x - 11, y: cursor.y - 11, width: 22, height: 22))
+    NSColor(calibratedRed: 0.18, green: 0.83, blue: 0.75, alpha: 0.25).setFill()
+    halo.fill()
+    let dot = NSBezierPath(ovalIn: NSRect(x: cursor.x - 4, y: cursor.y - 4, width: 8, height: 8))
+    (status == "failure" ? NSColor.systemRed : NSColor.white).setFill()
+    dot.fill()
+    NSColor(calibratedRed: 0.05, green: 0.48, blue: 0.45, alpha: 0.95).setStroke()
+    dot.lineWidth = 1.5
+    dot.stroke()
+  }
+}
+
+final class NativeComputerUseOverlay {
+  static let shared = NativeComputerUseOverlay()
+  private var panel: NSPanel?
+  private var view: NativeComputerUseOverlayView?
+  private var targetPid: pid_t?
+  private var targetWindowId: Int?
+  private var cursorOffset: NSPoint?
+  private var timer: Timer?
+
+  private func appKitFrame(_ geometry: [String: Any]) -> NSRect? {
+    guard let x = number(geometry["x"]), let y = number(geometry["y"]),
+      let width = number(geometry["width"]), let height = number(geometry["height"]),
+      width > 0, height > 0, let primary = NSScreen.screens.first
+    else { return nil }
+    return NSRect(x: x, y: primary.frame.maxY - y - height, width: width, height: height)
+  }
+
+  private func reconcile() {
+    guard let panel, let targetPid, let targetWindowId,
+      let geometry = mcpCurrentWindowGeometry(pid: targetPid, windowId: targetWindowId),
+      let frame = appKitFrame(geometry)
+    else {
+      destroy()
+      return
+    }
+    panel.setFrame(frame, display: true)
+    panel.order(.above, relativeTo: targetWindowId)
+  }
+
+  func publish(
+    pid: pid_t,
+    windowId: Int,
+    geometry: [String: Any],
+    point: [String: Double]?,
+    status: String
+  ) -> [String: Any] {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard let frame = appKitFrame(geometry) else {
+      return ["available": false, "visible": false, "reason": "Invalid target geometry"]
+    }
+    if panel == nil {
+      let created = NSPanel(
+        contentRect: frame,
+        styleMask: [.borderless, .nonactivatingPanel],
+        backing: .buffered,
+        defer: false
+      )
+      created.isOpaque = false
+      created.backgroundColor = .clear
+      created.hasShadow = false
+      created.ignoresMouseEvents = true
+      created.hidesOnDeactivate = false
+      created.collectionBehavior = [.transient, .ignoresCycle]
+      created.level = .normal
+      let content = NativeComputerUseOverlayView(frame: NSRect(origin: .zero, size: frame.size))
+      content.autoresizingMask = [.width, .height]
+      created.contentView = content
+      panel = created
+      view = content
+    }
+    targetPid = pid
+    targetWindowId = windowId
+    panel?.setFrame(frame, display: true)
+    if let point {
+      cursorOffset = NSPoint(
+        x: (point["x"] ?? 0) - (number(geometry["x"]) ?? 0),
+        y: (point["y"] ?? 0) - (number(geometry["y"]) ?? 0)
+      )
+    }
+    if let offset = cursorOffset {
+      view?.cursor = NSPoint(x: offset.x, y: frame.height - offset.y)
+    }
+    view?.status = status
+    view?.needsDisplay = true
+    panel?.order(.above, relativeTo: windowId)
+    if timer == nil {
+      timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        self?.reconcile()
+      }
+    }
+    return [
+      "available": true,
+      "visible": true,
+      "hostProcessIdentifier": Int(getpid()),
+      "hostWindowId": panel?.windowNumber ?? 0,
+    ]
+  }
+
+  func destroy() {
+    dispatchPrecondition(condition: .onQueue(.main))
+    timer?.invalidate()
+    timer = nil
+    panel?.orderOut(nil)
+    panel?.close()
+    panel = nil
+    view = nil
+    targetPid = nil
+    targetWindowId = nil
+    cursorOffset = nil
+  }
+}
+
+func onAppKitMain<T>(_ body: () -> T) -> T {
+  if Thread.isMainThread { return body() }
+  return DispatchQueue.main.sync(execute: body)
 }
 
 final class McpTransactionCoordinator {
@@ -5345,328 +5296,11 @@ final class McpTransactionCoordinator {
   }
 }
 
-func mcpWindowLifecycleObserverCallback(
-  _ observer: AXObserver,
-  _ element: AXUIElement,
-  _ notification: CFString,
-  _ refcon: UnsafeMutableRawPointer?
-) {
-  guard let refcon = refcon else {
-    return
-  }
-  let binding = Unmanaged<McpWindowLifecycleBinding>
-    .fromOpaque(refcon)
-    .takeUnretainedValue()
-  binding.handle(element: element, notification: notification as String)
-}
-
-enum McpWindowLifecycleOutcome: Equatable {
-  case visible
-  case hidden
-  case unavailable
-  case stale
-}
-
-final class McpWindowLifecycleBinding {
-  let ownerId: String
-  let ownerLease: Int
-  let pid: pid_t
-  let targetWindowId: Int
-  private let element: AXUIElement
-  private let lock = NSLock()
-  private let ready = DispatchSemaphore(value: 0)
-  private let stopped = DispatchGroup()
-  private var active = true
-  private var observer: AXObserver?
-  private var runLoop: CFRunLoop?
-  private var cursorOffset: [String: Double]
-  private var status: String
-  private var revision: UInt64 = 0
-
-  init?(
-    ownerId: String,
-    ownerLease: Int,
-    pid: pid_t,
-    targetWindowId: Int,
-    element: AXUIElement,
-    cursorOffset: [String: Double],
-    status: String
-  ) {
-    self.ownerId = ownerId
-    self.ownerLease = ownerLease
-    self.pid = pid
-    self.targetWindowId = targetWindowId
-    self.element = element
-    self.cursorOffset = cursorOffset
-    self.status = status
-    stopped.enter()
-    let thread = Thread { [self] in
-      run()
-    }
-    thread.name = "Computer Use exact-window lifecycle"
-    thread.start()
-    if ready.wait(timeout: .now() + .seconds(1)) == .timedOut {
-      stop()
-      return nil
-    }
-    lock.lock()
-    let started = observer != nil && active
-    lock.unlock()
-    if !started {
-      stop()
-      return nil
-    }
-  }
-
-  deinit {
-    stop()
-  }
-
-  func matches(
-    ownerId: String,
-    ownerLease: Int?,
-    pid: pid_t,
-    targetWindowId: Int
-  ) -> Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    return active &&
-      self.ownerId == ownerId &&
-      self.ownerLease == ownerLease &&
-      self.pid == pid &&
-      self.targetWindowId == targetWindowId
-  }
-
-  func update(cursorOffset: [String: Double], status: String) {
-    lock.lock()
-    if active {
-      self.cursorOffset = cursorOffset
-      self.status = status
-      revision &+= 1
-    }
-    lock.unlock()
-  }
-
-  func stop() {
-    lock.lock()
-    active = false
-    let currentRunLoop = runLoop
-    lock.unlock()
-    if let currentRunLoop = currentRunLoop {
-      CFRunLoopStop(currentRunLoop)
-      CFRunLoopWakeUp(currentRunLoop)
-    }
-    _ = stopped.wait(timeout: .now() + .seconds(1))
-  }
-
-  func handle(element: AXUIElement, notification: String) {
-    guard CFEqual(self.element, element) else {
-      return
-    }
-    switch notification {
-    case kAXWindowMiniaturizedNotification,
-      kAXWindowDeminiaturizedNotification,
-      kAXWindowMovedNotification,
-      kAXWindowResizedNotification:
-      reconcileCurrentWindow(event: notification)
-    case kAXUIElementDestroyedNotification:
-      guard requestStop() else { return }
-      _ = mcpOverlayRequest([
-        "type": "destroy",
-        "payload": [
-          "ownerId": ownerId,
-          "ownerLease": ownerLease,
-          "lifecycleEvent": "target-window-destroyed",
-        ],
-      ])
-    default:
-      return
-    }
-  }
-
-  private func run() {
-    var createdObserver: AXObserver?
-    var registered: [CFString] = []
-    var sourceAdded = false
-    defer {
-      if let createdObserver = createdObserver {
-        for notification in registered {
-          AXObserverRemoveNotification(createdObserver, element, notification)
-        }
-        if sourceAdded {
-          CFRunLoopRemoveSource(
-            CFRunLoopGetCurrent(),
-            AXObserverGetRunLoopSource(createdObserver),
-            .defaultMode
-          )
-        }
-      }
-      lock.lock()
-      observer = nil
-      runLoop = nil
-      lock.unlock()
-      stopped.leave()
-    }
-    let createResult = AXObserverCreate(
-      pid,
-      mcpWindowLifecycleObserverCallback,
-      &createdObserver
-    )
-    guard createResult == .success, let createdObserver = createdObserver else {
-      ready.signal()
-      return
-    }
-    let notifications = [
-      kAXWindowMiniaturizedNotification,
-      kAXWindowDeminiaturizedNotification,
-      kAXWindowMovedNotification,
-      kAXWindowResizedNotification,
-      kAXUIElementDestroyedNotification,
-    ]
-    let refcon = Unmanaged.passUnretained(self).toOpaque()
-    for notification in notifications {
-      if AXObserverAddNotification(
-        createdObserver,
-        element,
-        notification as CFString,
-        refcon
-      ) == .success {
-        registered.append(notification as CFString)
-      }
-    }
-    guard registered.count == notifications.count else {
-      ready.signal()
-      return
-    }
-    let currentRunLoop = CFRunLoopGetCurrent()
-    lock.lock()
-    if active {
-      observer = createdObserver
-      runLoop = currentRunLoop
-    }
-    let shouldRun = active
-    lock.unlock()
-    guard shouldRun else {
-      ready.signal()
-      return
-    }
-    CFRunLoopAddSource(
-      currentRunLoop,
-      AXObserverGetRunLoopSource(createdObserver),
-      .defaultMode
-    )
-    sourceAdded = true
-    ready.signal()
-    CFRunLoopRun()
-  }
-
-  private func snapshot() -> (
-    offset: [String: Double],
-    status: String,
-    revision: UInt64
-  )? {
-    lock.lock()
-    defer { lock.unlock() }
-    guard active else {
-      return nil
-    }
-    return (cursorOffset, status, revision)
-  }
-
-  private func requestStop() -> Bool {
-    lock.lock()
-    guard active else {
-      lock.unlock()
-      return false
-    }
-    active = false
-    let currentRunLoop = runLoop
-    lock.unlock()
-    if let currentRunLoop = currentRunLoop {
-      CFRunLoopStop(currentRunLoop)
-      CFRunLoopWakeUp(currentRunLoop)
-    }
-    return true
-  }
-
-  @discardableResult
-  func reconcileCurrentWindow(event: String) -> McpWindowLifecycleOutcome {
-    guard let snapshot = snapshot() else {
-      return .stale
-    }
-    let minimized = axBool(element, kAXMinimizedAttribute) == true
-    let bounds = axRect(element)
-    let resolvedWindowId = windowIdentifier(
-      pid: pid,
-      summary: windowSummary(element, pid: pid)
-    )
-    lock.lock()
-    guard active && revision == snapshot.revision else {
-      lock.unlock()
-      return .stale
-    }
-    defer { lock.unlock() }
-    if minimized {
-      _ = mcpOverlayRequest([
-        "type": "update",
-        "payload": [
-          "ownerId": ownerId,
-          "ownerLease": ownerLease,
-          "targetVisibility": "hidden",
-          "status": snapshot.status,
-          "lifecycleEvent": "target-window-miniaturized",
-        ],
-      ])
-      return .hidden
-    }
-    let exactWindowIsAvailable =
-      resolvedWindowId == targetWindowId ||
-      event == kAXWindowDeminiaturizedNotification
-    guard let bounds = bounds,
-      exactWindowIsAvailable
-    else {
-      _ = mcpOverlayRequest([
-        "type": "destroy",
-        "payload": [
-          "ownerId": ownerId,
-          "ownerLease": ownerLease,
-          "lifecycleEvent": "target-window-unavailable",
-        ],
-      ])
-      return .unavailable
-    }
-    let point: [String: Double] = [
-      "x": bounds["x"]! + (snapshot.offset["x"] ?? 0),
-      "y": bounds["y"]! + (snapshot.offset["y"] ?? 0),
-    ]
-    let response = mcpOverlayRequest([
-      "type": "update",
-      "payload": [
-        "ownerId": ownerId,
-        "ownerLease": ownerLease,
-        "agentCursor": point,
-        "durationMs": 0,
-        "pathSamples": [],
-        "pointerPath": [],
-        "status": snapshot.status,
-        "targetBounds": bounds,
-        "targetWindowId": targetWindowId,
-        "targetVisibility": "window-bound",
-        "lifecycleEvent": event,
-      ],
-    ])
-    return response["visible"] as? Bool == true ? .visible : .unavailable
-  }
-
-}
-
 final class McpComputerUseSession {
   let id: String
   var bindingToken: String?
   var bindingIdentity: [String: Any]?
   var touchedAtMs: Int64
-  var overlayOwnerId: String
-  var overlayOwnerLease: Int?
   var targetApp: String?
   var targetPid: pid_t?
   var targetWindowId: Int?
@@ -5690,7 +5324,6 @@ final class McpComputerUseSession {
   var cursorTargetWindowId: Int?
   var cursorWindowOffset: [String: Double]?
   var pointerPath: [[String: Any]] = []
-  var windowLifecycleBinding: McpWindowLifecycleBinding?
   var overlay: [String: Any] = [
     "mode": "target-bound",
     "visible": false,
@@ -5701,8 +5334,6 @@ final class McpComputerUseSession {
 
   init(id: String, args: [String: Any]) {
     self.id = id
-    self.overlayOwnerId = "\(id):\(UUID().uuidString)"
-    self.overlayOwnerLease = nil
     self.targetApp = args["app"] as? String
     self.targetPid = number(args["pid"]).map(pid_t.init)
     self.targetWindowId = number(args["windowId"]).map(Int.init)
@@ -5741,7 +5372,7 @@ final class McpComputerUseSession {
     if targetApp != previousTargetApp ||
       targetPid != previousTargetPid ||
       targetWindowId != previousTargetWindowId {
-      mcpRotateOverlayOwner(self)
+      onAppKitMain { NativeComputerUseOverlay.shared.destroy() }
       agentCursor = nil
       cursorEstablished = false
       cursorEstablishedByAction = false
@@ -5789,108 +5420,31 @@ final class McpComputerUseSession {
   }
 }
 
-func mcpOverlaySocketPath() -> String? {
-  guard
-    let raw = ProcessInfo.processInfo.environment[computerUseOverlaySocketEnvironment],
-    raw.hasPrefix("/")
-  else {
-    return nil
-  }
-  return raw
-}
-
 func mcpOverlayRequest(_ message: [String: Any]) -> [String: Any] {
-  guard let socketPath = mcpOverlaySocketPath() else {
-    return [
-      "available": false,
-      "visible": false,
-      "reason": "Computer Use overlay bridge is unavailable for this session.",
-    ]
+  guard let type = message["type"] as? String else {
+    return ["available": false, "visible": false, "reason": "Invalid overlay request"]
   }
-  var parentStat = stat()
-  let parentPath = URL(fileURLWithPath: socketPath).deletingLastPathComponent().path
-  guard lstat(parentPath, &parentStat) == 0,
-    (parentStat.st_mode & S_IFMT) == S_IFDIR,
-    parentStat.st_uid == getuid(),
-    (parentStat.st_mode & 0o077) == 0
+  if type == "destroy" {
+    onAppKitMain { NativeComputerUseOverlay.shared.destroy() }
+    return ["available": true, "visible": false, "destroyed": true]
+  }
+  guard type == "update", let payload = message["payload"] as? [String: Any],
+    let bounds = payload["targetBounds"] as? [String: Any],
+    let windowId = number(payload["targetWindowId"]).map(Int.init),
+    let pid = number(payload["targetPid"]).map(pid_t.init)
   else {
-    return [
-      "available": false,
-      "visible": false,
-      "reason": "Computer Use overlay bridge parent is not private and user-owned.",
-    ]
+    return ["available": false, "visible": false, "reason": "Incomplete native overlay update"]
   }
-  var socketStat = stat()
-  guard lstat(socketPath, &socketStat) == 0,
-    (socketStat.st_mode & S_IFMT) == S_IFSOCK,
-    socketStat.st_uid == getuid()
-  else {
-    return [
-      "available": false,
-      "visible": false,
-      "reason": "Computer Use overlay bridge socket is unavailable or not user-owned.",
-    ]
-  }
-  let client = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard client >= 0 else {
-    return ["available": false, "visible": false, "reason": "Could not create overlay bridge socket."]
-  }
-  defer { close(client) }
-  let deadline = socketDeadline()
-  guard connectUnixSocket(client, path: socketPath, deadline: deadline) else {
-    return [
-      "available": false,
-      "visible": false,
-      "reason": "Could not connect to Computer Use overlay bridge.",
-    ]
-  }
-  var request = message
-  request["id"] = UUID().uuidString
-  guard let data = try? JSONSerialization.data(
-    withJSONObject: mcpJsonValue(request),
-    options: []
-  ) else {
-    return ["available": false, "visible": false, "reason": "Could not encode overlay update."]
-  }
-  var framed = data
-  framed.append(10)
-  guard writeAll(framed, to: client, deadline: deadline),
-    let line = readServiceLine(from: client, deadline: deadline),
-    let responseData = line.data(using: .utf8),
-    let response = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any]
-  else {
-    return ["available": false, "visible": false, "reason": "Overlay bridge did not return a response."]
-  }
-  guard response["ok"] as? Bool == true else {
-    return [
-      "available": false,
-      "visible": false,
-      "code": response["code"] as Any,
-      "reason": response["error"] ?? "Overlay bridge rejected the update.",
-    ]
-  }
-  return response
-}
-
-func mcpScopeBridgeRequest(
-  operation: String,
-  arguments: [String: Any]
-) throws -> [String: Any] {
-  let response = mcpOverlayRequest([
-    "type": "scope",
-    "operation": operation,
-    "arguments": arguments,
-  ])
-  guard response["available"] as? Bool != false else {
-    throw McpServerError(
-      code: number(response["code"]).map(Int.init) ?? -32010,
-      message: response["reason"] as? String ??
-        "Computer Use scope controller is unavailable"
+  let point = mcpPoint(payload["agentCursor"])
+  return onAppKitMain {
+    NativeComputerUseOverlay.shared.publish(
+      pid: pid,
+      windowId: windowId,
+      geometry: bounds,
+      point: point,
+      status: payload["status"] as? String ?? "ready"
     )
   }
-  var result = response
-  result.removeValue(forKey: "id")
-  return formatMcpToolResult(result)
 }
 
 func mcpPoint(_ value: Any?) -> [String: Double]? {
@@ -6020,56 +5574,27 @@ func mcpPublishOverlay(
     "systemCursorMoved": false,
     "error": error as Any,
   ]
-  mcpPrepareWindowLifecycleOwner(
-    session,
-    targetWindowId: Int(number(targetContext["targetWindowId"]) ?? -1)
-  )
-  var response: [String: Any] = [:]
-  for attempt in 0...1 {
-    response = mcpOverlayRequest([
-      "type": "update",
-      "payload": [
-        "ownerId": session.overlayOwnerId,
-        "agentCursor": point,
-        "durationMs": recordMovement ? 180 : 0,
-        "pathSamples": path,
-        "pointerPath": session.pointerPath,
-        "status": actionState,
-        "targetBounds": targetContext["targetBounds"] as Any,
-        "targetWindowId": targetContext["targetWindowId"] as Any,
-        "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
-        "visualProof": proof,
-        "label": [
-          "app": session.targetApp as Any,
-          "action": actionType as Any,
-          "state": actionState,
-        ],
-      ],
-    ])
-    if response["superseded"] as? Bool != true &&
-      response["ignored"] as? Bool != true {
-      break
-    }
-    guard attempt == 0 else {
-      session.overlay = [
-        "mode": "target-bound",
-        "visible": false,
-        "publication": "superseded",
-        "reason": response["reason"] ?? "Overlay publication was superseded by another session.",
-      ]
-      session.overlayOwnerLease = nil
-      return session.overlay
-    }
-    mcpRotateOverlayOwner(session)
-  }
-  session.overlayOwnerLease = number(response["ownerLease"]).map(Int.init)
+  let response = mcpOverlayRequest([
+    "type": "update",
+    "payload": [
+      "agentCursor": point,
+      "durationMs": recordMovement ? 180 : 0,
+      "pathSamples": path,
+      "pointerPath": session.pointerPath,
+      "status": actionState,
+      "targetPid": session.targetPid as Any,
+      "targetBounds": targetContext["targetBounds"] as Any,
+      "targetWindowId": targetContext["targetWindowId"] as Any,
+      "targetVisibility": session.observation?["targetVisibility"] ?? "unknown",
+      "visualProof": proof,
+    ],
+  ])
   let visible = response["visible"] as? Bool ?? response["available"] as? Bool ?? false
   var publishedOverlay: [String: Any] = [
     "mode": "target-bound",
     "visible": visible,
     "state": actionState,
     "publication": visible ? "window-bound" : "failed",
-    "ownerId": session.overlayOwnerId,
     "reason": visible ? NSNull() : response["reason"] ?? "Overlay update was unavailable.",
   ]
   if visible,
@@ -6081,200 +5606,29 @@ func mcpPublishOverlay(
     publishedOverlay["hostWindowId"] = hostWindowId
   }
   session.overlay = publishedOverlay
-  if visible {
-    let bindingOutcome = mcpBindWindowLifecycle(
-      session,
-      point: point,
-      status: actionState,
-      targetWindowId: Int(number(targetContext["targetWindowId"]) ?? -1)
-    )
-    switch bindingOutcome {
-    case .visible:
-      break
-    case .hidden:
-      session.overlay = [
-        "mode": "target-bound",
-        "visible": false,
-        "state": actionState,
-        "publication": "window-hidden",
-        "ownerId": session.overlayOwnerId,
-        "reason": "Agent cursor overlay is hidden because the target window is minimized.",
-      ]
-    case .unavailable, .stale:
-      session.overlay = [
-        "mode": "target-bound",
-        "visible": false,
-        "state": actionState,
-        "publication": "binding-failed",
-        "ownerId": session.overlayOwnerId,
-        "reason": "Agent cursor overlay could not observe the exact target window.",
-      ]
-    }
-  }
   return session.overlay
 }
 
-func mcpPrepareWindowLifecycleOwner(
-  _ session: McpComputerUseSession,
-  targetWindowId: Int
-) {
-  guard let binding = session.windowLifecycleBinding,
-    let targetApp = session.observation?["targetApp"] as? [String: Any],
-    let pidValue = number(targetApp["processIdentifier"]).map(Int32.init),
-    !binding.matches(
-      ownerId: session.overlayOwnerId,
-      ownerLease: session.overlayOwnerLease,
-      pid: pidValue,
-      targetWindowId: targetWindowId
-    )
-  else {
-    return
-  }
-  mcpRotateOverlayOwner(session)
-}
-
 func mcpRotateOverlayOwner(_ session: McpComputerUseSession) {
-  session.windowLifecycleBinding?.stop()
-  session.windowLifecycleBinding = nil
-  session.overlayOwnerId = "\(session.id):\(UUID().uuidString)"
-  session.overlayOwnerLease = nil
+  onAppKitMain { NativeComputerUseOverlay.shared.destroy() }
 }
 
 func mcpTerminalizeWindowLifecycle(
   _ session: McpComputerUseSession,
   lifecycleEvent: String
 ) {
-  let retiredOwnerId = session.overlayOwnerId
-  let retiredOwnerLease = session.overlayOwnerLease
   mcpRotateOverlayOwner(session)
-  var payload: [String: Any] = [
-    "ownerId": retiredOwnerId,
-    "lifecycleEvent": lifecycleEvent,
-  ]
-  if let retiredOwnerLease = retiredOwnerLease {
-    payload["ownerLease"] = retiredOwnerLease
-  }
-  _ = mcpOverlayRequest([
-    "type": "destroy",
-    "payload": payload,
-  ])
-}
-
-func mcpBindWindowLifecycle(
-  _ session: McpComputerUseSession,
-  point: [String: Double],
-  status: String,
-  targetWindowId: Int
-) -> McpWindowLifecycleOutcome {
-  guard targetWindowId > 0,
-    let ownerLease = session.overlayOwnerLease,
-    let targetApp = session.observation?["targetApp"] as? [String: Any],
-    let pidValue = number(targetApp["processIdentifier"]).map(Int32.init),
-    let window = targetApp["window"] as? [String: Any],
-    let bounds = mcpWindowBounds(window),
-    let boundsX = number(bounds["x"]),
-    let boundsY = number(bounds["y"]),
-    let selected = preferredWindow(
-      pid: pidValue,
-      explicitWindowId: targetWindowId
-    ),
-    Int(number(selected.summary["windowId"]) ?? -1) == targetWindowId
-  else {
-    let retiredOwnerId = session.overlayOwnerId
-    let retiredOwnerLease = session.overlayOwnerLease
-    mcpRotateOverlayOwner(session)
-    var payload: [String: Any] = [
-      "ownerId": retiredOwnerId,
-      "lifecycleEvent": "target-window-binding-unavailable",
-    ]
-    if let retiredOwnerLease = retiredOwnerLease {
-      payload["ownerLease"] = retiredOwnerLease
-    }
-    _ = mcpOverlayRequest([
-      "type": "destroy",
-      "payload": payload,
-    ])
-    return .unavailable
-  }
-  let offset: [String: Double] = [
-    "x": (point["x"] ?? 0) - boundsX,
-    "y": (point["y"] ?? 0) - boundsY,
-  ]
-  if let binding = session.windowLifecycleBinding,
-    binding.matches(
-      ownerId: session.overlayOwnerId,
-      ownerLease: session.overlayOwnerLease,
-      pid: pidValue,
-      targetWindowId: targetWindowId
-  ) {
-    binding.update(cursorOffset: offset, status: status)
-    let outcome = binding.reconcileCurrentWindow(
-      event: "target-window-binding-updated"
-    )
-    if outcome == .unavailable || outcome == .stale {
-      mcpTerminalizeWindowLifecycle(
-        session,
-        lifecycleEvent: "target-window-binding-unavailable"
-      )
-    }
-    return outcome
-  }
-  session.windowLifecycleBinding?.stop()
-  guard let binding = McpWindowLifecycleBinding(
-    ownerId: session.overlayOwnerId,
-    ownerLease: ownerLease,
-    pid: pidValue,
-    targetWindowId: targetWindowId,
-    element: selected.element,
-    cursorOffset: offset,
-    status: status
-  ) else {
-    mcpTerminalizeWindowLifecycle(
-      session,
-      lifecycleEvent: "target-window-binding-unavailable"
-    )
-    return .unavailable
-  }
-  session.windowLifecycleBinding = binding
-  let outcome = binding.reconcileCurrentWindow(
-    event: "target-window-binding-ready"
-  )
-  if outcome == .unavailable || outcome == .stale {
-    mcpTerminalizeWindowLifecycle(
-      session,
-      lifecycleEvent: "target-window-binding-unavailable"
-    )
-  }
-  return outcome
 }
 
 func mcpClaimHiddenOverlay(_ session: McpComputerUseSession) {
-  let response = mcpOverlayRequest([
-    "type": "update",
-    "payload": [
-      "ownerId": session.overlayOwnerId,
-      "agentCursor": session.agentCursor as Any,
-      "targetVisibility": "hidden",
-      "status": session.overlay["state"] ?? session.status,
-      "visualProof": NSNull(),
-    ],
-  ])
-  session.overlayOwnerLease = number(response["ownerLease"]).map(Int.init)
+  onAppKitMain { NativeComputerUseOverlay.shared.destroy() }
 }
 
 func mcpDestroyOverlay(
   _ session: McpComputerUseSession,
   clearLogicalCursor: Bool = true
 ) {
-  var payload: [String: Any] = [:]
-  let retiredOwnerId = session.overlayOwnerId
-  let retiredOwnerLease = session.overlayOwnerLease
   mcpRotateOverlayOwner(session)
-  payload["ownerId"] = retiredOwnerId
-  if let retiredOwnerLease = retiredOwnerLease {
-    payload["ownerLease"] = retiredOwnerLease
-  }
-  _ = mcpOverlayRequest(["type": "destroy", "payload": payload])
   if clearLogicalCursor {
     session.agentCursor = nil
     session.cursorEstablished = false
@@ -6573,16 +5927,11 @@ func mcpObserveCapability(
 }
 
 func mcpObserveExactFive(_ args: [String: Any]) throws -> [String: Any] {
-  let targetRef = args["targetRef"] as? String
-  let scopeRef = args["scopeRef"] as? String
-  guard (targetRef == nil) != (scopeRef == nil) else {
+  guard args["targetRef"] is String, args["scopeRef"] == nil else {
     throw McpServerError(
       code: -32602,
       message: "Exactly one of targetRef or scopeRef is required"
     )
-  }
-  if scopeRef != nil {
-    return try mcpScopeBridgeRequest(operation: "observe", arguments: args)
   }
   return try mcpObserveCapability(args)
 }
@@ -6781,9 +6130,22 @@ func handleMcpMessageV2(
         "inventory": inventory,
       ])
     case "computer.observe":
+      if args["scopeRef"] != nil {
+        guard args["targetRef"] == nil, args["scopeRef"] is String else {
+          throw McpServerError(
+            code: -32602,
+            message: "Exactly one of targetRef or scopeRef is required"
+          )
+        }
+        return formatMcpToolResult(
+          try state.scopes.handle(operation: "observe", arguments: args)
+        )
+      }
       return try mcpObserveExactFive(args)
     case "computer.start":
-      return try mcpScopeBridgeRequest(operation: "start", arguments: args)
+      return formatMcpToolResult(
+        try state.scopes.handle(operation: "start", arguments: args)
+      )
     case "computer.act":
       guard args["targetRef"] == nil, args["scopeRef"] is String else {
         throw McpServerError(
@@ -6793,10 +6155,14 @@ func handleMcpMessageV2(
       }
       _ = try scopeRequiredRef(args)
       _ = try mcpActions(args, allowComponentRefSelector: true)
-      return try mcpScopeBridgeRequest(operation: "act", arguments: args)
+      return formatMcpToolResult(
+        try state.scopes.handle(operation: "act", arguments: args)
+      )
     case "computer.stop":
       _ = try scopeRequiredRef(args)
-      return try mcpScopeBridgeRequest(operation: "stop", arguments: args)
+      return formatMcpToolResult(
+        try state.scopes.handle(operation: "stop", arguments: args)
+      )
     default:
       throw McpServerError(
         code: -32601,
@@ -6810,45 +6176,251 @@ func handleMcpMessageV2(
   }
 }
 
-func runMcpServer() {
-  let state = McpComputerUseRuntimeState()
-  let requests = DispatchGroup()
-  let requestQueue = DispatchQueue(
-    label: "morpheus.computer-use.mcp-requests",
-    attributes: .concurrent
-  )
-  while let line = readLine(strippingNewline: true) {
-    let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed.isEmpty {
-      continue
+final class ComputerUseHttpServer {
+  private let state = McpComputerUseRuntimeState()
+  private let runtimeQueue = DispatchQueue(label: "morpheus.computer-use.http-runtime")
+  private let networkQueue = DispatchQueue(label: "morpheus.computer-use.http-network")
+  private let token: [UInt8]
+  private let instanceId = UUID().uuidString
+  private var listener: NWListener?
+  private let maxHeaderBytes = 32 * 1024
+  private let maxBodyBytes = 1024 * 1024
+
+  init(token: String) {
+    self.token = Array(token.utf8)
+  }
+
+  private func constantTimeAuthorized(_ value: String?) -> Bool {
+    let prefix = "Bearer "
+    guard let value, value.hasPrefix(prefix) else { return false }
+    let candidate = Array(value.dropFirst(prefix.count).utf8)
+    var difference = UInt8(candidate.count == token.count ? 0 : 1)
+    let count = max(candidate.count, token.count)
+    for index in 0..<count {
+      let left = index < candidate.count ? candidate[index] : 0
+      let right = index < token.count ? token[index] : 0
+      difference |= left ^ right
     }
-    guard
-      let data = trimmed.data(using: .utf8),
-      let decoded = try? JSONSerialization.jsonObject(with: data),
-      let message = decoded as? [String: Any]
-    else {
-      writeMcpResponse(["jsonrpc": "2.0", "id": NSNull(), "error": mcpError(-32700, "Parse error")])
-      continue
+    return difference == 0
+  }
+
+  func start(port: UInt16) throws {
+    let parameters = NWParameters.tcp
+    parameters.requiredLocalEndpoint = .hostPort(
+      host: NWEndpoint.Host("127.0.0.1"),
+      port: NWEndpoint.Port(rawValue: port)!
+    )
+    let listener = try NWListener(using: parameters)
+    self.listener = listener
+    listener.newConnectionHandler = { [weak self] connection in
+      self?.accept(connection)
     }
-    if message["id"] == nil {
-      _ = try? handleMcpMessageV2(message, state: state)
-      continue
-    }
-    let requestId = message["id"] ?? NSNull()
-    requests.enter()
-    requestQueue.async {
-      defer { requests.leave() }
-      do {
-        let result = try handleMcpMessageV2(message, state: state)
-        writeMcpResponse(["jsonrpc": "2.0", "id": requestId, "result": result ?? NSNull()])
-      } catch let error as McpServerError {
-        writeMcpResponse(["jsonrpc": "2.0", "id": requestId, "error": mcpError(error.code, error.message)])
-      } catch {
-        writeMcpResponse(["jsonrpc": "2.0", "id": requestId, "error": mcpError(-32000, "\(error)")])
+    listener.stateUpdateHandler = { [weak self] status in
+      guard let self else { return }
+      switch status {
+      case .ready:
+        let ready: [String: Any] = [
+          "ready": true,
+          "pid": Int(getpid()),
+          "instanceId": self.instanceId,
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: ready) {
+          FileHandle.standardOutput.write(data)
+          FileHandle.standardOutput.write(Data([10]))
+        }
+      case .failed:
+        DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
+      default:
+        break
       }
     }
+    listener.start(queue: networkQueue)
   }
-  requests.wait()
+
+  private func accept(_ connection: NWConnection) {
+    connection.start(queue: networkQueue)
+    receive(connection, buffer: Data())
+  }
+
+  private func receive(_ connection: NWConnection, buffer: Data) {
+    connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) {
+      [weak self] data, _, complete, error in
+      guard let self else { connection.cancel(); return }
+      var next = buffer
+      if let data { next.append(data) }
+      if next.count > self.maxHeaderBytes + self.maxBodyBytes {
+        self.respond(connection, status: 413, body: nil)
+        return
+      }
+      if let request = self.parseRequest(next) {
+        self.handle(request, connection: connection)
+        return
+      }
+      if complete || error != nil {
+        self.respond(connection, status: 400, body: nil)
+        return
+      }
+      self.receive(connection, buffer: next)
+    }
+  }
+
+  private struct Request {
+    let method: String
+    let path: String
+    let headers: [String: String]
+    let body: Data
+  }
+
+  private func parseRequest(_ data: Data) -> Request? {
+    let separator = Data([13, 10, 13, 10])
+    guard let range = data.range(of: separator) else {
+      return data.count > maxHeaderBytes
+        ? Request(method: "", path: "", headers: [:], body: Data())
+        : nil
+    }
+    guard range.lowerBound <= maxHeaderBytes,
+      let head = String(data: data[..<range.lowerBound], encoding: .utf8)
+    else { return Request(method: "", path: "", headers: [:], body: Data()) }
+    let lines = head.components(separatedBy: "\r\n")
+    guard lines.count >= 1, lines.count <= 65 else {
+      return Request(method: "", path: "", headers: [:], body: Data())
+    }
+    let requestLine = lines[0].split(separator: " ", omittingEmptySubsequences: false)
+    guard requestLine.count == 3, requestLine[2] == "HTTP/1.1" else {
+      return Request(method: "", path: "", headers: [:], body: Data())
+    }
+    var headers: [String: String] = [:]
+    for line in lines.dropFirst() {
+      guard let colon = line.firstIndex(of: ":") else {
+        return Request(method: "", path: "", headers: [:], body: Data())
+      }
+      let name = line[..<colon].lowercased()
+      guard !name.isEmpty, headers[name] == nil else {
+        return Request(method: "", path: "", headers: [:], body: Data())
+      }
+      headers[name] = line[line.index(after: colon)...]
+        .trimmingCharacters(in: .whitespaces)
+    }
+    guard headers["transfer-encoding"] == nil, headers["upgrade"] == nil else {
+      return Request(method: "", path: "", headers: [:], body: Data())
+    }
+    let method = String(requestLine[0])
+    let length: Int
+    if let lengthText = headers["content-length"], let parsed = Int(lengthText) {
+      length = parsed
+    } else if method == "GET" {
+      length = 0
+    } else {
+      return Request(method: "", path: "", headers: [:], body: Data())
+    }
+    guard length >= 0, length <= maxBodyBytes else {
+      return Request(method: "", path: "", headers: [:], body: Data())
+    }
+    let bodyStart = range.upperBound
+    guard data.count >= bodyStart + length else { return nil }
+    guard data.count == bodyStart + length else {
+      return Request(method: "", path: "", headers: [:], body: Data())
+    }
+    return Request(
+      method: method,
+      path: String(requestLine[1]),
+      headers: headers,
+      body: data.subdata(in: bodyStart..<(bodyStart + length))
+    )
+  }
+
+  private func handle(_ request: Request, connection: NWConnection) {
+    guard !request.method.isEmpty else {
+      respond(connection, status: 400, body: nil)
+      return
+    }
+    guard constantTimeAuthorized(request.headers["authorization"]) else {
+      respond(connection, status: 401, body: nil)
+      return
+    }
+    if request.method == "GET", request.path == "/health" {
+      respond(connection, status: 200, body: [
+        "ok": true, "pid": Int(getpid()), "instanceId": instanceId,
+      ])
+      return
+    }
+    guard request.method == "POST", request.path == "/mcp",
+      request.headers["content-type"]?.lowercased().hasPrefix("application/json") == true,
+      let value = try? JSONSerialization.jsonObject(with: request.body),
+      let message = value as? [String: Any]
+    else {
+      respond(connection, status: 400, body: nil)
+      return
+    }
+    runtimeQueue.async { [weak self] in
+      guard let self else { connection.cancel(); return }
+      if message["id"] == nil {
+        _ = try? handleMcpMessageV2(message, state: self.state)
+        self.respond(connection, status: 202, body: nil)
+        return
+      }
+      let id = message["id"] ?? NSNull()
+      let response: [String: Any]
+      do {
+        response = [
+          "jsonrpc": "2.0",
+          "id": id,
+          "result": try handleMcpMessageV2(message, state: self.state) ?? NSNull(),
+        ]
+      } catch let error as McpServerError {
+        response = ["jsonrpc": "2.0", "id": id, "error": mcpError(error.code, error.message)]
+      } catch {
+        response = ["jsonrpc": "2.0", "id": id, "error": mcpError(-32000, "\(error)")]
+      }
+      self.respond(connection, status: 200, body: response)
+    }
+  }
+
+  private func respond(
+    _ connection: NWConnection,
+    status: Int,
+    body: [String: Any]?
+  ) {
+    let payload = body.flatMap {
+      try? JSONSerialization.data(withJSONObject: mcpJsonValue($0))
+    } ?? Data()
+    let reason = status == 200 ? "OK" : status == 202 ? "Accepted" :
+      status == 401 ? "Unauthorized" : status == 413 ? "Payload Too Large" : "Bad Request"
+    var headers = "HTTP/1.1 \(status) \(reason)\r\n"
+    headers += "Connection: close\r\n"
+    headers += "Mcp-Session-Id: \(instanceId)\r\n"
+    headers += "Content-Length: \(payload.count)\r\n"
+    if !payload.isEmpty { headers += "Content-Type: application/json\r\n" }
+    headers += "\r\n"
+    var data = Data(headers.utf8)
+    data.append(payload)
+    connection.send(content: data, completion: .contentProcessed { _ in
+      connection.cancel()
+    })
+  }
+}
+
+func runMcpHttpApplication() throws {
+  guard let portText = ProcessInfo.processInfo.environment[
+    "MORPHEUS_COMPUTER_USE_HTTP_PORT"
+  ], let port = UInt16(portText), port > 0,
+    let token = ProcessInfo.processInfo.environment[
+      "MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN"
+    ], token.utf8.count >= 32
+  else {
+    throw McpServerError(code: -32602, message: "Computer Use HTTP startup configuration is invalid")
+  }
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  let server = ComputerUseHttpServer(token: token)
+  try server.start(port: port)
+  FileHandle.standardInput.readabilityHandler = { handle in
+    if handle.availableData.isEmpty {
+      Darwin._exit(0)
+    }
+  }
+  app.run()
+  FileHandle.standardInput.readabilityHandler = nil
 }
 
 struct McpServerError: Error {
@@ -8306,7 +7878,7 @@ func runNativeCommandInProcess(_ command: String, _ payload: [String: Any]) -> [
 func mcpPermissionDiagnostics() -> [String: Any] {
   let paths = helperBundlePaths()
   let signing = currentCodeSigningIdentity()
-  let stablePath = ProcessInfo.processInfo.environment["MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH"] ?? "/Applications/Root Worker Computer Use.app"
+  let stablePath = "/Applications/Root Worker Computer Use.app"
   let usesStable = URL(fileURLWithPath: stablePath).standardizedFileURL.path == paths.bundle.standardizedFileURL.path
   let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.openai.root-worker-prototype.computer-use.dev"
   let signingIdentifier = signing["identifier"] as? String
@@ -8320,14 +7892,14 @@ func mcpPermissionDiagnostics() -> [String: Any] {
       ? "code-hash"
       : "signed-requirement"
   return [
-    "contract": "helper-as-mcp-server",
-    "helperMode": "swift-native-mcp-server",
+    "contract": "helper-as-http-server",
+    "helperMode": "swift-native-http-server",
     "mcpServer": [
       "entrypoint": paths.executable.path,
       "pid": Int(getpid()),
       "ppid": Int(getppid()),
       "platform": "darwin",
-      "overlaySocketPath": ProcessInfo.processInfo.environment["MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH"] as Any,
+      "overlayHostProcessIdentifier": Int(getpid()),
       "codeSigning": signing,
     ],
     "permissionSubject": [
@@ -8348,12 +7920,12 @@ func mcpPermissionDiagnostics() -> [String: Any] {
       "packagedHelperBundle": true,
       "packagedNativeHelperExecutable": true,
       "nativeHelperIsBundleExecutable": true,
-      "nativeInvocationMode": "swift-native-mcp-server",
+      "nativeInvocationMode": "swift-native-http-server",
       "stablePermissionSubject": usesStable &&
         signingAvailable &&
         identityMatchesBundle &&
         hasDesignatedRequirement,
-      "nativeControlSubject": usesStable ? "stable-swift-native-mcp-server" : "release-local-swift-native-mcp-server",
+      "nativeControlSubject": usesStable ? "stable-swift-native-http-server" : "release-local-swift-native-http-server",
       "ownedCapabilities": ["accessibility", "screen-recording", "native-input"],
       "note": usesStable
         ? "Authorize the stable Computer Use helper shown by macOS for Screen Recording and Accessibility. The helper app directly owns the MCP server and native Computer Use runtime."
@@ -9230,7 +8802,7 @@ func mcpCompactForegroundLeaseActivation(
   var compact: [String: Any] = [:]
   if let request = value["request"] as? [String: Any] {
     var stages: [String: Any] = [:]
-    for stage in ["open"] {
+    for stage in ["native"] {
       if let stageValue = request[stage] as? [String: Any] {
         stages[stage] = mcpCompactActivationStage(stageValue)
       }
@@ -10414,27 +9986,6 @@ func mcpTakeImageContent(
   ]
 }
 
-let mcpResponseWriteLock = NSLock()
-
-func writeMcpResponse(_ value: [String: Any]) {
-  mcpResponseWriteLock.lock()
-  defer { mcpResponseWriteLock.unlock() }
-  let ready = mcpJsonValue(value)
-  if let data = try? JSONSerialization.data(withJSONObject: ready, options: []) {
-    FileHandle.standardOutput.write(data)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return
-  }
-  let fallback: [String: Any] = [
-    "jsonrpc": "2.0",
-    "id": value["id"] ?? NSNull(),
-    "error": mcpError(-32603, "Internal error: Computer Use MCP response could not be encoded"),
-  ]
-  let data = try! JSONSerialization.data(withJSONObject: fallback, options: [])
-  FileHandle.standardOutput.write(data)
-  FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-}
-
 func mcpError(_ code: Int, _ message: String) -> [String: Any] {
   ["code": code, "message": message]
 }
@@ -10476,375 +10027,120 @@ func mcpJsonValue(_ value: Any?) -> Any {
   return "\(value)"
 }
 
-let scopeControllerMaxLeaseBytes = 64 * 1024
-let scopeControllerStates = Set([
-  "ready", "activating", "stopping", "stopped", "reconciliation",
-])
-let scopeCleanupPollDeadlineMs: Int64 = 30_000
-
-func scopeTerminalTombstone(_ record: [String: Any]) -> [String: Any] {
-  [
-    "scopeRef": record["scopeRef"] ?? NSNull(),
-    "stoppedAtMs": nowUnixTimestampMs(),
-  ]
-}
-
-func scopeCleanupGuard(_ record: [String: Any]) throws -> [String: Any] {
-  guard record["openCommitted"] as? Bool == true,
-    let scopeRef = record["scopeRef"] as? String,
-    let identity = record["identity"] as? [String: Any],
-    number(record["openCommittedAtMs"]) != nil
-  else {
-    throw McpServerError(
-      code: -32020,
-      message: "Committed Computer Use cleanup evidence is incomplete"
-    )
+final class InMemoryScopeRuntime {
+  private struct ActiveScope {
+    let scopeRef: String
+    let generation: String
+    let componentMacKey: SymmetricKey
+    let target: McpTargetCapability
+    let session: McpComputerUseSession
   }
-  let source = record["source"] as? [String: Any]
-  let now = nowUnixTimestampMs()
-  return [
-    "version": 1,
-    "originalScopeRef": scopeRef,
-    "status": "unresolved",
-    "state": "pending",
-    "identity": identity,
-    "source": source as Any? ?? NSNull(),
-    "sourceStatus": source == nil ? "unavailable" : "captured",
-    "openCommittedAtMs": record["openCommittedAtMs"] as Any,
-    "quitTakeover": record["quitTakeover"] as? Bool == true,
-    "createdAtMs": now,
-    "updatedAtMs": now,
-    "pollDeadlineAtMs": now + scopeCleanupPollDeadlineMs,
-    "pollingStatus": "active",
-  ]
-}
 
-func scopeLeaseEnvelope(
-  authority: [String: Any]?,
-  terminalTombstone: [String: Any]?,
-  cleanupGuard: [String: Any]?
-) -> [String: Any] {
-  [
-    "version": 2,
-    "authority": authority as Any? ?? NSNull(),
-    "terminalTombstone": terminalTombstone as Any? ?? NSNull(),
-    "cleanupGuard": cleanupGuard as Any? ?? NSNull(),
-    "updatedAtMs": nowUnixTimestampMs(),
-  ]
-}
-
-final class ScopeControllerRuntime {
-  let leasePath: String
-  let controllerGeneration: String
   private let lock = NSLock()
-  private var lease: [String: Any]?
-  private var terminalTombstone: [String: Any]?
-  private var cleanupGuard: [String: Any]?
-  private var recoveryError: String?
-  private var watcherEstablished = false
-  private var activeSession: McpComputerUseSession?
-  private var activeTarget: McpTargetCapability?
-  private var sourceLease: ForegroundSourceLease?
-  private var cleanupTarget: McpTargetCapability?
-  private var cleanupSource: ForegroundSourceLease?
-  private var tombstoneScopeRef: String?
-  private var watcherGeneration: UInt64 = 0
-  private var cleanupWatcherGeneration: UInt64 = 0
-  private var recoveredAuthority = false
-  private let componentMacKey = SymmetricKey(size: .bits256)
+  private var active: ActiveScope?
 
-  init(leasePath: String) {
-    self.leasePath = leasePath
-    self.controllerGeneration = scopeRandomCapability()
-    do {
-      if let loaded = try scopeLoadLease(path: leasePath) {
-        if number(loaded["version"]).map(Int.init) == 2 {
-          lease = loaded["authority"] as? [String: Any]
-          terminalTombstone = loaded["terminalTombstone"] as? [String: Any]
-          cleanupGuard = loaded["cleanupGuard"] as? [String: Any]
-        } else if loaded["requestedStop"] as? Bool == true,
-          loaded["openCommitted"] as? Bool == true,
-          loaded["quitTakeover"] as? Bool == true,
-          loaded["source"] is [String: Any] {
-          let guardRecord = try scopeCleanupGuard(loaded)
-          let tombstone = scopeTerminalTombstone(loaded)
-          let migrated = scopeLeaseEnvelope(
-            authority: nil,
-            terminalTombstone: tombstone,
-            cleanupGuard: guardRecord
-          )
-          try scopeWriteLease(path: leasePath, lease: migrated)
-          terminalTombstone = tombstone
-          cleanupGuard = guardRecord
-        } else {
-          lease = loaded
-        }
-      }
-    } catch {
-      recoveryError = "\(error)"
-    }
-    if lease != nil {
-      recoveredAuthority = true
-      recoverActiveScope()
-    }
-    if cleanupGuard != nil {
-      recoverCleanupGuard()
-    }
-    watcherEstablished = true
-  }
-
-  private func recoverActiveScope() {
-    guard let record = lease,
-      let identity = record["identity"] as? [String: Any],
-      let bundle = identity["bundleIdentifier"] as? String,
-      let pid = number(identity["pid"]).map(pid_t.init),
-      let startedAt = number(identity["processStartedAtMs"]).map(Int64.init),
-      let windowId = number(identity["windowId"]).map(Int.init),
-      let geometry = identity["geometry"] as? [String: Any]
-    else {
-      recoveryError = "Computer Use recovery lease identity is incomplete"
-      return
-    }
-    let target = McpTargetCapability(
-      processIdentifier: pid,
-      processStartedAtMs: startedAt,
-      bundleIdentifier: bundle,
-      windowId: windowId,
-      geometry: geometry,
-      issuedAtMs: record["createdAtMs"] as? Int64 ?? 1,
-      expiresAtMs: Int64.max
-    )
-    let session = McpComputerUseSession(
-      id: "recovery-\(UUID().uuidString)",
-      args: [
-        "app": bundle,
-        "pid": Int(pid),
-        "windowId": windowId,
-        "includeScreenshotData": false,
-        "includePerception": true,
-        "perceptionLimit": 80,
-        "axDetail": "bounded",
-      ]
-    )
-    activeTarget = target
-    if record["openIntent"] as? Bool == true &&
-      record["openCommitted"] as? Bool != true {
-      var reconciled = record
-      reconciled["state"] = "reconciliation"
-      lease = reconciled
-    }
-    if let source = record["source"] as? [String: Any],
-      let sourcePid = number(source["pid"]).map(pid_t.init),
-      let sourceStartedAtMs = number(source["processStartedAtMs"]).map(Int64.init),
-      let sourceBundle = source["bundleIdentifier"] as? String {
-      let sourceWindowId = number(source["windowId"]).map(Int.init)
-      let selection = sourceWindowId.flatMap {
-        preferredWindow(pid: sourcePid, explicitWindowId: $0)
-      }
-      sourceLease = ForegroundSourceLease(
-        processIdentifier: sourcePid,
-        processStartedAtMs: sourceStartedAtMs,
-        bundleIdentifier: sourceBundle,
-        windowId: sourceWindowId,
-        geometry: source["geometry"] as? [String: Double],
-        element: selection?.element,
-        identityKind: source["identityKind"] as? String ?? "application"
-      )
-    }
-    if observeMcpSession(session, reason: "scope-recovery"),
-      let observed = mcpExactBindingIdentity(session.observation) {
-      session.bindingToken = record["scopeRef"] as? String
-      session.bindingIdentity = observed
-      activeSession = session
-    }
-    startScopeWatcher()
-  }
-
-  private func recoverCleanupGuard() {
-    guard let guardRecord = cleanupGuard,
-      let identity = guardRecord["identity"] as? [String: Any],
-      let bundle = identity["bundleIdentifier"] as? String,
-      let pid = number(identity["pid"]).map(pid_t.init),
-      let startedAt = number(identity["processStartedAtMs"]).map(Int64.init),
-      let windowId = number(identity["windowId"]).map(Int.init),
-      let geometry = identity["geometry"] as? [String: Any],
-      let pollingStatus = guardRecord["pollingStatus"] as? String
-    else {
-      recoveryError = "Computer Use cleanup guard identity is incomplete"
-      return
-    }
-    cleanupTarget = McpTargetCapability(
-      processIdentifier: pid,
-      processStartedAtMs: startedAt,
-      bundleIdentifier: bundle,
-      windowId: windowId,
-      geometry: geometry,
-      issuedAtMs: guardRecord["createdAtMs"] as? Int64 ?? 1,
-      expiresAtMs: Int64.max
-    )
-    if let source = guardRecord["source"] as? [String: Any],
-      let sourcePid = number(source["pid"]).map(pid_t.init),
-      let sourceStartedAtMs = number(source["processStartedAtMs"]).map(Int64.init),
-      let sourceBundle = source["bundleIdentifier"] as? String {
-      let sourceWindowId = number(source["windowId"]).map(Int.init)
-      let selection = sourceWindowId.flatMap {
-        preferredWindow(pid: sourcePid, explicitWindowId: $0)
-      }
-      cleanupSource = ForegroundSourceLease(
-        processIdentifier: sourcePid,
-        processStartedAtMs: sourceStartedAtMs,
-        bundleIdentifier: sourceBundle,
-        windowId: sourceWindowId,
-        geometry: source["geometry"] as? [String: Double],
-        element: selection?.element,
-        identityKind: source["identityKind"] as? String ?? "application"
-      )
-    }
-    if pollingStatus != "suspended" {
-      startCleanupWatcher()
-    }
-  }
-
-  func handle(operation: String, arguments: [String: Any]) throws -> [String: Any] {
+  func handle(
+    operation: String,
+    arguments: [String: Any]
+  ) throws -> [String: Any] {
     lock.lock()
     defer { lock.unlock() }
     switch operation {
-    case "handshake":
-      guard number(arguments["protocolVersion"]).map(Int.init) == 1 else {
-        throw McpServerError(code: -32602, message: "Unsupported scope controller protocol")
-      }
-      return handshake()
+    case "start":
+      return try start(arguments)
     case "observe":
       return try observe(arguments)
+    case "act":
+      return try act(arguments)
     case "stop":
-      return try requestStop(arguments, quitTakeover: false)
-    case "prepareQuitTakeover":
-      return try prepareQuitTakeover()
-    case "prepareRestart":
-      return [
-        "blocked": leaseIsNonterminal,
-        "admissionMode": leaseIsNonterminal ? "recovery-blocked" : "ready",
-        "recovery": recoveryFact(),
-        "cleanupHandoffDurable": !leaseIsNonterminal && cleanupGuard != nil,
-        "cleanup": cleanupFact(),
-      ]
-    case "start", "act":
-      if operation == "start" {
-        return try startScope(arguments)
-      }
-      return try actScope(arguments)
+      return try stop(arguments)
     default:
-      throw McpServerError(code: -32601, message: "Unsupported scope controller operation")
+      throw McpServerError(
+        code: -32601,
+        message: "Unsupported Computer Use scope operation"
+      )
     }
   }
 
-  private var leaseIsNonterminal: Bool {
-    if recoveryError != nil {
-      return true
+  private func start(_ arguments: [String: Any]) throws -> [String: Any] {
+    _ = arguments["prepareForeground"] as? Bool
+    guard active == nil else {
+      throw McpServerError(
+        code: -32010,
+        message: "A Computer Use scope is already active"
+      )
     }
-    guard let state = lease?["state"] as? String else {
-      return false
-    }
-    return state != "stopped"
-  }
-
-  private func handshake() -> [String: Any] {
-    [
-      "protocolVersion": 1,
-      "controllerGeneration": controllerGeneration,
-      "admissionMode": leaseIsNonterminal ? "recovery-blocked" : "ready",
-      "watcherEstablished": watcherEstablished,
-      "recovery": recoveryFact(),
+    let targetRef = try mcpRequiredString(arguments["targetRef"], "targetRef")
+    let target = try mcpRequireTargetCapability(targetRef)
+    let session = try mcpBoundSession(
+      targetRef: targetRef,
+      target: target,
+      reason: "scope-start"
+    )
+    let scopeRef = scopeRandomCapability()
+    let scope = ActiveScope(
+      scopeRef: scopeRef,
+      generation: scopeRandomCapability(),
+      componentMacKey: SymmetricKey(size: .bits256),
+      target: target,
+      session: session
+    )
+    session.status = "ready"
+    let center: [String: Double] = [
+      "x": (number(target.geometry["x"]) ?? 0) +
+        (number(target.geometry["width"]) ?? 0) / 2,
+      "y": (number(target.geometry["y"]) ?? 0) +
+        (number(target.geometry["height"]) ?? 0) / 2,
     ]
-  }
-
-  private func recoveryFact() -> Any {
-    if let recoveryError = recoveryError {
-      return [
-        "status": "reconciliation",
-        "reason": recoveryError,
-        "leaseReadable": false,
-      ]
+    let published = mcpPublishOverlay(
+      session,
+      point: center,
+      actionType: "scope-start",
+      actionState: session.status,
+      method: "scope",
+      recordMovement: false
+    )
+    guard published["visible"] as? Bool == true else {
+      mcpDestroyOverlay(session)
+      throw McpServerError(
+        code: -32014,
+        message: "Computer Use scope overlay could not be published"
+      )
     }
-    guard let lease = lease else {
-      if cleanupGuard != nil {
-        return [
-          "status": "cleanup-unresolved",
-          "cleanup": cleanupFact(),
-        ]
-      }
-      return NSNull()
-    }
+    active = scope
     return [
-      "status": lease["state"] ?? "reconciliation",
-      "scopeRef": lease["scopeRef"] ?? NSNull(),
-      "requestedStop": lease["requestedStop"] ?? false,
-      "quitTakeover": lease["quitTakeover"] ?? false,
-      "openIntent": lease["openIntent"] ?? false,
-      "openCommitted": lease["openCommitted"] ?? false,
-      "updatedAtMs": lease["updatedAtMs"] ?? NSNull(),
-      "cleanup": cleanupFact(),
-    ]
-  }
-
-  private func cleanupFact() -> Any {
-    guard let guardRecord = cleanupGuard else {
-      return NSNull()
-    }
-    return [
-      "status": guardRecord["status"] ?? "unresolved",
-      "state": guardRecord["state"] ?? "reconciliation",
-      "originalScopeRef": guardRecord["originalScopeRef"] ?? NSNull(),
-      "sourceStatus": guardRecord["sourceStatus"] ?? "unavailable",
-      "pollingStatus": guardRecord["pollingStatus"] ?? "active",
-      "restorationPhase": guardRecord["restorationPhase"] ?? NSNull(),
-      "restoration": guardRecord["restoration"] ?? NSNull(),
-      "reason": guardRecord["reason"] ?? NSNull(),
-      "quitTakeover": guardRecord["quitTakeover"] ?? false,
+      "ok": true,
+      "tool": "computer.start",
+      "status": "completed",
+      "scopeRef": scopeRef,
+      "state": "ready",
+      "foreground": scopeForegroundFact(target),
+      "overlay": session.overlay,
     ]
   }
 
   private func observe(_ arguments: [String: Any]) throws -> [String: Any] {
-    let requested = try scopeRequiredRef(arguments)
-    if requested == tombstoneScopeRef ||
-      requested == terminalTombstone?["scopeRef"] as? String ||
-      requested == cleanupGuard?["originalScopeRef"] as? String {
-      return [
-        "ok": true, "tool": "computer.observe", "status": "completed",
-        "scopeRef": requested,
-        "state": "stopped",
-        "terminal": true,
-        "actAllowed": false,
-        "recoveryRequired": cleanupGuard != nil,
-        "cleanup": cleanupFact(),
-      ]
-    }
-    guard recoveryError == nil,
-      let lease = lease,
-      lease["scopeRef"] as? String == requested
-    else {
-      throw McpServerError(code: -32602, message: "Unknown or stale Computer Use scopeRef")
+    let scope = try requireActive(arguments)
+    guard observeMcpSession(scope.session, reason: "scope-observe") else {
+      throw McpServerError(
+        code: -32012,
+        message: "Computer Use scope target is stale"
+      )
     }
     var result: [String: Any] = [
       "ok": true,
       "tool": "computer.observe",
       "status": "completed",
-      "scopeRef": requested,
-      "state": lease["state"] ?? "reconciliation",
-      "recoveryOnly": recoveredAuthority || activeSession == nil,
-      "actAllowed": !recoveredAuthority && activeSession != nil &&
-        (lease["state"] as? String == "ready"),
-      "foregroundDisabled": lease["foregroundDisabled"] as? Bool == true,
-      "foreground": scopeForegroundFact(),
-      "observation": activeSession?.observation as Any,
-      "overlay": activeSession?.overlay as Any,
-      "recovery": recoveryFact(),
-      "cleanup": cleanupFact(),
+      "scopeRef": scope.scopeRef,
+      "state": "ready",
+      "actAllowed": true,
+      "foreground": scopeForegroundFact(scope.target),
+      "observation": scope.session.observation as Any,
+      "overlay": scope.session.overlay,
     ]
     if let query = arguments["query"] as? String,
       !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-      let session = activeSession,
-      let geometry = mcpWindowGeometry(session.bindingIdentity) {
+      let geometry = mcpWindowGeometry(scope.session.bindingIdentity) {
       let matchResult = mcpFindText(
         query: query,
         maxMatches: boundedMcpInt(
@@ -10853,7 +10149,7 @@ final class ScopeControllerRuntime {
           min: 1,
           max: 20
         ),
-        session: session
+        session: scope.session
       )
       result["query"] = query
       let matches = matchResult["matches"] as? [[String: Any]] ?? []
@@ -10867,8 +10163,8 @@ final class ScopeControllerRuntime {
         var issued = match
         issued["componentRef"] = try? scopeEncodeComponentRef(
           fingerprint: fingerprint,
-          generation: controllerGeneration,
-          key: componentMacKey
+          generation: scope.generation,
+          key: scope.componentMacKey
         )
         return issued
       }
@@ -10876,133 +10172,17 @@ final class ScopeControllerRuntime {
     return result
   }
 
-  private func startScope(_ arguments: [String: Any]) throws -> [String: Any] {
-    _ = arguments["prepareForeground"] as? Bool
-    guard recoveryError == nil, !leaseIsNonterminal, activeSession == nil else {
-      throw McpServerError(
-        code: -32010,
-        message: "Computer Use start is blocked by a nonterminal scope or recovery"
-      )
-    }
-    let targetRef = try mcpRequiredString(arguments["targetRef"], "targetRef")
-    let target = try mcpRequireTargetCapability(targetRef)
-    let session = try mcpBoundSession(
-      targetRef: targetRef,
-      target: target,
-      reason: "scope-start"
-    )
-    let scopeRef = scopeRandomCapability()
-    let generation = scopeRandomCapability()
-    let center: [String: Double] = [
-      "x": (number(target.geometry["x"]) ?? 0) +
-        (number(target.geometry["width"]) ?? 0) / 2,
-      "y": (number(target.geometry["y"]) ?? 0) +
-        (number(target.geometry["height"]) ?? 0) / 2,
-    ]
-    session.status = "ready"
-    let foregroundStatus = scopeExactForeground(target) ? "exact" : "background"
-    var record: [String: Any] = [
-      "version": 1,
-      "generation": generation,
-      "scopeRef": scopeRef,
-      "identity": [
-        "bundleIdentifier": target.bundleIdentifier,
-        "pid": Int(target.processIdentifier),
-        "processStartedAtMs": target.processStartedAtMs,
-        "windowId": target.windowId,
-        "geometry": target.geometry,
-      ],
-      "source": NSNull(),
-      "openIntent": false,
-      "openCommitted": false,
-      "requestedStop": false,
-      "quitTakeover": false,
-      "foregroundDisabled": cleanupGuard != nil,
-      "state": "ready",
-      "foreground": [
-        "status": foregroundStatus,
-      ],
-      "createdAtMs": nowUnixTimestampMs(),
-      "updatedAtMs": nowUnixTimestampMs(),
-    ]
-    try persistScopeLease(record)
-    lease = record
-    recoveredAuthority = false
-    activeSession = session
-    activeTarget = target
-    sourceLease = nil
-    tombstoneScopeRef = nil
-    let published = mcpPublishOverlay(
-      session,
-      point: center,
-      actionType: "scope-start",
-      actionState: session.status,
-      method: "scope",
-      recordMovement: false
-    )
-    guard published["visible"] as? Bool == true else {
-      mcpDestroyOverlay(session)
-      record["state"] = "stopped"
-      record["updatedAtMs"] = nowUnixTimestampMs()
-      try persistScopeLease(record)
-      try removeTerminalScopeLease(record)
-      lease = nil
-      activeSession = nil
-      activeTarget = nil
-      sourceLease = nil
-      throw McpServerError(code: -32014, message: "Computer Use scope overlay could not be published")
-    }
-    return [
-      "ok": true,
-      "tool": "computer.start",
-      "status": "completed",
-      "scopeRef": scopeRef,
-      "state": record["state"] as Any,
-      "foreground": record["foreground"] as Any,
-      "overlay": session.overlay,
-      "openIntent": record["openIntent"] as Any,
-      "openCommitted": record["openCommitted"] as Any,
-      "foregroundDisabled": record["foregroundDisabled"] as Any,
-      "cleanup": cleanupFact(),
-    ]
-  }
-
-  private func actScope(_ arguments: [String: Any]) throws -> [String: Any] {
-    let requested = try scopeRequiredRef(arguments)
-    guard recoveryError == nil,
-      let currentLease = lease,
-      currentLease["scopeRef"] as? String == requested,
-      currentLease["state"] as? String == "ready",
-      !recoveredAuthority,
-      let session = activeSession,
-      let target = activeTarget
-    else {
-      throw McpServerError(code: -32010, message: "Computer Use scope is not act-enabled")
-    }
+  private func act(_ arguments: [String: Any]) throws -> [String: Any] {
+    let scope = try requireActive(arguments)
     let actions = try mcpActions(
       arguments,
       allowComponentRefSelector: true
     )
-    let foregroundDisabled = currentLease["foregroundDisabled"] as? Bool == true
-    if foregroundDisabled {
-      let unsafe = actions.first { action in
-        guard let type = action["type"] as? String else {
-          return true
-        }
-        return scopeActionRequiresForeground(type) ||
-          !["setText", "selectText"].contains(type) ||
-          !(action["componentRef"] is String) ||
-          action["query"] != nil
-      }
-      if unsafe != nil {
-        throw McpServerError(
-          code: -32013,
-          message: "Unresolved foreground cleanup permits only freshly component-bound Accessibility text actions"
-        )
-      }
-    }
-    guard observeMcpSession(session, reason: "scope-act") else {
-      throw McpServerError(code: -32012, message: "Computer Use scope target is stale")
+    guard observeMcpSession(scope.session, reason: "scope-act") else {
+      throw McpServerError(
+        code: -32012,
+        message: "Computer Use scope target is stale"
+      )
     }
     let prepared = try actions.map { action -> ([String: Any], [String: Any]) in
       var resolvedAction = action
@@ -11010,8 +10190,8 @@ final class ScopeControllerRuntime {
       if let componentRef = action["componentRef"] as? String {
         componentFingerprint = try scopeDecodeComponentRef(
           componentRef,
-          expectedGeneration: controllerGeneration,
-          key: componentMacKey
+          expectedGeneration: scope.generation,
+          key: scope.componentMacKey
         )
         resolvedAction.removeValue(forKey: "componentRef")
         if resolvedAction["query"] == nil {
@@ -11026,14 +10206,14 @@ final class ScopeControllerRuntime {
       }
       let prepared = try mcpPrepareBoundAction(
         resolvedAction,
-        target: target,
-        session: session
+        target: scope.target,
+        session: scope.session
       )
       var guardFact = prepared.1
       guardFact["expiresAtMs"] = Int64.max
-      if let componentFingerprint = componentFingerprint,
-        let geometry = mcpWindowGeometry(session.bindingIdentity),
-        let candidates = (session.observation?["perception"] as? [String: Any])?[
+      if let componentFingerprint,
+        let geometry = mcpWindowGeometry(scope.session.bindingIdentity),
+        let candidates = (scope.session.observation?["perception"] as? [String: Any])?[
           "accessibilityElements"
         ] as? [[String: Any]],
         let unique = scopeUniqueComponent(
@@ -11055,7 +10235,7 @@ final class ScopeControllerRuntime {
     for item in prepared {
       let step = try mcpRunAction(
         item.0,
-        session: session,
+        session: scope.session,
         bindingGuard: item.1,
         postActionVisualMode: "auto",
         foregroundSource: nil,
@@ -11067,492 +10247,68 @@ final class ScopeControllerRuntime {
         break
       }
     }
+    let completed = steps.count == actions.count &&
+      steps.allSatisfy { $0["status"] as? String == "completed" }
     return [
-      "ok": steps.count == actions.count &&
-        steps.allSatisfy { $0["status"] as? String == "completed" },
+      "ok": completed,
       "tool": "computer.act",
-      "status": steps.count == actions.count ? "completed" : "stopped",
-      "scopeRef": requested,
+      "status": completed ? "completed" : "stopped",
+      "scopeRef": scope.scopeRef,
       "state": "ready",
       "steps": steps,
-      "overlay": session.overlay,
-      "foreground": scopeForegroundFact(),
-      "foregroundDisabled": foregroundDisabled,
-      "cleanup": cleanupFact(),
+      "overlay": scope.session.overlay,
+      "foreground": scopeForegroundFact(scope.target),
     ]
   }
 
-  private func requestStop(
-    _ arguments: [String: Any],
-    quitTakeover: Bool
-  ) throws -> [String: Any] {
-    let requested = try scopeRequiredRef(arguments)
-    if requested == tombstoneScopeRef ||
-      requested == terminalTombstone?["scopeRef"] as? String ||
-      requested == cleanupGuard?["originalScopeRef"] as? String {
-      return [
-        "ok": true, "tool": "computer.stop", "status": "completed",
-        "scopeRef": requested,
-        "state": "stopped",
-        "terminal": true,
-        "idempotent": true,
-        "recoveryRequired": cleanupGuard != nil,
-        "cleanup": cleanupFact(),
-      ]
-    }
-    guard recoveryError == nil,
-      var current = lease,
-      current["scopeRef"] as? String == requested
-    else {
-      throw McpServerError(code: -32602, message: "Unknown or stale Computer Use scopeRef")
-    }
-    current["requestedStop"] = true
-    current["requestedStopAtMs"] = nowUnixTimestampMs()
-    current["updatedAtMs"] = nowUnixTimestampMs()
-    if quitTakeover {
-      current["quitTakeover"] = true
-    }
-    let committed = current["openCommitted"] as? Bool == true
-    let targetAlreadyArrived = current["state"] as? String == "ready"
-    let manualSwitchAfterArrival = committed && targetAlreadyArrived &&
-      activeTarget.map { !scopeExactForeground($0) } == true
-    current["state"] = "stopped"
-    activeSession.map { mcpDestroyOverlay($0) }
-    let tombstone = scopeTerminalTombstone(current)
-    let nextCleanup =
-      committed && !manualSwitchAfterArrival
-        ? try scopeCleanupGuard(current)
-        : cleanupGuard
-    do {
-      try persistEnvelope(
-        authority: nil,
-        tombstone: tombstone,
-        cleanup: nextCleanup
-      )
-    } catch {
-      current["state"] = "reconciliation"
-      lease = current
-      recoveredAuthority = true
-      recoveryError = "\(error)"
-      if let mutation = error as? ScopeLeaseMutationError {
-        throw McpServerError(code: -32020, message: mutation.message)
-      }
-      throw error
-    }
-    lease = nil
-    terminalTombstone = tombstone
-    tombstoneScopeRef = requested
-    activeSession = nil
-    activeTarget = nil
-    sourceLease = nil
-    watcherGeneration &+= 1
-    if nextCleanup != nil && cleanupGuard == nil {
-      cleanupGuard = nextCleanup
-      recoverCleanupGuard()
-    }
+  private func stop(_ arguments: [String: Any]) throws -> [String: Any] {
+    let scope = try requireActive(arguments)
+    mcpDestroyOverlay(scope.session)
+    active = nil
     return [
       "ok": true,
       "tool": "computer.stop",
       "status": "completed",
-      "scopeRef": requested,
+      "scopeRef": scope.scopeRef,
       "state": "stopped",
       "terminal": true,
-      "quitTakeover": quitTakeover,
-      "recoveryRequired": nextCleanup != nil,
-      "cleanup": cleanupFact(),
     ]
   }
 
-  private func prepareQuitTakeover() throws -> [String: Any] {
-    guard recoveryError == nil else {
-      return [
-        "flushed": false,
-        "takeoverAcknowledged": false,
-        "takeoverDurable": false,
-        "terminal": false,
-        "recovery": recoveryFact(),
-      ]
-    }
-    guard let scopeRef = lease?["scopeRef"] as? String else {
-      return [
-        "flushed": true,
-        "takeoverAcknowledged": true,
-        "takeoverDurable": true,
-        "terminal": true,
-        "recoveryRequired": cleanupGuard != nil,
-        "cleanup": cleanupFact(),
-      ]
-    }
-    var result = try requestStop(["scopeRef": scopeRef], quitTakeover: true)
-    if result["terminal"] as? Bool != true,
-      var current = lease,
-      let target = activeTarget,
-      scopeExactForeground(target) {
-      current["restorationPhase"] = "planned"
-      current["state"] = "reconciliation"
-      current["updatedAtMs"] = nowUnixTimestampMs()
-      try persistScopeLease(current)
-      lease = current
-      let restoration = restoreSourceAfterBoundAction(
-        original: sourceLease,
-        targetPid: target.processIdentifier,
-        targetWindowId: target.windowId
+  private func requireActive(
+    _ arguments: [String: Any]
+  ) throws -> ActiveScope {
+    let requested = try scopeRequiredRef(arguments)
+    guard let active, active.scopeRef == requested else {
+      throw McpServerError(
+        code: -32602,
+        message: "Unknown or stale Computer Use scopeRef"
       )
-      current["restoration"] = restoration
-      current["updatedAtMs"] = nowUnixTimestampMs()
-      if scopeRestorationIsTerminal(restoration) {
-        current["restorationPhase"] = "completed"
-        current["state"] = "stopped"
-        try persistScopeLease(current)
-        try removeTerminalScopeLease(current)
-        tombstoneScopeRef = scopeRef
-        lease = nil
-        activeSession = nil
-        activeTarget = nil
-        sourceLease = nil
-        watcherGeneration &+= 1
-        result["state"] = "stopped"
-        result["terminal"] = true
-      } else {
-        current["restorationPhase"] = "failed"
-        current["state"] = "reconciliation"
-        try persistScopeLease(current)
-        lease = current
-        result["state"] = "reconciliation"
-        result["terminal"] = false
-      }
-      result["restoration"] = restoration
     }
-    result["flushed"] = true
-    result["takeoverAcknowledged"] = true
-    result["takeoverDurable"] = true
-    result["recoveryRequired"] = cleanupGuard != nil
-    return result
+    return active
   }
 
-  private func scopeForegroundFact() -> [String: Any] {
-    guard let target = activeTarget else {
-      return ["status": "recovery"]
-    }
-    return [
-      "status": scopeExactForeground(target) ? "exact" : "background",
-    ]
-  }
-
-  private func scopeExactForeground(_ target: McpTargetCapability) -> Bool {
+  private func scopeForegroundFact(
+    _ target: McpTargetCapability
+  ) -> [String: Any] {
     guard let app = liveRunningApplications().first(where: {
       $0.processIdentifier == target.processIdentifier &&
         $0.bundleIdentifier == target.bundleIdentifier &&
         mcpProcessStartedAtMs($0) == target.processStartedAtMs
     }) else {
-      return false
+      return ["status": "background"]
     }
-    return exactForegroundRecipient(target: app, windowId: target.windowId).ok
-  }
-
-  private func cleanupTargetIdentityIsFresh(
-    _ target: McpTargetCapability
-  ) -> Bool {
-    liveRunningApplications().contains {
-      $0.processIdentifier == target.processIdentifier &&
-        $0.bundleIdentifier == target.bundleIdentifier &&
-        mcpProcessStartedAtMs($0) == target.processStartedAtMs
-    }
-  }
-
-  private func persistScopeLease(_ record: [String: Any]) throws {
-    do {
-      try scopeWriteLease(
-        path: leasePath,
-        lease: scopeLeaseEnvelope(
-          authority: record,
-          terminalTombstone: terminalTombstone,
-          cleanupGuard: cleanupGuard
-        )
-      )
-    } catch let error as ScopeLeaseMutationError
-      where error.phase == .afterRename {
-      var reconciled = record
-      reconciled["state"] = "reconciliation"
-      reconciled["persistenceAmbiguity"] = "after-rename"
-      reconciled["updatedAtMs"] = nowUnixTimestampMs()
-      lease = reconciled
-      recoveredAuthority = true
-      throw McpServerError(code: -32020, message: error.message)
-    }
-  }
-
-  private func removeTerminalScopeLease(_ record: [String: Any]) throws {
-    let tombstone = scopeTerminalTombstone(record)
-    do {
-      try scopeWriteLease(
-        path: leasePath,
-        lease: scopeLeaseEnvelope(
-          authority: nil,
-          terminalTombstone: tombstone,
-          cleanupGuard: cleanupGuard
-        )
-      )
-      terminalTombstone = tombstone
-    } catch let error as ScopeLeaseMutationError
-      where error.phase == .afterRename {
-      var reconciled = record
-      reconciled["state"] = "reconciliation"
-      reconciled["terminalCleanupAmbiguity"] = "after-rename"
-      reconciled["updatedAtMs"] = nowUnixTimestampMs()
-      lease = reconciled
-      recoveredAuthority = true
-      throw McpServerError(code: -32020, message: error.message)
-    }
-  }
-
-  private func persistEnvelope(
-    authority: [String: Any]?,
-    tombstone: [String: Any]?,
-    cleanup: [String: Any]?
-  ) throws {
-    try scopeWriteLease(
-      path: leasePath,
-      lease: scopeLeaseEnvelope(
-        authority: authority,
-        terminalTombstone: tombstone,
-        cleanupGuard: cleanup
-      )
-    )
-  }
-
-  private func startCleanupWatcher() {
-    cleanupWatcherGeneration &+= 1
-    let generation = cleanupWatcherGeneration
-    scheduleCleanupWatcher(generation: generation, delayMs: 100)
-  }
-
-  private func scheduleCleanupWatcher(generation: UInt64, delayMs: Int) {
-    DispatchQueue.global(qos: .utility).asyncAfter(
-      deadline: .now() + .milliseconds(delayMs)
-    ) { [weak self] in
-      guard let self = self else { return }
-      self.lock.lock()
-      defer { self.lock.unlock() }
-      guard self.cleanupWatcherGeneration == generation,
-        var guardRecord = self.cleanupGuard,
-        let target = self.cleanupTarget
-      else {
-        return
-      }
-      func suspend(_ reason: String) {
-        guardRecord["state"] = "reconciliation"
-        guardRecord["status"] = "unresolved"
-        guardRecord["pollingStatus"] = "suspended"
-        guardRecord["reason"] = reason
-        guardRecord["updatedAtMs"] = nowUnixTimestampMs()
-        do {
-          try self.persistEnvelope(
-            authority: self.lease,
-            tombstone: self.terminalTombstone,
-            cleanup: guardRecord
-          )
-          self.cleanupGuard = guardRecord
-        } catch {
-          self.recoveryError = "\(error)"
-        }
-      }
-      if !self.cleanupTargetIdentityIsFresh(target) {
-        suspend("target-identity-stale")
-        return
-      }
-      if nowUnixTimestampMs() >=
-        (number(guardRecord["pollDeadlineAtMs"]).map(Int64.init) ?? 0) {
-        suspend("expired-unobserved")
-        return
-      }
-      if self.scopeExactForeground(target) {
-        guardRecord["state"] = "restoring"
-        guardRecord["restorationPhase"] = "planned"
-        guardRecord["updatedAtMs"] = nowUnixTimestampMs()
-        do {
-          try self.persistEnvelope(
-            authority: self.lease,
-            tombstone: self.terminalTombstone,
-            cleanup: guardRecord
-          )
-          self.cleanupGuard = guardRecord
-        } catch {
-          self.recoveryError = "\(error)"
-          return
-        }
-        guard self.cleanupTargetIdentityIsFresh(target),
-          self.scopeExactForeground(target)
-        else {
-          suspend("target-changed-before-restoration")
-          return
-        }
-        let restoration = restoreSourceAfterBoundAction(
-          original: self.cleanupSource,
-          targetPid: target.processIdentifier,
-          targetWindowId: target.windowId
-        )
-        guardRecord["restoration"] = restoration
-        guardRecord["updatedAtMs"] = nowUnixTimestampMs()
-        if scopeRestorationIsTerminal(restoration) {
-          guardRecord["status"] = "completed"
-          guardRecord["state"] = "completed"
-          guardRecord["restorationPhase"] = "completed"
-          do {
-            var nextAuthority = self.lease
-            nextAuthority?["foregroundDisabled"] = false
-            try self.persistEnvelope(
-              authority: nextAuthority,
-              tombstone: self.terminalTombstone,
-              cleanup: nil
-            )
-            self.lease = nextAuthority
-            self.cleanupGuard = nil
-            self.cleanupTarget = nil
-            self.cleanupSource = nil
-            self.cleanupWatcherGeneration &+= 1
-          } catch {
-            guardRecord["status"] = "unresolved"
-            guardRecord["state"] = "reconciliation"
-            guardRecord["restorationPhase"] = "failed"
-            guardRecord["reason"] = "cleanup-completion-persistence-failed"
-            self.cleanupGuard = guardRecord
-            self.recoveryError = "\(error)"
-          }
-        } else {
-          guardRecord["status"] = "unresolved"
-          guardRecord["state"] = "reconciliation"
-          guardRecord["restorationPhase"] = "failed"
-          guardRecord["pollingStatus"] = "suspended"
-          guardRecord["reason"] = "source-restoration-unconfirmed"
-          do {
-            try self.persistEnvelope(
-              authority: self.lease,
-              tombstone: self.terminalTombstone,
-              cleanup: guardRecord
-            )
-            self.cleanupGuard = guardRecord
-          } catch {
-            self.recoveryError = "\(error)"
-          }
-        }
-        return
-      }
-      let next = min(2_000, max(100, delayMs * 2))
-      self.scheduleCleanupWatcher(generation: generation, delayMs: next)
-    }
-  }
-
-  private func startScopeWatcher() {
-    watcherGeneration &+= 1
-    let generation = watcherGeneration
-    scheduleScopeWatcher(generation: generation, delayMs: 100)
-  }
-
-  private func scheduleScopeWatcher(generation: UInt64, delayMs: Int) {
-    DispatchQueue.global(qos: .utility).asyncAfter(
-      deadline: .now() + .milliseconds(delayMs)
-    ) { [weak self] in
-      guard let self = self else { return }
-      self.lock.lock()
-      defer { self.lock.unlock() }
-      guard self.watcherGeneration == generation,
-        var current = self.lease,
-        let target = self.activeTarget
-      else {
-        return
-      }
-      let exact = self.scopeExactForeground(target)
-      let requestedStop = current["requestedStop"] as? Bool == true
-      if current["state"] as? String == "reconciliation" && !requestedStop {
-        let next = min(2_000, max(100, delayMs * 2))
-        self.scheduleScopeWatcher(generation: generation, delayMs: next)
-        return
-      }
-      let restorationPlanned =
-        current["restorationPhase"] as? String == "planned"
-      if requestedStop &&
-        (exact || restorationPlanned ||
-          current["restoration"] as? [String: Any] != nil) {
-        if current["restoration"] as? [String: Any] == nil &&
-          !restorationPlanned {
-          current["restorationPhase"] = "planned"
-          current["state"] = "reconciliation"
-          current["updatedAtMs"] = nowUnixTimestampMs()
-          do {
-            try self.persistScopeLease(current)
-            self.lease = current
-          } catch {
-            self.lease = current
-            let next = min(2_000, max(100, delayMs * 2))
-            self.scheduleScopeWatcher(generation: generation, delayMs: next)
-            return
-          }
-        }
-        let restoration = current["restoration"] as? [String: Any] ??
-          restoreSourceAfterBoundAction(
-            original: self.sourceLease,
-            targetPid: target.processIdentifier,
-            targetWindowId: target.windowId
-          )
-        current["restoration"] = restoration
-        let terminal = scopeRestorationIsTerminal(restoration)
-        current["restorationPhase"] = terminal ? "completed" : "failed"
-        current["state"] = terminal ? "stopped" : "reconciliation"
-        current["updatedAtMs"] = nowUnixTimestampMs()
-        do {
-          try self.persistScopeLease(current)
-          guard terminal else {
-            self.lease = current
-            let next = min(2_000, max(100, delayMs * 2))
-            self.scheduleScopeWatcher(generation: generation, delayMs: next)
-            return
-          }
-          try self.removeTerminalScopeLease(current)
-          self.tombstoneScopeRef = current["scopeRef"] as? String
-          self.lease = nil
-          self.activeSession = nil
-          self.activeTarget = nil
-          self.sourceLease = nil
-          self.watcherGeneration &+= 1
-        } catch {
-          current["state"] = "reconciliation"
-          self.lease = current
-          let next = min(2_000, max(100, delayMs * 2))
-          self.scheduleScopeWatcher(generation: generation, delayMs: next)
-        }
-        return
-      }
-      if exact && !requestedStop {
-        current["state"] = "ready"
-        current["foreground"] = ["status": "exact"]
-        current["updatedAtMs"] = nowUnixTimestampMs()
-        do {
-          try self.persistScopeLease(current)
-          self.lease = current
-        } catch {
-          current["state"] = "reconciliation"
-          self.lease = current
-        }
-      } else if current["state"] as? String == "ready" {
-        current["foreground"] = ["status": "background"]
-        current["updatedAtMs"] = nowUnixTimestampMs()
-        do {
-          try self.persistScopeLease(current)
-          self.lease = current
-        } catch {
-          current["state"] = "reconciliation"
-          self.lease = current
-        }
-      }
-      let next = min(2_000, max(100, delayMs * 2))
-      self.scheduleScopeWatcher(generation: generation, delayMs: next)
-    }
+    return [
+      "status": exactForegroundRecipient(
+        target: app,
+        windowId: target.windowId
+      ).ok ? "exact" : "background",
+    ]
   }
 }
 
 func scopeComponentQuery(_ fingerprint: [String: Any]?) -> String? {
-  guard let fingerprint = fingerprint else {
+  guard let fingerprint else {
     return nil
   }
   for key in ["title", "description", "value"] {
@@ -11564,26 +10320,6 @@ func scopeComponentQuery(_ fingerprint: [String: Any]?) -> String? {
     }
   }
   return nil
-}
-
-func scopeRestorationIsTerminal(_ restoration: [String: Any]) -> Bool {
-  if restoration["status"] as? String == "completed" {
-    return true
-  }
-  return restoration["status"] as? String == "skipped" &&
-    restoration["reason"] as? String == "target-was-original-foreground"
-}
-
-func scopeSourceFact(_ source: ForegroundSourceLease?) -> Any {
-  guard let source = source else { return NSNull() }
-  return [
-    "bundleIdentifier": source.bundleIdentifier,
-    "pid": Int(source.processIdentifier),
-    "processStartedAtMs": source.processStartedAtMs,
-    "windowId": source.windowId as Any,
-    "geometry": source.geometry as Any,
-    "identityKind": source.identityKind,
-  ]
 }
 
 let scopeComponentRefPrefix = "cua-component-v1."
@@ -11741,58 +10477,6 @@ func scopeCanonicalFingerprint(_ fingerprint: [String: Any]) throws -> Data {
   ])
 }
 
-func runScopeController(leasePath: String) {
-  let runtime = ScopeControllerRuntime(leasePath: leasePath)
-  while let line = readLine(strippingNewline: true) {
-    guard line.utf8.count <= 256 * 1024,
-      let data = line.data(using: .utf8),
-      let request = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let id = request["id"] as? String,
-      !id.isEmpty,
-      id.count <= 128,
-      let operation = request["operation"] as? String,
-      let arguments = request["arguments"] as? [String: Any]
-    else {
-      writeScopeControllerResponse([
-        "id": NSNull(),
-        "ok": false,
-        "code": "invalid-request",
-        "error": "Invalid scope controller request",
-      ])
-      continue
-    }
-    do {
-      let result = try runtime.handle(operation: operation, arguments: arguments)
-      writeScopeControllerResponse(["id": id, "ok": true, "result": result])
-    } catch let error as McpServerError {
-      writeScopeControllerResponse([
-        "id": id,
-        "ok": false,
-        "code": error.code,
-        "error": error.message,
-      ])
-    } catch {
-      writeScopeControllerResponse([
-        "id": id,
-        "ok": false,
-        "code": "scope-controller-error",
-        "error": "\(error)",
-      ])
-    }
-  }
-}
-
-func writeScopeControllerResponse(_ response: [String: Any]) {
-  guard let data = try? JSONSerialization.data(
-    withJSONObject: mcpJsonValue(response),
-    options: []
-  ) else {
-    return
-  }
-  FileHandle.standardOutput.write(data)
-  FileHandle.standardOutput.write(Data([10]))
-}
-
 func scopeRequiredRef(_ arguments: [String: Any]) throws -> String {
   guard let value = arguments["scopeRef"] as? String,
     scopeCapabilityData(value) != nil
@@ -11804,7 +10488,11 @@ func scopeRequiredRef(_ arguments: [String: Any]) throws -> String {
 
 func scopeRandomCapability() -> String {
   var bytes = [UInt8](repeating: 0, count: 32)
-  precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
+  precondition(SecRandomCopyBytes(
+    kSecRandomDefault,
+    bytes.count,
+    &bytes
+  ) == errSecSuccess)
   return Data(bytes).base64EncodedString()
     .replacingOccurrences(of: "+", with: "-")
     .replacingOccurrences(of: "/", with: "_")
@@ -11813,7 +10501,10 @@ func scopeRandomCapability() -> String {
 
 func scopeCapabilityData(_ value: String) -> Data? {
   guard value.count == 43,
-    value.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil
+    value.range(
+      of: #"^[A-Za-z0-9_-]{43}$"#,
+      options: .regularExpression
+    ) != nil
   else {
     return nil
   }
@@ -11827,268 +10518,24 @@ func scopeCapabilityData(_ value: String) -> Data? {
   return data
 }
 
-func scopeLoadLease(path: String) throws -> [String: Any]? {
-  let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
-  if descriptor < 0 {
-    if errno == ENOENT {
-      return nil
-    }
-    throw McpServerError(code: -32020, message: "Could not safely open Computer Use scope lease")
-  }
-  defer { close(descriptor) }
-  var info = stat()
-  guard fstat(descriptor, &info) == 0 else {
-    throw McpServerError(code: -32020, message: "Could not inspect Computer Use scope lease")
-  }
-  guard (info.st_mode & S_IFMT) == S_IFREG,
-    info.st_uid == getuid(),
-    (info.st_mode & 0o077) == 0,
-    info.st_size >= 0,
-    info.st_size <= scopeControllerMaxLeaseBytes
-  else {
-    throw McpServerError(code: -32020, message: "Computer Use scope lease is unsafe")
-  }
-  var data = Data()
-  var buffer = [UInt8](repeating: 0, count: 4096)
-  while true {
-    let count = Darwin.read(descriptor, &buffer, buffer.count)
-    if count == 0 {
-      break
-    }
-    if count < 0 && errno == EINTR {
-      continue
-    }
-    guard count > 0,
-      data.count + count <= scopeControllerMaxLeaseBytes
-    else {
-      throw McpServerError(code: -32020, message: "Computer Use scope lease is unreadable")
-    }
-    data.append(contentsOf: buffer.prefix(count))
-  }
-  guard data.count <= scopeControllerMaxLeaseBytes,
-    let lease = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-  else {
-    throw McpServerError(code: -32020, message: "Computer Use scope lease is corrupt")
-  }
-  try scopeValidateLease(lease)
-  return lease
-}
-
-func scopeValidateLease(_ lease: [String: Any]) throws {
-  if number(lease["version"]).map(Int.init) == 2 {
-    guard let authorityValue = lease["authority"],
-      authorityValue is NSNull || authorityValue is [String: Any],
-      let tombstoneValue = lease["terminalTombstone"],
-      tombstoneValue is NSNull || tombstoneValue is [String: Any],
-      let cleanupValue = lease["cleanupGuard"],
-      cleanupValue is NSNull || cleanupValue is [String: Any],
-      number(lease["updatedAtMs"]) != nil
-    else {
-      throw McpServerError(code: -32020, message: "Computer Use scope envelope is invalid")
-    }
-    let authority = lease["authority"] as? [String: Any]
-    let tombstone = lease["terminalTombstone"] as? [String: Any]
-    let cleanup = lease["cleanupGuard"] as? [String: Any]
-    if let authority {
-      try scopeValidateAuthorityRecord(authority)
-    }
-    if let tombstone {
-      guard let scopeRef = tombstone["scopeRef"] as? String,
-        scopeCapabilityData(scopeRef) != nil,
-        number(tombstone["stoppedAtMs"]) != nil
-      else {
-        throw McpServerError(code: -32020, message: "Computer Use terminal tombstone is invalid")
-      }
-    }
-    if let cleanup {
-      let sourceStatus = cleanup["sourceStatus"] as? String
-      let sourceValue = cleanup["source"]
-      let source = sourceValue as? [String: Any]
-      let sourceIsValid =
-        sourceStatus == "unavailable" && sourceValue is NSNull ||
-        sourceStatus == "captured" &&
-          sourceValue is [String: Any] &&
-          source?["bundleIdentifier"] is String &&
-          number(source?["pid"]) != nil &&
-          number(source?["processStartedAtMs"]) != nil &&
-          source?["identityKind"] is String
-      guard number(cleanup["version"]).map(Int.init) == 1,
-        let originalScopeRef = cleanup["originalScopeRef"] as? String,
-        scopeCapabilityData(originalScopeRef) != nil,
-        cleanup["status"] as? String == "unresolved",
-        ["pending", "restoring", "reconciliation"].contains(
-          cleanup["state"] as? String ?? ""
-        ),
-        let identity = cleanup["identity"] as? [String: Any],
-        identity["bundleIdentifier"] is String,
-        number(identity["pid"]) != nil,
-        number(identity["processStartedAtMs"]) != nil,
-        number(identity["windowId"]) != nil,
-        identity["geometry"] is [String: Any],
-        sourceIsValid,
-        number(cleanup["openCommittedAtMs"]) != nil,
-        cleanup["quitTakeover"] is Bool,
-        number(cleanup["createdAtMs"]) != nil,
-        number(cleanup["updatedAtMs"]) != nil,
-        number(cleanup["pollDeadlineAtMs"]) != nil,
-        ["active", "suspended"].contains(
-          cleanup["pollingStatus"] as? String ?? ""
-        ),
-        authority?["scopeRef"] as? String != originalScopeRef
-      else {
-        throw McpServerError(code: -32020, message: "Computer Use cleanup guard is invalid")
-      }
-      if let authority,
-        authority["foregroundDisabled"] as? Bool != true {
-        throw McpServerError(
-          code: -32020,
-          message: "Computer Use authority must disable foreground while cleanup is unresolved"
-        )
-      }
-    }
-    return
-  }
-  try scopeValidateAuthorityRecord(lease)
-}
-
-func scopeValidateAuthorityRecord(_ lease: [String: Any]) throws {
-  guard number(lease["version"]).map(Int.init) == 1,
-    let generation = lease["generation"] as? String,
-    scopeCapabilityData(generation) != nil,
-    let scopeRef = lease["scopeRef"] as? String,
-    scopeCapabilityData(scopeRef) != nil,
-    let state = lease["state"] as? String,
-    scopeControllerStates.contains(state),
-    lease["openIntent"] is Bool,
-    lease["openCommitted"] is Bool,
-    lease["requestedStop"] is Bool,
-    number(lease["createdAtMs"]) != nil,
-    number(lease["updatedAtMs"]) != nil
-  else {
-    throw McpServerError(code: -32020, message: "Computer Use scope lease schema is invalid")
-  }
-}
-
-enum ScopeLeaseMutationPhase {
-  case afterRename
-  case afterUnlink
-}
-
-struct ScopeLeaseMutationError: Error {
-  let phase: ScopeLeaseMutationPhase
-  let message: String
-}
-
-func scopeWriteLease(path: String, lease: [String: Any]) throws {
-  try scopeValidateLease(lease)
-  let parent = URL(fileURLWithPath: path).deletingLastPathComponent().path
-  var parentInfo = stat()
-  guard lstat(parent, &parentInfo) == 0,
-    (parentInfo.st_mode & S_IFMT) == S_IFDIR,
-    parentInfo.st_uid == getuid(),
-    (parentInfo.st_mode & 0o077) == 0
-  else {
-    throw McpServerError(code: -32020, message: "Computer Use scope lease parent is unsafe")
-  }
-  let data = try JSONSerialization.data(withJSONObject: mcpJsonValue(lease), options: [.sortedKeys])
-  guard data.count <= scopeControllerMaxLeaseBytes else {
-    throw McpServerError(code: -32020, message: "Computer Use scope lease is too large")
-  }
-  let temporary = "\(path).tmp.\(getpid()).\(UUID().uuidString)"
-  try scopeInjectLeaseFault("temp-open")
-  let descriptor = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
-  guard descriptor >= 0 else {
-    throw McpServerError(code: -32020, message: "Could not create Computer Use scope lease")
-  }
-  var succeeded = false
-  defer {
-    close(descriptor)
-    if !succeeded {
-      unlink(temporary)
-    }
-  }
-  try scopeInjectLeaseFault("write")
-  guard writeAll(data, to: descriptor) else {
-    throw McpServerError(code: -32020, message: "Could not persist Computer Use scope lease")
-  }
-  try scopeInjectLeaseFault("file-fsync")
-  guard fsync(descriptor) == 0 else {
-    throw McpServerError(code: -32020, message: "Could not durably flush Computer Use scope lease")
-  }
-  try scopeInjectLeaseFault("rename")
-  guard rename(temporary, path) == 0 else {
-    throw McpServerError(code: -32020, message: "Could not atomically replace Computer Use scope lease")
-  }
-  succeeded = true
-  do {
-    try scopeSyncLeaseDirectory(parent)
-  } catch {
-    throw ScopeLeaseMutationError(
-      phase: .afterRename,
-      message: "Computer Use scope lease was replaced but directory durability is ambiguous: \(error)"
-    )
-  }
-}
-
-func scopeRemoveTerminalLease(path: String) throws {
-  try scopeInjectLeaseFault("unlink")
-  let result = unlink(path)
-  if result != 0 && errno != ENOENT {
-    throw McpServerError(code: -32020, message: "Could not remove terminal Computer Use scope lease")
-  }
-  let parent = URL(fileURLWithPath: path).deletingLastPathComponent().path
-  do {
-    try scopeInjectLeaseFault("after-unlink-parent-fsync")
-  } catch {
-    throw ScopeLeaseMutationError(
-      phase: .afterUnlink,
-      message: "Injected terminal Computer Use scope lease removal durability ambiguity"
-    )
-  }
-  do {
-    try scopeSyncLeaseDirectory(parent)
-  } catch {
-    throw ScopeLeaseMutationError(
-      phase: .afterUnlink,
-      message: "Terminal Computer Use scope lease removal durability is ambiguous: \(error)"
-    )
-  }
-}
-
-func scopeSyncLeaseDirectory(_ parent: String) throws {
-  try scopeInjectLeaseFault("parent-open")
-  let descriptor = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-  guard descriptor >= 0 else {
-    throw McpServerError(code: -32020, message: "Could not open Computer Use scope lease directory")
-  }
-  defer { close(descriptor) }
-  try scopeInjectLeaseFault("parent-fsync")
-  guard fsync(descriptor) == 0 else {
-    throw McpServerError(code: -32020, message: "Could not durably flush Computer Use scope lease directory")
-  }
-}
-
-func scopeInjectLeaseFault(_ stage: String) throws {
-  let configured = ProcessInfo.processInfo.environment[
-    "MORPHEUS_COMPUTER_USE_SCOPE_LEASE_FAULT"
-  ]
-  guard configured == stage else {
-    return
-  }
-  throw McpServerError(
-    code: -32020,
-    message: "Injected Computer Use scope lease \(stage) failure"
-  )
-}
-
 func mcpRequiredString(_ value: Any?, _ name: String) throws -> String {
-  guard let string = value as? String, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-    throw McpServerError(code: -32602, message: "\(name) must be a non-empty string")
+  guard let string = value as? String,
+    !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  else {
+    throw McpServerError(
+      code: -32602,
+      message: "\(name) must be a non-empty string"
+    )
   }
   return string
 }
 
-func boundedMcpInt(_ value: Any?, fallback: Int, min: Int, max: Int) -> Int {
+func boundedMcpInt(
+  _ value: Any?,
+  fallback: Int,
+  min: Int,
+  max: Int
+) -> Int {
   let resolved = Int(number(value) ?? Double(fallback))
   return Swift.min(max, Swift.max(min, resolved))
 }
@@ -12097,14 +10544,16 @@ func nowUnixTimestampMs() -> Int64 {
   Int64((Date().timeIntervalSince1970 * 1000).rounded())
 }
 
-func mergeDictionaries(_ left: [String: Any], _ right: [String: Any]) -> [String: Any] {
+func mergeDictionaries(
+  _ left: [String: Any],
+  _ right: [String: Any]
+) -> [String: Any] {
   var result = left
   for (key, value) in right {
     result[key] = value
   }
   return result
 }
-
 func mcpToolDefinitions() -> [[String: Any]] {
   [
     [
@@ -12171,7 +10620,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
     ],
     [
       "name": "computer.stop",
-      "description": "Idempotently stop a Computer Use scope. Overlay and new dispatch stop immediately; any committed late activation remains owned until restoration or reconciliation completes.",
+      "description": "Stop the current in-memory Computer Use scope. The overlay closes immediately and the scope capability becomes stale.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -12205,17 +10654,14 @@ func enumSchema(_ values: [String], _ description: String) -> [String: Any] {
 }
 
 #if !COMPUTER_USE_LIBRARY
-if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "mcp-server" {
-  runMcpServer()
-  exit(0)
-}
-
-if CommandLine.arguments.count == 4 &&
-  CommandLine.arguments[1] == "scope-controller" &&
-  CommandLine.arguments[2] == "--lease-path" &&
-  CommandLine.arguments[3].hasPrefix("/") {
-  runScopeController(leasePath: CommandLine.arguments[3])
-  exit(0)
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "http-server" {
+  do {
+    try runMcpHttpApplication()
+    exit(0)
+  } catch {
+    FileHandle.standardError.write(Data("Computer Use HTTP server failed to start\n".utf8))
+    exit(1)
+  }
 }
 
 json(["ok": false, "error": "Unsupported Root Worker Computer Use entrypoint"])

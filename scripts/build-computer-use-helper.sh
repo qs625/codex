@@ -28,6 +28,7 @@ swiftc \
   -framework ApplicationServices \
   -framework ScreenCaptureKit \
   -framework Security \
+  -framework Network \
   -o "$temporary_file"
 chmod 755 "$temporary_file"
 mv -f "$temporary_file" "$output_file"

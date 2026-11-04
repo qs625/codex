@@ -199,7 +199,76 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     payloadMain,
-    /if \(payloadLaunchClaim\.ok\) \{\s*void computerUseOverlayBridge\.start\(\)/,
+    /if \(payloadLaunchClaim\.ok\) \{\s*void \(\s*computerUseHttpSupervisor\?\.start\(\)/,
+  );
+  assert.doesNotMatch(
+    payloadMain,
+    /computerUseHttpSupervisor\?\.start\(\)[\s\S]{0,500}\.finally\(/,
+  );
+  assert.doesNotMatch(
+    payloadMain,
+    /environmentOptions:\s*\{\s*resolvedComputerUseHelper/,
+  );
+  assert.match(
+    payloadMain,
+    /async function stopRootWorkerDirectChildren[\s\S]{0,900}await appServerClient\.stop\(reason\)[\s\S]{0,900}await computerUseHttpSupervisor\?\.stop\(\)/,
+  );
+  assert.match(
+    payloadMain,
+    /async function exitPayloadAfterOwnedChildrenStopped[\s\S]{0,500}await stopRootWorkerDirectChildren\(reason\)[\s\S]{0,300}app\.exit\(code\)/,
+  );
+  assert.match(
+    payloadMain,
+    /createAppRelaunchAdapter\(\{[\s\S]{0,250}beforeExit: \(reason\) =>\s*stopRootWorkerDirectChildren\(reason \?\? "application relaunch"\)/,
+  );
+  assert.match(
+    payloadMain,
+    /async function handleStartupError[\s\S]{0,700}await exitPayloadAfterOwnedChildrenStopped\(1, "payload startup failure"\)/,
+  );
+  assert.match(
+    payloadMain,
+    /app\.on\("before-quit"[\s\S]{0,700}stopRootWorkerDirectChildren\("application quit"\)[\s\S]{0,400}app\.quit\(\)/,
+  );
+  assert.equal(
+    [...payloadMain.matchAll(/app\.exit\(/g)].length,
+    2,
+    "payload main may exit directly only before helper construction or inside the proven-stop exit helper",
+  );
+  assert.ok(
+    payloadMain.indexOf("app.exit(payloadLaunchClaim.exitCode)") <
+      payloadMain.indexOf("const computerUseHttpSupervisor"),
+    "unmanaged payload rejection must remain before helper construction",
+  );
+  const lifecycleSource = fs.readFileSync(
+    path.join(__dirname, "../electron/appLifecycle.cjs"),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    lifecycleSource,
+    /shutdownComputerUseHelperBeforeExit|shutdownComputerUseHelperForExit|computerUseHelperStopped|computerUseHelperShutdownAttempted|computer-use-helper-exit-unproven|scope controller/i,
+  );
+  assert.match(
+    lifecycleSource,
+    /await beforeExit\?\.\(reason\)[\s\S]{0,900}app\.relaunch\(\)[\s\S]{0,300}scheduleExit\(\(\) => app\.exit\(0\)/,
+  );
+  assert.match(lifecycleSource, /await appExit\(CAPSULE_SWITCH_EXIT_CODE\)/);
+  const computerUseNativeSource = fs.readFileSync(
+    path.join(__dirname, "../electron/computerUseMacNative.swift"),
+    "utf8",
+  );
+  assert.match(computerUseNativeSource, /CommandLine\.arguments\[1\] == "http-server"/);
+  assert.doesNotMatch(
+    computerUseNativeSource,
+    /CommandLine\.arguments\[1\] == "mcp-server"|func runMcpServer\(|func writeMcpResponse\(/,
+  );
+  assert.equal(
+    fs.existsSync(
+      path.join(
+        __dirname,
+        "../../../scripts/morpheus-computer-use-overlay-helper.cjs",
+      ),
+    ),
+    false,
   );
   assert.match(
     payloadMain,

@@ -7,7 +7,6 @@ const { pathToFileURL } = require("node:url");
 const {
   app,
   BrowserWindow,
-  desktopCapturer,
   dialog,
   ipcMain,
   net,
@@ -26,10 +25,8 @@ const {
   materializeCurrentComputerUseHelperApp,
 } = require("./appServerClient.cjs");
 const {
-  createComputerUseQuitCoordinator,
-  createComputerUseScopeController,
-  createUnavailableComputerUseScopeController,
-} = require("./computerUseScopeController.cjs");
+  createComputerUseHttpSupervisor,
+} = require("./computerUseHttpSupervisor.cjs");
 const {
   browserNavigationDecision,
   browserNavigationEventDecision,
@@ -251,13 +248,6 @@ const {
   terminalTabsNeedLiveSessionRefresh,
   terminalTabSupports,
 } = require("./terminalPanel.cjs");
-const {
-  createComputerUseOverlayController,
-} = require("./computerUseOverlay.cjs");
-const {
-  COMPUTER_USE_OVERLAY_SOCKET_ENV,
-  createComputerUseOverlayBridgeServer,
-} = require("./computerUseOverlayBridge.cjs");
 const { createPayloadLaunchGuard } = require("./payloadLaunch.cjs");
 
 const rendererMode = process.env.ROOT_WORKER_RENDERER_MODE ?? "built";
@@ -286,81 +276,77 @@ const packagedComputerUseHelper = findPackagedComputerUseHelper({
   ignoreStableComputerUseHelperApp:
     computerUseHelperMaterialization.status === "failed",
 });
-let computerUseScopeController;
-const computerUseOverlayBridge = createComputerUseOverlayBridgeServer({
-  overlayControllerFactory: () =>
-    createComputerUseOverlayController({
-      BrowserWindow,
-      hostApp: app,
-      systemPreferences,
-      logger: console,
-      settleWindowOrdering: () =>
-        desktopCapturer.getSources({
-          types: ["window"],
-          thumbnailSize: { width: 0, height: 0 },
-          fetchWindowIcons: false,
-        }),
-    }),
-  beforeUpdate: () => app.whenReady(),
-  scopeRequest: (operation, args) =>
-    computerUseScopeController.request(operation, args),
-  logger: console,
-});
-computerUseScopeController = packagedComputerUseHelper?.executablePath
-  ? createComputerUseScopeController({
+const computerUseHttpSupervisor = packagedComputerUseHelper?.executablePath
+  ? createComputerUseHttpSupervisor({
       executablePath: packagedComputerUseHelper.executablePath,
-      leasePath: path.join(
-        app.getPath("userData"),
-        "computer-use-scope-lease.json",
-      ),
-      overlaySocketPath: computerUseOverlayBridge.socketPath,
       logger: console,
     })
-  : createUnavailableComputerUseScopeController(
-      packagedComputerUseHelper?.fallbackReason ??
-        "Computer Use helper executable is unavailable",
+  : null;
+async function stopRootWorkerDirectChildren(reason) {
+  const appServerStop = appServerClient.status.connected
+    ? await appServerClient.stop(reason)
+    : { ok: true };
+  if (appServerStop?.ok === false) {
+    const error = new Error(
+      appServerStop.reason ?? "app-server direct child exit could not be proven",
     );
-process.env[COMPUTER_USE_OVERLAY_SOCKET_ENV] =
-  computerUseOverlayBridge.socketPath;
-computerUseScopeController.onCrash(() => {
-  void computerUseOverlayBridge.destroyOverlay({ force: true }).finally(() => {
-    void computerUseScopeController.restartAfterCrash();
-  });
-});
+    error.code = "app-server-exit-unproven";
+    throw error;
+  }
+  const computerUseStop =
+    (await computerUseHttpSupervisor?.stop()) ??
+    { stopped: true, pid: null };
+  if (computerUseStop.stopped !== true) {
+    const error = new Error(
+      computerUseStop.reason ??
+        "Computer Use helper direct child exit could not be proven",
+    );
+    error.code = "computer-use-helper-exit-unproven";
+    throw error;
+  }
+  return { appServer: appServerStop, computerUse: computerUseStop };
+}
+
+async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
+  try {
+    await stopRootWorkerDirectChildren(reason);
+    app.exit(code);
+    return true;
+  } catch (error) {
+    console.error(
+      "[prototype] payload exit blocked by direct child shutdown",
+      JSON.stringify({
+        code,
+        reason,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    throw error;
+  }
+}
 const appServerClient = new AppServerClient({
   autoStart: false,
-  environmentOptions: {
-    resolvedComputerUseHelper: packagedComputerUseHelper,
-  },
-});
-const computerUseQuitCoordinator = createComputerUseQuitCoordinator({
-  prepareQuitTakeover: () =>
-    computerUseScopeController.prepareQuitTakeover(),
-  closeAfterTakeover: (takeover) =>
-    computerUseScopeController.closeAfterTakeover(takeover),
-  closeOverlayBridge: () => computerUseOverlayBridge.close(),
-  stopAppServer: () =>
-    appServerClient.status.connected
-      ? appServerClient.stop("application quit")
-      : undefined,
-  quitApp: () => app.quit(),
-  logger: console,
 });
 if (payloadLaunchClaim.ok) {
-  void computerUseOverlayBridge.start()
-    .then(() => computerUseScopeController.start())
-    .catch((error) => {
-      console.warn(
-        "[prototype] Computer Use scope substrate failed to start",
-        error instanceof Error ? error.message : String(error),
+  void (
+    computerUseHttpSupervisor?.start() ??
+    Promise.resolve({ MORPHEUS_COMPUTER_USE_DISABLED: "1" })
+  )
+    .then((computerUseEnvironment) => {
+      Object.assign(
+        appServerClient.privateEnvironment,
+        computerUseEnvironment,
       );
+      return appServerClient.start();
     })
-    .finally(() => {
-      void appServerClient.start().catch((error) => {
-        appServerClient.readyReject(
-          error instanceof Error ? error : new Error(String(error)),
-        );
-      });
+    .catch((error) => {
+      const startupError =
+        error instanceof Error ? error : new Error(String(error));
+      console.error(
+        "[prototype] payload backend admission failed",
+        startupError.message,
+      );
+      appServerClient.readyReject(startupError);
     });
 }
 const lspManager = new LspManager();
@@ -393,7 +379,7 @@ function broadcastRuntimeStatus(status) {
 const appRelaunch = createAppRelaunchAdapter({
   app,
   beforeExit: (reason) =>
-    appServerClient.stop(reason ?? "application relaunch"),
+    stopRootWorkerDirectChildren(reason ?? "application relaunch"),
 });
 const rendererReloadLifecycle = createRendererReloadLifecycleAdapter({
   fullRelaunch: appRelaunch,
@@ -403,14 +389,13 @@ const rendererReloadLifecycle = createRendererReloadLifecycleAdapter({
 });
 const installedArtifactUpdateLifecycle =
   createInstalledArtifactUpdateLifecycleAdapter({
-    appExit: (code) => app.exit(code),
+    appExit: (code) =>
+      exitPayloadAfterOwnedChildrenStopped(code, "Runtime Capsule handoff"),
     cleanupPreparedArtifact: (preparedRoot) =>
       removeInstalledArtifactTree(preparedRoot),
     resolvePlan: () => resolveInstalledArtifactUpdatePlanInWorker(),
     runtimeLauncher,
     updateArtifacts: (plan) => updateInstalledArtifactsInWorker(plan),
-    prepareComputerUseForRestart: () =>
-      computerUseScopeController.request("prepareRestart", {}),
     gracefulShutdownAppServer: (reason, restart = null) =>
       appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch", {
         ...(restart
@@ -2037,19 +2022,34 @@ app.on("window-all-closed", () => {
   }
 });
 
+let computerUseQuitReady = false;
+let computerUseQuitInFlight = null;
 app.on("before-quit", (event) => {
-  if (computerUseQuitCoordinator.readyToExit) {
+  if (computerUseQuitReady) {
     return;
   }
-  if (!computerUseQuitCoordinator.inProgress) {
-    bootstrapRuntimeRecovery?.dispose?.();
-    quittingAfterAppServerStop = true;
+  event.preventDefault();
+  if (computerUseQuitInFlight) {
+    return;
   }
-  void computerUseQuitCoordinator.handleBeforeQuit(event).then((result) => {
-    if (result?.blocked === true) {
+  bootstrapRuntimeRecovery?.dispose?.();
+  quittingAfterAppServerStop = true;
+  computerUseQuitInFlight = Promise.resolve()
+    .then(() => stopRootWorkerDirectChildren("application quit"))
+    .then(() => {
+      computerUseQuitReady = true;
+      app.quit();
+    })
+    .catch((error) => {
       quittingAfterAppServerStop = false;
-    }
-  });
+      console.error(
+        "[prototype] application quit blocked by Computer Use helper shutdown",
+        error instanceof Error ? error.message : String(error),
+      );
+    })
+    .finally(() => {
+      computerUseQuitInFlight = null;
+    });
 });
 
 function browserPanelForEvent(event) {
@@ -4205,7 +4205,14 @@ async function handleStartupError(error) {
       evidenceError,
     );
   });
-  app.exit(1);
+  try {
+    await exitPayloadAfterOwnedChildrenStopped(1, "payload startup failure");
+  } catch (exitError) {
+    console.error(
+      "[prototype] fatal payload exit is blocked; Root Worker remains alive",
+      exitError,
+    );
+  }
 }
 
 function requestFatalPayloadExit(error) {

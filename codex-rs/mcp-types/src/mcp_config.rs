@@ -9,6 +9,7 @@ use codex_config_types::McpServerTransportConfig;
 use codex_config_types::OAuthCredentialsStoreMode;
 use plugin_service_api::PluginCapabilitySummary;
 use protocol::protocol::AskForApproval;
+use url::Url;
 
 use crate::CODEX_APPS_MCP_SERVER_NAME;
 use crate::CodexAppsAuthContext;
@@ -18,75 +19,9 @@ use crate::ToolPluginProvenance;
 
 const CODEX_CONNECTORS_TOKEN_ENV_VAR: &str = "CODEX_CONNECTORS_TOKEN";
 pub const COMPUTER_USE_MCP_SERVER_NAME: &str = "computer_use";
-pub const PACKAGED_COMPUTER_USE_CAPSULE_ENTRY: &str = concat!(
-    "payload/Root Worker Runtime.app/Contents/Resources/computer-use-helper/",
-    "Root Worker Computer Use.app/Contents/MacOS/Root Worker Computer Use"
-);
-const COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE";
-const COMPUTER_USE_OVERLAY_SOCKET_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH";
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RuntimeMcpRegistrations {
-    registrations: Vec<RuntimeMcpRegistration>,
-}
-
-impl RuntimeMcpRegistrations {
-    pub fn new(registrations: Vec<RuntimeMcpRegistration>) -> Self {
-        Self { registrations }
-    }
-
-    pub fn registrations(&self) -> &[RuntimeMcpRegistration] {
-        &self.registrations
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RuntimeMcpRegistration {
-    ObservedComputerUseCapsuleEntry(ObservedComputerUseCapsuleEntry),
-}
-
-/// A point-in-time integrity observation for the Computer Use executable in
-/// the Runtime Capsule selected by the launch tuple.
-///
-/// This is not proof that the current process was started by the Launcher and
-/// must not be used as an authorization or trusted-source decision. A future
-/// consumer must reverify the original tuple and entry immediately before use.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObservedComputerUseCapsuleEntry {
-    pub observation_id: String,
-    pub launcher_state_root: PathBuf,
-    pub release_id: String,
-    pub launch_instance_id: String,
-    pub spawn_attempt_id: String,
-    pub capsule_root: PathBuf,
-    pub target_os: String,
-    pub target_arch: String,
-    pub executable_path: PathBuf,
-    pub executable_sha256: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CooperativeProcessIdentity {
-    pub pid: i32,
-    pub start_identity: u64,
-}
-
-/// Live, connection-scoped proof that the host directly spawned and owns the
-/// packaged Computer Use helper under the cooperative same-UID contract.
-///
-/// This type is deliberately non-Serde. It is not an authorization decision
-/// and is valid only while the exact child-backed connection remains live.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackagedComputerUse {
-    pub connection_id: String,
-    pub process: CooperativeProcessIdentity,
-    pub observation_key: String,
-    pub release_id: String,
-    pub launch_instance_id: String,
-    pub spawn_attempt_id: String,
-    pub executable_path: PathBuf,
-    pub executable_sha256: String,
-}
+const COMPUTER_USE_HTTP_URL_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HTTP_URL";
+const COMPUTER_USE_HTTP_TOKEN_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN";
+const COMPUTER_USE_DISABLED_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_DISABLED";
 
 /// MCP runtime settings derived from `codex_core::config::Config`.
 ///
@@ -128,7 +63,6 @@ pub struct McpConfig {
     pub configured_mcp_servers: HashMap<String, McpServerConfig>,
     /// Non-authorizing, point-in-time Runtime Capsule observations. These are
     /// intentionally inert and never merged into configured/effective servers.
-    pub runtime_mcp_registrations: RuntimeMcpRegistrations,
     /// Plugin metadata used to attribute MCP tools/connectors to plugin display names.
     pub plugin_capability_summaries: Vec<PluginCapabilitySummary>,
 }
@@ -172,6 +106,7 @@ pub fn effective_mcp_servers_from_configured(
     config: &McpConfig,
     auth_context: Option<&CodexAppsAuthContext>,
 ) -> HashMap<String, EffectiveMcpServer> {
+    let host_computer_use = host_computer_use_http_server();
     let mut servers = configured_servers
         .into_iter()
         .map(|(name, server)| {
@@ -179,63 +114,75 @@ pub fn effective_mcp_servers_from_configured(
             (name, EffectiveMcpServer::configured(server))
         })
         .collect::<HashMap<_, _>>();
-    if let Some(observation) = config
-        .runtime_mcp_registrations
-        .registrations()
-        .iter()
-        .find_map(|registration| match registration {
-            RuntimeMcpRegistration::ObservedComputerUseCapsuleEntry(observation) => {
-                Some(observation.clone())
-            }
-        })
-    {
+    if computer_use_disabled() {
+        servers.remove(COMPUTER_USE_MCP_SERVER_NAME);
+    } else if let Some(server) = host_computer_use {
         servers.insert(
             COMPUTER_USE_MCP_SERVER_NAME.to_string(),
-            EffectiveMcpServer::packaged_computer_use(observation),
+            EffectiveMcpServer::configured(server),
         );
     }
     with_codex_apps_mcp(servers, auth_context, config)
 }
 
-fn augment_configured_mcp_server(name: &str, mut server: McpServerConfig) -> McpServerConfig {
-    if name == COMPUTER_USE_MCP_SERVER_NAME
-        && matches!(
-            server.experimental_environment.as_deref(),
-            None | Some("local")
-        )
-    {
-        ensure_computer_use_overlay_env_var(&mut server);
-    }
+fn computer_use_disabled() -> bool {
+    env::var(COMPUTER_USE_DISABLED_ENV_VAR).as_deref() == Ok("1")
+}
+
+fn augment_configured_mcp_server(name: &str, server: McpServerConfig) -> McpServerConfig {
+    let _ = name;
     server
 }
 
-fn ensure_computer_use_overlay_env_var(server: &mut McpServerConfig) {
-    let McpServerTransportConfig::Stdio {
-        command,
-        args,
-        env_vars,
-        ..
-    } = &mut server.transport
-    else {
-        return;
-    };
-    if !is_packaged_computer_use_helper_command(command, args) {
-        return;
-    }
-    if env_vars
-        .iter()
-        .any(|env_var| env_var.name() == COMPUTER_USE_OVERLAY_SOCKET_ENV_VAR)
-    {
-        return;
-    }
-    env_vars.push(COMPUTER_USE_OVERLAY_SOCKET_ENV_VAR.into());
+fn host_computer_use_http_server() -> Option<McpServerConfig> {
+    host_computer_use_http_server_from_values(
+        env::var(COMPUTER_USE_HTTP_URL_ENV_VAR).ok(),
+        env::var(COMPUTER_USE_HTTP_TOKEN_ENV_VAR).ok(),
+    )
 }
 
-fn is_packaged_computer_use_helper_command(command: &str, args: &[String]) -> bool {
-    command == "sh"
-        && args
-            .iter()
-            .any(|arg| arg.contains(COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR))
+fn host_computer_use_http_server_from_values(
+    url: Option<String>,
+    token: Option<String>,
+) -> Option<McpServerConfig> {
+    let url = url?;
+    let parsed = Url::parse(&url).ok()?;
+    if parsed.scheme() != "http"
+        || parsed.host_str() != Some("127.0.0.1")
+        || parsed.port().is_none()
+        || parsed.path() != "/mcp"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    if token.is_none_or(|token| token.len() < 32) {
+        return None;
+    }
+    Some(McpServerConfig {
+        transport: McpServerTransportConfig::StreamableHttp {
+            url,
+            bearer_token_env_var: Some(COMPUTER_USE_HTTP_TOKEN_ENV_VAR.to_string()),
+            http_headers: None,
+            env_http_headers: None,
+        },
+        experimental_environment: None,
+        enabled: true,
+        required: false,
+        supports_parallel_tool_calls: false,
+        disabled_reason: None,
+        startup_timeout_sec: Some(Duration::from_secs(5)),
+        tool_timeout_sec: Some(Duration::from_secs(30)),
+        default_tools_approval_mode: None,
+        enabled_tools: None,
+        disabled_tools: None,
+        scopes: None,
+        oauth: None,
+        oauth_resource: None,
+        tools: HashMap::new(),
+    })
 }
 
 pub fn tool_plugin_provenance(config: &McpConfig) -> ToolPluginProvenance {
@@ -350,7 +297,6 @@ mod tests {
             apps_enabled: false,
             client_elicitation_support: McpClientElicitationSupport::Disabled,
             configured_mcp_servers: HashMap::new(),
-            runtime_mcp_registrations: RuntimeMcpRegistrations::default(),
             plugin_capability_summaries: Vec::new(),
         }
     }
@@ -362,44 +308,6 @@ mod tests {
             chatgpt_user_id: Some("user_test".to_string()),
             is_workspace_account: false,
         }
-    }
-
-    #[test]
-    fn runtime_observation_replaces_only_the_fixed_computer_use_slot() {
-        let mut config = test_mcp_config(PathBuf::from("/tmp/morpheus"));
-        config.configured_mcp_servers.insert(
-            COMPUTER_USE_MCP_SERVER_NAME.to_string(),
-            stdio_mcp_server("sh", vec!["-c", "exit 0"], Vec::new()),
-        );
-        let auth_context = test_codex_apps_auth_context();
-        config.runtime_mcp_registrations = RuntimeMcpRegistrations::new(vec![
-            RuntimeMcpRegistration::ObservedComputerUseCapsuleEntry(
-                ObservedComputerUseCapsuleEntry {
-                    observation_id: "opaque-observation".to_string(),
-                    launcher_state_root: PathBuf::from("/runtime-launcher"),
-                    release_id: "release".to_string(),
-                    launch_instance_id: "launch".to_string(),
-                    spawn_attempt_id: "spawn".to_string(),
-                    capsule_root: PathBuf::from("/runtime-launcher/artifacts/release"),
-                    target_os: "darwin".to_string(),
-                    target_arch: "arm64".to_string(),
-                    executable_path: PathBuf::from("/runtime-launcher/artifacts/release/helper"),
-                    executable_sha256: "digest".to_string(),
-                },
-            ),
-        ]);
-
-        let effective = effective_mcp_servers(&config, Some(&auth_context));
-        let computer_use = effective
-            .get(COMPUTER_USE_MCP_SERVER_NAME)
-            .expect("computer use");
-        assert!(computer_use.configured_config().is_none());
-        assert_eq!(
-            computer_use
-                .packaged_computer_use_observation()
-                .map(|observation| observation.observation_id.as_str()),
-            Some("opaque-observation")
-        );
     }
 
     fn stdio_mcp_server(command: &str, args: Vec<&str>, env_vars: Vec<&str>) -> McpServerConfig {
@@ -425,19 +333,6 @@ mod tests {
             oauth: None,
             oauth_resource: None,
             tools: HashMap::new(),
-        }
-    }
-
-    fn env_var_names(server: &EffectiveMcpServer) -> Vec<String> {
-        let config = server
-            .configured_config()
-            .expect("effective server should retain configured launch");
-        match &config.transport {
-            McpServerTransportConfig::Stdio { env_vars, .. } => env_vars
-                .iter()
-                .map(|env_var| env_var.name().to_string())
-                .collect(),
-            other => panic!("expected stdio transport, got {other:?}"),
         }
     }
 
@@ -666,143 +561,64 @@ mod tests {
     }
 
     #[test]
-    fn effective_mcp_servers_add_overlay_env_for_existing_computer_use_helper_config() {
-        let mut config = test_mcp_config(PathBuf::from("/tmp"));
-        config.configured_mcp_servers.insert(
-            COMPUTER_USE_MCP_SERVER_NAME.to_string(),
-            stdio_mcp_server(
-                "sh",
-                vec![
-                    "-c",
-                    "exec \"$MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE\" mcp-server",
-                ],
-                vec![COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR],
-            ),
-        );
+    fn host_computer_use_http_server_uses_direct_loopback_bearer_transport() {
+        let server = host_computer_use_http_server_from_values(
+            Some("http://127.0.0.1:43123/mcp".to_string()),
+            Some("a".repeat(32)),
+        )
+        .expect("valid host endpoint");
 
-        let effective = effective_mcp_servers(&config, None);
-        let env_vars = env_var_names(
-            effective
-                .get(COMPUTER_USE_MCP_SERVER_NAME)
-                .expect("computer_use server should exist"),
-        );
-
-        assert_eq!(
-            env_vars,
-            vec![
-                COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR.to_string(),
-                COMPUTER_USE_OVERLAY_SOCKET_ENV_VAR.to_string(),
-            ]
-        );
+        match server.transport {
+            McpServerTransportConfig::StreamableHttp {
+                url,
+                bearer_token_env_var,
+                http_headers,
+                env_http_headers,
+            } => {
+                assert_eq!(url, "http://127.0.0.1:43123/mcp");
+                assert_eq!(
+                    bearer_token_env_var.as_deref(),
+                    Some(COMPUTER_USE_HTTP_TOKEN_ENV_VAR)
+                );
+                assert!(http_headers.is_none());
+                assert!(env_http_headers.is_none());
+            }
+            other => panic!("expected streamable HTTP transport, got {other:?}"),
+        }
     }
 
     #[test]
-    fn effective_mcp_servers_add_overlay_env_for_legacy_computer_use_helper_config() {
-        let mut config = test_mcp_config(PathBuf::from("/tmp"));
-        config.configured_mcp_servers.insert(
-            COMPUTER_USE_MCP_SERVER_NAME.to_string(),
-            stdio_mcp_server(
-                "sh",
-                vec!["-c", "exec \"$MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE\""],
-                vec![COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR],
-            ),
+    fn host_computer_use_http_server_rejects_non_loopback_or_missing_secret() {
+        assert!(
+            host_computer_use_http_server_from_values(
+                Some("https://example.com/mcp".to_string()),
+                Some("a".repeat(32)),
+            )
+            .is_none()
         );
-
-        let effective = effective_mcp_servers(&config, None);
-        let env_vars = env_var_names(
-            effective
-                .get(COMPUTER_USE_MCP_SERVER_NAME)
-                .expect("computer_use server should exist"),
+        assert!(
+            host_computer_use_http_server_from_values(
+                Some("http://127.0.0.1:43123/mcp".to_string()),
+                None,
+            )
+            .is_none()
         );
-
-        assert_eq!(
-            env_vars,
-            vec![
-                COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR.to_string(),
-                COMPUTER_USE_OVERLAY_SOCKET_ENV_VAR.to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn effective_mcp_servers_do_not_add_overlay_env_to_other_servers() {
-        let mut config = test_mcp_config(PathBuf::from("/tmp"));
-        config.configured_mcp_servers.insert(
-            "not_computer_use".to_string(),
-            stdio_mcp_server(
-                "sh",
-                vec![
-                    "-c",
-                    "exec \"$MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE\" mcp-server",
-                ],
-                vec![COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR],
-            ),
-        );
-
-        let effective = effective_mcp_servers(&config, None);
-        let env_vars = env_var_names(
-            effective
-                .get("not_computer_use")
-                .expect("configured server should exist"),
-        );
-
-        assert_eq!(
-            env_vars,
-            vec![COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR.to_string()]
-        );
-    }
-
-    #[test]
-    fn effective_mcp_servers_do_not_add_overlay_env_to_custom_computer_use_commands() {
-        let mut config = test_mcp_config(PathBuf::from("/tmp"));
-        config.configured_mcp_servers.insert(
-            COMPUTER_USE_MCP_SERVER_NAME.to_string(),
-            stdio_mcp_server(
-                "node",
-                vec!["custom-computer-use-server.mjs"],
-                vec![COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR],
-            ),
-        );
-
-        let effective = effective_mcp_servers(&config, None);
-        let env_vars = env_var_names(
-            effective
-                .get(COMPUTER_USE_MCP_SERVER_NAME)
-                .expect("computer_use server should exist"),
-        );
-
-        assert_eq!(
-            env_vars,
-            vec![COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR.to_string()]
-        );
-    }
-
-    #[test]
-    fn effective_mcp_servers_do_not_add_overlay_env_to_remote_computer_use_servers() {
-        let mut config = test_mcp_config(PathBuf::from("/tmp"));
-        let mut server = stdio_mcp_server(
-            "sh",
-            vec![
-                "-c",
-                "exec \"$MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE\" mcp-server",
-            ],
-            vec![COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR],
-        );
-        server.experimental_environment = Some("remote".to_string());
-        config
-            .configured_mcp_servers
-            .insert(COMPUTER_USE_MCP_SERVER_NAME.to_string(), server);
-
-        let effective = effective_mcp_servers(&config, None);
-        let env_vars = env_var_names(
-            effective
-                .get(COMPUTER_USE_MCP_SERVER_NAME)
-                .expect("computer_use server should exist"),
-        );
-
-        assert_eq!(
-            env_vars,
-            vec![COMPUTER_USE_HELPER_EXECUTABLE_ENV_VAR.to_string()]
-        );
+        for spoofed in [
+            "http://127.0.0.1:43123@example.com/mcp",
+            "http://user@127.0.0.1:43123/mcp",
+            "http://127.0.0.1:43123/mcp?redirect=example.com",
+            "http://127.0.0.1:43123/mcp#fragment",
+            "http://127.0.0.1/mcp",
+            "http://[::1]:43123/mcp",
+        ] {
+            assert!(
+                host_computer_use_http_server_from_values(
+                    Some(spoofed.to_string()),
+                    Some("a".repeat(32)),
+                )
+                .is_none(),
+                "accepted spoofed URL {spoofed}"
+            );
+        }
     }
 }

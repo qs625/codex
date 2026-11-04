@@ -5,6 +5,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
+  createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
   createClientRelaunchRequestHandler,
   createInstalledArtifactUpdateLifecycleAdapter,
@@ -15,6 +16,70 @@ const {
 
 // The Runtime Capsule launcher interprets payload exit 75 as a supervised switch.
 const EXPECTED_CAPSULE_SWITCH_EXIT_CODE = 75;
+
+test("full app relaunch cleans up owned children before relaunch and exit", async () => {
+  const events = [];
+  const timers = [];
+  const adapter = createAppRelaunchAdapter({
+    app: {
+      relaunch() {
+        events.push("relaunch");
+      },
+      exit(code) {
+        events.push(`exit:${code}`);
+      },
+    },
+    async beforeExit() {
+      events.push("cleanup");
+    },
+    setTimeout(callback, delay) {
+      timers.push({ callback, delay });
+    },
+  });
+
+  const result = await adapter.requestRelaunch("test");
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(events, ["cleanup", "relaunch"]);
+  assert.equal(timers.length, 1);
+  timers[0].callback();
+  assert.deepEqual(events, ["cleanup", "relaunch", "exit:0"]);
+});
+
+test("full app relaunch stays blocked when owned child cleanup fails", async () => {
+  const events = [];
+  const adapter = createAppRelaunchAdapter({
+    app: {
+      relaunch() {
+        events.push("relaunch");
+      },
+      exit() {
+        events.push("exit");
+      },
+    },
+    async beforeExit() {
+      const error = new Error("helper still running");
+      error.code = "computer-use-helper-exit-unproven";
+      throw error;
+    },
+    setTimeout() {
+      events.push("timer");
+    },
+    logger: { error() {} },
+  });
+
+  const result = await adapter.requestRelaunch("test");
+
+  assert.deepEqual(result, {
+    ok: false,
+    relaunching: false,
+    blocked: true,
+    code: "computer-use-helper-exit-unproven",
+    alreadyRequested: false,
+    reason: "helper still running",
+  });
+  assert.deepEqual(events, []);
+});
 
 function rendererRecoveryBudget() {
   return createRendererRecoveryBudget({
@@ -416,7 +481,7 @@ function readComputerUseHelperExecutable(appPath) {
   );
 }
 
-test("cleanup-only Computer Use guard hands off before candidate selection", async () => {
+test("installed update awaits async app exit after app-server shutdown", async () => {
   const events = [];
   const exits = [];
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
@@ -460,19 +525,6 @@ test("cleanup-only Computer Use guard hands off before candidate selection", asy
         manifest: { target: { os: "darwin", arch: "arm64" } },
       };
     },
-    async prepareComputerUseForRestart() {
-      events.push({ type: "computer-use-prepare" });
-      return {
-        blocked: false,
-        admissionMode: "ready",
-        cleanupHandoffDurable: true,
-        cleanup: {
-          status: "unresolved",
-          state: "reconciliation",
-          pollingStatus: "suspended",
-        },
-      };
-    },
     async gracefulShutdownAppServer(reason) {
       events.push({ type: "shutdown", reason });
     },
@@ -499,7 +551,6 @@ test("cleanup-only Computer Use guard hands off before candidate selection", asy
     [
       "status",
       "build",
-      "computer-use-prepare",
       "select",
       "status",
       "handoff-ready",
@@ -521,7 +572,7 @@ test("cleanup-only Computer Use guard hands off before candidate selection", asy
       },
     },
   });
-  assert.deepEqual(events[3], {
+  assert.deepEqual(events[2], {
     type: "select",
     request: {
       activationId: "candidate-1",
@@ -529,7 +580,7 @@ test("cleanup-only Computer Use guard hands off before candidate selection", asy
       reason: "update",
     },
   });
-  assert.deepEqual(events[4], {
+  assert.deepEqual(events[3], {
     type: "status",
     status: {
       lifecycle: {
@@ -542,13 +593,13 @@ test("cleanup-only Computer Use guard hands off before candidate selection", asy
       },
     },
   });
-  assert.deepEqual(events[6], {
+  assert.deepEqual(events[5], {
     type: "arm",
     request: { activationId: "candidate-1" },
   });
-  assert.equal(events[7].status.lifecycle.phase, "shuttingDownAppServer");
-  assert.deepEqual(events[8], { type: "shutdown", reason: "update" });
-  assert.deepEqual(events[5], {
+  assert.equal(events[6].status.lifecycle.phase, "shuttingDownAppServer");
+  assert.deepEqual(events[7], { type: "shutdown", reason: "update" });
+  assert.deepEqual(events[4], {
     type: "handoff-ready",
     expectation: {
       activationId: "candidate-1",
@@ -556,102 +607,6 @@ test("cleanup-only Computer Use guard hands off before candidate selection", asy
       sourceGeneration: null,
     },
   });
-});
-
-test("nonterminal Computer Use scope blocks before selection and app-server shutdown", async () => {
-  const events = [];
-  const cleaned = [];
-  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
-    async resolvePlan() {
-      return {};
-    },
-    runtimeLauncher: {
-      supported: true,
-      async selectCandidate() {
-        events.push("select");
-      },
-      async armCandidate() {
-        events.push("arm");
-      },
-    },
-    async updateArtifacts() {
-      events.push("build");
-      return {
-        ok: true,
-        activationId: "candidate-1",
-        incomingRoot: "/tmp/incoming/candidate-1",
-        releaseId: "release-1",
-      };
-    },
-    async prepareComputerUseForRestart() {
-      events.push("computer-use-prepare");
-      return {
-        blocked: true,
-        admissionMode: "recovery-blocked",
-        recovery: {
-          status: "stopping",
-          scopeRef: "opaque",
-          requestedStop: true,
-          quitTakeover: true,
-        },
-      };
-    },
-    async gracefulShutdownAppServer() {
-      events.push("shutdown");
-    },
-    async cleanupPreparedArtifact(target) {
-      cleaned.push(target);
-    },
-  });
-
-  const result = await lifecycle.requestUpdateAndRelaunch("update");
-
-  assert.equal(result.ok, false);
-  assert.equal(result.blocked, true);
-  assert.equal(result.code, "computer-use-scope-nonterminal");
-  assert.equal(result.recovery.status, "stopping");
-  assert.equal(result.recovery.quitTakeover, true);
-  assert.deepEqual(events, ["build", "computer-use-prepare"]);
-  assert.deepEqual(cleaned, ["/tmp/incoming/candidate-1"]);
-});
-
-test("Computer Use restart preparation failure propagates before selection", async () => {
-  const events = [];
-  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
-    async resolvePlan() {
-      return {};
-    },
-    runtimeLauncher: {
-      supported: true,
-      async selectCandidate() {
-        events.push("select");
-      },
-    },
-    async updateArtifacts() {
-      events.push("build");
-      return {
-        ok: true,
-        activationId: "candidate-1",
-        releaseId: "release-1",
-      };
-    },
-    async prepareComputerUseForRestart() {
-      events.push("computer-use-prepare");
-      const error = new Error("scope controller unavailable");
-      error.code = "scope-controller-unavailable";
-      throw error;
-    },
-    async gracefulShutdownAppServer() {
-      events.push("shutdown");
-    },
-  });
-
-  const result = await lifecycle.requestUpdateAndRelaunch("update");
-
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "scope-controller-unavailable");
-  assert.match(result.reason, /scope controller unavailable/);
-  assert.deepEqual(events, ["build", "computer-use-prepare"]);
 });
 
 test("armed candidate keeps supervised ownership when app-server prepare persistence throws", async () => {
@@ -708,13 +663,14 @@ test("armed candidate keeps supervised ownership when app-server prepare persist
   assert.equal(exits, 1);
 });
 
-test("armed candidate keeps supervised ownership when app-server shutdown returns not ok", async () => {
+test("catch fallback does not report relaunch when async app exit rejects", async () => {
   let handoffMarkers = 0;
   let armCalls = 0;
   let exits = 0;
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
-    appExit() {
+    async appExit() {
       exits += 1;
+      throw new Error("owned child exit blocked");
     },
     async resolvePlan() {
       return {};
@@ -754,9 +710,9 @@ test("armed candidate keeps supervised ownership when app-server shutdown return
     },
   });
 
-  assert.equal(result.ok, true);
-  assert.equal(result.relaunching, true);
-  assert.match(result.reason, /shutdown rejected/);
+  assert.equal(result.ok, false);
+  assert.equal(result.relaunching, false);
+  assert.match(result.reason, /owned child exit blocked/);
   assert.equal(handoffMarkers, 1);
   assert.equal(armCalls, 1);
   assert.equal(exits, 1);

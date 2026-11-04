@@ -18,9 +18,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 #[cfg(unix)]
 use std::thread::sleep;
@@ -41,10 +39,6 @@ use exec_server_api::ExecBackend;
 use exec_server_api::ExecProcess;
 use futures::FutureExt;
 use futures::future::BoxFuture;
-use mcp_types::CooperativeProcessIdentity;
-use mcp_types::ObservedComputerUseCapsuleEntry;
-use mcp_types::PACKAGED_COMPUTER_USE_CAPSULE_ENTRY;
-use mcp_types::PackagedComputerUse;
 use protocol::config_types::ShellEnvironmentPolicyInherit;
 use rmcp::service::RoleClient;
 use rmcp::service::RxJsonRpcMessage;
@@ -99,10 +93,6 @@ pub struct StdioServerTransport {
     process: StdioServerProcessHandle,
 }
 
-pub(crate) type PackagedComputerUseConnectionState = Arc<Mutex<Option<PackagedComputerUse>>>;
-
-static PACKAGED_CONNECTION_SEQUENCE: AtomicU64 = AtomicU64::new(1);
-
 enum StdioServerTransportInner {
     Local(TokioChildProcess),
     Executor(ExecutorProcessTransport),
@@ -118,35 +108,21 @@ impl Transport<RoleClient> for StdioServerTransport {
         // Both variants already implement rmcp's transport contract. This
         // wrapper keeps process placement private while leaving rmcp's send
         // semantics unchanged.
-        let process = self.process.clone();
-        let send = match &mut self.inner {
+        match &mut self.inner {
             StdioServerTransportInner::Local(transport) => transport.send(item).boxed(),
             StdioServerTransportInner::Executor(transport) => transport.send(item).boxed(),
-        };
-        async move {
-            let result = send.await;
-            if result.is_err() {
-                process.invalidate();
-            }
-            result
         }
-        .boxed()
     }
 
     fn receive(&mut self) -> impl Future<Output = Option<RxJsonRpcMessage<RoleClient>>> + Send {
         // rmcp reads from the same transport shape for both placements. The
         // executor variant turns pushed process-output events back into the
         // line-delimited JSON stream expected by rmcp.
-        let process = self.process.clone();
         async move {
-            let result = match &mut self.inner {
+            match &mut self.inner {
                 StdioServerTransportInner::Local(transport) => transport.receive().await,
                 StdioServerTransportInner::Executor(transport) => transport.receive().await,
-            };
-            if result.is_none() {
-                process.invalidate();
             }
-            result
         }
     }
 
@@ -243,7 +219,6 @@ struct StdioServerProcessHandleInner {
     program_name: String,
     kind: StdioServerProcessKind,
     terminated: AtomicBool,
-    packaged_connection: Option<PackagedComputerUseConnectionState>,
 }
 
 enum StdioServerProcessKind {
@@ -293,7 +268,6 @@ impl LocalStdioServerLauncher {
         let process = StdioServerProcessHandle::local(
             program_name.clone(),
             transport.id().map(LocalProcessTerminator::new),
-            None,
         );
 
         if let Some(stderr) = stderr {
@@ -378,17 +352,12 @@ impl LocalProcessTerminator {
 }
 
 impl StdioServerProcessHandle {
-    fn local(
-        program_name: String,
-        terminator: Option<LocalProcessTerminator>,
-        packaged_connection: Option<PackagedComputerUseConnectionState>,
-    ) -> Self {
+    fn local(program_name: String, terminator: Option<LocalProcessTerminator>) -> Self {
         Self {
             inner: Arc::new(StdioServerProcessHandleInner {
                 program_name,
                 kind: StdioServerProcessKind::Local(terminator),
                 terminated: AtomicBool::new(false),
-                packaged_connection,
             }),
         }
     }
@@ -399,13 +368,11 @@ impl StdioServerProcessHandle {
                 program_name,
                 kind: StdioServerProcessKind::Executor(process),
                 terminated: AtomicBool::new(false),
-                packaged_connection: None,
             }),
         }
     }
 
     pub(crate) async fn terminate(&self) -> io::Result<()> {
-        self.invalidate();
         if self.inner.terminated.swap(true, Ordering::AcqRel) {
             return Ok(());
         }
@@ -425,23 +392,10 @@ impl StdioServerProcessHandle {
             },
         }
     }
-
-    pub(crate) fn invalidate(&self) {
-        if let Some(connection) = &self.inner.packaged_connection
-            && let Ok(mut fact) = connection.lock()
-        {
-            *fact = None;
-        }
-    }
 }
 
 impl Drop for StdioServerProcessHandleInner {
     fn drop(&mut self) {
-        if let Some(connection) = &self.packaged_connection
-            && let Ok(mut fact) = connection.lock()
-        {
-            *fact = None;
-        }
         if self.terminated.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -471,266 +425,6 @@ impl Drop for StdioServerProcessHandleInner {
                 }));
             }
         }
-    }
-}
-
-pub(crate) async fn launch_packaged_computer_use(
-    observation: ObservedComputerUseCapsuleEntry,
-    connection_state: PackagedComputerUseConnectionState,
-) -> io::Result<StdioServerTransport> {
-    launch_packaged_computer_use_with_after_spawn(observation, connection_state, |_| {}).await
-}
-
-async fn launch_packaged_computer_use_with_after_spawn(
-    observation: ObservedComputerUseCapsuleEntry,
-    connection_state: PackagedComputerUseConnectionState,
-    after_spawn: impl FnOnce(u32),
-) -> io::Result<StdioServerTransport> {
-    if let Ok(mut fact) = connection_state.lock() {
-        *fact = None;
-    }
-    let identity = runtime_launcher::PayloadCapsuleIdentity {
-        state_root: observation.launcher_state_root.clone(),
-        capsule_root: observation.capsule_root.clone(),
-        release_id: observation.release_id.clone(),
-        launch_instance_id: observation.launch_instance_id.clone(),
-        spawn_attempt_id: observation.spawn_attempt_id.clone(),
-    };
-    let target = runtime_launcher::CapsuleTarget {
-        os: observation.target_os.clone(),
-        arch: observation.target_arch.clone(),
-    };
-    let guard = runtime_launcher::begin_cooperative_capsule_spawn(
-        identity,
-        target,
-        PACKAGED_COMPUTER_USE_CAPSULE_ENTRY,
-    )
-    .map_err(io::Error::other)?;
-    if guard.verified_entry().path != observation.executable_path
-        || guard.verified_entry().sha256 != observation.executable_sha256
-    {
-        return Err(io::Error::other(
-            "Computer Use capsule observation changed before spawn",
-        ));
-    }
-
-    let mut command = Command::new(&guard.verified_entry().path);
-    command
-        .kill_on_drop(true)
-        .arg("mcp-server")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .current_dir(&observation.capsule_root)
-        .env_clear();
-    // These values affect helper presentation/overlay routing only. The host
-    // allowlists them from its own process environment after executable
-    // identity has been selected exclusively from the verified capsule fact;
-    // neither value participates in classification or spawn-path selection.
-    for key in [
-        "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH",
-        "MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH",
-    ] {
-        if let Some(value) = std::env::var_os(key) {
-            command.env(key, value);
-        }
-    }
-    #[cfg(unix)]
-    command.process_group(0);
-
-    let program_name = guard.verified_entry().path.display().to_string();
-    let (transport, stderr) = TokioChildProcess::builder(command)
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let Some(pid) = transport.id() else {
-        let proof_error = io::Error::other("Computer Use child has no process id");
-        let cleanup_result = cleanup_failed_packaged_spawn(transport, None, None, None).await;
-        return Err(proof_and_cleanup_error(proof_error, cleanup_result));
-    };
-    after_spawn(pid);
-    let pid_i32 = match i32::try_from(pid) {
-        Ok(pid) => pid,
-        Err(error) => {
-            let proof_error = io::Error::other(error);
-            let cleanup_result =
-                cleanup_failed_packaged_spawn(transport, Some(pid), None, None).await;
-            return Err(proof_and_cleanup_error(proof_error, cleanup_result));
-        }
-    };
-    let process_identity =
-        runtime_launcher::ProcessIdentity::observe(pid_i32).and_then(|identity| {
-            identity.ok_or_else(|| {
-                io::Error::other("Computer Use child exited before identity observation")
-            })
-        });
-    let fingerprint = guard.confirm().map_err(io::Error::other);
-    let observed_identity = process_identity.as_ref().ok().copied();
-    let (process_identity, fingerprint) = match (process_identity, fingerprint) {
-        (Ok(process_identity), Ok(fingerprint)) => (process_identity, fingerprint),
-        (identity_result, fingerprint_result) => {
-            let proof_error = identity_result
-                .err()
-                .or_else(|| fingerprint_result.err())
-                .unwrap_or_else(|| io::Error::other("Computer Use spawn proof failed"));
-            let cleanup_result = cleanup_failed_packaged_spawn(
-                transport,
-                Some(pid),
-                Some(pid_i32),
-                observed_identity,
-            )
-            .await;
-            return Err(proof_and_cleanup_error(proof_error, cleanup_result));
-        }
-    };
-    drop(guard);
-    let terminator = LocalProcessTerminator::new(pid);
-    let process = StdioServerProcessHandle::local(
-        program_name.clone(),
-        Some(terminator),
-        Some(Arc::clone(&connection_state)),
-    );
-    let sequence = PACKAGED_CONNECTION_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let fact = PackagedComputerUse {
-        connection_id: format!(
-            "packaged-computer-use:{}:{}:{sequence}",
-            process_identity.pid, process_identity.start_identity
-        ),
-        process: CooperativeProcessIdentity {
-            pid: process_identity.pid,
-            start_identity: process_identity.start_identity,
-        },
-        observation_key: observation.observation_id,
-        release_id: observation.release_id,
-        launch_instance_id: observation.launch_instance_id,
-        spawn_attempt_id: observation.spawn_attempt_id,
-        executable_path: fingerprint.canonical_path,
-        executable_sha256: fingerprint.sha256,
-    };
-    connection_state
-        .lock()
-        .map_err(|_| io::Error::other("Computer Use connection state is poisoned"))?
-        .replace(fact);
-
-    if let Some(stderr) = stderr {
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                info!("MCP server stderr ({program_name}): {line}");
-            }
-        });
-    }
-
-    Ok(StdioServerTransport {
-        inner: StdioServerTransportInner::Local(transport),
-        process,
-    })
-}
-
-async fn cleanup_failed_packaged_spawn(
-    transport: TokioChildProcess,
-    pid: Option<u32>,
-    pid_for_observation: Option<i32>,
-    observed_identity: Option<runtime_launcher::ProcessIdentity>,
-) -> io::Result<()> {
-    let mut child = transport
-        .into_inner()
-        .ok_or_else(|| io::Error::other("Computer Use child handle is unavailable for cleanup"))?;
-    let mut cleanup_errors = Vec::new();
-
-    #[cfg(unix)]
-    if let Err(error) = pid.map(terminate_process_group).transpose().map(|_| ()) {
-        cleanup_errors.push(format!("send process-group TERM: {error}"));
-    }
-
-    // Own and wait the exact child handle while CooperativeCapsuleSpawnGuard
-    // still holds the state lock. Even if the direct child exits during the
-    // TERM grace period, a same-PGID descendant may ignore TERM, so group KILL
-    // is unconditional rather than merely the timeout branch.
-    let direct_wait = tokio::select! {
-        result = child.wait() => Some(result.map(|_| ())),
-        _ = tokio::time::sleep(PROCESS_GROUP_TERM_GRACE_PERIOD) => None,
-    };
-
-    #[cfg(unix)]
-    if let Err(error) = pid.map(kill_process_group).transpose().map(|_| ()) {
-        cleanup_errors.push(format!("send process-group KILL: {error}"));
-    }
-
-    match direct_wait {
-        Some(Ok(())) => {}
-        Some(Err(error)) => {
-            cleanup_errors.push(format!("wait for exact child: {error}"));
-            if let Err(error) = Box::into_pin(child.kill()).await {
-                cleanup_errors.push(format!("kill and reap exact child: {error}"));
-            }
-        }
-        None => {
-            if let Err(error) = Box::into_pin(child.kill()).await {
-                cleanup_errors.push(format!("kill and reap exact child: {error}"));
-            }
-        }
-    }
-
-    #[cfg(unix)]
-    if let Some(pgid) = pid_for_observation
-        && let Err(error) = wait_for_process_group_empty(pgid).await
-    {
-        cleanup_errors.push(format!("verify process group empty: {error}"));
-    }
-
-    if let Some(identity) = observed_identity {
-        match identity.is_alive() {
-            Ok(false) => {}
-            Ok(true) => cleanup_errors.push(format!(
-                "Computer Use child identity {}/{} is still alive",
-                identity.pid, identity.start_identity
-            )),
-            Err(error) => cleanup_errors.push(format!(
-                "observe Computer Use child identity {}/{}: {error}",
-                identity.pid, identity.start_identity
-            )),
-        }
-    } else if let Some(pid) = pid_for_observation {
-        match runtime_launcher::ProcessIdentity::observe(pid) {
-            Ok(None) => {}
-            Ok(Some(identity)) => cleanup_errors.push(format!(
-                "Computer Use child pid {pid} still resolves as start identity {}",
-                identity.start_identity
-            )),
-            Err(error) => {
-                cleanup_errors.push(format!("observe Computer Use child pid {pid}: {error}"))
-            }
-        }
-    }
-
-    if cleanup_errors.is_empty() {
-        Ok(())
-    } else {
-        Err(io::Error::other(cleanup_errors.join("; ")))
-    }
-}
-
-#[cfg(unix)]
-async fn wait_for_process_group_empty(pgid: i32) -> io::Result<()> {
-    let deadline = tokio::time::Instant::now() + PROCESS_GROUP_TERM_GRACE_PERIOD;
-    loop {
-        if !runtime_launcher::process_group_exists(pgid)? {
-            return Ok(());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(io::Error::other(format!(
-                "process group {pgid} still exists after KILL"
-            )));
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}
-
-fn proof_and_cleanup_error(proof_error: io::Error, cleanup_result: io::Result<()>) -> io::Error {
-    match cleanup_result {
-        Ok(()) => proof_error,
-        Err(cleanup_error) => io::Error::other(format!(
-            "Computer Use spawn proof failed: {proof_error}; failed to prove child cleanup before releasing capsule lock: {cleanup_error}"
-        )),
     }
 }
 
@@ -769,275 +463,6 @@ impl StdioServerLauncher for ExecutorStdioServerLauncher {
         let exec_backend = Arc::clone(&self.exec_backend);
         let fallback_cwd = self.fallback_cwd.clone();
         async move { Self::launch_server(command, exec_backend, fallback_cwd).await }.boxed()
-    }
-}
-
-#[cfg(all(test, unix))]
-mod packaged_tests {
-    use super::*;
-    use sha2::Digest;
-    use std::os::unix::fs::PermissionsExt;
-
-    fn packaged_observation(
-        temp: &tempfile::TempDir,
-        helper: &[u8],
-    ) -> (ObservedComputerUseCapsuleEntry, PathBuf) {
-        let state_root = temp.path().join("state");
-        let capsule_root = temp.path().join("capsule");
-        let executable = capsule_root.join(PACKAGED_COMPUTER_USE_CAPSULE_ENTRY);
-        std::fs::create_dir_all(executable.parent().expect("helper parent")).expect("helper dirs");
-        std::fs::write(&executable, helper).expect("helper");
-        let directories = [
-            "payload",
-            "payload/Root Worker Runtime.app",
-            "payload/Root Worker Runtime.app/Contents",
-            "payload/Root Worker Runtime.app/Contents/Resources",
-            "payload/Root Worker Runtime.app/Contents/Resources/computer-use-helper",
-            "payload/Root Worker Runtime.app/Contents/Resources/computer-use-helper/Root Worker Computer Use.app",
-            "payload/Root Worker Runtime.app/Contents/Resources/computer-use-helper/Root Worker Computer Use.app/Contents",
-            "payload/Root Worker Runtime.app/Contents/Resources/computer-use-helper/Root Worker Computer Use.app/Contents/MacOS",
-        ];
-        for directory in std::iter::once(capsule_root.clone()).chain(
-            directories
-                .iter()
-                .map(|directory| capsule_root.join(directory)),
-        ) {
-            std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o755))
-                .expect("directory mode");
-        }
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
-            .expect("helper mode");
-        let digest = format!("{:x}", sha2::Sha256::digest(helper));
-        let mut entries = directories
-            .iter()
-            .map(|path| serde_json::json!({"type": "directory", "path": path}))
-            .collect::<Vec<_>>();
-        entries.push(serde_json::json!({
-            "type": "file",
-            "path": PACKAGED_COMPUTER_USE_CAPSULE_ENTRY,
-            "sha256": digest,
-            "executable": true
-        }));
-        let mut manifest: runtime_launcher::CapsuleManifest =
-            serde_json::from_value(serde_json::json!({
-                "schemaVersion": 2,
-                "releaseId": format!("sha256:{}", "0".repeat(64)),
-                "target": {"os": "darwin", "arch": "arm64"},
-                "launch": {
-                    "executable": PACKAGED_COMPUTER_USE_CAPSULE_ENTRY,
-                    "arguments": []
-                },
-                "processSupervision": {
-                    "contract": "cooperative-observed-v1",
-                    "prohibitedBehaviors": [
-                        "daemonize",
-                        "double-fork",
-                        "setsid",
-                        "process-group-escape"
-                    ]
-                },
-                "entries": entries,
-                "metadata": null
-            }))
-            .expect("manifest");
-        manifest.release_id = runtime_launcher::compute_release_id(&manifest).expect("release id");
-        std::fs::write(
-            capsule_root.join("capsule.json"),
-            serde_json::to_vec_pretty(&manifest).expect("manifest json"),
-        )
-        .expect("write manifest");
-        std::fs::set_permissions(
-            capsule_root.join("capsule.json"),
-            std::fs::Permissions::from_mode(0o644),
-        )
-        .expect("manifest mode");
-
-        let capsule = runtime_launcher::CapsuleRef {
-            release_id: manifest.release_id.clone(),
-            root: capsule_root.clone(),
-            entrypoint: executable.clone(),
-            metadata: serde_json::Value::Null,
-        };
-        let mut control = serde_json::to_value(runtime_launcher::ControlState::initialize(
-            runtime_launcher::TrustedSeed {
-                capsule,
-                trust_anchor: temp.path().join("outer.app"),
-                metadata: serde_json::Value::Null,
-            },
-        ))
-        .expect("control");
-        control["activeLaunch"] = serde_json::json!({
-            "selected": control["selected"].clone(),
-            "launchInstanceId": "launch-1",
-            "spawnAttemptId": "spawn-1",
-            "phase": "spawn_planned",
-            "knownDescendants": []
-        });
-        let paths = runtime_launcher::LauncherPaths::new(state_root.clone());
-        std::fs::create_dir_all(paths.control.control.parent().expect("control file parent"))
-            .expect("state paths");
-        std::fs::write(
-            &paths.control.control,
-            serde_json::to_vec_pretty(&control).expect("control json"),
-        )
-        .expect("control file");
-
-        (
-            ObservedComputerUseCapsuleEntry {
-                observation_id: "observation-1".to_string(),
-                launcher_state_root: state_root,
-                release_id: manifest.release_id,
-                launch_instance_id: "launch-1".to_string(),
-                spawn_attempt_id: "spawn-1".to_string(),
-                capsule_root,
-                target_os: "darwin".to_string(),
-                target_arch: "arm64".to_string(),
-                executable_path: std::fs::canonicalize(&executable).expect("canonical helper path"),
-                executable_sha256: digest,
-            },
-            executable,
-        )
-    }
-
-    #[tokio::test]
-    async fn verified_direct_spawn_fact_is_scoped_to_live_transport() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let (observation, _) = packaged_observation(&temp, b"#!/bin/sh\nsleep 30\n");
-        let state = Arc::new(Mutex::new(None));
-        let mut transport = launch_packaged_computer_use(observation, Arc::clone(&state))
-            .await
-            .expect("launch packaged helper");
-        let fact = state.lock().expect("state").clone().expect("live fact");
-        assert!(
-            runtime_launcher::ProcessIdentity {
-                pid: fact.process.pid,
-                start_identity: fact.process.start_identity,
-            }
-            .is_alive()
-            .expect("process identity")
-        );
-
-        transport.close().await.expect("close transport");
-        assert!(state.lock().expect("state").is_none());
-    }
-
-    #[tokio::test]
-    async fn immediate_exit_never_leaves_a_connection_fact() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let (observation, _) = packaged_observation(&temp, b"#!/bin/sh\nexit 0\n");
-        let state = Arc::new(Mutex::new(None));
-        match launch_packaged_computer_use(observation, Arc::clone(&state)).await {
-            Ok(mut transport) => {
-                assert!(transport.receive().await.is_none());
-            }
-            Err(_) => {}
-        }
-        assert!(state.lock().expect("state").is_none());
-    }
-
-    #[tokio::test]
-    async fn parallel_connections_receive_distinct_facts_without_cross_invalidation() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let (observation, _) = packaged_observation(&temp, b"#!/bin/sh\nsleep 30\n");
-        let first_state = Arc::new(Mutex::new(None));
-        let second_state = Arc::new(Mutex::new(None));
-        let mut first = launch_packaged_computer_use(observation.clone(), Arc::clone(&first_state))
-            .await
-            .expect("first launch");
-        let mut second = launch_packaged_computer_use(observation, Arc::clone(&second_state))
-            .await
-            .expect("second launch");
-        let first_id = first_state
-            .lock()
-            .expect("first state")
-            .as_ref()
-            .expect("first fact")
-            .connection_id
-            .clone();
-        let second_id = second_state
-            .lock()
-            .expect("second state")
-            .as_ref()
-            .expect("second fact")
-            .connection_id
-            .clone();
-        assert_ne!(first_id, second_id);
-
-        first.close().await.expect("close first");
-        assert!(first_state.lock().expect("first state").is_none());
-        assert!(second_state.lock().expect("second state").is_some());
-        second.close().await.expect("close second");
-    }
-
-    #[tokio::test]
-    async fn fingerprint_drift_terminates_child_without_connection_fact() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let (observation, executable) = packaged_observation(&temp, b"#!/bin/sh\nsleep 30\n");
-        let state = Arc::new(Mutex::new(None));
-        let observed_pid = Arc::new(Mutex::new(None));
-        let pid_slot = Arc::clone(&observed_pid);
-        let result = launch_packaged_computer_use_with_after_spawn(
-            observation,
-            Arc::clone(&state),
-            move |pid| {
-                *pid_slot.lock().expect("pid slot") = Some(pid);
-                std::fs::write(&executable, b"#!/bin/sh\nexit 0\n").expect("drift helper");
-                std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
-                    .expect("helper mode");
-            },
-        )
-        .await;
-
-        assert!(result.is_err());
-        assert!(state.lock().expect("state").is_none());
-        let pid = observed_pid.lock().expect("pid slot").expect("spawned pid");
-        assert!(
-            runtime_launcher::ProcessIdentity::observe(pid as i32)
-                .expect("observe")
-                .is_none(),
-            "failed proof child must be observed gone before launch returns"
-        );
-    }
-
-    #[tokio::test]
-    async fn proof_failure_kills_term_ignoring_descendant_after_parent_exit() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let (observation, executable) = packaged_observation(
-            &temp,
-            b"#!/bin/sh\n(trap '' TERM; while :; do :; done) &\necho $! > descendant.pid\nexit 0\n",
-        );
-        let descendant_pid_path = observation.capsule_root.join("descendant.pid");
-        let state = Arc::new(Mutex::new(None));
-        let callback_pid_path = descendant_pid_path.clone();
-        let result = launch_packaged_computer_use_with_after_spawn(
-            observation,
-            Arc::clone(&state),
-            move |_| {
-                let deadline = std::time::Instant::now() + Duration::from_secs(2);
-                while !callback_pid_path.exists() && std::time::Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                assert!(callback_pid_path.exists(), "descendant pid marker");
-                std::fs::write(&executable, b"#!/bin/sh\nexit 0\n").expect("drift helper");
-                std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
-                    .expect("helper mode");
-            },
-        )
-        .await;
-
-        assert!(result.is_err());
-        assert!(state.lock().expect("state").is_none());
-        let descendant_pid = std::fs::read_to_string(descendant_pid_path)
-            .expect("descendant pid")
-            .trim()
-            .parse::<i32>()
-            .expect("numeric descendant pid");
-        assert!(
-            runtime_launcher::ProcessIdentity::observe(descendant_pid)
-                .expect("observe descendant")
-                .is_none(),
-            "same-pgid TERM-ignoring descendant must be gone before launch returns"
-        );
     }
 }
 

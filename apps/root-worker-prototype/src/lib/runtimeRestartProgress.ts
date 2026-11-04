@@ -30,7 +30,7 @@ export type RuntimeRestartProgress = {
   sourceGenerationId?: string | null;
   supervisionKind?:
     | "legacy_takeover_complete"
-    | "cooperative_observed_empty"
+    | "direct_payload_observed_exited"
     | "degraded"
     | null;
   generationId?: string | null;
@@ -65,7 +65,7 @@ export function runtimeRestartProgressFromStatus(
     lifecycle?.type !== "installedArtifactUpdate" &&
     lifecycle?.type !== "clientRelaunch"
   ) {
-    return ((supervision?.kind === "cooperative_observed_empty" &&
+    return ((supervision?.kind === "direct_payload_observed_exited" &&
       supervision.generation) ||
       supervision?.kind === "legacy_takeover_complete") &&
       previous &&
@@ -104,6 +104,12 @@ function progressFromSupervision(
   if (supervision.kind === "unobserved") {
     return previous;
   }
+  if (
+    supervision.kind === "direct_payload_observed_exited" &&
+    !hasExactDirectPayloadExit(supervision)
+  ) {
+    return previous;
+  }
   const degraded = supervision.kind === "degraded";
   const legacyTakeover = supervision.kind === "legacy_takeover_complete";
   const generationId = stringOrNull(supervision.generation?.launchInstanceId);
@@ -123,19 +129,19 @@ function progressFromSupervision(
       ? "supervisionDegraded"
       : legacyTakeover
         ? "legacyTakeoverComplete"
-        : "cooperativeObservedEmpty",
+        : "directPayloadObservedExited",
     stageLabel: stageLabel(
       degraded
         ? "supervisionDegraded"
         : legacyTakeover
           ? "legacyTakeoverComplete"
-          : "cooperativeObservedEmpty",
+          : "directPayloadObservedExited",
     ),
     message: degraded
       ? `Runtime supervision retained non-gating cleanup warnings and continued availability. ${observedProcessCount} observed process${observedProcessCount === 1 ? "" : "es"} remain in the durable evidence.`
       : legacyTakeover
-        ? `Legacy Runtime takeover completed without claiming a tracked generation was observed empty. ${observedIdentityCount} verified managed process identit${observedIdentityCount === 1 ? "y was" : "ies were"} observed exited.`
-        : `The previous Runtime generation is cooperatively observed empty. ${observedIdentityCount} tracked process identit${observedIdentityCount === 1 ? "y" : "ies"} were observed exited.`,
+        ? `Legacy Runtime supervision migration completed. ${observedIdentityCount} historical process identit${observedIdentityCount === 1 ? "y was" : "ies were"} recorded as exited.`
+        : "The exact direct Runtime payload identity was observed exited.",
     reason,
     activationId: previous?.activationId ?? null,
     releaseId,
@@ -146,6 +152,22 @@ function progressFromSupervision(
     warningCount,
     updatedAtMs: now(),
   };
+}
+
+function hasExactDirectPayloadExit(
+  supervision: NonNullable<
+    NonNullable<NotificationEnvelope["status"]>["runtimeSupervision"]
+  >,
+) {
+  const payload = supervision.generation?.payload;
+  const observed = supervision.observedIdentities;
+  return (
+    payload?.pid != null &&
+    payload.startIdentity != null &&
+    observed?.length === 1 &&
+    observed[0]?.pid === payload.pid &&
+    observed[0]?.startIdentity === payload.startIdentity
+  );
 }
 
 export function runtimeRestartProgressFromBootstrap(
@@ -367,8 +389,8 @@ function stageLabel(stage: string) {
       return "Preparing Runtime Capsule";
     case "candidateStaged":
       return "Candidate staged";
-    case "cooperativeObservedEmpty":
-      return "Old generation observed empty";
+    case "directPayloadObservedExited":
+      return "Direct Runtime payload exited";
     case "legacyTakeoverComplete":
       return "Legacy takeover complete";
     case "supervisionDegraded":
@@ -417,10 +439,10 @@ function stageMessage(stage: string, reason: string | null | undefined) {
       return `Building or preparing the candidate Runtime Capsule.${suffix}`;
     case "candidateStaged":
       return `The candidate Runtime Capsule is staged pending old-generation shutdown.${suffix}`;
-    case "cooperativeObservedEmpty":
-      return `The previous Runtime generation is cooperatively observed empty.${suffix}`;
+    case "directPayloadObservedExited":
+      return `The exact direct Runtime payload identity was observed exited.${suffix}`;
     case "legacyTakeoverComplete":
-      return `Legacy Runtime takeover completed without asserting generation-empty proof.${suffix}`;
+      return `Legacy Runtime supervision migration completed.${suffix}`;
     case "supervisionDegraded":
       return (
         reason || "Runtime supervision continued with non-gating warnings."

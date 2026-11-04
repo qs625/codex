@@ -594,9 +594,8 @@ function computerUseHelperInfoPlist() {
 
 function packagedComputerUseMcpConfigToml() {
   return `[mcp_servers.computer_use]
-command = "sh"
-args = ["-c", "exec \\"$MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE\\" mcp-server"]
-env_vars = ["MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE", "MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH", "MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH"]
+url = "http://127.0.0.1:1/mcp"
+bearer_token_env_var = "MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN"
 startup_timeout_sec = 5
 tool_timeout_sec = 30
 default_tools_approval_mode = "prompt"

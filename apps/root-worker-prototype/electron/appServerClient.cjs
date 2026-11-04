@@ -573,30 +573,14 @@ function buildAppServerEnvironment(baseEnv = process.env, environmentOptions = {
   );
   env.HOME = home;
   env.MORPHEUS_HOME = baseEnv.MORPHEUS_HOME ?? resolvePrototypeMorpheusHome(env);
-  const stableHelperAppPath =
-    environmentOptions.stableComputerUseHelperAppPath ??
-    baseEnv.MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH ??
-    COMPUTER_USE_STABLE_HELPER_APP_PATH;
-  const helper =
-    environmentOptions.resolvedComputerUseHelper ??
-    (() => {
-      const selfHealResult = materializeCurrentComputerUseHelperApp({
-        ...environmentOptions,
-        stableComputerUseHelperAppPath: stableHelperAppPath,
-      });
-      return findPackagedComputerUseHelper({
-        ...environmentOptions,
-        ignoreStableComputerUseHelperApp: selfHealResult.status === "failed",
-        stableComputerUseHelperAppPath: stableHelperAppPath,
-      });
-    })();
-  env.MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH =
-    helper?.stableHelperAppPath ?? stableHelperAppPath;
-  if (helper?.executablePath) {
-    env.MORPHEUS_COMPUTER_USE_HELPER_MODE = "packaged-helper-app";
-    env.MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE = helper.executablePath;
-    env.MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_ID = helper.bundleIdentifier;
-    env.MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH = helper.bundlePath;
+  for (const name of [
+    "MORPHEUS_COMPUTER_USE_HELPER_MODE",
+    "MORPHEUS_COMPUTER_USE_HELPER_EXECUTABLE",
+    "MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_ID",
+    "MORPHEUS_COMPUTER_USE_HELPER_BUNDLE_PATH",
+    "MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH",
+  ]) {
+    delete env[name];
   }
   return env;
 }
@@ -614,7 +598,6 @@ function materializeCurrentComputerUseHelperApp(options = {}) {
   }
   const stableHelperAppPath =
     options.stableComputerUseHelperAppPath ??
-    process.env.MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH ??
     COMPUTER_USE_STABLE_HELPER_APP_PATH;
   const sourceAppPath = path.join(
     resourcesPath,
@@ -1039,7 +1022,6 @@ function findPackagedComputerUseHelper(options = {}) {
   const resourcesPath = options.resourcesPath ?? currentResourcesPath();
   const stableHelperAppPath =
     options.stableComputerUseHelperAppPath ??
-    process.env.MORPHEUS_COMPUTER_USE_STABLE_HELPER_APP_PATH ??
     COMPUTER_USE_STABLE_HELPER_APP_PATH;
   const stableExecutablePath = path.join(
     stableHelperAppPath,

@@ -615,11 +615,6 @@ async fn make_rmcp_client(
     runtime_environment: McpRuntimeEnvironment,
     runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
 ) -> Result<RmcpClient, StartupOutcomeError> {
-    if let Some(observation) = server.packaged_computer_use_observation().cloned() {
-        return RmcpClient::new_packaged_computer_use_client(observation)
-            .await
-            .map_err(|error| StartupOutcomeError::from(anyhow!(error)));
-    }
     let config = server.configured_config().cloned().ok_or_else(|| {
         StartupOutcomeError::from(anyhow!(
             "MCP server `{server_name}` has no configured launch"

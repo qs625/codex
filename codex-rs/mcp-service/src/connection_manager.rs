@@ -48,7 +48,6 @@ use mcp_types::EffectiveMcpServer;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewerHandle;
 use mcp_types::McpClientElicitationSupport;
-use mcp_types::PackagedComputerUse;
 use mcp_types::ToolInfo;
 use mcp_types::ToolPluginProvenance;
 use mcp_types::tool_with_model_visible_input_schema;
@@ -413,16 +412,6 @@ impl McpConnectionManager {
             Ok(Ok(_)) => true,
             Ok(Err(_)) | Err(_) => false,
         }
-    }
-
-    pub async fn packaged_computer_use_connection(&self) -> Option<PackagedComputerUse> {
-        let client = self
-            .clients
-            .get(mcp_types::COMPUTER_USE_MCP_SERVER_NAME)?
-            .client()
-            .await
-            .ok()?;
-        client.client.packaged_computer_use().await
     }
 
     pub async fn required_startup_failures(

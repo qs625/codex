@@ -6,6 +6,7 @@ use crate::process::ProcessGroupRecord;
 use crate::process::ProcessIdentity;
 use crate::process::ProcessRecord;
 use chrono::DateTime;
+use chrono::Utc;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -16,7 +17,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-pub const CONTROL_SCHEMA_VERSION: u32 = 6;
+pub const CONTROL_SCHEMA_VERSION: u32 = 7;
 
 #[derive(Clone, Debug)]
 pub struct ControlPaths {
@@ -110,8 +111,6 @@ pub struct ActiveLaunchRecord {
     pub phase: ActiveLaunchPhase,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload_registration: Option<PayloadRegistration>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub known_descendants: Vec<ProcessIdentity>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -195,7 +194,7 @@ pub enum SupervisionObservation {
         observed_identities: Vec<ProcessIdentity>,
         observed_at: String,
     },
-    CooperativeObservedEmpty {
+    DirectPayloadObservedExited {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<RuntimeGeneration>,
         #[serde(
@@ -427,10 +426,26 @@ impl ControlState {
                     ));
                 }
             }
-            SupervisionObservation::CooperativeObservedEmpty { observed_at, .. } => {
-                if observed_at.trim().is_empty() {
+            SupervisionObservation::DirectPayloadObservedExited {
+                generation,
+                observed_identities,
+                observed_at,
+            } => {
+                let Some(generation) = generation else {
                     return Err(LauncherError::Conflict(
-                        "observed-empty supervision requires a timestamp".to_string(),
+                        "direct-payload-exited supervision requires a generation".to_string(),
+                    ));
+                };
+                validate_runtime_generation(
+                    "direct-payload-exited supervision generation",
+                    generation,
+                )?;
+                if observed_identities.len() != 1
+                    || observed_identities.first() != Some(&generation.payload)
+                    || !is_valid_rfc3339_timestamp(observed_at)
+                {
+                    return Err(LauncherError::Conflict(
+                        "direct-payload-exited supervision requires exactly its payload identity and a valid timestamp".to_string(),
                     ));
                 }
             }
@@ -481,21 +496,12 @@ fn validate_active_launch(active: &ActiveLaunchRecord) -> Result<()> {
             "active launch facts do not match its phase".to_string(),
         ));
     }
-    if active.phase == ActiveLaunchPhase::SpawnPlanned && !active.known_descendants.is_empty() {
-        return Err(LauncherError::Conflict(
-            "a spawn-planned launch must not retain observed descendants".to_string(),
-        ));
-    }
     if let Some(payload) = &active.payload_registration {
         if payload.release_id != active.selected.capsule().release_id
             || payload.launch_instance_id != active.launch_instance_id
             || payload.spawn_attempt_id != active.spawn_attempt_id
             || payload.process_group.leader != payload.payload
             || payload.process_group.pgid != payload.payload.pid
-            || active
-                .known_descendants
-                .iter()
-                .any(|identity| *identity == payload.payload)
         {
             return Err(LauncherError::Conflict(
                 "active launch payload registration does not match selection".to_string(),
@@ -740,7 +746,14 @@ fn migrate_control_shape(value: &mut serde_json::Value) {
     );
     root.remove("committedSelection");
     root.remove("lastFailure");
+    if let Some(active) = root
+        .get_mut("activeLaunch")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        active.remove("knownDescendants");
+    }
     let observed_at = timestamp_now();
+    let rfc3339_observed_at = rfc3339_timestamp_now();
     let previous_supervision = root
         .remove("supervision")
         .or_else(|| root.remove("supervisionGate"));
@@ -795,17 +808,31 @@ fn migrate_control_shape(value: &mut serde_json::Value) {
             }
             value
         }
-        Some(mut value)
+        Some(value)
             if value.get("kind").and_then(serde_json::Value::as_str)
                 == Some("cooperative_observed_empty") =>
         {
-            if let Some(object) = value.as_object_mut() {
-                object.insert(
-                    "observedAt".to_string(),
-                    serde_json::Value::String(observed_at.clone()),
-                );
+            let generation = value
+                .get("generation")
+                .cloned()
+                .and_then(|generation| {
+                    serde_json::from_value::<RuntimeGeneration>(generation).ok()
+                });
+            if let Some(generation) = generation {
+                let payload = generation.payload;
+                serde_json::json!({
+                    "kind": "direct_payload_observed_exited",
+                    "generation": generation,
+                    "observedIdentities": [payload],
+                    "observedAt": rfc3339_observed_at
+                })
+            } else {
+                serde_json::json!({
+                    "kind": "unobserved",
+                    "reason": "historical cooperative supervision could not be mapped to one exact direct payload identity",
+                    "observedAt": observed_at
+                })
             }
-            value
         }
         Some(value)
             if value.get("kind").and_then(serde_json::Value::as_str) == Some("degraded") =>
@@ -861,6 +888,10 @@ fn timestamp_now() -> String {
         .unwrap_or_default()
         .as_millis()
         .to_string()
+}
+
+fn rfc3339_timestamp_now() -> String {
+    Utc::now().to_rfc3339()
 }
 
 #[cfg(test)]
@@ -923,10 +954,6 @@ mod tests {
             pid: 123,
             start_identity: 456,
         };
-        let descendant = ProcessIdentity {
-            pid: 124,
-            start_identity: 457,
-        };
         let mut state = ControlState::initialize(TrustedSeed {
             capsule: seed.clone(),
             trust_anchor: temp.path().join("outer.app"),
@@ -947,7 +974,6 @@ mod tests {
                     pgid: payload.pid,
                 },
             }),
-            known_descendants: vec![descendant],
         });
         let mut value = serde_json::to_value(&state).expect("serialize state");
         value["schemaVersion"] = serde_json::Value::from(3);
@@ -963,14 +989,7 @@ mod tests {
             .expect("state");
 
         assert_eq!(migrated.schema_version, CONTROL_SCHEMA_VERSION);
-        assert_eq!(
-            migrated
-                .active_launch
-                .as_ref()
-                .expect("active")
-                .known_descendants,
-            vec![descendant]
-        );
+        assert!(migrated.active_launch.is_some());
         assert!(matches!(
             migrated.supervision,
             SupervisionObservation::Unobserved { .. }
@@ -1051,6 +1070,152 @@ mod tests {
 
         assert_eq!(migrated.schema_version, CONTROL_SCHEMA_VERSION);
         assert!(migrated.committed_selection.is_none());
+    }
+
+    #[test]
+    fn schema_six_observed_empty_migrates_only_the_exact_generation_payload() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = ControlPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let state = ControlState::initialize(TrustedSeed {
+            capsule: CapsuleRef {
+                release_id: "release-seed".to_string(),
+                root: temp.path().join("seed"),
+                entrypoint: temp.path().join("seed/bin/runtime"),
+                metadata: serde_json::Value::Null,
+            },
+            trust_anchor: temp.path().join("outer.app"),
+            metadata: serde_json::Value::Null,
+        });
+        let payload = ProcessIdentity {
+            pid: 42,
+            start_identity: 9001,
+        };
+        let descendant = ProcessIdentity {
+            pid: 43,
+            start_identity: 9002,
+        };
+        let generation = RuntimeGeneration {
+            release_id: "release-seed".to_string(),
+            launch_instance_id: "launch-1".to_string(),
+            payload,
+            process_group: ProcessGroupRecord {
+                leader: payload,
+                pgid: payload.pid,
+            },
+        };
+        let mut value = serde_json::to_value(state).expect("serialize");
+        value["schemaVersion"] = serde_json::Value::from(6);
+        value["supervision"] = serde_json::json!({
+            "kind": "cooperative_observed_empty",
+            "generation": generation,
+            "observedIdentities": [payload, descendant],
+            "observedAt": "legacy"
+        });
+        write_json_atomic(&paths.control, &value).expect("write schema 6");
+
+        let migrated = load_unlocked(&paths).expect("load").expect("state");
+
+        assert!(matches!(
+            migrated.supervision,
+            SupervisionObservation::DirectPayloadObservedExited {
+                generation: Some(ref migrated_generation),
+                ref observed_identities,
+                ref observed_at,
+            } if migrated_generation == &generation
+                && observed_identities == &vec![payload]
+                && is_valid_rfc3339_timestamp(observed_at)
+        ));
+    }
+
+    #[test]
+    fn schema_six_observed_empty_without_generation_migrates_to_unobserved() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = ControlPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
+        let state = ControlState::initialize(TrustedSeed {
+            capsule: CapsuleRef {
+                release_id: "release-seed".to_string(),
+                root: temp.path().join("seed"),
+                entrypoint: temp.path().join("seed/bin/runtime"),
+                metadata: serde_json::Value::Null,
+            },
+            trust_anchor: temp.path().join("outer.app"),
+            metadata: serde_json::Value::Null,
+        });
+        let mut value = serde_json::to_value(state).expect("serialize");
+        value["schemaVersion"] = serde_json::Value::from(6);
+        value["supervision"] = serde_json::json!({
+            "kind": "cooperative_observed_empty",
+            "observedIdentities": [
+                {"pid": 42, "startIdentity": 9001},
+                {"pid": 43, "startIdentity": 9002}
+            ],
+            "observedAt": "legacy"
+        });
+        write_json_atomic(&paths.control, &value).expect("write schema 6");
+
+        let migrated = load_unlocked(&paths).expect("load").expect("state");
+
+        assert!(matches!(
+            migrated.supervision,
+            SupervisionObservation::Unobserved { ref reason, .. }
+                if reason.contains("could not be mapped")
+        ));
+    }
+
+    #[test]
+    fn direct_payload_exit_requires_one_matching_identity_and_valid_timestamp() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let mut state = ControlState::initialize(TrustedSeed {
+            capsule: CapsuleRef {
+                release_id: "release-seed".to_string(),
+                root: temp.path().join("seed"),
+                entrypoint: temp.path().join("seed/bin/runtime"),
+                metadata: serde_json::Value::Null,
+            },
+            trust_anchor: temp.path().join("outer.app"),
+            metadata: serde_json::Value::Null,
+        });
+        let payload = ProcessIdentity {
+            pid: 42,
+            start_identity: 9001,
+        };
+        let generation = RuntimeGeneration {
+            release_id: "release-seed".to_string(),
+            launch_instance_id: "launch-1".to_string(),
+            payload,
+            process_group: ProcessGroupRecord {
+                leader: payload,
+                pgid: payload.pid,
+            },
+        };
+        state.supervision = SupervisionObservation::DirectPayloadObservedExited {
+            generation: Some(generation.clone()),
+            observed_identities: vec![payload],
+            observed_at: "2026-11-04T00:00:00Z".to_string(),
+        };
+        state.validate().expect("valid exact payload evidence");
+
+        state.supervision = SupervisionObservation::DirectPayloadObservedExited {
+            generation: Some(generation.clone()),
+            observed_identities: vec![
+                payload,
+                ProcessIdentity {
+                    pid: 43,
+                    start_identity: 9002,
+                },
+            ],
+            observed_at: "2026-11-04T00:00:00Z".to_string(),
+        };
+        assert!(state.validate().is_err());
+
+        state.supervision = SupervisionObservation::DirectPayloadObservedExited {
+            generation: Some(generation),
+            observed_identities: vec![payload],
+            observed_at: "not-a-timestamp".to_string(),
+        };
+        assert!(state.validate().is_err());
     }
 
     #[test]

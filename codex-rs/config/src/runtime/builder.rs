@@ -1,88 +1,5 @@
 use super::*;
 
-#[cfg(unix)]
-const RUNTIME_CAPSULE_ENV_KEYS: [&str; 7] = [
-    "RUNTIME_CAPSULE_LAUNCHER_HOME",
-    "RUNTIME_CAPSULE_ROOT",
-    "RUNTIME_CAPSULE_RELEASE_ID",
-    "RUNTIME_CAPSULE_LAUNCH_INSTANCE_ID",
-    "RUNTIME_CAPSULE_SPAWN_ATTEMPT_ID",
-    "RUNTIME_CAPSULE_TARGET_OS",
-    "RUNTIME_CAPSULE_TARGET_ARCH",
-];
-
-#[cfg(unix)]
-fn runtime_mcp_registrations_from_env() -> RuntimeMcpRegistrations {
-    runtime_mcp_registrations_from(|key| std::env::var(key).ok())
-}
-
-#[cfg(not(unix))]
-fn runtime_mcp_registrations_from_env() -> RuntimeMcpRegistrations {
-    RuntimeMcpRegistrations::default()
-}
-
-#[cfg(unix)]
-fn runtime_mcp_registrations_from(
-    mut read_env: impl FnMut(&str) -> Option<String>,
-) -> RuntimeMcpRegistrations {
-    let values =
-        RUNTIME_CAPSULE_ENV_KEYS.map(|key| read_env(key).filter(|value| !value.is_empty()));
-    if values.iter().all(Option::is_none) {
-        return RuntimeMcpRegistrations::default();
-    }
-    let [
-        Some(state_root),
-        Some(capsule_root),
-        Some(release_id),
-        Some(launch_instance_id),
-        Some(spawn_attempt_id),
-        Some(target_os),
-        Some(target_arch),
-    ] = values
-    else {
-        tracing::warn!("ignoring incomplete Runtime Capsule payload identity");
-        return RuntimeMcpRegistrations::default();
-    };
-    let identity = runtime_launcher::PayloadCapsuleIdentity {
-        state_root: PathBuf::from(&state_root),
-        capsule_root: PathBuf::from(&capsule_root),
-        release_id: release_id.clone(),
-        launch_instance_id: launch_instance_id.clone(),
-        spawn_attempt_id: spawn_attempt_id.clone(),
-    };
-    let target = runtime_launcher::CapsuleTarget {
-        os: target_os.clone(),
-        arch: target_arch.clone(),
-    };
-    let verified = match runtime_launcher::verify_payload_capsule_entry(
-        &identity,
-        &target,
-        mcp_types::PACKAGED_COMPUTER_USE_CAPSULE_ENTRY,
-    ) {
-        Ok(verified) => verified,
-        Err(error) => {
-            tracing::warn!(%error, "ignoring unverified Computer Use capsule observation");
-            return RuntimeMcpRegistrations::default();
-        }
-    };
-    RuntimeMcpRegistrations::new(vec![
-        RuntimeMcpRegistration::ObservedComputerUseCapsuleEntry(ObservedComputerUseCapsuleEntry {
-            observation_id: format!(
-                "runtime-capsule-computer-use:{launch_instance_id}:{spawn_attempt_id}"
-            ),
-            launcher_state_root: identity.state_root,
-            release_id,
-            launch_instance_id,
-            spawn_attempt_id,
-            capsule_root: verified.capsule_root,
-            target_os,
-            target_arch,
-            executable_path: verified.path,
-            executable_sha256: verified.sha256,
-        }),
-    ])
-}
-
 #[derive(Clone, Default)]
 pub struct ConfigBuilder {
     codex_home: Option<PathBuf>,
@@ -285,25 +202,6 @@ impl ConfigBuilder {
     }
 }
 
-#[cfg(all(test, unix))]
-mod runtime_mcp_registration_tests {
-    use super::*;
-
-    #[test]
-    fn absent_runtime_capsule_identity_produces_no_registration() {
-        let registrations = runtime_mcp_registrations_from(|_| None);
-        assert!(registrations.registrations().is_empty());
-    }
-
-    #[test]
-    fn partial_runtime_capsule_identity_fails_closed() {
-        let registrations = runtime_mcp_registrations_from(|key| {
-            (key == "RUNTIME_CAPSULE_RELEASE_ID").then(|| "release".to_string())
-        });
-        assert!(registrations.registrations().is_empty());
-    }
-}
-
 impl Config {
     pub fn legacy_sandbox_policy(&self) -> SandboxPolicy {
         self.permissions.legacy_sandbox_policy(self.cwd.as_path())
@@ -409,7 +307,6 @@ impl Config {
                     self.features.enabled(Feature::AuthElicitation),
                 ),
             configured_mcp_servers,
-            runtime_mcp_registrations: runtime_mcp_registrations_from_env(),
             plugin_capability_summaries: loaded_plugins.capability_summaries().to_vec(),
         }
     }

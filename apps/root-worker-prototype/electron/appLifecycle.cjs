@@ -22,10 +22,17 @@ function createAppRelaunchAdapter({
   logger = console,
 } = {}) {
   let requested = false;
+  let inFlight = null;
   return {
-    requestRelaunch(reason = null) {
+    async requestRelaunch(reason = null) {
       if (requested) {
         return { ok: true, relaunching: true, alreadyRequested: true };
+      }
+      if (inFlight) {
+        return inFlight.then((result) => ({
+          ...result,
+          alreadyRequested: true,
+        }));
       }
       if (
         !app ||
@@ -38,35 +45,46 @@ function createAppRelaunchAdapter({
           reason: "Application relaunch is unavailable in this environment",
         };
       }
-      try {
-        app.relaunch();
-      } catch (error) {
-        return {
-          ok: false,
-          relaunching: false,
-          reason: error instanceof Error ? error.message : String(error),
-        };
-      }
-      requested = true;
-      scheduleExit(async () => {
+      inFlight = (async () => {
         try {
           await beforeExit?.(reason);
         } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
           logger?.error?.(
             "[prototype] app relaunch cleanup failed",
-            JSON.stringify({
-              reason: error instanceof Error ? error.message : String(error),
-            }),
+            JSON.stringify({ reason: message }),
           );
+          return {
+            ok: false,
+            relaunching: false,
+            blocked: true,
+            code: error?.code ?? "relaunch-cleanup-failed",
+            alreadyRequested: false,
+            reason: message,
+          };
         }
-        app.exit(0);
-      }, exitDelayMs);
-      return {
-        ok: true,
-        relaunching: true,
-        alreadyRequested: false,
-        reason,
-      };
+        try {
+          app.relaunch();
+        } catch (error) {
+          return {
+            ok: false,
+            relaunching: false,
+            alreadyRequested: false,
+            reason: error instanceof Error ? error.message : String(error),
+          };
+        }
+        requested = true;
+        scheduleExit(() => app.exit(0), exitDelayMs);
+        return {
+          ok: true,
+          relaunching: true,
+          alreadyRequested: false,
+          reason,
+        };
+      })().finally(() => {
+        inFlight = null;
+      });
+      return inFlight;
     },
   };
 }
@@ -263,7 +281,6 @@ function createInstalledArtifactUpdateLifecycleAdapter({
   runCommand = runLifecycleCommand,
   broadcastStatus,
   gracefulShutdownAppServer,
-  prepareComputerUseForRestart,
   logger = console,
 } = {}) {
   let inFlight = null;
@@ -283,7 +300,6 @@ function createInstalledArtifactUpdateLifecycleAdapter({
         appExit,
         cleanupPreparedArtifact,
         gracefulShutdownAppServer,
-        prepareComputerUseForRestart,
         resolvePlan,
         runtimeLauncher,
         updateArtifacts,
@@ -319,7 +335,6 @@ async function resolveAndRunInstalledArtifactUpdate({
   runCommand,
   broadcastStatus,
   gracefulShutdownAppServer,
-  prepareComputerUseForRestart,
   logger,
   reason,
   requestId,
@@ -370,7 +385,6 @@ async function resolveAndRunInstalledArtifactUpdate({
     markExpectedRestartHandoffReady,
     markRuntimeRestartPrepared,
     gracefulShutdownAppServer,
-    prepareComputerUseForRestart,
   });
 }
 
@@ -384,7 +398,6 @@ async function runInstalledArtifactUpdate({
   runCommand,
   broadcastStatus,
   gracefulShutdownAppServer,
-  prepareComputerUseForRestart,
   logger,
   reason,
   requestId,
@@ -415,28 +428,13 @@ async function runInstalledArtifactUpdate({
   let computerUseHelper = null;
   let appServerStopped = false;
   let exitRequested = false;
+  let exitHandoffError = null;
   try {
     update = await updateArtifacts(plan);
     if (!update?.ok || !update.activationId || !update.releaseId) {
       throw new Error(
         update?.reason ?? "Runtime Capsule production did not complete",
       );
-    }
-    if (typeof prepareComputerUseForRestart === "function") {
-      const preparation = await prepareComputerUseForRestart({
-        activationId: update.activationId,
-        releaseId: update.releaseId,
-        requestId,
-      });
-      if (preparation?.blocked === true) {
-        const blocked = new Error(
-          "Runtime restart is blocked by a nonterminal Computer Use scope",
-        );
-        blocked.code = "computer-use-scope-nonterminal";
-        blocked.blocked = true;
-        blocked.recovery = preparation.recovery ?? null;
-        throw blocked;
-      }
     }
     if (!runtimeLauncher?.supported) {
       throw new Error("Runtime Capsule launcher is unavailable");
@@ -543,7 +541,7 @@ async function runInstalledArtifactUpdate({
       }
       appServerStopped = true;
     }
-    appExit(CAPSULE_SWITCH_EXIT_CODE);
+    await appExit(CAPSULE_SWITCH_EXIT_CODE);
     exitRequested = true;
     const relaunch = {
       ok: true,
@@ -583,9 +581,10 @@ async function runInstalledArtifactUpdate({
       typeof appExit === "function"
     ) {
       try {
-        appExit(CAPSULE_SWITCH_EXIT_CODE);
+        await appExit(CAPSULE_SWITCH_EXIT_CODE);
         exitRequested = true;
       } catch (exitError) {
+        exitHandoffError = exitError;
         logger?.error?.(
           "[prototype] failed to return stopped app-server ownership to the Runtime Capsule launcher",
           JSON.stringify({
@@ -640,7 +639,7 @@ async function runInstalledArtifactUpdate({
         logger,
       );
     }
-    return installedUpdateFailure(error, {
+    return installedUpdateFailure(exitHandoffError ?? error, {
       broadcastStatus,
       logger,
       phase: selected ? "candidateStaged" : "preparing",
@@ -866,7 +865,7 @@ async function runRendererReload({
   }
 }
 
-function requestFullRelaunchFallback(
+async function requestFullRelaunchFallback(
   fullRelaunch,
   reason,
   { reason: fallbackReason, broadcastStatus, logger } = {},
@@ -877,7 +876,7 @@ function requestFullRelaunchFallback(
   );
   const fallback =
     fullRelaunch && typeof fullRelaunch.requestRelaunch === "function"
-      ? fullRelaunch.requestRelaunch(reason)
+      ? await fullRelaunch.requestRelaunch(reason)
       : {
           ok: false,
           relaunching: false,

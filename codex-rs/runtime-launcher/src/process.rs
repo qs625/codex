@@ -1,6 +1,5 @@
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
@@ -59,14 +58,6 @@ pub struct ProcessRecord {
     pub pgid: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub executable: Option<PathBuf>,
-}
-
-#[derive(Clone, Debug)]
-pub struct TerminationTarget {
-    pub root: ProcessIdentity,
-    pub process_group: ProcessGroupRecord,
-    pub additional_root: Option<ProcessIdentity>,
-    pub known_descendants: BTreeSet<ProcessIdentity>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -132,265 +123,44 @@ impl From<io::Error> for ProcessCleanupError {
     }
 }
 
-pub fn snapshot_processes() -> Result<Vec<ProcessRecord>, ProcessCleanupError> {
-    platform::snapshot_processes()
-}
-
-pub fn descendants_of(
-    root: ProcessIdentity,
-    processes: &[ProcessRecord],
-) -> BTreeSet<ProcessIdentity> {
-    if !processes.iter().any(|process| process.identity == root) {
-        return BTreeSet::new();
-    }
-    let by_parent = processes.iter().fold(
-        BTreeMap::<i32, Vec<&ProcessRecord>>::new(),
-        |mut index, process| {
-            index.entry(process.parent_pid).or_default().push(process);
-            index
-        },
-    );
-    let mut pending = vec![root.pid];
-    let mut descendants = BTreeSet::new();
-    while let Some(parent) = pending.pop() {
-        let Some(children) = by_parent.get(&parent) else {
-            continue;
-        };
-        for child in children {
-            if descendants.insert(child.identity) {
-                pending.push(child.identity.pid);
-            }
-        }
-    }
-    descendants
-}
-
-pub fn terminate_and_observe_empty_with_reporter<F>(
-    target: &TerminationTarget,
+pub fn terminate_identity_and_wait(
+    target: ProcessIdentity,
     policy: TerminationPolicy,
-    mut report_tracked: F,
-) -> Result<CooperativeCleanupEvidence, ProcessCleanupError>
-where
-    F: FnMut(&BTreeSet<ProcessIdentity>) -> Result<(), ProcessCleanupError>,
-{
-    target.process_group.require_dedicated()?;
-    if target.process_group.leader != target.root {
-        return Err(ProcessCleanupError::Blocked(
-            "registered process-group leader does not match the cleanup root identity".to_string(),
-        ));
-    }
-
-    let before = snapshot_processes()?;
-    let mut tracked = target.known_descendants.clone();
-    tracked.insert(target.root);
-    if let Some(additional_root) = target.additional_root {
-        tracked.insert(additional_root);
-    }
-    extend_observed_descendants(&mut tracked, &before);
-    report_tracked(&tracked)?;
-    require_cooperative_group(target, &tracked, &before)?;
-
-    let term_was_sent = signal_supervised_processes(target, &tracked, &before, libc::SIGTERM)?;
-    if wait_for_exit(
-        target,
-        &mut tracked,
-        policy.term_timeout,
-        policy.poll_interval,
-        libc::SIGTERM,
-        &mut report_tracked,
-    )? {
+) -> Result<CooperativeCleanupEvidence, ProcessCleanupError> {
+    let term_was_sent = signal_identity(target, libc::SIGTERM)?;
+    if wait_for_identity_exit(target, policy.term_timeout, policy.poll_interval)? {
         return Ok(CooperativeCleanupEvidence {
             term_was_sent,
             kill_was_sent: false,
-            observed_exited: tracked,
+            observed_exited: BTreeSet::from([target]),
         });
     }
-
-    let before_kill = snapshot_processes()?;
-    extend_observed_descendants(&mut tracked, &before_kill);
-    report_tracked(&tracked)?;
-    require_cooperative_group(target, &tracked, &before_kill)?;
-    let kill_was_sent = signal_supervised_processes(target, &tracked, &before_kill, libc::SIGKILL)?;
-    if wait_for_exit(
-        target,
-        &mut tracked,
-        policy.kill_timeout,
-        policy.poll_interval,
-        libc::SIGKILL,
-        &mut report_tracked,
-    )? {
+    let kill_was_sent = signal_identity(target, libc::SIGKILL)?;
+    if wait_for_identity_exit(target, policy.kill_timeout, policy.poll_interval)? {
         return Ok(CooperativeCleanupEvidence {
             term_was_sent,
             kill_was_sent,
-            observed_exited: tracked,
+            observed_exited: BTreeSet::from([target]),
         });
     }
-
-    let survivors = live_identities(&tracked)?;
     Err(ProcessCleanupError::TimedOut(format!(
-        "identities still alive after SIGKILL: {survivors:?}"
+        "payload identity {}/{} is still alive after SIGKILL",
+        target.pid, target.start_identity
     )))
-}
-
-pub fn terminate_identity_tree_and_observe_empty(
-    root: ProcessIdentity,
-    policy: TerminationPolicy,
-) -> Result<CooperativeCleanupEvidence, ProcessCleanupError> {
-    if !root.is_alive()? {
-        return Ok(CooperativeCleanupEvidence {
-            term_was_sent: false,
-            kill_was_sent: false,
-            observed_exited: BTreeSet::from([root]),
-        });
-    }
-    signal_identity(root, libc::SIGSTOP)?;
-    let mut tracked = BTreeSet::from([root]);
-    let freeze_deadline = Instant::now() + policy.term_timeout;
-    loop {
-        if Instant::now() >= freeze_deadline {
-            return Err(ProcessCleanupError::TimedOut(format!(
-                "tracked tree rooted at {}/{} did not converge while freezing descendants",
-                root.pid, root.start_identity
-            )));
-        }
-        let snapshot = snapshot_processes()?;
-        let discovered = descendants_of(root, &snapshot)
-            .difference(&tracked)
-            .copied()
-            .collect::<Vec<_>>();
-        if discovered.is_empty() {
-            break;
-        }
-        for identity in discovered {
-            signal_identity(identity, libc::SIGSTOP)?;
-            tracked.insert(identity);
-        }
-    }
-    let mut kill_was_sent = false;
-    for identity in tracked.iter().rev() {
-        kill_was_sent |= signal_identity(*identity, libc::SIGKILL)?;
-    }
-    let deadline = Instant::now() + policy.kill_timeout;
-    loop {
-        let survivors = live_identities(&tracked)?;
-        if survivors.is_empty() {
-            return Ok(CooperativeCleanupEvidence {
-                term_was_sent: false,
-                kill_was_sent,
-                observed_exited: tracked,
-            });
-        }
-        if Instant::now() >= deadline {
-            return Err(ProcessCleanupError::TimedOut(format!(
-                "tracked tree identities still alive after SIGKILL: {survivors:?}"
-            )));
-        }
-        std::thread::sleep(
-            policy
-                .poll_interval
-                .min(deadline.saturating_duration_since(Instant::now())),
-        );
-    }
 }
 
 fn process_record(pid: i32) -> io::Result<Option<ProcessRecord>> {
     platform::process_record(pid)
 }
 
-fn require_cooperative_group(
-    target: &TerminationTarget,
-    tracked: &BTreeSet<ProcessIdentity>,
-    processes: &[ProcessRecord],
-) -> Result<(), ProcessCleanupError> {
-    for record in processes
-        .iter()
-        .filter(|record| record.pgid == target.process_group.pgid)
-    {
-        if !tracked.contains(&record.identity) {
-            return Err(ProcessCleanupError::Blocked(format!(
-                "pgid {} contains an untracked process {}/{}",
-                target.process_group.pgid, record.identity.pid, record.identity.start_identity
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn tracked_identities_requiring_direct_signal(
-    target: &TerminationTarget,
-    tracked: &BTreeSet<ProcessIdentity>,
-    processes: &[ProcessRecord],
-) -> BTreeSet<ProcessIdentity> {
-    let process_groups = processes
-        .iter()
-        .map(|record| (record.identity, record.pgid))
-        .collect::<BTreeMap<_, _>>();
-    let registered_group_is_owned = process_groups
-        .get(&target.process_group.leader)
-        .is_some_and(|pgid| *pgid == target.process_group.pgid);
-    tracked
-        .iter()
-        .copied()
-        .filter(|identity| {
-            process_groups.get(identity).is_some_and(|pgid| {
-                !registered_group_is_owned || *pgid != target.process_group.pgid
-            })
-        })
-        .collect()
-}
-
-fn signal_supervised_processes(
-    target: &TerminationTarget,
-    tracked: &BTreeSet<ProcessIdentity>,
-    processes: &[ProcessRecord],
-    signal: i32,
-) -> io::Result<bool> {
-    let registered_group_is_owned = processes.iter().any(|process| {
-        process.identity == target.process_group.leader && process.pgid == target.process_group.pgid
-    });
-    let mut sent = if registered_group_is_owned {
-        signal_group(target.process_group.pgid, signal)?
-    } else {
-        false
-    };
-    for identity in tracked_identities_requiring_direct_signal(target, tracked, processes) {
-        sent |= signal_identity(identity, signal)?;
-    }
-    Ok(sent)
-}
-
-fn extend_observed_descendants(
-    tracked: &mut BTreeSet<ProcessIdentity>,
-    processes: &[ProcessRecord],
-) {
-    let roots = tracked.iter().copied().collect::<Vec<_>>();
-    for root in roots {
-        tracked.extend(descendants_of(root, processes));
-    }
-}
-
-fn wait_for_exit<F>(
-    target: &TerminationTarget,
-    tracked: &mut BTreeSet<ProcessIdentity>,
+fn wait_for_identity_exit(
+    target: ProcessIdentity,
     timeout: Duration,
     poll_interval: Duration,
-    signal: i32,
-    report_tracked: &mut F,
-) -> Result<bool, ProcessCleanupError>
-where
-    F: FnMut(&BTreeSet<ProcessIdentity>) -> Result<(), ProcessCleanupError>,
-{
+) -> Result<bool, ProcessCleanupError> {
     let deadline = Instant::now() + timeout;
     loop {
-        let processes = snapshot_processes()?;
-        extend_observed_descendants(tracked, &processes);
-        report_tracked(tracked)?;
-        require_cooperative_group(target, tracked, &processes)?;
-        signal_supervised_processes(target, tracked, &processes, signal)?;
-        let group_alive = processes
-            .iter()
-            .any(|process| process.pgid == target.process_group.pgid);
-        if !group_alive && live_identities(tracked)?.is_empty() {
+        if !target.is_alive()? {
             return Ok(true);
         }
         if Instant::now() >= deadline {
@@ -398,18 +168,6 @@ where
         }
         std::thread::sleep(poll_interval.min(deadline.saturating_duration_since(Instant::now())));
     }
-}
-
-fn live_identities(
-    identities: &BTreeSet<ProcessIdentity>,
-) -> Result<BTreeSet<ProcessIdentity>, ProcessCleanupError> {
-    let mut live = BTreeSet::new();
-    for identity in identities {
-        if identity.is_alive()? {
-            live.insert(*identity);
-        }
-    }
-    Ok(live)
 }
 
 fn signal_group(pgid: i32, signal: i32) -> io::Result<bool> {
@@ -487,31 +245,6 @@ mod platform {
         Ok(Some(record))
     }
 
-    pub(super) fn snapshot_processes() -> Result<Vec<ProcessRecord>, ProcessCleanupError> {
-        let mut records = Vec::new();
-        for entry in fs::read_dir("/proc")? {
-            let entry = entry?;
-            let Some(pid) = entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.parse::<i32>().ok())
-            else {
-                continue;
-            };
-            match process_record(pid) {
-                Ok(Some(record)) => records.push(record),
-                Ok(None) => {}
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-                    ) => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        Ok(records)
-    }
-
     fn parse_proc_stat(stat: &str) -> io::Result<ProcessRecord> {
         let open = stat.find('(').ok_or_else(invalid_stat)?;
         let close = stat.rfind(')').ok_or_else(invalid_stat)?;
@@ -566,7 +299,6 @@ mod platform {
     use std::mem;
     use std::os::unix::ffi::OsStringExt;
 
-    const PROC_ALL_PIDS: u32 = 1;
     const PROC_PIDTBSDINFO: i32 = 3;
     const PROC_PIDPATHINFO_MAXSIZE: usize = 4096;
 
@@ -598,12 +330,6 @@ mod platform {
     }
 
     unsafe extern "C" {
-        fn proc_listpids(
-            process_type: u32,
-            type_info: u32,
-            buffer: *mut libc::c_void,
-            buffersize: i32,
-        ) -> i32;
         fn proc_pidinfo(
             pid: i32,
             flavor: i32,
@@ -670,43 +396,6 @@ mod platform {
         }))
     }
 
-    pub(super) fn snapshot_processes() -> Result<Vec<ProcessRecord>, ProcessCleanupError> {
-        let required = unsafe { proc_listpids(PROC_ALL_PIDS, 0, std::ptr::null_mut(), 0) };
-        if required <= 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        let capacity = required as usize / mem::size_of::<i32>() + 64;
-        let mut pids = vec![0_i32; capacity];
-        let bytes = unsafe {
-            proc_listpids(
-                PROC_ALL_PIDS,
-                0,
-                pids.as_mut_ptr().cast(),
-                (pids.len() * mem::size_of::<i32>()) as i32,
-            )
-        };
-        if bytes < 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        pids.truncate(bytes as usize / mem::size_of::<i32>());
-        let mut records = Vec::new();
-        for pid in pids.into_iter().filter(|pid| *pid > 0) {
-            match process_record(pid) {
-                Ok(Some(record)) => records.push(record),
-                Ok(None) => {}
-                Err(error)
-                    if matches!(
-                        error.raw_os_error(),
-                        Some(code)
-                            if code == libc::ESRCH
-                                || code == libc::ENOENT
-                                || code == libc::EPERM
-                    ) => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        Ok(records)
-    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -720,206 +409,4 @@ mod platform {
         ))
     }
 
-    pub(super) fn snapshot_processes() -> Result<Vec<ProcessRecord>, ProcessCleanupError> {
-        Err(ProcessCleanupError::Unsupported(
-            "process snapshots are only implemented on Linux and macOS".to_string(),
-        ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn record(pid: i32, parent_pid: i32) -> ProcessRecord {
-        ProcessRecord {
-            identity: ProcessIdentity {
-                pid,
-                start_identity: pid as u64 * 10,
-            },
-            parent_pid,
-            pgid: 1,
-            executable: None,
-        }
-    }
-
-    #[test]
-    fn descendant_walk_is_transitive_and_excludes_unrelated_processes() {
-        let root = record(10, 1).identity;
-        let processes = vec![record(10, 1), record(11, 10), record(12, 11), record(20, 1)];
-        assert_eq!(
-            descendants_of(root, &processes),
-            BTreeSet::from([record(11, 10).identity, record(12, 11).identity])
-        );
-    }
-
-    #[test]
-    fn descendant_walk_does_not_follow_a_reused_root_pid() {
-        let stale_root = ProcessIdentity {
-            pid: 10,
-            start_identity: 100,
-        };
-        let reused_root = ProcessRecord {
-            identity: ProcessIdentity {
-                pid: 10,
-                start_identity: 999,
-            },
-            parent_pid: 1,
-            pgid: 10,
-            executable: None,
-        };
-        let unrelated_child = record(11, 10);
-        assert!(
-            descendants_of(stale_root, &[reused_root, unrelated_child]).is_empty(),
-            "a PID-reused process must not inherit ownership from the stale identity",
-        );
-    }
-
-    #[test]
-    fn cooperative_cleanup_allows_an_observed_process_group_handoff() {
-        let root = ProcessIdentity {
-            pid: 10,
-            start_identity: 100,
-        };
-        let escaped = ProcessIdentity {
-            pid: 11,
-            start_identity: 110,
-        };
-        let target = TerminationTarget {
-            root,
-            process_group: ProcessGroupRecord {
-                leader: root,
-                pgid: 10,
-            },
-            additional_root: None,
-            known_descendants: BTreeSet::from([escaped]),
-        };
-        let processes = vec![
-            ProcessRecord {
-                identity: root,
-                parent_pid: 1,
-                pgid: 10,
-                executable: None,
-            },
-            ProcessRecord {
-                identity: escaped,
-                parent_pid: 10,
-                pgid: 11,
-                executable: None,
-            },
-        ];
-
-        require_cooperative_group(&target, &BTreeSet::from([root, escaped]), &processes)
-            .expect("an observed handoff remains safely trackable by identity");
-        assert_eq!(
-            tracked_identities_requiring_direct_signal(
-                &target,
-                &BTreeSet::from([root, escaped]),
-                &processes,
-            ),
-            BTreeSet::from([escaped]),
-            "the handed-off identity must be signaled directly in addition to the original group",
-        );
-
-        let late_child = ProcessRecord {
-            identity: ProcessIdentity {
-                pid: 12,
-                start_identity: 120,
-            },
-            parent_pid: escaped.pid,
-            pgid: escaped.pid,
-            executable: None,
-        };
-        let mut tracked = BTreeSet::from([root, escaped]);
-        extend_observed_descendants(
-            &mut tracked,
-            &[
-                processes[0].clone(),
-                processes[1].clone(),
-                late_child.clone(),
-            ],
-        );
-        assert!(tracked.contains(&late_child.identity));
-    }
-
-    #[test]
-    fn stale_registered_group_requires_direct_identity_signals() {
-        let root = ProcessIdentity {
-            pid: 10,
-            start_identity: 100,
-        };
-        let descendant = ProcessIdentity {
-            pid: 11,
-            start_identity: 110,
-        };
-        let target = TerminationTarget {
-            root,
-            process_group: ProcessGroupRecord {
-                leader: root,
-                pgid: root.pid,
-            },
-            additional_root: None,
-            known_descendants: BTreeSet::from([descendant]),
-        };
-        let processes = [ProcessRecord {
-            identity: descendant,
-            parent_pid: 1,
-            pgid: root.pid,
-            executable: None,
-        }];
-        assert_eq!(
-            tracked_identities_requiring_direct_signal(
-                &target,
-                &BTreeSet::from([root, descendant]),
-                &processes,
-            ),
-            BTreeSet::from([descendant]),
-            "a vanished group leader makes the stale PGID ineligible for killpg",
-        );
-    }
-
-    #[test]
-    fn untracked_group_member_blocks_cleanup_before_any_group_signal() {
-        let root = ProcessIdentity {
-            pid: 10,
-            start_identity: 100,
-        };
-        let target = TerminationTarget {
-            root,
-            process_group: ProcessGroupRecord {
-                leader: root,
-                pgid: root.pid,
-            },
-            additional_root: None,
-            known_descendants: BTreeSet::new(),
-        };
-        let untracked = ProcessRecord {
-            identity: ProcessIdentity {
-                pid: 12,
-                start_identity: 120,
-            },
-            parent_pid: 1,
-            pgid: root.pid,
-            executable: None,
-        };
-        let error = require_cooperative_group(
-            &target,
-            &BTreeSet::from([root]),
-            &[
-                ProcessRecord {
-                    identity: root,
-                    parent_pid: 1,
-                    pgid: root.pid,
-                    executable: None,
-                },
-                untracked,
-            ],
-        )
-        .expect_err("an untracked member makes numeric group signaling unsafe");
-        assert!(
-            error
-                .to_string()
-                .contains("pgid 10 contains an untracked process 12/120")
-        );
-    }
 }

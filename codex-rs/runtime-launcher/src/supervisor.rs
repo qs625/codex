@@ -2,7 +2,6 @@ use crate::ArmCandidateRequest;
 use crate::LauncherError;
 use crate::Result;
 use crate::SelectCandidateRequest;
-use crate::capsule::CapsuleEntry;
 use crate::capsule::CapsuleRecord;
 use crate::capsule::CapsuleTarget;
 use crate::capsule::gc_unreferenced_external_artifacts;
@@ -34,10 +33,8 @@ use crate::process::ProcessGroupRecord;
 use crate::process::ProcessIdentity;
 use crate::process::ProcessRecord;
 use crate::process::TerminationPolicy;
-use crate::process::TerminationTarget;
 use crate::process::signal_identity_if_exact;
-use crate::process::terminate_and_observe_empty_with_reporter;
-use crate::process::terminate_identity_tree_and_observe_empty;
+use crate::process::terminate_identity_and_wait;
 use crate::seed::discover_seed;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -115,19 +112,6 @@ struct RuntimeFailure {
     code: String,
     message: String,
     details: BTreeMap<String, String>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ManagedExecutable {
-    release_id: String,
-    executable: PathBuf,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum ManagedProcessClassification {
-    Verified(ManagedExecutable),
-    Ambiguous,
-    Unrelated,
 }
 
 enum ExternalFallback {
@@ -370,170 +354,26 @@ fn should_restart_after_launch(outcome: &LaunchOutcome) -> bool {
 fn reconcile_legacy_takeover(
     paths: &LauncherPaths,
     state: ControlState,
-    seed: &CapsuleRecord,
-    target: &CapsuleTarget,
+    _seed: &CapsuleRecord,
+    _target: &CapsuleTarget,
 ) -> Result<ControlState> {
     if !state.legacy_takeover_pending {
         return Ok(state);
     }
-    let inventory = managed_executable_inventory(paths, seed, target);
-    let snapshot = match crate::process::snapshot_processes() {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            return persist_legacy_takeover(
-                paths,
-                Vec::new(),
-                vec![SupervisionWarning {
-                    code: "legacy_discovery_failed".to_string(),
-                    message: format!("bounded legacy process discovery failed: {error}"),
-                    identity: None,
-                    executable: None,
-                    release_id: None,
-                    first_observed_at: rfc3339_now(),
-                    last_attempted_at: rfc3339_now(),
-                    attempt_count: 1,
-                }],
-            );
-        }
-    };
-    let managed_roots = inventory
-        .iter()
-        .filter_map(|entry| entry.executable.parent())
-        .map(Path::to_path_buf)
-        .collect::<Vec<_>>();
-    let mut observed_exited = Vec::new();
-    let mut warnings = Vec::new();
-    for process in snapshot {
-        let Some(executable) = process.executable.as_ref() else {
-            continue;
-        };
-        let canonical = std::fs::canonicalize(executable).ok();
-        match classify_managed_process(
-            executable,
-            canonical.as_deref(),
-            &inventory,
-            &paths.root,
-            seed,
-            &managed_roots,
-        ) {
-            ManagedProcessClassification::Verified(managed) => {
-            match terminate_identity_tree_and_observe_empty(
-                process.identity,
-                TerminationPolicy::default(),
-            ) {
-                Ok(evidence) => observed_exited.extend(evidence.observed_exited),
-                Err(error) => warnings.push(SupervisionWarning {
-                    code: "legacy_managed_cleanup_failed".to_string(),
-                    message: format!(
-                        "bounded cleanup of verified managed executable failed: {error}"
-                    ),
-                    identity: Some(process.identity),
-                    executable: canonical.clone(),
-                    release_id: Some(managed.release_id.clone()),
-                    first_observed_at: rfc3339_now(),
-                    last_attempted_at: rfc3339_now(),
-                    attempt_count: 1,
-                }),
-            }
-            }
-            ManagedProcessClassification::Ambiguous => warnings.push(SupervisionWarning {
-                    code: "legacy_process_ownership_ambiguous".to_string(),
-                    message: "process executable was near a managed Capsule but did not match a verified manifest-declared executable; it was not signaled".to_string(),
-                    identity: Some(process.identity),
-                    executable: Some(executable.clone()),
-                    release_id: None,
-                    first_observed_at: rfc3339_now(),
-                    last_attempted_at: rfc3339_now(),
-                    attempt_count: 1,
-                }),
-            ManagedProcessClassification::Unrelated => {}
-        }
-    }
-    persist_legacy_takeover(paths, observed_exited, warnings)
-}
-
-fn classify_managed_process(
-    executable: &Path,
-    canonical: Option<&Path>,
-    inventory: &[ManagedExecutable],
-    state_root: &Path,
-    seed: &CapsuleRecord,
-    executable_parents: &[PathBuf],
-) -> ManagedProcessClassification {
-    if let Some(managed) =
-        canonical.and_then(|candidate| inventory.iter().find(|entry| entry.executable == candidate))
-    {
-        return ManagedProcessClassification::Verified(managed.clone());
-    }
-    if executable_is_under_managed_root(executable, state_root, seed, executable_parents) {
-        ManagedProcessClassification::Ambiguous
-    } else {
-        ManagedProcessClassification::Unrelated
-    }
-}
-
-fn managed_executable_inventory(
-    paths: &LauncherPaths,
-    seed: &CapsuleRecord,
-    target: &CapsuleTarget,
-) -> Vec<ManagedExecutable> {
-    let mut records = vec![seed.clone()];
-    let artifacts = paths.root.join("artifacts");
-    if let Ok(entries) = std::fs::read_dir(&artifacts) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !entry.file_type().is_ok_and(|kind| kind.is_dir())
-                || entry.file_name().to_string_lossy().starts_with('.')
-            {
-                continue;
-            }
-            if let Ok(record) = load_and_verify_capsule(&path, target) {
-                records.push(record);
-            }
-        }
-    }
-    let mut inventory = records
-        .into_iter()
-        .flat_map(|record| {
-            let release_id = record.release_id.clone();
-            let root = record.root.clone();
-            record
-                .manifest
-                .entries
-                .into_iter()
-                .filter_map(move |entry| {
-                    let CapsuleEntry::File {
-                        path,
-                        executable: true,
-                        ..
-                    } = entry
-                    else {
-                        return None;
-                    };
-                    let executable = std::fs::canonicalize(root.join(path)).ok()?;
-                    Some(ManagedExecutable {
-                        release_id: release_id.clone(),
-                        executable,
-                    })
-                })
-        })
-        .collect::<Vec<_>>();
-    inventory.sort_by(|left, right| left.executable.cmp(&right.executable));
-    inventory.dedup();
-    inventory
-}
-
-fn executable_is_under_managed_root(
-    executable: &Path,
-    state_root: &Path,
-    seed: &CapsuleRecord,
-    executable_parents: &[PathBuf],
-) -> bool {
-    executable.starts_with(state_root.join("artifacts"))
-        || executable.starts_with(&seed.root)
-        || executable_parents
-            .iter()
-            .any(|parent| executable.starts_with(parent))
+    persist_legacy_takeover(
+        paths,
+        Vec::new(),
+        vec![SupervisionWarning {
+            code: "legacy_takeover_not_attempted".to_string(),
+            message: "Launcher ownership is limited to its registered direct payload identity; legacy processes were not enumerated or signaled".to_string(),
+            identity: None,
+            executable: None,
+            release_id: None,
+            first_observed_at: rfc3339_now(),
+            last_attempted_at: rfc3339_now(),
+            attempt_count: 1,
+        }],
+    )
 }
 
 fn persist_legacy_takeover(
@@ -572,7 +412,7 @@ fn persist_legacy_takeover(
             if combined_warnings.is_empty()
                 && matches!(
                     &next.supervision,
-                    SupervisionObservation::CooperativeObservedEmpty { .. }
+                    SupervisionObservation::DirectPayloadObservedExited { .. }
                 )
                 && observed_exited.is_empty()
             {
@@ -584,19 +424,6 @@ fn persist_legacy_takeover(
                     observed_at: rfc3339_now(),
                 };
             } else {
-                let identities = combined_warnings
-                    .iter()
-                    .filter_map(|warning| warning.identity)
-                    .collect::<BTreeSet<_>>();
-                let observed_processes: Vec<ProcessRecord> = crate::process::snapshot_processes()
-                    .map(|snapshot| {
-                        snapshot
-                            .into_iter()
-                            .filter(|process| identities.contains(&process.identity))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                prior_processes.extend(observed_processes);
                 prior_processes.sort_by_key(|process| process.identity);
                 prior_processes.dedup_by_key(|process| process.identity);
                 next.supervision = SupervisionObservation::Degraded {
@@ -635,12 +462,7 @@ fn reconcile_active_launch(paths: &LauncherPaths, state: ControlState) -> Result
             Vec::new(),
         );
     };
-    match cleanup_payload(
-        paths,
-        &active.launch_instance_id,
-        payload,
-        active.known_descendants.iter().copied().collect(),
-    ) {
+    match cleanup_payload(payload) {
         Ok(evidence) => complete_generation_stop(paths, active, evidence.observed_exited),
         Err(error) => {
             let reason = format!("prior Runtime generation cleanup failed: {error}");
@@ -769,23 +591,12 @@ fn launch_selected(
         };
     }
 
-    let mut observed_descendants = BTreeSet::new();
     loop {
-        let snapshot = crate::process::snapshot_processes().map_err(|error| {
-            LauncherError::Launch(format!("snapshot payload descendants: {error}"))
-        })?;
-        observed_descendants.extend(crate::process::descendants_of(payload.payload, &snapshot));
-        record_observed_descendants(paths, &launch_instance_id, &observed_descendants)?;
         if let Some(status) = child
             .try_wait()
             .map_err(|error| crate::io_error("observe payload exit", error))?
         {
-            let cleanup = match cleanup_payload(
-                paths,
-                &launch_instance_id,
-                &payload,
-                observed_descendants,
-            ) {
+            let cleanup = match cleanup_payload(&payload) {
                 Ok(cleanup) => cleanup,
                 Err(error) => {
                     let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
@@ -797,7 +608,7 @@ fn launch_selected(
                         )
                     })?;
                     let message = format!(
-                        "payload exited but the observed Runtime generation was not empty: {error}"
+                        "payload exit could not be confirmed for the exact registered identity: {error}"
                     );
                     let observed_processes = observed_generation_processes(active);
                     let warnings =
@@ -849,69 +660,28 @@ fn launch_selected(
 }
 
 fn terminate_direct_child(
-    paths: &LauncherPaths,
-    launch_instance_id: &str,
+    _paths: &LauncherPaths,
+    _launch_instance_id: &str,
     child: &mut std::process::Child,
     payload: &PayloadRegistration,
 ) -> std::result::Result<(), ProcessCleanupError> {
-    let mut known_descendants =
-        snapshot_and_record_descendants(paths, launch_instance_id, payload)?;
     signal_identity_if_exact(payload.payload, libc::SIGTERM)?;
     let term_deadline = Instant::now() + TerminationPolicy::default().term_timeout;
     while Instant::now() < term_deadline {
-        known_descendants.extend(snapshot_and_record_descendants(
-            paths,
-            launch_instance_id,
-            payload,
-        )?);
         if child.try_wait().map_err(ProcessCleanupError::Io)?.is_some() {
-            cleanup_payload(paths, launch_instance_id, payload, known_descendants)?;
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(25));
     }
     child.kill().map_err(ProcessCleanupError::Io)?;
     child.wait().map_err(ProcessCleanupError::Io)?;
-    cleanup_payload(paths, launch_instance_id, payload, known_descendants)?;
     Ok(())
 }
 
-fn snapshot_and_record_descendants(
-    paths: &LauncherPaths,
-    launch_instance_id: &str,
-    payload: &PayloadRegistration,
-) -> std::result::Result<BTreeSet<ProcessIdentity>, ProcessCleanupError> {
-    let snapshot = crate::process::snapshot_processes()?;
-    let descendants = crate::process::descendants_of(payload.payload, &snapshot);
-    record_observed_descendants(paths, launch_instance_id, &descendants)
-        .map_err(|error| ProcessCleanupError::Io(std::io::Error::other(error.to_string())))?;
-    Ok(descendants)
-}
-
 fn cleanup_payload(
-    paths: &LauncherPaths,
-    launch_instance_id: &str,
     payload: &PayloadRegistration,
-    known_descendants: BTreeSet<ProcessIdentity>,
 ) -> std::result::Result<CooperativeCleanupEvidence, ProcessCleanupError> {
-    terminate_and_observe_empty_with_reporter(
-        &TerminationTarget {
-            root: payload.payload,
-            process_group: payload.process_group,
-            additional_root: None,
-            known_descendants,
-        },
-        TerminationPolicy::default(),
-        |tracked| {
-            let descendants = tracked
-                .iter()
-                .copied()
-                .filter(|identity| *identity != payload.payload)
-                .collect::<BTreeSet<_>>();
-            record_observed_descendants(paths, launch_instance_id, &descendants)
-                .map_err(|error| ProcessCleanupError::Io(std::io::Error::other(error.to_string())))
-        },
-    )
+    terminate_identity_and_wait(payload.payload, TerminationPolicy::default())
 }
 
 fn handle_direct_cleanup_failure(
@@ -922,7 +692,7 @@ fn handle_direct_cleanup_failure(
     error: ProcessCleanupError,
 ) -> Result<LauncherError> {
     let message = format!(
-        "{context} did not prove the observed Runtime generation empty: {error}; \
+        "{context} did not prove the exact registered payload identity exited: {error}; \
          the residual is retained as non-gating degraded supervision evidence"
     );
     write_runtime_diagnostic(paths, release_id, 1, &message)?;
@@ -966,7 +736,6 @@ fn reserve_active_launch(
                 spawn_attempt_id: spawn_attempt_id.to_string(),
                 phase: ActiveLaunchPhase::SpawnPlanned,
                 payload_registration: None,
-                known_descendants: Vec::new(),
             });
             Ok(())
         },
@@ -1001,7 +770,6 @@ fn persist_active_launch(
                 spawn_attempt_id: spawn_attempt_id.to_string(),
                 phase: ActiveLaunchPhase::Running,
                 payload_registration: Some(payload.clone()),
-                known_descendants: Vec::new(),
             });
             Ok(())
         },
@@ -1043,64 +811,6 @@ fn record_cleanup_target(
                 }
                 active.phase = ActiveLaunchPhase::Running;
                 active.payload_registration = Some(payload.clone());
-                active.known_descendants.clear();
-                Ok(())
-            },
-        ) {
-            Ok(_) => return Ok(()),
-            Err(LauncherError::Conflict(_)) => continue,
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-fn record_observed_descendants(
-    paths: &LauncherPaths,
-    launch_instance_id: &str,
-    observed_descendants: &BTreeSet<ProcessIdentity>,
-) -> Result<()> {
-    if observed_descendants.is_empty() {
-        return Ok(());
-    }
-    loop {
-        let current = ControlState::load(&paths.control)?
-            .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-        let active = current.active_launch.as_ref().ok_or_else(|| {
-            LauncherError::Conflict("payload launch reservation disappeared".to_string())
-        })?;
-        if active.launch_instance_id != launch_instance_id {
-            return Err(LauncherError::Conflict(
-                "payload launch reservation was replaced".to_string(),
-            ));
-        }
-        let persisted = active
-            .known_descendants
-            .iter()
-            .copied()
-            .collect::<BTreeSet<_>>();
-        if observed_descendants.is_subset(&persisted) {
-            return Ok(());
-        }
-        match cas_update(
-            &paths.control,
-            current.revision,
-            current.executor_epoch,
-            |next| {
-                let active = next.active_launch.as_mut().ok_or_else(|| {
-                    LauncherError::Conflict("payload launch reservation disappeared".to_string())
-                })?;
-                if active.launch_instance_id != launch_instance_id {
-                    return Err(LauncherError::Conflict(
-                        "payload launch reservation was replaced".to_string(),
-                    ));
-                }
-                let mut merged = active
-                    .known_descendants
-                    .iter()
-                    .copied()
-                    .collect::<BTreeSet<_>>();
-                merged.extend(observed_descendants.iter().copied());
-                active.known_descendants = merged.into_iter().collect();
                 Ok(())
             },
         ) {
@@ -1221,6 +931,12 @@ fn complete_generation_stop(
             "cannot complete Runtime generation without durable payload identity".to_string(),
         )
     })?;
+    if observed_identities != BTreeSet::from([generation.payload]) {
+        return Err(LauncherError::Conflict(
+            "cannot complete Runtime generation without observing exactly its direct payload identity"
+                .to_string(),
+        ));
+    }
     let state = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
     cas_update(
@@ -1236,7 +952,8 @@ fn complete_generation_stop(
                 != Some(&generation)
             {
                 return Err(LauncherError::Conflict(
-                    "active Runtime generation changed before observed-empty commit".to_string(),
+                    "active Runtime generation changed before direct payload exit commit"
+                        .to_string(),
                 ));
             }
             if let Some(pending) = &next.pending_selection {
@@ -1249,9 +966,9 @@ fn complete_generation_stop(
             }
             next.active_launch = None;
             if !matches!(&next.supervision, SupervisionObservation::Degraded { .. }) {
-                next.supervision = SupervisionObservation::CooperativeObservedEmpty {
+                next.supervision = SupervisionObservation::DirectPayloadObservedExited {
                     generation: Some(generation.clone()),
-                    observed_identities: observed_identities.iter().copied().collect(),
+                    observed_identities: vec![generation.payload],
                     observed_at: rfc3339_now(),
                 };
             }
@@ -1277,7 +994,7 @@ fn commit_pending_selection(
     };
     if pending.source_generation.as_ref() != stopped_generation {
         return Err(LauncherError::Conflict(
-            "pending selection cannot commit before its source generation is observed empty"
+            "pending selection cannot commit before its source payload identity is observed exited"
                 .to_string(),
         ));
     }
@@ -1439,26 +1156,8 @@ fn merge_degraded_reason(existing: Option<&str>, new_reason: &str) -> String {
 }
 
 fn observed_generation_processes(active: &ActiveLaunchRecord) -> Vec<ProcessRecord> {
-    let generation = RuntimeGeneration::from_active_launch(active);
-    let tracked = active
-        .known_descendants
-        .iter()
-        .copied()
-        .chain(generation.as_ref().map(|generation| generation.payload))
-        .collect::<BTreeSet<_>>();
-    crate::process::snapshot_processes()
-        .map(|snapshot| {
-            snapshot
-                .into_iter()
-                .filter(|record| {
-                    tracked.contains(&record.identity)
-                        || generation
-                            .as_ref()
-                            .is_some_and(|generation| record.pgid == generation.process_group.pgid)
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
+    let _ = active;
+    Vec::new()
 }
 
 fn cleanup_warnings(
@@ -1910,6 +1609,7 @@ mod tests {
     use super::*;
     use crate::control::CapsuleRef;
     use crate::control::TrustedSeed;
+    use crate::CapsuleEntry;
     use sha2::Digest;
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
@@ -2047,7 +1747,6 @@ mod tests {
             spawn_attempt_id: "spawn-1".to_string(),
             phase: ActiveLaunchPhase::SpawnPlanned,
             payload_registration: None,
-            known_descendants: Vec::new(),
         });
         crate::control::write_json_atomic(&paths.control.control, &state).expect("control");
         let identity = crate::PayloadCapsuleIdentity {
@@ -2108,52 +1807,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_process_classification_requires_exact_verified_executable_path() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        let seed = capsule_record(temp.path(), "seed");
-        let managed = ManagedExecutable {
-            release_id: "release-managed".to_string(),
-            executable: paths.root.join("artifacts/a/bin/runtime"),
-        };
-        let inventory = vec![managed.clone()];
-
-        assert_eq!(
-            classify_managed_process(
-                &managed.executable,
-                Some(&managed.executable),
-                &inventory,
-                &paths.root,
-                &seed,
-                &[],
-            ),
-            ManagedProcessClassification::Verified(managed),
-        );
-        assert_eq!(
-            classify_managed_process(
-                &paths.root.join("artifacts/a/bin/unverified-helper"),
-                None,
-                &inventory,
-                &paths.root,
-                &seed,
-                &[],
-            ),
-            ManagedProcessClassification::Ambiguous,
-        );
-        assert_eq!(
-            classify_managed_process(
-                Path::new("/usr/bin/unrelated"),
-                Some(Path::new("/usr/bin/unrelated")),
-                &inventory,
-                &paths.root,
-                &seed,
-                &[],
-            ),
-            ManagedProcessClassification::Unrelated,
-        );
-    }
-
-    #[test]
     fn candidate_selection_preserves_degraded_ledger_when_retiring_unidentified_launch() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
@@ -2183,7 +1836,6 @@ mod tests {
             spawn_attempt_id: "unidentified-spawn".to_string(),
             phase: ActiveLaunchPhase::SpawnPlanned,
             payload_registration: None,
-            known_descendants: Vec::new(),
         });
         state.supervision = SupervisionObservation::Degraded {
             generation: None,
@@ -2420,7 +2072,6 @@ mod tests {
                     pgid: payload.pid,
                 },
             }),
-            known_descendants: Vec::new(),
         });
         state
     }
@@ -2559,7 +2210,6 @@ mod tests {
             spawn_attempt_id: "spawn-1".to_string(),
             phase: ActiveLaunchPhase::SpawnPlanned,
             payload_registration: None,
-            known_descendants: Vec::new(),
         });
 
         gc_unreferenced_external_artifacts_locked(&paths, &state);
@@ -3044,7 +2694,7 @@ mod tests {
     }
 
     #[test]
-    fn reused_payload_pid_without_residuals_is_observed_empty() {
+    fn reused_payload_pid_is_treated_as_the_exact_payload_having_exited() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3066,12 +2716,12 @@ mod tests {
         assert!(reconciled.active_launch.is_none());
         assert!(matches!(
             reconciled.supervision,
-            SupervisionObservation::CooperativeObservedEmpty { .. }
+            SupervisionObservation::DirectPayloadObservedExited { .. }
         ));
     }
 
     #[test]
-    fn missing_payload_without_residuals_is_observed_empty() {
+    fn missing_payload_is_treated_as_the_exact_payload_having_exited() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3106,7 +2756,7 @@ mod tests {
         );
         assert!(matches!(
             reconciled.supervision,
-            SupervisionObservation::CooperativeObservedEmpty { .. }
+            SupervisionObservation::DirectPayloadObservedExited { .. }
         ));
     }
 
@@ -3509,7 +3159,7 @@ mod tests {
     }
 
     #[test]
-    fn observed_empty_commit_rotates_selection_only_after_generation_stop() {
+    fn direct_payload_exit_commit_rotates_selection_after_payload_stop() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3536,7 +3186,7 @@ mod tests {
             state.active_launch.as_ref().expect("active"),
             BTreeSet::from([payload]),
         )
-        .expect("commit observed empty");
+        .expect("commit direct payload exit");
 
         assert!(completed.active_launch.is_none());
         assert!(completed.pending_selection.is_none());
@@ -3554,7 +3204,7 @@ mod tests {
         ));
         assert!(matches!(
             completed.supervision,
-            SupervisionObservation::CooperativeObservedEmpty {
+            SupervisionObservation::DirectPayloadObservedExited {
                 generation: Some(ref observed),
                 ..
             } if observed == &generation
@@ -3562,7 +3212,7 @@ mod tests {
     }
 
     #[test]
-    fn observed_empty_commits_an_armed_same_release_handoff_without_rotating_history() {
+    fn direct_payload_exit_commits_armed_same_release_handoff_without_rotating_history() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3591,7 +3241,6 @@ mod tests {
                     pgid: payload.pid,
                 },
             }),
-            known_descendants: Vec::new(),
         });
         let generation =
             RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
@@ -3638,7 +3287,7 @@ mod tests {
     }
 
     #[test]
-    fn observed_empty_discards_a_candidate_without_handoff_authorization() {
+    fn direct_payload_exit_discards_a_candidate_without_handoff_authorization() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3780,7 +3429,6 @@ mod tests {
             spawn_attempt_id: "spawn-1".to_string(),
             phase: ActiveLaunchPhase::Running,
             payload_registration: Some(payload),
-            known_descendants: vec![child_identity],
         });
         crate::control::write_json_atomic(&paths.control.control, &state)
             .expect("write recoverable generation");
@@ -3790,17 +3438,18 @@ mod tests {
 
         assert!(reconciled.active_launch.is_none());
         assert!(
-            !child_identity.is_alive().expect("observe cleaned child"),
-            "persisted child identity must be reaped even after leader exit"
+            child_identity.is_alive().expect("observe unowned child"),
+            "Launcher must not signal a payload descendant"
         );
+        signal_identity_if_exact(child_identity, libc::SIGKILL).expect("clean up test child");
         assert!(matches!(
             reconciled.supervision,
-            SupervisionObservation::CooperativeObservedEmpty { .. }
+            SupervisionObservation::DirectPayloadObservedExited { .. }
         ));
     }
 
     #[test]
-    fn observed_descendants_are_durable_for_restart_recovery() {
+    fn active_launch_schema_does_not_persist_descendants() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
@@ -3813,30 +3462,17 @@ mod tests {
             &active_state(temp.path(), payload),
         )
         .expect("write active state");
-        let observed = ProcessIdentity {
-            pid: 999_998,
-            start_identity: 2,
-        };
-
-        record_observed_descendants(&paths, "launch-1", &BTreeSet::from([observed]))
-            .expect("record observed descendant");
-
-        let persisted = ControlState::load(&paths.control)
-            .expect("load persisted state")
-            .expect("state")
-            .active_launch
-            .expect("active launch")
-            .known_descendants;
-        assert_eq!(persisted, vec![observed]);
+        let persisted = std::fs::read_to_string(&paths.control.control).expect("read control");
+        assert!(!persisted.contains("knownDescendants"));
     }
 
     #[test]
-    fn direct_cleanup_persists_its_final_descendant_snapshot() {
+    fn direct_cleanup_waits_for_the_exact_payload_identity() {
         let temp = tempfile::tempdir().expect("tempdir");
         let paths = LauncherPaths::new(temp.path().join("state"));
         paths.ensure().expect("paths");
         let mut command = std::process::Command::new("/bin/sh");
-        command.arg("-c").arg("sleep 5 & wait");
+        command.arg("-c").arg("sleep 5");
         unsafe {
             command.pre_exec(|| {
                 if libc::setpgid(0, 0) != 0 {
@@ -3865,30 +3501,9 @@ mod tests {
         )
         .expect("write active state");
 
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let observed = loop {
-            let snapshot = crate::process::snapshot_processes().expect("snapshot");
-            let descendants = crate::process::descendants_of(payload.payload, &snapshot);
-            if let Some(identity) = descendants.iter().next().copied() {
-                break identity;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "shell payload did not create its worker in time"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        };
-
         terminate_direct_child(&paths, "launch-1", &mut child, &payload)
             .expect("terminate direct payload");
-
-        let persisted = ControlState::load(&paths.control)
-            .expect("load persisted state")
-            .expect("state")
-            .active_launch
-            .expect("active launch")
-            .known_descendants;
-        assert_eq!(persisted, vec![observed]);
+        assert!(!payload.payload.is_alive().expect("observe payload"));
     }
 
     #[test]

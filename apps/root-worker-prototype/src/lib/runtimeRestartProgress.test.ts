@@ -417,10 +417,11 @@ test("runtime restart progress projects durable non-gating degraded evidence", (
       connected: false,
       runtimeSupervision: {
         kind: "degraded",
-        reason: "untracked process group member",
+        reason: "direct payload exit could not be confirmed",
         generation: {
           releaseId: "release-old",
           launchInstanceId: "launch-old",
+          payload: { pid: 42, startIdentity: 9001 },
         },
         observedProcesses: [
           {
@@ -432,7 +433,7 @@ test("runtime restart progress projects durable non-gating degraded evidence", (
         warnings: [
           {
             code: "cleanup_residual",
-            message: "untracked process group member",
+            message: "direct payload exit could not be confirmed",
             attemptCount: 1,
           },
         ],
@@ -445,7 +446,7 @@ test("runtime restart progress projects durable non-gating degraded evidence", (
   assert.equal(progress?.status, "degraded");
   assert.equal(progress?.stage, "supervisionDegraded");
   assert.equal(progress?.stageLabel, "Supervision degraded");
-  assert.equal(progress?.reason, "untracked process group member");
+  assert.equal(progress?.reason, "direct payload exit could not be confirmed");
   assert.equal(progress?.releaseId, "release-old");
   assert.equal(progress?.generationId, "launch-old");
   assert.equal(progress?.observedProcessCount, 1);
@@ -497,7 +498,7 @@ test("degraded supervision evidence does not hide an unrelated failed restart", 
   assert.equal(progress, failed);
 });
 
-test("observed-empty supervision cannot complete restart without launcher proof", () => {
+test("direct-payload-exited supervision cannot complete restart without launcher proof", () => {
   const previous = runtimeRestartProgressFromBootstrap({
     recoveredThreadIds: [],
     failedThreadIds: [],
@@ -511,15 +512,13 @@ test("observed-empty supervision cannot complete restart without launcher proof"
     {
       connected: true,
       runtimeSupervision: {
-        kind: "cooperative_observed_empty",
+        kind: "direct_payload_observed_exited",
         generation: {
           releaseId: "release-old",
           launchInstanceId: "launch-old",
+          payload: { pid: 42, startIdentity: 9001 },
         },
-        observedIdentities: [
-          { pid: 42, startIdentity: 9001 },
-          { pid: 43, startIdentity: 9002 },
-        ],
+        observedIdentities: [{ pid: 42, startIdentity: 9001 }],
       },
     },
     previous,
@@ -532,7 +531,7 @@ test("observed-empty supervision cannot complete restart without launcher proof"
   assert.equal(progress?.proofKind, null);
 });
 
-test("stale observed-empty evidence does not complete an active restart", () => {
+test("stale direct-payload-exited evidence does not complete an active restart", () => {
   const active = runtimeRestartProgressFromStatus({
     connected: true,
     runtimeRestart: {
@@ -547,10 +546,11 @@ test("stale observed-empty evidence does not complete an active restart", () => 
     {
       connected: false,
       runtimeSupervision: {
-        kind: "cooperative_observed_empty",
+        kind: "direct_payload_observed_exited",
         generation: {
           releaseId: "release-previous",
           launchInstanceId: "launch-previous",
+          payload: { pid: 42, startIdentity: 9001 },
         },
         observedIdentities: [{ pid: 42, startIdentity: 9001 }],
       },
@@ -564,7 +564,7 @@ test("stale observed-empty evidence does not complete an active restart", () => 
   assert.equal(progress?.stage, "executing");
 });
 
-test("stale observed-empty evidence does not hide a failed restart", () => {
+test("stale direct-payload-exited evidence does not hide a failed restart", () => {
   const failed = runtimeRestartProgressFromBootstrap({
     recoveredThreadIds: [],
     failedThreadIds: ["thread-3"],
@@ -579,10 +579,11 @@ test("stale observed-empty evidence does not hide a failed restart", () => {
     {
       connected: false,
       runtimeSupervision: {
-        kind: "cooperative_observed_empty",
+        kind: "direct_payload_observed_exited",
         generation: {
           releaseId: "release-previous",
           launchInstanceId: "launch-previous",
+          payload: { pid: 42, startIdentity: 9001 },
         },
         observedIdentities: [{ pid: 42, startIdentity: 9001 }],
       },
@@ -594,4 +595,55 @@ test("stale observed-empty evidence does not hide a failed restart", () => {
   assert.equal(progress, failed);
   assert.equal(progress?.status, "failed");
   assert.equal(progress?.stage, "failed");
+});
+
+test("migrated direct-payload-exited projection displays only exact payload evidence", () => {
+  const previous = runtimeRestartProgressFromStatus({
+    connected: true,
+    runtimeSupervision: {
+      kind: "degraded",
+      reason: "historical supervision evidence",
+      observedProcesses: [],
+    },
+  });
+  assert.equal(previous?.status, "degraded");
+
+  const generation = {
+    releaseId: "release-old",
+    launchInstanceId: "launch-old",
+    payload: { pid: 42, startIdentity: 9001 },
+  };
+  const withDescendant = runtimeRestartProgressFromStatus(
+    {
+      connected: true,
+      runtimeSupervision: {
+        kind: "direct_payload_observed_exited",
+        generation,
+        observedIdentities: [
+          generation.payload,
+          { pid: 43, startIdentity: 9002 },
+        ],
+      },
+    },
+    previous,
+  );
+  assert.equal(withDescendant, previous);
+
+  const exact = runtimeRestartProgressFromStatus(
+    {
+      connected: true,
+      runtimeSupervision: {
+        kind: "direct_payload_observed_exited",
+        generation,
+        observedIdentities: [generation.payload],
+      },
+    },
+    previous,
+  );
+  assert.equal(exact?.status, "completed");
+  assert.equal(exact?.stage, "directPayloadObservedExited");
+  assert.equal(
+    exact?.message,
+    "The exact direct Runtime payload identity was observed exited.",
+  );
 });
