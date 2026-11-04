@@ -590,7 +590,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*coordinateActionPoint: CGPoint\?[\s\S]*func visibilityProof\(\)[\s\S]*exactWindowActionRegionVisibility\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestJxaBundleActivation\([\s\S]*processIdentifier: targetPid[\s\S]*freshSelection[\s\S]*kAXRaiseAction[\s\S]*targetProof\.ok && visibility\.ok/,
+    /func activateExactWindowForBoundAction\([\s\S]*coordinateActionPoint: CGPoint\?[\s\S]*func visibilityProof\(\)[\s\S]*exactWindowActionRegionVisibility\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestOpenBundleActivation\([\s\S]*processIdentifier: targetPid[\s\S]*freshSelection[\s\S]*kAXRaiseAction[\s\S]*targetProof\.ok && visibility\.ok/,
   );
   assert.match(
     helperSource,
@@ -611,19 +611,19 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
   assert.match(
     helperSource,
-    /func jxaActivationCandidateIsUnique\([\s\S]*matches\.count == 1[\s\S]*processStartedAtMs == processStartedAtMs/,
+    /func activationCandidateIsUnique\([\s\S]*matches\.count == 1[\s\S]*processStartedAtMs == processStartedAtMs/,
   );
   assert.match(
     helperSource,
-    /func runBoundedJxaActivationProcess\([\s\S]*terminateDeadline = min\(deadline[\s\S]*SIGKILL[\s\S]*guard exited else[\s\S]*fileHandleForReading\.close\(\)[\s\S]*readDataToEndOfFile\(\)/,
+    /func runBoundedOpenActivationProcess\([\s\S]*terminateDeadline = min\(deadline[\s\S]*SIGKILL[\s\S]*guard exited else[\s\S]*fileHandleForReading\.close\(\)[\s\S]*readDataToEndOfFile\(\)/,
   );
   assert.match(
     helperSource,
-    /func activationProcessOutcome\([\s\S]*activation-jxa-automation-permission-denied/,
+    /func activationProcessOutcome\([\s\S]*activation-open-permission-denied/,
   );
   assert.match(
     helperSource,
-    /func requestJxaBundleActivation\([\s\S]*candidate\.activationPolicy == \.regular[\s\S]*jxaActivationCandidateIsUnique\([\s\S]*mcpProcessStartedAtMs\(app\) == processStartedAtMs[\s\S]*explicitWindowId: windowId[\s\S]*coordinateRectsMatch\(geometry, expectedGeometry, tolerance: 0\)[\s\S]*controlledBundleActivationScript/,
+    /func requestOpenBundleActivation\([\s\S]*candidate\.activationPolicy == \.regular[\s\S]*activationCandidateIsUnique\([\s\S]*mcpProcessStartedAtMs\(app\) == processStartedAtMs[\s\S]*explicitWindowId: windowId[\s\S]*coordinateRectsMatch\(geometry, expectedGeometry, tolerance: 0\)[\s\S]*app\.bundleURL\?\.path[\s\S]*executablePath: "\/usr\/bin\/open"/,
   );
   assert.doesNotMatch(
     helperSource,
@@ -631,7 +631,7 @@ test("Swift P2 routing limits activation to fresh bound exact-window leases and 
   );
   assert.match(
     helperSource,
-    /requestJxaBundleActivation\([\s\S]*deadline: Date\(\)\.addingTimeInterval\(1\)[\s\S]*let request: \[String: Any\] = \["jxa": jxaRequest\][\s\S]*latestForeground = currentForegroundTransition\([\s\S]*targetOwnsForeground = latestForeground\.resolution == "target"[\s\S]*targetEverOwnedForeground \|\| targetOwnsForeground[\s\S]*latestForeground\.resolution == "unexpected"[\s\S]*unexpectedForegroundObserved = true[\s\S]*AXUIElementPerformAction\([\s\S]*kAXRaiseAction[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleJxaActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
+    /requestOpenBundleActivation\([\s\S]*deadline: Date\(\)\.addingTimeInterval\(1\)[\s\S]*let request: \[String: Any\] = \["open": openRequest\][\s\S]*latestForeground = currentForegroundTransition\([\s\S]*targetOwnsForeground = latestForeground\.resolution == "target"[\s\S]*targetEverOwnedForeground \|\| targetOwnsForeground[\s\S]*latestForeground\.resolution == "unexpected"[\s\S]*unexpectedForegroundObserved = true[\s\S]*AXUIElementPerformAction\([\s\S]*kAXRaiseAction[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
   );
   assert.match(
     helperSource,
@@ -715,7 +715,7 @@ test("Swift act transactions own controlled activation and one best-effort sourc
   assert.doesNotMatch(helperSource, /activateIgnoringOtherApps/);
   assert.match(
     helperSource,
-    /func mcpCompactActivationStage\([\s\S]*"permissionClassification"[\s\S]*"requestStartMs"[\s\S]*"requestEndMs"[\s\S]*func mcpCompactForegroundLeaseActivation\([\s\S]*for stage in \["jxa"\][\s\S]*"targetEverOwnedForeground"[\s\S]*"systemFocusedPid"[\s\S]*"workspaceFrontmostPid"[\s\S]*"disagreement"[\s\S]*"requestTimeoutMs"[\s\S]*"proofWindowMs"[\s\S]*func mcpCompactActionResult\([\s\S]*foregroundLease\["activation"\][\s\S]*mcpCompactForegroundLeaseActivation/,
+    /func mcpCompactActivationStage\([\s\S]*"permissionClassification"[\s\S]*"requestStartMs"[\s\S]*"requestEndMs"[\s\S]*func mcpCompactForegroundLeaseActivation\([\s\S]*for stage in \["open"\][\s\S]*"targetEverOwnedForeground"[\s\S]*"systemFocusedPid"[\s\S]*"workspaceFrontmostPid"[\s\S]*"disagreement"[\s\S]*"requestTimeoutMs"[\s\S]*"proofWindowMs"[\s\S]*func mcpCompactActionResult\([\s\S]*foregroundLease\["activation"\][\s\S]*mcpCompactForegroundLeaseActivation/,
   );
 });
 
@@ -1083,6 +1083,16 @@ ${hasWindow ? `    let window: NSWindow? = NSWindow(
     processIdentifier = match ? Number(match[1]) : null;
   }
   assert.ok(processIdentifier, "controlled window fixture process did not launch");
+  await focusControlledWindowFixture(processIdentifier);
+  return {
+    bundleIdentifier,
+    fixtureName,
+    processIdentifier,
+    terminate,
+  };
+}
+
+async function focusControlledWindowFixture(processIdentifier) {
   const focused = spawnSync(
     "osascript",
     [
@@ -1096,13 +1106,29 @@ ${hasWindow ? `    let window: NSWindow? = NSWindow(
     0,
     `could not focus fixture process ${processIdentifier}\nstderr:\n${focused.stderr}`,
   );
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  return {
-    bundleIdentifier,
-    fixtureName,
-    processIdentifier,
-    terminate,
-  };
+  const deadline = Date.now() + 5_000;
+  let observedPid = null;
+  let lastError = "";
+  while (Date.now() < deadline) {
+    const frontmost = spawnSync(
+      "osascript",
+      [
+        "-e",
+        'tell application "System Events" to get unix id of first application process whose frontmost is true',
+      ],
+      { encoding: "utf8" },
+    );
+    lastError = frontmost.stderr;
+    observedPid =
+      frontmost.status === 0 ? Number(frontmost.stdout.trim()) : null;
+    if (observedPid === processIdentifier) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail(
+    `fixture process ${processIdentifier} did not become frontmost; observed ${observedPid}; stderr:\n${lastError}`,
+  );
 }
 
 function compileNativeProbe(t) {
@@ -1184,24 +1210,24 @@ struct Probe {
       mainIndex: 0,
       explicitWindowId: 999
     )
-    let jxaCandidates = [
-      JxaActivationCandidateFact(
+    let activationCandidates = [
+      ActivationCandidateFact(
         processIdentifier: 42,
         processStartedAtMs: 100,
         bundleIdentifier: "com.example.target",
         regular: true
       ),
     ]
-    let jxaEligibility: [String: Bool] = [
-      "unique": jxaActivationCandidateIsUnique(
-        jxaCandidates,
+    let activationEligibility: [String: Bool] = [
+      "unique": activationCandidateIsUnique(
+        activationCandidates,
         processIdentifier: 42,
         processStartedAtMs: 100,
         bundleIdentifier: "com.example.target"
       ),
-      "multiple": jxaActivationCandidateIsUnique(
-        jxaCandidates + [
-          JxaActivationCandidateFact(
+      "multiple": activationCandidateIsUnique(
+        activationCandidates + [
+          ActivationCandidateFact(
             processIdentifier: 43,
             processStartedAtMs: 101,
             bundleIdentifier: "com.example.target",
@@ -1212,8 +1238,8 @@ struct Probe {
         processStartedAtMs: 100,
         bundleIdentifier: "com.example.target"
       ),
-      "replaced": jxaActivationCandidateIsUnique(
-        jxaCandidates,
+      "replaced": activationCandidateIsUnique(
+        activationCandidates,
         processIdentifier: 42,
         processStartedAtMs: 999,
         bundleIdentifier: "com.example.target"
@@ -1328,26 +1354,26 @@ struct Probe {
         permissionDenied: false
       ),
     ]
-    let coldJxaProofDeadlineMs = singleJxaActivationProofDeadlineMs(
+    let coldActivationProofDeadlineMs = singleActivationProofDeadlineMs(
       requestEndMs: 900
     )
     let activationTimingChecks: [String: Any] = [
-      "coldDeadlineMs": coldJxaProofDeadlineMs,
+      "coldDeadlineMs": coldActivationProofDeadlineMs,
       "targetAt1500Accepted": activationProofSampleIsInBounds(
         sampleMs: 1_500,
-        proofDeadlineMs: coldJxaProofDeadlineMs
+        proofDeadlineMs: coldActivationProofDeadlineMs
       ),
       "targetAt1899Accepted": activationProofSampleIsInBounds(
         sampleMs: 1_899,
-        proofDeadlineMs: coldJxaProofDeadlineMs
+        proofDeadlineMs: coldActivationProofDeadlineMs
       ),
       "targetAtDeadlineRejected": activationProofSampleIsInBounds(
         sampleMs: 1_900,
-        proofDeadlineMs: coldJxaProofDeadlineMs
+        proofDeadlineMs: coldActivationProofDeadlineMs
       ),
       "targetAfterCapRejected": activationProofSampleIsInBounds(
         sampleMs: 2_201,
-        proofDeadlineMs: singleJxaActivationProofDeadlineMs(
+        proofDeadlineMs: singleActivationProofDeadlineMs(
           requestEndMs: 1_400
         )
       ),
@@ -1374,13 +1400,13 @@ struct Probe {
         unexpectedForegroundObserved: false
       ),
     ]
-    let fakePermission = runBoundedJxaActivationProcess(
+    let fakePermission = runBoundedOpenActivationProcess(
       executablePath: "/bin/sh",
       arguments: ["-c", "echo 'not authorized (-1743) automation' >&2; exit 1"],
       deadline: Date().addingTimeInterval(1)
     )
     let fakeTimeoutStartedAt = Date()
-    let fakeTimeout = runBoundedJxaActivationProcess(
+    let fakeTimeout = runBoundedOpenActivationProcess(
       executablePath: "/bin/sh",
       arguments: [
         "-c",
@@ -2393,10 +2419,10 @@ struct Probe {
         "completedMs": 1_820,
       ],
       "request": [
-        "jxa": [
-          "backend": "jxa-unique-bundle",
+        "open": [
+          "backend": "open-exact-bundle",
           "status": "permission-denied",
-          "code": "activation-jxa-automation-permission-denied",
+          "code": "activation-open-permission-denied",
           "exited": true,
           "permissionClassification": "denied",
           "targetPid": 4242,
@@ -3598,7 +3624,7 @@ struct Probe {
         targetPid: currentProcess.processIdentifier,
         targetWindowId: -1
       ),
-      "jxaEligibility": jxaEligibility,
+      "activationEligibility": activationEligibility,
       "foregroundResolutions": foregroundResolutions,
       "transitionThenConverged": transitionThenConverged,
       "exactRecipientChecks": exactRecipientChecks,
@@ -4063,6 +4089,15 @@ function decodeTargetRef(targetRef) {
   );
 }
 
+function decodeComponentRefFingerprint(componentRef) {
+  const prefix = "cua-component-v1.";
+  assert.ok(componentRef.startsWith(prefix));
+  const [payload] = componentRef.slice(prefix.length).split(".");
+  return JSON.parse(
+    Buffer.from(payload, "base64url").toString("utf8"),
+  ).fingerprint;
+}
+
 function encodeTargetRef(payload) {
   return `cua-target-v1.${Buffer.from(
     JSON.stringify(payload),
@@ -4135,7 +4170,7 @@ test("Swift MCP target descriptors are cross-process, expiring, and freshly reva
   assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|eval\(/i);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*requestJxaBundleActivation\([\s\S]*let request: \[String: Any\] = \["jxa": jxaRequest\][\s\S]*func proveExactTarget\(untilElapsedMs deadlineMs: Int\)[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleJxaActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
+    /func activateExactWindowForBoundAction\([\s\S]*requestOpenBundleActivation\([\s\S]*let request: \[String: Any\] = \["open": openRequest\][\s\S]*func proveExactTarget\(untilElapsedMs deadlineMs: Int\)[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
   );
   const activationSource = helperSource.slice(
     helperSource.indexOf("func activateExactWindowForBoundAction("),
@@ -4144,6 +4179,48 @@ test("Swift MCP target descriptors are cross-process, expiring, and freshly reva
   assert.doesNotMatch(
     activationSource,
     /requestApplicationActivation|requestSystemEventsActivation|activationCanTryNextBackend/,
+  );
+});
+
+test("Swift scope acquisition is side-effect free and act owns foreground fallback", () => {
+  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
+  const startSource = helperSource.slice(
+    helperSource.indexOf("private func startScope("),
+    helperSource.indexOf("private func actScope("),
+  );
+  assert.match(startSource, /session\.status = "ready"/);
+  assert.match(startSource, /"openIntent": false/);
+  assert.match(startSource, /"openCommitted": false/);
+  assert.doesNotMatch(startSource, /Process\(\)|\/usr\/bin\/open|startScopeWatcher\(/);
+  const actStart = helperSource.indexOf("private func actScope(");
+  const actSource = helperSource.slice(
+    actStart,
+    helperSource.indexOf("private func requestStop(", actStart),
+  );
+  assert.match(actSource, /allowForegroundActivation: true/);
+  assert.doesNotMatch(
+    actSource,
+    /Foreground input requires an exact-ready Computer Use scope/,
+  );
+  assert.match(
+    helperSource,
+    /func mcpActionNeedsForegroundFallback\([\s\S]*\["type", "typeText", "key", "pressKey", "hotkey", "paste"\][\s\S]*actionType == "click"[\s\S]*hitTestExactWindowTarget\([\s\S]*case \.noActionableContent, \.trustedOverlayCover:[\s\S]*return true[\s\S]*case \.actionable, \.rejected:[\s\S]*return false/,
+  );
+  assert.match(
+    helperSource,
+    /func requestOpenBundleActivation\([\s\S]*app\.bundleURL\?\.path[\s\S]*executablePath: "\/usr\/bin\/open"[\s\S]*arguments: \[bundlePath\]/,
+  );
+  const runActionSource = helperSource.slice(
+    helperSource.indexOf("func mcpRunAction("),
+    helperSource.indexOf("func scopeActionRequiresForeground("),
+  );
+  assert.ok(
+    runActionSource.indexOf('observeMcpSession(session, reason: "pre-action")') <
+      runActionSource.indexOf("mcpValidateBindingGuard(bindingGuard, session: session)"),
+  );
+  assert.ok(
+    runActionSource.indexOf("mcpValidateBindingGuard(bindingGuard, session: session)") <
+      runActionSource.indexOf("mcpActionNeedsForegroundFallback("),
   );
 });
 
@@ -4239,7 +4316,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
   assert.equal(actTool.annotations.destructiveHint, true);
   assert.equal(actTool.annotations.openWorldHint, true);
   assert.deepEqual(stopTool.inputSchema.required, ["scopeRef"]);
-  assert.match(actTool.description, /never implicitly activates an app/);
+  assert.match(actTool.description, /may activate the exact target immediately before dispatch/);
   assert.match(startTool.description, /persistent exact-window frame/);
   const inventory = responses[2].result.structuredContent.inventory;
   assert.equal(inventory.targetCapabilityTtlMs, 60_000);
@@ -4512,13 +4589,10 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       "DelayedTargetFixture",
       { reopenDelaySeconds: 9 },
     );
-    spawnSync("open", ["-a", "Finder"], { encoding: "utf8" });
-    spawnSync(
-      "osascript",
-      ["-e", 'tell application "Finder" to activate'],
-      { encoding: "utf8" },
+    const foregroundSourceFixture = await launchControlledWindowFixture(
+      t,
+      "ForegroundSourceFixture",
     );
-    await new Promise((resolve) => setTimeout(resolve, 500));
     const [beforeInventoryResponse] = await callSwiftMcp(
       binaryPath,
       [{
@@ -4541,8 +4615,8 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       { encoding: "utf8" },
     );
     assert.equal(sourcePidResult.status, 0, sourcePidResult.stderr);
-    const sourcePid = Number(sourcePidResult.stdout.trim());
-    assert.ok(Number.isInteger(sourcePid) && sourcePid > 0);
+    const sourcePid = foregroundSourceFixture.processIdentifier;
+    assert.equal(Number(sourcePidResult.stdout.trim()), sourcePid);
     assert.notEqual(sourcePid, fixture.processIdentifier);
     const chainTarget = beforeInventory.apps
       .find((app) => app.processIdentifier === fixture.processIdentifier)
@@ -4595,6 +4669,32 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       observeResponse.result.structuredContent.permissions,
       undefined,
     );
+    const [buttonObserveResponse] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.observe",
+          arguments: { scopeRef: chainScopeRef, query: "Harmless Button" },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    const buttonComponentRef =
+      buttonObserveResponse.result.structuredContent.matches
+        ?.find((match) => typeof match.componentRef === "string")
+        ?.componentRef;
+    assert.equal(typeof buttonComponentRef, "string");
+    const buttonBounds =
+      decodeComponentRefFingerprint(buttonComponentRef).relativeBounds;
+    const chainDescriptor = decodeTargetRef(chainTarget.targetRef);
+    const buttonPoint = {
+      x: chainDescriptor.geometry.x + buttonBounds.x + buttonBounds.width / 2,
+      y: chainDescriptor.geometry.y + buttonBounds.y + buttonBounds.height / 2,
+    };
 
     const [actResponse] = await callSwiftMcp(
       binaryPath,
@@ -4649,6 +4749,143 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     assert.equal(
       Number(afterActForegroundResult.stdout.trim()),
       sourcePid,
+    );
+
+    const [backgroundAxClick] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.act",
+          arguments: {
+            scopeRef: chainScopeRef,
+            action: { type: "click", x: buttonPoint.x, y: buttonPoint.y },
+          },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(backgroundAxClick.error, undefined, JSON.stringify(backgroundAxClick));
+    assert.equal(backgroundAxClick.result.structuredContent.status, "completed");
+    assert.equal(backgroundAxClick.result.structuredContent.activation, undefined);
+    const afterAxClickForeground = spawnSync(
+      "osascript",
+      [
+        "-e",
+        'tell application "System Events" to get unix id of first application process whose frontmost is true',
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(afterAxClickForeground.status, 0, afterAxClickForeground.stderr);
+    assert.equal(Number(afterAxClickForeground.stdout.trim()), sourcePid);
+
+    const blankPoint = {
+      x: chainDescriptor.geometry.x + chainDescriptor.geometry.width - 30,
+      y: chainDescriptor.geometry.y + chainDescriptor.geometry.height - 60,
+    };
+    const [backgroundCoordinateClick] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.act",
+          arguments: {
+            scopeRef: chainScopeRef,
+            action: { type: "click", x: blankPoint.x, y: blankPoint.y },
+          },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(
+      backgroundCoordinateClick.error,
+      undefined,
+      JSON.stringify(backgroundCoordinateClick),
+    );
+    assert.equal(
+      backgroundCoordinateClick.result.structuredContent.status,
+      "completed",
+    );
+    assert.equal(
+      backgroundCoordinateClick.result.structuredContent.activation.activated,
+      true,
+    );
+    const foregroundClickResult = spawnSync(
+      "osascript",
+      [
+        "-e",
+        'tell application "System Events" to get unix id of first application process whose frontmost is true',
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(foregroundClickResult.status, 0, foregroundClickResult.stderr);
+    assert.equal(
+      Number(foregroundClickResult.stdout.trim()),
+      fixture.processIdentifier,
+    );
+    const [foregroundCoordinateClick] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.act",
+          arguments: {
+            scopeRef: chainScopeRef,
+            action: { type: "click", x: blankPoint.x, y: blankPoint.y },
+          },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(
+      foregroundCoordinateClick.error,
+      undefined,
+      JSON.stringify(foregroundCoordinateClick),
+    );
+    assert.equal(foregroundCoordinateClick.result.structuredContent.status, "completed");
+    assert.equal(
+      foregroundCoordinateClick.result.structuredContent.activation.activated,
+      false,
+    );
+    await focusControlledWindowFixture(sourcePid);
+    const [backgroundAxClickAfterFallback] = await callSwiftMcp(
+      binaryPath,
+      [{
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "computer.act",
+          arguments: {
+            scopeRef: chainScopeRef,
+            action: { type: "click", x: buttonPoint.x, y: buttonPoint.y },
+          },
+        },
+      }],
+      ["mcp-server"],
+      { env: chainEnv },
+    );
+    assert.equal(
+      backgroundAxClickAfterFallback.error,
+      undefined,
+      JSON.stringify(backgroundAxClickAfterFallback),
+    );
+    assert.equal(
+      backgroundAxClickAfterFallback.result.structuredContent.status,
+      "completed",
+    );
+    assert.equal(
+      backgroundAxClickAfterFallback.result.structuredContent.activation,
+      undefined,
     );
 
     const originalControllerGeneration = chainAdmission.controllerGeneration;
@@ -4754,13 +4991,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       true,
     );
 
-    spawnSync("open", ["-a", "Finder"], { encoding: "utf8" });
-    spawnSync(
-      "osascript",
-      ["-e", 'tell application "Finder" to activate'],
-      { encoding: "utf8" },
-    );
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await focusControlledWindowFixture(sourcePid);
     const [delayedInventoryResponse] = await callSwiftMcp(
       binaryPath,
       [{
@@ -4780,7 +5011,6 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
         .flatMap((app) => app.windows)
         .find((window) => typeof window.targetRef === "string");
     assert.ok(delayedTarget?.targetRef);
-    const delayedStartedAt = Date.now();
     const [delayedStartResponse] = await callSwiftMcp(
       binaryPath,
       [{
@@ -4800,7 +5030,19 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     );
     const delayedScopeRef =
       delayedStartResponse.result.structuredContent.scopeRef;
-    assert.equal(delayedStartResponse.result.structuredContent.state, "activating");
+    assert.equal(delayedStartResponse.result.structuredContent.state, "ready");
+    assert.equal(delayedStartResponse.result.structuredContent.openIntent, false);
+    assert.equal(delayedStartResponse.result.structuredContent.openCommitted, false);
+    const delayedStartForegroundResult = spawnSync(
+      "osascript",
+      [
+        "-e",
+        'tell application "System Events" to get unix id of first application process whose frontmost is true',
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(delayedStartForegroundResult.status, 0);
+    assert.equal(Number(delayedStartForegroundResult.stdout.trim()), sourcePid);
     const [delayedStopResponse] = await callSwiftMcp(
       binaryPath,
       [{
@@ -4822,82 +5064,7 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
     );
     assert.equal(delayedStopResponse.result.structuredContent.state, "stopped");
     assert.equal(delayedStopResponse.result.structuredContent.terminal, true);
-    assert.equal(
-      delayedStopResponse.result.structuredContent.cleanup.status,
-      "unresolved",
-    );
-    const delayedSourceStatus =
-      delayedStopResponse.result.structuredContent.cleanup.sourceStatus;
-    assert.ok(
-      delayedSourceStatus === "captured" ||
-        delayedSourceStatus === "unavailable",
-      delayedSourceStatus,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 6_500));
-    const preTransitionCleanup = readScopeLease(leasePath).cleanupGuard;
-    assert.equal(preTransitionCleanup?.pollingStatus, "active");
-
-    let delayedCleanup = null;
-    const delayedDeadline = Date.now() + 15_000;
-    while (Date.now() < delayedDeadline) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      delayedCleanup = readScopeLease(leasePath).cleanupGuard;
-      if (
-        delayedCleanup == null ||
-        delayedCleanup.pollingStatus === "suspended"
-      ) {
-        break;
-      }
-    }
-    assert.ok(
-      Date.now() - delayedStartedAt > 6_000,
-      "late target must remain recoverable beyond six seconds",
-    );
-    if (delayedSourceStatus === "captured") {
-      assert.equal(
-        delayedCleanup,
-        null,
-        `late committed open cleanup did not complete: ${JSON.stringify(delayedCleanup)}`,
-      );
-    } else {
-      assert.equal(delayedCleanup?.sourceStatus, "unavailable");
-      assert.equal(delayedCleanup?.status, "unresolved");
-      assert.equal(delayedCleanup?.state, "reconciliation");
-      assert.equal(delayedCleanup?.pollingStatus, "suspended");
-      assert.equal(delayedCleanup?.restorationPhase, "failed");
-      assert.equal(
-        delayedCleanup?.restoration?.reason,
-        "source-window-lease-unavailable",
-      );
-      assert.equal(
-        delayedCleanup?.reason,
-        "source-restoration-unconfirmed",
-      );
-    }
-    if (delayedSourceStatus === "captured") {
-      const settledForegroundResult = spawnSync(
-        "osascript",
-        [
-          "-e",
-          'tell application "System Events" to get unix id of first application process whose frontmost is true',
-        ],
-        { encoding: "utf8" },
-      );
-      assert.equal(
-        settledForegroundResult.status,
-        0,
-        settledForegroundResult.stderr,
-      );
-      const settledForegroundPid = Number(
-        settledForegroundResult.stdout.trim(),
-      );
-      assert.equal(
-        settledForegroundPid,
-        sourcePid,
-        "late open must restore the captured foreground source",
-      );
-      assert.notEqual(settledForegroundPid, delayedFixture.processIdentifier);
-    }
+    assert.equal(delayedStopResponse.result.structuredContent.cleanup, undefined);
 
     await scopeController.forceClose();
     leasePath = path.join(chainRoot, "quit-scope.json");
@@ -4990,121 +5157,59 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       ["mcp-server"],
       { env: chainEnv },
     );
-    assert.equal(quitStartResponse.result.structuredContent.state, "activating");
+    assert.equal(quitStartResponse.result.structuredContent.state, "ready");
+    assert.equal(quitStartResponse.result.structuredContent.openIntent, false);
+    assert.equal(quitStartResponse.result.structuredContent.openCommitted, false);
     const quitScopeRef = quitStartResponse.result.structuredContent.scopeRef;
-    assert.equal(readScopeAuthority(leasePath).state, "activating");
+    assert.equal(readScopeAuthority(leasePath).state, "ready");
+    const quitStartForegroundResult = spawnSync(
+      "osascript",
+      [
+        "-e",
+        'tell application "System Events" to get unix id of first application process whose frontmost is true',
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(quitStartForegroundResult.status, 0);
+    assert.equal(
+      Number(quitStartForegroundResult.stdout.trim()),
+      quitSourceFixture.processIdentifier,
+    );
     const quitTakeover = await scopeController.prepareQuitTakeover();
     assert.equal(quitTakeover.acknowledged, true);
     assert.equal(quitTakeover.terminal, true);
-    assert.equal(quitTakeover.recoveryRequired, true);
-    assert.equal(quitTakeover.disposition, "durable-quit-takeover");
+    assert.equal(quitTakeover.recoveryRequired, false);
+    assert.equal(quitTakeover.disposition, "terminal-clean");
     assert.equal(quitTakeover.preparation.flushed, true);
     assert.equal(quitTakeover.preparation.takeoverDurable, true);
-    assert.equal(quitTakeover.preparation.recoveryRequired, true);
-    const quitEnvelope = readScopeLease(leasePath);
-    assert.equal(quitEnvelope.version, 2);
-    assert.equal(quitEnvelope.authority, null);
-    assert.equal(
-      quitEnvelope.terminalTombstone.scopeRef,
-      quitScopeRef,
-    );
-    assert.equal(quitEnvelope.cleanupGuard.originalScopeRef, quitScopeRef);
-    assert.equal(quitEnvelope.cleanupGuard.status, "unresolved");
-    assert.equal(quitEnvelope.cleanupGuard.sourceStatus, "captured");
-    assert.equal(
-      typeof quitEnvelope.cleanupGuard.source.processStartedAtMs,
-      "number",
-    );
+    assert.equal(quitTakeover.preparation.recoveryRequired, false);
     assert.deepEqual(
       await scopeController.closeAfterTakeover(quitTakeover),
       {
         closed: true,
-        disposition: "durable-quit-takeover",
+        disposition: "terminal-clean",
       },
     );
-    assert.equal(fs.existsSync(leasePath), true);
-
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    const takeoverAdmission = await scopeController.start();
-    assert.equal(takeoverAdmission.mode, "ready");
-    assert.equal(takeoverAdmission.recovery.status, "cleanup-unresolved");
-    assert.equal(
-      takeoverAdmission.recovery.cleanup.originalScopeRef,
-      quitScopeRef,
-    );
-    const takeoverObserve = await scopeController.request("observe", {
-      scopeRef: quitScopeRef,
-    });
-    assert.equal(takeoverObserve.state, "stopped");
-    assert.equal(takeoverObserve.terminal, true);
-    assert.equal(takeoverObserve.recoveryRequired, true);
-    await assert.rejects(
-      scopeController.request("act", {
-        scopeRef: quitScopeRef,
-        action: { type: "setText", query: "Harmless Field", text: "blocked" },
-      }),
-      (error) => error.code === -32010,
-    );
-    await assert.rejects(
-      scopeController.request("start", {
-        targetRef: quitTarget.targetRef,
-        prepareForeground: true,
-      }),
-      (error) => error.code === -32010,
-    );
-    const cleanupRestartGate =
-      await scopeController.request("prepareRestart", {});
-    assert.equal(cleanupRestartGate.blocked, false);
-    assert.equal(cleanupRestartGate.cleanupHandoffDurable, true);
-    const takeoverStop = await scopeController.request("stop", {
-      scopeRef: quitScopeRef,
-    });
-    assert.equal(takeoverStop.terminal, true);
-    assert.equal(takeoverStop.idempotent, true);
-    assert.equal(takeoverStop.recoveryRequired, true);
-    let takeoverSettled = false;
-    let finalTakeoverObservation = null;
-    const takeoverDeadline = Date.now() + 15_000;
-    while (!takeoverSettled && Date.now() < takeoverDeadline) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      finalTakeoverObservation = await scopeController.request("observe", {
-        scopeRef: quitScopeRef,
-      });
-      takeoverSettled =
-        finalTakeoverObservation.state === "stopped" &&
-        (
-          readScopeLease(leasePath).cleanupGuard == null ||
-          readScopeLease(leasePath).cleanupGuard.pollingStatus === "suspended"
-        );
-    }
-    assert.equal(
-      takeoverSettled,
-      true,
-      JSON.stringify({
-        observation: finalTakeoverObservation,
-        lease: fs.existsSync(leasePath)
-          ? JSON.parse(fs.readFileSync(leasePath, "utf8"))
-          : null,
-      }),
-    );
-    const recoveryEnvelope = readScopeLease(leasePath);
-    assert.equal(recoveryEnvelope.authority, null);
-    if (recoveryEnvelope.cleanupGuard != null) {
-      assert.equal(recoveryEnvelope.cleanupGuard.status, "unresolved");
-      assert.equal(
-        recoveryEnvelope.cleanupGuard.pollingStatus,
-        "suspended",
-      );
-    }
-    await scopeController.forceClose();
     fs.rmSync(leasePath, { force: true });
-    spawnSync("open", ["-a", "Finder"], { encoding: "utf8" });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await focusControlledWindowFixture(sourcePid);
 
+    const syntheticCleanupIdentity = {
+      bundleIdentifier: descriptor.bundleIdentifier,
+      pid: descriptor.pid,
+      processStartedAtMs: descriptor.processStartedAtMs,
+      windowId: descriptor.windowId,
+      geometry: descriptor.geometry,
+    };
+    const syntheticCleanupSource = {
+      ...syntheticCleanupIdentity,
+      identityKind: "window",
+    };
+    const quitEnvelope = {
+      cleanupGuard: {
+        identity: syntheticCleanupIdentity,
+        source: syntheticCleanupSource,
+      },
+    };
     const legacyScopeRef =
       "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
     const legacyRecord = {
@@ -5362,12 +5467,19 @@ test("Swift native Computer Use helper serves MCP tools over stdio", async (t) =
       })).terminal,
       true,
     );
-    await assert.rejects(
-      scopeController.request("start", {
-        targetRef: guardedTarget.targetRef,
-        prepareForeground: true,
-      }),
-      (error) => error.code === -32010,
+    const guardedCompatibilityStart = await scopeController.request("start", {
+      targetRef: guardedTarget.targetRef,
+      prepareForeground: true,
+    });
+    assert.equal(guardedCompatibilityStart.state, "ready");
+    assert.equal(guardedCompatibilityStart.openIntent, false);
+    assert.equal(guardedCompatibilityStart.openCommitted, false);
+    assert.equal(guardedCompatibilityStart.foregroundDisabled, true);
+    assert.equal(
+      (await scopeController.request("stop", {
+        scopeRef: guardedCompatibilityStart.scopeRef,
+      })).terminal,
+      true,
     );
     const guardedRestart = await scopeController.request("prepareRestart", {});
     assert.equal(guardedRestart.blocked, false);
@@ -5767,7 +5879,7 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     output.staleSourceRestoration.reason,
     "source-process-identity-stale",
   );
-  assert.deepEqual(output.jxaEligibility, {
+  assert.deepEqual(output.activationEligibility, {
     multiple: false,
     replaced: false,
     unique: true,
@@ -6041,15 +6153,15 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     systemFocusedPid: 7,
     workspaceFrontmostPid: 4242,
   });
-  assert.deepEqual(Object.keys(activation.stages), ["jxa"]);
-  assert.equal(activation.stages.jxa.status, "permission-denied");
+  assert.deepEqual(Object.keys(activation.stages), ["open"]);
+  assert.equal(activation.stages.open.status, "permission-denied");
   assert.equal(
-    activation.stages.jxa.code,
-    "activation-jxa-automation-permission-denied",
+    activation.stages.open.code,
+    "activation-open-permission-denied",
   );
-  assert.equal(activation.stages.jxa.permissionClassification, "denied");
-  assert.equal(activation.stages.jxa.requestStartMs, 0);
-  assert.equal(activation.stages.jxa.requestEndMs, 820);
+  assert.equal(activation.stages.open.permissionClassification, "denied");
+  assert.equal(activation.stages.open.requestStartMs, 0);
+  assert.equal(activation.stages.open.requestEndMs, 820);
   assert.deepEqual(activation.timing, {
     completedMs: 1820,
     firstTargetObservedMs: 1640,
