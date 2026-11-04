@@ -37,13 +37,6 @@ pub(crate) struct McpServerMetadata {
 
 impl From<&EffectiveMcpServer> for McpServerMetadata {
     fn from(server: &EffectiveMcpServer) -> Self {
-        if server.packaged_computer_use_observation().is_some() {
-            return Self {
-                pollutes_memory: true,
-                origin: Some(McpServerOrigin::Stdio),
-                supports_parallel_tool_calls: false,
-            };
-        }
         match server.configured_config() {
             Some(config) => Self {
                 pollutes_memory: true,

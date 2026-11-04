@@ -18,8 +18,6 @@ use futures::future::BoxFuture;
 use mcp_service_api::SharedMcpAuthHeaderProvider;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
-use mcp_types::ObservedComputerUseCapsuleEntry;
-use mcp_types::PackagedComputerUse;
 use oauth2::TokenResponse;
 use reqwest::header::AUTHORIZATION;
 use reqwest::header::HeaderMap;
@@ -67,12 +65,10 @@ use crate::in_process_transport::InProcessTransportFactory;
 use crate::load_oauth_tokens;
 use crate::oauth::OAuthPersistor;
 use crate::oauth::StoredOAuthTokens;
-use crate::stdio_server_launcher::PackagedComputerUseConnectionState;
 use crate::stdio_server_launcher::StdioServerCommand;
 use crate::stdio_server_launcher::StdioServerLauncher;
 use crate::stdio_server_launcher::StdioServerProcessHandle;
 use crate::stdio_server_launcher::StdioServerTransport;
-use crate::stdio_server_launcher::launch_packaged_computer_use;
 use crate::utils::apply_default_headers;
 use crate::utils::build_default_headers;
 use codex_config_types::OAuthCredentialsStoreMode;
@@ -112,10 +108,6 @@ enum TransportRecipe {
     Stdio {
         command: StdioServerCommand,
         launcher: Arc<dyn StdioServerLauncher>,
-    },
-    PackagedComputerUse {
-        observation: ObservedComputerUseCapsuleEntry,
-        connection_state: PackagedComputerUseConnectionState,
     },
     StreamableHttp {
         server_name: String,
@@ -271,7 +263,6 @@ pub struct ListToolsWithConnectorIdResult {
 pub struct RmcpClient {
     state: Mutex<ClientState>,
     stdio_process: Option<StdioServerProcessHandle>,
-    packaged_computer_use: Option<PackagedComputerUseConnectionState>,
     transport_recipe: TransportRecipe,
     initialize_context: Mutex<Option<InitializeContext>>,
     session_recovery_lock: Semaphore,
@@ -292,7 +283,6 @@ impl RmcpClient {
                 transport: Some(transport),
             }),
             stdio_process: None,
-            packaged_computer_use: None,
             transport_recipe,
             initialize_context: Mutex::new(None),
             session_recovery_lock: Semaphore::new(/*permits*/ 1),
@@ -327,35 +317,6 @@ impl RmcpClient {
                 transport: Some(transport),
             }),
             stdio_process,
-            packaged_computer_use: None,
-            transport_recipe,
-            initialize_context: Mutex::new(None),
-            session_recovery_lock: Semaphore::new(/*permits*/ 1),
-            elicitation_pause_state: ElicitationPauseState::new(),
-        })
-    }
-
-    pub async fn new_packaged_computer_use_client(
-        observation: ObservedComputerUseCapsuleEntry,
-    ) -> io::Result<Self> {
-        let connection_state = Arc::new(std::sync::Mutex::new(None));
-        let transport_recipe = TransportRecipe::PackagedComputerUse {
-            observation,
-            connection_state: Arc::clone(&connection_state),
-        };
-        let transport = Self::create_pending_transport(&transport_recipe)
-            .await
-            .map_err(io::Error::other)?;
-        let stdio_process = match &transport {
-            PendingTransport::Stdio { transport } => Some(transport.process_handle()),
-            _ => None,
-        };
-        Ok(Self {
-            state: Mutex::new(ClientState::Connecting {
-                transport: Some(transport),
-            }),
-            stdio_process,
-            packaged_computer_use: Some(connection_state),
             transport_recipe,
             initialize_context: Mutex::new(None),
             session_recovery_lock: Semaphore::new(/*permits*/ 1),
@@ -390,7 +351,6 @@ impl RmcpClient {
                 transport: Some(transport),
             }),
             stdio_process: None,
-            packaged_computer_use: None,
             transport_recipe,
             initialize_context: Mutex::new(None),
             session_recovery_lock: Semaphore::new(/*permits*/ 1),
@@ -433,7 +393,6 @@ impl RmcpClient {
             Ok(connected) => connected,
             Err(error) => {
                 if let Some(process) = &self.stdio_process {
-                    process.invalidate();
                     let _ = process.terminate().await;
                 }
                 return Err(error);
@@ -737,27 +696,6 @@ impl RmcpClient {
         drop(previous_state);
     }
 
-    pub async fn packaged_computer_use(&self) -> Option<PackagedComputerUse> {
-        if !matches!(*self.state.lock().await, ClientState::Ready { .. }) {
-            return None;
-        }
-        let state = self.packaged_computer_use.as_ref()?;
-        let fact = state.lock().ok()?.clone()?;
-        let identity = runtime_launcher::ProcessIdentity {
-            pid: fact.process.pid,
-            start_identity: fact.process.start_identity,
-        };
-        match identity.is_alive() {
-            Ok(true) => Some(fact),
-            Ok(false) | Err(_) => {
-                if let Ok(mut current) = state.lock() {
-                    *current = None;
-                }
-                None
-            }
-        }
-    }
-
     /// This should be called after every tool call so that if a given tool call triggered
     /// a refresh of the OAuth tokens, they are persisted.
     async fn persist_oauth_tokens(&self) {
@@ -786,15 +724,6 @@ impl RmcpClient {
             }
             TransportRecipe::Stdio { command, launcher } => {
                 let transport = launcher.launch(command.clone()).await?;
-                Ok(PendingTransport::Stdio { transport })
-            }
-            TransportRecipe::PackagedComputerUse {
-                observation,
-                connection_state,
-            } => {
-                let transport =
-                    launch_packaged_computer_use(observation.clone(), Arc::clone(connection_state))
-                        .await?;
                 Ok(PendingTransport::Stdio { transport })
             }
             TransportRecipe::StreamableHttp {

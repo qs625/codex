@@ -3360,7 +3360,6 @@ dependencies = [
  "protocol",
  "reqwest",
  "rmcp",
- "runtime-launcher",
  "serde",
  "serde_json",
  "serial_test",
@@ -4205,7 +4204,6 @@ dependencies = [
  "prost 0.14.3",
  "protocol",
  "rollout-api",
- "runtime-launcher",
  "serde",
  "serde_ignored",
  "serde_json",
@@ -8689,6 +8687,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "ts-rs",
+ "url",
 ]
 
 [[package]]

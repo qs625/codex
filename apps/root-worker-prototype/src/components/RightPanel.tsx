@@ -2276,7 +2276,9 @@ function RuntimeRestartProgressCard({
     progress.supervisionKind === "degraded"
       ? ["Warnings", String(progress.warningCount ?? 0)]
       : null,
-    progress.supervisionKind === "cooperative_observed_empty" ||
+    progress.supervisionKind === "direct_payload_observed_exited"
+      ? ["Direct payload exited", "Yes"]
+      : null,
     progress.supervisionKind === "legacy_takeover_complete"
       ? ["Observed exited", String(progress.observedIdentityCount ?? 0)]
       : null,

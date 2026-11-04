@@ -4279,7 +4279,7 @@ test("renders durable non-gating Runtime supervision evidence", () => {
       stage: "supervisionDegraded",
       stageLabel: "Supervision degraded",
       message: "Availability continued with cleanup warnings.",
-      reason: "untracked process group member",
+      reason: "direct payload exit could not be confirmed",
       activationId: null,
       releaseId: "release-old",
       supervisionKind: "degraded",
@@ -4291,12 +4291,31 @@ test("renders durable non-gating Runtime supervision evidence", () => {
 
   assert.match(degradedMarkup, /Supervision degraded/);
   assert.match(degradedMarkup, /Available with warnings/);
-  assert.match(degradedMarkup, /untracked process group member/);
+  assert.match(degradedMarkup, /direct payload exit could not be confirmed/);
   assert.match(degradedMarkup, /launch-old/);
   assert.match(degradedMarkup, /Observed processes/);
   assert.match(degradedMarkup, /Warnings/);
   assert.match(degradedMarkup, />2</);
   assert.match(degradedMarkup, />1</);
+
+  const exitedMarkup = renderRightPanel(makeThread([]), "skills", null, {
+    runtimeRestartProgress: makeRuntimeRestartProgress({
+      status: "completed",
+      stage: "directPayloadObservedExited",
+      stageLabel: "Direct Runtime payload exited",
+      message: "The exact direct Runtime payload identity was observed exited.",
+      activationId: null,
+      releaseId: "release-old",
+      supervisionKind: "direct_payload_observed_exited",
+      generationId: "launch-old",
+      observedIdentityCount: 1,
+    }),
+  });
+
+  assert.match(exitedMarkup, /Direct Runtime payload exited/);
+  assert.match(exitedMarkup, /exact direct Runtime payload identity/);
+  assert.match(exitedMarkup, /Direct payload exited/);
+  assert.doesNotMatch(exitedMarkup, /Observed processes/);
 });
 
 test("renders schedule agenda with an overall disclosure header", () => {

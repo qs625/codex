@@ -1,16 +1,12 @@
 const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
+const http = require("node:http");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { pathToFileURL } = require("node:url");
-const {
-  createComputerUseOverlayBridgeServer,
-} = require("./computerUseOverlayBridge.cjs");
-const {
-  createComputerUseScopeController,
-} = require("./computerUseScopeController.cjs");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -26,34 +22,71 @@ const developmentHelperLauncherPath = path.join(
   "computer-use-helper.mjs",
 );
 
-function readScopeLease(leasePath) {
-  return JSON.parse(fs.readFileSync(leasePath, "utf8"));
-}
-
-function readScopeAuthority(leasePath) {
-  const lease = readScopeLease(leasePath);
-  return lease.version === 2 ? lease.authority : lease;
-}
-
-test("Swift MCP activation restore preserves typed exact or app-level source proof", () => {
+test("Swift native scope, overlay, and HTTP authority are memory-only", () => {
   const source = fs.readFileSync(nativeSourcePath, "utf8");
-  assert.match(source, /func foregroundSourceLeaseMatches/);
-  assert.match(source, /func requestApplicationActivation/);
-  assert.match(source, /func restoreSourceAfterBoundAction/);
-  assert.match(source, /foregroundSourceLeaseMatches\(original\)/);
   assert.match(
     source,
-    /identityKind == "application"[\s\S]*foregroundSourceApplicationMatches\(original\)[\s\S]*"restorationStrength": "application"/,
+    /final class McpComputerUseRuntimeState[\s\S]*let scopes = InMemoryScopeRuntime\(\)/,
   );
-  assert.match(source, /AXUIElementPerformAction\([\s\S]*freshSelection\.element,[\s\S]*kAXRaiseAction/);
+  assert.match(
+    source,
+    /final class InMemoryScopeRuntime[\s\S]*private let lock = NSLock\(\)[\s\S]*private var active: ActiveScope\?/,
+  );
+  assert.match(
+    source,
+    /NSPanel[\s\S]*ignoresMouseEvents = true[\s\S]*"hostProcessIdentifier": Int\(getpid\(\)\)/,
+  );
+  assert.doesNotMatch(
+    source,
+    /scope-controller|leasePath|cleanupGuard|terminalTombstone|computerUseOverlayBridge/,
+  );
 });
 
-test("Swift helper exposes only the stdio MCP entrypoint", () => {
+test("Swift helper exposes only the direct loopback HTTP server entrypoint", () => {
   const source = fs.readFileSync(nativeSourcePath, "utf8");
-  assert.match(
+  assert.doesNotMatch(
     source,
     /CommandLine\.arguments\.count == 2 && CommandLine\.arguments\[1\] == "mcp-server"/,
   );
+  assert.match(
+    source,
+    /CommandLine\.arguments\.count == 2 && CommandLine\.arguments\[1\] == "http-server"/,
+  );
+  assert.match(
+    source,
+    /NWParameters\.tcp[\s\S]*requiredLocalEndpoint = \.hostPort\([\s\S]*NWEndpoint\.Host\("127\.0\.0\.1"\)/,
+  );
+  assert.match(
+    source,
+    /MORPHEUS_COMPUTER_USE_HTTP_PORT[\s\S]*MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN/,
+  );
+  assert.match(
+    source,
+    /constantTimeAuthorized[\s\S]*"Bearer "[\s\S]*difference \|= left \^ right/,
+  );
+  assert.match(
+    source,
+    /maxHeaderBytes = 32 \* 1024[\s\S]*maxBodyBytes = 1024 \* 1024[\s\S]*status: 413/,
+  );
+  assert.match(
+    source,
+    /lines\.count <= 65[\s\S]*headers\[name\] == nil[\s\S]*headers\["transfer-encoding"\] == nil[\s\S]*length <= maxBodyBytes/,
+  );
+  assert.match(
+    source,
+    /request\.method == "GET", request\.path == "\/health"[\s\S]*request\.method == "POST", request\.path == "\/mcp"[\s\S]*hasPrefix\("application\/json"\)/,
+  );
+  assert.match(
+    source,
+    /message\["id"\] == nil[\s\S]*status: 202[\s\S]*Mcp-Session-Id: \\\(instanceId\)/,
+  );
+  assert.match(
+    source,
+    /FileHandle\.standardInput\.readabilityHandler[\s\S]*availableData\.isEmpty[\s\S]*Darwin\._exit\(0\)/,
+  );
+  assert.doesNotMatch(source, /signal\(SIGTERM, SIG_IGN\)/);
+  assert.doesNotMatch(source, /activeConnections|shuttingDown|shutdownGeneration/);
+  assert.doesNotMatch(source, /scope-controller|--lease-path/);
   assert.doesNotMatch(source, /func dispatch\(_ command|runService\(|ipcRequest\(/);
   assert.doesNotMatch(source, /func runNativeHelperCommand\(/);
   assert.doesNotMatch(
@@ -72,8 +105,6 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   const runtimeSources = [
     "main.cjs",
     "appServerClient.cjs",
-    "computerUseOverlay.cjs",
-    "computerUseOverlayBridge.cjs",
   ];
   for (const relativePath of runtimeSources) {
     const sourcePath = path.resolve(__dirname, relativePath);
@@ -86,14 +117,9 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   }
   const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   assert.doesNotMatch(mainSource, /restoreActivationPolicy: !app\.isPackaged/);
-  assert.match(
+  assert.doesNotMatch(
     mainSource,
-    /desktopCapturer\.getSources\(\{\s*types: \["window"\],\s*thumbnailSize: \{ width: 0, height: 0 \},\s*fetchWindowIcons: false,\s*\}\)/,
-  );
-  assert.equal(
-    mainSource.match(/\bdesktopCapturer\b/g)?.length,
-    2,
-    "Electron may only enumerate zero-thumbnail window identities for the overlay ordering barrier",
+    /computerUseScopeController|computerUseOverlayBridge|createComputerUseOverlayController|desktopCapturer/,
   );
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(helperSource, /AXIsProcessTrusted/);
@@ -101,24 +127,11 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   assert.match(helperSource, /CGEvent\(/);
   assert.match(
     helperSource,
-    /for attempt in 0\.\.\.1[\s\S]*response\["superseded"\][\s\S]*response\["ignored"\]/,
-  );
-  const ignoredBranch = helperSource.indexOf(
-    'guard attempt == 0 else',
-  );
-  const visibleParse = helperSource.indexOf(
-    'let visible = response["visible"] as? Bool',
-    ignoredBranch,
-  );
-  assert.ok(ignoredBranch >= 0);
-  assert.ok(visibleParse > ignoredBranch);
-  assert.match(
-    helperSource.slice(ignoredBranch, visibleParse),
-    /session\.overlay = \[[\s\S]*"visible": false,[\s\S]*"publication": "superseded"[\s\S]*session\.overlayOwnerLease = nil[\s\S]*return session\.overlay/,
+    /NSPanel[\s\S]*ignoresMouseEvents = true[\s\S]*created\.level = \.normal[\s\S]*panel\?\.order\(\.above, relativeTo: windowId\)/,
   );
   assert.doesNotMatch(
-    helperSource.slice(ignoredBranch, visibleParse),
-    /pointerPath|agentCursor|mcpDestroyOverlay|mcpOverlayRequest\(\["type": "destroy"\]\)/,
+    helperSource,
+    /computerUseOverlayBridge|MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH/,
   );
   assert.match(
     helperSource,
@@ -142,20 +155,8 @@ test("installed runtime keeps protected desktop APIs inside the Swift helper", (
   );
 });
 
-test("Swift helper bounds socket waits and requires verifiable signing continuity", () => {
+test("Swift helper requires verifiable signing continuity", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
-  assert.match(helperSource, /func connectUnixSocket\(/);
-  assert.match(helperSource, /clock_gettime\(CLOCK_MONOTONIC/);
-  assert.match(helperSource, /func remainingSocketTimeoutMs\(/);
-  assert.match(helperSource, /func waitForSocket\(/);
-  assert.match(helperSource, /Darwin\.poll\(/);
-  assert.match(helperSource, /func configureSocketNoSigPipe\(/);
-  assert.match(helperSource, /SO_NOSIGPIPE/);
-  assert.match(helperSource, /writeAll\(framed, to: client, deadline: deadline\)/);
-  assert.match(
-    helperSource,
-    /readServiceLine\(from: client, deadline: deadline\)/,
-  );
   assert.match(
     helperSource,
     /stablePermissionSubject": usesStable &&\s+signingAvailable &&\s+identityMatchesBundle &&\s+hasDesignatedRequirement/,
@@ -524,201 +525,6 @@ test("Swift P1 facade shares resolution facts and bounds full AX detail", () => 
   );
 });
 
-test("Swift P2 routing limits activation to fresh bound exact-window leases and keeps raw input recipient gates", () => {
-  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
-  const start = helperSource.indexOf("func verifiedKeyboardFallback(");
-  const end = helperSource.indexOf("func hitTestExactWindowTarget(", start);
-  const routingSource = helperSource.slice(start, end);
-
-  assert.match(
-    helperSource,
-    /func resolveForegroundTransition\([\s\S]*if available\.contains\(targetPid\)[\s\S]*resolution = "target"[\s\S]*resolution = "unexpected"[\s\S]*resolution = "transition"[\s\S]*func exactForegroundRecipientIsVerified\([\s\S]*foregroundResolution == "target"[\s\S]*focusedWindowId == targetWindowId[\s\S]*func exactForegroundRecipient\([\s\S]*systemFocusedPid: focused\?\.processIdentifier[\s\S]*workspaceFrontmostPid: workspace\?\.processIdentifier[\s\S]*foregroundResolution: foreground\.resolution[\s\S]*direct-application-focused-exact-window/,
-  );
-  assert.match(
-    helperSource,
-    /func foregroundSourceLease\([\s\S]*NSWorkspace\.shared\.frontmostApplication[\s\S]*app\.activationPolicy == \.regular[\s\S]*systemFocused == nil \|\| systemFocused\?\.processIdentifier == app\.processIdentifier[\s\S]*focusedWindowElement\(pid: app\.processIdentifier\)/,
-  );
-  assert.match(
-    helperSource,
-    /func exactWindowOcclusionProof\([\s\S]*blockerBounds\.intersects\(proofRegion\)[\s\S]*coordinate-action-region-occlusion-scan[\s\S]*func exactWindowVisibilityProof\([\s\S]*actionRegion: nil[\s\S]*func exactWindowActionRegionVisibilityProof\([\s\S]*coordinateActionRegion\(around: point\)/,
-  );
-  assert.doesNotMatch(
-    helperSource,
-    /ownerName.*Dock|bundleIdentifier.*com\.apple\.dock/,
-  );
-  assert.match(
-    helperSource,
-    /func isNonOccludingSystemCursorSurface\([\s\S]*kCGWindowOwnerName[\s\S]*kCGWindowName[\s\S]*CGWindowLevelForKey\(\.cursorWindow\)[\s\S]*kCGWindowIsOnscreen[\s\S]*CGWindowSharingType\.readOnly[\s\S]*CGWindowBackingType\.backingStoreBuffered/,
-  );
-  assert.match(
-    helperSource,
-    /func exactWindowPointVisibilityProof\([\s\S]*isNonOccludingSystemCursorSurface\(window\)[\s\S]*strict-system-cursor-surface-exclusion/,
-  );
-  assert.match(
-    helperSource,
-    /func quartzDisplayBounds\([\s\S]*NSScreenNumber[\s\S]*CGDisplayBounds/,
-  );
-  assert.doesNotMatch(routingSource, /window-server-full-window-sampling/);
-  assert.match(
-    helperSource,
-    /func secureKeyboardInputReason\([\s\S]*IsSecureEventInputEnabled\(\)[\s\S]*kAXSecureTextFieldSubrole/,
-  );
-  assert.match(routingSource, /for event in events \{[\s\S]*event\.postToPid\(pid\)/);
-  assert.match(
-    routingSource,
-    /let dispatchRecipient = exactForegroundRecipient\([\s\S]*let dispatchVisibility = exactWindowVisibility\([\s\S]*guard dispatchRecipient\.ok, dispatchVisibility\.ok,[\s\S]*secureKeyboardInputReason\(pid: pid\) == nil/,
-  );
-  assert.match(
-    helperSource,
-    /func verifiedCoordinateFallback\([\s\S]*let initialVisibility = exactWindowActionRegionVisibility\([\s\S]*guard initialRecipient\.ok, initialVisibility\.ok[\s\S]*let dispatchVisibility = exactWindowActionRegionVisibility\([\s\S]*guard dispatchRecipient\.ok, dispatchVisibility\.ok/,
-  );
-  assert.match(routingSource, /keyboardSetUnicodeString\(/);
-  assert.match(routingSource, /modifierKeyCode\([\s\S]*modifiers\.reversed\(\)/);
-  assert.match(routingSource, /keyboard-dispatch-guard-mismatch/);
-  assert.match(routingSource, /consumptionAcknowledged": false/);
-  assert.match(routingSource, /strength": "recipient-stable"/);
-  assert.match(routingSource, /dispatchMode": "verified-foreground-fallback"/);
-  assert.match(routingSource, /keyboard-recipient-focus-drift/);
-  assert.match(routingSource, /paste-consumption-unverifiable/);
-  assert.doesNotMatch(routingSource, /NSPasteboard\.general|clearContents\(\)/);
-  assert.match(routingSource, /let targetPid = number\(object\["targetPid"\]\)/);
-  assert.match(routingSource, /guard let selection = preferredWindow\(/);
-  assert.match(
-    routingSource,
-    /background-exact-window-routing-unsupported/,
-  );
-  assert.doesNotMatch(routingSource, /\.activate\(|activateIgnoringOtherApps|makeKeyAndOrderFront|CGWarpMouseCursorPosition/);
-  assert.match(
-    helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*coordinateActionPoint: CGPoint\?[\s\S]*func visibilityProof\(\)[\s\S]*exactWindowActionRegionVisibility\([\s\S]*if alreadyForeground\.ok && alreadyVisible\.ok[\s\S]*requestOpenBundleActivation\([\s\S]*processIdentifier: targetPid[\s\S]*freshSelection[\s\S]*kAXRaiseAction[\s\S]*targetProof\.ok && visibility\.ok/,
-  );
-  assert.match(
-    helperSource,
-    /func activationFailureDisposition\([\s\S]*if !targetStillMatches \{[\s\S]*return "target-replaced"[\s\S]*if targetEverOwnedForeground \|\| unexpectedForegroundObserved \{[\s\S]*return "reconciliation"[\s\S]*return "retry-safe"/,
-  );
-  assert.match(
-    helperSource,
-    /targetEverOwnedForeground =[\s\S]*targetEverOwnedForeground \|\| targetOwnsForeground[\s\S]*let failureDisposition = activationFailureDisposition\([\s\S]*if failureDisposition == "retry-safe" \{[\s\S]*"retrySafe": true[\s\S]*"The exact target did not acquire foreground; no target dispatch occurred\."[\s\S]*"activated": targetEverOwnedForeground[\s\S]*"reconciliationRequired": true/,
-  );
-  assert.doesNotMatch(
-    helperSource,
-    /sourceStillExact|The exact source still owns foreground/,
-  );
-  assert.doesNotMatch(helperSource, /if requestOk && targetExact/);
-  assert.match(
-    helperSource,
-    /func requestApplicationActivation\([\s\S]*app\.activate\(options: \[\.activateAllWindows\]\)[\s\S]*kAXFrontmostAttribute/,
-  );
-  assert.match(
-    helperSource,
-    /func activationCandidateIsUnique\([\s\S]*matches\.count == 1[\s\S]*processStartedAtMs == processStartedAtMs/,
-  );
-  assert.match(
-    helperSource,
-    /func runBoundedOpenActivationProcess\([\s\S]*terminateDeadline = min\(deadline[\s\S]*SIGKILL[\s\S]*guard exited else[\s\S]*fileHandleForReading\.close\(\)[\s\S]*readDataToEndOfFile\(\)/,
-  );
-  assert.match(
-    helperSource,
-    /func activationProcessOutcome\([\s\S]*activation-open-permission-denied/,
-  );
-  assert.match(
-    helperSource,
-    /func requestOpenBundleActivation\([\s\S]*candidate\.activationPolicy == \.regular[\s\S]*activationCandidateIsUnique\([\s\S]*mcpProcessStartedAtMs\(app\) == processStartedAtMs[\s\S]*explicitWindowId: windowId[\s\S]*coordinateRectsMatch\(geometry, expectedGeometry, tolerance: 0\)[\s\S]*app\.bundleURL\?\.path[\s\S]*executablePath: "\/usr\/bin\/open"/,
-  );
-  assert.doesNotMatch(
-    helperSource,
-    /makeKeyAndOrderFront|CGWarpMouseCursorPosition|NSPasteboard\.general|GetProcessForPID|SetFrontProcessWithOptions/,
-  );
-  assert.match(
-    helperSource,
-    /requestOpenBundleActivation\([\s\S]*deadline: Date\(\)\.addingTimeInterval\(1\)[\s\S]*let request: \[String: Any\] = \["open": openRequest\][\s\S]*latestForeground = currentForegroundTransition\([\s\S]*targetOwnsForeground = latestForeground\.resolution == "target"[\s\S]*targetEverOwnedForeground \|\| targetOwnsForeground[\s\S]*latestForeground\.resolution == "unexpected"[\s\S]*unexpectedForegroundObserved = true[\s\S]*AXUIElementPerformAction\([\s\S]*kAXRaiseAction[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
-  );
-  assert.match(
-    helperSource,
-    /mcpProcessStartedAtMs\(freshTarget\) == targetProcessStartedAtMs[\s\S]*freshSelection[\s\S]*coordinateRectsMatch\(freshGeometry, expectedGeometry, tolerance: 0\)[\s\S]*targetProof\.ok && visibility\.ok/,
-  );
-  assert.match(
-    helperSource,
-    /evidenceObject\?\["dispatchMode"\] as\? String == "unsupported"[\s\S]*evidenceObject\?\["dispatched"\] as\? Bool != true[\s\S]*status = "blocked"/,
-  );
-});
-
-test("Swift act transactions own controlled activation and one best-effort source restoration", () => {
-  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
-  const runStart = helperSource.indexOf("func mcpRunAction(");
-  const runEnd = helperSource.indexOf(
-    "func mcpPostActionVisualFeedback(",
-    runStart,
-  );
-  const runSource = helperSource.slice(runStart, runEnd);
-  const restoreStart = helperSource.indexOf(
-    "func restoreSourceAfterBoundAction(",
-  );
-  const restoreEnd = helperSource.indexOf(
-    "func exactWindowPointVisibility(",
-    restoreStart,
-  );
-  const restoreSource = helperSource.slice(restoreStart, restoreEnd);
-
-  assert.match(
-    runSource,
-    /foregroundLeaseEligible = bindingGuard != nil[\s\S]*actionType == "click"[\s\S]*"typeText"[\s\S]*"pressKey"[\s\S]*"hotkey"/,
-  );
-  assert.match(
-    runSource,
-    /actionType == "click"[\s\S]*mcpPoint\(normalized\)[\s\S]*activateExactWindowForBoundAction\([\s\S]*coordinateActionPoint: coordinateActionPoint[\s\S]*observeMcpSession\(session, reason: "pre-dispatch-foreground"\)[\s\S]*mcpValidateBindingGuard/,
-  );
-  assert.match(
-    runSource,
-    /usleep\(1_000_000\)[\s\S]*reason: foregroundLeaseActivation == nil[\s\S]*"post-action-target-settle"[\s\S]*mcpPostActionVisualFeedback\(/,
-  );
-  assert.match(
-    runSource,
-    /mcpForegroundLeaseEvidence\([\s\S]*activation: foregroundLeaseActivation[\s\S]*restoration: foregroundLeaseRestoration/,
-  );
-  assert.match(
-    runSource,
-    /let failureEvidence = mcpActivationFailureEvidence\([\s\S]*activation: foregroundLeaseActivation[\s\S]*rawEvidence = failureEvidence/,
-  );
-  assert.doesNotMatch(
-    runSource,
-    /foregroundLeaseActivation as Any|foregroundLeaseRestoration as Any/,
-  );
-  assert.match(
-    helperSource,
-    /func mcpForegroundLeaseEvidence\([\s\S]*if let activation \{[\s\S]*evidence\["activation"\] = activation[\s\S]*if let restoration \{[\s\S]*evidence\["restoration"\] = restoration/,
-  );
-  assert.match(
-    helperSource,
-    /func mcpActivationFailureEvidence\([\s\S]*if let activation \{[\s\S]*evidence\["foregroundLease"\] = \[[\s\S]*"activation": activation/,
-  );
-  assert.match(
-    helperSource,
-    /func mcpActCapability\([\s\S]*restoreForegroundAtEnd: false[\s\S]*restoreSourceAfterBoundAction\([\s\S]*"foregroundRestoration": restoration/,
-  );
-  assert.match(
-    restoreSource,
-    /func targetStillOwnsForeground\(\) -> Bool \{[\s\S]*requireExactTargetWindow[\s\S]*exactForegroundRecipient\(target: target, windowId: targetWindowId\)\.ok[\s\S]*partialForegroundRecipient\(targetPid: targetPid\)[\s\S]*guard targetStillOwnsForeground\(\) else \{[\s\S]*"foreground-changed-before-restore"/,
-  );
-  assert.match(
-    restoreSource,
-    /resolveForegroundSourceWindow\(original\)[\s\S]*coordinateRectsMatch\(geometry, expectedGeometry, tolerance: 0\)[\s\S]*"source-window-lease-changed-before-restore"/,
-  );
-  assert.match(
-    restoreSource,
-    /identityKind == "application"[\s\S]*guard targetStillOwnsForeground\(\)[\s\S]*requestApplicationActivation\([\s\S]*if !restored \{[\s\S]*guard targetStillOwnsForeground\(\) else \{[\s\S]*"status": "skipped"[\s\S]*"restored": false[\s\S]*"reason": "foreground-changed-before-restore"[\s\S]*"sourcePid"[\s\S]*"sourceIdentityKind"[\s\S]*requestSystemEventsActivation\([\s\S]*"source-window-lease-changed-before-restore"[\s\S]*guard targetStillOwnsForeground\(\)[\s\S]*requestApplicationActivation\([\s\S]*resolveForegroundSourceWindow\(original\)[\s\S]*freshSelection\.element[\s\S]*foregroundSourceLeaseMatches\(original\)[\s\S]*if !restored \{[\s\S]*guard targetStillOwnsForeground\(\) else \{[\s\S]*"status": "skipped"[\s\S]*"restored": false[\s\S]*"reason": "foreground-changed-before-restore"[\s\S]*"sourcePid"[\s\S]*"sourceIdentityKind"[\s\S]*requestSystemEventsActivation\(/,
-  );
-  assert.match(
-    helperSource,
-    /func partialForegroundRecipient\(targetPid: pid_t\) -> Bool[\s\S]*currentForegroundTransition\([\s\S]*resolution == "target"[\s\S]*focusedWindowElement\(pid: targetPid\) != nil/,
-  );
-  assert.doesNotMatch(helperSource, /activateIgnoringOtherApps/);
-  assert.match(
-    helperSource,
-    /func mcpCompactActivationStage\([\s\S]*"permissionClassification"[\s\S]*"requestStartMs"[\s\S]*"requestEndMs"[\s\S]*func mcpCompactForegroundLeaseActivation\([\s\S]*for stage in \["open"\][\s\S]*"targetEverOwnedForeground"[\s\S]*"systemFocusedPid"[\s\S]*"workspaceFrontmostPid"[\s\S]*"disagreement"[\s\S]*"requestTimeoutMs"[\s\S]*"proofWindowMs"[\s\S]*func mcpCompactActionResult\([\s\S]*foregroundLease\["activation"\][\s\S]*mcpCompactForegroundLeaseActivation/,
-  );
-});
-
 test("Swift verified keyboard fallback publishes one cursor action fact without delaying native dispatch for animation", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const executeStart = helperSource.indexOf("func executeMcpAction(");
@@ -802,66 +608,6 @@ test("Swift transient observation failure retains the owned host and logical cur
   );
 });
 
-test("Swift exact-window lifecycle rejects stale snapshots and reports binding failure", () => {
-  const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
-  const lifecycleStart = helperSource.indexOf(
-    "final class McpWindowLifecycleBinding",
-  );
-  const lifecycleEnd = helperSource.indexOf(
-    "final class McpComputerUseSession",
-    lifecycleStart,
-  );
-  const lifecycleSource = helperSource.slice(lifecycleStart, lifecycleEnd);
-  const reconcileStart = lifecycleSource.indexOf(
-    "func reconcileCurrentWindow(",
-  );
-  const reconcileSource = lifecycleSource.slice(reconcileStart);
-
-  assert.match(lifecycleSource, /private var revision: UInt64 = 0/);
-  assert.match(lifecycleSource, /revision &\+= 1/);
-  assert.match(
-    reconcileSource,
-    /let minimized =[\s\S]*let bounds =[\s\S]*let resolvedWindowId =[\s\S]*lock\.lock\(\)[\s\S]*guard active && revision == snapshot\.revision else \{[\s\S]*return \.stale[\s\S]*defer \{ lock\.unlock\(\) \}/,
-  );
-  assert.match(
-    reconcileSource,
-    /"type": "update",[\s\S]*"targetVisibility": "hidden"[\s\S]*return \.hidden/,
-  );
-  assert.match(
-    reconcileSource,
-    /resolvedWindowId == targetWindowId \|\|[\s\S]*event == kAXWindowDeminiaturizedNotification/,
-  );
-  assert.doesNotMatch(
-    lifecycleSource,
-    /cursorOffset == snapshot\.offset|status == snapshot\.status/,
-  );
-  assert.match(
-    lifecycleSource,
-    /defer \{[\s\S]*AXObserverRemoveNotification[\s\S]*if sourceAdded \{[\s\S]*CFRunLoopRemoveSource/,
-  );
-  assert.match(
-    helperSource,
-    /case \.unavailable, \.stale:[\s\S]*"publication": "binding-failed"/,
-  );
-  assert.match(
-    helperSource,
-    /case \.hidden:[\s\S]*"publication": "window-hidden"/,
-  );
-  assert.match(
-    helperSource,
-    /if let binding = session\.windowLifecycleBinding,[\s\S]*let outcome = binding\.reconcileCurrentWindow[\s\S]*if outcome == \.unavailable \|\| outcome == \.stale \{[\s\S]*mcpTerminalizeWindowLifecycle/,
-  );
-  assert.match(
-    helperSource,
-    /for attempt in 0\.\.\.1[\s\S]*mcpRotateOverlayOwner\(session\)[\s\S]*session\.overlayOwnerLease = number\(response\["ownerLease"\]\)/,
-  );
-  assert.doesNotMatch(helperSource, /observations:|func cleanup\(\)/);
-  assert.match(
-    helperSource,
-    /func mcpDestroyOverlay\(\s*_ session: McpComputerUseSession,/,
-  );
-});
-
 test("Swift unsupported AXConfirm reports dispatch-near target visibility", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const start = helperSource.indexOf("func confirmText(");
@@ -922,6 +668,8 @@ function compileNativeHelper(t) {
       "ScreenCaptureKit",
       "-framework",
       "Security",
+      "-framework",
+      "Network",
       "-o",
       outputPath,
     ],
@@ -1083,52 +831,12 @@ ${hasWindow ? `    let window: NSWindow? = NSWindow(
     processIdentifier = match ? Number(match[1]) : null;
   }
   assert.ok(processIdentifier, "controlled window fixture process did not launch");
-  await focusControlledWindowFixture(processIdentifier);
   return {
     bundleIdentifier,
     fixtureName,
     processIdentifier,
     terminate,
   };
-}
-
-async function focusControlledWindowFixture(processIdentifier) {
-  const focused = spawnSync(
-    "osascript",
-    [
-      "-e",
-      `tell application "System Events" to set frontmost of first process whose unix id is ${processIdentifier} to true`,
-    ],
-    { encoding: "utf8" },
-  );
-  assert.equal(
-    focused.status,
-    0,
-    `could not focus fixture process ${processIdentifier}\nstderr:\n${focused.stderr}`,
-  );
-  const deadline = Date.now() + 5_000;
-  let observedPid = null;
-  let lastError = "";
-  while (Date.now() < deadline) {
-    const frontmost = spawnSync(
-      "osascript",
-      [
-        "-e",
-        'tell application "System Events" to get unix id of first application process whose frontmost is true',
-      ],
-      { encoding: "utf8" },
-    );
-    lastError = frontmost.stderr;
-    observedPid =
-      frontmost.status === 0 ? Number(frontmost.stdout.trim()) : null;
-    if (observedPid === processIdentifier) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  assert.fail(
-    `fixture process ${processIdentifier} did not become frontmost; observed ${observedPid}; stderr:\n${lastError}`,
-  );
 }
 
 function compileNativeProbe(t) {
@@ -1331,29 +1039,6 @@ struct Probe {
         targetWindowId: 22
       ),
     ]
-    let activationOutcomes: [String: [String: Any]] = [
-      "success": activationProcessOutcome(
-        timedOut: false,
-        exited: true,
-        exitedNormally: true,
-        exitCode: 0,
-        permissionDenied: false
-      ),
-      "permission": activationProcessOutcome(
-        timedOut: false,
-        exited: true,
-        exitedNormally: true,
-        exitCode: 1,
-        permissionDenied: true
-      ),
-      "timeout": activationProcessOutcome(
-        timedOut: true,
-        exited: false,
-        exitedNormally: false,
-        exitCode: -1,
-        permissionDenied: false
-      ),
-    ]
     let coldActivationProofDeadlineMs = singleActivationProofDeadlineMs(
       requestEndMs: 900
     )
@@ -1400,23 +1085,6 @@ struct Probe {
         unexpectedForegroundObserved: false
       ),
     ]
-    let fakePermission = runBoundedOpenActivationProcess(
-      executablePath: "/bin/sh",
-      arguments: ["-c", "echo 'not authorized (-1743) automation' >&2; exit 1"],
-      deadline: Date().addingTimeInterval(1)
-    )
-    let fakeTimeoutStartedAt = Date()
-    let fakeTimeout = runBoundedOpenActivationProcess(
-      executablePath: "/bin/sh",
-      arguments: [
-        "-c",
-        "trap '' TERM; while :; do printf 'stderr-fill-0123456789' >&2; done",
-      ],
-      deadline: Date().addingTimeInterval(0.1)
-    )
-    let fakeTimeoutElapsedMs = Int(
-      Date().timeIntervalSince(fakeTimeoutStartedAt) * 1_000
-    )
     let coordinateKinds: [String: Any] = [
       "firefoxComboBox": coordinateActionKind(
         role: "AXComboBox",
@@ -2419,8 +2087,8 @@ struct Probe {
         "completedMs": 1_820,
       ],
       "request": [
-        "open": [
-          "backend": "open-exact-bundle",
+        "native": [
+          "backend": "native-running-application",
           "status": "permission-denied",
           "code": "activation-open-permission-denied",
           "exited": true,
@@ -3618,7 +3286,6 @@ struct Probe {
       "missing": missing == nil,
       "staleSourceProcessMatches":
         foregroundSourceProcessMatches(staleSourceLease),
-      "staleSourceFact": scopeSourceFact(staleSourceLease),
       "staleSourceRestoration": restoreSourceAfterBoundAction(
         original: staleSourceLease,
         targetPid: currentProcess.processIdentifier,
@@ -3628,12 +3295,8 @@ struct Probe {
       "foregroundResolutions": foregroundResolutions,
       "transitionThenConverged": transitionThenConverged,
       "exactRecipientChecks": exactRecipientChecks,
-      "activationOutcomes": activationOutcomes,
       "activationTimingChecks": activationTimingChecks,
       "activationFailureDispositions": activationFailureDispositions,
-      "fakePermission": fakePermission,
-      "fakeTimeout": fakeTimeout,
-      "fakeTimeoutElapsedMs": fakeTimeoutElapsedMs,
       "coordinateKinds": coordinateKinds,
       "coordinateTraversalClassifications":
         coordinateTraversalClassifications,
@@ -3852,6 +3515,8 @@ struct Probe {
       "ScreenCaptureKit",
       "-framework",
       "Security",
+      "-framework",
+      "Network",
       "-o",
       outputPath,
     ],
@@ -3865,220 +3530,484 @@ struct Probe {
   return outputPath;
 }
 
-function callSwiftMcp(
-  binaryPath,
-  messages,
-  commandArguments = ["mcp-server"],
-  { env = process.env } = {},
-) {
+async function reserveLoopbackPort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  await new Promise((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+  return address.port;
+}
+
+function requestComputerUseHttp({
+  port,
+  token,
+  method,
+  path: requestPath,
+  body = null,
+  contentType = "application/json",
+}) {
+  const payload =
+    body === null
+      ? null
+      : Buffer.from(typeof body === "string" ? body : JSON.stringify(body));
   return new Promise((resolve, reject) => {
-    const child = spawn(binaryPath, commandArguments, {
-      env,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk;
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(
-          new Error(`Swift MCP server exited ${code}\nstderr:\n${stderr}`),
-        );
-        return;
-      }
-      try {
-        resolve(
-          stdout
-            .trim()
-            .split("\n")
-            .filter(Boolean)
-            .map((line) => JSON.parse(line))
-            .sort((left, right) => Number(left.id) - Number(right.id)),
-        );
-      } catch (error) {
-        reject(
-          new Error(`Could not parse Swift MCP output: ${error}\n${stdout}`),
-        );
-      }
-    });
-    for (const message of messages) {
-      child.stdin.write(`${JSON.stringify(message)}\n`);
+    const headers = {};
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
-    child.stdin.end();
+    if (payload !== null) {
+      headers["Content-Type"] = contentType;
+      headers["Content-Length"] = payload.length;
+    }
+    const request = http.request(
+      {
+        host: "127.0.0.1",
+        port,
+        method,
+        path: requestPath,
+        headers,
+      },
+      (response) => {
+        const chunks = [];
+        response.on("data", (chunk) => chunks.push(chunk));
+        response.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          resolve({
+            status: response.statusCode,
+            headers: response.headers,
+            rawBody: text,
+            body: text ? JSON.parse(text) : null,
+          });
+        });
+      },
+    );
+    request.once("error", reject);
+    request.setTimeout(5_000, () => {
+      request.destroy(new Error("Computer Use HTTP request timed out"));
+    });
+    request.end(payload);
   });
 }
 
-function createPersistentSwiftMcp(t, binaryPath) {
-  const child = spawn(binaryPath, ["mcp-server"], {
-    env: process.env,
+async function createSwiftHttpMcp(t, binaryPath) {
+  const port = await reserveLoopbackPort();
+  const token = "test-only-bearer-token-0123456789abcdef";
+  const child = spawn(binaryPath, ["http-server"], {
+    env: {
+      ...process.env,
+      MORPHEUS_COMPUTER_USE_HTTP_PORT: String(port),
+      MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN: token,
+    },
     stdio: ["pipe", "pipe", "pipe"],
   });
-  let stdoutBuffer = "";
   let stderr = "";
-  let nextRequestId = 1;
-  const pending = new Map();
-  child.stdout.setEncoding("utf8");
+  let stdout = "";
   child.stderr.setEncoding("utf8");
+  child.stdout.setEncoding("utf8");
   child.stderr.on("data", (chunk) => {
     stderr += chunk;
   });
-  child.stdout.on("data", (chunk) => {
-    stdoutBuffer += chunk;
-    while (true) {
-      const newline = stdoutBuffer.indexOf("\n");
-      if (newline < 0) {
-        return;
-      }
-      const line = stdoutBuffer.slice(0, newline).trim();
-      stdoutBuffer = stdoutBuffer.slice(newline + 1);
-      if (!line) {
-        continue;
-      }
-      const response = JSON.parse(line);
-      const request = pending.get(response.id);
-      if (request) {
-        pending.delete(response.id);
-        request.resolve(response);
-      }
+  const stopChild = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return;
     }
-  });
-  child.on("error", (error) => {
-    for (const request of pending.values()) {
-      request.reject(error);
-    }
-    pending.clear();
-  });
-  child.on("close", (code) => {
-    const error = new Error(
-      `Persistent Swift MCP server exited ${code}\nstderr:\n${stderr}`,
+    const closed = new Promise((resolve) => child.once("close", resolve));
+    child.kill("SIGTERM");
+    await closed;
+  };
+  t.after(stopChild);
+  let ready;
+  try {
+    ready = await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        reject(new Error(`Swift HTTP MCP server did not emit READY\nstderr:\n${stderr}`));
+      }, 10_000);
+      const settle = (callback, value) => {
+        clearTimeout(timeout);
+        callback(value);
+      };
+      const onExit = (code) => {
+        settle(
+          reject,
+          new Error(
+            `Swift HTTP MCP server exited ${code} before READY\nstderr:\n${stderr}`,
+          ),
+        );
+      };
+      child.once("error", (error) => settle(reject, error));
+      child.once("close", onExit);
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+        const newline = stdout.indexOf("\n");
+        if (newline < 0) {
+          return;
+        }
+        child.off("close", onExit);
+        try {
+          settle(resolve, JSON.parse(stdout.slice(0, newline)));
+        } catch (error) {
+          settle(
+            reject,
+            new Error(`Invalid Swift HTTP READY line: ${error}\n${stdout}`),
+          );
+        }
+      });
+    });
+  } catch (error) {
+    await stopChild();
+    throw error;
+  }
+  assert.deepEqual(Object.keys(ready).sort(), ["instanceId", "pid", "ready"]);
+  assert.equal(ready.ready, true);
+  assert.equal(ready.pid, child.pid);
+  assert.equal(typeof ready.instanceId, "string");
+  assert.ok(ready.instanceId.length > 0);
+  let nextId = 1;
+  const send = async (message, options = {}) => {
+    const response = await requestComputerUseHttp({
+      port,
+      token,
+      method: "POST",
+      path: "/mcp",
+      body: message,
+      ...options,
+    });
+    assert.equal(
+      response.headers["mcp-session-id"],
+      ready.instanceId,
     );
-    for (const request of pending.values()) {
-      request.reject(error);
-    }
-    pending.clear();
-  });
-  t.after(async () => {
-    child.stdin.end();
-    if (child.exitCode === null) {
-      await new Promise((resolve) => child.once("close", resolve));
-    }
-  });
+    return response;
+  };
   return {
-    request(name, argumentsValue = {}) {
-      const id = nextRequestId++;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        child.stdin.write(`${JSON.stringify({
-          jsonrpc: "2.0",
-          id,
-          method: "tools/call",
-          params: { name, arguments: argumentsValue },
-        })}\n`);
+    child,
+    port,
+    token,
+    ready,
+    send,
+    call(method, params = {}) {
+      return send({
+        jsonrpc: "2.0",
+        id: nextId++,
+        method,
+        params,
+      });
+    },
+    tool(name, argumentsValue = {}) {
+      return this.call("tools/call", {
+        name,
+        arguments: argumentsValue,
       });
     },
   };
 }
 
-test("long-lived Swift MCP inventory refreshes application lifecycle facts", async (t) => {
+test("direct HTTP Swift MCP exits when its Root Worker control pipe reaches EOF", async (t) => {
   const binaryPath = compileNativeHelper(t);
   if (!binaryPath) {
     return;
   }
-  const existingFixture = await launchControlledWindowFixture(
+  const server = await createSwiftHttpMcp(t, binaryPath);
+  const closed = new Promise((resolve) => server.child.once("close", resolve));
+  server.child.stdin.end();
+  await closed;
+  assert.notEqual(server.child.exitCode, null);
+});
+
+test("direct HTTP Swift MCP closes active connections on parent-control EOF", async (t) => {
+  const binaryPath = compileNativeHelper(t);
+  if (!binaryPath) {
+    return;
+  }
+  const server = await createSwiftHttpMcp(t, binaryPath);
+  const socket = net.createConnection({
+    host: "127.0.0.1",
+    port: server.port,
+  });
+  t.after(() => socket.destroy());
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+  });
+  socket.write(
+    [
+      "POST /mcp HTTP/1.1",
+      `Authorization: Bearer ${server.token}`,
+      "Content-Type: application/json",
+      "Content-Length: 1024",
+      "",
+      "{\"jsonrpc\":\"2.0\"",
+    ].join("\r\n"),
+  );
+  const socketClosed = new Promise((resolve, reject) => {
+    socket.once("close", resolve);
+    socket.once("error", (error) => {
+      if (error.code === "ECONNRESET") {
+        resolve();
+      } else {
+        reject(error);
+      }
+    });
+  });
+  const childClosed = new Promise((resolve) =>
+    server.child.once("close", resolve),
+  );
+
+  server.child.stdin.end();
+
+  await Promise.all([socketClosed, childClosed]);
+  assert.notEqual(server.child.exitCode, null);
+});
+
+test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
+  const binaryPath = compileNativeHelper(t);
+  if (!binaryPath) {
+    return;
+  }
+  const fixture = await launchControlledWindowFixture(
     t,
-    "ExistingInventoryFixture",
+    "HttpScopeFixture",
   );
-  const server = createPersistentSwiftMcp(t, binaryPath);
-  const existingResponse = await server.request("computer.inventory", {
-    bundle: existingFixture.bundleIdentifier,
+  const server = await createSwiftHttpMcp(t, binaryPath);
+
+  const unauthorized = await requestComputerUseHttp({
+    port: server.port,
+    token: null,
+    method: "GET",
+    path: "/health",
   });
-  assert.equal(existingResponse.error, undefined);
+  assert.equal(unauthorized.status, 401);
   assert.equal(
-    existingResponse.result.structuredContent.inventory.apps.some(
-      (app) => app.processIdentifier === existingFixture.processIdentifier,
-    ),
-    true,
+    unauthorized.headers["mcp-session-id"],
+    server.ready.instanceId,
+  );
+  const wrongToken = await requestComputerUseHttp({
+    port: server.port,
+    token: `${server.token}-wrong`,
+    method: "GET",
+    path: "/health",
+  });
+  assert.equal(wrongToken.status, 401);
+  assert.equal(
+    wrongToken.headers["mcp-session-id"],
+    server.ready.instanceId,
   );
 
-  const launchedFixture = await launchControlledWindowFixture(
-    t,
-    "LiveInventoryFixture",
-  );
-  const launchedResponse = await server.request("computer.inventory", {
-    app: launchedFixture.fixtureName,
-    bundle: launchedFixture.bundleIdentifier,
+  const health = await requestComputerUseHttp({
+    port: server.port,
+    token: server.token,
+    method: "GET",
+    path: "/health",
   });
-  assert.equal(launchedResponse.error, undefined);
-  const launchedInventory = launchedResponse.result.structuredContent.inventory;
-  const launchedApp = launchedInventory.apps.find(
-    (app) => app.processIdentifier === launchedFixture.processIdentifier,
-  );
-  assert.ok(launchedApp);
-  assert.equal(launchedApp.bundleIdentifier, launchedFixture.bundleIdentifier);
-  assert.ok(launchedApp.processStartedAtMs > 0);
-  assert.equal(launchedApp.windows.length, 1);
-  const target = decodeTargetRef(launchedApp.windows[0].targetRef);
-  assert.equal(target.pid, launchedFixture.processIdentifier);
-  assert.equal(target.processStartedAtMs, launchedApp.processStartedAtMs);
-  assert.equal(target.bundleIdentifier, launchedFixture.bundleIdentifier);
-  assert.equal(target.windowId, launchedApp.windows[0].windowId);
-  assert.deepEqual(target.geometry, launchedApp.windows[0].bounds);
-  const observeResponse = await server.request("computer.observe", {
-    targetRef: launchedApp.windows[0].targetRef,
+  assert.equal(health.status, 200);
+  assert.equal(health.headers["mcp-session-id"], server.ready.instanceId);
+  assert.deepEqual(health.body, {
+    ok: true,
+    pid: server.ready.pid,
+    instanceId: server.ready.instanceId,
   });
-  assert.equal(observeResponse.error, undefined);
-  assert.equal(observeResponse.result.structuredContent.ok, true);
-  assert.equal(
-    observeResponse.result.structuredContent.target.application.identifier,
-    launchedFixture.bundleIdentifier,
+  const wrongPath = await requestComputerUseHttp({
+    port: server.port,
+    token: server.token,
+    method: "GET",
+    path: "/mcp",
+  });
+  assert.equal(wrongPath.status, 400);
+  assert.equal(wrongPath.headers["mcp-session-id"], server.ready.instanceId);
+
+  const wrongContentType = await server.send(
+    { jsonrpc: "2.0", id: 100, method: "initialize", params: {} },
+    { contentType: "text/plain" },
   );
+  assert.equal(wrongContentType.status, 400);
+
+  const initialize = await server.call("initialize");
+  assert.equal(initialize.status, 200);
+  assert.deepEqual(initialize.body.result.serverInfo, {
+    name: "morpheus-computer-use",
+    version: "0.1.0",
+  });
+  assert.equal(initialize.body.result.protocolVersion, "2025-06-18");
+
+  const initialized = await server.send({
+    jsonrpc: "2.0",
+    method: "notifications/initialized",
+  });
+  assert.equal(initialized.status, 202);
+  assert.equal(initialized.rawBody, "");
+
+  const tools = await server.call("tools/list");
+  assert.equal(tools.status, 200);
+  assert.deepEqual(
+    tools.body.result.tools.map((tool) => tool.name),
+    [
+      "computer.inventory",
+      "computer.observe",
+      "computer.start",
+      "computer.act",
+      "computer.stop",
+    ],
+  );
+  const toolsByName = new Map(
+    tools.body.result.tools.map((tool) => [tool.name, tool]),
+  );
+  const inventoryTool = toolsByName.get("computer.inventory");
+  const observeTool = toolsByName.get("computer.observe");
+  const startTool = toolsByName.get("computer.start");
+  const actTool = toolsByName.get("computer.act");
+  const stopTool = toolsByName.get("computer.stop");
+  assert.deepEqual(inventoryTool.inputSchema.required, []);
+  assert.deepEqual(observeTool.inputSchema.required, []);
+  assert.match(observeTool.description, /exactly one targetRef or scopeRef/);
+  assert.equal(observeTool.inputSchema.properties.maxMatches.maximum, 20);
+  assert.deepEqual(startTool.inputSchema.required, ["targetRef"]);
+  assert.equal(startTool.inputSchema.properties.prepareForeground.type, "boolean");
+  assert.deepEqual(actTool.inputSchema.required, ["scopeRef"]);
+  assert.equal(actTool.inputSchema.properties.targetRef, undefined);
+  assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
+  assert.equal(inventoryTool.annotations.readOnlyHint, true);
+  assert.equal(observeTool.annotations.readOnlyHint, true);
+  assert.equal(actTool.annotations.destructiveHint, true);
+  assert.deepEqual(stopTool.inputSchema.required, ["scopeRef"]);
+
+  const deprecatedTool = await server.tool("computer.start_session");
+  assert.equal(deprecatedTool.body.error.code, -32601);
+  const invalidStop = await server.tool("computer.stop", {
+    scopeRef: "invalid",
+  });
+  assert.equal(invalidStop.body.error.code, -32602);
+  assert.match(invalidStop.body.error.message, /scopeRef|256-bit capability/i);
+  const unknownScopeRef = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  for (const argumentsValue of [
+    { scopeRef: unknownScopeRef, actions: [] },
+    {
+      scopeRef: unknownScopeRef,
+      actions: Array.from({ length: 17 }, () => ({
+        type: "move",
+        x: 1,
+        y: 1,
+      })),
+    },
+  ]) {
+    const invalidAct = await server.tool("computer.act", argumentsValue);
+    assert.equal(invalidAct.body.error.code, -32602);
+  }
+
+  const inventory = await server.tool("computer.inventory", {
+    bundle: fixture.bundleIdentifier,
+  });
+  assert.equal(inventory.status, 200);
+  const app = inventory.body.result.structuredContent.inventory.apps.find(
+    (candidate) =>
+      candidate.processIdentifier === fixture.processIdentifier,
+  );
+  assert.ok(app);
+  assert.equal(app.windows.length, 1);
+  const targetRef = app.windows[0].targetRef;
+  assert.equal(typeof targetRef, "string");
+  const descriptor = decodeTargetRef(targetRef);
+
+  const targetObserve = await server.tool("computer.observe", { targetRef });
+  assert.equal(targetObserve.status, 200);
+  assert.equal(targetObserve.body.error, undefined);
+  assert.equal(targetObserve.body.result.structuredContent.ok, true);
   assert.equal(
-    observeResponse.result.structuredContent.target.window.id,
-    launchedApp.windows[0].windowId,
+    targetObserve.body.result.structuredContent.tool,
+    "computer.observe",
   );
 
-  const exactWindowResponse = await server.request("computer.inventory", {
-    bundle: launchedFixture.bundleIdentifier,
-    windowId: launchedApp.windows[0].windowId,
-  });
-  assert.equal(
-    exactWindowResponse.result.structuredContent.inventory.windowCount,
-    1,
-  );
-  const missingWindowResponse = await server.request("computer.inventory", {
-    bundle: launchedFixture.bundleIdentifier,
-    windowId: Number.MAX_SAFE_INTEGER,
-  });
-  assert.equal(
-    missingWindowResponse.result.structuredContent.inventory.appCount,
-    0,
-  );
+  for (const [name, argumentsValue] of [
+    ["neither", {}],
+    [
+      "both",
+      {
+        targetRef,
+        scopeRef: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      },
+    ],
+    ["targetRef-non-string", { targetRef: 42 }],
+    ["scopeRef-non-string", { scopeRef: 42 }],
+  ]) {
+    const invalidRoute = await server.tool(
+      "computer.observe",
+      argumentsValue,
+    );
+    assert.equal(invalidRoute.status, 200, name);
+    assert.equal(invalidRoute.body.error.code, -32602, name);
+    assert.match(
+      invalidRoute.body.error.message,
+      /Exactly one of targetRef or scopeRef is required/,
+      name,
+    );
+  }
 
-  await launchedFixture.terminate();
-  const exitedResponse = await server.request("computer.inventory", {
-    bundle: launchedFixture.bundleIdentifier,
+  for (const [name, invalidTargetRef, expected] of [
+    ["malformed", "cua-target-v1.not-json", /Malformed Computer Use targetRef/],
+    [
+      "expired",
+      encodeTargetRef({ ...descriptor, issuedAtMs: 1, expiresAtMs: 60_001 }),
+      /Expired Computer Use targetRef/,
+    ],
+    [
+      "process-replaced",
+      encodeTargetRef({
+        ...descriptor,
+        processStartedAtMs: descriptor.processStartedAtMs + 1,
+      }),
+      /target process was replaced/,
+    ],
+  ]) {
+    const invalidObserve = await server.tool("computer.observe", {
+      targetRef: invalidTargetRef,
+    });
+    assert.equal(invalidObserve.body.error.code, -32602, name);
+    assert.match(invalidObserve.body.error.message, expected, name);
+  }
+
+  const oldAct = await server.tool("computer.act", {
+    targetRef,
+    action: { type: "move", x: 1, y: 1 },
   });
-  assert.equal(
-    exitedResponse.result.structuredContent.inventory.appCount,
-    0,
-  );
-  const stillExistingResponse = await server.request("computer.inventory", {
-    bundle: existingFixture.bundleIdentifier,
+  assert.equal(oldAct.body.error.code, -32602);
+  assert.match(oldAct.body.error.message, /requires scopeRef/);
+
+  const start = await server.tool("computer.start", {
+    targetRef,
+    prepareForeground: false,
   });
-  assert.equal(
-    stillExistingResponse.result.structuredContent.inventory.apps.some(
-      (app) => app.processIdentifier === existingFixture.processIdentifier,
-    ),
-    true,
-  );
+  assert.equal(start.status, 200);
+  assert.equal(start.body.error, undefined);
+  assert.equal(start.body.result.structuredContent.state, "ready");
+  const scopeRef = start.body.result.structuredContent.scopeRef;
+  assert.equal(typeof scopeRef, "string");
+
+  const observe = await server.tool("computer.observe", { scopeRef });
+  assert.equal(observe.status, 200);
+  assert.equal(observe.body.error, undefined);
+  assert.equal(observe.body.result.structuredContent.scopeRef, scopeRef);
+  assert.equal(observe.body.result.structuredContent.state, "ready");
+
+  const secondStart = await server.tool("computer.start", {
+    targetRef,
+    prepareForeground: false,
+  });
+  assert.equal(secondStart.status, 200);
+  assert.equal(secondStart.body.error.code, -32010);
+
+  const stop = await server.tool("computer.stop", { scopeRef });
+  assert.equal(stop.status, 200);
+  assert.equal(stop.body.error, undefined);
+  assert.equal(stop.body.result.structuredContent.state, "stopped");
+  assert.equal(stop.body.result.structuredContent.terminal, true);
+
+  const repeatedStop = await server.tool("computer.stop", { scopeRef });
+  assert.equal(repeatedStop.status, 200);
+  assert.equal(repeatedStop.body.error.code, -32602);
+  assert.match(repeatedStop.body.error.message, /Unknown or stale/);
 });
 
 function decodeTargetRef(targetRef) {
@@ -4089,27 +4018,11 @@ function decodeTargetRef(targetRef) {
   );
 }
 
-function decodeComponentRefFingerprint(componentRef) {
-  const prefix = "cua-component-v1.";
-  assert.ok(componentRef.startsWith(prefix));
-  const [payload] = componentRef.slice(prefix.length).split(".");
-  return JSON.parse(
-    Buffer.from(payload, "base64url").toString("utf8"),
-  ).fingerprint;
-}
-
 function encodeTargetRef(payload) {
   return `cua-target-v1.${Buffer.from(
     JSON.stringify(payload),
     "utf8",
   ).toString("base64url")}`;
-}
-
-function encodeTargetRefWithRawTimes(payload, issuedAtMs, expiresAtMs) {
-  const json = JSON.stringify(payload)
-    .replace(/"issuedAtMs":-?\d+/, `"issuedAtMs":${issuedAtMs}`)
-    .replace(/"expiresAtMs":-?\d+/, `"expiresAtMs":${expiresAtMs}`);
-  return `cua-target-v1.${Buffer.from(json, "utf8").toString("base64url")}`;
 }
 
 test("Swift MCP target descriptors are cross-process, expiring, and freshly revalidated", () => {
@@ -4170,7 +4083,7 @@ test("Swift MCP target descriptors are cross-process, expiring, and freshly reva
   assert.doesNotMatch(helperSource, /computer\.perform|completedSteps|eval\(/i);
   assert.match(
     helperSource,
-    /func activateExactWindowForBoundAction\([\s\S]*requestOpenBundleActivation\([\s\S]*let request: \[String: Any\] = \["open": openRequest\][\s\S]*func proveExactTarget\(untilElapsedMs deadlineMs: Int\)[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
+    /func activateExactWindowForBoundAction\([\s\S]*requestNativeBundleActivation\([\s\S]*let request: \[String: Any\] = \["native": nativeRequest\][\s\S]*func proveExactTarget\(untilElapsedMs deadlineMs: Int\)[\s\S]*targetProof\.ok && visibility\.ok &&[\s\S]*activationProofSampleIsInBounds\([\s\S]*singleActivationProofDeadlineMs\([\s\S]*proveExactTarget\(untilElapsedMs: proofDeadlineMs\)/,
   );
   const activationSource = helperSource.slice(
     helperSource.indexOf("func activateExactWindowForBoundAction("),
@@ -4185,31 +4098,25 @@ test("Swift MCP target descriptors are cross-process, expiring, and freshly reva
 test("Swift scope acquisition is side-effect free and act owns foreground fallback", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   const startSource = helperSource.slice(
-    helperSource.indexOf("private func startScope("),
-    helperSource.indexOf("private func actScope("),
+    helperSource.indexOf("private func start(_ arguments:"),
+    helperSource.indexOf("private func observe(_ arguments:"),
   );
   assert.match(startSource, /session\.status = "ready"/);
-  assert.match(startSource, /"openIntent": false/);
-  assert.match(startSource, /"openCommitted": false/);
-  assert.doesNotMatch(startSource, /Process\(\)|\/usr\/bin\/open|startScopeWatcher\(/);
-  const actStart = helperSource.indexOf("private func actScope(");
+  assert.match(startSource, /mcpPublishOverlay\([\s\S]*active = scope/);
+  assert.doesNotMatch(startSource, /Process\(\)|\/usr\/bin\/open|activate\(/);
+  const actStart = helperSource.indexOf("private func act(_ arguments:");
   const actSource = helperSource.slice(
     actStart,
-    helperSource.indexOf("private func requestStop(", actStart),
+    helperSource.indexOf("private func stop(_ arguments:", actStart),
   );
   assert.match(actSource, /allowForegroundActivation: true/);
-  assert.doesNotMatch(
-    actSource,
-    /Foreground input requires an exact-ready Computer Use scope/,
-  );
+  assert.match(actSource, /restoreForegroundAtEnd: false/);
   assert.match(
     helperSource,
     /func mcpActionNeedsForegroundFallback\([\s\S]*\["type", "typeText", "key", "pressKey", "hotkey", "paste"\][\s\S]*actionType == "click"[\s\S]*hitTestExactWindowTarget\([\s\S]*case \.noActionableContent, \.trustedOverlayCover:[\s\S]*return true[\s\S]*case \.actionable, \.rejected:[\s\S]*return false/,
   );
-  assert.match(
-    helperSource,
-    /func requestOpenBundleActivation\([\s\S]*app\.bundleURL\?\.path[\s\S]*executablePath: "\/usr\/bin\/open"[\s\S]*arguments: \[bundlePath\]/,
-  );
+  assert.match(helperSource, /func requestNativeBundleActivation\(/);
+  assert.doesNotMatch(helperSource, /func requestOpenBundleActivation\(/);
   const runActionSource = helperSource.slice(
     helperSource.indexOf("func mcpRunAction("),
     helperSource.indexOf("func scopeActionRequiresForeground("),
@@ -4222,1639 +4129,6 @@ test("Swift scope acquisition is side-effect free and act owns foreground fallba
     runActionSource.indexOf("mcpValidateBindingGuard(bindingGuard, session: session)") <
       runActionSource.indexOf("mcpActionNeedsForegroundFallback("),
   );
-});
-
-test("Swift native Computer Use helper serves MCP tools over stdio", async (t) => {
-  const binaryPath = compileNativeHelper(t);
-  if (!binaryPath) {
-    return;
-  }
-  const fixture = await launchControlledWindowFixture(t);
-  const directObserve = spawnSync(
-    binaryPath,
-    ["observe"],
-    { encoding: "utf8" },
-  );
-  assert.equal(directObserve.status, 1);
-  assert.equal(JSON.parse(directObserve.stdout).ok, false);
-
-  const responses = await callSwiftMcp(binaryPath, [
-    { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
-    { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
-    {
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: {
-        name: "computer.inventory",
-        arguments: { bundle: fixture.bundleIdentifier },
-      },
-    },
-    ...[
-      "computer.start_session",
-      "computer.permissions_status",
-      "computer.find_text",
-      "computer.bind_app",
-    ].map((name, index) => ({
-      jsonrpc: "2.0",
-      id: index + 4,
-      method: "tools/call",
-      params: { name, arguments: {} },
-    })),
-  ]);
-
-  assert.equal(responses.length, 7);
-  assert.deepEqual(responses[0].result.serverInfo, {
-    name: "morpheus-computer-use",
-    version: "0.1.0",
-  });
-  assert.equal(responses[0].result.protocolVersion, "2025-06-18");
-  assert.deepEqual(
-    responses[1].result.tools.map((tool) => tool.name),
-    [
-      "computer.inventory",
-      "computer.observe",
-      "computer.start",
-      "computer.act",
-      "computer.stop",
-    ],
-  );
-  const inventoryTool = responses[1].result.tools.find(
-    (tool) => tool.name === "computer.inventory",
-  );
-  const observeTool = responses[1].result.tools.find(
-    (tool) => tool.name === "computer.observe",
-  );
-  const actTool = responses[1].result.tools.find(
-    (tool) => tool.name === "computer.act",
-  );
-  const startTool = responses[1].result.tools.find(
-    (tool) => tool.name === "computer.start",
-  );
-  const stopTool = responses[1].result.tools.find(
-    (tool) => tool.name === "computer.stop",
-  );
-  assert.deepEqual(inventoryTool.inputSchema.required, []);
-  assert.deepEqual(observeTool.inputSchema.required, []);
-  assert.equal(observeTool.inputSchema.oneOf, undefined);
-  assert.match(observeTool.description, /exactly one targetRef or scopeRef/);
-  assert.equal(observeTool.inputSchema.properties.targetRef.type, "string");
-  assert.equal(observeTool.inputSchema.properties.scopeRef.type, "string");
-  assert.equal(observeTool.inputSchema.properties.query.type, "string");
-  assert.equal(observeTool.inputSchema.properties.maxMatches.maximum, 20);
-  assert.deepEqual(startTool.inputSchema.required, ["targetRef"]);
-  assert.equal(startTool.inputSchema.properties.prepareForeground.type, "boolean");
-  assert.deepEqual(actTool.inputSchema.required, ["scopeRef"]);
-  assert.equal(actTool.inputSchema.properties.scopeRef.type, "string");
-  assert.equal(actTool.inputSchema.properties.targetRef, undefined);
-  assert.equal(actTool.inputSchema.properties.observationId, undefined);
-  assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
-  assert.equal(actTool.inputSchema.properties.actions.minItems, 1);
-  assert.equal(actTool.inputSchema.oneOf, undefined);
-  assert.equal(inventoryTool.annotations.readOnlyHint, true);
-  assert.equal(observeTool.annotations.readOnlyHint, true);
-  assert.equal(actTool.annotations.destructiveHint, true);
-  assert.equal(actTool.annotations.openWorldHint, true);
-  assert.deepEqual(stopTool.inputSchema.required, ["scopeRef"]);
-  assert.match(actTool.description, /may activate the exact target immediately before dispatch/);
-  assert.match(startTool.description, /persistent exact-window frame/);
-  const inventory = responses[2].result.structuredContent.inventory;
-  assert.equal(inventory.targetCapabilityTtlMs, 60_000);
-  assert.ok(Array.isArray(inventory.apps));
-  assert.equal(typeof inventory.accessibilityTrusted, "boolean");
-  assert.equal(typeof inventory.screenRecordingGranted, "boolean");
-  for (const response of responses.slice(3)) {
-    assert.equal(response.error.code, -32601);
-    assert.match(response.error.message, /Unsupported Computer Use MCP tool/);
-  }
-
-  const syntacticallyValidUnknownScopeRef =
-    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-  const invalidActionShapes = await callSwiftMcp(binaryPath, [
-    {},
-    { action: { type: "move", x: 1, y: 1 }, actions: [{ type: "move", x: 1, y: 1 }] },
-    { actions: [] },
-    {
-      actions: Array.from({ length: 17 }, () => ({
-        type: "move",
-        x: 1,
-        y: 1,
-      })),
-    },
-    { action: { type: "setText", elementIndex: 0, text: "x", query: "Field" } },
-  ].map((arguments_, index) => ({
-    jsonrpc: "2.0",
-    id: index + 1,
-    method: "tools/call",
-    params: {
-      name: "computer.act",
-      arguments: { scopeRef: syntacticallyValidUnknownScopeRef, ...arguments_ },
-    },
-  })));
-  for (const response of invalidActionShapes) {
-    assert.equal(response.error.code, -32602);
-  }
-
-  const invalidStop = await callSwiftMcp(binaryPath, [{
-    jsonrpc: "2.0",
-    id: 1,
-    method: "tools/call",
-    params: {
-      name: "computer.stop",
-      arguments: { scopeRef: "invalid" },
-    },
-  }]);
-  assert.equal(invalidStop[0].error.code, -32602);
-  assert.match(invalidStop[0].error.message, /scopeRef|256-bit capability/i);
-
-  const oldAct = await callSwiftMcp(binaryPath, [{
-    jsonrpc: "2.0",
-    id: 1,
-    method: "tools/call",
-    params: {
-      name: "computer.act",
-      arguments: {
-        targetRef: inventory.apps
-          .flatMap((app) => app.windows)
-          .find((window) => typeof window.targetRef === "string")?.targetRef,
-        action: { type: "move", x: 1, y: 1 },
-      },
-    },
-  }]);
-  assert.equal(oldAct[0].error.code, -32602);
-  assert.match(oldAct[0].error.message, /requires scopeRef/);
-
-  const firstWindow = inventory.apps
-    .flatMap((app) => app.windows)
-    .find((window) => typeof window.targetRef === "string");
-  assert.ok(firstWindow, "controlled fixture must produce an inventory targetRef");
-  {
-    const crossProcessObserve = await callSwiftMcp(binaryPath, [{
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "computer.observe",
-        arguments: { targetRef: firstWindow.targetRef },
-      },
-    }]);
-    assert.equal(
-      crossProcessObserve[0].error,
-      undefined,
-      JSON.stringify(crossProcessObserve[0]),
-    );
-    assert.equal(crossProcessObserve[0].result.structuredContent.ok, true);
-    assert.equal(crossProcessObserve[0].result.structuredContent.observationId, undefined);
-    assert.equal(crossProcessObserve[0].result.structuredContent.observationRef, undefined);
-
-    const descriptor = decodeTargetRef(firstWindow.targetRef);
-    const titleBarPoint = {
-      x: descriptor.geometry.x + descriptor.geometry.width / 2,
-      y: descriptor.geometry.y + 12,
-    };
-    const invalidRefs = [
-      ["malformed", "cua-target-v1.not-json", /Malformed Computer Use targetRef/],
-      [
-        "overflowing-ttl",
-        encodeTargetRefWithRawTimes(
-          descriptor,
-          "-9223372036854775808",
-          "9223372036854775807",
-        ),
-        /Malformed Computer Use targetRef/,
-      ],
-      [
-        "out-of-range-int64",
-        encodeTargetRefWithRawTimes(
-          descriptor,
-          "9223372036854775808",
-          "9223372036854835808",
-        ),
-        /Malformed Computer Use targetRef/,
-      ],
-      [
-        "expired",
-        encodeTargetRef({ ...descriptor, issuedAtMs: 1, expiresAtMs: 60_001 }),
-        /Expired Computer Use targetRef/,
-      ],
-      [
-        "process-replaced",
-        encodeTargetRef({
-          ...descriptor,
-          processStartedAtMs: descriptor.processStartedAtMs + 1,
-        }),
-        /target process was replaced/,
-      ],
-      [
-        "window-changed",
-        encodeTargetRef({ ...descriptor, windowId: Number.MAX_SAFE_INTEGER }),
-        /target window changed/,
-      ],
-      [
-        "geometry-changed",
-        encodeTargetRef({
-          ...descriptor,
-          geometry: {
-            ...descriptor.geometry,
-            width: descriptor.geometry.width + 1,
-          },
-        }),
-        /target window geometry changed/,
-      ],
-    ];
-    for (const [name, targetRef, expected] of invalidRefs) {
-      const [response] = await callSwiftMcp(binaryPath, [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.observe",
-          arguments: { targetRef },
-        },
-      }]);
-      assert.equal(response.error.code, -32602, name);
-      assert.match(response.error.message, expected, name);
-    }
-
-    const leaseFaultRoot = fs.mkdtempSync(
-      path.join(os.tmpdir(), "computer-use-lease-fault-"),
-    );
-    fs.chmodSync(leaseFaultRoot, 0o700);
-    t.after(() =>
-      fs.rmSync(leaseFaultRoot, { force: true, recursive: true }),
-    );
-    const scopeRef = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    const generation = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
-    for (const stage of [
-      "temp-open",
-      "write",
-      "file-fsync",
-      "rename",
-      "parent-open",
-      "parent-fsync",
-    ]) {
-      const leasePath = path.join(leaseFaultRoot, `${stage}.json`);
-      fs.writeFileSync(
-        leasePath,
-        JSON.stringify({
-          version: 1,
-          generation,
-          scopeRef,
-          identity: {
-            bundleIdentifier: descriptor.bundleIdentifier,
-            pid: descriptor.pid,
-            processStartedAtMs: descriptor.processStartedAtMs,
-            windowId: descriptor.windowId,
-            geometry: descriptor.geometry,
-          },
-          source: null,
-          openIntent: false,
-          openCommitted: false,
-          requestedStop: false,
-          quitTakeover: false,
-          state: "ready",
-          createdAtMs: Date.now(),
-          updatedAtMs: Date.now(),
-        }),
-        { mode: 0o600 },
-      );
-      const faultResponses = await callSwiftMcp(
-        binaryPath,
-        [
-          {
-            id: "handshake",
-            operation: "handshake",
-            arguments: { protocolVersion: 1 },
-          },
-          {
-            id: "stop",
-            operation: "stop",
-            arguments: { scopeRef },
-          },
-        ],
-        ["scope-controller", "--lease-path", leasePath],
-        {
-          env: {
-            ...process.env,
-            MORPHEUS_COMPUTER_USE_SCOPE_LEASE_FAULT: stage,
-          },
-        },
-      );
-      assert.equal(faultResponses[0].ok, true, stage);
-      assert.equal(faultResponses[1].ok, false, stage);
-      assert.equal(faultResponses[1].code, -32020, stage);
-      assert.match(faultResponses[1].error, /Injected .*Computer Use scope lease/, stage);
-      assert.equal(fs.existsSync(leasePath), true, stage);
-    }
-
-    const chainRoot = fs.mkdtempSync(
-      path.join(os.tmpdir(), "computer-use-real-chain-"),
-    );
-    fs.chmodSync(chainRoot, 0o700);
-    const socketPath = path.join(chainRoot, "overlay.sock");
-    let leasePath = path.join(chainRoot, "scope.json");
-    let scopeController;
-    const bridge = createComputerUseOverlayBridgeServer({
-      socketPath,
-      scopeRequest: (operation, argumentsValue) =>
-        scopeController.request(operation, argumentsValue),
-      overlayControllerFactory: async () => ({
-        async update() {
-          return { available: true, visible: true, ownerLease: 1 };
-        },
-        async destroy() {
-          return { available: true, visible: false, destroyed: true };
-        },
-      }),
-    });
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    t.after(async () => {
-      await scopeController.forceClose();
-      await bridge.close();
-      fs.rmSync(chainRoot, { force: true, recursive: true });
-    });
-    await bridge.start();
-    const chainAdmission = await scopeController.start();
-    assert.equal(chainAdmission.mode, "ready");
-    const chainEnv = {
-      ...process.env,
-      MORPHEUS_COMPUTER_USE_OVERLAY_SOCKET_PATH: socketPath,
-    };
-    const delayedFixture = await launchControlledWindowFixture(
-      t,
-      "DelayedTargetFixture",
-      { reopenDelaySeconds: 9 },
-    );
-    const foregroundSourceFixture = await launchControlledWindowFixture(
-      t,
-      "ForegroundSourceFixture",
-    );
-    const [beforeInventoryResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "computer.inventory", arguments: {} },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const beforeInventory =
-      beforeInventoryResponse.result.structuredContent.inventory;
-    const sourcePidResult = spawnSync(
-      "osascript",
-      [
-        "-e",
-        'tell application "System Events" to get unix id of first application process whose frontmost is true',
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(sourcePidResult.status, 0, sourcePidResult.stderr);
-    const sourcePid = foregroundSourceFixture.processIdentifier;
-    assert.equal(Number(sourcePidResult.stdout.trim()), sourcePid);
-    assert.notEqual(sourcePid, fixture.processIdentifier);
-    const chainTarget = beforeInventory.apps
-      .find((app) => app.processIdentifier === fixture.processIdentifier)
-      ?.windows.find((window) => typeof window.targetRef === "string");
-    assert.ok(chainTarget?.targetRef);
-
-    const [startResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.start",
-          arguments: {
-            targetRef: chainTarget.targetRef,
-            prepareForeground: false,
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const chainScopeRef =
-      startResponse.result.structuredContent.scopeRef;
-    assert.equal(typeof chainScopeRef, "string");
-    assert.equal(startResponse.result.structuredContent.ok, true);
-    assert.equal(startResponse.result.structuredContent.permissions, undefined);
-
-    const [observeResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.observe",
-          arguments: { scopeRef: chainScopeRef, query: "Harmless Field" },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const componentRef = observeResponse.result.structuredContent.matches
-      ?.find((match) => typeof match.componentRef === "string")
-      ?.componentRef;
-    assert.equal(typeof componentRef, "string");
-    assert.equal(observeResponse.result.structuredContent.ok, true);
-    assert.equal(
-      observeResponse.result.structuredContent.permissions,
-      undefined,
-    );
-    const [buttonObserveResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.observe",
-          arguments: { scopeRef: chainScopeRef, query: "Harmless Button" },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const buttonComponentRef =
-      buttonObserveResponse.result.structuredContent.matches
-        ?.find((match) => typeof match.componentRef === "string")
-        ?.componentRef;
-    assert.equal(typeof buttonComponentRef, "string");
-    const buttonBounds =
-      decodeComponentRefFingerprint(buttonComponentRef).relativeBounds;
-    const chainDescriptor = decodeTargetRef(chainTarget.targetRef);
-    const buttonPoint = {
-      x: chainDescriptor.geometry.x + buttonBounds.x + buttonBounds.width / 2,
-      y: chainDescriptor.geometry.y + buttonBounds.y + buttonBounds.height / 2,
-    };
-
-    const [actResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.act",
-          arguments: {
-            scopeRef: chainScopeRef,
-            action: { type: "setText", componentRef, text: "after" },
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(actResponse.error, undefined, JSON.stringify(actResponse));
-    assert.equal(actResponse.result.structuredContent.status, "completed");
-
-    const [afterObserve] = await callSwiftMcp(
-      binaryPath,
-      [
-        {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name: "computer.observe",
-            arguments: { scopeRef: chainScopeRef, query: "after" },
-          },
-        },
-      ],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.ok(afterObserve.result.structuredContent.matches.length > 0);
-    const afterActForegroundResult = spawnSync(
-      "osascript",
-      [
-        "-e",
-        'tell application "System Events" to get unix id of first application process whose frontmost is true',
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(
-      afterActForegroundResult.status,
-      0,
-      afterActForegroundResult.stderr,
-    );
-    assert.equal(
-      Number(afterActForegroundResult.stdout.trim()),
-      sourcePid,
-    );
-
-    const [backgroundAxClick] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.act",
-          arguments: {
-            scopeRef: chainScopeRef,
-            action: { type: "click", x: buttonPoint.x, y: buttonPoint.y },
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(backgroundAxClick.error, undefined, JSON.stringify(backgroundAxClick));
-    assert.equal(backgroundAxClick.result.structuredContent.status, "completed");
-    assert.equal(backgroundAxClick.result.structuredContent.activation, undefined);
-    const afterAxClickForeground = spawnSync(
-      "osascript",
-      [
-        "-e",
-        'tell application "System Events" to get unix id of first application process whose frontmost is true',
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(afterAxClickForeground.status, 0, afterAxClickForeground.stderr);
-    assert.equal(Number(afterAxClickForeground.stdout.trim()), sourcePid);
-
-    const blankPoint = {
-      x: chainDescriptor.geometry.x + chainDescriptor.geometry.width - 30,
-      y: chainDescriptor.geometry.y + chainDescriptor.geometry.height - 60,
-    };
-    const [backgroundCoordinateClick] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.act",
-          arguments: {
-            scopeRef: chainScopeRef,
-            action: { type: "click", x: blankPoint.x, y: blankPoint.y },
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(
-      backgroundCoordinateClick.error,
-      undefined,
-      JSON.stringify(backgroundCoordinateClick),
-    );
-    assert.equal(
-      backgroundCoordinateClick.result.structuredContent.status,
-      "completed",
-    );
-    assert.equal(
-      backgroundCoordinateClick.result.structuredContent.activation.activated,
-      true,
-    );
-    const foregroundClickResult = spawnSync(
-      "osascript",
-      [
-        "-e",
-        'tell application "System Events" to get unix id of first application process whose frontmost is true',
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(foregroundClickResult.status, 0, foregroundClickResult.stderr);
-    assert.equal(
-      Number(foregroundClickResult.stdout.trim()),
-      fixture.processIdentifier,
-    );
-    const [foregroundCoordinateClick] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.act",
-          arguments: {
-            scopeRef: chainScopeRef,
-            action: { type: "click", x: blankPoint.x, y: blankPoint.y },
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(
-      foregroundCoordinateClick.error,
-      undefined,
-      JSON.stringify(foregroundCoordinateClick),
-    );
-    assert.equal(foregroundCoordinateClick.result.structuredContent.status, "completed");
-    assert.equal(
-      foregroundCoordinateClick.result.structuredContent.activation.activated,
-      false,
-    );
-    await focusControlledWindowFixture(sourcePid);
-    const [backgroundAxClickAfterFallback] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.act",
-          arguments: {
-            scopeRef: chainScopeRef,
-            action: { type: "click", x: buttonPoint.x, y: buttonPoint.y },
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(
-      backgroundAxClickAfterFallback.error,
-      undefined,
-      JSON.stringify(backgroundAxClickAfterFallback),
-    );
-    assert.equal(
-      backgroundAxClickAfterFallback.result.structuredContent.status,
-      "completed",
-    );
-    assert.equal(
-      backgroundAxClickAfterFallback.result.structuredContent.activation,
-      undefined,
-    );
-
-    const originalControllerGeneration = chainAdmission.controllerGeneration;
-    await scopeController.forceClose();
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    const recoveredAdmission = await scopeController.start();
-    assert.equal(recoveredAdmission.mode, "recovery-blocked");
-    assert.notEqual(
-      recoveredAdmission.controllerGeneration,
-      originalControllerGeneration,
-    );
-    const [recoveredObserveResponse, recoveredActResponse, blockedStartResponse] =
-      await callSwiftMcp(
-        binaryPath,
-        [
-          {
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: {
-              name: "computer.observe",
-              arguments: { scopeRef: chainScopeRef },
-            },
-          },
-          {
-            jsonrpc: "2.0",
-            id: 2,
-            method: "tools/call",
-            params: {
-              name: "computer.act",
-              arguments: {
-                scopeRef: chainScopeRef,
-                action: { type: "setText", text: "must-not-run", query: "after" },
-              },
-            },
-          },
-          {
-            jsonrpc: "2.0",
-            id: 3,
-            method: "tools/call",
-            params: {
-              name: "computer.start",
-              arguments: {
-                targetRef: chainTarget.targetRef,
-                prepareForeground: false,
-              },
-            },
-          },
-        ],
-        ["mcp-server"],
-        { env: chainEnv },
-      );
-    assert.equal(
-      recoveredObserveResponse.result.structuredContent.recoveryOnly,
-      true,
-    );
-    assert.equal(recoveredObserveResponse.result.structuredContent.ok, true);
-    assert.equal(
-      recoveredObserveResponse.result.structuredContent.permissions,
-      undefined,
-    );
-    assert.equal(recoveredActResponse.error.code, -32010);
-    assert.equal(blockedStartResponse.error.code, -32010);
-
-    const [stopResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.stop",
-          arguments: { scopeRef: chainScopeRef },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(stopResponse.result.structuredContent.state, "stopped");
-    assert.equal(stopResponse.result.structuredContent.ok, true);
-
-    const [repeatedStopResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.stop",
-          arguments: { scopeRef: chainScopeRef },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(repeatedStopResponse.result.structuredContent.ok, true);
-    assert.equal(
-      repeatedStopResponse.result.structuredContent.terminal,
-      true,
-    );
-
-    await focusControlledWindowFixture(sourcePid);
-    const [delayedInventoryResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.inventory",
-          arguments: { bundle: delayedFixture.bundleIdentifier },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const delayedTarget =
-      delayedInventoryResponse.result.structuredContent.inventory.apps
-        .flatMap((app) => app.windows)
-        .find((window) => typeof window.targetRef === "string");
-    assert.ok(delayedTarget?.targetRef);
-    const [delayedStartResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.start",
-          arguments: {
-            targetRef: delayedTarget.targetRef,
-            prepareForeground: true,
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const delayedScopeRef =
-      delayedStartResponse.result.structuredContent.scopeRef;
-    assert.equal(delayedStartResponse.result.structuredContent.state, "ready");
-    assert.equal(delayedStartResponse.result.structuredContent.openIntent, false);
-    assert.equal(delayedStartResponse.result.structuredContent.openCommitted, false);
-    const delayedStartForegroundResult = spawnSync(
-      "osascript",
-      [
-        "-e",
-        'tell application "System Events" to get unix id of first application process whose frontmost is true',
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(delayedStartForegroundResult.status, 0);
-    assert.equal(Number(delayedStartForegroundResult.stdout.trim()), sourcePid);
-    const [delayedStopResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.stop",
-          arguments: { scopeRef: delayedScopeRef },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(
-      delayedStopResponse.error,
-      undefined,
-      JSON.stringify(delayedStopResponse),
-    );
-    assert.equal(delayedStopResponse.result.structuredContent.state, "stopped");
-    assert.equal(delayedStopResponse.result.structuredContent.terminal, true);
-    assert.equal(delayedStopResponse.result.structuredContent.cleanup, undefined);
-
-    await scopeController.forceClose();
-    leasePath = path.join(chainRoot, "quit-scope.json");
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    assert.equal((await scopeController.start()).mode, "ready");
-    const quitFixture = await launchControlledWindowFixture(
-      t,
-      "QuitTargetFixture",
-    );
-    const quitSourceFixture = await launchControlledWindowFixture(
-      t,
-      "QuitSourceFixture",
-    );
-    const quitInitialSourceFocused = spawnSync(
-      "osascript",
-      [
-        "-e",
-        `tell application "System Events" to set frontmost of first process whose unix id is ${quitSourceFixture.processIdentifier} to true`,
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(
-      quitInitialSourceFocused.status,
-      0,
-      quitInitialSourceFocused.stderr,
-    );
-    let quitInitialForegroundPid = null;
-    const quitInitialForegroundDeadline = Date.now() + 3_000;
-    while (
-      quitInitialForegroundPid !== quitSourceFixture.processIdentifier &&
-      Date.now() < quitInitialForegroundDeadline
-    ) {
-      const foregroundPidResult = spawnSync(
-        "osascript",
-        [
-          "-e",
-          'tell application "System Events" to get unix id of first application process whose frontmost is true',
-        ],
-        { encoding: "utf8" },
-      );
-      quitInitialForegroundPid = foregroundPidResult.status === 0
-        ? Number(foregroundPidResult.stdout.trim())
-        : null;
-      if (quitInitialForegroundPid !== quitSourceFixture.processIdentifier) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-    assert.equal(
-      quitInitialForegroundPid,
-      quitSourceFixture.processIdentifier,
-    );
-    assert.notEqual(quitInitialForegroundPid, quitFixture.processIdentifier);
-    const [quitInventoryResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.inventory",
-          arguments: { bundle: quitFixture.bundleIdentifier },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const quitTarget =
-      quitInventoryResponse.result.structuredContent.inventory.apps
-        .flatMap((app) => app.windows)
-        .find((window) => typeof window.targetRef === "string");
-    assert.ok(quitTarget?.targetRef);
-    const [quitStartResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.start",
-          arguments: {
-            targetRef: quitTarget.targetRef,
-            prepareForeground: true,
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(quitStartResponse.result.structuredContent.state, "ready");
-    assert.equal(quitStartResponse.result.structuredContent.openIntent, false);
-    assert.equal(quitStartResponse.result.structuredContent.openCommitted, false);
-    const quitScopeRef = quitStartResponse.result.structuredContent.scopeRef;
-    assert.equal(readScopeAuthority(leasePath).state, "ready");
-    const quitStartForegroundResult = spawnSync(
-      "osascript",
-      [
-        "-e",
-        'tell application "System Events" to get unix id of first application process whose frontmost is true',
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(quitStartForegroundResult.status, 0);
-    assert.equal(
-      Number(quitStartForegroundResult.stdout.trim()),
-      quitSourceFixture.processIdentifier,
-    );
-    const quitTakeover = await scopeController.prepareQuitTakeover();
-    assert.equal(quitTakeover.acknowledged, true);
-    assert.equal(quitTakeover.terminal, true);
-    assert.equal(quitTakeover.recoveryRequired, false);
-    assert.equal(quitTakeover.disposition, "terminal-clean");
-    assert.equal(quitTakeover.preparation.flushed, true);
-    assert.equal(quitTakeover.preparation.takeoverDurable, true);
-    assert.equal(quitTakeover.preparation.recoveryRequired, false);
-    assert.deepEqual(
-      await scopeController.closeAfterTakeover(quitTakeover),
-      {
-        closed: true,
-        disposition: "terminal-clean",
-      },
-    );
-    fs.rmSync(leasePath, { force: true });
-    await focusControlledWindowFixture(sourcePid);
-
-    const syntheticCleanupIdentity = {
-      bundleIdentifier: descriptor.bundleIdentifier,
-      pid: descriptor.pid,
-      processStartedAtMs: descriptor.processStartedAtMs,
-      windowId: descriptor.windowId,
-      geometry: descriptor.geometry,
-    };
-    const syntheticCleanupSource = {
-      ...syntheticCleanupIdentity,
-      identityKind: "window",
-    };
-    const quitEnvelope = {
-      cleanupGuard: {
-        identity: syntheticCleanupIdentity,
-        source: syntheticCleanupSource,
-      },
-    };
-    const legacyScopeRef =
-      "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
-    const legacyRecord = {
-      version: 1,
-      generation: "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
-      scopeRef: legacyScopeRef,
-      identity: quitEnvelope.cleanupGuard.identity,
-      source: quitEnvelope.cleanupGuard.source,
-      openIntent: true,
-      openCommitted: true,
-      openCommittedAtMs: Date.now() - 1_000,
-      requestedStop: true,
-      requestedStopAtMs: Date.now() - 500,
-      quitTakeover: false,
-      state: "stopping",
-      createdAtMs: Date.now() - 2_000,
-      updatedAtMs: Date.now() - 500,
-    };
-    fs.writeFileSync(leasePath, JSON.stringify(legacyRecord), { mode: 0o600 });
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    const unsafeLegacyAdmission = await scopeController.start();
-    assert.equal(unsafeLegacyAdmission.mode, "recovery-blocked");
-    assert.equal(
-      (await scopeController.request("prepareRestart", {})).blocked,
-      true,
-    );
-    assert.equal(readScopeLease(leasePath).version, 1);
-    await scopeController.forceClose();
-
-    const incompleteLegacySource = { ...legacyRecord.source };
-    delete incompleteLegacySource.processStartedAtMs;
-    fs.writeFileSync(
-      leasePath,
-      JSON.stringify({
-        ...legacyRecord,
-        quitTakeover: true,
-        source: incompleteLegacySource,
-      }),
-      { mode: 0o600 },
-    );
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    const incompleteLegacyAdmission = await scopeController.start();
-    assert.equal(incompleteLegacyAdmission.mode, "recovery-blocked");
-    assert.equal(readScopeLease(leasePath).version, 1);
-    await scopeController.forceClose();
-
-    fs.writeFileSync(
-      leasePath,
-      JSON.stringify({ ...legacyRecord, quitTakeover: true }),
-      { mode: 0o600 },
-    );
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    const migratedLegacyAdmission = await scopeController.start();
-    assert.equal(migratedLegacyAdmission.mode, "ready");
-    assert.equal(readScopeLease(leasePath).version, 2);
-    assert.equal(readScopeLease(leasePath).authority, null);
-    assert.equal(
-      readScopeLease(leasePath).cleanupGuard.originalScopeRef,
-      legacyScopeRef,
-    );
-    assert.equal(
-      (await scopeController.request("observe", {
-        scopeRef: legacyScopeRef,
-      })).state,
-      "stopped",
-    );
-    await scopeController.forceClose();
-    fs.rmSync(leasePath, { force: true });
-
-    const suspendedScopeRef =
-      "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE";
-    fs.writeFileSync(
-      leasePath,
-      JSON.stringify({
-        version: 2,
-        authority: null,
-        terminalTombstone: {
-          scopeRef: suspendedScopeRef,
-          stoppedAtMs: Date.now() - 1_000,
-        },
-        cleanupGuard: {
-          version: 1,
-          originalScopeRef: suspendedScopeRef,
-          status: "unresolved",
-          state: "reconciliation",
-          identity: quitEnvelope.cleanupGuard.identity,
-          source: quitEnvelope.cleanupGuard.source,
-          sourceStatus: "captured",
-          openCommittedAtMs: Date.now() - 2_000,
-          quitTakeover: false,
-          createdAtMs: Date.now() - 2_000,
-          updatedAtMs: Date.now() - 1_000,
-          pollDeadlineAtMs: Date.now() - 1,
-          pollingStatus: "suspended",
-          reason: "expired-unobserved",
-        },
-        updatedAtMs: Date.now(),
-      }),
-      { mode: 0o600 },
-    );
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    assert.equal((await scopeController.start()).mode, "ready");
-    const guardedAxFixture = await launchControlledWindowFixture(
-      t,
-      "GuardedAxFixture",
-    );
-    const [guardedInventory] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.inventory",
-          arguments: { bundle: guardedAxFixture.bundleIdentifier },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const guardedTarget = guardedInventory.result.structuredContent.inventory.apps
-      .flatMap((app) => app.windows)
-      .find((window) => typeof window.targetRef === "string");
-    assert.ok(guardedTarget?.targetRef);
-    const [guardedStart] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.start",
-          arguments: {
-            targetRef: guardedTarget.targetRef,
-            prepareForeground: false,
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(guardedStart.result.structuredContent.ok, true);
-    assert.equal(
-      guardedStart.result.structuredContent.foregroundDisabled,
-      true,
-    );
-    assert.equal(
-      guardedStart.result.structuredContent.cleanup.status,
-      "unresolved",
-    );
-    const guardedScopeRef =
-      guardedStart.result.structuredContent.scopeRef;
-    assert.equal(readScopeAuthority(leasePath).foregroundDisabled, true);
-    const [guardedObserve] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.observe",
-          arguments: {
-            scopeRef: guardedScopeRef,
-            query: "Harmless Field",
-          },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const guardedComponentRef =
-      guardedObserve.result.structuredContent.matches
-        ?.find((match) => typeof match.componentRef === "string")
-        ?.componentRef;
-    assert.equal(
-      typeof guardedComponentRef,
-      "string",
-      JSON.stringify(guardedObserve.result.structuredContent),
-    );
-    const [guardedAxAct, guardedForegroundAct, guardedMismatchedQuery] =
-      await callSwiftMcp(
-      binaryPath,
-      [
-        {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name: "computer.act",
-            arguments: {
-              scopeRef: guardedScopeRef,
-              action: {
-                type: "setText",
-                componentRef: guardedComponentRef,
-                text: "guarded-ax",
-              },
-            },
-          },
-        },
-        {
-          jsonrpc: "2.0",
-          id: 2,
-          method: "tools/call",
-          params: {
-            name: "computer.act",
-            arguments: {
-              scopeRef: guardedScopeRef,
-              action: { type: "key", key: "return" },
-            },
-          },
-        },
-        {
-          jsonrpc: "2.0",
-          id: 3,
-          method: "tools/call",
-          params: {
-            name: "computer.act",
-            arguments: {
-              scopeRef: guardedScopeRef,
-              action: {
-                type: "setText",
-                componentRef: guardedComponentRef,
-                query: "Different Writable Element",
-                text: "must-not-dispatch",
-              },
-            },
-          },
-        },
-      ],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    assert.equal(guardedAxAct.result.structuredContent.status, "completed");
-    assert.equal(guardedForegroundAct.error.code, -32013);
-    assert.equal(guardedMismatchedQuery.error.code, -32013);
-    assert.equal(
-      (await scopeController.request("stop", {
-        scopeRef: guardedScopeRef,
-      })).terminal,
-      true,
-    );
-    const guardedCompatibilityStart = await scopeController.request("start", {
-      targetRef: guardedTarget.targetRef,
-      prepareForeground: true,
-    });
-    assert.equal(guardedCompatibilityStart.state, "ready");
-    assert.equal(guardedCompatibilityStart.openIntent, false);
-    assert.equal(guardedCompatibilityStart.openCommitted, false);
-    assert.equal(guardedCompatibilityStart.foregroundDisabled, true);
-    assert.equal(
-      (await scopeController.request("stop", {
-        scopeRef: guardedCompatibilityStart.scopeRef,
-      })).terminal,
-      true,
-    );
-    const guardedRestart = await scopeController.request("prepareRestart", {});
-    assert.equal(guardedRestart.blocked, false);
-    assert.equal(guardedRestart.cleanupHandoffDurable, true);
-    assert.equal(readScopeLease(leasePath).cleanupGuard.status, "unresolved");
-    await scopeController.forceClose();
-    fs.rmSync(leasePath, { force: true });
-
-    fs.writeFileSync(leasePath, "{\"version\":1,\"state\":\"ready\"}", {
-      mode: 0o600,
-    });
-    scopeController = createComputerUseScopeController({
-      executablePath: binaryPath,
-      leasePath,
-      overlaySocketPath: socketPath,
-    });
-    const corruptAdmission = await scopeController.start();
-    assert.equal(corruptAdmission.mode, "recovery-blocked");
-    assert.equal(corruptAdmission.recovery.status, "reconciliation");
-    assert.equal(corruptAdmission.recovery.leaseReadable, false);
-
-    await scopeController.forceClose();
-    const validEmptyEnvelope = {
-      version: 2,
-      authority: null,
-      terminalTombstone: null,
-      cleanupGuard: null,
-      updatedAtMs: Date.now(),
-    };
-    const unavailableCleanup = {
-      ...quitEnvelope.cleanupGuard,
-      source: null,
-      sourceStatus: "unavailable",
-    };
-    const missingUnavailableSource = { ...unavailableCleanup };
-    delete missingUnavailableSource.source;
-    const malformedV2Records = [
-      { ...validEmptyEnvelope, authority: true },
-      { ...validEmptyEnvelope, terminalTombstone: [] },
-      { ...validEmptyEnvelope, cleanupGuard: "garbage" },
-      {
-        version: 2,
-        authority: null,
-        terminalTombstone: null,
-        updatedAtMs: Date.now(),
-      },
-      { ...validEmptyEnvelope, cleanupGuard: missingUnavailableSource },
-      {
-        ...validEmptyEnvelope,
-        cleanupGuard: { ...unavailableCleanup, source: false },
-      },
-    ];
-    for (const [index, malformed] of malformedV2Records.entries()) {
-      fs.writeFileSync(leasePath, JSON.stringify(malformed), { mode: 0o600 });
-      scopeController = createComputerUseScopeController({
-        executablePath: binaryPath,
-        leasePath,
-        overlaySocketPath: socketPath,
-      });
-      const malformedAdmission = await scopeController.start();
-      assert.equal(malformedAdmission.mode, "recovery-blocked", index);
-      assert.equal(
-        malformedAdmission.recovery.status,
-        "reconciliation",
-        index,
-      );
-      assert.equal(malformedAdmission.recovery.leaseReadable, false, index);
-      await scopeController.forceClose();
-    }
-    fs.rmSync(leasePath, { force: true });
-    const [faultStartInventoryResponse] = await callSwiftMcp(
-      binaryPath,
-      [{
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "computer.inventory",
-          arguments: { bundle: fixture.bundleIdentifier },
-        },
-      }],
-      ["mcp-server"],
-      { env: chainEnv },
-    );
-    const faultStartTarget =
-      faultStartInventoryResponse.result.structuredContent.inventory.apps
-        .flatMap((app) => app.windows)
-        .find((window) => typeof window.targetRef === "string");
-    assert.ok(faultStartTarget?.targetRef);
-    for (const stage of ["parent-open", "parent-fsync"]) {
-      scopeController = createComputerUseScopeController({
-        executablePath: binaryPath,
-        leasePath,
-        overlaySocketPath: socketPath,
-        environment: {
-          ...process.env,
-          MORPHEUS_COMPUTER_USE_SCOPE_LEASE_FAULT: stage,
-        },
-      });
-      const injectedAdmission = await scopeController.start();
-      assert.equal(injectedAdmission.mode, "ready", stage);
-      const [failedStart] = await callSwiftMcp(
-        binaryPath,
-        [{
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name: "computer.start",
-            arguments: {
-              targetRef: faultStartTarget.targetRef,
-              prepareForeground: false,
-            },
-          },
-        }],
-        ["mcp-server"],
-        { env: chainEnv },
-      );
-      assert.equal(failedStart.error.code, -32020, stage);
-      const restartGate = await scopeController.request("prepareRestart", {});
-      assert.equal(restartGate.blocked, true, stage);
-      assert.equal(restartGate.recovery.status, "reconciliation", stage);
-      const persistedScopeRef = readScopeAuthority(leasePath).scopeRef;
-      const [secondStart] = await callSwiftMcp(
-        binaryPath,
-        [{
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name: "computer.start",
-            arguments: {
-              targetRef: faultStartTarget.targetRef,
-              prepareForeground: false,
-            },
-          },
-        }],
-        ["mcp-server"],
-        { env: chainEnv },
-      );
-      assert.equal(secondStart.error.code, -32010, stage);
-      await scopeController.forceClose();
-
-      scopeController = createComputerUseScopeController({
-        executablePath: binaryPath,
-        leasePath,
-        overlaySocketPath: socketPath,
-      });
-      const restartedAdmission = await scopeController.start();
-      assert.equal(restartedAdmission.mode, "recovery-blocked", stage);
-      assert.equal(
-        restartedAdmission.recovery.scopeRef,
-        persistedScopeRef,
-        stage,
-      );
-      const stopped = await scopeController.request("stop", {
-        scopeRef: persistedScopeRef,
-      });
-      assert.equal(stopped.state, "stopped", stage);
-      await scopeController.forceClose();
-      fs.rmSync(leasePath, { force: true });
-    }
-  }
-});
-
-test("tracked development launcher builds a missing helper and rebuilds stale Swift source", async (t) => {
-  if (process.platform !== "darwin") {
-    t.skip("Swift native Computer Use helper is macOS-only");
-    return;
-  }
-  if (!findSwiftc()) {
-    t.skip("swiftc is not available");
-    return;
-  }
-
-  const previous = fs.existsSync(developmentHelperPath)
-    ? {
-        data: fs.readFileSync(developmentHelperPath),
-        mode: fs.statSync(developmentHelperPath).mode,
-      }
-    : null;
-  t.after(() => {
-    fs.rmSync(developmentHelperPath, { force: true });
-    if (previous) {
-      fs.mkdirSync(path.dirname(developmentHelperPath), { recursive: true });
-      fs.writeFileSync(developmentHelperPath, previous.data, {
-        mode: previous.mode,
-      });
-    }
-  });
-
-  fs.rmSync(developmentHelperPath, { force: true });
-  const firstResponses = await callSwiftMcp(
-    developmentHelperLauncherPath,
-    [{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }],
-    ["run"],
-  );
-  assert.equal(firstResponses[0].result.serverInfo.name, "morpheus-computer-use");
-  assert.equal(fs.statSync(developmentHelperPath).isFile(), true);
-  const firstInode = fs.statSync(developmentHelperPath).ino;
-
-  fs.utimesSync(developmentHelperPath, new Date(0), new Date(0));
-  const secondResponses = await callSwiftMcp(
-    developmentHelperLauncherPath,
-    [{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }],
-    ["run"],
-  );
-  assert.equal(secondResponses[0].result.serverInfo.name, "morpheus-computer-use");
-  const rebuilt = fs.statSync(developmentHelperPath);
-  assert.notEqual(rebuilt.ino, firstInode);
-  assert.ok(rebuilt.mtimeMs >= fs.statSync(nativeSourcePath).mtimeMs);
-
-  const packageJson = JSON.parse(
-    fs.readFileSync(path.join(repoRoot, "apps", "root-worker-prototype", "package.json")),
-  );
-  assert.equal(packageJson.scripts.predev, "pnpm run build:computer-use-helper");
-  assert.equal(packageJson.scripts.prebuild, "pnpm run build:computer-use-helper");
-  assert.equal(packageJson.scripts.prestart, "pnpm run build:computer-use-helper");
-  assert.equal(
-    packageJson.scripts["build:computer-use-helper"],
-    "node ../../scripts/computer-use-helper.mjs build",
-  );
-});
-
-test("development helper platform gate skips standard hooks and launch outside macOS", async () => {
-  const helperModule = await import(
-    `${pathToFileURL(developmentHelperLauncherPath).href}?platform-gate-test`
-  );
-
-  for (const platform of ["linux", "win32"]) {
-    let spawnCalls = 0;
-    const buildResult = helperModule.buildComputerUseHelper({
-      platform,
-      spawnSyncImpl() {
-        spawnCalls += 1;
-        return { status: 0 };
-      },
-    });
-    assert.deepEqual(buildResult, {
-      status: "skipped",
-      reason: "macOS-only",
-    });
-    assert.equal(spawnCalls, 0);
-    assert.throws(
-      () =>
-        helperModule.launchComputerUseHelper({
-          platform,
-          spawnSyncImpl() {
-            spawnCalls += 1;
-            return { status: 0 };
-          },
-          spawnImpl() {
-            spawnCalls += 1;
-          },
-        }),
-      (error) => error.code === "computer-use-platform-unsupported",
-    );
-    assert.equal(spawnCalls, 0);
-  }
-
-  const calls = [];
-  const buildResult = helperModule.buildComputerUseHelper({
-    platform: "darwin",
-    spawnSyncImpl(command, args, options) {
-      calls.push({ command, args, options });
-      return { status: 0 };
-    },
-  });
-  assert.equal(buildResult.status, "built");
-  assert.match(calls[0].command, /build-computer-use-helper\.sh$/);
-
-  const fakeChild = {};
-  const launched = helperModule.launchComputerUseHelper({
-    platform: "darwin",
-    spawnSyncImpl(command, args, options) {
-      calls.push({ command, args, options });
-      return { status: 0 };
-    },
-    spawnImpl(command, args, options) {
-      calls.push({ command, args, options });
-      return fakeChild;
-    },
-  });
-  assert.equal(launched, fakeChild);
-  assert.match(calls.at(-1).command, /root-worker-computer-use$/);
-  assert.deepEqual(calls.at(-1).args, ["mcp-server"]);
-  assert.deepEqual(calls.at(-1).options, { stdio: "inherit" });
-});
-
-test("development helper wrapper forwards termination and preserves the child signal exit", async (t) => {
-  if (process.platform === "win32") {
-    t.skip("POSIX signal forwarding");
-    return;
-  }
-  const helperUrl = pathToFileURL(developmentHelperLauncherPath).href;
-  const fixture = `
-    import { spawn } from "node:child_process";
-    import { mirrorChildLifecycle } from ${JSON.stringify(helperUrl)};
-    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
-      stdio: "ignore",
-    });
-    const lifecycle = mirrorChildLifecycle(child);
-    process.stdout.write("ready\\n");
-    await lifecycle;
-  `;
-  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", fixture], {
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const killProcessGroup = () => {
-    try {
-      process.kill(-wrapper.pid, "SIGKILL");
-    } catch (error) {
-      if (error.code !== "ESRCH") {
-        throw error;
-      }
-    }
-  };
-  t.after(killProcessGroup);
-  let stderr = "";
-  wrapper.stderr.on("data", (chunk) => {
-    stderr += chunk;
-  });
-  await new Promise((resolve, reject) => {
-    let timeout;
-    const cleanup = () => {
-      clearTimeout(timeout);
-      wrapper.off("error", onError);
-      wrapper.stdout.off("data", onData);
-    };
-    const onError = (error) => {
-      cleanup();
-      reject(error);
-    };
-    const onData = (chunk) => {
-      cleanup();
-      try {
-        assert.equal(chunk.toString(), "ready\n");
-        resolve();
-      } catch (error) {
-        reject(error);
-      }
-    };
-    timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error("wrapper did not become ready"));
-    }, 5_000);
-    wrapper.once("error", onError);
-    wrapper.stdout.once("data", onData);
-  });
-  wrapper.kill("SIGTERM");
-  const [code, signal] = await new Promise((resolve, reject) => {
-    let timeout;
-    const cleanup = () => {
-      clearTimeout(timeout);
-      wrapper.off("error", onError);
-      wrapper.off("exit", onExit);
-    };
-    const onError = (error) => {
-      cleanup();
-      reject(error);
-    };
-    const onExit = (exitCode, exitSignal) => {
-      cleanup();
-      resolve([exitCode, exitSignal]);
-    };
-    timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error(`wrapper did not exit after SIGTERM: ${stderr}`));
-    }, 5_000);
-    wrapper.once("error", onError);
-    wrapper.once("exit", onExit);
-  });
-  assert.equal(code, null, stderr);
-  assert.equal(signal, "SIGTERM", stderr);
 });
 
 test("Swift native Computer Use helper ranks windows and bounds MCP images", (t) => {
@@ -5870,10 +4144,6 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.explicitIndex, 1);
   assert.equal(output.missing, true);
   assert.equal(output.staleSourceProcessMatches, false);
-  assert.equal(
-    typeof output.staleSourceFact.processStartedAtMs,
-    "number",
-  );
   assert.equal(output.staleSourceRestoration.status, "skipped");
   assert.equal(
     output.staleSourceRestoration.reason,
@@ -5931,9 +4201,6 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     exact: true,
     windowMismatch: false,
   });
-  assert.equal(output.activationOutcomes.success.status, "completed");
-  assert.equal(output.activationOutcomes.permission.status, "permission-denied");
-  assert.equal(output.activationOutcomes.timeout.status, "timeout");
   assert.deepEqual(output.activationTimingChecks, {
     coldDeadlineMs: 1900,
     targetAfterCapRejected: false,
@@ -5947,14 +4214,6 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     targetReplaced: "target-replaced",
     thirdParty: "reconciliation",
   });
-  assert.equal(output.fakePermission.status, "permission-denied");
-  assert.equal(output.fakePermission.permissionClassification, "denied");
-  assert.equal(output.fakeTimeout.status, "timeout");
-  assert.equal(output.fakeTimeout.exited, false);
-  assert.ok(
-    output.fakeTimeoutElapsedMs < 1_000,
-    `fake timeout runner exceeded its bound: ${output.fakeTimeoutElapsedMs}ms`,
-  );
   assert.equal(output.missingCrop, true);
   assert.deepEqual(output.coordinateHitIdentityClassifications, {
     samePidExactOverlay: "trusted-overlay",
@@ -6153,15 +4412,15 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     systemFocusedPid: 7,
     workspaceFrontmostPid: 4242,
   });
-  assert.deepEqual(Object.keys(activation.stages), ["open"]);
-  assert.equal(activation.stages.open.status, "permission-denied");
+  assert.deepEqual(Object.keys(activation.stages), ["native"]);
+  assert.equal(activation.stages.native.status, "permission-denied");
   assert.equal(
-    activation.stages.open.code,
+    activation.stages.native.code,
     "activation-open-permission-denied",
   );
-  assert.equal(activation.stages.open.permissionClassification, "denied");
-  assert.equal(activation.stages.open.requestStartMs, 0);
-  assert.equal(activation.stages.open.requestEndMs, 820);
+  assert.equal(activation.stages.native.permissionClassification, "denied");
+  assert.equal(activation.stages.native.requestStartMs, 0);
+  assert.equal(activation.stages.native.requestEndMs, 820);
   assert.deepEqual(activation.timing, {
     completedMs: 1820,
     firstTargetObservedMs: 1640,

@@ -835,7 +835,7 @@ export type NotificationEnvelope = {
       kind:
         | "unobserved"
         | "legacy_takeover_complete"
-        | "cooperative_observed_empty"
+        | "direct_payload_observed_exited"
         | "degraded";
       reason?: string | null;
       observedAt?: string | null;

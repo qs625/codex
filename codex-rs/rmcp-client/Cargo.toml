@@ -22,7 +22,6 @@ codex-keyring-store = { workspace = true }
 mcp-service-api = { workspace = true }
 mcp-types = { workspace = true }
 protocol = { workspace = true }
-runtime-launcher = { workspace = true }
 codex-utils-pty = { workspace = true }
 codex-utils-home-dir = { workspace = true }
 bytes = { workspace = true }
