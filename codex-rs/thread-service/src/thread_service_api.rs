@@ -815,19 +815,6 @@ impl NativeTurnEventRuntime for ThreadService {
         })
     }
 
-    fn reset_thread_wait_backoff<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-    ) -> ThreadServiceFuture<'a, ()> {
-        Box::pin(async move {
-            let turn = match turn_context(turn) {
-                Ok(turn) => turn,
-                Err(_) => return,
-            };
-            session(turn.as_ref()).reset_thread_wait_backoff().await;
-        })
-    }
-
     fn record_model_items_and_emit_display_events<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,
