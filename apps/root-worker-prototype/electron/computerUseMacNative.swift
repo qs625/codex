@@ -2069,24 +2069,15 @@ func requestApplicationActivation(
   ]
 }
 
-let controlledBundleActivationScript = """
-function run(argv) {
-  if (argv.length !== 1 || !/^[A-Za-z0-9.-]{1,255}$/.test(argv[0])) {
-    throw new Error("invalid bundle identifier");
-  }
-  Application(argv[0]).activate();
-}
-"""
-
-struct JxaActivationCandidateFact {
+struct ActivationCandidateFact {
   let processIdentifier: pid_t
   let processStartedAtMs: Int64
   let bundleIdentifier: String
   let regular: Bool
 }
 
-func jxaActivationCandidateIsUnique(
-  _ candidates: [JxaActivationCandidateFact],
+func activationCandidateIsUnique(
+  _ candidates: [ActivationCandidateFact],
   processIdentifier: pid_t,
   processStartedAtMs: Int64,
   bundleIdentifier: String
@@ -2117,20 +2108,20 @@ func activationProcessOutcome(
           ? "completed"
           : exitedNormally ? "failed" : "signaled",
     "code": timedOut
-      ? "activation-jxa-timeout"
+      ? "activation-open-timeout"
       : permissionDenied
-        ? "activation-jxa-automation-permission-denied"
+        ? "activation-open-permission-denied"
         : succeeded
-          ? "activation-jxa-request-returned"
+          ? "activation-open-request-returned"
           : exitedNormally
-            ? "activation-jxa-failed"
-            : "activation-jxa-signaled",
+            ? "activation-open-failed"
+            : "activation-open-signaled",
     "exited": exited,
     "permissionClassification": permissionDenied ? "denied" : "not-detected",
   ]
 }
 
-func singleJxaActivationProofDeadlineMs(
+func singleActivationProofDeadlineMs(
   requestEndMs: Int,
   proofWindowMs: Int = 1_000,
   totalCapMs: Int = 2_200
@@ -2159,7 +2150,7 @@ func activationFailureDisposition(
   return "retry-safe"
 }
 
-func runBoundedJxaActivationProcess(
+func runBoundedOpenActivationProcess(
   executablePath: String,
   arguments: [String],
   deadline: Date
@@ -2186,7 +2177,7 @@ func runBoundedJxaActivationProcess(
     return [
       "ok": false,
       "status": "unavailable",
-      "code": "activation-jxa-process-unavailable",
+      "code": "activation-open-process-unavailable",
       "exited": false,
       "permissionClassification": "not-checked",
     ]
@@ -2241,7 +2232,7 @@ func runBoundedJxaActivationProcess(
   )
 }
 
-func requestJxaBundleActivation(
+func requestOpenBundleActivation(
   processIdentifier: pid_t,
   processStartedAtMs: Int64,
   bundleIdentifier: String,
@@ -2250,7 +2241,7 @@ func requestJxaBundleActivation(
   deadline: Date
 ) -> [String: Any] {
   let base: [String: Any] = [
-    "backend": "jxa-unique-bundle",
+    "backend": "open-exact-bundle",
     "targetPid": Int(processIdentifier),
   ]
   guard Date() < deadline,
@@ -2262,25 +2253,25 @@ func requestJxaBundleActivation(
     return base.merging([
       "ok": false,
       "status": "skipped",
-      "code": "activation-jxa-invalid-request",
+      "code": "activation-open-invalid-request",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
   let runningApps = liveRunningApplications()
   let bundleCandidates = runningApps.compactMap {
-    candidate -> JxaActivationCandidateFact? in
+    candidate -> ActivationCandidateFact? in
     guard let candidateBundleIdentifier = candidate.bundleIdentifier,
       let candidateStartedAtMs = mcpProcessStartedAtMs(candidate) else {
       return nil
     }
-    return JxaActivationCandidateFact(
+    return ActivationCandidateFact(
       processIdentifier: candidate.processIdentifier,
       processStartedAtMs: candidateStartedAtMs,
       bundleIdentifier: candidateBundleIdentifier,
       regular: candidate.activationPolicy == .regular
     )
   }
-  guard jxaActivationCandidateIsUnique(
+  guard activationCandidateIsUnique(
     bundleCandidates,
     processIdentifier: processIdentifier,
     processStartedAtMs: processStartedAtMs,
@@ -2289,7 +2280,7 @@ func requestJxaBundleActivation(
     return base.merging([
       "ok": false,
       "status": "ambiguous",
-      "code": "activation-jxa-bundle-ambiguous",
+      "code": "activation-open-bundle-ambiguous",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
@@ -2309,17 +2300,22 @@ func requestJxaBundleActivation(
     return base.merging([
       "ok": false,
       "status": "skipped",
-      "code": "activation-jxa-target-changed",
+      "code": "activation-open-target-changed",
+      "permissionClassification": "not-checked",
+    ]) { _, new in new }
+  }
+  guard let bundlePath = app.bundleURL?.path, bundlePath.hasPrefix("/") else {
+    return base.merging([
+      "ok": false,
+      "status": "skipped",
+      "code": "activation-open-bundle-path-unavailable",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
 
-  return base.merging(runBoundedJxaActivationProcess(
-    executablePath: "/usr/bin/osascript",
-    arguments: [
-      "-l", "JavaScript", "-e", controlledBundleActivationScript, "--",
-      bundleIdentifier,
-    ],
+  return base.merging(runBoundedOpenActivationProcess(
+    executablePath: "/usr/bin/open",
+    arguments: [bundlePath],
     deadline: deadline
   )) { _, new in new }
 }
@@ -2630,7 +2626,7 @@ func activateExactWindowForBoundAction(
     return Int((now - activationStartedAtNs) / 1_000_000)
   }
   let requestStartMs = elapsedMs()
-  var jxaRequest = requestJxaBundleActivation(
+  var openRequest = requestOpenBundleActivation(
     processIdentifier: targetPid,
     processStartedAtMs: targetProcessStartedAtMs,
     bundleIdentifier: bundleIdentifier,
@@ -2639,9 +2635,9 @@ func activateExactWindowForBoundAction(
     deadline: Date().addingTimeInterval(1)
   )
   let requestEndMs = elapsedMs()
-  jxaRequest["requestStartMs"] = requestStartMs
-  jxaRequest["requestEndMs"] = requestEndMs
-  let request: [String: Any] = ["jxa": jxaRequest]
+  openRequest["requestStartMs"] = requestStartMs
+  openRequest["requestEndMs"] = requestEndMs
+  let request: [String: Any] = ["open": openRequest]
   var targetStillMatches = true
   var targetProof = exactForegroundRecipient(target: target, windowId: windowId)
   var visibility = visibilityProof()
@@ -2726,7 +2722,7 @@ func activateExactWindowForBoundAction(
     }
     return nil
   }
-  let proofDeadlineMs = singleJxaActivationProofDeadlineMs(
+  let proofDeadlineMs = singleActivationProofDeadlineMs(
     requestEndMs: requestEndMs
   )
   if let evidence = proveExactTarget(untilElapsedMs: proofDeadlineMs) {
@@ -7246,9 +7242,6 @@ func mcpRunAction(
   defer { session.hasActiveLease = false }
   let normalized = try normalizeMcpAction(action)
   let actionType = normalized["type"] as? String ?? ""
-  let requiresForegroundInput = scopeActionRequiresForeground(actionType)
-  let foregroundLeaseEligible = bindingGuard != nil &&
-    requiresForegroundInput && allowForegroundActivation
   var foregroundLeaseOriginal: ForegroundSourceLease?
   var foregroundLeaseTargetPid: pid_t?
   var foregroundLeaseTargetWindowId: Int?
@@ -7310,6 +7303,12 @@ func mcpRunAction(
   if let bindingGuard = bindingGuard {
     try mcpValidateBindingGuard(bindingGuard, session: session)
   }
+  let requiresForegroundInput = mcpActionNeedsForegroundFallback(
+    normalized,
+    session: session
+  )
+  let foregroundLeaseEligible = bindingGuard != nil &&
+    requiresForegroundInput && allowForegroundActivation
   let policy = mcpPolicyForAction(normalized, session: session)
   session.policy = policy
   if policy["allowed"] as? Bool != true {
@@ -7494,14 +7493,15 @@ func mcpRunAction(
       targetPid: targetPid,
       targetWindowId: targetWindowId
     )
-    if var evidenceObject = evidence as? [String: Any] {
-      evidenceObject["foregroundLease"] = mcpForegroundLeaseEvidence(
-        activation: foregroundLeaseActivation,
-        restoration: foregroundLeaseRestoration,
-        postTargetObservationCaptured: postObservationSucceeded
-      )
-      evidence = evidenceObject
-    }
+  }
+  if foregroundLeaseActivation != nil,
+    var evidenceObject = evidence as? [String: Any] {
+    evidenceObject["foregroundLease"] = mcpForegroundLeaseEvidence(
+      activation: foregroundLeaseActivation,
+      restoration: foregroundLeaseRestoration,
+      postTargetObservationCaptured: postObservationSucceeded
+    )
+    evidence = evidenceObject
   }
   let visualPoint = mcpVisualPoint(action: normalized, evidence: evidence)
   if !postObservationSucceeded {
@@ -7606,6 +7606,60 @@ func scopeActionRequiresForeground(_ actionType: String) -> Bool {
     "click", "doubleClick", "rightClick", "scroll", "drag",
     "type", "typeText", "key", "pressKey", "hotkey", "paste",
   ]).contains(actionType)
+}
+
+func mcpActionNeedsForegroundFallback(
+  _ action: [String: Any],
+  session: McpComputerUseSession
+) -> Bool {
+  let actionType = action["type"] as? String ?? ""
+  if ["type", "typeText", "key", "pressKey", "hotkey", "paste"].contains(actionType) {
+    return true
+  }
+  guard actionType == "click",
+    let point = mcpPoint(action),
+    let identity = session.bindingIdentity,
+    let targetPid = number(identity["processIdentifier"]).map(pid_t.init),
+    let targetWindowId = number(identity["windowId"]).map(Int.init),
+    let target = liveRunningApplications().first(where: {
+      $0.processIdentifier == targetPid &&
+        $0.bundleIdentifier == identity["bundleIdentifier"] as? String
+    }),
+    let selection = preferredWindow(
+      pid: target.processIdentifier,
+      explicitWindowId: targetWindowId
+    ),
+    number(selection.summary["windowId"]).map(Int.init) == targetWindowId,
+    selection.summary["minimized"] as? Bool != true,
+    let bounds = axRect(selection.element),
+    let x = bounds["x"],
+    let y = bounds["y"],
+    let width = bounds["width"],
+    let height = bounds["height"],
+    CGRect(x: x, y: y, width: width, height: height).contains(
+      CGPoint(x: point["x"] ?? 0, y: point["y"] ?? 0)
+    )
+  else {
+    return false
+  }
+  let hitTest = hitTestExactWindowTarget(
+    pid: target.processIdentifier,
+    window: selection.element,
+    targetWindowId: targetWindowId,
+    point: CGPoint(x: point["x"] ?? 0, y: point["y"] ?? 0),
+    trustedOverlayPid: number(
+      session.overlay["hostProcessIdentifier"]
+    ).map(pid_t.init),
+    trustedOverlayWindowId: number(
+      session.overlay["hostWindowId"]
+    ).map(Int.init)
+  )
+  switch hitTest {
+  case .noActionableContent, .trustedOverlayCover:
+    return true
+  case .actionable, .rejected:
+    return false
+  }
 }
 
 func mcpPostActionVisualFeedback(
@@ -9176,7 +9230,7 @@ func mcpCompactForegroundLeaseActivation(
   var compact: [String: Any] = [:]
   if let request = value["request"] as? [String: Any] {
     var stages: [String: Any] = [:]
-    for stage in ["jxa"] {
+    for stage in ["open"] {
       if let stageValue = request[stage] as? [String: Any] {
         stages[stage] = mcpCompactActivationStage(stageValue)
       }
@@ -9184,6 +9238,8 @@ func mcpCompactForegroundLeaseActivation(
     mcpAssign(&compact, "stages", stages)
   }
   for key in [
+    "verified",
+    "activated",
     "targetEverOwnedForeground",
     "unexpectedForegroundObserved",
     "retrySafe",
@@ -10821,17 +10877,11 @@ final class ScopeControllerRuntime {
   }
 
   private func startScope(_ arguments: [String: Any]) throws -> [String: Any] {
-    let prepareForeground = arguments["prepareForeground"] as? Bool ?? false
+    _ = arguments["prepareForeground"] as? Bool
     guard recoveryError == nil, !leaseIsNonterminal, activeSession == nil else {
       throw McpServerError(
         code: -32010,
         message: "Computer Use start is blocked by a nonterminal scope or recovery"
-      )
-    }
-    if prepareForeground && cleanupGuard != nil {
-      throw McpServerError(
-        code: -32010,
-        message: "Computer Use foreground activation is blocked by unresolved cleanup"
       )
     }
     let targetRef = try mcpRequiredString(arguments["targetRef"], "targetRef")
@@ -10843,14 +10893,14 @@ final class ScopeControllerRuntime {
     )
     let scopeRef = scopeRandomCapability()
     let generation = scopeRandomCapability()
-    let source = foregroundSourceLease()
     let center: [String: Double] = [
       "x": (number(target.geometry["x"]) ?? 0) +
         (number(target.geometry["width"]) ?? 0) / 2,
       "y": (number(target.geometry["y"]) ?? 0) +
         (number(target.geometry["height"]) ?? 0) / 2,
     ]
-    session.status = prepareForeground ? "activating" : "ready"
+    session.status = "ready"
+    let foregroundStatus = scopeExactForeground(target) ? "exact" : "background"
     var record: [String: Any] = [
       "version": 1,
       "generation": generation,
@@ -10862,15 +10912,15 @@ final class ScopeControllerRuntime {
         "windowId": target.windowId,
         "geometry": target.geometry,
       ],
-      "source": scopeSourceFact(source),
+      "source": NSNull(),
       "openIntent": false,
       "openCommitted": false,
       "requestedStop": false,
       "quitTakeover": false,
       "foregroundDisabled": cleanupGuard != nil,
-      "state": prepareForeground ? "activating" : "ready",
+      "state": "ready",
       "foreground": [
-        "status": prepareForeground ? "pending" : "not-requested",
+        "status": foregroundStatus,
       ],
       "createdAtMs": nowUnixTimestampMs(),
       "updatedAtMs": nowUnixTimestampMs(),
@@ -10880,7 +10930,7 @@ final class ScopeControllerRuntime {
     recoveredAuthority = false
     activeSession = session
     activeTarget = target
-    sourceLease = source
+    sourceLease = nil
     tombstoneScopeRef = nil
     let published = mcpPublishOverlay(
       session,
@@ -10901,98 +10951,6 @@ final class ScopeControllerRuntime {
       activeTarget = nil
       sourceLease = nil
       throw McpServerError(code: -32014, message: "Computer Use scope overlay could not be published")
-    }
-    if prepareForeground {
-      record["openIntent"] = true
-      record["openIntentAtMs"] = nowUnixTimestampMs()
-      record["updatedAtMs"] = nowUnixTimestampMs()
-      do {
-        try persistScopeLease(record)
-      } catch {
-        mcpDestroyOverlay(session)
-        record["state"] = "reconciliation"
-        lease = record
-        startScopeWatcher()
-        throw McpServerError(
-          code: -32020,
-          message: "Computer Use activation intent persistence failed; scope requires reconciliation: \(scopeRef)"
-        )
-      }
-      lease = record
-      let process = Process()
-      process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-      guard let exactApplication = liveRunningApplications().first(where: {
-        $0.processIdentifier == target.processIdentifier &&
-          $0.bundleIdentifier == target.bundleIdentifier &&
-          mcpProcessStartedAtMs($0) == target.processStartedAtMs
-      }) else {
-        record["state"] = "stopped"
-        record["openOutcome"] = "target-stale-before-spawn"
-        record["updatedAtMs"] = nowUnixTimestampMs()
-        mcpDestroyOverlay(session)
-        do {
-          try persistScopeLease(record)
-          try removeTerminalScopeLease(record)
-        } catch {
-          var reconciled = lease ?? record
-          reconciled["state"] = "reconciliation"
-          reconciled["targetStaleBeforeSpawn"] = true
-          reconciled["updatedAtMs"] = nowUnixTimestampMs()
-          lease = reconciled
-          recoveredAuthority = true
-          startScopeWatcher()
-          throw error
-        }
-        tombstoneScopeRef = scopeRef
-        activeSession = nil
-        activeTarget = nil
-        sourceLease = nil
-        lease = nil
-        throw McpServerError(
-          code: -32012,
-          message: "Computer Use target became stale before activation"
-        )
-      }
-      process.arguments = exactApplication.bundleURL.map { [$0.path] } ??
-        ["-b", target.bundleIdentifier]
-      do {
-        try process.run()
-      } catch {
-        record["state"] = "stopped"
-        record["openOutcome"] = "spawn-failed"
-        record["openError"] = "\(error)"
-        record["updatedAtMs"] = nowUnixTimestampMs()
-        try persistScopeLease(record)
-        mcpDestroyOverlay(session)
-        tombstoneScopeRef = scopeRef
-        activeSession = nil
-        activeTarget = nil
-        sourceLease = nil
-        lease = nil
-        try removeTerminalScopeLease(record)
-        throw McpServerError(
-          code: -32011,
-          message: "Computer Use activation request could not be started"
-        )
-      }
-      record["openCommitted"] = true
-      record["openCommittedAtMs"] = nowUnixTimestampMs()
-      record["openRequestPid"] = Int(process.processIdentifier)
-      record["openOutcome"] = "spawned"
-      record["updatedAtMs"] = nowUnixTimestampMs()
-      do {
-        try persistScopeLease(record)
-        lease = record
-      } catch {
-        record["state"] = "reconciliation"
-        lease = record
-        startScopeWatcher()
-        throw McpServerError(
-          code: -32020,
-          message: "Computer Use activation was issued but commitment persistence is ambiguous; scopeRef=\(scopeRef)"
-        )
-      }
-      startScopeWatcher()
     }
     return [
       "ok": true,
@@ -11045,16 +11003,6 @@ final class ScopeControllerRuntime {
     }
     guard observeMcpSession(session, reason: "scope-act") else {
       throw McpServerError(code: -32012, message: "Computer Use scope target is stale")
-    }
-    let needsForeground = actions.contains {
-      guard let type = $0["type"] as? String else { return false }
-      return scopeActionRequiresForeground(type)
-    }
-    if needsForeground && !scopeExactForeground(target) {
-      throw McpServerError(
-        code: -32013,
-        message: "Foreground input requires an exact-ready Computer Use scope"
-      )
     }
     let prepared = try actions.map { action -> ([String: Any], [String: Any]) in
       var resolvedAction = action
@@ -11112,7 +11060,7 @@ final class ScopeControllerRuntime {
         postActionVisualMode: "auto",
         foregroundSource: nil,
         restoreForegroundAtEnd: false,
-        allowForegroundActivation: false
+        allowForegroundActivation: true
       )
       steps.append(step)
       if step["status"] as? String != "completed" {
@@ -12198,12 +12146,12 @@ func mcpToolDefinitions() -> [[String: Any]] {
       ],
       "inputSchema": objectSchema([
         "targetRef": stringSchema("Opaque target capability returned by computer.inventory."),
-        "prepareForeground": booleanSchema("When true, commit one asynchronous app activation request."),
+        "prepareForeground": booleanSchema("Compatibility input; scope creation never activates or raises the target app."),
       ], required: ["targetRef"]),
     ],
     [
       "name": "computer.act",
-      "description": "Run one action or bounded sequential batch in an existing Computer Use scope. Accessibility-safe actions may run while backgrounded; foreground input requires exact-ready foreground proof. The call never implicitly activates an app and never moves the system cursor.",
+      "description": "Run one action or bounded sequential batch in an existing Computer Use scope. Target-bound Accessibility actions run in the background; coordinate or keyboard fallback may activate the exact target immediately before dispatch and must re-prove the foreground window. The call never moves the system cursor.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": true,
