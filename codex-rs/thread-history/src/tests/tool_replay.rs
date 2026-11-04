@@ -292,7 +292,7 @@ use super::*;
                 skills: Vec::new(),
             })),
             RolloutItem::Compacted(CompactedItem {
-                message: String::new(),
+                message: "summary before later output".into(),
                 replacement_history: None,
                 visible_replacement_history_len: None,
             }),
@@ -352,6 +352,10 @@ use super::*;
             .collect::<Vec<_>>(),
         vec!["item-2", "item-2:summary", "item-3", "exec-after-compact",]
         );
+        assert!(matches!(
+            &turns[0].items[1],
+            ThreadItem::AgentMessage { text, .. } if text == "summary before later output"
+        ));
         assert!(matches!(
             &turns[0].items[2],
             ThreadItem::AgentMessage { text, .. } if text == "visible after compact"
