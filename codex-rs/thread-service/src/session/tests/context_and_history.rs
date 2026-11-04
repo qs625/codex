@@ -5080,11 +5080,9 @@ fn assert_poll_event_result_json_omits_payload(result: &thread_service_api::Thre
     assert!(serialized.get("events").is_none());
 }
 
-#[tokio::test]
-async fn poll_event_wakes_for_user_input() {
-    let (sess, tc, _rx_event) = make_session_and_context_with_rx().await;
-    sess.spawn_task(
-        Arc::clone(&tc),
+async fn start_poll_event_test_turn(sess: &Arc<Session>, tc: &Arc<TurnContext>) {
+    sess.start_task(
+        Arc::clone(tc),
         Vec::new(),
         NeverEndingTask {
             kind: TaskKind::Regular,
@@ -5092,6 +5090,17 @@ async fn poll_event_wakes_for_user_input() {
         },
     )
     .await;
+    assert_eq!(
+        sess.active_turn_id().await.as_deref(),
+        Some(tc.sub_id.as_str()),
+        "poll_event test fixture must establish the active turn before steering input"
+    );
+}
+
+#[tokio::test]
+async fn poll_event_wakes_for_user_input() {
+    let (sess, tc, _rx_event) = make_session_and_context_with_rx().await;
+    start_poll_event_test_turn(&sess, &tc).await;
 
     let waiter = {
         let sess = Arc::clone(&sess);
@@ -5421,15 +5430,7 @@ async fn pending_command_output_and_exit_record_bounded_model_visible_facts() {
 #[tokio::test]
 async fn poll_event_user_input_source_does_not_hide_pending_command_event() {
     let (sess, tc, _rx_event) = make_session_and_context_with_rx().await;
-    sess.spawn_task(
-        Arc::clone(&tc),
-        Vec::new(),
-        NeverEndingTask {
-            kind: TaskKind::Regular,
-            listen_to_cancellation_token: true,
-        },
-    )
-    .await;
+    start_poll_event_test_turn(&sess, &tc).await;
 
     sess.steer_input(
         vec![UserInput::Text {
@@ -5493,15 +5494,7 @@ async fn poll_event_user_input_source_does_not_hide_pending_command_event() {
 #[tokio::test]
 async fn poll_event_user_input_and_command_event_drain_once_without_visible_async_fact() {
     let (sess, tc, _rx_event) = make_session_and_context_with_rx().await;
-    sess.spawn_task(
-        Arc::clone(&tc),
-        Vec::new(),
-        NeverEndingTask {
-            kind: TaskKind::Regular,
-            listen_to_cancellation_token: true,
-        },
-    )
-    .await;
+    start_poll_event_test_turn(&sess, &tc).await;
 
     sess.steer_input(
         vec![UserInput::Text {
@@ -5601,15 +5594,7 @@ async fn poll_event_user_input_and_command_event_drain_once_without_visible_asyn
 #[tokio::test]
 async fn poll_event_user_input_wake_includes_mailbox_command_event() {
     let (sess, tc, _rx_event) = make_session_and_context_with_rx().await;
-    sess.spawn_task(
-        Arc::clone(&tc),
-        Vec::new(),
-        NeverEndingTask {
-            kind: TaskKind::Regular,
-            listen_to_cancellation_token: true,
-        },
-    )
-    .await;
+    start_poll_event_test_turn(&sess, &tc).await;
 
     sess.defer_async_input_to_next_turn(&tc.sub_id).await;
     sess.enqueue_async_input(PendingInputItem::from(
