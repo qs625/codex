@@ -446,6 +446,9 @@ fn typed_user_completion_suppresses_later_native_legacy_alias() {
                     text: "hello".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: Some(protocol::items::ModelInputProvenance {
+                    segments: Vec::new(),
+                }),
             }),
             completed_at_ms: 1,
         }),
@@ -480,7 +483,9 @@ fn typed_user_completion_suppresses_later_native_legacy_alias() {
                 text: "hello".into(),
                 text_elements: Vec::new(),
             }],
-            model_input_provenance: None,
+            model_input_provenance: Some(protocol::items::ModelInputProvenance {
+                segments: Vec::new(),
+            }),
         }
     );
 }
@@ -505,6 +510,7 @@ fn typed_user_completion_builds_external_user_message_without_legacy_event() {
                     text: "resume external work".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: None,
             }),
             completed_at_ms: 1,
         })),
