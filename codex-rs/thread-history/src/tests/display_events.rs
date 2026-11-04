@@ -406,7 +406,7 @@ use super::*;
                     path: Some("/root/worker".into()),
                     agent_nickname: None,
                     agent_role: None,
-                    lifecycle_status: ThreadLifecycleStatus::completed(None),
+                    lifecycle_status: ThreadLifecycleStatus::completed(Some("completed".into())),
                     message: Some("completed".into()),
                 },
             }]

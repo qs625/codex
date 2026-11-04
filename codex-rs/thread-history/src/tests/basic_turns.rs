@@ -472,7 +472,7 @@ fn replays_client_recovery_from_limited_rollout() {
                     path: Some("/root/worker".into()),
                     agent_nickname: None,
                     agent_role: None,
-                    lifecycle_status: ThreadLifecycleStatus::completed(None),
+                    lifecycle_status: ThreadLifecycleStatus::completed(Some("completed".into())),
                     message: Some("completed".into()),
                 },
             }]
@@ -647,7 +647,7 @@ fn replays_client_recovery_from_limited_rollout() {
                     path: Some("/root/worker".into()),
                     agent_nickname: None,
                     agent_role: None,
-                    lifecycle_status: ThreadLifecycleStatus::completed(None),
+                    lifecycle_status: ThreadLifecycleStatus::completed(Some("completed".into())),
                     message: Some("completed".into()),
                 },
             }]
@@ -696,7 +696,7 @@ fn replays_client_recovery_from_limited_rollout() {
                     path: Some("/root/worker".into()),
                     agent_nickname: None,
                     agent_role: None,
-                    lifecycle_status: ThreadLifecycleStatus::completed(None),
+                    lifecycle_status: ThreadLifecycleStatus::completed(Some("completed".into())),
                     message: Some("completed".into()),
                 },
             }]
@@ -756,7 +756,7 @@ fn replays_client_recovery_from_limited_rollout() {
                     path: Some("/root/worker".into()),
                     agent_nickname: None,
                     agent_role: None,
-                    lifecycle_status: ThreadLifecycleStatus::completed(None),
+                    lifecycle_status: ThreadLifecycleStatus::completed(Some("completed".into())),
                     message: Some("completed".into()),
                 },
             }]
@@ -822,7 +822,9 @@ fn replays_client_recovery_from_limited_rollout() {
                         path: Some("/root/worker".into()),
                         agent_nickname: None,
                         agent_role: None,
-                        lifecycle_status: ThreadLifecycleStatus::completed(None),
+                        lifecycle_status: ThreadLifecycleStatus::completed(Some(
+                            "completed".into(),
+                        )),
                         message: Some("completed".into()),
                     },
                 },
@@ -892,7 +894,7 @@ fn replays_client_recovery_from_limited_rollout() {
                     path: Some("/root/worker".into()),
                     agent_nickname: None,
                     agent_role: None,
-                    lifecycle_status: ThreadLifecycleStatus::completed(None),
+                    lifecycle_status: ThreadLifecycleStatus::completed(Some("completed".into())),
                     message: Some("completed".into()),
                 },
             }]
@@ -955,7 +957,7 @@ fn replays_client_recovery_from_limited_rollout() {
                     path: Some("/root/worker".into()),
                     agent_nickname: None,
                     agent_role: None,
-                    lifecycle_status: ThreadLifecycleStatus::completed(None),
+                    lifecycle_status: ThreadLifecycleStatus::completed(Some("completed".into())),
                     message: Some("completed".into()),
                 },
             }]
