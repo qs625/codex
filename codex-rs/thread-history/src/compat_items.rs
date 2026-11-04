@@ -22,7 +22,7 @@ pub(crate) fn build_file_change_approval_request_item(
     payload: &ApplyPatchApprovalRequestEvent,
 ) -> ThreadItem {
     ThreadItem::FileChange {
-        id: payload.call_id.clone(),
+        id: payload.effective_display_item_id().to_string(),
         changes: convert_patch_changes(&payload.changes),
         status: PatchApplyStatus::InProgress,
     }
