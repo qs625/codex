@@ -614,6 +614,8 @@ fn serialize_client_response() -> Result<()> {
                     "preview": "first prompt",
                     "ephemeral": true,
                     "modelProvider": "openai",
+                    "model": "gpt-5",
+                    "reasoningEffort": null,
                     "createdAt": 1,
                     "updatedAt": 2,
                     "lifecycleStatus": {
