@@ -22,6 +22,46 @@ const developmentHelperLauncherPath = path.join(
   "computer-use-helper.mjs",
 );
 
+test("development helper build honors the platform gate", async () => {
+  const { buildComputerUseHelper } = await import(
+    pathToFileURL(developmentHelperLauncherPath).href
+  );
+  for (const platform of ["linux", "win32"]) {
+    const calls = [];
+    assert.deepEqual(
+      buildComputerUseHelper({
+        platform,
+        spawnSyncImpl: (...args) => {
+          calls.push(args);
+          return { status: 0 };
+        },
+      }),
+      { status: "skipped", reason: "macOS-only" },
+    );
+    assert.deepEqual(calls, []);
+  }
+
+  const calls = [];
+  const result = buildComputerUseHelper({
+    platform: "darwin",
+    spawnSyncImpl: (...args) => {
+      calls.push(args);
+      return { status: 0 };
+    },
+  });
+  assert.deepEqual(result, {
+    status: "built",
+    executablePath: developmentHelperPath,
+  });
+  assert.deepEqual(calls, [
+    [
+      path.join(repoRoot, "scripts", "build-computer-use-helper.sh"),
+      [],
+      { stdio: "inherit" },
+    ],
+  ]);
+});
+
 test("Swift native scope, overlay, and HTTP authority are memory-only", () => {
   const source = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(
@@ -3761,6 +3801,98 @@ test("direct HTTP Swift MCP closes active connections on parent-control EOF", as
 
   await Promise.all([socketClosed, childClosed]);
   assert.notEqual(server.child.exitCode, null);
+});
+
+test("long-lived HTTP Swift MCP refreshes application lifecycle facts", async (t) => {
+  const binaryPath = compileNativeHelper(t);
+  if (!binaryPath) {
+    return;
+  }
+  const existingFixture = await launchControlledWindowFixture(
+    t,
+    "ExistingHttpInventoryFixture",
+  );
+  const server = await createSwiftHttpMcp(t, binaryPath);
+  const existingResponse = await server.tool("computer.inventory", {
+    bundle: existingFixture.bundleIdentifier,
+  });
+  assert.equal(existingResponse.status, 200);
+  assert.equal(existingResponse.body.error, undefined);
+  assert.equal(
+    existingResponse.body.result.structuredContent.inventory.apps.some(
+      (app) => app.processIdentifier === existingFixture.processIdentifier,
+    ),
+    true,
+  );
+
+  const launchedFixture = await launchControlledWindowFixture(
+    t,
+    "LiveHttpInventoryFixture",
+  );
+  let launchedApp;
+  const inventoryDeadline = Date.now() + 5_000;
+  while (!launchedApp && Date.now() < inventoryDeadline) {
+    const launchedResponse = await server.tool("computer.inventory", {
+      bundle: launchedFixture.bundleIdentifier,
+    });
+    assert.equal(launchedResponse.status, 200);
+    assert.equal(launchedResponse.body.error, undefined);
+    launchedApp =
+      launchedResponse.body.result.structuredContent.inventory?.apps?.find(
+        (app) => app.processIdentifier === launchedFixture.processIdentifier,
+      );
+    if (!launchedApp) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  assert.ok(launchedApp);
+  assert.equal(launchedApp.bundleIdentifier, launchedFixture.bundleIdentifier);
+  assert.ok(launchedApp.processStartedAtMs > 0);
+  assert.equal(launchedApp.windows.length, 1);
+  const launchedWindow = launchedApp.windows[0];
+  const target = decodeTargetRef(launchedWindow.targetRef);
+  assert.equal(target.pid, launchedFixture.processIdentifier);
+  assert.equal(target.processStartedAtMs, launchedApp.processStartedAtMs);
+  assert.equal(target.bundleIdentifier, launchedFixture.bundleIdentifier);
+  assert.equal(target.windowId, launchedWindow.windowId);
+  assert.deepEqual(target.geometry, launchedWindow.bounds);
+
+  const observeResponse = await server.tool("computer.observe", {
+    targetRef: launchedWindow.targetRef,
+  });
+  assert.equal(observeResponse.status, 200);
+  assert.equal(observeResponse.body.error, undefined);
+  assert.equal(observeResponse.body.result.structuredContent.ok, true);
+  assert.equal(
+    observeResponse.body.result.structuredContent.target.application.identifier,
+    launchedFixture.bundleIdentifier,
+  );
+  assert.equal(
+    observeResponse.body.result.structuredContent.target.window.id,
+    launchedWindow.windowId,
+  );
+
+  await launchedFixture.terminate();
+  const exitedResponse = await server.tool("computer.inventory", {
+    bundle: launchedFixture.bundleIdentifier,
+  });
+  assert.equal(exitedResponse.status, 200);
+  assert.equal(exitedResponse.body.error, undefined);
+  assert.equal(
+    exitedResponse.body.result.structuredContent.inventory.appCount,
+    0,
+  );
+  const stillExistingResponse = await server.tool("computer.inventory", {
+    bundle: existingFixture.bundleIdentifier,
+  });
+  assert.equal(stillExistingResponse.status, 200);
+  assert.equal(stillExistingResponse.body.error, undefined);
+  assert.equal(
+    stillExistingResponse.body.result.structuredContent.inventory.apps.some(
+      (app) => app.processIdentifier === existingFixture.processIdentifier,
+    ),
+    true,
+  );
 });
 
 test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
