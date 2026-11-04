@@ -2091,6 +2091,37 @@ func activationCandidateIsUnique(
     matches[0].processStartedAtMs == processStartedAtMs
 }
 
+func activationProcessOutcome(
+  timedOut: Bool,
+  exited: Bool,
+  exitedNormally: Bool,
+  exitCode: Int32,
+  permissionDenied: Bool
+) -> [String: Any] {
+  let succeeded = !timedOut && exited && exitedNormally && exitCode == 0
+  return [
+    "ok": succeeded,
+    "status": timedOut
+      ? "timeout"
+      : permissionDenied
+        ? "permission-denied"
+        : succeeded
+          ? "completed"
+          : exitedNormally ? "failed" : "signaled",
+    "code": timedOut
+      ? "activation-open-timeout"
+      : permissionDenied
+        ? "activation-open-permission-denied"
+        : succeeded
+          ? "activation-open-request-returned"
+          : exitedNormally
+            ? "activation-open-failed"
+            : "activation-open-signaled",
+    "exited": exited,
+    "permissionClassification": permissionDenied ? "denied" : "not-detected",
+  ]
+}
+
 func singleActivationProofDeadlineMs(
   requestEndMs: Int,
   proofWindowMs: Int = 1_000,
@@ -2120,7 +2151,90 @@ func activationFailureDisposition(
   return "retry-safe"
 }
 
-func requestNativeBundleActivation(
+func runBoundedOpenActivationProcess(
+  executablePath: String,
+  arguments: [String],
+  deadline: Date
+) -> [String: Any] {
+  guard Date() < deadline else {
+    return activationProcessOutcome(
+      timedOut: true,
+      exited: false,
+      exitedNormally: false,
+      exitCode: -1,
+      permissionDenied: false
+    )
+  }
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: executablePath)
+  process.arguments = arguments
+  let stderr = Pipe()
+  process.standardInput = FileHandle.nullDevice
+  process.standardOutput = FileHandle.nullDevice
+  process.standardError = stderr
+  do {
+    try process.run()
+  } catch {
+    return [
+      "ok": false,
+      "status": "unavailable",
+      "code": "activation-open-process-unavailable",
+      "exited": false,
+      "permissionClassification": "not-checked",
+    ]
+  }
+  while process.isRunning && Date() < deadline {
+    usleep(10_000)
+  }
+  let timedOut = process.isRunning
+  if timedOut {
+    process.terminate()
+    let terminateDeadline = Date().addingTimeInterval(0.1)
+    while process.isRunning && Date() < terminateDeadline {
+      usleep(5_000)
+    }
+  }
+  if process.isRunning {
+    kill(process.processIdentifier, SIGKILL)
+    let killDeadline = Date().addingTimeInterval(0.5)
+    while process.isRunning && Date() < killDeadline {
+      usleep(5_000)
+    }
+  }
+  let exited = !process.isRunning
+  guard exited else {
+    try? stderr.fileHandleForReading.close()
+    return activationProcessOutcome(
+      timedOut: true,
+      exited: false,
+      exitedNormally: false,
+      exitCode: -1,
+      permissionDenied: false
+    )
+  }
+  process.waitUntilExit()
+  let errorText = trim(
+    String(
+      data: stderr.fileHandleForReading.readDataToEndOfFile(),
+      encoding: .utf8
+    ) ?? ""
+  ).lowercased()
+  let permissionDenied = [
+    "not authorized",
+    "not permitted",
+    "automation",
+    "(-1743)",
+  ].contains(where: { errorText.contains($0) })
+  return activationProcessOutcome(
+    timedOut: timedOut,
+    exited: true,
+    exitedNormally: process.terminationReason == .exit,
+    exitCode: process.terminationStatus,
+    permissionDenied: permissionDenied
+  )
+}
+
+func requestOpenBundleActivation(
   processIdentifier: pid_t,
   processStartedAtMs: Int64,
   bundleIdentifier: String,
@@ -2129,7 +2243,7 @@ func requestNativeBundleActivation(
   deadline: Date
 ) -> [String: Any] {
   let base: [String: Any] = [
-    "backend": "native-running-application",
+    "backend": "open-exact-bundle",
     "targetPid": Int(processIdentifier),
   ]
   guard Date() < deadline,
@@ -2141,7 +2255,7 @@ func requestNativeBundleActivation(
     return base.merging([
       "ok": false,
       "status": "skipped",
-      "code": "activation-native-invalid-request",
+      "code": "activation-open-invalid-request",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
@@ -2168,7 +2282,7 @@ func requestNativeBundleActivation(
     return base.merging([
       "ok": false,
       "status": "ambiguous",
-      "code": "activation-native-bundle-ambiguous",
+      "code": "activation-open-bundle-ambiguous",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
@@ -2188,19 +2302,24 @@ func requestNativeBundleActivation(
     return base.merging([
       "ok": false,
       "status": "skipped",
-      "code": "activation-native-target-changed",
+      "code": "activation-open-target-changed",
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
-  let requested = app.activate(options: [.activateAllWindows])
-  return base.merging([
-    "ok": requested,
-    "status": requested ? "completed" : "failed",
-    "code": requested
-      ? "activation-native-request-returned"
-      : "activation-native-request-rejected",
-    "permissionClassification": "not-applicable",
-  ]) { _, new in new }
+  guard let bundlePath = app.bundleURL?.path, bundlePath.hasPrefix("/") else {
+    return base.merging([
+      "ok": false,
+      "status": "skipped",
+      "code": "activation-open-bundle-path-unavailable",
+      "permissionClassification": "not-checked",
+    ]) { _, new in new }
+  }
+
+  return base.merging(runBoundedOpenActivationProcess(
+    executablePath: "/usr/bin/open",
+    arguments: [bundlePath],
+    deadline: deadline
+  )) { _, new in new }
 }
 
 func requestSystemEventsActivation(
@@ -2443,7 +2562,7 @@ func activateExactWindowForBoundAction(
     return Int((now - activationStartedAtNs) / 1_000_000)
   }
   let requestStartMs = elapsedMs()
-  var nativeRequest = requestNativeBundleActivation(
+  var openRequest = requestOpenBundleActivation(
     processIdentifier: targetPid,
     processStartedAtMs: targetProcessStartedAtMs,
     bundleIdentifier: bundleIdentifier,
@@ -2452,9 +2571,9 @@ func activateExactWindowForBoundAction(
     deadline: Date().addingTimeInterval(1)
   )
   let requestEndMs = elapsedMs()
-  nativeRequest["requestStartMs"] = requestStartMs
-  nativeRequest["requestEndMs"] = requestEndMs
-  let request: [String: Any] = ["native": nativeRequest]
+  openRequest["requestStartMs"] = requestStartMs
+  openRequest["requestEndMs"] = requestEndMs
+  let request: [String: Any] = ["open": openRequest]
   var targetStillMatches = true
   var targetProof = exactForegroundRecipient(target: target, windowId: windowId)
   var visibility = visibilityProof()
@@ -8802,7 +8921,7 @@ func mcpCompactForegroundLeaseActivation(
   var compact: [String: Any] = [:]
   if let request = value["request"] as? [String: Any] {
     var stages: [String: Any] = [:]
-    for stage in ["native"] {
+    for stage in ["open"] {
       if let stageValue = request[stage] as? [String: Any] {
         stages[stage] = mcpCompactActivationStage(stageValue)
       }
