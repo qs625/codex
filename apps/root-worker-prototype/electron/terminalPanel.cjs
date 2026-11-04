@@ -658,7 +658,6 @@ function normalizeTerminalSizeDescriptor(size) {
 }
 
 module.exports = {
-  DEFAULT_TERMINAL_REFRESH_COOLDOWN_MS,
   MAX_TERMINAL_REPLAY_BYTES,
   addUserTerminal,
   appendCommandOutputCache,
@@ -681,7 +680,6 @@ module.exports = {
   setTerminalTabSize,
   isTerminalSessionDetached,
   isTerminalRelevantNotification,
-  isRunningCommandStatus,
   selectTerminalTab,
   terminalPanelSnapshot,
   terminalSafeTruncatedReplay,
