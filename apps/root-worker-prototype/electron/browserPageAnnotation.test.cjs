@@ -466,6 +466,37 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
       element.getAttribute("aria-label") === "Browser annotation comment",
   );
   assert.equal(restoredEditor.children[2].value, "Restore this comment.");
+  restoredEditor.children[2].value = "Unsent local comment.";
+  ipcRenderer.emit(
+    commandChannel,
+    {},
+    {
+      version: 1,
+      type: "selection-state",
+      generation: 1,
+      retainedSelectionIds: ["restored-a"],
+      restoredSelections: [
+        {
+          id: "restored-a",
+          selectorHint: "button",
+          bounds: { x: 10, y: 20, width: 120, height: 32 },
+          comment: "Unrelated remote draft update.",
+        },
+      ],
+      previewSelectionId: "restored-a",
+      error: null,
+    },
+  );
+  const editorAfterUnrelatedSync = overlayHost.shadow.children.find(
+    (element) =>
+      element.isConnected &&
+      element.getAttribute("aria-label") === "Browser annotation comment",
+  );
+  assert.equal(editorAfterUnrelatedSync, restoredEditor);
+  assert.equal(
+    editorAfterUnrelatedSync.children[2].value,
+    "Unsent local comment.",
+  );
 
   document.dispatch("mouseover", { target: button });
   assert.equal(hoverOutline.style.display, "block");
@@ -612,8 +643,40 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   assert.equal(sendEditor.isConnected, true);
   assert.equal(sendEditor.children[3].textContent, "Temporary send failure.");
   assert.equal(sendEditor.children[2].focused, true);
+  sendEditor.children[2].value = "Unsent retry comment.";
+  ipcRenderer.emit(
+    commandChannel,
+    {},
+    {
+      version: 1,
+      type: "selection-state",
+      generation: 1,
+      retainedSelectionIds: [promptSelectionId, sendSelectionId],
+      acceptedSelectionIds: [promptSelectionId],
+      previewSelectionId: sendSelectionId,
+      restoredSelections: [
+        {
+          id: promptSelectionId,
+          selectorHint: "button",
+          bounds: { x: 10, y: 20, width: 120, height: 32 },
+          comment: "Other accepted draft changed.",
+        },
+      ],
+    },
+  );
+  const sendEditorAfterPassiveSync = overlayHost.shadow.children.find(
+    (element) =>
+      element.isConnected &&
+      element.getAttribute("aria-label") === "Browser annotation comment",
+  );
+  assert.equal(sendEditorAfterPassiveSync, sendEditor);
+  assert.equal(sendEditor.children[2].value, "Unsent retry comment.");
+  assert.equal(sendEditor.children[3].textContent, "Temporary send failure.");
+  assert.equal(sendEditor.children[2].focused, true);
   sendEditor.dispatch("submit", submitEvent);
   assert.equal(sendEvents().length, 2);
+  assert.equal(sendEditor.children[3].textContent, "");
+  assert.equal(sendEditor.children[3].style.display, "none");
   const restoredSelections = [
     {
       id: promptSelectionId,
@@ -779,6 +842,29 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   assert.equal(
     sent.filter(({ payload }) => payload.type === "cancelled").length,
     2,
+  );
+  assert.equal(
+    document.documentElement.children.some((element) =>
+      element.hasAttribute("data-morpheus-browser-annotation"),
+    ),
+    false,
+  );
+
+  setMode(true, 5);
+  document.dispatch("click", {
+    target: button,
+    preventDefault() {},
+    stopImmediatePropagation() {},
+  });
+  button.isConnected = false;
+  window.dispatch("scroll");
+  flushFrames();
+  assert.equal(
+    sent.some(
+      ({ payload }) =>
+        payload.type === "error" && payload.code === "selection-stale",
+    ),
+    true,
   );
   assert.equal(
     document.documentElement.children.some((element) =>

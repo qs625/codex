@@ -121,7 +121,8 @@ if (window.top === window) {
         }
       }
       const nextPreviewSelectionId = command.previewSelectionId ?? null;
-      if (editorSelectionId !== nextPreviewSelectionId) {
+      const previewChanged = editorSelectionId !== nextPreviewSelectionId;
+      if (previewChanged) {
         closeEditor();
       }
       for (const selection of command.restoredSelections ?? []) {
@@ -140,7 +141,9 @@ if (window.top === window) {
           selectionBadges.delete(selectionId);
         }
       }
-      setEditorError(command.error ?? "");
+      if (command.error) {
+        setEditorError(command.error);
+      }
       deliveryPending = false;
       setEditorActionsDisabled(false);
       if (command.error && editorInput) {
@@ -153,7 +156,11 @@ if (window.top === window) {
       const restoredEditorElement = previewSelectionId
         ? selectedElements.get(previewSelectionId)
         : null;
-      if (restoredEditorSelection && restoredEditorElement) {
+      if (
+        restoredEditorSelection &&
+        restoredEditorElement &&
+        editorSelectionId !== previewSelectionId
+      ) {
         openEditor(previewSelectionId, restoredEditorElement);
         editorInput.value = restoredEditorSelection.comment ?? "";
       }

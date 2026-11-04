@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   browserAnnotationCollectionRestoreState,
   browserAnnotationCollectionSelections,
+  browserAnnotationSelectionSyncState,
   browserAnnotationRestoreState,
   browserAnnotationBatchId,
   browserAnnotationDeliveryKey,
@@ -257,6 +258,63 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   assert.match(
     controllerSource,
     /onSendBrowserAnnotation\(draft\)[\s\S]*setMode\(payload\.tabId, false\)/,
+  );
+  assert.match(
+    controllerSource,
+    /generation: payload\.event\.generation,[\s\S]*previewSelectionId: selection\.id/,
+  );
+  assert.match(
+    controllerSource,
+    /activeGeneration === activeSession\.generation[\s\S]*activeSession\.previewSelectionId[\s\S]*browserAnnotationSelectionSyncState\([\s\S]*collectionState,[\s\S]*previewSelectionId/,
+  );
+  assert.match(
+    preloadSource,
+    /restoredEditorSelection &&[\s\S]*restoredEditorElement &&[\s\S]*editorSelectionId !== previewSelectionId[\s\S]*openEditor/,
+  );
+});
+
+test("unrelated controller syncs retain the active browser preview", () => {
+  const accepted = {
+    retainedSelectionIds: ["accepted-1"],
+    acceptedSelectionIds: ["accepted-1"],
+    previewSelectionId: null,
+    restoredSelections: [
+      {
+        id: "accepted-1",
+        selectorHint: "button#accepted",
+        bounds: { x: 1, y: 2, width: 3, height: 4 },
+        comment: "Accepted",
+      },
+    ],
+  };
+  for (const cause of [
+    "parent rerender",
+    "thread/status tick",
+    "other annotation draft update",
+    "composer text change",
+    "equivalent browser tab state",
+  ]) {
+    assert.deepEqual(
+      browserAnnotationSelectionSyncState(
+        {
+          ...accepted,
+          retainedSelectionIds: [...accepted.retainedSelectionIds],
+          restoredSelections: [...accepted.restoredSelections],
+        },
+        "editing-2",
+      ),
+      {
+        ...accepted,
+        retainedSelectionIds: ["accepted-1", "editing-2"],
+        previewSelectionId: "editing-2",
+      },
+      cause,
+    );
+  }
+  assert.equal(
+    browserAnnotationSelectionSyncState(accepted, null).previewSelectionId,
+    null,
+    "explicit termination does not retain a preview",
   );
 });
 
