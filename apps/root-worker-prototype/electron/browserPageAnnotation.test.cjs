@@ -268,6 +268,8 @@ test("browser page preload is isolated, top-frame-only, bounded, and has no raw 
   );
   assert.doesNotMatch(source, /innerHTML|outerHTML/);
   assert.doesNotMatch(source, /require\("\.\/browserPageAnnotation\.cjs"\)/);
+  assert.match(source, /if \(!selectionId \|\| !element\) \{/);
+  assert.doesNotMatch(source, /!selectionId \|\| !element \|\| !comment/);
 });
 
 test("guest preload highlights hover, selects clicks, and clears on toggle off or Escape", () => {
@@ -523,7 +525,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
       element.getAttribute("aria-label") === "Browser annotation comment",
   );
   const editorInput = editor.children[2];
-  editorInput.value = "Make this action clearer.";
+  editorInput.value = " \n\t ";
   const actions = editor.children[4];
   actions.children[1].dispatch("click");
   assert.equal(
@@ -535,7 +537,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   );
   assert.equal(
     sent.find(({ payload }) => payload.type === "selected").payload.comment,
-    "Make this action clearer.",
+    "",
   );
   assert.equal(
     sent.find(({ payload }) => payload.type === "selected").payload.action,
@@ -613,7 +615,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     acceptedBadges().map((badge) => badge.textContent),
     ["1", "2"],
   );
-  sendEditor.children[2].value = "Send this once.";
+  sendEditor.children[2].value = "   ";
   const submitEvent = {
     preventDefault() {},
     stopImmediatePropagation() {},
@@ -625,6 +627,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
       ({ payload }) => payload.type === "selected" && payload.action === "send",
     );
   assert.equal(sendEvents().length, 1);
+  assert.equal(sendEvents()[0].payload.comment, "");
   const sendSelectionId = sendEvents()[0].payload.selectionId;
   sendEditor.children[2].focused = false;
   ipcRenderer.emit(
@@ -675,6 +678,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   assert.equal(sendEditor.children[2].focused, true);
   sendEditor.dispatch("submit", submitEvent);
   assert.equal(sendEvents().length, 2);
+  assert.equal(sendEvents()[1].payload.comment, "Unsent retry comment.");
   assert.equal(sendEditor.children[3].textContent, "");
   assert.equal(sendEditor.children[3].style.display, "none");
   const restoredSelections = [

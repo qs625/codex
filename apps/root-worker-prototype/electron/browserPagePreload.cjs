@@ -544,7 +544,7 @@ if (window.top === window) {
       editorInput?.value?.trim() ?? "",
       MAX_COMMENT_LENGTH,
     );
-    if (!selectionId || !element || !comment) {
+    if (!selectionId || !element) {
       editorInput?.focus();
       return;
     }
