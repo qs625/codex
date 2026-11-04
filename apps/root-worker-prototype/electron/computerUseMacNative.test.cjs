@@ -508,7 +508,7 @@ test("Swift P1 facade shares resolution facts and bounds full AX detail", () => 
   );
   assert.match(
     helperSource,
-    /func observe\([\s\S]*let targetPid = number\(object\["targetPid"\]\)[\s\S]*let targetMatches = NSWorkspace\.shared\.runningApplications\.filter[\s\S]*requestedMatches = targetMatches/,
+    /func observe\([\s\S]*let targetPid = number\(object\["targetPid"\]\)[\s\S]*let targetMatches = liveRunningApplications\(\)\.filter[\s\S]*requestedMatches = targetMatches/,
   );
   assert.match(
     helperSource,
@@ -953,7 +953,7 @@ async function launchControlledWindowFixture(
   const executableDirectory = path.join(contentsPath, "MacOS");
   const executablePath = path.join(executableDirectory, fixtureName);
   const sourcePath = path.join(root, `${fixtureName}.swift`);
-  t.after(async () => {
+  const terminate = async () => {
     if (processIdentifier !== null) {
       try {
         process.kill(processIdentifier, "SIGTERM");
@@ -967,7 +967,11 @@ async function launchControlledWindowFixture(
         }
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
+      processIdentifier = null;
     }
+  };
+  t.after(async () => {
+    await terminate();
     fs.rmSync(root, { force: true, recursive: true });
   });
   fs.mkdirSync(executableDirectory, { recursive: true });
@@ -1095,7 +1099,9 @@ ${hasWindow ? `    let window: NSWindow? = NSWindow(
   await new Promise((resolve) => setTimeout(resolve, 500));
   return {
     bundleIdentifier,
+    fixtureName,
     processIdentifier,
+    terminate,
   };
 }
 
@@ -3883,6 +3889,171 @@ function callSwiftMcp(
     child.stdin.end();
   });
 }
+
+function createPersistentSwiftMcp(t, binaryPath) {
+  const child = spawn(binaryPath, ["mcp-server"], {
+    env: process.env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stdoutBuffer = "";
+  let stderr = "";
+  let nextRequestId = 1;
+  const pending = new Map();
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  child.stdout.on("data", (chunk) => {
+    stdoutBuffer += chunk;
+    while (true) {
+      const newline = stdoutBuffer.indexOf("\n");
+      if (newline < 0) {
+        return;
+      }
+      const line = stdoutBuffer.slice(0, newline).trim();
+      stdoutBuffer = stdoutBuffer.slice(newline + 1);
+      if (!line) {
+        continue;
+      }
+      const response = JSON.parse(line);
+      const request = pending.get(response.id);
+      if (request) {
+        pending.delete(response.id);
+        request.resolve(response);
+      }
+    }
+  });
+  child.on("error", (error) => {
+    for (const request of pending.values()) {
+      request.reject(error);
+    }
+    pending.clear();
+  });
+  child.on("close", (code) => {
+    const error = new Error(
+      `Persistent Swift MCP server exited ${code}\nstderr:\n${stderr}`,
+    );
+    for (const request of pending.values()) {
+      request.reject(error);
+    }
+    pending.clear();
+  });
+  t.after(async () => {
+    child.stdin.end();
+    if (child.exitCode === null) {
+      await new Promise((resolve) => child.once("close", resolve));
+    }
+  });
+  return {
+    request(name, argumentsValue = {}) {
+      const id = nextRequestId++;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        child.stdin.write(`${JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name, arguments: argumentsValue },
+        })}\n`);
+      });
+    },
+  };
+}
+
+test("long-lived Swift MCP inventory refreshes application lifecycle facts", async (t) => {
+  const binaryPath = compileNativeHelper(t);
+  if (!binaryPath) {
+    return;
+  }
+  const existingFixture = await launchControlledWindowFixture(
+    t,
+    "ExistingInventoryFixture",
+  );
+  const server = createPersistentSwiftMcp(t, binaryPath);
+  const existingResponse = await server.request("computer.inventory", {
+    bundle: existingFixture.bundleIdentifier,
+  });
+  assert.equal(existingResponse.error, undefined);
+  assert.equal(
+    existingResponse.result.structuredContent.inventory.apps.some(
+      (app) => app.processIdentifier === existingFixture.processIdentifier,
+    ),
+    true,
+  );
+
+  const launchedFixture = await launchControlledWindowFixture(
+    t,
+    "LiveInventoryFixture",
+  );
+  const launchedResponse = await server.request("computer.inventory", {
+    app: launchedFixture.fixtureName,
+    bundle: launchedFixture.bundleIdentifier,
+  });
+  assert.equal(launchedResponse.error, undefined);
+  const launchedInventory = launchedResponse.result.structuredContent.inventory;
+  const launchedApp = launchedInventory.apps.find(
+    (app) => app.processIdentifier === launchedFixture.processIdentifier,
+  );
+  assert.ok(launchedApp);
+  assert.equal(launchedApp.bundleIdentifier, launchedFixture.bundleIdentifier);
+  assert.ok(launchedApp.processStartedAtMs > 0);
+  assert.equal(launchedApp.windows.length, 1);
+  const target = decodeTargetRef(launchedApp.windows[0].targetRef);
+  assert.equal(target.pid, launchedFixture.processIdentifier);
+  assert.equal(target.processStartedAtMs, launchedApp.processStartedAtMs);
+  assert.equal(target.bundleIdentifier, launchedFixture.bundleIdentifier);
+  assert.equal(target.windowId, launchedApp.windows[0].windowId);
+  assert.deepEqual(target.geometry, launchedApp.windows[0].bounds);
+  const observeResponse = await server.request("computer.observe", {
+    targetRef: launchedApp.windows[0].targetRef,
+  });
+  assert.equal(observeResponse.error, undefined);
+  assert.equal(observeResponse.result.structuredContent.ok, true);
+  assert.equal(
+    observeResponse.result.structuredContent.target.application.identifier,
+    launchedFixture.bundleIdentifier,
+  );
+  assert.equal(
+    observeResponse.result.structuredContent.target.window.id,
+    launchedApp.windows[0].windowId,
+  );
+
+  const exactWindowResponse = await server.request("computer.inventory", {
+    bundle: launchedFixture.bundleIdentifier,
+    windowId: launchedApp.windows[0].windowId,
+  });
+  assert.equal(
+    exactWindowResponse.result.structuredContent.inventory.windowCount,
+    1,
+  );
+  const missingWindowResponse = await server.request("computer.inventory", {
+    bundle: launchedFixture.bundleIdentifier,
+    windowId: Number.MAX_SAFE_INTEGER,
+  });
+  assert.equal(
+    missingWindowResponse.result.structuredContent.inventory.appCount,
+    0,
+  );
+
+  await launchedFixture.terminate();
+  const exitedResponse = await server.request("computer.inventory", {
+    bundle: launchedFixture.bundleIdentifier,
+  });
+  assert.equal(
+    exitedResponse.result.structuredContent.inventory.appCount,
+    0,
+  );
+  const stillExistingResponse = await server.request("computer.inventory", {
+    bundle: existingFixture.bundleIdentifier,
+  });
+  assert.equal(
+    stillExistingResponse.result.structuredContent.inventory.apps.some(
+      (app) => app.processIdentifier === existingFixture.processIdentifier,
+    ),
+    true,
+  );
+});
 
 function decodeTargetRef(targetRef) {
   const prefix = "cua-target-v1.";

@@ -1095,15 +1095,54 @@ func appMatches(_ app: NSRunningApplication, _ identifier: String) -> Bool {
     app.localizedName?.lowercased() == expected
 }
 
+func liveRunningApplications() -> [NSRunningApplication] {
+  var applications = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
+  guard let windowFacts = CGWindowListCopyWindowInfo(
+    [.optionOnScreenOnly, .excludeDesktopElements],
+    kCGNullWindowID
+  ) as? [[String: Any]] else {
+    return applications
+  }
+  let windowOwnerProcessIdentifiers = Set(windowFacts.compactMap { fact -> pid_t? in
+    guard let value = number(fact[kCGWindowOwnerPID as String]) else {
+      return nil
+    }
+    let processIdentifier = pid_t(value)
+    return processIdentifier > 0 ? processIdentifier : nil
+  })
+  var refreshedApplications: [pid_t: NSRunningApplication] = [:]
+  for processIdentifier in windowOwnerProcessIdentifiers.sorted() {
+    guard let application = NSRunningApplication(processIdentifier: processIdentifier),
+      !application.isTerminated else {
+      continue
+    }
+    refreshedApplications[processIdentifier] = application
+  }
+  applications = applications.compactMap { cachedApplication in
+    let processIdentifier = cachedApplication.processIdentifier
+    guard windowOwnerProcessIdentifiers.contains(processIdentifier) else {
+      return cachedApplication
+    }
+    return refreshedApplications.removeValue(forKey: processIdentifier)
+  }
+  for processIdentifier in refreshedApplications.keys.sorted() {
+    guard let application = refreshedApplications[processIdentifier] else {
+      continue
+    }
+    applications.append(application)
+  }
+  return applications
+}
+
 func targetApplication(_ identifier: String?) -> NSRunningApplication? {
   guard let identifier = identifier else { return nil }
-  return NSWorkspace.shared.runningApplications.first { app in
+  return liveRunningApplications().first { app in
     appMatches(app, identifier)
   }
 }
 
 func matchingApplications(app: String?, bundle: String?) -> [NSRunningApplication] {
-  NSWorkspace.shared.runningApplications.filter { candidate in
+  liveRunningApplications().filter { candidate in
     guard candidate.activationPolicy == .regular else { return false }
     if let bundle = bundle, candidate.bundleIdentifier != bundle {
       return false
@@ -1285,7 +1324,7 @@ func accessibilityFocusedApplication() -> NSRunningApplication? {
   guard AXUIElementGetPid(focused as! AXUIElement, &pid) == .success else {
     return nil
   }
-  return NSWorkspace.shared.runningApplications.first { $0.processIdentifier == pid }
+  return liveRunningApplications().first { $0.processIdentifier == pid }
 }
 
 struct FrontmostResolution {
@@ -1594,7 +1633,7 @@ func observe(_ object: [String: Any]) {
   let targetIdentifier = object["targetApp"] as? String
   let targetPid = number(object["targetPid"]).map(pid_t.init)
   let targetWindowId = number(object["targetWindowId"]).map(Int.init)
-  let targetMatches = NSWorkspace.shared.runningApplications.filter { candidate in
+  let targetMatches = liveRunningApplications().filter { candidate in
     guard candidate.activationPolicy == .regular else { return false }
     if let targetPid = targetPid, candidate.processIdentifier != targetPid {
       return false
@@ -1998,7 +2037,7 @@ func requestApplicationActivation(
   processStartedAtMs: Int64,
   bundleIdentifier: String
 ) -> [String: Any] {
-  guard let app = NSWorkspace.shared.runningApplications.first(where: {
+  guard let app = liveRunningApplications().first(where: {
     $0.processIdentifier == processIdentifier &&
       $0.bundleIdentifier == bundleIdentifier &&
       mcpProcessStartedAtMs($0) == processStartedAtMs
@@ -2227,7 +2266,7 @@ func requestJxaBundleActivation(
       "permissionClassification": "not-checked",
     ]) { _, new in new }
   }
-  let runningApps = NSWorkspace.shared.runningApplications
+  let runningApps = liveRunningApplications()
   let bundleCandidates = runningApps.compactMap {
     candidate -> JxaActivationCandidateFact? in
     guard let candidateBundleIdentifier = candidate.bundleIdentifier,
@@ -2356,7 +2395,7 @@ func requestSystemEventsActivation(
   bundleIdentifier: String,
   deadline: Date? = nil
 ) -> [String: Any] {
-  guard NSWorkspace.shared.runningApplications.contains(where: {
+  guard liveRunningApplications().contains(where: {
     $0.processIdentifier == processIdentifier &&
       $0.bundleIdentifier == bundleIdentifier &&
       mcpProcessStartedAtMs($0) == processStartedAtMs
@@ -2447,7 +2486,7 @@ func foregroundSourceApplicationMatches(_ expected: ForegroundSourceLease) -> Bo
     sourcePid: nil
   )
   guard foreground.resolution == "target",
-    let app = NSWorkspace.shared.runningApplications.first(where: {
+    let app = liveRunningApplications().first(where: {
       $0.processIdentifier == expected.processIdentifier &&
         $0.bundleIdentifier == expected.bundleIdentifier &&
         mcpProcessStartedAtMs($0) == expected.processStartedAtMs
@@ -2467,7 +2506,7 @@ func foregroundSourceLeaseMatches(_ expected: ForegroundSourceLease) -> Bool {
     sourcePid: nil
   )
   guard foreground.resolution == "target",
-    let app = NSWorkspace.shared.runningApplications.first(where: {
+    let app = liveRunningApplications().first(where: {
       $0.processIdentifier == expected.processIdentifier &&
         $0.bundleIdentifier == expected.bundleIdentifier &&
         mcpProcessStartedAtMs($0) == expected.processStartedAtMs
@@ -2527,7 +2566,7 @@ func activateExactWindowForBoundAction(
       ]
     )
   }
-  guard let target = NSWorkspace.shared.runningApplications.first(where: {
+  guard let target = liveRunningApplications().first(where: {
       $0.processIdentifier == targetPid &&
         $0.bundleIdentifier == bundleIdentifier
     }),
@@ -2628,7 +2667,7 @@ func activateExactWindowForBoundAction(
       sampleMs: elapsedMs(),
       proofDeadlineMs: deadlineMs
     ) {
-      guard let freshTarget = NSWorkspace.shared.runningApplications.first(where: {
+      guard let freshTarget = liveRunningApplications().first(where: {
           $0.processIdentifier == targetPid &&
             $0.bundleIdentifier == bundleIdentifier
         }),
@@ -2764,7 +2803,7 @@ func resolveForegroundSourceWindow(
 }
 
 func foregroundSourceProcessMatches(_ source: ForegroundSourceLease) -> Bool {
-  NSWorkspace.shared.runningApplications.contains {
+  liveRunningApplications().contains {
     $0.processIdentifier == source.processIdentifier &&
       $0.bundleIdentifier == source.bundleIdentifier &&
       mcpProcessStartedAtMs($0) == source.processStartedAtMs
@@ -2809,7 +2848,7 @@ func restoreSourceAfterBoundAction(
           : "exact-window-id",
     ]
   }
-  guard let target = NSWorkspace.shared.runningApplications.first(where: {
+  guard let target = liveRunningApplications().first(where: {
     $0.processIdentifier == targetPid
   }) else {
     return ["status": "skipped", "reason": "foreground-changed-before-restore"]
@@ -2822,7 +2861,7 @@ func restoreSourceAfterBoundAction(
   guard targetStillOwnsForeground() else {
     return ["status": "skipped", "reason": "foreground-changed-before-restore"]
   }
-  guard let app = NSWorkspace.shared.runningApplications.first(where: {
+  guard let app = liveRunningApplications().first(where: {
     $0.processIdentifier == original.processIdentifier &&
       $0.bundleIdentifier == original.bundleIdentifier &&
       mcpProcessStartedAtMs($0) == original.processStartedAtMs
@@ -3520,7 +3559,7 @@ func verifiedKeyboardFallback(_ object: [String: Any]) {
     let targetIdentifier = object["targetApp"] as? String,
     let targetPid = number(object["targetPid"]).map(Int.init),
     let windowId = number(object["targetWindowId"]).map(Int.init),
-    let target = NSWorkspace.shared.runningApplications.first(where: {
+    let target = liveRunningApplications().first(where: {
       Int($0.processIdentifier) == targetPid && appMatches($0, targetIdentifier)
     }) else {
     unsupportedDispatch(
@@ -4460,7 +4499,7 @@ func coordinateClick(_ object: [String: Any]) {
     let targetIdentifier = object["targetApp"] as? String,
     let windowId = number(object["targetWindowId"]).map(Int.init),
     let targetPid = number(object["targetPid"]).map(Int.init),
-    let target = NSWorkspace.shared.runningApplications.first(where: {
+    let target = liveRunningApplications().first(where: {
       Int($0.processIdentifier) == targetPid && appMatches($0, targetIdentifier)
     }) else {
     unsupported("click requires Accessibility, finite coordinates, a running target app, and an exact window id.")
@@ -6430,7 +6469,7 @@ func mcpDecodeTargetRef(
 
 func mcpRequireTargetCapability(_ token: String) throws -> McpTargetCapability {
   let capability = try mcpDecodeTargetRef(token)
-  guard let app = NSWorkspace.shared.runningApplications.first(where: {
+  guard let app = liveRunningApplications().first(where: {
     $0.processIdentifier == capability.processIdentifier &&
       $0.bundleIdentifier == capability.bundleIdentifier
   }) else {
@@ -6504,7 +6543,7 @@ func mcpObserveCapability(
     reason: "target-observe"
   )
   defer { mcpDestroyOverlay(session) }
-  let app = NSWorkspace.shared.runningApplications.first {
+  let app = liveRunningApplications().first {
     $0.processIdentifier == target.processIdentifier
   }
   var result: [String: Any] = [
@@ -6946,7 +6985,7 @@ func mcpValidateTargetBinding(
   guard target.expiresAtMs >= nowUnixTimestampMs() else {
     throw McpServerError(code: -32602, message: "Expired Computer Use targetRef")
   }
-  guard let app = NSWorkspace.shared.runningApplications.first(where: {
+  guard let app = liveRunningApplications().first(where: {
     $0.processIdentifier == target.processIdentifier &&
       $0.bundleIdentifier == target.bundleIdentifier
   }),
@@ -6979,7 +7018,7 @@ func mcpValidateBindingGuard(
     ).map(pid_t.init),
     let bundleIdentifier =
       session.bindingIdentity?["bundleIdentifier"] as? String,
-    let app = NSWorkspace.shared.runningApplications.first(where: {
+    let app = liveRunningApplications().first(where: {
       $0.processIdentifier == pid &&
         $0.bundleIdentifier == bundleIdentifier
     }),
@@ -7313,7 +7352,7 @@ func mcpRunAction(
       guard let identity = session.bindingIdentity,
         let targetPid = number(identity["processIdentifier"]).map(pid_t.init),
         let targetWindowId = number(identity["windowId"]).map(Int.init),
-        let target = NSWorkspace.shared.runningApplications.first(where: {
+        let target = liveRunningApplications().first(where: {
           $0.processIdentifier == targetPid
         }),
         exactForegroundRecipient(target: target, windowId: targetWindowId).ok
@@ -10882,7 +10921,7 @@ final class ScopeControllerRuntime {
       lease = record
       let process = Process()
       process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-      guard let exactApplication = NSWorkspace.shared.runningApplications.first(where: {
+      guard let exactApplication = liveRunningApplications().first(where: {
         $0.processIdentifier == target.processIdentifier &&
           $0.bundleIdentifier == target.bundleIdentifier &&
           mcpProcessStartedAtMs($0) == target.processStartedAtMs
@@ -11253,7 +11292,7 @@ final class ScopeControllerRuntime {
   }
 
   private func scopeExactForeground(_ target: McpTargetCapability) -> Bool {
-    guard let app = NSWorkspace.shared.runningApplications.first(where: {
+    guard let app = liveRunningApplications().first(where: {
       $0.processIdentifier == target.processIdentifier &&
         $0.bundleIdentifier == target.bundleIdentifier &&
         mcpProcessStartedAtMs($0) == target.processStartedAtMs
@@ -11266,7 +11305,7 @@ final class ScopeControllerRuntime {
   private func cleanupTargetIdentityIsFresh(
     _ target: McpTargetCapability
   ) -> Bool {
-    NSWorkspace.shared.runningApplications.contains {
+    liveRunningApplications().contains {
       $0.processIdentifier == target.processIdentifier &&
         $0.bundleIdentifier == target.bundleIdentifier &&
         mcpProcessStartedAtMs($0) == target.processStartedAtMs
