@@ -442,6 +442,16 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   button.textContent = "Save changes";
   button.setAttribute("role", "button");
   document.documentElement.appendChild(button);
+  const secondButton = new FakeElement("button");
+  secondButton.innerText = "Publish changes";
+  secondButton.textContent = "Publish changes";
+  secondButton.setAttribute("role", "button");
+  document.documentElement.appendChild(secondButton);
+  const thirdButton = new FakeElement("button");
+  thirdButton.innerText = "Archive changes";
+  thirdButton.textContent = "Archive changes";
+  thirdButton.setAttribute("role", "button");
+  document.documentElement.appendChild(thirdButton);
 
   ipcRenderer.emit(
     commandChannel,
@@ -627,8 +637,18 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     ["1"],
   );
 
+  document.dispatch("mouseover", { target: secondButton });
+  assert.deepEqual(
+    acceptedBadges().map((badge) => badge.textContent),
+    ["2", "1"],
+    "the next prospective selection follows the accepted selection",
+  );
+  document.dispatch("mouseout", {
+    target: secondButton,
+    relatedTarget: null,
+  });
   document.dispatch("click", {
-    target: button,
+    target: secondButton,
     preventDefault() {},
     stopImmediatePropagation() {},
   });
@@ -641,6 +661,16 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     acceptedBadges().map((badge) => badge.textContent),
     ["1", "2"],
   );
+  document.dispatch("mouseover", { target: thirdButton });
+  assert.deepEqual(
+    acceptedBadges().map((badge) => badge.textContent),
+    ["2", "1", "2"],
+    "a prospective selection replaces the current preview ordinal",
+  );
+  document.dispatch("mouseout", {
+    target: thirdButton,
+    relatedTarget: null,
+  });
   sendEditor.children[2].value = "   ";
   const submitEvent = {
     preventDefault() {},

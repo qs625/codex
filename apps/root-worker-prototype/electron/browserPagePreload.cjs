@@ -700,6 +700,23 @@ if (window.top === window) {
       return;
     }
     const rect = hoveredElement.getBoundingClientRect();
+    let ordinal = 1;
+    let matchedSelection = false;
+    for (const element of selectedElements.values()) {
+      if (element === hoveredElement) {
+        matchedSelection = true;
+        break;
+      }
+      ordinal += 1;
+    }
+    if (!matchedSelection) {
+      const replacesCurrentPreview =
+        editorSelectionId &&
+        !acceptedSelectionIds.has(editorSelectionId) &&
+        selectedElements.has(editorSelectionId);
+      ordinal = selectedElements.size + (replacesCurrentPreview ? 0 : 1);
+    }
+    hoverBadge.textContent = String(ordinal);
     Object.assign(hoverOutline.style, {
       display: rect.width > 0 && rect.height > 0 ? "block" : "none",
       left: `${rect.x}px`,
