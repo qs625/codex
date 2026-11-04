@@ -49,7 +49,6 @@ use protocol::protocol::W3cTraceContext;
 use skill_service_api::SkillWatchPath;
 use state_api::ExternalGoalSet;
 use state_api::SharedStateDbRuntime;
-use thread_store_api::StoredThread;
 use thread_store_api::StoredThreadHistory;
 use thread_store_api::ThreadStoreResult;
 
@@ -342,20 +341,13 @@ pub trait LiveThreadClientRecoveryRuntime: Send + Sync {
     ) -> ThreadServiceFuture<'a, CodexResult<bool>>;
 }
 
-/// Display snapshot and explicit durability read surface for loaded live threads.
+/// Display snapshot surface for loaded live threads.
 pub trait LiveThreadHistoryRuntime: Send + Sync {
     /// Return the complete authoritative display snapshot for a loaded thread.
     fn live_thread_display_snapshot<'a>(
         &'a self,
         thread_id: ThreadId,
     ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadDisplaySnapshot>>;
-
-    /// Return persisted history for an explicit durability operation.
-    fn live_thread_history<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        include_archived: bool,
-    ) -> ThreadServiceFuture<'a, ThreadStoreResult<StoredThreadHistory>>;
 }
 
 /// Copied presentation facts owned by loaded live threads.
@@ -638,13 +630,6 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
         &self,
         include_archived: bool,
     ) -> impl Future<Output = ThreadStoreResult<StoredThreadHistory>> + Send + '_;
-
-    /// Return the live persisted thread metadata and optional history owned by this runtime.
-    fn read_thread(
-        &self,
-        include_archived: bool,
-        include_history: bool,
-    ) -> impl Future<Output = ThreadStoreResult<StoredThread>> + Send + '_;
 
     /// Request shutdown and wait until the runtime has terminated.
     fn shutdown_and_wait(&self) -> impl Future<Output = CodexResult<()>> + Send + '_;

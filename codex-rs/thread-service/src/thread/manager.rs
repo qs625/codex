@@ -137,13 +137,11 @@ use thread_store_api::ReadThreadParams;
 use thread_store_api::ResumeThreadParams;
 use thread_store_api::SharedLiveThread;
 use thread_store_api::StoredThread;
-use thread_store_api::StoredThreadHistory;
 use thread_store_api::ThreadEventPersistenceMode;
 use thread_store_api::ThreadMetadataPatch;
 use thread_store_api::ThreadPersistenceMetadata;
 use thread_store_api::ThreadStore;
 use thread_store_api::ThreadStoreError;
-use thread_store_api::ThreadStoreResult;
 use thread_store_api::UpdateThreadMetadataParams;
 use thread_store_api::external_live_restore_eligibility;
 use thread_store_api::persisted_external_provider_id;
@@ -169,7 +167,7 @@ type SharedCapturedOps = Arc<std::sync::Mutex<CapturedOps>>;
 struct ExternalLiveThreadRecord {
     snapshot: LiveThreadSnapshot,
     session_layers: Vec<config_service::ConfigLayerEntry>,
-    live_thread: Option<SharedLiveThread>,
+    _live_thread: Option<SharedLiveThread>,
     display_items: Vec<RolloutItem>,
     presentation: thread_service_api::LiveThreadPresentationSnapshot,
     features: codex_features::Features,
@@ -1359,10 +1357,14 @@ impl ThreadService {
         let fork_source = self.get_thread(forked_from_thread_id).await?;
         fork_source.ensure_rollout_materialized().await;
         fork_source.flush_rollout().await?;
-        let stored_thread = fork_source
-            .read_thread(
-                /*include_archived*/ true, /*include_history*/ true,
-            )
+        let stored_thread = self
+            .state
+            .thread_store
+            .read_thread(ReadThreadParams {
+                thread_id: forked_from_thread_id,
+                include_archived: true,
+                include_history: true,
+            })
             .await
             .map_err(|err| {
                 CodexErr::Fatal(format!(
@@ -2457,7 +2459,7 @@ impl ThreadServiceState {
             ExternalLiveThreadRecord {
                 snapshot,
                 session_layers,
-                live_thread,
+                _live_thread: live_thread,
                 display_items: initial_display_items,
                 presentation,
                 features,
@@ -3250,33 +3252,6 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
             Ok(thread.live_display_snapshot().await)
         })
     }
-
-    fn live_thread_history<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        include_archived: bool,
-    ) -> thread_service_api::ThreadServiceFuture<'a, ThreadStoreResult<StoredThreadHistory>> {
-        Box::pin(async move {
-            if let Some(live_thread) = self
-                .external_live_threads
-                .read()
-                .await
-                .get(&thread_id)
-                .and_then(|record| record.live_thread.as_ref().map(Arc::clone))
-            {
-                return live_thread.load_history(include_archived).await;
-            }
-            let thread = self.get_thread(thread_id).await.map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
-                    ThreadStoreError::ThreadNotFound { thread_id }
-                }
-                err => ThreadStoreError::Internal {
-                    message: err.to_string(),
-                },
-            })?;
-            thread.load_history(include_archived).await
-        })
-    }
 }
 
 impl thread_service_api::LiveThreadPresentationRuntime for ThreadServiceState {
@@ -3758,10 +3733,6 @@ delegate_thread_service_state_runtime! {
                 '_,
                 CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
             >;
-
-        fn live_thread_history(thread_id: ThreadId, include_archived: bool)
-            -> thread_service_api::ThreadServiceFuture<'_, ThreadStoreResult<StoredThreadHistory>>;
-
     }
 }
 

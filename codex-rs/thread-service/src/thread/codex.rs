@@ -583,23 +583,6 @@ impl CodexThread {
         self.codex.session.live_display_snapshot().await
     }
 
-    pub async fn read_thread(
-        &self,
-        include_archived: bool,
-        include_history: bool,
-    ) -> ThreadStoreResult<StoredThread> {
-        let live_thread = self
-            .codex
-            .session
-            .live_thread_for_persistence("read thread")
-            .map_err(|err| ThreadStoreError::Internal {
-                message: err.to_string(),
-            })?;
-        live_thread
-            .read_thread(include_archived, include_history)
-            .await
-    }
-
     pub async fn update_thread_metadata(
         &self,
         patch: ThreadMetadataPatch,
@@ -891,14 +874,6 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         include_archived: bool,
     ) -> impl std::future::Future<Output = ThreadStoreResult<StoredThreadHistory>> + Send + '_ {
         CodexThread::load_history(self, include_archived)
-    }
-
-    fn read_thread(
-        &self,
-        include_archived: bool,
-        include_history: bool,
-    ) -> impl std::future::Future<Output = ThreadStoreResult<StoredThread>> + Send + '_ {
-        CodexThread::read_thread(self, include_archived, include_history)
     }
 
     fn shutdown_and_wait(&self) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
