@@ -850,6 +850,9 @@ fn compact_tombstone_blocks_late_typed_user_legacy_alias_reconciliation() {
                     text: "late old request".into(),
                     text_elements: Vec::new(),
                 }],
+                model_input_provenance: Some(protocol::items::ModelInputProvenance {
+                    segments: Vec::new(),
+                }),
             }),
             completed_at_ms: 3,
         })),
