@@ -34,6 +34,7 @@ type AppAnnotationRecord = {
 
 type AppAnnotationController = {
   action: ReactNode;
+  overlayActive: boolean;
   overlays: ReactNode;
 };
 
@@ -654,7 +655,7 @@ export function useAppAnnotationController({
     </div>
   ) : null;
 
-  return { action, overlays };
+  return { action, overlayActive: sessionIsVisible, overlays };
 }
 
 function OutlineHitTargets() {

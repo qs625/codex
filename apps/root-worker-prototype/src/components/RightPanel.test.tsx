@@ -2718,7 +2718,7 @@ test("browser native view hides under app overlays and restores with measured bo
   );
   assert.match(
     appSource,
-    /const browserNativeModalOverlayActive =[\s\S]*isSelfCommandOpen \|\|[\s\S]*isSettingsOpen \|\|[\s\S]*isCreatingChatThread \|\|[\s\S]*\(isToolInspectorOpen && selectedToolInspectorItem != null\)/,
+    /const browserNativeModalOverlayActive =[\s\S]*isSelfCommandOpen \|\|[\s\S]*isSettingsOpen \|\|[\s\S]*isCreatingChatThread \|\|[\s\S]*\(isToolInspectorOpen && selectedToolInspectorItem != null\)[\s\S]*selectedAnnotationInspectorEntry != null \|\|[\s\S]*appAnnotation\.overlayActive/,
   );
   assert.match(
     appSource,
@@ -2731,9 +2731,13 @@ test("browser native view hides under app overlays and restores with measured bo
   const modalOverlaySource = sourceSlice(
     appSource,
     "const browserNativeModalOverlayActive =",
-    "function handleGitDiffPreviewChange",
+    "return (",
   );
   assert.doesNotMatch(modalOverlaySource, /workspaceAddMenuOpen/);
+  assert.doesNotMatch(
+    modalOverlaySource,
+    /browserAnnotation|annotationEnabled/,
+  );
   assert.match(appSource, /browserPanelResizing=\{isRightPanelResizing\}/);
   assert.match(
     panelResizeControllerSource,

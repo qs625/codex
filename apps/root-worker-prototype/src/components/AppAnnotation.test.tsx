@@ -162,6 +162,11 @@ test("App annotation draft keeps its captured destination and repeated Add is ke
     source,
     /const sessionIsVisible = active && sessionThreadId === threadId/,
   );
+  assert.match(
+    source,
+    /return \{ action, overlayActive: sessionIsVisible, overlays \}/,
+  );
+  assert.match(source, /const overlays = sessionIsVisible \? \(/);
   assert.doesNotMatch(
     source,
     /sessionThreadId !== threadId[\s\S]{0,160}close\(\)/,
