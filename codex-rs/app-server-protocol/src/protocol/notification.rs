@@ -112,6 +112,47 @@ pub struct RuntimeRestartPrepareParams {
     pub source_generation: String,
 }
 
+#[cfg(test)]
+mod runtime_restart_prepare_params_tests {
+    use super::ClientLifecycleShutdownParams;
+
+    #[test]
+    fn shutdown_params_require_and_preserve_source_generation() {
+        let source_generation = r#"{"releaseId":"release-old","pid":41,"startIdentity":9}"#;
+        let params: ClientLifecycleShutdownParams = serde_json::from_value(serde_json::json!({
+            "reason": "capsule switch",
+            "runtimeRestart": {
+                "occurrenceId": "restart-1",
+                "activationId": "activation-1",
+                "releaseId": "release-new",
+                "sourceGeneration": source_generation,
+            }
+        }))
+        .expect("source generation is part of the restart prepare protocol");
+
+        assert_eq!(
+            params
+                .runtime_restart
+                .expect("runtime restart params")
+                .source_generation,
+            source_generation
+        );
+
+        let missing = serde_json::from_value::<ClientLifecycleShutdownParams>(serde_json::json!({
+            "reason": "capsule switch",
+            "runtimeRestart": {
+                "occurrenceId": "restart-1",
+                "activationId": "activation-1",
+                "releaseId": "release-new",
+            }
+        }));
+        assert!(
+            missing.is_err(),
+            "missing sourceGeneration must be rejected"
+        );
+    }
+}
+
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]

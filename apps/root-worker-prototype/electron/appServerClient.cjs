@@ -207,6 +207,19 @@ class AppServerClient extends EventEmitter {
           "runtime restart requires durable prepare report persistence",
       };
     }
+    if (
+      runtimeRestart &&
+      (typeof runtimeRestart.sourceGeneration !== "string" ||
+        runtimeRestart.sourceGeneration.trim().length === 0)
+    ) {
+      return {
+        ok: false,
+        skipped: false,
+        sealed: false,
+        reason:
+          "runtime restart requires the exact active source generation",
+      };
+    }
     const timeoutMs = DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS;
     const response = await withTimeout(
       this.request("client/lifecycle/shutdown", {

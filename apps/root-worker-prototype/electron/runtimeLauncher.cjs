@@ -39,7 +39,51 @@ function createRuntimeLauncher({
           ...invocationOptions,
         }),
       ),
+    activeSourceGeneration: () =>
+      canonicalActiveSourceGeneration(
+        normalizeStatusResult(
+          invokeLauncher(launcherPath, ["--state-root", stateRoot, "status"], {
+            ...invocationOptions,
+          }),
+        ),
+        process.pid,
+      ),
   };
+}
+
+function canonicalActiveSourceGeneration(status, expectedPid) {
+  const selectedReleaseId = normalizeString(
+    status?.control?.selected?.capsule?.releaseId,
+  );
+  const directChild = status?.control?.directChild;
+  const directChildReleaseId = normalizeString(directChild?.releaseId);
+  if (
+    !selectedReleaseId ||
+    !directChildReleaseId ||
+    selectedReleaseId !== directChildReleaseId
+  ) {
+    throw new Error(
+      "Runtime launcher status does not identify the selected active payload generation",
+    );
+  }
+  if (
+    !Number.isSafeInteger(directChild?.pid) ||
+    directChild.pid <= 0 ||
+    !Number.isSafeInteger(expectedPid) ||
+    expectedPid <= 0 ||
+    directChild.pid !== expectedPid ||
+    !Number.isSafeInteger(directChild?.startIdentity) ||
+    directChild.startIdentity <= 0
+  ) {
+    throw new Error(
+      "Runtime launcher active payload generation does not match this Host process identity",
+    );
+  }
+  return JSON.stringify({
+    releaseId: directChildReleaseId,
+    pid: directChild.pid,
+    startIdentity: directChild.startIdentity,
+  });
 }
 
 function normalizeSelectionResult(response, activationId) {
@@ -188,6 +232,7 @@ function normalizeString(value) {
 
 module.exports = {
   RUNTIME_LAUNCHER_MAX_BUFFER_BYTES,
+  canonicalActiveSourceGeneration,
   createRuntimeLauncher,
   invokeLauncher,
   normalizeSelectionResult,
