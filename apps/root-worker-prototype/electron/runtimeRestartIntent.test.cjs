@@ -62,6 +62,14 @@ const expectedRecord = {
   expectedReleaseId: expected.releaseId,
 };
 
+function deferred() {
+  let resolve;
+  const promise = new Promise((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 test("store persists only the selected activation and release expectation", async () => {
   await withStore(async (store, filePath) => {
     const accepted = await store.accept(notification("restart-1"));
@@ -260,6 +268,203 @@ test("pending recovery consumes selected/current proof and recovers requester", 
     assert.equal(result.recoveryOutcomes[0].kind, "selected_current");
     assert.equal(recovered, 1);
     assert.deepEqual(await store.recoverable(), []);
+  });
+});
+
+test("legacy incomplete recovery stays pending until durable expectation is recorded", async () => {
+  await withStore(async (store, filePath) => {
+    await store.accept(notification("restart-1"));
+    let recovered = 0;
+    const pendingController = createRuntimeRestartController({
+      store,
+      hostInstanceId: "host-new",
+      inspectLauncherStatus: async () => {
+        throw new Error("missing expectation must not inspect Launcher");
+      },
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recover: async () => {
+        recovered += 1;
+      },
+      logger: { error() {}, warn() {} },
+    });
+
+    const pending = await pendingController.recoverPending();
+    assert.deepEqual(pending.recoveredThreadIds, []);
+    assert.deepEqual(pending.failedThreadIds, []);
+    assert.deepEqual(pending.expectedRequestIds, ["restart-1"]);
+    assert.equal(pending.recoveryOutcomes[0].kind, "proof_unavailable");
+    assert.equal(pending.recoveryOutcomes[0].retryable, true);
+    assert.equal(recovered, 0);
+    assert.equal((await store.recoverable())[0].phase, "received");
+
+    await store.recordExpectedCandidate("restart-1", expected, "host-old");
+    const completedController = createRuntimeRestartController({
+      store,
+      hostInstanceId: "host-newer",
+      inspectLauncherStatus: async () => currentStatus(),
+      execute: async () => {
+        throw new Error("recovery must not execute another restart");
+      },
+      recover: async () => {
+        recovered += 1;
+      },
+      logger: { error() {}, warn() {} },
+    });
+    const completed = await completedController.recoverPending();
+    assert.deepEqual(completed.recoveredThreadIds, ["thread-1"]);
+    assert.equal(completed.recoveryOutcomes[0].kind, "selected_current");
+    assert.equal(recovered, 1);
+
+    const reloadedStore = createRuntimeRestartIntentStore(filePath, { fs });
+    const afterReload = createRuntimeRestartController({
+      store: reloadedStore,
+      hostInstanceId: "host-reloaded",
+      inspectLauncherStatus: async () => currentStatus(),
+      recover: async () => {
+        recovered += 1;
+      },
+      logger: { error() {}, warn() {} },
+    });
+    assert.deepEqual(
+      (await afterReload.recoverPending()).recoveryOutcomes,
+      [],
+    );
+    assert.equal(recovered, 1);
+  });
+});
+
+test("late coalesced record inherits the durable terminal group outcome without redelivery", async () => {
+  await withStore(async (store, filePath) => {
+    const inspection = deferred();
+    const inspectionStarted = deferred();
+    let recoveries = 0;
+    const firstController = createRuntimeRestartController({
+      store,
+      hostInstanceId: "host-new",
+      inspectLauncherStatus: async () => {
+        inspectionStarted.resolve();
+        await inspection.promise;
+        return currentStatus();
+      },
+      recover: async () => {
+        recoveries += 1;
+      },
+      logger: { error() {}, warn() {} },
+    });
+
+    const firstRecovery = firstController.recoverPending();
+    await inspectionStarted.promise;
+    const coalesced = await store.accept(
+      notification("restart-coalesced", "thread-coalesced"),
+    );
+    assert.equal(coalesced.kind, "coalesced");
+    inspection.resolve();
+    const first = await firstRecovery;
+    assert.deepEqual(first.recoveredThreadIds, ["thread-primary"]);
+    assert.equal(recoveries, 1);
+
+    const reloadedStore = createRuntimeRestartIntentStore(filePath, { fs });
+    const secondController = createRuntimeRestartController({
+      store: reloadedStore,
+      hostInstanceId: "host-newer",
+      inspectLauncherStatus: async () => currentStatus(),
+      recover: async () => {
+        recoveries += 1;
+      },
+      logger: { error() {}, warn() {} },
+    });
+    const second = await secondController.recoverPending();
+    assert.deepEqual(second.recoveryOutcomes, []);
+    assert.equal(recoveries, 1);
+    assert.deepEqual(await reloadedStore.recoverable(), []);
+  }, {
+    version: 3,
+    records: [
+      {
+        requestId: "restart-primary",
+        requestedByThreadId: "thread-primary",
+        reason: "runtime update",
+        phase: "executing",
+        createdAtMs: 1,
+        updatedAtMs: 2,
+        expectedActivationId: expected.activationId,
+        expectedReleaseId: expected.releaseId,
+      },
+    ],
+  });
+});
+
+test("explicit failure and authoritative fallback each recover once across controllers", async () => {
+  await withStore(async (store) => {
+    await store.accept(notification("restart-failed", "thread-failed"));
+    await store.updateGroup(
+      "restart-failed",
+      "failed",
+      "explicit execute failure",
+    );
+    let failedRecoveries = 0;
+    const failedControllers = ["host-a", "host-b"].map((hostInstanceId) =>
+      createRuntimeRestartController({
+        store,
+        hostInstanceId,
+        recover: async () => {
+          failedRecoveries += 1;
+        },
+        logger: { error() {}, warn() {} },
+      }),
+    );
+    const failedResults = await Promise.all(
+      failedControllers.map((controller) => controller.recoverPending()),
+    );
+    assert.equal(
+      failedResults.flatMap((result) => result.recoveryOutcomes).length,
+      1,
+    );
+    assert.equal(
+      failedResults.flatMap((result) => result.recoveryOutcomes)[0].kind,
+      "failed",
+    );
+    assert.equal(failedRecoveries, 1);
+  });
+
+  await withStore(async (store) => {
+    await store.accept(notification("restart-fallback", "thread-fallback"));
+    await store.recordExpectedCandidate(
+      "restart-fallback",
+      expected,
+      "host-old",
+    );
+    let fallbackRecoveries = 0;
+    const fallbackStatus = currentStatus("release-old");
+    fallbackStatus.current.selected = {
+      kind: "seed",
+      releaseId: "release-old",
+    };
+    const controllers = ["host-a", "host-b"].map((hostInstanceId) =>
+      createRuntimeRestartController({
+        store,
+        hostInstanceId,
+        inspectLauncherStatus: async () => fallbackStatus,
+        recover: async () => {
+          fallbackRecoveries += 1;
+        },
+        logger: { error() {}, warn() {} },
+      }),
+    );
+    const results = await Promise.all(
+      controllers.map((controller) => controller.recoverPending()),
+    );
+    assert.equal(
+      results.flatMap((result) => result.recoveryOutcomes).length,
+      1,
+    );
+    assert.equal(
+      results.flatMap((result) => result.recoveryOutcomes)[0].kind,
+      "fallback",
+    );
+    assert.equal(fallbackRecoveries, 1);
   });
 });
 
