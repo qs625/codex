@@ -2816,7 +2816,7 @@ async function createBrowserPanelTab(
       allocateTab: () => {
         const view = new WebContentsView({
           webPreferences: browserPanelWebPreferences({
-            preloadPath: path.join(__dirname, "browserPagePreload.cjs"),
+            preloadPath: path.join(__dirname, "browserPagePreload.bundle.cjs"),
           }),
         });
         return {
