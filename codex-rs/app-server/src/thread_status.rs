@@ -405,26 +405,27 @@ impl ThreadWatchManager {
         else {
             return;
         };
-
-        if let Some(persist_status) = &self.persist_status {
-            match ThreadId::from_string(&notification.thread_id) {
-                Ok(thread_id) => persist_status(thread_id, lifecycle_status.clone()).await,
-                Err(err) => warn!(
-                    "failed to persist thread status for invalid thread id {}: {err}",
-                    notification.thread_id
-                ),
-            }
-        }
+        let thread_id = notification.thread_id.clone();
 
         if let Some(outgoing) = &self.outgoing {
             outgoing
                 .send_server_notification(ServerNotification::ThreadStatusChanged(
                     ThreadStatusChangedNotification {
-                        lifecycle_status,
+                        lifecycle_status: lifecycle_status.clone(),
                         ..notification
                     },
                 ))
                 .await;
+        }
+
+        if let Some(persist_status) = &self.persist_status {
+            match ThreadId::from_string(&thread_id) {
+                Ok(thread_id) => persist_status(thread_id, lifecycle_status).await,
+                Err(err) => warn!(
+                    "failed to persist thread status for invalid thread id {}: {err}",
+                    thread_id
+                ),
+            }
         }
     }
 
@@ -1601,6 +1602,15 @@ mod tests {
             })
         };
         first_persist_started.notified().await;
+        assert_eq!(
+            recv_status_changed_notification(&mut outgoing_rx)
+                .await
+                .lifecycle_status,
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::Command,
+            },
+            "live status notification must not wait for persisted baseline writeback"
+        );
 
         let completed_transition = {
             let manager = manager.clone();
@@ -1642,14 +1652,6 @@ mod tests {
                 },
                 ThreadLifecycleStatus::completed(Some("done".to_string())),
             ]
-        );
-        assert_eq!(
-            recv_status_changed_notification(&mut outgoing_rx)
-                .await
-                .lifecycle_status,
-            ThreadLifecycleStatus::Waiting {
-                reason: ThreadLifecycleWaitReason::Command,
-            }
         );
         assert_eq!(
             recv_status_changed_notification(&mut outgoing_rx)
