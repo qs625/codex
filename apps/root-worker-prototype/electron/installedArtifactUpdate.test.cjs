@@ -21,15 +21,132 @@ const {
   materializeInstalledArtifactWorkerBundle,
   normalizeRuntimeCapsuleTree,
   removeInstalledArtifactTree,
+  resolveElectronPackagerArgs,
   resolveInstalledArtifactUpdatePlan,
   resolveInstalledArtifactFileSystem,
   resolveRuntimeLauncherStateRoot,
+  resolveStandardElectronCacheRoot,
   runInstalledArtifactWorker,
   stageComputerUseHelperApp,
   stagePayloadResources,
   updateInstalledArtifacts,
   updateInstalledArtifactsInWorker,
 } = require("./installedArtifactUpdate.cjs");
+
+function writeWorkspaceElectronPackage(workspace, version) {
+  const packagePath = path.join(
+    workspace,
+    "node_modules",
+    "electron",
+    "package.json",
+  );
+  fs.mkdirSync(path.dirname(packagePath), { recursive: true });
+  fs.writeFileSync(packagePath, JSON.stringify({ version }));
+  return packagePath;
+}
+
+test("Electron packager uses the exact workspace version and matching cached zip", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "electron-cache-match-"));
+  try {
+    const workspace = path.join(root, "workspace");
+    const cacheRoot = path.join(root, "electron-cache");
+    writeWorkspaceElectronPackage(workspace, "37.10.3");
+    const zipDirectory = path.join(cacheRoot, "content-hash");
+    fs.mkdirSync(zipDirectory, { recursive: true });
+    fs.writeFileSync(
+      path.join(zipDirectory, "electron-v37.10.3-darwin-arm64.zip"),
+      "zip",
+    );
+
+    assert.deepEqual(
+      resolveElectronPackagerArgs(
+        { commandEnv: {}, workspace },
+        { electronCacheRoot: cacheRoot },
+      ),
+      [
+        "--electron-version=37.10.3",
+        `--electron-zip-dir=${zipDirectory}`,
+      ],
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("Electron packager keeps exact version and download fallback when cache is missing", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "electron-cache-missing-"));
+  try {
+    const workspace = path.join(root, "workspace");
+    writeWorkspaceElectronPackage(workspace, "37.10.3");
+
+    assert.deepEqual(
+      resolveElectronPackagerArgs(
+        { commandEnv: {}, workspace },
+        { electronCacheRoot: path.join(root, "missing") },
+      ),
+      ["--electron-version=37.10.3"],
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("Electron packager ignores cached zips for another version or architecture", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "electron-cache-wrong-"));
+  try {
+    const workspace = path.join(root, "workspace");
+    const cacheRoot = path.join(root, "electron-cache");
+    writeWorkspaceElectronPackage(workspace, "37.10.3");
+    fs.mkdirSync(path.join(cacheRoot, "wrong-version"), { recursive: true });
+    fs.writeFileSync(
+      path.join(
+        cacheRoot,
+        "wrong-version",
+        "electron-v36.0.0-darwin-arm64.zip",
+      ),
+      "zip",
+    );
+    fs.mkdirSync(path.join(cacheRoot, "wrong-arch"), { recursive: true });
+    fs.writeFileSync(
+      path.join(
+        cacheRoot,
+        "wrong-arch",
+        "electron-v37.10.3-darwin-x64.zip",
+      ),
+      "zip",
+    );
+
+    assert.deepEqual(
+      resolveElectronPackagerArgs(
+        { commandEnv: {}, workspace },
+        { electronCacheRoot: cacheRoot },
+      ),
+      ["--electron-version=37.10.3"],
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("Electron cache root follows portable platform defaults and override", () => {
+  assert.equal(
+    resolveStandardElectronCacheRoot({
+      env: { HOME: "/portable/home" },
+      platform: "darwin",
+    }),
+    path.join("/portable/home", "Library", "Caches", "electron"),
+  );
+  assert.equal(
+    resolveStandardElectronCacheRoot({
+      env: {
+        ELECTRON_CACHE: "/custom/electron-cache",
+        HOME: "/portable/home",
+      },
+      platform: "darwin",
+    }),
+    path.resolve("/custom/electron-cache"),
+  );
+});
 
 function writeComputerUseHelperSources(workspace, sourceAppDir) {
   const scriptsDir = path.join(workspace, "scripts");
@@ -1632,7 +1749,22 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
     fs.mkdirSync(codexRsDir, { recursive: true });
     fs.writeFileSync(appServerBinaryPath, "server", { mode: 0o755 });
     fs.writeFileSync(compactPath, "compact");
-    writeComputerUseHelperSources(path.join(root, "source"), sourceAppDir);
+    const workspace = path.join(root, "source");
+    writeComputerUseHelperSources(workspace, sourceAppDir);
+    writeWorkspaceElectronPackage(workspace, "37.10.3");
+    const electronZipDirectory = path.join(
+      root,
+      "electron-cache",
+      "content-hash",
+    );
+    fs.mkdirSync(electronZipDirectory, { recursive: true });
+    fs.writeFileSync(
+      path.join(
+        electronZipDirectory,
+        "electron-v37.10.3-darwin-arm64.zip",
+      ),
+      "zip",
+    );
     const plan = {
       appServerBinaryPath,
       codexRsDir,
@@ -1645,7 +1777,7 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
         "Root Worker Computer Use.app",
       ),
       stateRoot: path.join(root, "state"),
-      workspace: path.join(root, "source"),
+      workspace,
     };
     const appAsarSuffix = path.join("Contents", "Resources", "app.asar");
     const patchedFs = new Proxy(fs, {
@@ -1686,6 +1818,7 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
     const result = updateInstalledArtifacts(plan, {
       activationId: "activation-test",
       defaultFsOps: patchedFs,
+      electronCacheRoot: path.join(root, "electron-cache"),
       isElectron: true,
       loadOriginalFileSystem: () => rawFs,
       sourceCommit: "deadbeef",
@@ -1726,6 +1859,10 @@ test("producer writes a complete Electron app Capsule under incoming", () => {
       assert.ok(packagerArgs.includes(`--ignore=^/${generated}($|/)`));
     }
     assert.ok(packagerArgs.includes("--icon=assets/morpheus-icon"));
+    assert.ok(packagerArgs.includes("--electron-version=37.10.3"));
+    assert.ok(
+      packagerArgs.includes(`--electron-zip-dir=${electronZipDirectory}`),
+    );
     assert.ok(
       packagerArgs.includes(
         `--extra-resource=${path.join(

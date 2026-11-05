@@ -60,6 +60,7 @@ const GENERATED_SOURCE_DIR_NAMES = [
   "dist-capsule-payload",
   "dist-seed-capsule",
 ];
+const EXACT_ELECTRON_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const WORKER_FILES = [
   "environment.cjs",
   "installedArtifactUpdate.cjs",
@@ -274,6 +275,113 @@ function resolveCargoTargetDirectory({
   return metadata.target_directory;
 }
 
+function resolveElectronPackagerArgs(plan, options = {}) {
+  const fsOps = options.fsOps ?? fs;
+  const electronPackagePath =
+    options.electronPackagePath ??
+    path.join(plan.workspace, "node_modules", "electron", "package.json");
+  if (!fsOps.existsSync(electronPackagePath)) {
+    return [];
+  }
+  let electronPackage;
+  try {
+    electronPackage = JSON.parse(fsOps.readFileSync(electronPackagePath, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `Failed to read workspace Electron package metadata: ${error.message}`,
+    );
+  }
+  const electronVersion = normalizeString(electronPackage?.version);
+  if (
+    !electronVersion ||
+    !EXACT_ELECTRON_VERSION_PATTERN.test(electronVersion)
+  ) {
+    throw new Error(
+      `Workspace Electron package did not provide an exact version: ${String(electronPackage?.version)}`,
+    );
+  }
+  const args = [`--electron-version=${electronVersion}`];
+  const cacheRoot =
+    options.electronCacheRoot ??
+    resolveStandardElectronCacheRoot({
+      env: options.env ?? plan.commandEnv,
+      homedir: options.homedir,
+      platform: options.platform,
+    });
+  const zipDirectory = findCachedElectronZipDirectory({
+    arch: options.arch ?? "arm64",
+    cacheRoot,
+    electronVersion,
+    fsOps,
+    platform: options.targetPlatform ?? "darwin",
+  });
+  if (zipDirectory) {
+    args.push(`--electron-zip-dir=${zipDirectory}`);
+  }
+  return args;
+}
+
+function resolveStandardElectronCacheRoot(options = {}) {
+  const env = options.env ?? process.env;
+  const configured = normalizeString(env.ELECTRON_CACHE);
+  if (configured) {
+    return path.resolve(configured);
+  }
+  const platform = options.platform ?? process.platform;
+  const home =
+    normalizeString(options.homedir) ??
+    normalizeString(env.HOME) ??
+    os.homedir();
+  if (platform === "darwin") {
+    return path.join(home, "Library", "Caches", "electron");
+  }
+  if (platform === "win32") {
+    const localAppData = normalizeString(env.LOCALAPPDATA);
+    return localAppData
+      ? path.join(localAppData, "electron", "Cache")
+      : path.join(home, "AppData", "Local", "electron", "Cache");
+  }
+  return path.join(
+    normalizeString(env.XDG_CACHE_HOME) ?? path.join(home, ".cache"),
+    "electron",
+  );
+}
+
+function findCachedElectronZipDirectory({
+  arch,
+  cacheRoot,
+  electronVersion,
+  fsOps = fs,
+  platform,
+}) {
+  if (!normalizeString(cacheRoot)) {
+    return null;
+  }
+  const zipName = `electron-v${electronVersion}-${platform}-${arch}.zip`;
+  const candidateDirectories = [cacheRoot];
+  try {
+    for (const entry of fsOps.readdirSync(cacheRoot, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        candidateDirectories.push(path.join(cacheRoot, entry.name));
+      }
+    }
+  } catch {
+    return null;
+  }
+  candidateDirectories.sort();
+  for (const directory of candidateDirectories) {
+    const candidate = path.join(directory, zipName);
+    try {
+      if (fsOps.statSync(candidate).isFile()) {
+        return directory;
+      }
+    } catch {
+      // A missing or unreadable candidate must fall back to normal download.
+    }
+  }
+  return null;
+}
+
 function updateInstalledArtifacts(plan, options = {}) {
   const fsOps = resolveInstalledArtifactFileSystem(options);
   assertPlan(plan, fsOps);
@@ -314,6 +422,16 @@ function updateInstalledArtifacts(plan, options = {}) {
         APP_NAME,
         "--platform=darwin",
         "--arch=arm64",
+        ...resolveElectronPackagerArgs(plan, {
+          arch: "arm64",
+          electronCacheRoot: options.electronCacheRoot,
+          electronPackagePath: options.electronPackagePath,
+          env: plan.commandEnv,
+          fsOps,
+          homedir: options.homedir,
+          platform: options.platform,
+          targetPlatform: "darwin",
+        }),
         `--out=${buildRoot}`,
         "--overwrite",
         "--app-bundle-id=com.openai.root-worker-prototype.runtime.dev",
@@ -1608,10 +1726,12 @@ module.exports = {
   normalizeRuntimeCapsuleTree,
   removeInstalledArtifactTree,
   resolveCargoTargetDirectory,
+  resolveElectronPackagerArgs,
   resolveInstalledArtifactFileSystem,
   resolveInstalledArtifactUpdatePlan,
   resolveInstalledArtifactUpdatePlanInWorker,
   resolveRuntimeLauncherStateRoot,
+  resolveStandardElectronCacheRoot,
   runInstalledArtifactWorker,
   stageComputerUseHelperApp,
   stagePayloadResources,
