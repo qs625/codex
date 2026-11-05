@@ -439,6 +439,47 @@ async function runInstalledArtifactUpdate({
     if (!runtimeLauncher?.supported) {
       throw new Error("Runtime Capsule launcher is unavailable");
     }
+    if (typeof appExit !== "function") {
+      throw new Error(
+        "Application exit is unavailable before Runtime Capsule selection",
+      );
+    }
+    if (typeof gracefulShutdownAppServer !== "function") {
+      throw new Error(
+        "app-server graceful shutdown is unavailable before Runtime Capsule selection",
+      );
+    }
+    if (typeof markRuntimeRestartPrepared !== "function") {
+      throw new Error(
+        "durable Runtime restart prepare persistence is unavailable before Runtime Capsule selection",
+      );
+    }
+    broadcastStatus?.({
+      lifecycle: {
+        type: "installedArtifactUpdate",
+        phase: "shuttingDownAppServer",
+        activationId: update.activationId,
+        releaseId: update.releaseId,
+        ...requestIdFields(requestId),
+        reason,
+      },
+    });
+    const shutdown = await gracefulShutdownAppServer(
+      reason ?? "Runtime Capsule switch",
+      {
+        occurrenceId: `runtime-restart:${requestId}`,
+        activationId: update.activationId,
+        releaseId: update.releaseId,
+        markRuntimeRestartPrepared,
+      },
+    );
+    appServerStopped = shutdown?.sealed === true;
+    if (shutdown && typeof shutdown === "object" && shutdown.ok === false) {
+      throw new Error(
+        shutdown.reason ?? "app-server graceful shutdown did not complete",
+      );
+    }
+    appServerStopped = true;
     selected = await runtimeLauncher.selectCandidate({
       activationId: update.activationId,
       reason,
@@ -487,39 +528,6 @@ async function runInstalledArtifactUpdate({
         activationId: update.activationId,
         releaseId: update.releaseId,
       });
-    }
-    if (typeof appExit !== "function") {
-      throw new Error(
-        "Application exit is unavailable after Runtime Capsule selection",
-      );
-    }
-    if (typeof gracefulShutdownAppServer === "function") {
-      broadcastStatus?.({
-        lifecycle: {
-          type: "installedArtifactUpdate",
-          phase: "shuttingDownAppServer",
-          activationId: update.activationId,
-          releaseId: update.releaseId,
-          ...requestIdFields(requestId),
-          reason,
-        },
-      });
-      const shutdown = await gracefulShutdownAppServer(
-        reason ?? "Runtime Capsule switch",
-        {
-          occurrenceId: `runtime-restart:${requestId}`,
-          activationId: update.activationId,
-          releaseId: update.releaseId,
-          markRuntimeRestartPrepared,
-        },
-      );
-      appServerStopped = shutdown?.sealed === true;
-      if (shutdown && typeof shutdown === "object" && shutdown.ok === false) {
-        throw new Error(
-          shutdown.reason ?? "app-server graceful shutdown did not complete",
-        );
-      }
-      appServerStopped = true;
     }
     await appExit(CAPSULE_SWITCH_EXIT_CODE);
     exitRequested = true;

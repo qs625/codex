@@ -187,7 +187,25 @@ class AppServerClient extends EventEmitter {
     { runtimeRestart = null, beforeStop = null } = {},
   ) {
     if (!isAppServerChildRunning(this.child)) {
+      if (runtimeRestart) {
+        return {
+          ok: false,
+          skipped: true,
+          sealed: false,
+          reason:
+            "runtime restart requires a running owned app-server child",
+        };
+      }
       return { ok: true, skipped: true, reason: "app-server is not running" };
+    }
+    if (runtimeRestart && typeof beforeStop !== "function") {
+      return {
+        ok: false,
+        skipped: false,
+        sealed: false,
+        reason:
+          "runtime restart requires durable prepare report persistence",
+      };
     }
     const timeoutMs = DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS;
     const response = await withTimeout(
@@ -203,6 +221,19 @@ class AppServerClient extends EventEmitter {
       `Timed out waiting ${timeoutMs} ms for app-server graceful shutdown`,
     );
     const sealed = response.response?.runtimeRestart?.sealed === true;
+    if (
+      runtimeRestart &&
+      (!response.response?.runtimeRestart ||
+        typeof response.response.runtimeRestart !== "object")
+    ) {
+      return {
+        ...response,
+        ok: false,
+        sealed: false,
+        reason:
+          "app-server runtime restart response is missing a prepare report",
+      };
+    }
     let persistenceError = null;
     try {
       await beforeStop?.(response.response);
