@@ -84,9 +84,17 @@ struct ExecutorLease {
     _file: File,
 }
 
-enum LaunchAttemptError {
+enum LaunchAttemptOutcome {
+    FailedBeforeRunning(LauncherError),
     SelectionChanged,
-    Failed(LauncherError),
+    RanThenExited(ExitStatus),
+    RanThenWaitFailed(LauncherError),
+}
+
+impl LaunchAttemptOutcome {
+    fn allows_candidate_fallback(&self) -> bool {
+        matches!(self, Self::FailedBeforeRunning(_))
+    }
 }
 
 impl ExecutorLease {
@@ -222,13 +230,28 @@ fn supervise_cycle(
     let mut last_error = None;
 
     for candidate in candidates {
-        match launch_and_wait(paths, &origin_release_id, &candidate, target, launcher_path) {
-            Ok(status) => {
+        let outcome = launch_and_wait(paths, &origin_release_id, &candidate, target, launcher_path);
+        if outcome.allows_candidate_fallback() {
+            if let LaunchAttemptOutcome::FailedBeforeRunning(error) = outcome {
+                best_effort_diagnostic(
+                    paths,
+                    &candidate.release_id,
+                    "payload_spawn_failed",
+                    &error.to_string(),
+                );
+                last_error = Some(error);
+            }
+            continue;
+        }
+        match outcome {
+            LaunchAttemptOutcome::FailedBeforeRunning(_) => unreachable!(),
+            LaunchAttemptOutcome::SelectionChanged => return Ok(()),
+            LaunchAttemptOutcome::RanThenExited(status) => {
                 best_effort_clear_direct_child(paths, None);
-                let latest = ControlState::load(&paths.control).ok().flatten();
-                if latest.as_ref().is_some_and(|current| {
-                    current.selected.capsule().release_id != candidate.release_id
-                }) {
+                let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
+                    LauncherError::Conflict("control state disappeared".to_string())
+                })?;
+                if selection_changed_since_candidate(&latest, &candidate) {
                     return Ok(());
                 }
                 best_effort_diagnostic(
@@ -237,20 +260,20 @@ fn supervise_cycle(
                     exit_diagnostic_code(&status),
                     &format!("long-running payload exited unexpectedly: {status}"),
                 );
-                last_error = Some(LauncherError::Launch(format!(
+                return Err(LauncherError::Launch(format!(
                     "payload {} exited unexpectedly: {status}",
                     candidate.release_id
                 )));
             }
-            Err(LaunchAttemptError::SelectionChanged) => return Ok(()),
-            Err(LaunchAttemptError::Failed(error)) => {
+            LaunchAttemptOutcome::RanThenWaitFailed(error) => {
+                best_effort_clear_direct_child(paths, None);
                 best_effort_diagnostic(
                     paths,
                     &candidate.release_id,
-                    "payload_spawn_or_wait_failed",
+                    "payload_wait_failed",
                     &error.to_string(),
                 );
-                last_error = Some(error);
+                return Err(error);
             }
         }
     }
@@ -258,6 +281,10 @@ fn supervise_cycle(
     Err(last_error.unwrap_or_else(|| {
         LauncherError::Launch("no verified Runtime Capsule was available".to_string())
     }))
+}
+
+fn selection_changed_since_candidate(state: &ControlState, candidate: &CapsuleRef) -> bool {
+    state.selected.capsule().release_id != candidate.release_id
 }
 
 fn launch_candidates(state: &ControlState) -> Vec<CapsuleRef> {
@@ -298,18 +325,21 @@ fn launch_and_wait(
     capsule: &CapsuleRef,
     target: &CapsuleTarget,
     launcher_path: &Path,
-) -> std::result::Result<ExitStatus, LaunchAttemptError> {
-    let record =
-        load_and_verify_capsule(&capsule.root, target).map_err(LaunchAttemptError::Failed)?;
+) -> LaunchAttemptOutcome {
+    let record = match load_and_verify_capsule(&capsule.root, target) {
+        Ok(record) => record,
+        Err(error) => return LaunchAttemptOutcome::FailedBeforeRunning(error),
+    };
     if record.release_id != capsule.release_id {
-        return Err(LaunchAttemptError::Failed(LauncherError::InvalidArtifact(
-            format!(
-                "verified release {} does not match selected release {}",
-                record.release_id, capsule.release_id
-            ),
+        return LaunchAttemptOutcome::FailedBeforeRunning(LauncherError::InvalidArtifact(format!(
+            "verified release {} does not match selected release {}",
+            record.release_id, capsule.release_id
         )));
     }
-    let verified = verify_record_for_spawn(&record, target).map_err(LaunchAttemptError::Failed)?;
+    let verified = match verify_record_for_spawn(&record, target) {
+        Ok(verified) => verified,
+        Err(error) => return LaunchAttemptOutcome::FailedBeforeRunning(error),
+    };
     let mut command = std::process::Command::new(&verified.executable);
     command
         .args(&verified.manifest.launch.arguments)
@@ -325,63 +355,68 @@ fn launch_and_wait(
     if let Some(cwd) = &verified.cwd {
         command.current_dir(cwd);
     }
-    let mut child = command.spawn().map_err(|error| {
-        LaunchAttemptError::Failed(crate::io_error(
-            format!("launch {}", verified.executable.display()),
-            error,
-        ))
-    })?;
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            return LaunchAttemptOutcome::FailedBeforeRunning(crate::io_error(
+                format!("launch {}", verified.executable.display()),
+                error,
+            ));
+        }
+    };
     let pid = match i32::try_from(child.id()) {
         Ok(pid) => pid,
         Err(_) => {
             reap_unregistered_child(&mut child);
-            return Err(LaunchAttemptError::Failed(LauncherError::Launch(
+            return LaunchAttemptOutcome::FailedBeforeRunning(LauncherError::Launch(
                 "spawned payload pid does not fit i32".to_string(),
-            )));
+            ));
         }
     };
     let identity = match ProcessIdentity::observe(pid) {
         Ok(Some(identity)) => identity,
         Ok(None) => {
             return match child.wait() {
-                Ok(status) => Ok(status),
+                Ok(status) => LaunchAttemptOutcome::FailedBeforeRunning(LauncherError::Launch(
+                    format!("payload exited before its process identity was observed: {status}"),
+                )),
                 Err(error) => {
                     reap_unregistered_child(&mut child);
-                    Err(LaunchAttemptError::Failed(crate::io_error(
+                    LaunchAttemptOutcome::FailedBeforeRunning(crate::io_error(
                         "wait for early payload exit",
                         error,
-                    )))
+                    ))
                 }
             };
         }
         Err(error) => {
             reap_unregistered_child(&mut child);
-            return Err(LaunchAttemptError::Failed(crate::io_error(
+            return LaunchAttemptOutcome::FailedBeforeRunning(crate::io_error(
                 "observe direct payload identity",
                 error,
-            )));
+            ));
         }
     };
     match persist_running_selection_and_child(paths, origin_release_id, capsule, identity) {
         Ok(true) => {}
         Ok(false) => {
             reap_unregistered_child(&mut child);
-            return Err(LaunchAttemptError::SelectionChanged);
+            return LaunchAttemptOutcome::SelectionChanged;
         }
         Err(error) => {
             reap_unregistered_child(&mut child);
             best_effort_clear_direct_child(paths, Some(identity));
-            return Err(LaunchAttemptError::Failed(error));
+            return LaunchAttemptOutcome::FailedBeforeRunning(error);
         }
     }
     match child.wait() {
-        Ok(status) => Ok(status),
+        Ok(status) => LaunchAttemptOutcome::RanThenExited(status),
         Err(error) => {
             reap_unregistered_child(&mut child);
-            Err(LaunchAttemptError::Failed(crate::io_error(
+            LaunchAttemptOutcome::RanThenWaitFailed(crate::io_error(
                 "wait for direct payload",
                 error,
-            )))
+            ))
         }
     }
 }
@@ -715,6 +750,34 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["current", "previous", "seed"]
         );
+    }
+
+    #[test]
+    fn only_failures_before_running_allow_candidate_fallback() {
+        assert!(
+            LaunchAttemptOutcome::FailedBeforeRunning(LauncherError::Launch("failed".into()))
+                .allows_candidate_fallback()
+        );
+        assert!(!LaunchAttemptOutcome::SelectionChanged.allows_candidate_fallback());
+        assert!(
+            !LaunchAttemptOutcome::RanThenWaitFailed(LauncherError::Launch("failed".into()))
+                .allows_candidate_fallback()
+        );
+        for raw_status in [0, 1 << 8, 75 << 8, libc::SIGTERM] {
+            assert!(
+                !LaunchAttemptOutcome::RanThenExited(ExitStatus::from_raw(raw_status))
+                    .allows_candidate_fallback()
+            );
+        }
+    }
+
+    #[test]
+    fn registered_exit_retries_with_backoff_unless_selection_changed() {
+        let mut state = external_state();
+        let current = capsule("current");
+        assert!(!selection_changed_since_candidate(&state, &current));
+        apply_selected_candidate(&mut state, &capsule("newer"));
+        assert!(selection_changed_since_candidate(&state, &current));
     }
 
     #[test]
