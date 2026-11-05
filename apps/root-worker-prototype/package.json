@@ -5,12 +5,13 @@
   "type": "module",
   "main": "electron/mainEntry.cjs",
   "scripts": {
-    "predev": "pnpm run build:computer-use-helper",
+    "predev": "pnpm run build:computer-use-helper && pnpm run build:browser-page-preload",
     "dev": "concurrently -k \"vite\" \"wait-on tcp:5173 && ROOT_WORKER_RENDERER_MODE=dev electron .\"",
-    "check:electron-entry": "node --check electron/mainEntry.cjs && node --check electron/mainEntryGuard.cjs && node --check electron/main.cjs && node --check electron/preload.cjs",
-    "prebuild": "pnpm run build:computer-use-helper",
+    "check:electron-entry": "node --check electron/mainEntry.cjs && node --check electron/mainEntryGuard.cjs && node --check electron/main.cjs && node --check electron/preload.cjs && node --check electron/browserPagePreload.bundle.cjs",
+    "prebuild": "pnpm run build:computer-use-helper && pnpm run build:browser-page-preload",
     "build": "pnpm run check:electron-entry && vite build",
     "build:computer-use-helper": "node ../../scripts/computer-use-helper.mjs build",
+    "build:browser-page-preload": "node scripts/build-browser-page-preload.cjs",
     "test": "tsx --test",
     "test:context-inspector-browser": "tsx --test src/lib/contextInspector.browser-regression.ts",
     "test:inter-agent-card-browser": "tsx --test src/components/Conversation.browser-regression.ts",
@@ -22,7 +23,7 @@
     "package:mac:dmg": "node scripts/create-mac-dmg.cjs",
     "package:win": "node scripts/package-platform-app.cjs",
     "package:linux": "node scripts/package-platform-app.cjs",
-    "prestart": "pnpm run build:computer-use-helper",
+    "prestart": "pnpm run build:computer-use-helper && pnpm run build:browser-page-preload",
     "start": "electron ."
   },
   "dependencies": {

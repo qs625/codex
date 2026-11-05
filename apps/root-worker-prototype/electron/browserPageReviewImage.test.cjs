@@ -80,7 +80,7 @@ function loadPreload() {
   const sent = [];
   ipcRenderer.send = (channel, payload) => sent.push({ channel, payload });
   vm.runInNewContext(
-    readFileSync(join(__dirname, "browserPagePreload.cjs"), "utf8"),
+    readFileSync(join(__dirname, "browserPagePreload.bundle.cjs"), "utf8"),
     {
       CustomEvent: class {
         constructor(type, options) {

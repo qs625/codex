@@ -256,7 +256,7 @@ test("sender resolution requires the exact top-frame tab and current enabled gen
 
 test("browser page preload is isolated, top-frame-only, bounded, and has no raw bridge", () => {
   const source = readFileSync(
-    join(__dirname, "browserPagePreload.cjs"),
+    join(__dirname, "browserPagePreload.bundle.cjs"),
     "utf8",
   );
 
@@ -273,7 +273,7 @@ test("browser page preload is isolated, top-frame-only, bounded, and has no raw 
   assert.match(source, /selectorHint,[\s\S]*element: describeElement/);
   assert.doesNotMatch(
     source,
-    /contextBridge|exposeInMainWorld|executeJavaScript|XPath|outerHTML/,
+    /contextBridge|exposeInMainWorld|executeJavaScript|XPath|outerHTML|require\("\.\/browserAnnotationLocator\.cjs"\)/,
   );
   assert.doesNotMatch(source, /innerHTML/);
   assert.doesNotMatch(source, /require\("\.\/browserPageAnnotation\.cjs"\)/);
@@ -403,10 +403,9 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   ipcRenderer.send = (channel, payload) => sent.push({ channel, payload });
   const frames = [];
   const preloadSource = readFileSync(
-    join(__dirname, "browserPagePreload.cjs"),
+    join(__dirname, "browserPagePreload.bundle.cjs"),
     "utf8",
   );
-  const locatorModule = require("./browserAnnotationLocator.cjs");
 
   vm.runInNewContext(preloadSource, {
     Element: FakeElement,
@@ -424,8 +423,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
       if (specifier === "electron") {
         return { ipcRenderer };
       }
-      assert.equal(specifier, "./browserAnnotationLocator.cjs");
-      return locatorModule;
+      throw new Error(`sandbox preload cannot require ${specifier}`);
     },
     window,
   });
@@ -979,7 +977,7 @@ test("main wires sender authority, navigation generations, and dom-ready replay"
   );
   assert.match(
     source,
-    /preloadPath: path\.join\(__dirname, "browserPagePreload\.cjs"\)/,
+    /preloadPath: path\.join\(__dirname, "browserPagePreload\.bundle\.cjs"\)/,
   );
   assert.doesNotMatch(source, /executeJavaScript/);
 });
