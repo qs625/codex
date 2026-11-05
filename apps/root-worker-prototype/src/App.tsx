@@ -112,7 +112,6 @@ import {
   type WorkspaceObjectDragPayload,
 } from "./lib/workspaceObjectDrag";
 import {
-  runtimeRestartProgressFromBootstrap,
   runtimeRestartProgressFromStatus,
   type RuntimeRestartProgress,
 } from "./lib/runtimeRestartProgress";
@@ -1289,9 +1288,6 @@ function App() {
       const payload =
         (await window.codexDesktop.bootstrap()) as BootstrapResponse;
       setWorkspace(payload.workspace);
-      setRuntimeRestartProgress(
-        runtimeRestartProgressFromBootstrap(payload.expectedRestart),
-      );
       const normalizedThreads = payload.threads.map(normalizeThreadSnapshot);
       setSelfThreadId(payload.selfProjectThreadId ?? null);
       setThreadTreeExpansionPreferences((current) => {
@@ -1328,9 +1324,7 @@ function App() {
       const preferredProjectThread = pickBootstrapInitialProjectThread(
         normalizedThreads,
         {
-          focusThreadId:
-            payload.expectedRestart?.focusThreadId ??
-            payload.autoResume?.focusThreadId,
+          focusThreadId: payload.autoResume?.focusThreadId,
           rememberedThreadId: readStoredSelectedThreadId(),
           excludedThreadIds: excludedInitialThreadIds,
         },

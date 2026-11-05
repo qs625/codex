@@ -118,7 +118,7 @@ function createClientRelaunchRequestHandler({
         unsupported: handoff?.unsupported === true,
         message:
           handoff?.ok === true
-            ? "Runtime Capsule restart handoff is durably owned by the Host executor."
+            ? "Runtime Capsule restart handoff is accepted by the Host executor."
             : (handoff?.reason ?? "Runtime Capsule restart handoff failed."),
       });
     } catch (error) {
@@ -128,6 +128,50 @@ function createClientRelaunchRequestHandler({
         -32603,
       );
     }
+  };
+}
+
+function createRuntimeRestartRequestController({
+  execute,
+} = {}) {
+  return {
+    async handle(request) {
+      let settleHandoff;
+      let settled = false;
+      const handoff = new Promise((resolve) => {
+        settleHandoff = resolve;
+      });
+      const settle = (result) => {
+        if (!settled) {
+          settled = true;
+          settleHandoff(result);
+        }
+      };
+      const execution = Promise.resolve().then(() =>
+        execute(request, {
+          async markExpectedRestartHandoffReady() {
+            settle({ ok: true, restarting: true });
+          },
+        }),
+      );
+      void execution.then(
+        (result) =>
+          settle({
+            ok: result?.ok === true,
+            restarting:
+              result?.ok === true && result?.relaunching === true,
+            unsupported: result?.unsupported === true,
+            reason: result?.reason,
+          }),
+        (error) =>
+          settle({
+            ok: false,
+            restarting: false,
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+      );
+      return { ok: true, handoff };
+    },
   };
 }
 
@@ -1238,6 +1282,7 @@ module.exports = {
   createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
   createClientRelaunchRequestHandler,
+  createRuntimeRestartRequestController,
   createInstalledArtifactUpdateLifecycleAdapter,
   createRendererRecoveryBudget,
   createRendererCrashRecoveryController,

@@ -1,6 +1,5 @@
 function createBootstrapRuntimeRecovery({
   listThreads,
-  recoverPending,
   runRecoveryFanout,
   logger = console,
 } = {}) {
@@ -25,44 +24,14 @@ function createBootstrapRuntimeRecovery({
     }
     recoveryTask = Promise.resolve()
       .then(async () => {
-        let expectedRestart;
-        try {
-          expectedRestart = await recoverPending();
-        } catch (error) {
-          logger.warn?.(
-            "[prototype] requester runtime restart recovery failed",
-            error,
-          );
-          if (error?.requesterTargetsUnknown === true) {
-            throw error;
-          }
-          expectedRestart = {
-            expectedThreadIds: Array.isArray(error?.expectedThreadIds)
-              ? error.expectedThreadIds
-              : [],
-            requesterRecoveryError: error,
-          };
-        }
         if (disposed) {
           return null;
         }
-        const requesterThreadIds = new Set(
-          expectedRestart?.expectedThreadIds ?? [],
-        );
-        const autoResume = await runRecoveryFanout({
-          expectedRestart,
-          listedThreads: listedThreads.filter(
-            (thread) => !requesterThreadIds.has(thread?.id),
-          ),
-        });
-        return {
-          expectedRestart,
-          autoResume,
-        };
+        return runRecoveryFanout({ listedThreads });
       })
       .catch((error) => {
         logger.warn?.(
-          "[prototype] background runtime restart recovery failed",
+          "[prototype] background interrupted-thread recovery failed",
           error,
         );
         return null;
@@ -71,20 +40,6 @@ function createBootstrapRuntimeRecovery({
   }
 }
 
-function restartRecoveryNeedsRetry(expectedRestart) {
-  if (
-    Array.isArray(expectedRestart?.failedThreadIds) &&
-    expectedRestart.failedThreadIds.length > 0
-  ) {
-    return true;
-  }
-  return (expectedRestart?.recoveryOutcomes ?? []).some(
-    (outcome) =>
-      outcome?.kind === "in_progress" || outcome?.retryable === true,
-  );
-}
-
 module.exports = {
   createBootstrapRuntimeRecovery,
-  restartRecoveryNeedsRetry,
 };
