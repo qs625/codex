@@ -449,7 +449,11 @@ async function runInstalledArtifactUpdate({
     });
     const shutdown = await gracefulShutdownAppServer(
       reason ?? "Runtime Capsule switch",
-      {},
+      {
+        occurrenceId: `runtime-restart:${requestId ?? update.activationId}`,
+        activationId: update.activationId,
+        releaseId: update.releaseId,
+      },
     );
     if (shutdown && typeof shutdown === "object" && shutdown.ok === false) {
       throw new Error(

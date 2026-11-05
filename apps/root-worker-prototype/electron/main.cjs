@@ -396,7 +396,17 @@ const installedArtifactUpdateLifecycle =
     updateArtifacts: (plan) => updateInstalledArtifactsInWorker(plan),
     gracefulShutdownAppServer: (reason, restart = null) =>
       appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch", {
-        ...(restart ? { runtimeRestart: {} } : {}),
+        ...(restart
+          ? {
+              runtimeRestart: {},
+              legacyRuntimeRestart: () => ({
+                occurrenceId: restart.occurrenceId,
+                activationId: restart.activationId,
+                releaseId: restart.releaseId,
+                sourceGeneration: runtimeLauncher.activeSourceGeneration(),
+              }),
+            }
+          : {}),
       }),
     broadcastStatus: broadcastRuntimeStatus,
     logger: console,

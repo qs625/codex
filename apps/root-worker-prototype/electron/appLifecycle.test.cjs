@@ -570,7 +570,11 @@ test("installed update awaits async app exit after app-server shutdown", async (
   assert.deepEqual(events[3], {
     type: "shutdown",
     reason: "update",
-    runtimeRestart: {},
+    runtimeRestart: {
+      occurrenceId: "runtime-restart:request-1",
+      activationId: "candidate-1",
+      releaseId: `sha256:${"a".repeat(64)}`,
+    },
   });
   assert.deepEqual(events[4], {
     type: "select",
@@ -632,7 +636,11 @@ test("blocked runtime restart leaves selection and Host untouched", async () => 
     },
     async gracefulShutdownAppServer(reason, runtimeRestart) {
       assert.equal(reason, "update");
-      assert.deepEqual(runtimeRestart, {});
+      assert.deepEqual(runtimeRestart, {
+        occurrenceId: "runtime-restart:candidate-1",
+        activationId: "candidate-1",
+        releaseId: "release-1",
+      });
       return {
         ok: false,
         reason: "app-server runtime restart preparation did not complete",
