@@ -1111,10 +1111,21 @@ function App() {
           .flatMap((cell) => cell.entries)
           .filter(
             (entry) =>
-              entry.kind === "tool" &&
-              findInspectableToolItem(selectedThread, entry.id) != null,
+              (entry.kind === "tool" &&
+                findInspectableToolItem(selectedThread, entry.id) != null) ||
+              (entry.inputFact?.inspectItemId != null &&
+                findInspectableToolItem(
+                  selectedThread,
+                  entry.inputFact.inspectItemId,
+                ) != null),
           )
-          .map((entry) => entry.id),
+          .flatMap((entry) =>
+            entry.kind === "tool"
+              ? [entry.id]
+              : entry.inputFact?.inspectItemId
+                ? [entry.inputFact.inspectItemId]
+                : [],
+          ),
       ),
     [conversationCells, selectedThread],
   );

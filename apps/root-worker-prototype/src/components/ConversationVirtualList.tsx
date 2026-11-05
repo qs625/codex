@@ -844,7 +844,15 @@ function renderConversationCell(
   ) => void,
 ) {
   if (cell.kind === "event") {
-    return <EventRow entry={cell.entries[0]} />;
+    return (
+      <EventRow
+        entry={cell.entries[0]}
+        selectedEntryId={selectedToolEntryId}
+        inspectableEntryIds={inspectableToolTransactionIds}
+        isInspectorOpen={isToolInspectorOpen}
+        onInspectEntry={onSelectToolTransaction}
+      />
+    );
   }
 
   if (cell.kind === "compact") {

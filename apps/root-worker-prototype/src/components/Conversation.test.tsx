@@ -9,6 +9,7 @@ import {
   ArtifactRow,
   CompactRow,
   ContextRow,
+  EventRow,
   InitializationToolsJson,
   MessageRow,
   ThinkingIndicator,
@@ -2183,7 +2184,7 @@ test("terminal output preview resets through the xterm write queue", () => {
   assert.doesNotMatch(previewSource, /terminal\.clear\(\)/);
 });
 
-test("command start, output, and exit notifications render in one command cell with selectable output", () => {
+test("command activity stays left while completed input facts render separately", () => {
   const state = buildConversationState({
     id: "thread-1",
     updatedAt: 1,
@@ -2232,40 +2233,91 @@ test("command start, output, and exit notifications render in one command cell w
     ],
   } as Thread);
 
-  assert.equal(state.cells.length, 1);
   assert.deepEqual(
-    state.cells[0]?.entries.map((entry) => entry.id),
-    ["cmd-1", "cmd-1:notification:output", "cmd-1:notification:exit"],
+    state.cells.map((cell) => [
+      cell.kind,
+      cell.entries.map((entry) => entry.id),
+    ]),
+    [
+      ["tool", ["cmd-1"]],
+      ["event", ["cmd-1:notification:output"]],
+      ["event", ["cmd-1:notification:exit"]],
+    ],
   );
 
   const listMarkup = renderToStaticMarkup(
     <ToolRow entries={state.cells[0]?.entries ?? []} isOpen />,
   );
   assert.match(listMarkup, /npm test/);
-  assert.match(listMarkup, /Command notification • output • npm test/);
-  assert.match(listMarkup, /Command notification • exit 1 • npm test/);
   assert.doesNotMatch(listMarkup, /stdout line/);
   assert.doesNotMatch(listMarkup, /stderr line/);
 
-  const outputMarkup = renderToStaticMarkup(
-    <ToolRow
-      entries={state.cells[0]?.entries ?? []}
-      isOpen
-      selectedEntryId="cmd-1:notification:output"
+  const outputFactMarkup = renderToStaticMarkup(
+    <EventRow
+      entry={state.cells[1]!.entries[0]!}
+      inspectableEntryIds={new Set(["cmd-1"])}
+      onInspectEntry={() => {}}
     />,
   );
-  assert.match(outputMarkup, /tool-v3-row-command/);
-  assert.doesNotMatch(outputMarkup, /tool-terminal-output-preview|stdout line/);
+  assert.match(outputFactMarkup, /input-fact-row/);
+  assert.match(outputFactMarkup, /Command output available/);
+  assert.match(outputFactMarkup, /Inspect/);
+  assert.doesNotMatch(outputFactMarkup, /npm test|stdout line/);
 
-  const exitMarkup = renderToStaticMarkup(
-    <ToolRow
-      entries={state.cells[0]?.entries ?? []}
-      isOpen
-      selectedEntryId="cmd-1:notification:exit"
+  const exitFactMarkup = renderToStaticMarkup(
+    <EventRow
+      entry={state.cells[2]!.entries[0]!}
+      inspectableEntryIds={new Set(["cmd-1"])}
+      selectedEntryId="cmd-1"
+      isInspectorOpen
+      onInspectEntry={() => {}}
     />,
   );
-  assert.match(exitMarkup, /tool-v3-row-command/);
-  assert.doesNotMatch(exitMarkup, /tool-terminal-output-preview|stderr line/);
+  assert.match(exitFactMarkup, /input-fact-row selected active/);
+  assert.match(exitFactMarkup, /Command failed/);
+  assert.doesNotMatch(exitFactMarkup, /npm test|stderr line/);
+});
+
+test("subscription input facts never fabricate an inspector target", () => {
+  const entry: ConversationEntry = {
+    id: "subscription-event",
+    kind: "event",
+    author: "root",
+    role: "system",
+    text: "Subscription event",
+    timestamp: "09:41",
+    attachments: [],
+    inputFact: {
+      kind: "subscription",
+      title: "Subscription event",
+      detail: "Child notification",
+      status: "received",
+    },
+  };
+
+  const markup = renderToStaticMarkup(
+    <EventRow
+      entry={entry}
+      inspectableEntryIds={new Set(["unrelated-tool"])}
+      onInspectEntry={() => {}}
+    />,
+  );
+
+  assert.match(markup, /data-input-fact-kind="subscription"/);
+  assert.match(markup, /Child notification/);
+  assert.doesNotMatch(markup, /<button|Inspect|data-tool-transaction-id/);
+});
+
+test("input facts keep a narrow-screen right edge with only a 12px indent", () => {
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(
+    styles,
+    /@media \(max-width: 640px\) \{[\s\S]*?\.input-fact-content \{[\s\S]*?flex-basis: calc\(100% - 12px\);[\s\S]*?max-width: calc\(100% - 12px\);[\s\S]*?\}[\s\S]*?\}/,
+  );
 });
 
 test("running poll_event rows render typed elapsed time in v3 metadata", () => {

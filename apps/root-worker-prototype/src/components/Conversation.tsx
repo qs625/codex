@@ -47,6 +47,10 @@ type MessageRowProps = {
 
 type EventRowProps = {
   entry: ConversationEntry;
+  selectedEntryId?: string | null;
+  inspectableEntryIds?: ReadonlySet<string>;
+  isInspectorOpen?: boolean;
+  onInspectEntry?: (entryId: string, trigger: HTMLElement) => void;
 };
 
 type ToolRowProps = {
@@ -556,7 +560,59 @@ function renderMessageEntryContent(
   );
 }
 
-export const EventRow = memo(function EventRow({ entry }: EventRowProps) {
+export const EventRow = memo(function EventRow({
+  entry,
+  selectedEntryId,
+  inspectableEntryIds,
+  isInspectorOpen = false,
+  onInspectEntry,
+}: EventRowProps) {
+  if (entry.inputFact) {
+    const inspectItemId = entry.inputFact.inspectItemId ?? null;
+    const inspectable = Boolean(
+      inspectItemId &&
+        (inspectableEntryIds === undefined ||
+          inspectableEntryIds.has(inspectItemId)),
+    );
+    const selected = inspectItemId === selectedEntryId;
+    const content = (
+      <>
+        <span
+          className={`input-fact-status input-fact-status-${entry.inputFact.status}`}
+          aria-hidden="true"
+        />
+        <span className="input-fact-copy">
+          <strong>{entry.inputFact.title}</strong>
+          {entry.inputFact.detail ? <span>{entry.inputFact.detail}</span> : null}
+        </span>
+        <time>{entry.timestamp}</time>
+        {inspectable ? <span className="input-fact-inspect">Inspect</span> : null}
+      </>
+    );
+    return (
+      <article
+        className={`event-row input-fact-row${selected ? " selected" : ""}${selected && isInspectorOpen ? " active" : ""}`}
+        data-conversation-row="input-fact"
+        data-input-fact-kind={entry.inputFact.kind}
+        data-conversation-entry-ids={entry.id}
+      >
+        {inspectable && inspectItemId ? (
+          <button
+            type="button"
+            className="input-fact-content"
+            aria-pressed={selected}
+            onClick={(event) =>
+              onInspectEntry?.(inspectItemId, event.currentTarget)
+            }
+          >
+            {content}
+          </button>
+        ) : (
+          <div className="input-fact-content">{content}</div>
+        )}
+      </article>
+    );
+  }
   return (
     <article className="event-row">
       <div className="event-icon">
@@ -2014,7 +2070,13 @@ function areEventRowPropsEqual(
   previous: Readonly<EventRowProps>,
   next: Readonly<EventRowProps>,
 ) {
-  return previous.entry === next.entry;
+  return (
+    previous.entry === next.entry &&
+    previous.selectedEntryId === next.selectedEntryId &&
+    previous.inspectableEntryIds === next.inspectableEntryIds &&
+    previous.isInspectorOpen === next.isInspectorOpen &&
+    previous.onInspectEntry === next.onInspectEntry
+  );
 }
 
 function areToolRowPropsEqual(
