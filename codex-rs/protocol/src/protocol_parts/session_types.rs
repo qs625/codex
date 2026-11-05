@@ -688,13 +688,7 @@ pub enum Op {
 
     /// Prepare an active or idle session for a Runtime Capsule restart.
     RuntimeRestartPrepare {
-        turn_id: Option<String>,
-        occurrence_id: String,
-        activation_id: String,
-        release_id: String,
-        source_generation: String,
-        classification: String,
-        provider: String,
+        turn_id: String,
     },
 
     /// Execute a user-initiated one-off shell command (triggered by "!cmd").

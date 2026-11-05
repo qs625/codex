@@ -569,6 +569,9 @@ fn status_summary_spans(status: &CollabAgentState) -> Vec<Span<'static>> {
         #[allow(clippy::disallowed_methods)]
         ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::Interrupted,
+        }
+        | ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
         } => vec![Span::from("Interrupted").yellow()],
         ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::Completed { last_agent_message },

@@ -1,23 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const os = require("node:os");
-const path = require("node:path");
 
 const {
   createBootstrapRuntimeRecovery,
-  restartRecoveryNeedsRetry,
 } = require("./bootstrapRuntimeRecovery.cjs");
-const {
-  createRuntimeRestartController,
-  createRuntimeRestartIntentStore,
-} = require("./runtimeRestartIntent.cjs");
-const {
-  autoResumeFingerprint,
-  autoResumePromptForOccurrence,
-  createThreadAutoResumeCoordinator,
-  mergeAutoResumeResults,
-} = require("./threadAutoResume.cjs");
 
 function deferred() {
   let resolve;
@@ -27,8 +13,8 @@ function deferred() {
   return { promise, resolve };
 }
 
-test("bootstrap returns the first metadata list without awaiting restart recovery", async () => {
-  const pendingRecovery = deferred();
+test("bootstrap returns the first metadata list without awaiting recovery", async () => {
+  const pending = deferred();
   const calls = [];
   const bootstrap = createBootstrapRuntimeRecovery({
     listThreads: async () => {
@@ -37,665 +23,89 @@ test("bootstrap returns the first metadata list without awaiting restart recover
     },
     recoverPending: async () => {
       calls.push("recover");
-      return pendingRecovery.promise;
+      return pending.promise;
     },
     runRecoveryFanout: async () => {
       calls.push("fanout");
       return {};
     },
-    scheduleRecoveryRetries: () => calls.push("schedule"),
-    mergeRecoveryResults: (...results) => results,
   });
 
-  const listResult = await bootstrap.loadMetadata();
-
-  assert.deepEqual(listResult.threads, [{ id: "thread-a" }]);
+  assert.deepEqual(await bootstrap.loadMetadata(), {
+    threads: [{ id: "thread-a" }],
+  });
   assert.deepEqual(calls, ["list", "recover"]);
-
-  pendingRecovery.resolve({ recoveryOccurrenceId: "restart-1" });
+  pending.resolve({ expectedThreadIds: [] });
   await bootstrap.recoveryTask();
-  assert.deepEqual(calls, [
-    "list",
-    "recover",
-    "schedule",
-    "fanout",
-    "list",
-    "fanout",
-  ]);
+  assert.deepEqual(calls, ["list", "recover", "fanout"]);
 });
 
-test("multiple bootstrap loads share one background recovery task", async () => {
-  const calls = [];
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => {
-      calls.push("list");
-      return { threads: [] };
-    },
-    recoverPending: async () => {
-      calls.push("recover");
-      return {};
-    },
-    runRecoveryFanout: async () => {
-      calls.push("fanout");
-      return {};
-    },
-    scheduleRecoveryRetries: () => calls.push("schedule"),
-    mergeRecoveryResults: (...results) => results,
-  });
-
-  await bootstrap.loadMetadata();
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-
-  assert.equal(calls.filter((call) => call === "recover").length, 1);
-  assert.equal(calls.filter((call) => call === "fanout").length, 2);
-});
-
-test("bootstrap skips recovery orchestration when typed recovery facts are absent", async () => {
-  const calls = [];
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => {
-      calls.push("list");
-      return { threads: [{ id: "thread-a" }] };
-    },
-    recoverPending: async () => {
-      calls.push("recover");
-      return {};
-    },
-    shouldRunRecovery: (expectedRestart) => {
-      calls.push("gate");
-      return Boolean(expectedRestart.recoveryOccurrenceId);
-    },
-    runRecoveryFanout: async () => {
-      calls.push("fanout");
-      return {};
-    },
-    scheduleRecoveryRetries: () => calls.push("schedule"),
-    mergeRecoveryResults: (...results) => {
-      calls.push("merge");
-      return { resultCount: results.length };
-    },
-  });
-
-  const listResult = await bootstrap.loadMetadata();
-  const recoveryResult = await bootstrap.recoveryTask();
-
-  assert.deepEqual(listResult.threads, [{ id: "thread-a" }]);
-  assert.deepEqual(calls, ["list", "recover", "gate", "merge"]);
-  assert.deepEqual(recoveryResult, {
-    expectedRestart: {},
-    autoResume: { resultCount: 0 },
-  });
-});
-
-test("pending recovery outcome keeps two-phase fanout and retry scheduling", async () => {
-  const calls = [];
-  const expectedRestart = {
-    recoveryOutcomes: [{ kind: "in_progress" }],
-  };
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => {
-      calls.push("list");
-      return { threads: [{ id: "thread-a" }] };
-    },
-    recoverPending: async () => {
-      calls.push("recover");
-      return expectedRestart;
-    },
-    shouldRunRecovery: restartRecoveryNeedsRetry,
-    runRecoveryFanout: async () => {
-      calls.push("fanout");
-      return {};
-    },
-    scheduleRecoveryRetries: () => calls.push("schedule"),
-    mergeRecoveryResults: (...results) => results,
-  });
-
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-
-  assert.deepEqual(calls, [
-    "list",
-    "recover",
-    "schedule",
-    "fanout",
-    "list",
-    "fanout",
-  ]);
-});
-
-test("bootstrap preserves metadata list errors and does not start recovery", async () => {
-  let recoveryCalls = 0;
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => {
-      throw new Error("typed list failure");
-    },
-    recoverPending: async () => {
-      recoveryCalls += 1;
-      return {};
-    },
-    runRecoveryFanout: async () => ({}),
-    scheduleRecoveryRetries: () => {},
-    mergeRecoveryResults: (...results) => results,
-  });
-
-  await assert.rejects(bootstrap.loadMetadata(), /typed list failure/);
-  assert.equal(recoveryCalls, 0);
-  assert.equal(bootstrap.recoveryTask(), null);
-});
-
-test("initial fanout failure keeps delayed retries and permits bootstrap reentry", async () => {
-  const calls = [];
-  let fanoutAttempts = 0;
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => {
-      calls.push("list");
-      return { threads: [{ id: "thread-a" }] };
-    },
-    recoverPending: async () => {
-      calls.push("recover");
-      return { recoveryOccurrenceId: "restart-1" };
-    },
-    runRecoveryFanout: async () => {
-      calls.push("fanout");
-      fanoutAttempts += 1;
-      if (fanoutAttempts === 1) {
-        throw new Error("transient loaded-list failure");
-      }
-      return {};
-    },
-    scheduleRecoveryRetries: () => calls.push("schedule"),
-    mergeRecoveryResults: (...results) => results,
-    logger: { warn: () => {} },
-  });
-
-  await bootstrap.loadMetadata();
-  assert.equal(await bootstrap.recoveryTask(), null);
-  assert.deepEqual(calls, ["list", "recover", "schedule", "fanout"]);
-
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-  assert.equal(calls.filter((call) => call === "recover").length, 2);
-  assert.equal(calls.filter((call) => call === "schedule").length, 2);
-  assert.equal(calls.filter((call) => call === "fanout").length, 3);
-});
-
-test("recoverPending failure permits a later bootstrap retry", async () => {
-  let recoverAttempts = 0;
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => ({ threads: [] }),
-    recoverPending: async () => {
-      recoverAttempts += 1;
-      if (recoverAttempts === 1) {
-        throw new Error("transient intent-store failure");
-      }
-      return {};
-    },
-    runRecoveryFanout: async () => ({}),
-    scheduleRecoveryRetries: () => {},
-    mergeRecoveryResults: (...results) => results,
-    logger: { warn: () => {} },
-  });
-
-  await bootstrap.loadMetadata();
-  assert.equal(await bootstrap.recoveryTask(), null);
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-
-  assert.equal(recoverAttempts, 2);
-});
-
-test("background metadata refresh failure permits a later bootstrap retry", async () => {
+test("bootstrap uses one startup snapshot and never retries or relists", async () => {
   let listCalls = 0;
-  let recoverCalls = 0;
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => {
-      listCalls += 1;
-      if (listCalls === 2) {
-        throw new Error("transient metadata refresh failure");
-      }
-      return { threads: [] };
-    },
-    recoverPending: async () => {
-      recoverCalls += 1;
-      return {};
-    },
-    runRecoveryFanout: async () => ({}),
-    scheduleRecoveryRetries: () => {},
-    mergeRecoveryResults: (...results) => results,
-    logger: { warn: () => {} },
-  });
-
-  await bootstrap.loadMetadata();
-  assert.equal(await bootstrap.recoveryTask(), null);
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-
-  assert.equal(recoverCalls, 2);
-  assert.equal(listCalls, 4);
-});
-
-test("typed fanout failures keep the occurrence re-enterable", async () => {
-  let recoveryRuns = 0;
-  const successfulThreadIds = new Set();
-  const deliveredThreadIds = [];
+  let fanoutCalls = 0;
   const bootstrap = createBootstrapRuntimeRecovery({
     listThreads: async () => ({
-      threads: [{ id: "thread-a" }, { id: "thread-b" }],
-    }),
-    recoverPending: async () => ({}),
-    runRecoveryFanout: async () => {
-      recoveryRuns += 1;
-      if (recoveryRuns <= 2) {
-        if (!successfulThreadIds.has("thread-b")) {
-          deliveredThreadIds.push("thread-b");
-        }
-        successfulThreadIds.add("thread-b");
-        return {
-          resumedThreadIds: recoveryRuns === 1 ? ["thread-b"] : [],
-          failedThreadIds: ["thread-a"],
-        };
-      }
-      if (!successfulThreadIds.has("thread-a")) {
-        deliveredThreadIds.push("thread-a");
-      }
-      successfulThreadIds.add("thread-a");
-      return {
-        resumedThreadIds: ["thread-a"],
-        failedThreadIds: [],
-      };
-    },
-    scheduleRecoveryRetries: () => {},
-    mergeRecoveryResults: (...results) => ({
-      resumedThreadIds: [
-        ...new Set(results.flatMap((result) => result.resumedThreadIds ?? [])),
+      threads: [
+        { id: "requester" },
+        { id: `thread-${++listCalls}` },
       ],
-      failedThreadIds: [
-        ...new Set(results.flatMap((result) => result.failedThreadIds ?? [])),
-      ].filter((threadId) => !successfulThreadIds.has(threadId)),
     }),
+    recoverPending: async () => ({ expectedThreadIds: ["requester"] }),
+    runRecoveryFanout: async ({ expectedRestart, listedThreads }) => {
+      fanoutCalls += 1;
+      assert.deepEqual(expectedRestart.expectedThreadIds, ["requester"]);
+      assert.deepEqual(listedThreads, [{ id: "thread-1" }]);
+      return { failedThreadIds: ["thread-1"] };
+    },
+    logger: { warn() {} },
   });
 
   await bootstrap.loadMetadata();
-  const firstTask = bootstrap.recoveryTask();
-  const first = await firstTask;
-  assert.deepEqual(first.autoResume.failedThreadIds, ["thread-a"]);
-  assert.equal(bootstrap.recoveryTask(), null);
-
-  await bootstrap.loadMetadata();
   await bootstrap.recoveryTask();
-  assert.equal(recoveryRuns, 4);
-  assert.deepEqual([...successfulThreadIds].sort(), ["thread-a", "thread-b"]);
-  assert.deepEqual(deliveredThreadIds, ["thread-b", "thread-a"]);
+  await bootstrap.loadMetadata();
+  assert.equal(listCalls, 2);
+  assert.equal(fanoutCalls, 1);
 });
 
-test("delayed retry refreshes semantic metadata for cold candidates", async () => {
-  let recoverCalls = 0;
-  let retryFanout = null;
-  const fanoutCandidates = [];
+test("requester recovery rejection does not cancel nonrequester fanout", async () => {
+  const calls = [];
+  const requesterError = new Error("requester delivery failed");
+  requesterError.expectedThreadIds = ["requester"];
   const bootstrap = createBootstrapRuntimeRecovery({
     listThreads: async () => ({
-      threads: [{ id: "cold-active", lifecycleStatus: { type: "active" } }],
+      threads: [{ id: "requester" }, { id: "participant" }],
     }),
     recoverPending: async () => {
-      recoverCalls += 1;
-      return { attempt: recoverCalls };
+      throw requesterError;
     },
     runRecoveryFanout: async ({ listedThreads }) => {
-      fanoutCandidates.push(listedThreads.map((thread) => thread.id));
-      return { resumedThreadIds: [], failedThreadIds: [] };
+      calls.push(listedThreads.map((thread) => thread.id));
+      return {};
     },
-    scheduleRecoveryRetries: ({ runFanout }) => {
-      retryFanout = runFanout;
-    },
-    mergeRecoveryResults: () => ({
-      resumedThreadIds: [],
-      failedThreadIds: [],
-    }),
+    logger: { warn() {} },
   });
 
   await bootstrap.loadMetadata();
   await bootstrap.recoveryTask();
-  await retryFanout();
-
-  assert.equal(recoverCalls, 2);
-  assert.deepEqual(fanoutCandidates, [
-    ["cold-active"],
-    ["cold-active"],
-    ["cold-active"],
-  ]);
+  assert.deepEqual(calls, [["participant"]]);
 });
 
-test("bootstrap replaces and disposes the owned retry schedule", async () => {
-  const schedules = [];
+test("unknown requester targets fail closed without fanout", async () => {
+  let fanoutCalls = 0;
+  const targetError = new Error("intent store unreadable");
+  targetError.requesterTargetsUnknown = true;
   const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => ({ threads: [] }),
-    recoverPending: async () => ({
-      recoveryOutcomes: [{ kind: "in_progress" }],
-    }),
-    shouldRunRecovery: restartRecoveryNeedsRetry,
-    runRecoveryFanout: async () => ({
-      resumedThreadIds: [],
-      failedThreadIds: [],
-    }),
-    scheduleRecoveryRetries: () => {
-      const schedule = {
-        cancelCalls: 0,
-        cancel() {
-          schedule.cancelCalls += 1;
-        },
-      };
-      schedules.push(schedule);
-      return schedule;
-    },
-    mergeRecoveryResults: mergeAutoResumeResults,
-  });
-
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-
-  assert.equal(schedules.length, 2);
-  assert.equal(schedules[0].cancelCalls, 1);
-  assert.equal(schedules[1].cancelCalls, 0);
-
-  bootstrap.dispose();
-  bootstrap.dispose();
-  assert.equal(schedules[1].cancelCalls, 1);
-});
-
-test("bootstrap reentry cancels a retry schedule when no work remains", async () => {
-  const schedules = [];
-  let recoverCalls = 0;
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => ({ threads: [] }),
+    listThreads: async () => ({ threads: [{ id: "requester" }] }),
     recoverPending: async () => {
-      recoverCalls += 1;
-      return recoverCalls === 1
-        ? { recoveryOutcomes: [{ kind: "in_progress" }] }
-        : {};
+      throw targetError;
     },
-    shouldRunRecovery: restartRecoveryNeedsRetry,
-    runRecoveryFanout: async () => ({
-      resumedThreadIds: [],
-      failedThreadIds: [],
-    }),
-    scheduleRecoveryRetries: () => {
-      const schedule = {
-        cancelCalls: 0,
-        cancel() {
-          schedule.cancelCalls += 1;
-        },
-      };
-      schedules.push(schedule);
-      return schedule;
+    runRecoveryFanout: async () => {
+      fanoutCalls += 1;
     },
-    mergeRecoveryResults: mergeAutoResumeResults,
+    logger: { warn() {} },
   });
 
   await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-
-  assert.equal(schedules.length, 1);
-  assert.equal(schedules[0].cancelCalls, 1);
-});
-
-test("bootstrap dispose prevents a pending recovery from scheduling retries", async () => {
-  const pendingRecovery = deferred();
-  let scheduleCalls = 0;
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => ({ threads: [] }),
-    recoverPending: async () => pendingRecovery.promise,
-    shouldRunRecovery: restartRecoveryNeedsRetry,
-    runRecoveryFanout: async () => ({
-      resumedThreadIds: [],
-      failedThreadIds: [],
-    }),
-    scheduleRecoveryRetries: () => {
-      scheduleCalls += 1;
-      return { cancel() {} };
-    },
-    mergeRecoveryResults: mergeAutoResumeResults,
-  });
-
-  await bootstrap.loadMetadata();
-  bootstrap.dispose();
-  pendingRecovery.resolve({
-    recoveryOutcomes: [{ kind: "in_progress" }],
-  });
-
   assert.equal(await bootstrap.recoveryTask(), null);
-  assert.equal(scheduleCalls, 0);
-
-  await bootstrap.loadMetadata();
-  assert.equal(scheduleCalls, 0);
+  assert.equal(fanoutCalls, 0);
 });
-
-test("retry classification keeps pending proof and failed recovery re-enterable", () => {
-  assert.equal(
-    restartRecoveryNeedsRetry({
-      recoveryOutcomes: [{ kind: "in_progress" }],
-    }),
-    true,
-  );
-  assert.equal(
-    restartRecoveryNeedsRetry({
-      recoveryOutcomes: [{ kind: "proof_unavailable", retryable: true }],
-    }),
-    true,
-  );
-  assert.equal(
-    restartRecoveryNeedsRetry({
-      failedThreadIds: ["requester"],
-      recoveryOutcomes: [{ kind: "selected_current" }],
-    }),
-    true,
-  );
-  assert.equal(
-    restartRecoveryNeedsRetry({
-      recoveredThreadIds: ["requester"],
-      recoveryOutcomes: [{ kind: "selected_current" }],
-    }),
-    false,
-  );
-  assert.equal(
-    restartRecoveryNeedsRetry({
-      recoveredThreadIds: ["requester"],
-      recoveryOutcomes: [{ kind: "fallback" }],
-    }),
-    false,
-  );
-  assert.equal(
-    restartRecoveryNeedsRetry({
-      recoveryOutcomes: [{ kind: "mismatch", retryable: true }],
-    }),
-    true,
-  );
-});
-
-test("delayed proof retry consumes persisted same-release participant recovery", async () => {
-  const directory = await fs.mkdtemp(
-    path.join(os.tmpdir(), "bootstrap-runtime-recovery-test-"),
-  );
-  try {
-    const intentPath = path.join(directory, "intents.json");
-    const occurrenceId = "runtime-restart:restart-1";
-    const participantThreadId = "participant-thread";
-    const participantTurnId = "participant-turn";
-    await fs.writeFile(
-      intentPath,
-      JSON.stringify({
-        version: 3,
-        records: [
-          {
-            requestId: "restart-1",
-            requestedByThreadId: "requester-thread",
-            reason: "runtime update",
-            phase: "awaiting_candidate",
-            createdAtMs: 1,
-            updatedAtMs: 2,
-            expectedActivationId: "activation-1",
-            expectedReleaseId: "release-same",
-            handoffRecordedByHostInstanceId: "host-old",
-            prepareReport: {
-              status: "prepared",
-              sealed: true,
-              threads: [
-                {
-                  status: "interrupted",
-                  threadId: participantThreadId,
-                  provider: "native",
-                  turnId: participantTurnId,
-                },
-              ],
-            },
-          },
-        ],
-      }),
-      "utf8",
-    );
-    const store = createRuntimeRestartIntentStore(intentPath, { fs });
-    const completed = new Set();
-    const sent = [];
-    const recoveryPrompt = autoResumePromptForOccurrence(occurrenceId);
-    const participant = {
-      id: participantThreadId,
-      cwd: "/workspace/project",
-      source: "appServer",
-      threadSource: "user",
-      lifecycleStatus: {
-        type: "final",
-        result: {
-          type: "errored",
-          message: "RuntimeRestartInterrupted",
-        },
-      },
-      model: "gpt",
-      modelProvider: "openai",
-      turns: [],
-    };
-    const coordinator = createThreadAutoResumeCoordinator({
-      readThread: async () => ({
-        thread: {
-          ...participant,
-          turns: sent.map((message, index) => ({
-            id: `recovery-turn-${index}`,
-            items: [
-              {
-                type: "userMessage",
-                content: [{ type: "text", text: message }],
-              },
-            ],
-          })),
-        },
-      }),
-      subscribeThread: async () => {},
-      sendResumeInput: async (_thread, text) => {
-        sent.push(text);
-      },
-      stateStore: {
-        has: async (key) => completed.has(key),
-        mark: async (key) => completed.add(key),
-      },
-    });
-    let proofReady = false;
-    let requesterRecoveries = 0;
-    const controller = createRuntimeRestartController({
-      store,
-      execute: async () => {
-        throw new Error("recovery must not execute another restart");
-      },
-      recoverParticipants: async () => {
-        await coordinator.deliverRestartParticipantRecovery({
-          threadId: participantThreadId,
-          turnId: participantTurnId,
-          recoveryOccurrenceId: occurrenceId,
-        });
-      },
-      recover: async () => {
-        requesterRecoveries += 1;
-      },
-      inspectLauncherStatus: () =>
-        proofReady
-          ? selectedSameReleaseStatus()
-          : previousReleaseStatus(),
-      hostInstanceId: "host-new",
-      logger: { error: () => {}, warn: () => {} },
-    });
-    let delayedRetry = null;
-    const bootstrap = createBootstrapRuntimeRecovery({
-      listThreads: async () => ({ threads: [participant] }),
-      recoverPending: () => controller.recoverPending(),
-      runRecoveryFanout: async () => ({
-        resumedThreadIds: [],
-        skippedThreadIds: [],
-        failedThreadIds: [],
-        errors: [],
-      }),
-      scheduleRecoveryRetries: ({ runFanout }) => {
-        delayedRetry = runFanout;
-      },
-      mergeRecoveryResults: mergeAutoResumeResults,
-    });
-
-    await bootstrap.loadMetadata();
-    const initial = await bootstrap.recoveryTask();
-    assert.equal(initial.expectedRestart.recoveryOutcomes[0].kind, "mismatch");
-    assert.equal(bootstrap.recoveryTask(), null);
-    assert.deepEqual(sent, []);
-    assert.equal(
-      completed.has(autoResumeFingerprint(participant, occurrenceId)),
-      false,
-    );
-    assert.equal(requesterRecoveries, 0);
-    assert.equal((await store.recoverable())[0].phase, "awaiting_candidate");
-
-    proofReady = true;
-    await delayedRetry();
-
-    assert.deepEqual(sent, [recoveryPrompt]);
-    assert.equal(
-      completed.has(autoResumeFingerprint(participant, occurrenceId)),
-      true,
-    );
-    assert.equal(requesterRecoveries, 1);
-    assert.deepEqual(await store.recoverable(), []);
-    const persisted = JSON.parse(await fs.readFile(intentPath, "utf8"));
-    assert.equal(persisted.records[0].phase, "consumed");
-    assert.equal(persisted.records[0].outcomePhase, "completed");
-    assert.equal(
-      persisted.records[0].outcomeProof.kind,
-      "selected_current",
-    );
-  } finally {
-    await fs.rm(directory, { recursive: true, force: true });
-  }
-});
-
-function previousReleaseStatus() {
-  return {
-    current: {
-      selected: { kind: "external", releaseId: "release-old" },
-      currentReleaseId: "release-old",
-      directChild: null,
-    },
-    lastDiagnostic: null,
-  };
-}
-
-function selectedSameReleaseStatus() {
-  return {
-    current: {
-      selected: { kind: "external", releaseId: "release-same" },
-      currentReleaseId: "release-same",
-      directChild: {
-        releaseId: "release-same",
-        pid: 42,
-      },
-    },
-    lastDiagnostic: null,
-  };
-}

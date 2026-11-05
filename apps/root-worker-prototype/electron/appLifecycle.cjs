@@ -179,10 +179,6 @@ function createClientRelaunchNotificationHandler({
         typeof handoff.markExpectedRestartHandoffReady === "function"
           ? handoff.markExpectedRestartHandoffReady
           : null,
-      markRuntimeRestartPrepared:
-        typeof handoff.markRuntimeRestartPrepared === "function"
-          ? handoff.markRuntimeRestartPrepared
-          : null,
     }).finally(() => {
       inFlight = null;
     });
@@ -193,7 +189,6 @@ function createClientRelaunchNotificationHandler({
 async function runClientRelaunchNotification({
   installedArtifactUpdate,
   markExpectedRestartHandoffReady,
-  markRuntimeRestartPrepared,
   reason,
   requestId,
 }) {
@@ -204,7 +199,7 @@ async function runClientRelaunchNotification({
     const result = await installedArtifactUpdate.requestUpdateAndRelaunch(
       reason,
       requestId,
-      { markExpectedRestartHandoffReady, markRuntimeRestartPrepared },
+      { markExpectedRestartHandoffReady },
     );
     return result;
   }
@@ -313,10 +308,6 @@ function createInstalledArtifactUpdateLifecycleAdapter({
           typeof options?.markExpectedRestartHandoffReady === "function"
             ? options.markExpectedRestartHandoffReady
             : null,
-        markRuntimeRestartPrepared:
-          typeof options?.markRuntimeRestartPrepared === "function"
-            ? options.markRuntimeRestartPrepared
-            : null,
       }).finally(() => {
         inFlight = null;
       });
@@ -339,7 +330,6 @@ async function resolveAndRunInstalledArtifactUpdate({
   reason,
   requestId,
   markExpectedRestartHandoffReady,
-  markRuntimeRestartPrepared,
 }) {
   let plan;
   try {
@@ -383,7 +373,6 @@ async function resolveAndRunInstalledArtifactUpdate({
     reason,
     requestId,
     markExpectedRestartHandoffReady,
-    markRuntimeRestartPrepared,
     gracefulShutdownAppServer,
   });
 }
@@ -402,7 +391,6 @@ async function runInstalledArtifactUpdate({
   reason,
   requestId,
   markExpectedRestartHandoffReady,
-  markRuntimeRestartPrepared,
 }) {
   if (typeof updateArtifacts !== "function") {
     return {
@@ -449,25 +437,6 @@ async function runInstalledArtifactUpdate({
         "app-server graceful shutdown is unavailable before Runtime Capsule selection",
       );
     }
-    if (typeof markRuntimeRestartPrepared !== "function") {
-      throw new Error(
-        "durable Runtime restart prepare persistence is unavailable before Runtime Capsule selection",
-      );
-    }
-    if (typeof runtimeLauncher.activeSourceGeneration !== "function") {
-      throw new Error(
-        "Runtime launcher active source generation authority is unavailable before Runtime Capsule selection",
-      );
-    }
-    const sourceGeneration = runtimeLauncher.activeSourceGeneration();
-    if (
-      typeof sourceGeneration !== "string" ||
-      sourceGeneration.trim().length === 0
-    ) {
-      throw new Error(
-        "Runtime launcher active source generation is unavailable before Runtime Capsule selection",
-      );
-    }
     broadcastStatus?.({
       lifecycle: {
         type: "installedArtifactUpdate",
@@ -480,15 +449,8 @@ async function runInstalledArtifactUpdate({
     });
     const shutdown = await gracefulShutdownAppServer(
       reason ?? "Runtime Capsule switch",
-      {
-        occurrenceId: `runtime-restart:${requestId}`,
-        activationId: update.activationId,
-        releaseId: update.releaseId,
-        sourceGeneration,
-        markRuntimeRestartPrepared,
-      },
+      {},
     );
-    appServerStopped = shutdown?.sealed === true;
     if (shutdown && typeof shutdown === "object" && shutdown.ok === false) {
       throw new Error(
         shutdown.reason ?? "app-server graceful shutdown did not complete",

@@ -596,6 +596,9 @@ fn collab_agent_status_from_lifecycle(
         } => (CollabAgentStatus::Errored, message),
         ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::Interrupted,
+        }
+        | ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
         } => (CollabAgentStatus::Interrupted, None),
         ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::Shutdown,

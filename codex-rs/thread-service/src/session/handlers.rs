@@ -823,27 +823,9 @@ pub(super) async fn submission_loop(
                     false
                 }
                 Op::Shutdown => shutdown(&sess, sub.id.clone()).await,
-                Op::RuntimeRestartPrepare {
-                    turn_id,
-                    occurrence_id,
-                    activation_id,
-                    release_id,
-                    source_generation,
-                    classification,
-                    provider,
-                } => {
-                    let reason = TurnAbortReason::RuntimeRestartInterrupted {
-                        occurrence_id,
-                        activation_id,
-                        release_id,
-                        source_generation,
-                        classification,
-                        provider,
-                    };
-                    let interrupted = match turn_id.as_deref() {
-                        Some(turn_id) => sess.abort_turn_if_active(turn_id, reason.clone()).await,
-                        None => true,
-                    };
+                Op::RuntimeRestartPrepare { turn_id } => {
+                    let reason = TurnAbortReason::RuntimeRestartInterrupted;
+                    let interrupted = sess.abort_turn_if_active(&turn_id, reason.clone()).await;
                     if interrupted {
                         if let Err(err) = sess.flush_rollout().await {
                             sess.send_event_raw(Event {

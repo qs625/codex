@@ -1261,49 +1261,25 @@ fn runtime_restart_history(
             };
             let projected = match event {
                 EventMsg::TurnAborted(event) => {
-                    let protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted {
-                        occurrence_id,
-                        activation_id,
-                        release_id,
-                        source_generation,
-                        classification,
-                        provider,
-                    } = &event.reason
+                    let protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted =
+                        &event.reason
                     else {
                         return None;
                     };
                     RuntimeRestartHistoryEvent {
                         event_type: RuntimeRestartHistoryEventType::Interruption,
                         turn_id: Some(event.turn_id.clone()?),
-                        occurrence_id: Some(occurrence_id.clone()),
-                        activation_id: Some(activation_id.clone()),
-                        release_id: Some(release_id.clone()),
-                        source_generation: Some(source_generation.clone()),
-                        classification: Some(classification.clone()),
-                        provider: Some(provider.clone()),
                         message: None,
                     }
                 }
                 EventMsg::TurnStarted(event) => RuntimeRestartHistoryEvent {
                     event_type: RuntimeRestartHistoryEventType::TurnStarted,
                     turn_id: Some(event.turn_id.clone()),
-                    occurrence_id: None,
-                    activation_id: None,
-                    release_id: None,
-                    source_generation: None,
-                    classification: None,
-                    provider: None,
                     message: None,
                 },
                 EventMsg::UserMessage(event) => RuntimeRestartHistoryEvent {
                     event_type: RuntimeRestartHistoryEventType::UserMessage,
                     turn_id: None,
-                    occurrence_id: None,
-                    activation_id: None,
-                    release_id: None,
-                    source_generation: None,
-                    classification: None,
-                    provider: None,
                     message: Some(event.message.clone()),
                 },
                 _ => return None,

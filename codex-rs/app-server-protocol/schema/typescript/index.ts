@@ -390,7 +390,6 @@ export type { RuntimeRestartHistoryEventType } from "./RuntimeRestartHistoryEven
 export type { RuntimeRestartPrepareParams } from "./RuntimeRestartPrepareParams";
 export type { RuntimeRestartPrepareReport } from "./RuntimeRestartPrepareReport";
 export type { RuntimeRestartPrepareStatus } from "./RuntimeRestartPrepareStatus";
-export type { RuntimeRestartThreadOutcome } from "./RuntimeRestartThreadOutcome";
 export type { SandboxMode } from "./SandboxMode";
 export type { SandboxPolicy } from "./SandboxPolicy";
 export type { SandboxWorkspaceWrite } from "./SandboxWorkspaceWrite";

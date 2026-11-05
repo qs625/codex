@@ -104,54 +104,7 @@ pub struct ClientLifecycleShutdownParams {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
-pub struct RuntimeRestartPrepareParams {
-    pub occurrence_id: String,
-    pub activation_id: String,
-    pub release_id: String,
-    /// Canonical JSON for the exact Launcher source generation.
-    pub source_generation: String,
-}
-
-#[cfg(test)]
-mod runtime_restart_prepare_params_tests {
-    use super::ClientLifecycleShutdownParams;
-
-    #[test]
-    fn shutdown_params_require_and_preserve_source_generation() {
-        let source_generation = r#"{"releaseId":"release-old","pid":41,"startIdentity":9}"#;
-        let params: ClientLifecycleShutdownParams = serde_json::from_value(serde_json::json!({
-            "reason": "capsule switch",
-            "runtimeRestart": {
-                "occurrenceId": "restart-1",
-                "activationId": "activation-1",
-                "releaseId": "release-new",
-                "sourceGeneration": source_generation,
-            }
-        }))
-        .expect("source generation is part of the restart prepare protocol");
-
-        assert_eq!(
-            params
-                .runtime_restart
-                .expect("runtime restart params")
-                .source_generation,
-            source_generation
-        );
-
-        let missing = serde_json::from_value::<ClientLifecycleShutdownParams>(serde_json::json!({
-            "reason": "capsule switch",
-            "runtimeRestart": {
-                "occurrenceId": "restart-1",
-                "activationId": "activation-1",
-                "releaseId": "release-new",
-            }
-        }));
-        assert!(
-            missing.is_err(),
-            "missing sourceGeneration must be rejected"
-        );
-    }
-}
+pub struct RuntimeRestartPrepareParams {}
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -159,8 +112,6 @@ mod runtime_restart_prepare_params_tests {
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct RuntimeRestartPrepareReport {
     pub status: RuntimeRestartPrepareStatus,
-    pub sealed: bool,
-    pub threads: Vec<RuntimeRestartThreadOutcome>,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -170,31 +121,6 @@ pub struct RuntimeRestartPrepareReport {
 pub enum RuntimeRestartPrepareStatus {
     Prepared,
     Blocked,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(tag = "status", rename_all = "snake_case")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub enum RuntimeRestartThreadOutcome {
-    Interrupted {
-        thread_id: String,
-        provider: String,
-        turn_id: String,
-    },
-    NoActiveTurn {
-        thread_id: String,
-        provider: String,
-    },
-    UnsupportedExternal {
-        thread_id: String,
-        provider: String,
-    },
-    Failed {
-        thread_id: String,
-        provider: String,
-        message: String,
-    },
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

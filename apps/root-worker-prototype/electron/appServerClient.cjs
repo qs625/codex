@@ -184,41 +184,18 @@ class AppServerClient extends EventEmitter {
 
   async gracefulShutdown(
     reason = "runtime restart",
-    { runtimeRestart = null, beforeStop = null } = {},
+    { runtimeRestart = null } = {},
   ) {
     if (!isAppServerChildRunning(this.child)) {
       if (runtimeRestart) {
         return {
           ok: false,
           skipped: true,
-          sealed: false,
           reason:
             "runtime restart requires a running owned app-server child",
         };
       }
       return { ok: true, skipped: true, reason: "app-server is not running" };
-    }
-    if (runtimeRestart && typeof beforeStop !== "function") {
-      return {
-        ok: false,
-        skipped: false,
-        sealed: false,
-        reason:
-          "runtime restart requires durable prepare report persistence",
-      };
-    }
-    if (
-      runtimeRestart &&
-      (typeof runtimeRestart.sourceGeneration !== "string" ||
-        runtimeRestart.sourceGeneration.trim().length === 0)
-    ) {
-      return {
-        ok: false,
-        skipped: false,
-        sealed: false,
-        reason:
-          "runtime restart requires the exact active source generation",
-      };
     }
     const timeoutMs = DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS;
     const response = await withTimeout(
@@ -233,30 +210,18 @@ class AppServerClient extends EventEmitter {
       timeoutMs,
       `Timed out waiting ${timeoutMs} ms for app-server graceful shutdown`,
     );
-    const sealed = response.response?.runtimeRestart?.sealed === true;
     if (
       runtimeRestart &&
-      (!response.response?.runtimeRestart ||
-        typeof response.response.runtimeRestart !== "object")
+      response.response?.runtimeRestart?.status !== "prepared"
     ) {
       return {
         ...response,
         ok: false,
-        sealed: false,
         reason:
-          "app-server runtime restart response is missing a prepare report",
+          "app-server runtime restart preparation did not complete",
       };
     }
-    let persistenceError = null;
-    try {
-      await beforeStop?.(response.response);
-    } catch (error) {
-      if (!sealed) {
-        throw error;
-      }
-      persistenceError = error;
-    }
-    if (!response.ok && !sealed) {
+    if (!response.ok) {
       return response;
     }
     const stopped = await this.stopChildProcess({
@@ -268,13 +233,8 @@ class AppServerClient extends EventEmitter {
     return {
       ...response,
       ...stopped,
-      ok:
-        !persistenceError &&
-        response.ok &&
-        stopped.ok !== false,
-      reason:
-        persistenceError?.message ?? stopped.reason ?? response.reason,
-      sealed,
+      ok: response.ok && stopped.ok !== false,
+      reason: stopped.reason ?? response.reason,
     };
   }
 

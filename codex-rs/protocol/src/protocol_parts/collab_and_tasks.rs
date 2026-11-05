@@ -531,14 +531,7 @@ pub struct TurnAbortedEvent {
 #[serde(rename_all = "snake_case")]
 pub enum TurnAbortReason {
     Interrupted,
-    RuntimeRestartInterrupted {
-        occurrence_id: String,
-        activation_id: String,
-        release_id: String,
-        source_generation: String,
-        classification: String,
-        provider: String,
-    },
+    RuntimeRestartInterrupted,
     Replaced,
     ReviewEnded,
     BudgetLimited,

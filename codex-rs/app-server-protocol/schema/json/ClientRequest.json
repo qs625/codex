@@ -4023,27 +4023,6 @@
       ]
     },
     "RuntimeRestartPrepareParams": {
-      "properties": {
-        "activationId": {
-          "type": "string"
-        },
-        "occurrenceId": {
-          "type": "string"
-        },
-        "releaseId": {
-          "type": "string"
-        },
-        "sourceGeneration": {
-          "description": "Canonical JSON for the exact Launcher source generation.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "activationId",
-        "occurrenceId",
-        "releaseId",
-        "sourceGeneration"
-      ],
       "type": "object"
     },
     "SandboxMode": {
@@ -4808,6 +4787,22 @@
             "type"
           ],
           "title": "InterruptedThreadLifecycleFinalStatus",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "enum": [
+                "runtimeRestartInterrupted"
+              ],
+              "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatusType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatus",
           "type": "object"
         },
         {

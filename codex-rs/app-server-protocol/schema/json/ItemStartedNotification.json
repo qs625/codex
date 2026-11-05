@@ -3244,6 +3244,22 @@
           "properties": {
             "type": {
               "enum": [
+                "runtimeRestartInterrupted"
+              ],
+              "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatusType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatus",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "enum": [
                 "shutdown"
               ],
               "title": "ShutdownThreadLifecycleFinalStatusType",

@@ -2,13 +2,9 @@ function createBootstrapRuntimeRecovery({
   listThreads,
   recoverPending,
   runRecoveryFanout,
-  scheduleRecoveryRetries,
-  shouldRunRecovery = () => true,
-  mergeRecoveryResults,
   logger = console,
 } = {}) {
   let recoveryTask = null;
-  let retrySchedule = null;
   let disposed = false;
 
   return {
@@ -20,8 +16,6 @@ function createBootstrapRuntimeRecovery({
     recoveryTask: () => recoveryTask,
     dispose() {
       disposed = true;
-      retrySchedule?.cancel?.();
-      retrySchedule = null;
     },
   };
 
@@ -31,55 +25,36 @@ function createBootstrapRuntimeRecovery({
     }
     recoveryTask = Promise.resolve()
       .then(async () => {
-        retrySchedule?.cancel?.();
-        retrySchedule = null;
-        const expectedRestart = await recoverPending();
+        let expectedRestart;
+        try {
+          expectedRestart = await recoverPending();
+        } catch (error) {
+          logger.warn?.(
+            "[prototype] requester runtime restart recovery failed",
+            error,
+          );
+          if (error?.requesterTargetsUnknown === true) {
+            throw error;
+          }
+          expectedRestart = {
+            expectedThreadIds: Array.isArray(error?.expectedThreadIds)
+              ? error.expectedThreadIds
+              : [],
+            requesterRecoveryError: error,
+          };
+        }
         if (disposed) {
           return null;
         }
-        if (!shouldRunRecovery(expectedRestart)) {
-          return {
-            expectedRestart,
-            autoResume: mergeRecoveryResults(),
-          };
-        }
-        // Establish delayed attempts before the first fanout. A transient
-        // loaded-list/read failure must not disable durable recovery.
-        retrySchedule = scheduleRecoveryRetries({
+        const requesterThreadIds = new Set(
+          expectedRestart?.expectedThreadIds ?? [],
+        );
+        const autoResume = await runRecoveryFanout({
           expectedRestart,
-          runFanout: async () => {
-            const retryExpectedRestart = await recoverPending();
-            const retryList = await listThreads();
-            const autoResume = await runRecoveryFanout({
-              expectedRestart: retryExpectedRestart,
-              listedThreads: retryList.threads,
-            });
-            return {
-              expectedRestart: retryExpectedRestart,
-              autoResume,
-            };
-          },
+          listedThreads: listedThreads.filter(
+            (thread) => !requesterThreadIds.has(thread?.id),
+          ),
         });
-        const initial = await runRecoveryFanout({
-          expectedRestart,
-          listedThreads,
-        });
-        const refreshedList = await listThreads();
-        const late = await runRecoveryFanout({
-          expectedRestart,
-          listedThreads: refreshedList.threads,
-        });
-        const autoResume = mergeRecoveryResults(initial, late);
-        if (
-          restartRecoveryNeedsRetry(expectedRestart) ||
-          (Array.isArray(autoResume?.failedThreadIds) &&
-            autoResume.failedThreadIds.length > 0)
-        ) {
-          // Per-thread recovery failures are typed results rather than rejected
-          // promises. Leave the occurrence re-enterable while delayed retries
-          // continue; successful threads remain deduped by the coordinator.
-          recoveryTask = null;
-        }
         return {
           expectedRestart,
           autoResume,
@@ -90,9 +65,6 @@ function createBootstrapRuntimeRecovery({
           "[prototype] background runtime restart recovery failed",
           error,
         );
-        // The occurrence-scoped coordinator owns dedupe, so a later bootstrap
-        // can safely retry a failed orchestration task.
-        recoveryTask = null;
         return null;
       });
     return recoveryTask;
