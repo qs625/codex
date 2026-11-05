@@ -18,6 +18,7 @@ const {
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
   mergeAutoResumeResults,
+  participantsFromSealedPrepareReport,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
@@ -187,6 +188,188 @@ test("sealed participant recovery starts every delivery concurrently and settles
       message: "participant-2 durable send failed",
     },
   ]);
+});
+
+test("sealed prepare report is the only participant recovery authority", async () => {
+  const participants = participantsFromSealedPrepareReport(
+      {
+        status: "prepared",
+        sealed: true,
+        threads: [
+          {
+            status: "interrupted",
+            threadId: "requester",
+            provider: "native",
+            turnId: "requester-turn",
+          },
+          {
+            status: "interrupted",
+            threadId: "participant-a",
+            provider: "native",
+            turnId: "turn-a",
+          },
+          {
+            status: "interrupted",
+            threadId: "participant-b",
+            provider: "native",
+            turnId: "turn-b",
+          },
+          {
+            status: "no_active_turn",
+            threadId: "waiting-before-restart",
+            provider: "native",
+          },
+          {
+            status: "failed",
+            threadId: "failed-before-restart",
+            provider: "native",
+            message: "prepare submit failed",
+          },
+        ],
+      },
+      ["requester"],
+    );
+  assert.deepEqual(
+    participants,
+    [
+      { threadId: "participant-a", turnId: "turn-a" },
+      { threadId: "participant-b", turnId: "turn-b" },
+    ],
+  );
+  assert.deepEqual(
+    participantsFromSealedPrepareReport(
+      {
+        status: "prepared",
+        sealed: true,
+        threads: [
+          {
+            status: "no_active_turn",
+            threadId: "final-before-restart",
+            provider: "native",
+          },
+        ],
+      },
+      [],
+    ),
+    [],
+  );
+  const delivered = [];
+  const result = await deliverRestartParticipantsSettled({
+    autoResumeCoordinator: {
+      async deliverRestartParticipantRecovery(participant) {
+        delivered.push(participant);
+        return { delivered: true, threadId: participant.threadId };
+      },
+    },
+    participants,
+    recoveryOccurrenceId: "runtime-restart:r1",
+  });
+  assert.deepEqual(delivered, [
+    {
+      threadId: "participant-a",
+      turnId: "turn-a",
+      recoveryOccurrenceId: "runtime-restart:r1",
+    },
+    {
+      threadId: "participant-b",
+      turnId: "turn-b",
+      recoveryOccurrenceId: "runtime-restart:r1",
+    },
+  ]);
+  assert.deepEqual(result.resumedThreadIds, [
+    "participant-a",
+    "participant-b",
+  ]);
+});
+
+test("malformed historical interrupted participants fail retryably without invented ids", () => {
+  assert.throws(
+    () =>
+      participantsFromSealedPrepareReport({
+        status: "prepared",
+        sealed: true,
+        threads: [
+          {
+            status: "interrupted",
+            threadId: "participant-a",
+            provider: "native",
+          },
+        ],
+      }),
+    (error) => {
+      assert.equal(
+        error.reason,
+        "runtime_restart_participant_recovery_failed",
+      );
+      assert.deepEqual(error.failedThreadIds, ["participant-a"]);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      participantsFromSealedPrepareReport({
+        status: "prepared",
+        sealed: true,
+        threads: [
+          {
+            status: "interrupted",
+            provider: "native",
+            turnId: "turn-without-thread",
+          },
+        ],
+      }),
+    (error) => {
+      assert.equal(
+        error.reason,
+        "runtime_restart_participant_recovery_failed",
+      );
+      assert.deepEqual(error.failedThreadIds, []);
+      return true;
+    },
+  );
+  for (const prepareReport of [
+    { status: "prepared", sealed: true, threads: null },
+    {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "unknown",
+          threadId: "participant-unknown",
+          provider: "native",
+        },
+      ],
+    },
+    {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "interrupted",
+          threadId: "participant-duplicate",
+          provider: "native",
+          turnId: "turn-1",
+        },
+        {
+          status: "interrupted",
+          threadId: "participant-duplicate",
+          provider: "native",
+          turnId: "turn-2",
+        },
+      ],
+    },
+  ]) {
+    assert.throws(
+      () => participantsFromSealedPrepareReport(prepareReport),
+      (error) => {
+        assert.equal(
+          error.reason,
+          "runtime_restart_participant_recovery_failed",
+        );
+        return true;
+      },
+    );
+  }
 });
 
 test("durable requester sender uses the effective notification turn for active steer", async () => {

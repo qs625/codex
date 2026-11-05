@@ -1892,7 +1892,7 @@ impl ThreadServiceState {
         {
             return thread_service_api::RuntimeRestartPrepareReport {
                 status: RuntimeRestartPrepareStatus::Blocked,
-                sealed: true,
+                sealed: false,
                 threads: Vec::new(),
             };
         }
@@ -1903,9 +1903,12 @@ impl ThreadServiceState {
         )
         .await
         else {
+            self.restart_prepare_gate
+                .closed
+                .store(false, Ordering::Release);
             return thread_service_api::RuntimeRestartPrepareReport {
                 status: RuntimeRestartPrepareStatus::Blocked,
-                sealed: true,
+                sealed: false,
                 threads: Vec::new(),
             };
         };
@@ -1945,12 +1948,15 @@ impl ThreadServiceState {
             .iter()
             .map(|(id, thread)| (*id, Arc::clone(thread)))
             .collect();
-        let mut failed = false;
-        let mut in_flight_timeout = false;
-        let mut terminated = Vec::new();
+        let mut prepared_threads = Vec::with_capacity(threads.len());
         for (thread_id, thread) in threads {
-            let provider = "native".to_string();
             let turn_id = thread.codex.session.active_turn_id().await;
+            prepared_threads.push((thread_id, thread, turn_id));
+        }
+        let mut failed = false;
+        let mut submitted_threads = Vec::with_capacity(prepared_threads.len());
+        for (thread_id, thread, turn_id) in prepared_threads {
+            let provider = "native".to_string();
             let op = Op::RuntimeRestartPrepare {
                 turn_id: turn_id.clone(),
                 occurrence_id: request.occurrence_id.clone(),
@@ -1965,74 +1971,7 @@ impl ThreadServiceState {
                 provider: provider.clone(),
             };
             match thread.submit(op).await {
-                Ok(_) => {
-                    if tokio::time::timeout_at(deadline, thread.wait_until_terminated())
-                        .await
-                        .is_err()
-                    {
-                        failed = true;
-                        in_flight_timeout = true;
-                        outcomes.push(RuntimeRestartThreadOutcome::Failed {
-                            thread_id,
-                            provider,
-                            message: "timed out waiting for restart receipt flush".to_string(),
-                        });
-                        continue;
-                    }
-                    let receipt_found = if let Some(turn_id) = turn_id.as_ref() {
-                        thread
-                            .codex
-                            .session
-                            .display_rollout_items
-                            .lock()
-                            .await
-                            .iter()
-                            .any(|item| {
-                                matches!(
-                                    item,
-                                    RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                                        if event.turn_id.as_deref() == Some(turn_id.as_str())
-                                            && matches!(
-                                                &event.reason,
-                                                protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted {
-                                                    occurrence_id,
-                                                    activation_id,
-                                                    release_id,
-                                                    source_generation,
-                                                    ..
-                                                } if occurrence_id == &request.occurrence_id
-                                                    && activation_id == &request.activation_id
-                                                    && release_id == &request.release_id
-                                                    && source_generation == &request.source_generation
-                                            )
-                                )
-                            })
-                    } else {
-                        false
-                    };
-                    let outcome = match (turn_id, receipt_found) {
-                        (Some(turn_id), true) => RuntimeRestartThreadOutcome::Interrupted {
-                            thread_id,
-                            provider,
-                            turn_id,
-                        },
-                        (Some(_), false) => {
-                            failed = true;
-                            RuntimeRestartThreadOutcome::Failed {
-                                thread_id,
-                                provider,
-                                message: "active turn ended without a durable restart receipt"
-                                    .to_string(),
-                            }
-                        }
-                        _ => RuntimeRestartThreadOutcome::NoActiveTurn {
-                            thread_id,
-                            provider,
-                        },
-                    };
-                    terminated.push(thread_id);
-                    outcomes.push(outcome);
-                }
+                Ok(_) => submitted_threads.push((thread_id, thread, turn_id, provider)),
                 Err(err) => {
                     failed = true;
                     outcomes.push(RuntimeRestartThreadOutcome::Failed {
@@ -2043,14 +1982,70 @@ impl ThreadServiceState {
                 }
             }
         }
-        if failed && !in_flight_timeout {
-            let mut live = self.threads.write().await;
-            for thread_id in terminated {
-                live.remove(&thread_id);
+        for (thread_id, thread, turn_id, provider) in submitted_threads {
+            if tokio::time::timeout_at(deadline, thread.wait_until_terminated())
+                .await
+                .is_err()
+            {
+                failed = true;
+                outcomes.push(RuntimeRestartThreadOutcome::Failed {
+                    thread_id,
+                    provider,
+                    message: "timed out waiting for restart receipt flush".to_string(),
+                });
+                continue;
             }
-            self.restart_prepare_gate
-                .closed
-                .store(false, Ordering::Release);
+            let receipt_found = if let Some(turn_id) = turn_id.as_ref() {
+                thread
+                    .codex
+                    .session
+                    .display_rollout_items
+                    .lock()
+                    .await
+                    .iter()
+                    .any(|item| {
+                        matches!(
+                            item,
+                            RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                                if event.turn_id.as_deref() == Some(turn_id.as_str())
+                                    && matches!(
+                                        &event.reason,
+                                        protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted {
+                                            occurrence_id,
+                                            activation_id,
+                                            release_id,
+                                            source_generation,
+                                            ..
+                                        } if occurrence_id == &request.occurrence_id
+                                            && activation_id == &request.activation_id
+                                            && release_id == &request.release_id
+                                            && source_generation == &request.source_generation
+                                    )
+                        )
+                    })
+            } else {
+                false
+            };
+            let outcome = match (turn_id, receipt_found) {
+                (Some(turn_id), true) => RuntimeRestartThreadOutcome::Interrupted {
+                    thread_id,
+                    provider,
+                    turn_id,
+                },
+                (Some(_), false) => {
+                    failed = true;
+                    RuntimeRestartThreadOutcome::Failed {
+                        thread_id,
+                        provider,
+                        message: "active turn ended without a durable restart receipt".to_string(),
+                    }
+                }
+                _ => RuntimeRestartThreadOutcome::NoActiveTurn {
+                    thread_id,
+                    provider,
+                },
+            };
+            outcomes.push(outcome);
         }
         thread_service_api::RuntimeRestartPrepareReport {
             status: if failed {
@@ -2058,7 +2053,7 @@ impl ThreadServiceState {
             } else {
                 RuntimeRestartPrepareStatus::Prepared
             },
-            sealed: !failed || in_flight_timeout,
+            sealed: true,
             threads: outcomes,
         }
     }

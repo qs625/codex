@@ -1239,8 +1239,11 @@ function normalizePrepareReport(report) {
   if (status !== "prepared" && status !== "blocked") {
     throw new Error("Runtime restart prepare report has an invalid status");
   }
-  const threads = Array.isArray(report?.threads)
-    ? report.threads.map((outcome) => {
+  if (!Array.isArray(report?.threads)) {
+    throw new Error("Runtime restart prepare report threads must be an array");
+  }
+  const seenThreadIds = new Set();
+  const threads = report.threads.map((outcome) => {
         const outcomeStatus = normalizeString(outcome?.status);
         const threadId = normalizeString(
           outcome?.threadId ?? outcome?.thread_id,
@@ -1249,23 +1252,42 @@ function normalizePrepareReport(report) {
         if (!outcomeStatus || !threadId || !provider) {
           throw new Error("Runtime restart prepare report has an invalid outcome");
         }
+        if (
+          outcomeStatus !== "interrupted" &&
+          outcomeStatus !== "no_active_turn" &&
+          outcomeStatus !== "unsupported_external" &&
+          outcomeStatus !== "failed"
+        ) {
+          throw new Error(
+            "Runtime restart prepare report has an invalid outcome status",
+          );
+        }
+        const turnId = normalizeString(outcome?.turnId ?? outcome?.turn_id);
+        if (outcomeStatus === "interrupted" && (!turnId || provider !== "native")) {
+          throw new Error(
+            "Runtime restart interrupted outcome requires native provider and turn id",
+          );
+        }
+        if (seenThreadIds.has(threadId)) {
+          throw new Error(
+            "Runtime restart prepare report has duplicate thread outcomes",
+          );
+        }
+        const message = normalizeString(outcome?.message);
+        if (outcomeStatus === "failed" && !message) {
+          throw new Error(
+            "Runtime restart failed outcome requires a message",
+          );
+        }
+        seenThreadIds.add(threadId);
         return {
           status: outcomeStatus,
           threadId,
           provider,
-          ...(normalizeString(outcome?.turnId ?? outcome?.turn_id)
-            ? {
-                turnId: normalizeString(
-                  outcome?.turnId ?? outcome?.turn_id,
-                ),
-              }
-            : {}),
-          ...(normalizeString(outcome?.message)
-            ? { message: normalizeString(outcome.message) }
-            : {}),
+          ...(turnId ? { turnId } : {}),
+          ...(message ? { message } : {}),
         };
-      })
-    : [];
+      });
   return { status, sealed: report?.sealed === true, threads };
 }
 

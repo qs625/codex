@@ -196,6 +196,7 @@ const {
   deliverRestartParticipantsSettled,
   hasDurableRuntimeRestartRecovery,
   mergeAutoResumeResults,
+  participantsFromSealedPrepareReport,
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
@@ -4446,7 +4447,11 @@ async function recoverRuntimeRestartRecord(record) {
 async function recoverRuntimeRestartParticipants(record) {
   const { recoveryOccurrenceId, requesterThreadIds } =
     runtimeRestartRecoveryTargets(record);
-  if (record?.prepareReport?.sealed !== true) {
+  const participants = participantsFromSealedPrepareReport(
+    record?.prepareReport,
+    requesterThreadIds,
+  );
+  if (participants.length === 0) {
     return {
       resumedThreadIds: [],
       reconciledThreadIds: [],
@@ -4455,39 +4460,10 @@ async function recoverRuntimeRestartParticipants(record) {
       errors: [],
       focusThreadId: null,
     };
-  }
-  const interruptedOutcomes = Array.isArray(record?.prepareReport?.threads)
-    ? record.prepareReport.threads.filter(
-        (outcome) =>
-          outcome?.status === "interrupted" &&
-          outcome.provider === "native" &&
-          outcome.threadId &&
-          outcome.turnId,
-      )
-    : [];
-  if (interruptedOutcomes.length === 0) {
-    return {
-      resumedThreadIds: [],
-      reconciledThreadIds: [],
-      skippedThreadIds: [],
-      failedThreadIds: [],
-      errors: [],
-      focusThreadId: null,
-    };
-  }
-  const requesterIds = new Set(requesterThreadIds);
-  const participants = new Map();
-  for (const outcome of interruptedOutcomes) {
-    if (!requesterIds.has(outcome.threadId)) {
-      participants.set(outcome.threadId, outcome.turnId);
-    }
   }
   return deliverRestartParticipantsSettled({
     autoResumeCoordinator: getAutoResumeCoordinator(),
-    participants: [...participants].map(([threadId, turnId]) => ({
-      threadId,
-      turnId,
-    })),
+    participants,
     recoveryOccurrenceId,
   });
 }
