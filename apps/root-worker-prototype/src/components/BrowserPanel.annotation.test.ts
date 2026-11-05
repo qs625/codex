@@ -152,6 +152,7 @@ test("projects a bounded browser selection without raw DOM", () => {
     generation: 3,
     url: "https://example.com/dashboard",
     selectionId: "tab-1:3:1",
+    selectorHint: "#save",
     element: {
       tag: "button",
       role: "button",
@@ -169,14 +170,14 @@ test("projects a bounded browser selection without raw DOM", () => {
   assert.deepEqual(selection, {
     id: "tab-1:3:1",
     summary: "Save",
-    selectorHint: "button#save.primary.compact",
+    selectorHint: "#save",
     role: "button",
     bounds: { x: 10.4, y: 20.6, width: 100.2, height: 32.8 },
   });
   assert.equal("element" in selection, false);
 });
 
-test("browser selector hints escape special id and class characters", () => {
+test("browser selection preserves the exact bounded preload locator", () => {
   const selection = browserAnnotationSelectionFromEvent({
     version: 1,
     type: "selected",
@@ -184,6 +185,7 @@ test("browser selector hints escape special id and class characters", () => {
     generation: 3,
     url: "https://example.com/dashboard",
     selectionId: "tab-1:3:2",
+    selectorHint: "#radix\\:menu",
     element: {
       tag: "button",
       role: "button",
@@ -199,8 +201,18 @@ test("browser selector hints escape special id and class characters", () => {
 
   assert.equal(
     selection.selectorHint,
-    "button#radix\\3a menu.sm\\3a hover\\3a bg-blue\\2f 50.compact",
+    "#radix\\:menu",
   );
+});
+
+test("renderer consumes the typed preload locator without guessing from descriptors", () => {
+  const source = readFileSync(
+    fileURLToPath(new URL("../lib/browserAnnotation.ts", import.meta.url)),
+    "utf8",
+  );
+  assert.match(source, /selectorHint: event\.selectorHint\.slice\(0, 300\)/);
+  assert.doesNotMatch(source, /function browserAnnotationSelectorHint/);
+  assert.doesNotMatch(source, /attributes\.class[\s\S]*selectorHint/);
 });
 
 test("Browser exposes one popup editor and a read-only thread binding", () => {
@@ -227,6 +239,14 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   assert.doesNotMatch(panelSource, /className="browser-annotation-composer"/);
   assert.doesNotMatch(panelSource, /<select[\s\S]*Choose a thread/);
   assert.match(panelSource, /className="browser-thread-binding"/);
+  assert.match(
+    panelSource,
+    /const activeRelatedThreadId = activeTab\?\.threadId \?\? null/,
+  );
+  assert.match(
+    panelSource,
+    /browserTabId: tab\.id,[\s\S]*threadId: tab\.threadId \?\? null/,
+  );
   assert.match(panelSource, /data-thread-id=\{activeRelatedThreadId \?\? ""\}/);
   assert.match(
     panelSource,

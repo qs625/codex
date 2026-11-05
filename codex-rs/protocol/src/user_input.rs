@@ -252,7 +252,35 @@ impl From<std::ops::Range<usize>> for ByteRange {
 
 #[cfg(test)]
 mod tests {
+    use super::ConversationAnnotationInput;
     use super::ConversationAnnotationSelection;
+    use super::ConversationAnnotationSource;
+
+    #[test]
+    fn browser_annotation_prompt_preserves_exact_css_locator() {
+        let selector = "main > section:nth-of-type(2) > button[aria-label=\"Save\"]";
+        let prompt = ConversationAnnotationInput {
+            id: "annotation-1".to_string(),
+            destination_thread_id: "thread-origin".to_string(),
+            source: ConversationAnnotationSource::BrowserDom {
+                annotation_session_id: "tab-1:3".to_string(),
+                browser_tab_id: "tab-1".to_string(),
+                page_url: "https://example.com".to_string(),
+                page_title: "Example".to_string(),
+            },
+            comment: "Fix this action".to_string(),
+            selections: vec![ConversationAnnotationSelection::BrowserDom {
+                id: "selection-1".to_string(),
+                summary: "Save".to_string(),
+                selector_hint: selector.to_string(),
+                role: Some("button".to_string()),
+            }],
+        }
+        .prompt_text();
+
+        assert!(prompt.contains(&format!("selector={selector}")));
+        assert!(prompt.contains("Destination: thread-origin"));
+    }
 
     #[test]
     fn legacy_app_dom_selection_defaults_new_identity_fields_safely() {

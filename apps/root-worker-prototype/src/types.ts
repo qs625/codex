@@ -640,6 +640,7 @@ export type BootstrapResponse = {
   workspace: string;
   threads: Thread[];
   materializedSelfThreadId?: string | null;
+  selfProjectThreadId?: string | null;
   autoResume?: {
     resumedThreadIds: string[];
     skippedThreadIds: string[];

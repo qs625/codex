@@ -335,6 +335,7 @@ type BrowserAnnotationSelectedEvent = {
   generation: number;
   url: string;
   selectionId: string;
+  selectorHint: string;
   action?: "prompt" | "send";
   comment?: string;
   element: BrowserAnnotationElement;
@@ -390,7 +391,7 @@ export function browserAnnotationSelectionFromEvent(
   return {
     id,
     summary: browserAnnotationElementSummary(event.element),
-    selectorHint: browserAnnotationSelectorHint(event.element),
+    selectorHint: event.selectorHint.slice(0, 300),
     role: event.element.role,
     bounds: event.element.rect,
   };
@@ -403,40 +404,4 @@ function browserAnnotationElementSummary(element: BrowserAnnotationElement) {
     element.text ||
     `<${element.tag}>`
   ).slice(0, 160);
-}
-
-function browserAnnotationSelectorHint(element: BrowserAnnotationElement) {
-  const tag = /^[a-z][a-z0-9-]*$/i.test(element.tag) ? element.tag : "*";
-  const fragments = [
-    element.attributes.id
-      ? `#${escapeCssIdentifier(element.attributes.id)}`
-      : "",
-    ...(element.attributes.class ?? "")
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((token) => `.${escapeCssIdentifier(token)}`),
-  ];
-  let selector = tag;
-  for (const fragment of fragments) {
-    if (selector.length + fragment.length > 300) break;
-    selector += fragment;
-  }
-  return selector;
-}
-
-function escapeCssIdentifier(value: string) {
-  return Array.from(value, (character, index) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    const safe =
-      /[a-z0-9_-]/i.test(character) &&
-      !(
-        /[0-9]/.test(character) &&
-        (index === 0 || (index === 1 && value[0] === "-"))
-      );
-    if (safe && !(value.length === 1 && character === "-")) {
-      return character;
-    }
-    return `\\${codePoint.toString(16)} `;
-  }).join("");
 }

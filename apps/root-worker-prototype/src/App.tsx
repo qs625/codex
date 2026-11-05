@@ -340,7 +340,7 @@ function workspaceTabForBrowser(
     subtitle: tab?.url ?? null,
     browserTabId: tab?.browserTabId ?? null,
     url: tab?.url ?? null,
-    threadId: tab?.threadId ?? threadId,
+    threadId: tab ? (tab.threadId ?? null) : threadId,
   };
 }
 
@@ -430,6 +430,7 @@ function App() {
     () => new Set(),
   );
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [selfThreadId, setSelfThreadId] = useState<string | null>(null);
   const [latestPlansByThreadId, setLatestPlansByThreadId] = useState<
     Record<string, ThreadPlanUpdate>
   >({});
@@ -518,6 +519,7 @@ function App() {
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const [browserNavigationRequest, setBrowserNavigationRequest] = useState<{
     disposition: "new-tab";
+    threadId: string | null;
     url: string;
     token: number;
   } | null>(null);
@@ -608,6 +610,21 @@ function App() {
   const selectedComposerDraft = getComposerDraft(
     composerDraftsByThreadId,
     selectedThreadId,
+  );
+  const selfComposerDraft = getComposerDraft(
+    composerDraftsByThreadId,
+    selfThreadId,
+  );
+  const browserAnnotationDrafts = useMemo(
+    () =>
+      Object.values(composerDraftsByThreadId).flatMap(
+        (draft) =>
+          draft.annotations?.filter(
+            (annotation): annotation is BrowserAnnotationDraft =>
+              annotation.source.type === "browser_dom",
+          ) ?? [],
+      ),
+    [composerDraftsByThreadId],
   );
   const selectedThread = useMemo(
     () =>
@@ -1265,6 +1282,7 @@ function App() {
         runtimeRestartProgressFromBootstrap(payload.expectedRestart),
       );
       const normalizedThreads = payload.threads.map(normalizeThreadSnapshot);
+      setSelfThreadId(payload.selfProjectThreadId ?? null);
       setThreadTreeExpansionPreferences((current) => {
         const next = reconcileThreadTreeExpansionPreferences(
           current,
@@ -2917,6 +2935,7 @@ function App() {
     browserNavigationRequestTokenRef.current += 1;
     setBrowserNavigationRequest({
       disposition: "new-tab",
+      threadId: selectedThreadIdRef.current,
       url,
       token: browserNavigationRequestTokenRef.current,
     });
@@ -3747,10 +3766,11 @@ function App() {
     [closingWorkspaceTerminalTabIds, workspaceTabs],
   );
   const appAnnotation = useAppAnnotationController({
-    threadId: selectedThreadId,
+    threadId: selfThreadId,
+    threadPath: "/self",
     onAddToPrompt: addAnnotationToPrompt,
     onSendNow: sendConversationAnnotation,
-    draftAnnotations: selectedComposerDraft.annotations ?? [],
+    draftAnnotations: selfComposerDraft.annotations ?? [],
     reopenRequest: appAnnotationReopenRequest,
     confirmedConsumption: appAnnotationConfirmedConsumption,
   });
@@ -4148,15 +4168,7 @@ function App() {
                   }
                   onSendBrowserAnnotation={sendConversationAnnotation}
                   reopenAnnotationRequest={browserAnnotationReopenRequest}
-                  draftBrowserAnnotations={
-                    getComposerDraft(
-                      composerDraftsByThreadId,
-                      activeWorkspaceTab.threadId ?? null,
-                    ).annotations?.filter(
-                      (annotation): annotation is BrowserAnnotationDraft =>
-                        annotation.source.type === "browser_dom",
-                    ) ?? []
-                  }
+                  draftBrowserAnnotations={browserAnnotationDrafts}
                   onWorkspaceBrowserTabBound={(tab) =>
                     bindWorkspaceBrowserTab(activeWorkspaceTab.id, tab)
                   }
@@ -4249,12 +4261,7 @@ function App() {
             }
             onSendBrowserAnnotation={sendConversationAnnotation}
             browserAnnotationReopenRequest={browserAnnotationReopenRequest}
-            draftBrowserAnnotations={
-              selectedComposerDraft.annotations?.filter(
-                (annotation): annotation is BrowserAnnotationDraft =>
-                  annotation.source.type === "browser_dom",
-              ) ?? []
-            }
+            draftBrowserAnnotations={browserAnnotationDrafts}
             onOpenBrowserTabInWorkspace={openBrowserInWorkspace}
             onBrowserTabIdsChange={pruneMissingWorkspaceBrowserTabs}
             onOpenTerminalTabInWorkspace={openTerminalInWorkspace}

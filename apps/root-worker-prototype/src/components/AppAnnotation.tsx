@@ -46,6 +46,7 @@ function isAppDomAnnotationDraft(
 
 export function useAppAnnotationController({
   threadId,
+  threadPath,
   onAddToPrompt,
   onSendNow,
   draftAnnotations,
@@ -53,6 +54,7 @@ export function useAppAnnotationController({
   confirmedConsumption,
 }: {
   threadId: string | null;
+  threadPath: string;
   onAddToPrompt: (
     draft: AppDomAnnotationDraft,
   ) => void | Promise<void>;
@@ -598,6 +600,9 @@ export function useAppAnnotationController({
         >
           <span className="app-annotation-editor-arrow" aria-hidden="true" />
           <div className="app-annotation-editor-content">
+            <div className="app-annotation-editor-thread">
+              Thread: {threadPath}
+            </div>
             <div className="app-annotation-editor-summary">
               #{currentRecord.selection.ordinal} ·{" "}
               {currentRecord.selection.summary}

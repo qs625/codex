@@ -81,6 +81,7 @@ test("selected descriptors are bounded and only preserve allowlisted attributes"
     action: "prompt",
     generation: 7,
     selectionId: "selection-7",
+    selectorHint: `main > ${"x".repeat(400)}`,
     url: `https://example.com/${"u".repeat(3_000)}`,
     element: {
       tag: "BUTTON",
@@ -105,6 +106,7 @@ test("selected descriptors are bounded and only preserve allowlisted attributes"
 
   assert.equal(normalized.url.length, 2_048);
   assert.equal(normalized.selectionId, "selection-7");
+  assert.equal(normalized.selectorHint.length, 300);
   assert.equal(normalized.element.tag, "button");
   assert.equal(normalized.element.text.length, 512);
   assert.deepEqual(Object.keys(normalized.element.attributes), ["id", "title"]);
@@ -160,6 +162,7 @@ test("annotation event normalization rejects malformed payloads", () => {
       generation: 2,
       url: "https://example.com/",
       selectionId: "2:1",
+      selectorHint: "main > button:nth-of-type(2)",
       action: "prompt",
       comment: "x".repeat(2_000),
       element: {
@@ -176,6 +179,7 @@ test("annotation event normalization rejects malformed payloads", () => {
       generation: 2,
       url: "https://example.com/",
       selectionId: "2:1",
+      selectorHint: "button",
       action: "invalid",
       element: {
         tag: "button",
@@ -262,13 +266,21 @@ test("browser page preload is isolated, top-frame-only, bounded, and has no raw 
   assert.match(source, /MAX_TEXT_LENGTH = 512/);
   assert.match(source, /attachShadow\(\{ mode: "closed" \}\)/);
   assert.match(source, /new MutationObserver\(scheduleOverlayUpdate\)/);
+  assert.match(
+    source,
+    /browserAnnotationSelectorHint\(event\.target, \{[\s\S]*document,[\s\S]*overlayHost/,
+  );
+  assert.match(source, /selectorHint,[\s\S]*element: describeElement/);
   assert.doesNotMatch(
     source,
-    /contextBridge|exposeInMainWorld|executeJavaScript/,
+    /contextBridge|exposeInMainWorld|executeJavaScript|XPath|outerHTML/,
   );
-  assert.doesNotMatch(source, /innerHTML|outerHTML/);
+  assert.doesNotMatch(source, /innerHTML/);
   assert.doesNotMatch(source, /require\("\.\/browserPageAnnotation\.cjs"\)/);
-  assert.match(source, /if \(!selectionId \|\| !element\) \{/);
+  assert.match(
+    source,
+    /if \(!selectionId \|\| !element \|\| !selectorHint\) \{/,
+  );
   assert.doesNotMatch(source, /!selectionId \|\| !element \|\| !comment/);
 });
 
@@ -394,6 +406,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     join(__dirname, "browserPagePreload.cjs"),
     "utf8",
   );
+  const locatorModule = require("./browserAnnotationLocator.cjs");
 
   vm.runInNewContext(preloadSource, {
     Element: FakeElement,
@@ -408,8 +421,11 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
       return frames.length;
     },
     require(specifier) {
-      assert.equal(specifier, "electron");
-      return { ipcRenderer };
+      if (specifier === "electron") {
+        return { ipcRenderer };
+      }
+      assert.equal(specifier, "./browserAnnotationLocator.cjs");
+      return locatorModule;
     },
     window,
   });

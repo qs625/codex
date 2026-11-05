@@ -961,6 +961,7 @@ ipcMain.handle("codex:bootstrap", async () => {
     workspace: defaultWorkspace,
     threads: listResult.threads,
     materializedSelfThreadId: listResult.materializedSelfThreadId,
+    selfProjectThreadId: listResult.selfProjectThreadId,
     autoResume: {
       resumedThreadIds: [],
       skippedThreadIds: [],
@@ -1270,6 +1271,10 @@ ipcMain.handle("codex:browser:newTab", async (event, targetOrOptions) => {
       : { target: targetOrOptions, activate: true };
   const target = options.target;
   const activate = options.activate !== false;
+  const threadId =
+    typeof options.threadId === "string" && options.threadId.trim()
+      ? options.threadId
+      : null;
   const normalized =
     typeof target === "string" && target.trim()
       ? normalizeBrowserTarget(target)
@@ -1284,7 +1289,7 @@ ipcMain.handle("codex:browser:newTab", async (event, targetOrOptions) => {
   const tab = normalized.url
     ? await createBrowserPanelTabWithNavigation(
         panel,
-        { activate, surfaceId, target: normalized.url },
+        { activate, surfaceId, target: normalized.url, threadId },
         {
           closeTab: closeBrowserPanelTab,
           createTab: createBrowserPanelTab,
@@ -1292,7 +1297,7 @@ ipcMain.handle("codex:browser:newTab", async (event, targetOrOptions) => {
           selectTab: selectBrowserPanelTab,
         },
       )
-    : await createBrowserPanelTab(panel, { activate });
+    : await createBrowserPanelTab(panel, { activate, threadId });
   return browserPanelState(panel);
 });
 
@@ -2790,6 +2795,7 @@ function browserPanelState(panel) {
 
 function emptyBrowserPanelTabState() {
   return {
+    threadId: null,
     url: null,
     title: null,
     loading: false,
@@ -2801,7 +2807,7 @@ function emptyBrowserPanelTabState() {
 
 async function createBrowserPanelTab(
   panel,
-  { url = null, activate = true } = {},
+  { url = null, activate = true, threadId = null } = {},
 ) {
   const tab = await createBrowserPanelTabLifecycle(
     panel,
@@ -2816,7 +2822,10 @@ async function createBrowserPanelTab(
         return {
           id: `browser-tab-${++browserPanelTabCounter}`,
           view,
-          state: emptyBrowserPanelTabState(),
+          state: {
+            ...emptyBrowserPanelTabState(),
+            threadId,
+          },
           allowNextAboutBlankNavigation: false,
           initialNavigationBootstrapped: false,
           navigationSequence: 0,
@@ -3012,6 +3021,7 @@ function bindBrowserPanelTab(panel, tab) {
       void createBrowserPanelTab(panel, {
         url: normalized.url,
         activate: true,
+        threadId: tab.state.threadId,
       })
         .then(() => sendBrowserPanelState(panel))
         .catch((error) => {
