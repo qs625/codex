@@ -911,7 +911,10 @@ test("runtime restart keeps the child running when response omits prepare report
   };
 
   const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: { occurrenceId: "restart-1" },
+    runtimeRestart: {
+      occurrenceId: "restart-1",
+      sourceGeneration: '{"releaseId":"release-old","pid":41,"startIdentity":9}',
+    },
     beforeStop: async () => {
       prepareReports += 1;
     },
@@ -923,12 +926,38 @@ test("runtime restart keeps the child running when response omits prepare report
   assert.equal(prepareReports, 0);
 });
 
-test("runtime restart persists the prepare report before stopping the child", async () => {
-  const events = [];
+test("runtime restart fails closed without exact active source generation", async () => {
   const client = new AppServerClient({ autoStart: false });
   client.child = { pid: 11, exitCode: null };
   client.request = async () => {
+    throw new Error("shutdown request must not be sent");
+  };
+  client.stopChildProcess = async () => {
+    throw new Error("child must remain running");
+  };
+
+  for (const sourceGeneration of [undefined, null, "", "   "]) {
+    const result = await client.gracefulShutdown("capsule switch", {
+      runtimeRestart: {
+        occurrenceId: "restart-1",
+        sourceGeneration,
+      },
+      beforeStop: async () => {},
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.sealed, false);
+    assert.match(result.reason, /requires the exact active source generation/);
+  }
+});
+
+test("runtime restart persists the prepare report before stopping the child", async () => {
+  const events = [];
+  const requests = [];
+  const client = new AppServerClient({ autoStart: false });
+  client.child = { pid: 11, exitCode: null };
+  client.request = async (method, params) => {
     events.push("request");
+    requests.push([method, params]);
     return {
       shutdown: true,
       runtimeRestart: { status: "prepared", sealed: true, threads: [] },
@@ -940,7 +969,12 @@ test("runtime restart persists the prepare report before stopping the child", as
   };
 
   const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: { occurrenceId: "restart-1" },
+    runtimeRestart: {
+      occurrenceId: "restart-1",
+      activationId: "activation-1",
+      releaseId: "release-new",
+      sourceGeneration: '{"releaseId":"release-old","pid":41,"startIdentity":9}',
+    },
     beforeStop: async () => {
       events.push("persist-start");
       await Promise.resolve();
@@ -950,6 +984,21 @@ test("runtime restart persists the prepare report before stopping the child", as
 
   assert.equal(result.ok, true);
   assert.equal(result.sealed, true);
+  assert.deepEqual(requests, [
+    [
+      "client/lifecycle/shutdown",
+      {
+        reason: "capsule switch",
+        runtimeRestart: {
+          occurrenceId: "restart-1",
+          activationId: "activation-1",
+          releaseId: "release-new",
+          sourceGeneration:
+            '{"releaseId":"release-old","pid":41,"startIdentity":9}',
+        },
+      },
+    ],
+  ]);
   assert.deepEqual(events, [
     "request",
     "persist-start",
@@ -994,7 +1043,9 @@ test("sealed restart stops the child when prepare report persistence fails", asy
   };
 
   const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: {},
+    runtimeRestart: {
+      sourceGeneration: '{"releaseId":"release-old","pid":41,"startIdentity":9}',
+    },
     beforeStop: async () => {
       throw new Error("persist failed");
     },
@@ -1019,7 +1070,10 @@ test("nonsealed blocked restart does not stop after persistence failure", async 
 
   await assert.rejects(
     client.gracefulShutdown("capsule switch", {
-      runtimeRestart: {},
+      runtimeRestart: {
+        sourceGeneration:
+          '{"releaseId":"release-old","pid":41,"startIdentity":9}',
+      },
       beforeStop: async () => {
         throw new Error("persist failed");
       },

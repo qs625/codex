@@ -3,9 +3,78 @@ const test = require("node:test");
 
 const {
   RUNTIME_LAUNCHER_MAX_BUFFER_BYTES,
+  canonicalActiveSourceGeneration,
   createRuntimeLauncher,
   invokeLauncher,
 } = require("./runtimeLauncher.cjs");
+
+test("runtime launcher canonicalizes the exact selected direct child generation", () => {
+  const status = {
+    control: {
+      selected: {
+        kind: "external",
+        capsule: { releaseId: "release-old" },
+      },
+      directChild: {
+        releaseId: "release-old",
+        pid: 41,
+        startIdentity: 1_700_000_000_000_000,
+      },
+    },
+  };
+
+  assert.equal(
+    canonicalActiveSourceGeneration(status, 41),
+    '{"releaseId":"release-old","pid":41,"startIdentity":1700000000000000}',
+  );
+});
+
+test("runtime launcher rejects ambiguous or invalid active generations", () => {
+  const selected = {
+    kind: "external",
+    capsule: { releaseId: "release-old" },
+  };
+  for (const directChild of [
+    null,
+    { releaseId: "release-other", pid: 41, startIdentity: 9 },
+    { releaseId: "release-old", pid: 0, startIdentity: 9 },
+    { releaseId: "release-old", pid: 41, startIdentity: 0 },
+  ]) {
+    assert.throws(
+      () =>
+        canonicalActiveSourceGeneration(
+          {
+            control: { selected, directChild },
+          },
+          41,
+        ),
+      /active payload generation|process identity/,
+    );
+  }
+});
+
+test("runtime launcher rejects another Host with the same selected release", () => {
+  assert.throws(
+    () =>
+      canonicalActiveSourceGeneration(
+        {
+          control: {
+            selected: {
+              kind: "external",
+              capsule: { releaseId: "release-old" },
+            },
+            directChild: {
+              releaseId: "release-old",
+              pid: 42,
+              startIdentity: 9,
+            },
+          },
+        },
+        41,
+      ),
+    /does not match this Host process identity/,
+  );
+});
 
 test("runtime launcher adapter selects a complete Capsule without status CAS", () => {
   const calls = [];

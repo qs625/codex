@@ -411,6 +411,7 @@ const installedArtifactUpdateLifecycle =
                 occurrenceId: restart.occurrenceId,
                 activationId: restart.activationId,
                 releaseId: restart.releaseId,
+                sourceGeneration: restart.sourceGeneration,
               },
               beforeStop: (response) =>
                 restart.markRuntimeRestartPrepared?.(

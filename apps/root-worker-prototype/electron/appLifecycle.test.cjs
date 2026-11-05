@@ -475,6 +475,13 @@ function readComputerUseHelperExecutable(appPath) {
 
 async function persistRuntimeRestartPrepareReport() {}
 
+const TEST_SOURCE_GENERATION =
+  '{"releaseId":"release-old","pid":41,"startIdentity":1700000000000000}';
+
+function activeSourceGeneration() {
+  return TEST_SOURCE_GENERATION;
+}
+
 test("installed update awaits async app exit after app-server shutdown", async () => {
   const events = [];
   const exits = [];
@@ -487,6 +494,7 @@ test("installed update awaits async app exit after app-server shutdown", async (
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         events.push({ type: "select", request });
@@ -508,7 +516,11 @@ test("installed update awaits async app exit after app-server shutdown", async (
       };
     },
     async gracefulShutdownAppServer(reason, restart) {
-      events.push({ type: "shutdown", reason });
+      events.push({
+        type: "shutdown",
+        reason,
+        sourceGeneration: restart.sourceGeneration,
+      });
       await restart.markRuntimeRestartPrepared({});
     },
     broadcastStatus(status) {
@@ -559,7 +571,11 @@ test("installed update awaits async app exit after app-server shutdown", async (
     },
   });
   assert.equal(events[2].status.lifecycle.phase, "shuttingDownAppServer");
-  assert.deepEqual(events[3], { type: "shutdown", reason: "update" });
+  assert.deepEqual(events[3], {
+    type: "shutdown",
+    reason: "update",
+    sourceGeneration: TEST_SOURCE_GENERATION,
+  });
   assert.deepEqual(events[5], {
     type: "select",
     request: {
@@ -603,6 +619,7 @@ test("installed update fails closed when durable prepare persistence is unavaila
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate() {
         selections += 1;
@@ -640,6 +657,73 @@ test("installed update fails closed when durable prepare persistence is unavaila
   assert.equal(exits, 0);
 });
 
+test("installed update fails closed when Launcher cannot prove the active source generation", async () => {
+  let shutdownCalls = 0;
+  let selections = 0;
+  let handoffMarkers = 0;
+  let exits = 0;
+  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
+    appExit() {
+      exits += 1;
+    },
+    async resolvePlan() {
+      return {};
+    },
+    runtimeLauncher: {
+      activeSourceGeneration() {
+        return "";
+      },
+      supported: true,
+      async selectCandidate() {
+        selections += 1;
+        return {
+          activationId: "candidate-1",
+          releaseId: "release-1",
+        };
+      },
+    },
+    async updateArtifacts() {
+      return {
+        ok: true,
+        activationId: "candidate-1",
+        releaseId: "release-1",
+      };
+    },
+    async gracefulShutdownAppServer() {
+      shutdownCalls += 1;
+      return { ok: true };
+    },
+  });
+
+  const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
+    async markExpectedRestartHandoffReady() {
+      handoffMarkers += 1;
+    },
+    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.relaunching, false);
+  assert.match(result.reason, /active source generation is unavailable/);
+  assert.equal(shutdownCalls, 0);
+  assert.equal(selections, 0);
+  assert.equal(handoffMarkers, 0);
+  assert.equal(exits, 0);
+});
+
+test("main forwards the Launcher source generation without rewriting it", () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+
+  assert.match(
+    mainSource,
+    /sourceGeneration:\s*restart\.sourceGeneration/,
+  );
+  assert.doesNotMatch(
+    mainSource,
+    /sourceGeneration:\s*JSON\.stringify\(restart\.sourceGeneration\)/,
+  );
+});
+
 test("unsealed app-server prepare failure leaves selection and Host untouched", async () => {
   let handoffMarkers = 0;
   let exits = 0;
@@ -652,6 +736,7 @@ test("unsealed app-server prepare failure leaves selection and Host untouched", 
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         selections += 1;
@@ -701,6 +786,7 @@ test("sealed prepare failure does not report relaunch when Host exit rejects", a
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         selections += 1;
@@ -749,6 +835,7 @@ test("sealed shutdown failure exits without selecting or marking handoff", async
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         selections += 1;
@@ -796,6 +883,7 @@ test("selected candidate does not report supervised relaunch when Host exit keep
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         return {
@@ -839,6 +927,7 @@ test("selection result mismatch exits after the app-server has stopped", async (
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         return {
@@ -885,6 +974,7 @@ test("handoff marker failure exits after immediate selection ownership", async (
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         return {
@@ -933,6 +1023,7 @@ test("selection failure removes the candidate and exits after app-server stop", 
       return {};
     },
     runtimeLauncher: {
+      activeSourceGeneration,
       supported: true,
       async selectCandidate() {
         throw new Error("invalid Capsule");
@@ -989,6 +1080,7 @@ test("selection failure does not replace the stable Computer Use helper", async 
         return {};
       },
       runtimeLauncher: {
+        activeSourceGeneration,
         supported: true,
         async selectCandidate() {
           throw new Error("launcher unavailable");
@@ -1075,6 +1167,7 @@ test("selected candidate installs stable Computer Use helper from selected artif
         return {};
       },
       runtimeLauncher: {
+        activeSourceGeneration,
         supported: true,
         async selectCandidate(request) {
           return {

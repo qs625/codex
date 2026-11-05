@@ -454,6 +454,20 @@ async function runInstalledArtifactUpdate({
         "durable Runtime restart prepare persistence is unavailable before Runtime Capsule selection",
       );
     }
+    if (typeof runtimeLauncher.activeSourceGeneration !== "function") {
+      throw new Error(
+        "Runtime launcher active source generation authority is unavailable before Runtime Capsule selection",
+      );
+    }
+    const sourceGeneration = runtimeLauncher.activeSourceGeneration();
+    if (
+      typeof sourceGeneration !== "string" ||
+      sourceGeneration.trim().length === 0
+    ) {
+      throw new Error(
+        "Runtime launcher active source generation is unavailable before Runtime Capsule selection",
+      );
+    }
     broadcastStatus?.({
       lifecycle: {
         type: "installedArtifactUpdate",
@@ -470,6 +484,7 @@ async function runInstalledArtifactUpdate({
         occurrenceId: `runtime-restart:${requestId}`,
         activationId: update.activationId,
         releaseId: update.releaseId,
+        sourceGeneration,
         markRuntimeRestartPrepared,
       },
     );
