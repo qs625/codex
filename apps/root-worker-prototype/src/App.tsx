@@ -3163,13 +3163,6 @@ function App() {
     void createBlankChatThread();
   }
 
-  const browserNativeModalOverlayActive =
-    isSelfCommandOpen ||
-    isSettingsOpen ||
-    isCreatingChatThread ||
-    (isToolInspectorOpen && selectedToolInspectorItem != null) ||
-    selectedAnnotationInspectorEntry != null;
-
   function handleGitDiffPreviewChange(state: GitDiffPreviewState) {
     setGitDiffPreview(state);
     if (!state.targetId) {
@@ -3761,6 +3754,13 @@ function App() {
     reopenRequest: appAnnotationReopenRequest,
     confirmedConsumption: appAnnotationConfirmedConsumption,
   });
+  const browserNativeModalOverlayActive =
+    isSelfCommandOpen ||
+    isSettingsOpen ||
+    isCreatingChatThread ||
+    (isToolInspectorOpen && selectedToolInspectorItem != null) ||
+    selectedAnnotationInspectorEntry != null ||
+    appAnnotation.overlayActive;
 
   return (
     <div className="app-shell" onPointerDown={dismissTreeMenu}>
