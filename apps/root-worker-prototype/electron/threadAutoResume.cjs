@@ -283,13 +283,44 @@ async function runRuntimeRecoveryFanout({
       ? expectedRestart.expectedThreadIds
       : [],
   );
+  const participantThreadIds = new Set(
+    (expectedRestart?.recoveryOutcomes ?? []).flatMap((outcome) =>
+      outcome?.kind === "participant_recovery_failed" &&
+      Array.isArray(outcome.failedThreadIds)
+        ? outcome.failedThreadIds
+        : [],
+    ),
+  );
   return autoResumeCoordinator.runAfterRuntimeRestartRecovery({
     hasDurableRestartRecovery,
     recoveryOccurrenceId,
     threads: recoveryThreads.filter(
-      (thread) => !requesterThreadIds.has(thread?.id),
+      (thread) =>
+        !requesterThreadIds.has(thread?.id) &&
+        !participantThreadIds.has(thread?.id),
     ),
     expectedRestart,
+  });
+}
+
+function hasTerminalRuntimeRestartOutcome(expectedRestart) {
+  const outcomes = Array.isArray(expectedRestart?.recoveryOutcomes)
+    ? expectedRestart.recoveryOutcomes
+    : [];
+  return outcomes.some((outcome) => {
+    if (
+      outcome?.kind === "selected_current" ||
+      outcome?.kind === "fallback" ||
+      outcome?.kind === "failed"
+    ) {
+      return true;
+    }
+    return (
+      outcome?.kind === "participant_recovery_failed" &&
+      hasTerminalRuntimeRestartOutcome({
+        recoveryOutcomes: [outcome.outcomeProof],
+      })
+    );
   });
 }
 
@@ -790,6 +821,7 @@ module.exports = {
   createThreadAutoResumeCoordinator,
   deliverRestartParticipantsSettled,
   hasDurableRuntimeRestartRecovery,
+  hasTerminalRuntimeRestartOutcome,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
   mergeAutoResumeResults,

@@ -195,6 +195,7 @@ const {
   createThreadAutoResumeCoordinator,
   deliverRestartParticipantsSettled,
   hasDurableRuntimeRestartRecovery,
+  hasTerminalRuntimeRestartOutcome,
   mergeAutoResumeResults,
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
@@ -4339,7 +4340,10 @@ function getBootstrapRuntimeRecovery() {
       );
     };
     const runFanout = ({ expectedRestart, listedThreads }) => {
-      if (expectedRestart?.recoveryOutcomes?.length > 0) {
+      if (
+        expectedRestart?.recoveryOutcomes?.length > 0 &&
+        !hasTerminalRuntimeRestartOutcome(expectedRestart)
+      ) {
         return Promise.resolve({
           resumedThreadIds: [],
           failedThreadIds: [],
