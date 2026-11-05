@@ -923,6 +923,9 @@ test("runtime restart stops the child only after prepared barrier ack", async ()
   };
 
   const result = await client.gracefulShutdown("capsule switch", {
+    legacyRuntimeRestart() {
+      throw new Error("new server must not request legacy generation");
+    },
     runtimeRestart: {},
   });
 
@@ -937,6 +940,124 @@ test("runtime restart stops the child only after prepared barrier ack", async ()
     ],
   ]);
   assert.deepEqual(events, ["request", "stop"]);
+});
+
+test("runtime restart retries once for the exact legacy source generation error", async () => {
+  const legacyRestart = {
+    occurrenceId: "runtime-restart:request-1",
+    activationId: "activation-1",
+    releaseId: "release-1",
+    sourceGeneration: '{"releaseId":"old","pid":11,"startIdentity":9}',
+  };
+  const requests = [];
+  let legacyFactoryCalls = 0;
+  const client = new AppServerClient({ autoStart: false });
+  client.child = { pid: 11, exitCode: null };
+  client.request = async (method, params) => {
+    requests.push([method, params]);
+    if (requests.length === 1) {
+      const error = new Error("legacy request shape required");
+      error.rpcCode = -32600;
+      error.rpcMessage =
+        "Invalid request: missing field `sourceGeneration`";
+      throw error;
+    }
+    return {
+      shutdown: true,
+      runtimeRestart: { status: "prepared" },
+    };
+  };
+  client.stopChildProcess = async () => ({ ok: true, forced: false });
+
+  const result = await client.gracefulShutdown("capsule switch", {
+    legacyRuntimeRestart() {
+      legacyFactoryCalls += 1;
+      return legacyRestart;
+    },
+    runtimeRestart: {},
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(legacyFactoryCalls, 1);
+  assert.deepEqual(requests, [
+    [
+      "client/lifecycle/shutdown",
+      { reason: "capsule switch", runtimeRestart: {} },
+    ],
+    [
+      "client/lifecycle/shutdown",
+      { reason: "capsule switch", runtimeRestart: legacyRestart },
+    ],
+  ]);
+});
+
+test("runtime restart does not retry other app-server request errors", async () => {
+  let legacyFactoryCalls = 0;
+  let requests = 0;
+  const client = new AppServerClient({ autoStart: false });
+  const child = { pid: 11, exitCode: null };
+  client.child = child;
+  client.request = async () => {
+    requests += 1;
+    const error = new Error("different invalid request");
+    error.rpcCode = -32600;
+    error.rpcMessage = "Invalid request: missing field `occurrenceId`";
+    throw error;
+  };
+
+  await assert.rejects(
+    client.gracefulShutdown("capsule switch", {
+      legacyRuntimeRestart() {
+        legacyFactoryCalls += 1;
+        return {};
+      },
+      runtimeRestart: {},
+    }),
+    /different invalid request/,
+  );
+
+  assert.equal(requests, 1);
+  assert.equal(legacyFactoryCalls, 0);
+  assert.equal(client.child, child);
+});
+
+test("blocked legacy runtime restart keeps the child running", async () => {
+  const child = { pid: 11, exitCode: null };
+  let requests = 0;
+  const client = new AppServerClient({ autoStart: false });
+  client.child = child;
+  client.request = async () => {
+    requests += 1;
+    if (requests === 1) {
+      const error = new Error("legacy request shape required");
+      error.rpcCode = -32600;
+      error.rpcMessage =
+        "Invalid request: missing field `sourceGeneration`";
+      throw error;
+    }
+    return {
+      shutdown: false,
+      runtimeRestart: { status: "blocked" },
+    };
+  };
+  client.stopChildProcess = async () => {
+    throw new Error("blocked prepare must not stop the child");
+  };
+
+  const result = await client.gracefulShutdown("capsule switch", {
+    legacyRuntimeRestart: () => ({
+      occurrenceId: "runtime-restart:request-1",
+      activationId: "activation-1",
+      releaseId: "release-1",
+      sourceGeneration: '{"releaseId":"old","pid":11,"startIdentity":9}',
+    }),
+    runtimeRestart: {},
+  });
+
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /preparation did not complete/);
+  assert.equal(requests, 2);
+  assert.equal(client.child, child);
 });
 
 test("app-server graceful shutdown accepts a child already cleared by its exit handler", async () => {
@@ -1333,6 +1454,31 @@ test("app-server client emits server requests for renderer approval handling", (
     },
   ]);
   assert.deepEqual(writes, []);
+});
+
+test("app-server client preserves typed JSON-RPC error facts", async () => {
+  const client = Object.create(AppServerClient.prototype);
+  client.pending = new Map();
+  const pending = new Promise((resolve, reject) => {
+    client.pending.set(7, { resolve, reject });
+  });
+
+  client.handleMessage({
+    id: 7,
+    error: {
+      code: -32600,
+      message: "Invalid request: missing field `sourceGeneration`",
+    },
+  });
+
+  await assert.rejects(pending, (error) => {
+    assert.equal(error.rpcCode, -32600);
+    assert.equal(
+      error.rpcMessage,
+      "Invalid request: missing field `sourceGeneration`",
+    );
+    return true;
+  });
 });
 
 test("app-server client writes server request responses and rejections", async () => {

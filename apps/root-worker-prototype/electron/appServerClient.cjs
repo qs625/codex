@@ -184,7 +184,7 @@ class AppServerClient extends EventEmitter {
 
   async gracefulShutdown(
     reason = "runtime restart",
-    { runtimeRestart = null } = {},
+    { legacyRuntimeRestart = null, runtimeRestart = null } = {},
   ) {
     if (!isAppServerChildRunning(this.child)) {
       if (runtimeRestart) {
@@ -198,15 +198,28 @@ class AppServerClient extends EventEmitter {
       return { ok: true, skipped: true, reason: "app-server is not running" };
     }
     const timeoutMs = DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS;
-    const response = await withTimeout(
+    const requestShutdown = (restart) =>
       this.request("client/lifecycle/shutdown", {
         reason,
-        ...(runtimeRestart ? { runtimeRestart } : {}),
-      }).then((response) => ({
-        ok: Boolean(response?.shutdown),
-        response,
-        reason,
-      })),
+        ...(restart ? { runtimeRestart: restart } : {}),
+      });
+    const response = await withTimeout(
+      requestShutdown(runtimeRestart)
+        .catch((error) => {
+          if (
+            !runtimeRestart ||
+            typeof legacyRuntimeRestart !== "function" ||
+            !isMissingLegacyRuntimeRestartSourceGeneration(error)
+          ) {
+            throw error;
+          }
+          return requestShutdown(legacyRuntimeRestart());
+        })
+        .then((response) => ({
+          ok: Boolean(response?.shutdown),
+          response,
+          reason,
+        })),
       timeoutMs,
       `Timed out waiting ${timeoutMs} ms for app-server graceful shutdown`,
     );
@@ -504,11 +517,12 @@ class AppServerClient extends EventEmitter {
       }
       this.pending.delete(message.id);
       const errorPayload = message.error ?? {};
-      pending.reject(
-        new Error(
-          `app-server request failed (${errorPayload.code ?? "unknown"}): ${errorPayload.message ?? "unknown error"}`,
-        ),
+      const error = new Error(
+        `app-server request failed (${errorPayload.code ?? "unknown"}): ${errorPayload.message ?? "unknown error"}`,
       );
+      error.rpcCode = errorPayload.code;
+      error.rpcMessage = errorPayload.message;
+      pending.reject(error);
       return;
     }
 
@@ -519,6 +533,14 @@ class AppServerClient extends EventEmitter {
       });
     }
   }
+}
+
+function isMissingLegacyRuntimeRestartSourceGeneration(error) {
+  return (
+    error?.rpcCode === -32600 &&
+    error?.rpcMessage ===
+      "Invalid request: missing field `sourceGeneration`"
+  );
 }
 
 module.exports = {
