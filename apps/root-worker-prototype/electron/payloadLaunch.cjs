@@ -1,9 +1,7 @@
 "use strict";
 
-const GENERATION_ENVIRONMENT_KEYS = Object.freeze({
+const CAPSULE_ENVIRONMENT_KEYS = Object.freeze({
   releaseId: "RUNTIME_CAPSULE_RELEASE_ID",
-  launchInstanceId: "RUNTIME_CAPSULE_LAUNCH_INSTANCE_ID",
-  spawnAttemptId: "RUNTIME_CAPSULE_SPAWN_ATTEMPT_ID",
 });
 
 function createPayloadLaunchGuard({
@@ -13,17 +11,17 @@ function createPayloadLaunchGuard({
   logger = console,
 } = {}) {
   function claimLaunch() {
-    const generation = readLaunchGeneration(env);
-    if (app?.isPackaged && !generation) {
+    const capsule = readLaunchCapsule(env);
+    if (app?.isPackaged && !capsule) {
       return {
         ok: false,
         enabled: true,
         exitCode: 1,
-        reason: "missing trusted Runtime Launcher generation environment",
+        reason: "missing trusted Runtime Capsule environment",
       };
     }
 
-    const lockData = generation ?? { development: true };
+    const lockData = capsule ?? { development: true };
     const hasLock = app?.requestSingleInstanceLock?.(lockData);
     if (hasLock !== true) {
       return {
@@ -35,9 +33,9 @@ function createPayloadLaunchGuard({
     }
 
     app.on?.("second-instance", (_event, _argv, _cwd, data) => {
-      if (generation && !sameGeneration(data, generation)) {
+      if (capsule && !sameCapsule(data, capsule)) {
         logger.warn?.(
-          "[prototype] ignored secondary payload from a different Launcher generation",
+          "[prototype] ignored secondary payload from a different Runtime Capsule",
         );
         return;
       }
@@ -53,33 +51,29 @@ function createPayloadLaunchGuard({
     return {
       ok: true,
       enabled: true,
-      generation,
+      capsule,
     };
   }
 
   return { claimLaunch };
 }
 
-function readLaunchGeneration(env) {
-  const generation = Object.fromEntries(
-    Object.entries(GENERATION_ENVIRONMENT_KEYS).map(([field, key]) => [
+function readLaunchCapsule(env) {
+  const capsule = Object.fromEntries(
+    Object.entries(CAPSULE_ENVIRONMENT_KEYS).map(([field, key]) => [
       field,
       typeof env?.[key] === "string" ? env[key].trim() : "",
     ]),
   );
-  return Object.values(generation).every(Boolean) ? generation : null;
+  return Object.values(capsule).every(Boolean) ? capsule : null;
 }
 
-function sameGeneration(candidate, expected) {
-  return (
-    candidate?.releaseId === expected.releaseId &&
-    candidate?.launchInstanceId === expected.launchInstanceId &&
-    candidate?.spawnAttemptId === expected.spawnAttemptId
-  );
+function sameCapsule(candidate, expected) {
+  return candidate?.releaseId === expected.releaseId;
 }
 
 module.exports = {
   createPayloadLaunchGuard,
-  readLaunchGeneration,
-  sameGeneration,
+  readLaunchCapsule,
+  sameCapsule,
 };

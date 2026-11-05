@@ -20,13 +20,10 @@ pub use capsule::compute_release_preimage;
 pub use capsule::fingerprint_verified_entry;
 pub use capsule::verify_capsule_entry;
 pub use control::CapsuleRef;
-pub use control::CommittedSelectionReceipt;
 pub use control::ControlState;
-pub use control::FailureProjection;
 pub use control::SelectedRuntime;
 pub use control::TrustedSeed;
 pub use process::ProcessIdentity;
-pub use process::process_group_exists;
 pub use supervisor::LauncherPaths;
 pub use supervisor::RunOutcome;
 pub use supervisor::SelectCandidateResult;
@@ -59,8 +56,6 @@ pub enum LauncherError {
     InvalidArtifact(String),
     #[error("launcher state conflict: {0}")]
     Conflict(String),
-    #[error("runtime lifecycle blocked: {0}")]
-    Blocked(String),
     #[error("runtime launch failed: {0}")]
     Launch(String),
     #[error("unsupported runtime operation: {0}")]
@@ -103,8 +98,6 @@ pub struct PayloadCapsuleIdentity {
     pub state_root: PathBuf,
     pub capsule_root: PathBuf,
     pub release_id: String,
-    pub launch_instance_id: String,
-    pub spawn_attempt_id: String,
 }
 
 pub struct CooperativeCapsuleSpawnGuard {
@@ -161,13 +154,8 @@ pub fn begin_cooperative_capsule_spawn(
     })
 }
 
-/// Verifies that a payload-provided tuple names the launch generation reserved
-/// in control state, then returns a point-in-time verified capsule entry.
-///
-/// The active launch may still be `SpawnPlanned`: Launcher durably reserves the
-/// exact tuple before spawning the payload and records process identity only
-/// after spawn. This function does not prove that the caller is that process
-/// and its result must not be used as an authorization decision.
+/// Verifies that a payload-provided tuple names the currently selected capsule,
+/// then returns a point-in-time verified capsule entry.
 pub fn verify_payload_capsule_entry(
     identity: &PayloadCapsuleIdentity,
     target: &CapsuleTarget,
@@ -175,31 +163,17 @@ pub fn verify_payload_capsule_entry(
 ) -> Result<VerifiedCapsuleEntry> {
     let paths = LauncherPaths::new(identity.state_root.clone());
     let launcher_status = status(&paths)?;
-    let active = launcher_status
-        .control
-        .active_launch
-        .as_ref()
-        .ok_or_else(|| {
-            LauncherError::Conflict("active Runtime launch is unavailable".to_string())
-        })?;
-    let selected = active.selected.capsule();
-    if launcher_status.control.selected.capsule() != selected
-        || selected.root != identity.capsule_root
-        || selected.release_id != identity.release_id
-        || active.launch_instance_id != identity.launch_instance_id
-        || active.spawn_attempt_id != identity.spawn_attempt_id
-    {
+    let selected = launcher_status.control.selected.capsule();
+    if selected.root != identity.capsule_root || selected.release_id != identity.release_id {
         return Err(LauncherError::Conflict(
-            "Runtime payload identity does not match the active Launcher generation".to_string(),
+            "Runtime payload identity does not match the selected Launcher capsule".to_string(),
         ));
     }
-    if let Some(payload) = &active.payload_registration
-        && (payload.release_id != identity.release_id
-            || payload.launch_instance_id != identity.launch_instance_id
-            || payload.spawn_attempt_id != identity.spawn_attempt_id)
+    if let Some(child) = &launcher_status.control.direct_child
+        && child.release_id != identity.release_id
     {
         return Err(LauncherError::Conflict(
-            "Runtime payload identity does not match the active Launcher generation".to_string(),
+            "Runtime payload identity does not match the registered direct child".to_string(),
         ));
     }
     verify_capsule_entry(

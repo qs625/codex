@@ -10,9 +10,9 @@ const {
   materializeStableComputerUseHelperApp,
 } = require("./installedArtifactUpdate.cjs");
 
-// Hand the selected Runtime Capsule back to its supervising launcher. This is
-// distinct from exit 0, which means the user intentionally closed the app.
-const CAPSULE_SWITCH_EXIT_CODE = 75;
+// The supervising launcher observes normal payload exit and starts whichever
+// Runtime Capsule is currently selected.
+const CAPSULE_SWITCH_EXIT_CODE = 0;
 
 function createAppRelaunchAdapter({
   app,
@@ -424,7 +424,7 @@ async function runInstalledArtifactUpdate({
   });
   let update = null;
   let selected = null;
-  let candidateArmed = false;
+  let candidateSelected = false;
   let computerUseHelper = null;
   let appServerStopped = false;
   let exitRequested = false;
@@ -452,6 +452,7 @@ async function runInstalledArtifactUpdate({
         "Runtime Capsule selection result does not match the produced candidate",
       );
     }
+    candidateSelected = true;
     try {
       computerUseHelper = await materializeComputerUseHelper?.({
         plan,
@@ -481,13 +482,10 @@ async function runInstalledArtifactUpdate({
         reason,
       },
     });
-    const sourceGeneration =
-      selected?.control?.pendingSelection?.sourceGeneration ?? null;
     if (typeof markExpectedRestartHandoffReady === "function") {
       await markExpectedRestartHandoffReady({
         activationId: update.activationId,
         releaseId: update.releaseId,
-        sourceGeneration,
       });
     }
     if (typeof appExit !== "function") {
@@ -495,23 +493,6 @@ async function runInstalledArtifactUpdate({
         "Application exit is unavailable after Runtime Capsule selection",
       );
     }
-    if (typeof runtimeLauncher.armCandidate !== "function") {
-      throw new Error("Runtime Capsule launcher cannot arm a staged candidate");
-    }
-    const armed = await runtimeLauncher.armCandidate({
-      activationId: update.activationId,
-    });
-    if (
-      armed?.activationId !== update.activationId ||
-      armed?.releaseId !== update.releaseId ||
-      armed?.control?.pendingSelection?.handoffReady !== true
-    ) {
-      throw new Error(
-        "Runtime Capsule launcher did not durably arm the staged candidate",
-      );
-    }
-    selected = armed;
-    candidateArmed = true;
     if (typeof gracefulShutdownAppServer === "function") {
       broadcastStatus?.({
         lifecycle: {
@@ -529,7 +510,6 @@ async function runInstalledArtifactUpdate({
           occurrenceId: `runtime-restart:${requestId}`,
           activationId: update.activationId,
           releaseId: update.releaseId,
-          sourceGeneration,
           markRuntimeRestartPrepared,
         },
       );
@@ -576,7 +556,7 @@ async function runInstalledArtifactUpdate({
     };
   } catch (error) {
     if (
-      (candidateArmed || appServerStopped) &&
+      (candidateSelected || appServerStopped) &&
       !exitRequested &&
       typeof appExit === "function"
     ) {
@@ -596,7 +576,7 @@ async function runInstalledArtifactUpdate({
         );
       }
     }
-    if (candidateArmed && exitRequested) {
+    if (candidateSelected && exitRequested) {
       const failureReason =
         error instanceof Error ? error.message : String(error);
       const relaunch = {
@@ -701,12 +681,6 @@ async function materializeSelectedComputerUseHelperApp({
 }
 
 function selectedRuntimeCapsuleRoot(selected, runtimeLauncher) {
-  const pendingCapsuleRoot = normalizeString(
-    selected?.control?.pendingSelection?.candidate?.root,
-  );
-  if (pendingCapsuleRoot) {
-    return pendingCapsuleRoot;
-  }
   const selectedCapsuleRoot = normalizeString(
     selected?.control?.selected?.capsule?.root,
   );
@@ -1154,33 +1128,26 @@ function createRendererCrashRecoveryController({
         awaitingHealthy,
         pendingRecovery: readinessTimer !== null,
         terminalFailureRequested,
-        launchGeneration: recoveryBudget?.launchGeneration ?? null,
+        payloadIdentity: recoveryBudget?.payloadIdentity ?? null,
         disposed,
       };
     },
   };
 }
 
-function createRendererRecoveryBudget(launchGeneration) {
-  const payload = launchGeneration?.payload;
-  const leader = launchGeneration?.processGroup?.leader;
+function createRendererRecoveryBudget(payloadIdentity) {
   if (
-    typeof launchGeneration?.releaseId !== "string" ||
-    launchGeneration.releaseId.length === 0 ||
-    typeof launchGeneration?.launchInstanceId !== "string" ||
-    launchGeneration.launchInstanceId.length === 0 ||
-    !Number.isSafeInteger(payload?.pid) ||
-    payload.pid <= 0 ||
-    !Number.isSafeInteger(payload?.startIdentity) ||
-    payload.startIdentity < 0 ||
-    leader?.pid !== payload.pid ||
-    leader?.startIdentity !== payload.startIdentity ||
-    launchGeneration?.processGroup?.pgid !== payload.pid
+    typeof payloadIdentity?.releaseId !== "string" ||
+    payloadIdentity.releaseId.length === 0 ||
+    !Number.isSafeInteger(payloadIdentity?.pid) ||
+    payloadIdentity.pid <= 0 ||
+    !Number.isSafeInteger(payloadIdentity?.startIdentity) ||
+    payloadIdentity.startIdentity < 0
   ) {
     return null;
   }
   return {
-    launchGeneration,
+    payloadIdentity,
     reloadAttempted: false,
   };
 }

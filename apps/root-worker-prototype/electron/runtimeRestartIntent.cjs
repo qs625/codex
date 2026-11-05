@@ -155,9 +155,7 @@ function createRuntimeRestartIntentStore(
       return transact((state) => {
         const updated = [];
         const timestamp = now();
-        const nextPhase = normalizedExpectation.sourceGeneration
-          ? "awaiting_candidate"
-          : "proof_unavailable";
+        const nextPhase = "awaiting_candidate";
         for (const record of state.records) {
           if (
             record.requestId !== requestId &&
@@ -176,14 +174,7 @@ function createRuntimeRestartIntentStore(
           record.expectedActivationId =
             normalizedExpectation.expectedActivationId;
           record.expectedReleaseId = normalizedExpectation.expectedReleaseId;
-          if (normalizedExpectation.sourceGeneration) {
-            record.sourceGeneration = normalizedExpectation.sourceGeneration;
-            delete record.error;
-          } else {
-            delete record.sourceGeneration;
-            record.error =
-              "Runtime restart handoff has no complete source generation identity";
-          }
+          delete record.error;
           if (handoffRecordedByHostInstanceId) {
             record.handoffRecordedByHostInstanceId =
               handoffRecordedByHostInstanceId;
@@ -573,19 +564,6 @@ async function runAcceptedRestart({
       expectedCandidateRecords = records;
       reportProgress(broadcastStatus, records[0]);
       clearTerminalRecords(records);
-      if (records[0]?.phase !== "awaiting_candidate") {
-        const reason =
-          records[0]?.error ??
-          "Runtime restart handoff has no complete source generation identity";
-        settleHandoff({
-          ok: false,
-          persisted: true,
-          restarting: false,
-          reason,
-          record: records[0],
-        });
-        throw new Error(reason);
-      }
       settleHandoff({
         ok: true,
         persisted: true,
@@ -704,8 +682,7 @@ function settledHandoffForRecord(record) {
   if (
     phase === "awaiting_candidate" &&
     normalizeString(record?.expectedActivationId) &&
-    normalizeString(record?.expectedReleaseId) &&
-    normalizeSourceGeneration(record?.sourceGeneration)
+    normalizeString(record?.expectedReleaseId)
   ) {
     return Promise.resolve({
       ok: true,
@@ -1009,21 +986,6 @@ async function resolveRecoveryOutcome(record, inspectLauncherStatus) {
       },
     };
   }
-  const sourceGeneration = normalizeRuntimeGeneration(record?.sourceGeneration);
-  if (!sourceGeneration) {
-    return {
-      terminal: true,
-      phase: "proof_unavailable",
-      proof: {
-        kind: "proof_unavailable",
-        retryable: false,
-        expectedActivationId,
-        expectedReleaseId,
-        reason:
-          "Runtime restart intent has no complete source generation identity",
-      },
-    };
-  }
   if (typeof inspectLauncherStatus !== "function") {
     return {
       terminal: false,
@@ -1040,7 +1002,7 @@ async function resolveRecoveryOutcome(record, inspectLauncherStatus) {
   try {
     const status = await inspectLauncherStatus(record);
     const proof = evaluateRuntimeRestartProof(record, status);
-    if (proof.kind === "committed_active") {
+    if (proof.kind === "selected_current") {
       return { terminal: true, phase: "completed", proof };
     }
     if (proof.kind === "fallback") {
@@ -1077,19 +1039,11 @@ function evaluateRuntimeRestartProof(record, status) {
         "Runtime restart intent is missing expected activation or release identity",
     };
   }
-  const sourceGeneration = normalizeRuntimeGeneration(record?.sourceGeneration);
-  if (!sourceGeneration) {
-    return {
-      kind: "proof_unavailable",
-      retryable: false,
-      expectedActivationId,
-      expectedReleaseId,
-      reason:
-        "Runtime restart intent has no complete source generation identity",
-    };
-  }
-  const control = status?.control;
-  if (!control || typeof control !== "object") {
+  const current =
+    status?.current && typeof status.current === "object"
+      ? status.current
+      : status?.control;
+  if (!current || typeof current !== "object") {
     return {
       kind: "proof_unavailable",
       retryable: true,
@@ -1099,174 +1053,46 @@ function evaluateRuntimeRestartProof(record, status) {
     };
   }
 
-  const selected = selectedIdentity(control.selected);
-  const externalCurrentReleaseId = capsuleReleaseId(control.externalCurrent);
-  const active = activeLaunchIdentity(control.activeLaunch);
-  const pending = control.pendingSelection;
-  const pendingActivationId = normalizeString(pending?.activationId);
-  const pendingReleaseId = capsuleReleaseId(pending?.candidate);
-  const pendingSourceGeneration = normalizeRuntimeGeneration(
-    pending?.sourceGeneration,
-  );
-  const controlRevision =
-    Number.isSafeInteger(control.revision) && control.revision >= 0
-      ? control.revision
-      : null;
-  const committed = committedSelectionIdentity(
-    control.committedSelection,
-    controlRevision,
-  );
-  const committedExpected =
-    committed.valid &&
-    Boolean(committed.committedAt) &&
-    Boolean(committed.controlRevision) &&
-    committed.activationId === expectedActivationId &&
-    committed.releaseId === expectedReleaseId &&
-    runtimeGenerationsEqual(committed.sourceGeneration, sourceGeneration);
-  const pendingExpected =
-    pendingActivationId === expectedActivationId &&
-    pendingReleaseId === expectedReleaseId &&
-    runtimeGenerationsEqual(pendingSourceGeneration, sourceGeneration);
-  const candidateRunning =
+  const selected = selectedIdentity(current.selected);
+  const externalCurrentReleaseId =
+    normalizeString(current.currentReleaseId) ??
+    normalizeString(current.currentRelease) ??
+    capsuleReleaseId(current.externalCurrent ?? current.currentRelease);
+  const directChildReleaseId = normalizeString(current.directChild?.releaseId);
+  const candidateCurrent =
     selected.kind === "external" &&
     selected.releaseId === expectedReleaseId &&
     externalCurrentReleaseId === expectedReleaseId &&
-    active.phase === "running" &&
-    active.kind === "external" &&
-    active.releaseId === expectedReleaseId &&
-    active.generation?.releaseId === expectedReleaseId &&
-    runtimeGenerationIsDistinct(active.generation, sourceGeneration);
-  if (committedExpected && candidateRunning) {
+    directChildReleaseId === expectedReleaseId;
+  if (candidateCurrent) {
     return {
-      kind: "committed_active",
+      kind: "selected_current",
       expectedActivationId,
       expectedReleaseId,
       selectedKind: "external",
-      activeReleaseId: active.releaseId,
-      launchInstanceId: active.launchInstanceId,
-      spawnAttemptId: active.spawnAttemptId,
-      committedAt: committed.committedAt,
-      commitRevision: committed.controlRevision,
-      sourceReleaseId: sourceGeneration.releaseId,
-      sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
+      currentReleaseId: externalCurrentReleaseId,
     };
   }
 
-  if (pendingExpected && pending?.handoffReady) {
-    return {
-      kind: "in_progress",
-      stage: "armed_pending_commit",
-      expectedActivationId,
-      expectedReleaseId,
-      actualSelectedKind: selected.kind,
-      actualSelectedReleaseId: selected.releaseId,
-      activeReleaseId: active.releaseId,
-      launchInstanceId: active.launchInstanceId,
-    };
-  }
-
+  const diagnostic = current.lastDiagnostic ?? status?.lastDiagnostic;
+  const diagnosticReleaseId = normalizeString(diagnostic?.releaseId);
   if (
-    (pending == null || (pendingExpected && pending?.handoffReady !== true)) &&
-    active.phase === "running" &&
-    active.kind === "external" &&
-    active.releaseId === sourceGeneration.releaseId &&
-    active.generation &&
-    active.generation.releaseId === sourceGeneration.releaseId &&
-    runtimeGenerationIsDistinct(active.generation, sourceGeneration) &&
-    selected.kind === "external" &&
-    selected.releaseId === sourceGeneration.releaseId &&
-    !committedExpected &&
-    normalizeString(status?.failure?.activationId) !== expectedActivationId
+    selected.releaseId &&
+    selected.releaseId !== expectedReleaseId &&
+    directChildReleaseId === selected.releaseId
   ) {
-    return {
-      kind: "source_recovered_before_arm",
-      retryable: true,
-      expectedActivationId,
-      expectedReleaseId,
-      sourceReleaseId: sourceGeneration.releaseId,
-      sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
-      launchInstanceId: active.launchInstanceId,
-    };
-  }
-
-  const failure = status?.failure;
-  const failureActivationId = normalizeString(failure?.activationId);
-  const failedReleaseId = normalizeString(failure?.releaseId);
-  const failureSourceGeneration = normalizeRuntimeGeneration(
-    failure?.sourceGeneration,
-  );
-  const fallback = selectedIdentity(failure?.fallback);
-  const fallbackMatchesControl =
-    committedExpected &&
-    failureActivationId === expectedActivationId &&
-    failedReleaseId === expectedReleaseId &&
-    runtimeGenerationsEqual(failureSourceGeneration, sourceGeneration) &&
-    fallback.kind === selected.kind &&
-    fallback.releaseId === selected.releaseId &&
-    active.phase === "running" &&
-    active.kind === selected.kind &&
-    active.releaseId === selected.releaseId &&
-    active.generation?.releaseId === selected.releaseId &&
-    runtimeGenerationIsDistinct(active.generation, sourceGeneration);
-  if (fallbackMatchesControl) {
     return {
       kind: "fallback",
       expectedActivationId,
       expectedReleaseId,
       fallbackKind: selected.kind,
       fallbackReleaseId: selected.releaseId,
-      launchInstanceId: active.launchInstanceId,
-      failureCode: normalizeString(failure?.code),
-      committedAt: committed.committedAt,
-      commitRevision: committed.controlRevision,
-      sourceReleaseId: sourceGeneration.releaseId,
-      sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
+      failureCode: normalizeString(diagnostic?.code),
       reason:
-        normalizeString(failure?.message) ??
-        "The expected Runtime Capsule failed and Launcher committed a fallback",
-    };
-  }
-
-  if (
-    committedExpected &&
-    selected.releaseId === expectedReleaseId &&
-    externalCurrentReleaseId === expectedReleaseId &&
-    (active.phase !== "running" ||
-      active.releaseId !== expectedReleaseId ||
-      active.launchInstanceId !== sourceGeneration.launchInstanceId)
-  ) {
-    return {
-      kind: "in_progress",
-      stage:
-        active.phase === "spawn_planned"
-          ? "candidate_spawn_planned"
-          : "awaiting_candidate_active",
-      expectedActivationId,
-      expectedReleaseId,
-      actualSelectedKind: selected.kind,
-      actualSelectedReleaseId: selected.releaseId,
-      activeReleaseId: active.releaseId,
-      launchInstanceId: active.launchInstanceId,
-      committedAt: committed.committedAt,
-      commitRevision: committed.controlRevision,
-      sourceReleaseId: sourceGeneration.releaseId,
-      sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
-    };
-  }
-
-  if (!committed.activationId) {
-    return {
-      kind: "proof_unavailable",
-      retryable: false,
-      expectedActivationId,
-      expectedReleaseId,
-      actualSelectedKind: selected.kind,
-      actualSelectedReleaseId: selected.releaseId,
-      externalCurrentReleaseId,
-      activeReleaseId: active.releaseId,
-      launchInstanceId: active.launchInstanceId,
-      reason:
-        "Launcher control has no durable committed-selection receipt for this restart",
+        (diagnosticReleaseId === expectedReleaseId
+          ? normalizeString(diagnostic?.message)
+          : null) ??
+        "The expected Runtime Capsule failed and Launcher selected a fallback",
     };
   }
 
@@ -1278,37 +1104,8 @@ function evaluateRuntimeRestartProof(record, status) {
     actualSelectedKind: selected.kind,
     actualSelectedReleaseId: selected.releaseId,
     externalCurrentReleaseId,
-    activeReleaseId: active.releaseId,
-    launchInstanceId: active.launchInstanceId,
-    pendingActivationId,
-    pendingReleaseId,
-    committedActivationId: committed.activationId,
-    committedReleaseId: committed.releaseId,
-    committedAt: committed.committedAt,
-    commitRevision: committed.controlRevision,
-    sourceReleaseId: sourceGeneration.releaseId,
-    sourceLaunchInstanceId: sourceGeneration.launchInstanceId,
     reason:
-      "Launcher committed-selection receipt does not match the expected activation, release, and source generation",
-  };
-}
-
-function committedSelectionIdentity(receipt, currentControlRevision) {
-  const controlRevision =
-    Number.isSafeInteger(receipt?.controlRevision) &&
-    receipt.controlRevision > 0
-      ? receipt.controlRevision
-      : null;
-  return {
-    activationId: normalizeString(receipt?.activationId),
-    releaseId: normalizeCapsuleIdentity(receipt?.candidate)?.releaseId ?? null,
-    sourceGeneration: normalizeRuntimeGeneration(receipt?.sourceGeneration),
-    committedAt: normalizeRfc3339Timestamp(receipt?.committedAt),
-    controlRevision,
-    valid:
-      currentControlRevision !== null &&
-      controlRevision !== null &&
-      controlRevision <= currentControlRevision,
+      "Launcher current selection does not match the expected Runtime Capsule release",
   };
 }
 
@@ -1316,186 +1113,13 @@ function selectedIdentity(selected) {
   const kind = normalizeString(selected?.kind);
   return {
     kind: kind === "external" || kind === "seed" ? kind : null,
-    releaseId: capsuleReleaseId(selected?.capsule),
-  };
-}
-
-function activeLaunchIdentity(activeLaunch) {
-  const selected = selectedIdentity(activeLaunch?.selected);
-  const launchInstanceId = normalizeString(activeLaunch?.launchInstanceId);
-  const spawnAttemptId = normalizeString(activeLaunch?.spawnAttemptId);
-  const registration = activeLaunch?.payloadRegistration;
-  const registrationLaunchInstanceId = normalizeString(
-    registration?.launchInstanceId,
-  );
-  const registrationSpawnAttemptId = normalizeString(
-    registration?.spawnAttemptId,
-  );
-  const generation = normalizeRuntimeGeneration({
-    releaseId: registration?.releaseId,
-    launchInstanceId: registrationLaunchInstanceId,
-    payload: registration?.payload,
-    processGroup: registration?.processGroup,
-  });
-  return {
-    ...selected,
-    phase: normalizeString(activeLaunch?.phase),
-    launchInstanceId,
-    spawnAttemptId,
-    generation:
-      generation &&
-      launchInstanceId === registrationLaunchInstanceId &&
-      spawnAttemptId === registrationSpawnAttemptId &&
-      selected.releaseId === generation.releaseId
-        ? generation
-        : null,
+    releaseId:
+      normalizeString(selected?.releaseId) ?? capsuleReleaseId(selected?.capsule),
   };
 }
 
 function capsuleReleaseId(capsule) {
   return normalizeString(capsule?.releaseId);
-}
-
-function normalizeCapsuleIdentity(capsule) {
-  const releaseId = capsuleReleaseId(capsule);
-  const root = normalizeString(capsule?.root);
-  const entrypoint = normalizeString(capsule?.entrypoint);
-  if (
-    !releaseId ||
-    !root ||
-    !entrypoint ||
-    !path.isAbsolute(root) ||
-    !path.isAbsolute(entrypoint)
-  ) {
-    return null;
-  }
-  const relativeEntrypoint = path.relative(root, entrypoint);
-  if (
-    relativeEntrypoint.startsWith(`..${path.sep}`) ||
-    relativeEntrypoint === ".." ||
-    path.isAbsolute(relativeEntrypoint)
-  ) {
-    return null;
-  }
-  return { releaseId, root, entrypoint };
-}
-
-function normalizeRfc3339Timestamp(value) {
-  const normalized = normalizeString(value);
-  if (!normalized || normalized.length > 64) {
-    return null;
-  }
-  const match =
-    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/.exec(
-      normalized,
-    );
-  if (!match) {
-    return null;
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  const offsetHour = match[8] === "Z" ? 0 : Number(match[10]);
-  const offsetMinute = match[8] === "Z" ? 0 : Number(match[11]);
-  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const daysInMonth = [
-    0,
-    31,
-    leapYear ? 29 : 28,
-    31,
-    30,
-    31,
-    30,
-    31,
-    31,
-    30,
-    31,
-    30,
-    31,
-  ][month] ?? 0;
-  if (
-    year < 1 ||
-    day < 1 ||
-    day > daysInMonth ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59 ||
-    offsetHour > 23 ||
-    offsetMinute > 59 ||
-    Number.isNaN(Date.parse(normalized))
-  ) {
-    return null;
-  }
-  return normalized;
-}
-
-function normalizeRuntimeGeneration(generation) {
-  const releaseId = normalizeString(generation?.releaseId);
-  const launchInstanceId = normalizeString(generation?.launchInstanceId);
-  const payload = normalizeProcessIdentity(generation?.payload);
-  const leader = normalizeProcessIdentity(generation?.processGroup?.leader);
-  const pgid = generation?.processGroup?.pgid;
-  if (
-    !releaseId ||
-    !launchInstanceId ||
-    !payload ||
-    !leader ||
-    !Number.isSafeInteger(pgid) ||
-    pgid <= 0 ||
-    leader.pid !== payload.pid ||
-    leader.startIdentity !== payload.startIdentity ||
-    pgid !== payload.pid
-  ) {
-    return null;
-  }
-  return {
-    releaseId,
-    launchInstanceId,
-    payload,
-    processGroup: { leader, pgid },
-  };
-}
-
-function normalizeProcessIdentity(identity) {
-  const pid = identity?.pid;
-  const startIdentity = identity?.startIdentity;
-  if (
-    !Number.isSafeInteger(pid) ||
-    pid <= 0 ||
-    !Number.isSafeInteger(startIdentity) ||
-    startIdentity < 0
-  ) {
-    return null;
-  }
-  return { pid, startIdentity };
-}
-
-function runtimeGenerationsEqual(left, right) {
-  return Boolean(
-    left &&
-      right &&
-      left.releaseId === right.releaseId &&
-      left.launchInstanceId === right.launchInstanceId &&
-      left.payload.pid === right.payload.pid &&
-      left.payload.startIdentity === right.payload.startIdentity &&
-      left.processGroup.leader.pid === right.processGroup.leader.pid &&
-      left.processGroup.leader.startIdentity ===
-        right.processGroup.leader.startIdentity &&
-      left.processGroup.pgid === right.processGroup.pgid,
-  );
-}
-
-function runtimeGenerationIsDistinct(candidate, source) {
-  return Boolean(
-    candidate &&
-      source &&
-      candidate.launchInstanceId !== source.launchInstanceId &&
-      (candidate.payload.pid !== source.payload.pid ||
-        candidate.payload.startIdentity !== source.payload.startIdentity),
-  );
 }
 
 function normalizeNotification(notification) {
@@ -1565,13 +1189,9 @@ function normalizeExpectedCandidate(expectation) {
       "Runtime restart handoff requires expected activation and release identity",
     );
   }
-  const sourceGeneration = normalizeSourceGeneration(
-    expectation?.sourceGeneration,
-  );
   return {
     expectedActivationId,
     expectedReleaseId,
-    ...(sourceGeneration ? { sourceGeneration } : {}),
   };
 }
 
@@ -1610,10 +1230,6 @@ function normalizePrepareReport(report) {
   return { status, sealed: report?.sealed === true, threads };
 }
 
-function normalizeSourceGeneration(generation) {
-  return normalizeRuntimeGeneration(generation);
-}
-
 function expectedCandidateFromExecutionResult(result) {
   const activationId = normalizeString(result?.activationId);
   const releaseId = normalizeString(result?.releaseId);
@@ -1623,8 +1239,6 @@ function expectedCandidateFromExecutionResult(result) {
   return {
     activationId,
     releaseId,
-    sourceGeneration:
-      result?.selected?.control?.pendingSelection?.sourceGeneration ?? null,
   };
 }
 
@@ -1774,14 +1388,14 @@ function normalizeStoredRecord(record) {
     normalized.outcomePhase === "completed" &&
     (!normalizeString(normalized.expectedActivationId) ||
       !normalizeString(normalized.expectedReleaseId) ||
-      normalized.outcomeProof?.kind !== "committed_active")
+      normalized.outcomeProof?.kind !== "selected_current")
   ) {
     normalized.outcomePhase = "proof_unavailable";
     normalized.outcomeProof = {
       kind: "proof_unavailable",
       retryable: false,
       reason:
-        "Legacy completed restart outcome had no authoritative Launcher committed-selection receipt",
+        "Legacy completed restart outcome had no authoritative current selection proof",
     };
     delete normalized.completedByHostInstanceId;
   }
