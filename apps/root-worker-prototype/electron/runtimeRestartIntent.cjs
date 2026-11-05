@@ -216,25 +216,60 @@ function createRuntimeRestartIntentStore(
     ) {
       return transact((state) => {
         const timestamp = now();
-        return state.records.flatMap((record) => {
+        const claimed = [];
+        for (const group of groupRecordsByPrimaryRequest(state.records)) {
           if (
-            typeof record.requestedByThreadId !== "string" ||
-            record.requestedByThreadId.length === 0 ||
-            (requestedByThreadId &&
-              record.requestedByThreadId !== requestedByThreadId) ||
-            !recoverablePhases.has(effectivePhase(record))
+            requestedByThreadId &&
+            !group.some(
+              (record) =>
+                record.requestedByThreadId === requestedByThreadId,
+            )
           ) {
-            return [];
+            continue;
           }
-          const claimed = claimRecord(
-            record,
-            claimId,
-            timestamp,
-            RECOVERY_LEASE_MS,
-            currentHostInstanceId,
+          const candidates = group.filter(
+            (record) =>
+              typeof record.requestedByThreadId === "string" &&
+              record.requestedByThreadId.length > 0 &&
+              recoverablePhases.has(effectivePhase(record)),
           );
-          return claimed ? [claimed] : [];
-        });
+          if (candidates.length === 0) {
+            continue;
+          }
+          const consumed = group.find(
+            (record) => record.phase === "consumed",
+          );
+          if (consumed) {
+            for (const record of candidates) {
+              consumeFromGroupOutcome(record, consumed, timestamp);
+            }
+            continue;
+          }
+          if (
+            candidates.some(
+              (record) =>
+                !canClaimRecord(
+                  record,
+                  timestamp,
+                  currentHostInstanceId,
+                ),
+            )
+          ) {
+            continue;
+          }
+          for (const record of candidates) {
+            claimed.push(
+              claimRecord(
+                record,
+                claimId,
+                timestamp,
+                RECOVERY_LEASE_MS,
+                currentHostInstanceId,
+              ),
+            );
+          }
+        }
+        return claimed;
       });
     },
 
@@ -806,6 +841,16 @@ function emptyRecoveryResult() {
 }
 
 function groupRecoveryRecords(records) {
+  return groupRecordsByPrimaryRequest(records).map((group) =>
+    group.sort((left, right) => {
+      const leftIsCoalesced = left.coalescedInto ? 1 : 0;
+      const rightIsCoalesced = right.coalescedInto ? 1 : 0;
+      return leftIsCoalesced - rightIsCoalesced;
+    }),
+  );
+}
+
+function groupRecordsByPrimaryRequest(records) {
   const groups = new Map();
   for (const record of records) {
     const primaryRequestId = record.coalescedInto ?? record.requestId;
@@ -813,13 +858,7 @@ function groupRecoveryRecords(records) {
     group.push(record);
     groups.set(primaryRequestId, group);
   }
-  return [...groups.values()].map((group) =>
-    group.sort((left, right) => {
-      const leftIsCoalesced = left.coalescedInto ? 1 : 0;
-      const rightIsCoalesced = right.coalescedInto ? 1 : 0;
-      return leftIsCoalesced - rightIsCoalesced;
-    }),
-  );
+  return [...groups.values()];
 }
 
 async function recoverClaimedGroup(
@@ -976,13 +1015,13 @@ async function resolveRecoveryOutcome(record, inspectLauncherStatus) {
   const expectedReleaseId = normalizeString(record?.expectedReleaseId);
   if (!expectedActivationId || !expectedReleaseId) {
     return {
-      terminal: true,
+      terminal: false,
       phase: "proof_unavailable",
       proof: {
         kind: "proof_unavailable",
-        retryable: false,
+        retryable: true,
         reason:
-          "Legacy Runtime restart intent has no durable expected activation and release identity",
+          "Runtime restart handoff has not recorded durable expected activation and release identity",
       },
     };
   }
@@ -1249,6 +1288,24 @@ function claimRecord(
   leaseMs,
   currentHostInstanceId = null,
 ) {
+  if (!canClaimRecord(record, timestamp, currentHostInstanceId)) {
+    return null;
+  }
+  const recovering = record.phase === "recovering";
+  const recoveryPhase = recovering ? record.recoveryPhase : record.phase;
+  record.phase = "recovering";
+  record.recoveryPhase = recoveryPhase;
+  record.recoveryClaimId = claimId;
+  record.recoveryLeaseExpiresAtMs = timestamp + leaseMs;
+  record.updatedAtMs = timestamp;
+  return { ...record, phase: recoveryPhase };
+}
+
+function canClaimRecord(
+  record,
+  timestamp,
+  currentHostInstanceId = null,
+) {
   const recovering =
     record.phase === "recovering" &&
     typeof record.recoveryPhase === "string" &&
@@ -1258,11 +1315,11 @@ function claimRecord(
     Number.isFinite(record.recoveryLeaseExpiresAtMs) &&
     record.recoveryLeaseExpiresAtMs > timestamp
   ) {
-    return null;
+    return false;
   }
   const recoveryPhase = recovering ? record.recoveryPhase : record.phase;
   if (!RECOVERABLE_PHASES.has(recoveryPhase)) {
-    return null;
+    return false;
   }
   if (
     (recoveryPhase === "completed" ||
@@ -1272,14 +1329,22 @@ function claimRecord(
     (record.completedByHostInstanceId === currentHostInstanceId ||
       record.handoffRecordedByHostInstanceId === currentHostInstanceId)
   ) {
-    return null;
+    return false;
   }
-  record.phase = "recovering";
-  record.recoveryPhase = recoveryPhase;
-  record.recoveryClaimId = claimId;
-  record.recoveryLeaseExpiresAtMs = timestamp + leaseMs;
+  return true;
+}
+
+function consumeFromGroupOutcome(record, consumed, timestamp) {
+  record.phase = "consumed";
+  record.outcomePhase =
+    normalizeString(consumed.outcomePhase) ?? "proof_unavailable";
+  if (consumed.outcomeProof && typeof consumed.outcomeProof === "object") {
+    record.outcomeProof = consumed.outcomeProof;
+  } else {
+    delete record.outcomeProof;
+  }
   record.updatedAtMs = timestamp;
-  return { ...record, phase: recoveryPhase };
+  clearRecoveryClaim(record);
 }
 
 function clearRecoveryClaim(record) {
