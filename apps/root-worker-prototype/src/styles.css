@@ -3346,6 +3346,85 @@ body.macos-window-chrome
   margin-top: 18px;
 }
 
+.input-fact-row {
+  justify-content: flex-end;
+}
+
+.input-fact-content {
+  display: flex;
+  flex: 0 1 76%;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid rgba(16, 24, 40, 0.12);
+  border-radius: 7px;
+  background: rgba(248, 250, 252, 0.92);
+  color: #44403c;
+  font: inherit;
+  text-align: left;
+}
+
+button.input-fact-content {
+  cursor: pointer;
+}
+
+.input-fact-row.selected .input-fact-content,
+.input-fact-row.active .input-fact-content {
+  border-color: rgba(37, 99, 235, 0.42);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
+}
+
+.input-fact-status {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #64748b;
+}
+
+.input-fact-status-completed {
+  background: #15803d;
+}
+
+.input-fact-status-failed {
+  background: #b42318;
+}
+
+.input-fact-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.input-fact-copy strong,
+.input-fact-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.input-fact-copy span,
+.input-fact-content time,
+.input-fact-inspect {
+  color: #78716c;
+  font-size: 11px;
+}
+
+.input-fact-inspect {
+  color: #2563eb;
+  font-weight: 650;
+}
+
+@media (max-width: 640px) {
+  .input-fact-content {
+    flex-basis: calc(100% - 12px);
+    max-width: calc(100% - 12px);
+  }
+}
+
 .message-avatar,
 .event-icon,
 .conversation-leading-column {

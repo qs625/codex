@@ -667,27 +667,48 @@ test("groups continuous ordinary and command tools while preserving inter-agent 
   );
 
   assert.deepEqual(
-    entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
+    entries.map((entry) => [
+      entry.kind,
+      entry.toolCategory,
+      entry.toolName,
+      entry.text,
+      entry.inputFact,
+    ]),
     [
-      ["command", "ls", "tmp/project • exit 0"],
+      ["tool", "command", "ls", "tmp/project • exit 0", undefined],
       [
+        "tool",
         "eventDrivenSubscription",
         "process_exit_subscribe",
         "process_exit_subscribe • label watch build",
+        undefined,
       ],
       [
-        "eventDrivenEvent",
-        "Process exited",
+        "event",
+        undefined,
+        undefined,
         "watch build • session 42 completed",
+        {
+          kind: "subscription",
+          title: "Subscription event",
+          detail: "Process exited",
+          status: "received",
+        },
       ],
-      ["multiAgent", "spawn agent", "/root -> /root/worker"],
+      [
+        "tool",
+        "multiAgent",
+        "spawn agent",
+        "/root -> /root/worker",
+        undefined,
+      ],
     ],
   );
 
   const cells = buildConversationCells(entries);
   assert.deepEqual(
     cells.map((cell) => cell.entries.map((entry) => entry.id)),
-    [["cmd-1", "builtin-1", "builtin-2"], ["agent-1"]],
+    [["cmd-1", "builtin-1"], ["builtin-2"], ["agent-1"]],
   );
 });
 
@@ -1089,7 +1110,7 @@ test("renders command execution summary without command output payload", () => {
   assert.equal(entries[0]?.toolOutput, undefined);
 });
 
-test("counts restart recovery prompts in command audit output separately from user bubbles", () => {
+test("keeps restart recovery payload out of command input facts", () => {
   const prompt =
     "Morpheus 已恢复预期的 Runtime Capsule 重启请求 call_qvYY0rlSBHFYifg2B3QEz3Do。";
   const entries = buildConversationEntries(
@@ -1136,7 +1157,12 @@ test("counts restart recovery prompts in command audit output separately from us
   );
 
   assert.equal(matchingUserMessages.length, 1);
-  assert.equal(matchingToolEntries.length, 2);
+  assert.equal(matchingToolEntries.length, 1);
+  const notification = entries.find(
+    (entry) => entry.id === "cmd-1:notification:exit",
+  );
+  assert.equal(notification?.inputFact?.title, "Command completed");
+  assert.doesNotMatch(notification?.text ?? "", new RegExp(prompt));
 });
 
 test("preserves independent same-text user messages as separate bubbles", () => {
@@ -1179,7 +1205,7 @@ test("preserves independent same-text user messages as separate bubbles", () => 
   );
 });
 
-test("renders command notifications as structured command tool entries", () => {
+test("renders command notifications as right-side typed input facts", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -1222,6 +1248,16 @@ test("renders command notifications as structured command tool entries", () => {
         exitCode: 1,
         createdAtMs: 3,
       },
+      {
+        type: "commandExecutionNotification",
+        id: "cmd-1:notification:exit:unknown",
+        commandItemId: "cmd-1",
+        kind: "exit",
+        message: "Command exit notification received.",
+        output: null,
+        exitCode: null,
+        createdAtMs: 4,
+      },
     ]),
   );
 
@@ -1229,61 +1265,56 @@ test("renders command notifications as structured command tool entries", () => {
     entries.map((entry) => ({
       kind: entry.kind,
       text: entry.text,
-      toolName: entry.toolName,
-      toolStatus: entry.toolStatus,
-      toolCategory: entry.toolCategory,
-      toolDetails: entry.toolDetails,
-      toolOutput: entry.toolOutput,
+      inputFact: entry.inputFact,
     })),
     [
       {
         kind: "tool",
         text: "tmp/project • exit 0",
-        toolName: "npm test",
-        toolStatus: "completed",
-        toolCategory: "command",
-        toolDetails:
-          "Command\nnpm test\n\nCwd\n/tmp/project\n\nStatus\ncompleted\n\nDuration\n10 ms\n\nExit Code\n0",
-        toolOutput: undefined,
+        inputFact: undefined,
       },
       {
-        kind: "tool",
-        text: "Command notification • output • npm test",
-        toolName: "npm test",
-        toolStatus: "completed",
-        toolCategory: "command",
-        toolDetails:
-          "Kind\noutput\n\nCommand\nnpm test\n\nCommand ID\ncmd-1\n\nMessage\nCommand output notification received.",
-        toolOutput: {
-          label: "Command output",
-          text: "changed",
-          isEmpty: false,
-          terminalEmulated: true,
+        kind: "event",
+        text: "Command output available",
+        inputFact: {
+          kind: "command",
+          title: "Command output available",
+          detail: null,
+          status: "received",
+          inspectItemId: "cmd-1",
         },
       },
       {
-        kind: "tool",
-        text: "Command notification • exit 0 • npm test",
-        toolName: "npm test",
-        toolStatus: "completed",
-        toolCategory: "command",
-        toolDetails:
-          "Kind\nexit\n\nCommand\nnpm test\n\nCommand ID\ncmd-1\n\nExit Code\n0\n\nMessage\nCommand exit notification received.",
-        toolOutput: undefined,
+        kind: "event",
+        text: "Command completed",
+        inputFact: {
+          kind: "command",
+          title: "Command completed",
+          detail: null,
+          status: "completed",
+          inspectItemId: "cmd-1",
+        },
       },
       {
-        kind: "tool",
-        text: "Command notification • exit 1 • npm test",
-        toolName: "npm test",
-        toolStatus: "failed",
-        toolCategory: "command",
-        toolDetails:
-          "Kind\nexit\n\nCommand\nnpm test\n\nCommand ID\ncmd-1\n\nExit Code\n1\n\nMessage\nCommand exit notification received.",
-        toolOutput: {
-          label: "Command exit output",
-          text: "  go test failure\n",
-          isEmpty: false,
-          terminalEmulated: true,
+        kind: "event",
+        text: "Command failed",
+        inputFact: {
+          kind: "command",
+          title: "Command failed",
+          detail: null,
+          status: "failed",
+          inspectItemId: "cmd-1",
+        },
+      },
+      {
+        kind: "event",
+        text: "Command exit received",
+        inputFact: {
+          kind: "command",
+          title: "Command exit received",
+          detail: null,
+          status: "received",
+          inspectItemId: "cmd-1",
         },
       },
     ],
@@ -1300,18 +1331,33 @@ test("renders command notifications as structured command tool entries", () => {
       {
         id: "cmd-1",
         kind: "tool",
-        entries: [
-          "cmd-1",
-          "cmd-1:notification:output:1",
-          "cmd-1:notification:exit",
-          "cmd-1:notification:exit:failure",
-        ],
+        entries: ["cmd-1"],
+      },
+      {
+        id: "cmd-1:notification:output:1",
+        kind: "event",
+        entries: ["cmd-1:notification:output:1"],
+      },
+      {
+        id: "cmd-1:notification:exit",
+        kind: "event",
+        entries: ["cmd-1:notification:exit"],
+      },
+      {
+        id: "cmd-1:notification:exit:failure",
+        kind: "event",
+        entries: ["cmd-1:notification:exit:failure"],
+      },
+      {
+        id: "cmd-1:notification:exit:unknown",
+        kind: "event",
+        entries: ["cmd-1:notification:exit:unknown"],
       },
     ],
   );
 });
 
-test("previews large command notification output without projecting full payload", () => {
+test("keeps command notification payload out of the compact input fact", () => {
   const largeOutput = `${"output line\n".repeat(400)}UNBOUNDED_COMMAND_SENTINEL`;
   const entries = buildConversationEntries(
     makeThread([
@@ -1342,22 +1388,17 @@ test("previews large command notification output without projecting full payload
     (entry) => entry.id === "cmd-1:notification:output:1",
   );
 
-  assert.equal(notificationEntry?.toolOutput?.terminalEmulated, true);
-  assert.match(
-    notificationEntry?.toolOutput?.text ?? "",
-    /\[truncated: [\d,]+ characters omitted\]/,
-  );
-  assert.doesNotMatch(
-    notificationEntry?.toolOutput?.text ?? "",
-    /UNBOUNDED_COMMAND_SENTINEL/,
-  );
+  assert.equal(notificationEntry?.kind, "event");
+  assert.equal(notificationEntry?.inputFact?.inspectItemId, "cmd-1");
+  assert.equal(notificationEntry?.toolOutput, undefined);
+  assert.doesNotMatch(notificationEntry?.text ?? "", /UNBOUNDED_COMMAND_SENTINEL/);
   assert.doesNotMatch(
     entries[0]?.toolDetails ?? "",
     /UNBOUNDED_COMMAND_SENTINEL/,
   );
 });
 
-test("keeps consecutive command notifications grouped in one visible tool cell", () => {
+test("keeps consecutive command notifications as chronological input facts", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -1404,18 +1445,24 @@ test("keeps consecutive command notifications grouped in one visible tool cell",
     [
       {
         id: "cmd-1:notification:output:1",
-        kind: "tool",
-        entries: [
-          "cmd-1:notification:output:1",
-          "cmd-1:notification:output:2",
-          "cmd-1:notification:exit",
-        ],
+        kind: "event",
+        entries: ["cmd-1:notification:output:1"],
+      },
+      {
+        id: "cmd-1:notification:output:2",
+        kind: "event",
+        entries: ["cmd-1:notification:output:2"],
+      },
+      {
+        id: "cmd-1:notification:exit",
+        kind: "event",
+        entries: ["cmd-1:notification:exit"],
       },
     ],
   );
 });
 
-test("merges contiguous command and event-driven tool entries into one visual group", () => {
+test("does not merge incoming command and subscription facts into tool activity", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -1469,13 +1516,23 @@ test("merges contiguous command and event-driven tool entries into one visual gr
     [
       {
         id: "cmd-1:notification:output:1",
+        kind: "event",
+        entries: ["cmd-1:notification:output:1"],
+      },
+      {
+        id: "cmd-1",
         kind: "tool",
-        entries: [
-          "cmd-1:notification:output:1",
-          "cmd-1",
-          "cmd-1:notification:exit",
-          "event-1",
-        ],
+        entries: ["cmd-1"],
+      },
+      {
+        id: "cmd-1:notification:exit",
+        kind: "event",
+        entries: ["cmd-1:notification:exit"],
+      },
+      {
+        id: "event-1",
+        kind: "event",
+        entries: ["event-1"],
       },
     ],
   );
@@ -2399,6 +2456,7 @@ test("renders event command subscriptions and output events", () => {
       text: entry.text,
       toolName: entry.toolName,
       toolCategory: entry.toolCategory,
+      inputFact: entry.inputFact,
       timestamp: entry.timestamp,
     })),
     [
@@ -2408,6 +2466,7 @@ test("renders event command subscriptions and output events", () => {
         text: "app-server tests • cargo test -p app-server",
         toolName: "app-server tests",
         toolCategory: "eventDrivenSubscription",
+        inputFact: undefined,
         timestamp: formatClockTime(1),
       },
       {
@@ -2416,6 +2475,13 @@ test("renders event command subscriptions and output events", () => {
         text: "app-server tests: running 1 test",
         toolName: undefined,
         toolCategory: undefined,
+        inputFact: {
+          kind: "subscription",
+          title: "Subscription event",
+          detail: "app-server tests",
+          status: "received",
+          inspectItemId: "monitor-1",
+        },
         timestamp: formatClockTime(4),
       },
     ],
@@ -2449,6 +2515,7 @@ test("renders event command exit signals in event summaries", () => {
       id: entry.id,
       kind: entry.kind,
       text: entry.text,
+      inputFact: entry.inputFact,
       timestamp: entry.timestamp,
     })),
     [
@@ -2456,6 +2523,13 @@ test("renders event command exit signals in event summaries", () => {
         id: "monitor-event-2",
         kind: "event",
         text: "app-server tests: signal SIGTERM.",
+        inputFact: {
+          kind: "subscription",
+          title: "Subscription event",
+          detail: "app-server tests",
+          status: "received",
+          inspectItemId: null,
+        },
         timestamp: formatClockTime(5),
       },
     ],
@@ -3906,7 +3980,7 @@ test("uses event-driven item timestamps instead of the parent turn timestamp", (
   );
 });
 
-test("previews captured process exit output without putting it in the collapsed event text", () => {
+test("keeps captured process exit output out of the subscription input fact", () => {
   const capturedOutput = Array.from(
     { length: 16 },
     (_, index) => `captured line ${index + 1}`,
@@ -3926,30 +4000,13 @@ test("previews captured process exit output without putting it in the collapsed 
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.text, "Session 42 exited with code 0");
   assert.equal(entries[0]?.text.includes("captured line 1"), false);
-  assert.equal(
-    entries[0]?.toolDetails,
-    [
-      "Tool\nprocess_exit_subscribe",
-      "Event\nProcess exit subscription (build)",
-      "Details\nSession 42 exited with code 0",
-      [
-        "Captured output",
-        "captured line 1",
-        "captured line 2",
-        "captured line 3",
-        "captured line 4",
-        "captured line 5",
-        "captured line 6",
-        "captured line 7",
-        "captured line 8",
-        "captured line 9",
-        "captured line 10",
-        "captured line 11",
-        "captured line 12",
-        "… omitted additional captured output",
-      ].join("\n"),
-    ].join("\n\n"),
-  );
+  assert.equal(entries[0]?.toolDetails, undefined);
+  assert.deepEqual(entries[0]?.inputFact, {
+    kind: "subscription",
+    title: "Subscription event",
+    detail: "Process exit subscription (build)",
+    status: "received",
+  });
 });
 
 test("uses meaningful multi-agent titles only for received message work", () => {
@@ -4111,10 +4168,11 @@ test("does not render child completion envelopes in event-driven tools as multi-
   );
 
   assert.equal(entries.length, 1);
-  assert.equal(entries[0]?.kind, "tool");
-  assert.equal(entries[0]?.toolCategory, "eventDrivenEvent");
+  assert.equal(entries[0]?.kind, "event");
+  assert.equal(entries[0]?.toolCategory, undefined);
   assert.notEqual(entries[0]?.toolName, "/root/worker subagent completion");
   assert.ok(!entries[0]?.text.startsWith("Received child completion"));
+  assert.equal(entries[0]?.inputFact?.inspectItemId, undefined);
 });
 
 test("does not render child completion envelopes in agent messages as multi-agent tools", () => {
@@ -4207,10 +4265,10 @@ test("keeps ordinary child completion JSON in event-driven tools as event text",
     })),
     [
       {
-        kind: "tool",
+        kind: "event",
         text,
-        toolName: "Schedule fired",
-        toolCategory: "eventDrivenEvent",
+        toolName: undefined,
+        toolCategory: undefined,
       },
     ],
   );

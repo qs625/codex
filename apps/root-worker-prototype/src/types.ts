@@ -1058,6 +1058,13 @@ export type ConversationEntry = {
     startedAtMs: number;
     currentTimeoutMs: number;
   };
+  inputFact?: {
+    kind: "command" | "subscription";
+    title: string;
+    detail?: string | null;
+    status: "completed" | "failed" | "received";
+    inspectItemId?: string | null;
+  };
   interAgent?: {
     kind: "followup" | "spawn" | "incoming" | "status" | "completion";
     direction: "outgoing" | "incoming" | "event";

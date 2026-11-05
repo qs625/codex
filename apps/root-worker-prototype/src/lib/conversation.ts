@@ -36,15 +36,11 @@ import {
   formatUserInputContent,
 } from "./conversationUserInput";
 import {
-  commandExecutionNotificationOutput,
   extractEventDrivenSummaryDetails,
   formatCommandExecutionDetails,
-  formatCommandExecutionNotificationDetails,
   formatEventCommandCallDetails,
   formatStructuredToolDetails,
-  statusForCommandExecutionNotification,
   summarizeCommandExecution,
-  summarizeCommandExecutionNotification,
   summarizeCommandWait,
   summarizeCommandWriteStdin,
   summarizeEventCommandCall,
@@ -85,6 +81,7 @@ type ConversationCompactionBoundary = {
 
 type ConversationProjectionFacts = {
   commandLookup: Map<string, string>;
+  eventCommandLookup: Map<string, string>;
   historyItemIds: Set<string>;
   canonicalToolsItemId: string | undefined;
   latestCompactBoundary: ConversationCompactionBoundary | null;
@@ -118,6 +115,7 @@ export function buildConversationState(
   const {
     canonicalToolsItemId,
     commandLookup,
+    eventCommandLookup,
     historyItemIds,
     latestCompactBoundary,
     supersededCompactSummaryIds,
@@ -251,6 +249,7 @@ export function buildConversationState(
               author,
               timestamp,
               commandLookup,
+              eventCommandLookup,
               suppressLegacyChildCompletion:
                 displayItem.type === "collabAgentMessage" &&
                 displayItem.operation === "childCompletion" &&
@@ -510,6 +509,7 @@ function collectConversationProjectionFacts(
   thread: Thread,
 ): ConversationProjectionFacts {
   const commandLookup = new Map<string, string>();
+  const eventCommandLookup = new Map<string, string>();
   const historyItemIds = new Set<string>();
   let canonicalToolsItemId: string | undefined;
   let latestCompactBoundary: ConversationCompactionBoundary | null = null;
@@ -528,6 +528,9 @@ function collectConversationProjectionFacts(
       historyItemIds.add(item.id);
       if (item.type === "commandExecution") {
         commandLookup.set(item.id, item.command);
+      }
+      if (item.type === "eventCommandCall") {
+        eventCommandLookup.set(item.subscriptionId, item.id);
       }
       if (
         canonicalToolsItemId === undefined &&
@@ -575,6 +578,7 @@ function collectConversationProjectionFacts(
 
   return {
     commandLookup,
+    eventCommandLookup,
     historyItemIds,
     canonicalToolsItemId,
     latestCompactBoundary,
@@ -648,11 +652,13 @@ function buildConversationItemEntries(
     author,
     timestamp,
     commandLookup,
+    eventCommandLookup = new Map(),
     suppressLegacyChildCompletion = false,
   }: {
     author: string;
     timestamp: string;
     commandLookup: Map<string, string>;
+    eventCommandLookup?: Map<string, string>;
     suppressLegacyChildCompletion?: boolean;
   },
 ): ConversationEntry[] {
@@ -715,25 +721,37 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "commandExecutionNotification") {
-    const commandLabel =
-      commandLookup.get(item.commandItemId) ?? item.commandItemId;
+    const completed = item.kind === "exit" && item.exitCode === 0;
+    const failed =
+      item.kind === "exit" &&
+      typeof item.exitCode === "number" &&
+      item.exitCode !== 0;
+    const title = completed
+      ? "Command completed"
+      : failed
+        ? "Command failed"
+        : item.kind === "output"
+          ? "Command output available"
+          : item.kind === "exit"
+            ? "Command exit received"
+            : "Command update received";
+    const status = completed ? "completed" : failed ? "failed" : "received";
     return [
       {
         id: item.id,
-        kind: "tool" as const,
+        kind: "event" as const,
         author,
         role: "system" as const,
-        text: summarizeCommandExecutionNotification(item, commandLookup),
+        text: title,
         timestamp,
         attachments: [],
-        toolName: commandLabel,
-        toolStatus: statusForCommandExecutionNotification(item),
-        ...toolDetails(
-          () => formatCommandExecutionNotificationDetails(item, commandLabel),
-          [item.message, commandLabel],
-        ),
-        toolOutput: commandExecutionNotificationOutput(item),
-        toolCategory: "command",
+        inputFact: {
+          kind: "command",
+          title,
+          detail: null,
+          status,
+          inspectItemId: item.commandItemId,
+        },
       },
     ];
   }
@@ -900,6 +918,7 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "eventCommandEvent") {
+    const inspectItemId = eventCommandLookup.get(item.subscriptionId) ?? null;
     return [
       {
         id: item.id,
@@ -909,6 +928,13 @@ function buildConversationItemEntries(
         text: summarizeEventCommandEvent(item),
         timestamp,
         attachments: [],
+        inputFact: {
+          kind: "subscription",
+          title: "Subscription event",
+          detail: item.label?.trim() || item.kind,
+          status: "received",
+          inspectItemId,
+        },
       },
     ];
   }
@@ -955,20 +981,18 @@ function buildConversationItemEntries(
     return [
       {
         id: item.id,
-        kind: "tool" as const,
+        kind: "event" as const,
         author,
         role: "system" as const,
         text: summarizeEventDrivenTool(item),
         timestamp,
         attachments: [],
-        toolName: item.title,
-        toolStatus: "completed",
-        ...toolDetails(
-          () => formatEventDrivenToolDetails(item, "full"),
-          [item.text],
-          () => formatEventDrivenToolDetails(item, "preview"),
-        ),
-        toolCategory: "eventDrivenEvent",
+        inputFact: {
+          kind: "subscription",
+          title: "Subscription event",
+          detail: item.title,
+          status: "received",
+        },
       },
     ];
   }
@@ -1855,28 +1879,6 @@ function summarizeEventDrivenTool(
     : text;
 }
 
-function formatEventDrivenToolDetails(
-  item: Extract<ThreadItem, { type: "eventDrivenTool" }>,
-  capturedOutputMode: "full" | "preview",
-) {
-  const details = parseEventDrivenToolDetails(item.text);
-  const sections = [
-    `Tool\n${item.tool}`,
-    `Event\n${item.title}`,
-    `Details\n${details.summary}`,
-  ];
-
-  if (details.capturedOutput !== null && details.capturedOutput.length > 0) {
-    const capturedOutput =
-      capturedOutputMode === "preview"
-        ? previewCapturedOutput(details.capturedOutput)
-        : details.capturedOutput;
-    sections.push(`Captured output\n${capturedOutput}`);
-  }
-
-  return sections.join("\n\n");
-}
-
 function summarizeThreadGoalUpdate(
   item: Extract<ThreadItem, { type: "threadGoalUpdate" }>,
 ) {
@@ -2039,8 +2041,6 @@ function formatThreadGoalDuration(totalSeconds: number) {
 }
 
 const CAPTURED_OUTPUT_MARKER = "\nCaptured output:\n";
-const CAPTURED_OUTPUT_PREVIEW_MAX_LINES = 12;
-const CAPTURED_OUTPUT_PREVIEW_MAX_CHARS = 2000;
 
 function parseEventDrivenToolDetails(text: string) {
   const markerIndex = text.indexOf(CAPTURED_OUTPUT_MARKER);
@@ -2064,19 +2064,6 @@ function firstNonEmptyLine(text: string) {
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .find((line) => line.length > 0);
-}
-
-function previewCapturedOutput(output: string) {
-  const lines = output.split(/\r?\n/u);
-  let preview = lines.slice(0, CAPTURED_OUTPUT_PREVIEW_MAX_LINES).join("\n");
-  let omitted = lines.length > CAPTURED_OUTPUT_PREVIEW_MAX_LINES;
-
-  if (preview.length > CAPTURED_OUTPUT_PREVIEW_MAX_CHARS) {
-    preview = preview.slice(0, CAPTURED_OUTPUT_PREVIEW_MAX_CHARS).trimEnd();
-    omitted = true;
-  }
-
-  return omitted ? `${preview}\n… omitted additional captured output` : preview;
 }
 
 function formatCollabAgentToolName(
