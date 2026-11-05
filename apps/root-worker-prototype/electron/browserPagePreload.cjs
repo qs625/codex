@@ -1,6 +1,9 @@
 "use strict";
 
 const { ipcRenderer } = require("electron");
+const {
+  browserAnnotationSelectorHint,
+} = require("./browserAnnotationLocator.cjs");
 
 const VERSION = 1;
 const COMMAND_CHANNEL = "codex:browser-page:annotation-command";
@@ -44,6 +47,7 @@ if (window.top === window) {
   let editorSelectionId = null;
   let deliveryPending = false;
   const selectedElements = new Map();
+  const selectionSelectorHints = new Map();
   const overlayOutlines = new Map();
   const selectionBadges = new Map();
   const acceptedSelectionIds = new Set();
@@ -130,11 +134,13 @@ if (window.top === window) {
         const element = resolveRestoredSelectionElement(selection);
         if (element) {
           selectedElements.set(selection.id, element);
+          selectionSelectorHints.set(selection.id, selection.selectorHint);
         }
       }
       for (const selectionId of selectedElements.keys()) {
         if (!retained.has(selectionId)) {
           selectedElements.delete(selectionId);
+          selectionSelectorHints.delete(selectionId);
           overlayOutlines.get(selectionId)?.remove();
           overlayOutlines.delete(selectionId);
           selectionBadges.get(selectionId)?.remove();
@@ -292,6 +298,16 @@ if (window.top === window) {
     }
     closeEditor();
     selectedElements.set(selectionId, event.target);
+    const selectorHint = browserAnnotationSelectorHint(event.target, {
+      document,
+      overlayHost,
+    });
+    if (!selectorHint) {
+      selectedElements.delete(selectionId);
+      failAnnotation("selector-failed");
+      return;
+    }
+    selectionSelectorHints.set(selectionId, selectorHint);
     previewSelectionId = selectionId;
     hoveredElement = null;
     updateOverlay();
@@ -299,6 +315,7 @@ if (window.top === window) {
     sendEvent({
       type: "editing",
       selectionId,
+      selectorHint,
       element: describeElement(event.target),
     });
   }
@@ -352,7 +369,9 @@ if (window.top === window) {
       candidates = [...document.querySelectorAll(selection.selectorHint)];
     } catch {}
     if (candidates.length === 0) {
-      const tag = selection.selectorHint.match(/^[a-z][a-z0-9-]*/i)?.[0];
+      const tag = selection.selectorHint.match(
+        /(?:^|>\s*)([a-z][a-z0-9-]*)[^>]*$/i,
+      )?.[1];
       try {
         candidates = [...document.querySelectorAll(tag || "*")];
       } catch {
@@ -540,11 +559,14 @@ if (window.top === window) {
     }
     const selectionId = editorSelectionId;
     const element = selectionId ? selectedElements.get(selectionId) : null;
+    const selectorHint = selectionId
+      ? selectionSelectorHints.get(selectionId)
+      : null;
     const comment = bounded(
       editorInput?.value?.trim() ?? "",
       MAX_COMMENT_LENGTH,
     );
-    if (!selectionId || !element) {
+    if (!selectionId || !element || !selectorHint) {
       editorInput?.focus();
       return;
     }
@@ -556,6 +578,7 @@ if (window.top === window) {
         type: "selected",
         action,
         selectionId,
+        selectorHint,
         element: describeElement(element),
         comment,
       });
@@ -782,6 +805,7 @@ if (window.top === window) {
 
   function removeSelection(selectionId) {
     selectedElements.delete(selectionId);
+    selectionSelectorHints.delete(selectionId);
     acceptedSelectionIds.delete(selectionId);
     overlayOutlines.get(selectionId)?.remove();
     overlayOutlines.delete(selectionId);

@@ -42,6 +42,7 @@ type BrowserViewBounds = {
 
 export type BrowserPanelTabState = {
   id: string;
+  threadId?: string | null;
   url: string | null;
   title: string | null;
   loading: boolean;
@@ -57,6 +58,7 @@ export type BrowserWorkspaceTabDescriptor = Extract<
 
 export type BrowserNavigationRequest = {
   disposition: "new-tab";
+  threadId: string | null;
   token: number;
   url: string;
 };
@@ -104,11 +106,13 @@ export async function runBrowserNavigationRequest({
   disposition,
   normalizedUrl,
   surfaceId,
+  threadId,
 }: {
   browserApi: BrowserPanelApi;
   disposition: BrowserNavigationRequest["disposition"];
   normalizedUrl: string;
   surfaceId: string;
+  threadId: string | null;
 }) {
   if (disposition !== "new-tab") {
     throw new Error(`Unsupported Browser navigation disposition: ${disposition}`);
@@ -117,6 +121,7 @@ export async function runBrowserNavigationRequest({
     target: normalizedUrl,
     activate: true,
     surfaceId,
+    threadId,
   });
 }
 
@@ -172,6 +177,7 @@ function nextBrowserPanelSurfaceId() {
 
 const EMPTY_BROWSER_STATE: BrowserPanelState = {
   revision: 0,
+  threadId: null,
   url: null,
   title: null,
   loading: false,
@@ -571,7 +577,7 @@ export function BrowserPanel({
     () => resolveBrowserPanelChromeLabels(activeTab),
     [activeTab],
   );
-  const activeRelatedThreadId = relatedThreadId;
+  const activeRelatedThreadId = activeTab?.threadId ?? null;
   const activeRelatedThread =
     threads.find((thread) => thread.id === activeRelatedThreadId) ?? null;
   const relatedThreadContext = useMemo<RelatedThreadContext | null>(
@@ -850,7 +856,10 @@ export function BrowserPanel({
     setLocalError(null);
     const commandRevision = lastAppliedBrowserStateRevisionRef.current;
     void browserApi
-      .createBrowserTab({ activate: false })
+      .createBrowserTab({
+        activate: false,
+        threadId: relatedThreadId,
+      })
       .then((nextState) => {
         const normalizedState = applyBrowserState(nextState);
         const createdTab = resolveCreatedWorkspaceBrowserTab(
@@ -867,6 +876,7 @@ export function BrowserPanel({
           onWorkspaceBrowserTabBound?.({
             kind: "browser",
             browserTabId: createdTab.id,
+            threadId: createdTab.threadId,
             title: createdTab.title,
             url: createdTab.url,
           });
@@ -955,6 +965,7 @@ export function BrowserPanel({
           disposition: navigationRequest.disposition,
           normalizedUrl: normalized.url,
           surfaceId: browserSurfaceIdRef.current,
+          threadId: navigationRequest.threadId,
         }),
       onSuccess: (nextState) => {
         setAddress(normalized.url);
@@ -1321,7 +1332,10 @@ export function BrowserPanel({
       return;
     }
     setLocalError(null);
-    runCommand((api) => api.createBrowserTab(), "Could not create a tab.");
+    runCommand(
+      (api) => api.createBrowserTab({ threadId: relatedThreadId }),
+      "Could not create a tab.",
+    );
   };
 
   const selectTab = (tabId: string) => {
@@ -1345,7 +1359,7 @@ export function BrowserPanel({
     (tab: BrowserPanelTabState): BrowserWorkspaceTabDescriptor => ({
       kind: "browser",
       browserTabId: tab.id,
-      threadId: activeRelatedThreadId,
+      threadId: tab.threadId ?? null,
       title: browserTabLabel(tab),
       url: tab.url,
     }),
@@ -1801,6 +1815,7 @@ function browserTabsFromActiveState(state: BrowserPanelActiveState) {
   return [
     {
       id: "browser-tab-active",
+      threadId: state.threadId,
       url: state.url,
       title: state.title,
       loading: state.loading,

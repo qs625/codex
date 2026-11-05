@@ -62,7 +62,8 @@ test("buildTurnInput emits one bounded structured browser annotation", () => {
           {
             id: "selection-1",
             summary: "Conversion chart",
-            selectorHint: "section#conversion.chart",
+            selectorHint:
+              'main > section:nth-of-type(2) > button[aria-label="Save"]',
             role: "region",
             bounds: { x: 1, y: 2, width: 3, height: 4 },
           },
@@ -91,7 +92,8 @@ test("buildTurnInput emits one bounded structured browser annotation", () => {
         type: "browser_dom",
         id: "selection-1",
         summary: "Conversion chart",
-        selectorHint: "section#conversion.chart",
+        selectorHint:
+          'main > section:nth-of-type(2) > button[aria-label="Save"]',
         role: "region",
       },
     ],

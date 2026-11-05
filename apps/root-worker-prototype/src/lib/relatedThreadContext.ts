@@ -26,10 +26,10 @@ export function deriveRelatedThreadContext(
   return {
     threadId: thread.threadId ?? thread.id,
     title:
-      thread.name?.trim() ||
-      thread.agentNickname?.trim() ||
       thread.agentPath?.trim() ||
       thread.path?.trim() ||
+      thread.name?.trim() ||
+      thread.agentNickname?.trim() ||
       "Related thread",
     lifecycleLabel: relatedThreadLifecycleLabel(thread.lifecycleStatus),
     recentActivity,

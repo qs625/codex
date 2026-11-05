@@ -97,6 +97,10 @@ test("annotation-only Send now uses the shared gate and consumes only its matchi
   );
   assert.match(
     browserSubmissionSource,
+    /const threadId = annotation\.threadId/,
+  );
+  assert.match(
+    browserSubmissionSource,
     /const draft = annotationOnlyComposerDraft\(annotation\)/,
   );
   assert.match(

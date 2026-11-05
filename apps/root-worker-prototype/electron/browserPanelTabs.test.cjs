@@ -14,6 +14,34 @@ const {
 const mainSource = readSource("main.cjs");
 const surfaceSource = readSource("browserPanelSurface.cjs");
 
+test("browser tabs retain their creation thread across navigation and state replay", () => {
+  const createSource = sourceSlice(
+    mainSource,
+    "async function createBrowserPanelTab(",
+    "async function loadBrowserPanelTabUrl(",
+  );
+  const navigateSource = sourceSlice(
+    mainSource,
+    'ipcMain.handle("codex:browser:navigate"',
+    'ipcMain.handle("codex:browser:newTab"',
+  );
+  assert.match(
+    mainSource,
+    /ipcMain\.handle\("codex:browser:newTab"[\s\S]*const threadId =[\s\S]*options\.threadId[\s\S]*createBrowserPanelTabWithNavigation\([\s\S]*threadId[\s\S]*createBrowserPanelTab\(panel, \{ activate, threadId \}\)/,
+  );
+  assert.match(createSource, /state: \{[\s\S]*threadId,/);
+  assert.doesNotMatch(navigateSource, /threadId\s*=/);
+  assert.match(
+    mainSource,
+    /function browserPanelState\(panel\)[\s\S]*tabs: panel\.tabs\.map\([\s\S]*\.\.\.tab\.state/,
+  );
+  assert.match(
+    mainSource,
+    /setWindowOpenHandler\([\s\S]*createBrowserPanelTab\(panel, \{[\s\S]*threadId: tab\.state\.threadId/,
+    "popup tabs must inherit the exact origin of their opener",
+  );
+});
+
 function createPanel({ tabIds, activeTabId, attachedTabId = activeTabId }) {
   return {
     tabs: tabIds.map((id) => ({ id })),
@@ -71,13 +99,14 @@ test("targeted tab creation navigates without requiring a visible Browser page",
       activate: true,
       surfaceId: "browser-surface-manager",
       target: "https://example.com/design",
+      threadId: "thread-origin",
     },
     {
-      createTab: (targetPanel) => {
-        const created = { id: "tab-b" };
+      createTab: (targetPanel, options) => {
+        const created = { id: "tab-b", threadId: options.threadId };
         targetPanel.tabs.push(created);
         targetPanel.activeTabId = created.id;
-        calls.push("create");
+        calls.push(["create", options]);
         return created;
       },
       loadTabUrl: async (_targetPanel, created, target, options) => {
@@ -92,10 +121,10 @@ test("targeted tab creation navigates without requiring a visible Browser page",
     },
   );
 
-  assert.equal(tab.id, "tab-b");
+  assert.deepEqual(tab, { id: "tab-b", threadId: "thread-origin" });
   assert.equal(panel.activeTabId, "tab-b");
   assert.deepEqual(calls, [
-    "create",
+    ["create", { activate: true, threadId: "thread-origin" }],
     [
       "navigate",
       "tab-b",
@@ -106,6 +135,59 @@ test("targeted tab creation navigates without requiring a visible Browser page",
       },
     ],
   ]);
+});
+
+test("tabs opened from different threads retain independent origins", async () => {
+  const panel = createPanel({
+    tabIds: [],
+    activeTabId: null,
+  });
+  let nextId = 0;
+  const hooks = {
+    createTab: (targetPanel, options) => {
+      const created = {
+        id: `tab-${++nextId}`,
+        threadId: options.threadId,
+      };
+      targetPanel.tabs.push(created);
+      targetPanel.activeTabId = created.id;
+      return created;
+    },
+    loadTabUrl: async () => {},
+    closeTab: async () => {},
+    selectTab: () => true,
+  };
+
+  const fromA = await createBrowserPanelTabWithNavigation(
+    panel,
+    {
+      activate: true,
+      surfaceId: "browser-surface-manager",
+      target: "https://a.example",
+      threadId: "thread-a",
+    },
+    hooks,
+  );
+  const fromB = await createBrowserPanelTabWithNavigation(
+    panel,
+    {
+      activate: true,
+      surfaceId: "browser-surface-manager",
+      target: "https://b.example",
+      threadId: "thread-b",
+    },
+    hooks,
+  );
+
+  assert.equal(fromA.threadId, "thread-a");
+  assert.equal(fromB.threadId, "thread-b");
+  assert.deepEqual(
+    panel.tabs.map((tab) => [tab.id, tab.threadId]),
+    [
+      ["tab-1", "thread-a"],
+      ["tab-2", "thread-b"],
+    ],
+  );
 });
 
 test("tab creation destroys and unregisters a partial tab when binding fails", async () => {

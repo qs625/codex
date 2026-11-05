@@ -70,7 +70,7 @@ test("projects only one bounded recent activity line", () => {
   );
 
   assert.equal(context.threadId, "thread-1");
-  assert.equal(context.title, "Browser annotations");
+  assert.equal(context.title, "/self");
   assert.equal(context.lifecycleLabel, "Running");
   assert.match(context.recentActivity ?? "", /^Agent: latest /);
   assert.ok(

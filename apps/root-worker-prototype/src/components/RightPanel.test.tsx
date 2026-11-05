@@ -1985,6 +1985,7 @@ test("Morpheus UI navigation preserves the active tab and creates a new active t
   const calls: unknown[] = [];
   const activeTab = {
     id: "browser-tab-active",
+    threadId: "thread-origin",
     url: "https://old.example/",
     title: "Old",
     loading: false,
@@ -2019,6 +2020,7 @@ test("Morpheus UI navigation preserves the active tab and creates a new active t
     disposition: "new-tab",
     normalizedUrl: "morpheus-file-preview://document/opaque/docs/review.html",
     surfaceId: "browser-surface-manager",
+    threadId: "thread-origin",
   });
 
   assert.equal(result, nextState);
@@ -2027,6 +2029,7 @@ test("Morpheus UI navigation preserves the active tab and creates a new active t
       target: "morpheus-file-preview://document/opaque/docs/review.html",
       activate: true,
       surfaceId: "browser-surface-manager",
+      threadId: "thread-origin",
     },
   ]);
   assert.equal(activeTab.url, "https://old.example/");
@@ -2054,6 +2057,7 @@ test("browser navigation creates exactly one targeted tab when the surface has n
     disposition: "new-tab",
     normalizedUrl: "morpheus-file-preview://document/opaque/docs/review.html",
     surfaceId: "browser-surface-manager",
+    threadId: "thread-origin",
   });
 
   assert.equal(result, nextState);
@@ -2062,6 +2066,7 @@ test("browser navigation creates exactly one targeted tab when the surface has n
       target: "morpheus-file-preview://document/opaque/docs/review.html",
       activate: true,
       surfaceId: "browser-surface-manager",
+      threadId: "thread-origin",
     },
   ]);
 });
@@ -2080,12 +2085,14 @@ test("consecutive Morpheus UI navigations create distinct tabs without URL dedup
     disposition: "new-tab",
     normalizedUrl: "https://example.com/review",
     surfaceId: "browser-surface-manager",
+    threadId: "thread-a",
   });
   await runBrowserNavigationRequest({
     browserApi,
     disposition: "new-tab",
     normalizedUrl: "https://example.com/review",
     surfaceId: "browser-surface-manager",
+    threadId: "thread-a",
   });
 
   assert.equal(calls.length, 2);
@@ -2752,6 +2759,33 @@ test("browser native view hides under app overlays and restores with measured bo
   assert.match(
     panelResizeControllerSource,
     /eventTarget\.addEventListener\("blur", finishResize\)/,
+  );
+});
+
+test("browser workspace descriptors never rebind a missing tab origin to selection", () => {
+  const { appSource, browserPanelSource } = readSources([
+    "app",
+    "browserPanel",
+  ]);
+  const mainSource = readFileSync(
+    new URL("../../electron/main.cjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    appSource,
+    /function workspaceTabForBrowser\([\s\S]*threadId: tab \? \(tab\.threadId \?\? null\) : threadId/,
+  );
+  assert.match(
+    browserPanelSource,
+    /browserTabId: tab\.id,[\s\S]*threadId: tab\.threadId \?\? null/,
+  );
+  assert.match(
+    appSource,
+    /setSelfThreadId\(payload\.selfProjectThreadId \?\? null\)/,
+  );
+  assert.match(
+    mainSource,
+    /materializedSelfThreadId: listResult\.materializedSelfThreadId,[\s\S]*selfProjectThreadId: listResult\.selfProjectThreadId/,
   );
 });
 
@@ -3835,7 +3869,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /const workspaceSelectionMissing = !isManagerVariant && activeTab == null/,
     /workspaceBrowserTabCreatePendingRef\.current/,
     /const existingTabIds = new Set\([\s\S]*stateRef\.current\.tabs\.map\(\(tab\) => tab\.id\)[\s\S]*\);/,
-    /createBrowserTab\(\{ activate: false \}\)[\s\S]*resolveCreatedWorkspaceBrowserTab\([\s\S]*normalizedState\.tabs,[\s\S]*existingTabIds,[\s\S]*\)[\s\S]*showNativeBrowserView\(browserApi, createdTab\)[\s\S]*onWorkspaceBrowserTabBound\?\.\(\{[\s\S]*browserTabId: createdTab\.id/,
+    /createBrowserTab\(\{[\s\S]*activate: false,[\s\S]*threadId: relatedThreadId,[\s\S]*\}\)[\s\S]*resolveCreatedWorkspaceBrowserTab\([\s\S]*normalizedState\.tabs,[\s\S]*existingTabIds,[\s\S]*\)[\s\S]*showNativeBrowserView\(browserApi, createdTab\)[\s\S]*onWorkspaceBrowserTabBound\?\.\(\{[\s\S]*browserTabId: createdTab\.id/,
     /if \(workspaceSelectionMissing\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const normalized = normalizeBrowserUrl\(address\)/,
     /if \(workspaceSelectionMissing\) \{[\s\S]*return;[\s\S]*\}[\s\S]*const browserApi = currentBrowserPanelApi\(\)/,
     /function nextBrowserPanelSurfaceId\(\)/,
@@ -3879,13 +3913,13 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   );
   assert.match(
     appSource,
-    /browserNavigationRequestTokenRef\.current \+= 1;[\s\S]*setBrowserNavigationRequest\(\{[\s\S]*disposition: "new-tab",[\s\S]*token: browserNavigationRequestTokenRef\.current/,
+    /browserNavigationRequestTokenRef\.current \+= 1;[\s\S]*setBrowserNavigationRequest\(\{[\s\S]*disposition: "new-tab",[\s\S]*threadId: selectedThreadIdRef\.current,[\s\S]*token: browserNavigationRequestTokenRef\.current/,
   );
   assertMatches(navigationRequestSource, [
     /claimedNavigationRequestTokensRef\.current\.has\(navigationRequest\.token\)/,
     /const normalized = normalizeBrowserUrl\(navigationRequest\.url\)/,
     /completeBrowserNavigationRequest\(\{[\s\S]*requestToken,[\s\S]*latestNavigationRequestTokenRef\.current === token/,
-    /runBrowserNavigationRequest\(\{[\s\S]*disposition: navigationRequest\.disposition,[\s\S]*normalizedUrl: normalized\.url/,
+    /runBrowserNavigationRequest\(\{[\s\S]*disposition: navigationRequest\.disposition,[\s\S]*normalizedUrl: normalized\.url,[\s\S]*threadId: navigationRequest\.threadId/,
     /onHandled: \(token\) => onNavigationRequestHandled\?\.\(token\)/,
   ]);
   assertDoesNotMatchAny(navigationRequestSource, [
@@ -3894,10 +3928,13 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
   ]);
   assertDoesNotMatchAny(navigateSource, [/nativeViewSuppressed/]);
   assertDoesNotMatchAny(runCommandSource, [/nativeViewSuppressed/]);
-  assert.match(createTabSource, /createBrowserTab\(\)/);
+  assert.match(
+    createTabSource,
+    /createBrowserTab\(\{ threadId: relatedThreadId \}\)/,
+  );
   assertMatches(workspaceCreateTabSource, [
     /const commandRevision = lastAppliedBrowserStateRevisionRef\.current/,
-    /createBrowserTab\(\{ activate: false \}\)/,
+    /createBrowserTab\(\{[\s\S]*activate: false,[\s\S]*threadId: relatedThreadId/,
     /applyBrowserCommandError\([\s\S]*commandError,[\s\S]*commandRevision/,
     /showNativeBrowserView\(browserApi, createdTab\)\.catch\([\s\S]*applyBrowserCommandError/,
   ]);

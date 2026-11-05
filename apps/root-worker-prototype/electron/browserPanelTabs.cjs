@@ -73,13 +73,13 @@ async function closeBrowserPanelTabLifecycle(
 
 async function createBrowserPanelTabWithNavigation(
   panel,
-  { activate, surfaceId, target },
+  { activate, surfaceId, target, threadId = null },
   { closeTab, createTab, loadTabUrl, selectTab },
 ) {
   const previousActiveTabId = panel.activeTabId;
   let tab = null;
   try {
-    tab = await createTab(panel, { activate });
+    tab = await createTab(panel, { activate, threadId });
     await loadTabUrl(panel, tab, target, {
       requireVisiblePanel: false,
       surfaceId,

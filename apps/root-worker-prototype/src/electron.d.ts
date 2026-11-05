@@ -2,6 +2,7 @@ export {};
 
 type BrowserPanelTabState = {
   id: string;
+  threadId: string | null;
   url: string | null;
   title: string | null;
   loading: boolean;
@@ -36,6 +37,7 @@ type BrowserAnnotationEvent = {
         generation: number;
         url: string;
         selectionId: string;
+        selectorHint: string;
         element: BrowserAnnotationElementDescriptor;
       }
     | {
@@ -44,6 +46,7 @@ type BrowserAnnotationEvent = {
         generation: number;
         url: string;
         selectionId: string;
+        selectorHint: string;
         action: "prompt" | "send";
         comment: string;
         element: BrowserAnnotationElementDescriptor;
@@ -127,6 +130,8 @@ declare global {
       bootstrap: () => Promise<{
         workspace: string;
         threads: unknown[];
+        materializedSelfThreadId?: string | null;
+        selfProjectThreadId?: string | null;
         autoResume?: {
           resumedThreadIds: string[];
           skippedThreadIds: string[];
@@ -612,6 +617,7 @@ declare global {
               target?: string | null;
               activate?: boolean;
               surfaceId?: string | null;
+              threadId?: string | null;
             },
       ) => Promise<BrowserPanelState>;
       selectBrowserTab: (tabId: string) => Promise<BrowserPanelState>;

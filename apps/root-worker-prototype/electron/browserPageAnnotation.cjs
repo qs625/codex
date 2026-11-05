@@ -14,6 +14,7 @@ const MAX_COMMENT_LENGTH = 1_200;
 const MAX_ATTRIBUTE_LENGTH = 512;
 const MAX_ERROR_CODE_LENGTH = 64;
 const MAX_SELECTION_ID_LENGTH = 128;
+const MAX_SELECTOR_HINT_LENGTH = 300;
 const MAX_RECT_COORDINATE = 10_000_000;
 const ALLOWED_ATTRIBUTES = new Set([
   "alt",
@@ -151,7 +152,11 @@ function normalizeBrowserPageAnnotationEvent(payload) {
     payload.selectionId,
     MAX_SELECTION_ID_LENGTH,
   );
-  if (!element || !selectionId) {
+  const selectorHint = boundedString(
+    payload.selectorHint,
+    MAX_SELECTOR_HINT_LENGTH,
+  );
+  if (!element || !selectionId || !selectorHint) {
     return null;
   }
   if (
@@ -167,6 +172,7 @@ function normalizeBrowserPageAnnotationEvent(payload) {
     generation: payload.generation,
     url,
     selectionId,
+    selectorHint,
     element,
     ...(payload.type === "selected"
       ? {

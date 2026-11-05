@@ -71,6 +71,7 @@ function Harness() {
     [...composer.annotations].reverse().find(isAppDomAnnotationDraft) ?? null;
   const appAnnotation = useAppAnnotationController({
     threadId,
+    threadPath: "/self",
     draftAnnotations: composer.annotations,
     onAddToPrompt: (draft) => {
       if (rejectNextAdd) {

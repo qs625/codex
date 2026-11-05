@@ -167,6 +167,7 @@ test("App annotation draft keeps its captured destination and repeated Add is ke
     /return \{ action, overlayActive: sessionIsVisible, overlays \}/,
   );
   assert.match(source, /const overlays = sessionIsVisible \? \(/);
+  assert.match(source, /Thread: \{threadPath\}/);
   assert.doesNotMatch(
     source,
     /sessionThreadId !== threadId[\s\S]{0,160}close\(\)/,
@@ -189,6 +190,26 @@ test("App annotation draft keeps its captured destination and repeated Add is ke
       updated,
     ),
     [updated],
+  );
+});
+
+test("App annotation destination and draft authority are the materialized self thread", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.match(
+    appSource,
+    /setSelfThreadId\(payload\.selfProjectThreadId \?\? null\)/,
+  );
+  assert.match(
+    appSource,
+    /const selfComposerDraft = getComposerDraft\([\s\S]*composerDraftsByThreadId,[\s\S]*selfThreadId/,
+  );
+  assert.match(
+    appSource,
+    /useAppAnnotationController\(\{[\s\S]*threadId: selfThreadId,[\s\S]*threadPath: "\/self",[\s\S]*draftAnnotations: selfComposerDraft\.annotations \?\? \[\]/,
+  );
+  assert.doesNotMatch(
+    appSource,
+    /useAppAnnotationController\(\{[\s\S]{0,120}threadId: selectedThreadId/,
   );
 });
 
