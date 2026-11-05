@@ -2059,12 +2059,12 @@ struct Probe {
     ])
     let compactScopeSuccess = mcpCompactResult([
       "ok": true,
-      "tool": "computer.observe",
+      "tool": "computer.start",
       "status": "completed",
       "scopeRef": "cua-scope-success",
       "state": "ready",
-      "recoveryOnly": false,
-      "actAllowed": true,
+      "observation":
+        (result["state"] as? [String: Any])?["observation"] as Any,
     ])
     let essentialScopeSuccess = mcpEssentialCompactFacts(compactScopeSuccess)
     let minimalScopeSuccess = mcpFitEssentialFactsToBudget(
@@ -3766,6 +3766,51 @@ async function createSwiftHttpMcp(t, binaryPath) {
   };
 }
 
+async function waitForInventoryWindow(
+  server,
+  fixture,
+  deadline = Date.now() + 5_000,
+) {
+  while (Date.now() < deadline) {
+    const response = await server.tool("computer.inventory", {
+      bundle: fixture.bundleIdentifier,
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.error, undefined);
+    const app = response.body.result.structuredContent.inventory?.apps?.find(
+      (candidate) =>
+        candidate.processIdentifier === fixture.processIdentifier &&
+        candidate.windows.length === 1,
+    );
+    if (app) {
+      return app;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail(`fixture window did not appear: ${fixture.fixtureName}`);
+}
+
+async function callWithFreshInventoryTarget(
+  server,
+  fixture,
+  tool,
+  argumentsValue = {},
+) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const app = await waitForInventoryWindow(server, fixture, deadline);
+    const targetRef = app.windows[0].targetRef;
+    const response = await server.tool(tool, { ...argumentsValue, targetRef });
+    if (
+      response.body.error?.code !== -32602 ||
+      response.body.error?.message !== "Computer Use target window geometry changed"
+    ) {
+      return { app, response, targetRef };
+    }
+  }
+  assert.fail(`fixture target capability did not stabilize: ${fixture.fixtureName}`);
+}
+
 test("direct HTTP Swift MCP exits when its Root Worker control pipe reaches EOF", async (t) => {
   const binaryPath = compileNativeHelper(t);
   if (!binaryPath) {
@@ -3833,17 +3878,7 @@ test("long-lived HTTP Swift MCP refreshes application lifecycle facts", async (t
     "ExistingHttpInventoryFixture",
   );
   const server = await createSwiftHttpMcp(t, binaryPath);
-  const existingResponse = await server.tool("computer.inventory", {
-    bundle: existingFixture.bundleIdentifier,
-  });
-  assert.equal(existingResponse.status, 200);
-  assert.equal(existingResponse.body.error, undefined);
-  assert.equal(
-    existingResponse.body.result.structuredContent.inventory.apps.some(
-      (app) => app.processIdentifier === existingFixture.processIdentifier,
-    ),
-    true,
-  );
+  await waitForInventoryWindow(server, existingFixture);
 
   const launchedFixture = await launchControlledWindowFixture(
     t,
@@ -3877,9 +3912,11 @@ test("long-lived HTTP Swift MCP refreshes application lifecycle facts", async (t
   assert.equal(target.windowId, launchedWindow.windowId);
   assert.deepEqual(target.geometry, launchedWindow.bounds);
 
-  const observeResponse = await server.tool("computer.observe", {
-    targetRef: launchedWindow.targetRef,
-  });
+  const { response: observeResponse } = await callWithFreshInventoryTarget(
+    server,
+    launchedFixture,
+    "computer.observe",
+  );
   assert.equal(observeResponse.status, 200);
   assert.equal(observeResponse.body.error, undefined);
   assert.equal(observeResponse.body.result.structuredContent.ok, true);
@@ -4017,8 +4054,10 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
   assert.match(observeTool.description, /exactly one targetRef or scopeRef/);
   assert.equal(observeTool.inputSchema.properties.maxMatches.maximum, 20);
   assert.deepEqual(startTool.inputSchema.required, ["targetRef"]);
+  assert.match(startTool.description, /initial bounded observation/);
   assert.equal(startTool.inputSchema.properties.prepareForeground.type, "boolean");
   assert.deepEqual(actTool.inputSchema.required, ["scopeRef"]);
+  assert.match(actTool.description, /post-action observation/);
   assert.equal(actTool.inputSchema.properties.targetRef, undefined);
   assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
   assert.equal(inventoryTool.annotations.readOnlyHint, true);
@@ -4049,21 +4088,18 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
     assert.equal(invalidAct.body.error.code, -32602);
   }
 
-  const inventory = await server.tool("computer.inventory", {
-    bundle: fixture.bundleIdentifier,
-  });
-  assert.equal(inventory.status, 200);
-  const app = inventory.body.result.structuredContent.inventory.apps.find(
-    (candidate) =>
-      candidate.processIdentifier === fixture.processIdentifier,
+  const initialTarget = await callWithFreshInventoryTarget(
+    server,
+    fixture,
+    "computer.observe",
   );
-  assert.ok(app);
+  const app = initialTarget.app;
   assert.equal(app.windows.length, 1);
-  const targetRef = app.windows[0].targetRef;
+  let targetRef = initialTarget.targetRef;
   assert.equal(typeof targetRef, "string");
-  const descriptor = decodeTargetRef(targetRef);
+  let descriptor = decodeTargetRef(targetRef);
 
-  const targetObserve = await server.tool("computer.observe", { targetRef });
+  const targetObserve = initialTarget.response;
   assert.equal(targetObserve.status, 200);
   assert.equal(targetObserve.body.error, undefined);
   assert.equal(targetObserve.body.result.structuredContent.ok, true);
@@ -4127,21 +4163,72 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
   assert.equal(oldAct.body.error.code, -32602);
   assert.match(oldAct.body.error.message, /requires scopeRef/);
 
-  const start = await server.tool("computer.start", {
-    targetRef,
-    prepareForeground: false,
-  });
+  const started = await callWithFreshInventoryTarget(
+    server,
+    fixture,
+    "computer.start",
+    { prepareForeground: false },
+  );
+  const start = started.response;
+  targetRef = started.targetRef;
+  descriptor = decodeTargetRef(targetRef);
   assert.equal(start.status, 200);
   assert.equal(start.body.error, undefined);
   assert.equal(start.body.result.structuredContent.state, "ready");
+  assert.equal(typeof start.body.result.structuredContent.sequence, "number");
+  assert.ok(start.body.result.structuredContent.observation);
   const scopeRef = start.body.result.structuredContent.scopeRef;
   assert.equal(typeof scopeRef, "string");
 
-  const observe = await server.tool("computer.observe", { scopeRef });
+  const observe = await server.tool("computer.observe", {
+    scopeRef,
+    query: "Harmless",
+  });
   assert.equal(observe.status, 200);
   assert.equal(observe.body.error, undefined);
   assert.equal(observe.body.result.structuredContent.scopeRef, scopeRef);
   assert.equal(observe.body.result.structuredContent.state, "ready");
+  assert.ok(Array.isArray(observe.body.result.structuredContent.matches));
+
+  const singleAct = await server.tool("computer.act", {
+    scopeRef,
+    action: {
+      type: "move",
+      x: descriptor.geometry.x + 100,
+      y: descriptor.geometry.y + 100,
+    },
+  });
+  assert.equal(singleAct.body.error, undefined);
+  assert.equal(singleAct.body.result.structuredContent.status, "completed");
+  assert.ok(singleAct.body.result.structuredContent.observation);
+  assert.ok(
+    singleAct.body.result.structuredContent.sequence >
+      observe.body.result.structuredContent.sequence,
+  );
+
+  const batchAct = await server.tool("computer.act", {
+    scopeRef,
+    actions: [
+      {
+        type: "move",
+        x: descriptor.geometry.x + 120,
+        y: descriptor.geometry.y + 120,
+      },
+      {
+        type: "move",
+        x: descriptor.geometry.x + 140,
+        y: descriptor.geometry.y + 140,
+      },
+    ],
+  });
+  assert.equal(batchAct.body.error, undefined);
+  assert.equal(batchAct.body.result.structuredContent.status, "completed");
+  assert.equal(batchAct.body.result.structuredContent.steps.length, 2);
+  assert.ok(batchAct.body.result.structuredContent.observation);
+  assert.ok(
+    batchAct.body.result.structuredContent.sequence >
+      singleAct.body.result.structuredContent.sequence,
+  );
 
   const secondStart = await server.tool("computer.start", {
     targetRef,
@@ -4554,7 +4641,8 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
     output.contractSamples.scopeSuccess.minimal.permissions,
     undefined,
   );
-  assert.equal(output.contractSamples.act.observation, undefined);
+  assert.ok(output.contractSamples.scopeSuccess.regular.observation);
+  assert.ok(output.contractSamples.act.observation);
   assert.equal(output.contractSamples.act.permissions, undefined);
   assert.equal(output.contractSamples.act.execution.mode, undefined);
   assert.equal(output.contractSamples.act.execution.dispatch, "unsupported");

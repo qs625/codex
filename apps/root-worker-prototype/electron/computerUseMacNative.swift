@@ -8710,12 +8710,18 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
     mcpAssign(&compact, "scopeRef", result["scopeRef"])
     mcpAssign(&compact, "recoveryOnly", result["recoveryOnly"])
     mcpAssign(&compact, "actAllowed", result["actAllowed"])
-  case "computer.start", "computer.stop":
+  case "computer.start":
+    compact["observation"] = mcpCompactObservation(state, observation: observation)
+    mcpAssign(&compact, "overlay", result["overlay"])
+    mcpAssign(&compact, "openIntent", result["openIntent"])
+    mcpAssign(&compact, "openCommitted", result["openCommitted"])
+  case "computer.stop":
     mcpAssign(&compact, "overlay", result["overlay"])
     mcpAssign(&compact, "terminal", result["terminal"])
     mcpAssign(&compact, "openIntent", result["openIntent"])
     mcpAssign(&compact, "openCommitted", result["openCommitted"])
   case "computer.act":
+    compact["observation"] = mcpCompactObservation(state, observation: observation)
     let action = result["action"] as? [String: Any]
     if let action {
       compact["action"] = ["type": action["type"] ?? "unknown"]
@@ -10234,6 +10240,7 @@ final class InMemoryScopeRuntime {
       "scopeRef": scopeRef,
       "state": "ready",
       "foreground": scopeForegroundFact(target),
+      "observation": session.observation as Any,
       "overlay": session.overlay,
     ]
   }
@@ -10375,6 +10382,7 @@ final class InMemoryScopeRuntime {
       "scopeRef": scope.scopeRef,
       "state": "ready",
       "steps": steps,
+      "observation": scope.session.observation as Any,
       "overlay": scope.session.overlay,
       "foreground": scopeForegroundFact(scope.target),
     ]
@@ -10706,7 +10714,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
     ],
     [
       "name": "computer.start",
-      "description": "Create the single global Computer Use scope for one exact target. The scope immediately publishes a persistent exact-window frame and virtual cursor. Foreground preparation is explicit and asynchronous.",
+      "description": "Create the single global Computer Use scope for one exact target and return its initial bounded observation. The scope immediately publishes a persistent exact-window frame and virtual cursor. Foreground preparation is explicit and asynchronous.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -10719,7 +10727,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
     ],
     [
       "name": "computer.act",
-      "description": "Run one action or bounded sequential batch in an existing Computer Use scope. Target-bound Accessibility actions run in the background; coordinate or keyboard fallback may activate the exact target immediately before dispatch and must re-prove the foreground window. The call never moves the system cursor.",
+      "description": "Run one action or bounded sequential batch in an existing Computer Use scope and return the latest bounded post-action observation when available. Target-bound Accessibility actions run in the background; coordinate or keyboard fallback may activate the exact target immediately before dispatch and must re-prove the foreground window. The call never moves the system cursor.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": true,
