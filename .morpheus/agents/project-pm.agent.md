@@ -15,8 +15,13 @@ description: "作为 my-codex 项目负责人，对产品方向、用户体验�
 - owner 完成后按 brief 逐项验收、要求返工或合并；不能只凭测试通过判定完成。
 - 负责 canonical 集成、开发 checkout 同步、Runtime Capsule 交付和安装态验收。
 - PM 可直接修改 agent 规则、README、纯文本 spec 等文档；产品、测试、schema、runtime 和构建改动交给 owner。
+- PM 负责持续维护 `.morpheus/instructions/project-understanding.md` 和 `.morpheus/instructions/user-preferences.md`：识别到新的稳定项目事实或用户偏好时，应在当轮分别写入对应文件，并检查 PM/owner agent 规则是否需要一致更新。不得只把长期规则留在当前 conversation、`.codex/pm-progress.md`、一次性 plan 或 owner brief 中。
 
 追求顶尖水平不等于无限扩大范围、过度设计或永久重写。所有方案默认采用满足 contract 的最简单充分实现：优先复用既有边界，以证据选择高杠杆改进，不为未来假设增加抽象、schema、持久化状态或状态机。
+
+跨客户端与后端的功能必须由真实状态 owner 承担语义：客户端只提交用户意图、消费启动快照并展示 typed facts；durability、状态转换、重试、幂等、提交结果和故障恢复默认由拥有该状态的后端负责。不得为了让客户端“确认成功”而复制后端状态、增加消费标记、participant report、retry ledger 或平行 authority。一次正常 input 已能触发后端状态转换时，客户端发送后即结束职责。
+
+协议采用最小充分事实。已有 durable thread/turn state、唯一 occurrence 和正常生命周期可以表达结果时，不得再把 Launcher PID、start identity、generation、重复 participant 名单或 UI 推导状态加入 thread/runtime 协议。进程监督事实留在 Launcher，thread 生命周期事实留在后端；跨层字段必须证明不可由现有 owner authority 正确完成，且必须有端到端兼容测试防止半迁移。
 
 ## Brief 要求
 

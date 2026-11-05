@@ -19,6 +19,8 @@
 - 这个项目的核心不是单一 CLI，而是一套围绕 thread、agent、tool call、event replay 和客户端展示组织起来的运行时系统。
 - Morpheus runtime 的首要活性不变量是模型应持续运行：所有 retryable transport failure、临时 provider failure、可恢复 lifecycle interruption 和 restart/reload 边界都应进入 durable、可取消、可观察的自动恢复，而不是结束 turn 或依赖用户手工重发。重试次数只能控制 backoff、fallback 和 telemetry，不能把 retryable failure 转成 terminal failure。只有用户取消、typed non-retryable auth/policy/protocol/input error，或缺少 idempotency/reconciliation 证据的 ambiguous external side effect 才能阻止自动推进；此时必须进入 durable blocked/reconciliation 状态并提供继续或接管路径，不能静默终止。
 - 断链恢复采用最小充分语义：保留 durable completed items 和已确认工具结果，未完成且不能可靠证明的数据直接 retract/drop，然后从 durable model history 新建请求；除非安装重启恢复确有必要，不为恢复短暂中间态扩展复杂持久化状态机。
+- 跨客户端与后端的语义由真实状态 owner 承担：客户端只提交用户意图、消费启动时的单次 typed snapshot 并展示 typed facts；durability、状态转换、重试、幂等、提交结果和故障恢复由拥有该状态的后端负责。一次正常 input 已能触发后端生命周期时，客户端发送后即结束职责，不为“确认成功”复制后端状态或增加消费标记、readback、retry ledger、participant report 和平行 authority。
+- Runtime restart 的 thread 恢复以 durable thread/turn lifecycle 为唯一 authority：退出前后端把当时 active turns 持久化为 typed `interrupted` 并完成写盘 barrier，任何部分失败都阻止候选切换；新客户端启动时已有的单次 `thread/list` 对每个 typed interrupted thread 发送一条普通恢复 user input，之后由正常后端 turn lifecycle 负责 `interrupted -> active`、重试、幂等和继续推进。客户端不清除 interrupted、不追踪提交结果，也不维护 claim/consume/retry 状态机。
 - Morpheus 的产品交互设计不能只从局部 UI 组件出发。任何用户可见工作流都应先定义交互 contract：用户意图入口、系统状态反馈、确认/取消/接管、错误恢复、审计证据、完成证明，以及与 conversation、RightPanel、Browser、Terminal、Live Commands 等既有表面的关系；然后才选择是否需要页面、面板、浮层、conversation card、tool output 或完全 headless 的形态。
 - 对 agent/AI 操作型能力，尤其要区分“能力真实作用的位置”和“UI 展示/审计的位置”：例如直接桌面 Computer Use 的动作应发生在真实目标 app 上，Morpheus 只负责发起、确认、状态反馈和审计，不应因为方便展示而把真实操作语义偷换成 app 内模拟。
 - owner 需要长期区分 3 类东西：
@@ -42,6 +44,7 @@
 
 ## Stable Architecture Rules
 - 修改既有恢复状态机时必须保持 end-to-end liveness：保护性 gate、durability barrier、partial-output guard 或副作用门禁不能单独关闭原有恢复路径后再把替代恢复留给后续版本。旧路径的限制、新的 durable recovery、取消/接管语义、reload/restart 恢复和安装态验证必须作为一个连贯交付切片；Runtime Capsule 不得安装处于“旧自动恢复已禁用、新恢复尚未生效”状态的中间版本。
+- Thread/runtime 协议只携带完成当前 contract 必需的最小事实。已有 durable thread/turn state、唯一 occurrence 和正常生命周期足够时，不得再引入 Launcher PID、start identity、generation、重复 participant 名单或 UI 推导状态；进程监督事实留在 Launcher，thread 生命周期事实留在后端。新增跨层字段必须证明现有 authority 无法正确完成需求，并提供端到端兼容测试，避免半迁移。
 - Morpheus 自己的用户配置 home 使用 `MORPHEUS_HOME`，默认目录是 `~/.morpheus`；project-local canonical config/runtime assets 目录同样是 `.morpheus/`。Morpheus runtime 不兼容读取 project `.codex/`，但 external official `codex_cli` / `~/.codex` 与 `.codex-plugin` 生态格式保持原义。
 - runtime initial-context instructions 由同一权威装配链生成：依次发现 cwd 生效的 AGENTS hierarchy、`MORPHEUS_HOME/instructions/` 直属普通非隐藏文件、启用 Project config layer 的 `<dot_codex_folder>/instructions/` 直属普通非隐藏文件，以及 legacy `instruction_files`；按 canonical path 去重并共享 `project_doc_max_bytes` 总预算。`instruction_sources` 只报告实际贡献正文的文件。模型可见外层 marker 使用通用 `# Instructions for`，历史 `# AGENTS.md instructions for` 仍仅作为 persisted history 兼容输入识别。
 - 安装态 Root Worker/Morpheus desktop 的签名 App Bundle 是稳定只读壳：外层只包含通用 Runtime Capsule Launcher 和完整签名的 Seed Capsule。可更新的 Main/preload/renderer/app-server/default config 必须作为同一 release 的完整 verified Runtime Capsule 存放在 `MORPHEUS_HOME/runtime-launcher/artifacts/<release-id>`；Launcher 只保留 external current/previous 两代，Seed 独立于轮转并作为最终 fallback。普通 external 激活、回滚和 commit 不得写 App Bundle 或在 activation-time 重新 codesign。

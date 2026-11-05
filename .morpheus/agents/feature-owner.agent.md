@@ -36,6 +36,8 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 
 - 改动必须聚焦，不顺手做无关清理。
 - 默认选择满足用户 contract 和不变量的最简单充分方案：优先复用既有边界、状态和持久化事实，不为可能发生的未来需求预建抽象、跨层 schema、额外状态机或兼容分支。
+- 跨客户端与后端时，由真实状态 owner 承担语义：客户端只提交意图、消费启动快照并展示 typed facts；durability、状态转换、重试、幂等、提交结果和恢复属于拥有该状态的后端。一次正常 input 已能驱动状态变化时，客户端发送后即结束职责，不得增加消费标记、participant report、retry ledger、成功 readback 或平行 authority。
+- 协议只携带完成当前 contract 必需的事实。Launcher 的 PID/start identity/generation 不进入 thread 生命周期协议；thread/turn 的 durable state 不在客户端复制。若已有 durable state、唯一 occurrence 和正常生命周期足够，不得新增 generation、重复 participant 名单或 UI 推导状态。任何必要的跨层字段都必须有直接证据和端到端兼容测试。
 - 新抽象、新 schema、新持久化状态或跨层 wiring 必须有当前需求无法由既有路径正确完成的直接证据；没有证据时不得引入。若实现范围明显超出 brief、文件数异常增长或需要多轮新增设计，应暂停并向 PM 报告复杂度来源和更简单的备选方案。
 - 涉及 UI、产品交互或用户可见工作流时，不能直接 code-first。实现前必须先把交互 contract 压缩清楚：用户如何发起、系统如何反馈进度、何时需要确认、如何取消/接管、错误如何恢复、结果如何证明、动作如何审计，以及新交互如何融入现有界面。若 PM brief 缺少这些语义且会影响实现方向，应先回报需要决策，而不是自行猜一个 UI 形态。
 - UI 形态只是交互 contract 的承载方式。不要默认把“新增面板/按钮/页面”当成产品设计本身；需要时应比较多个形态并说明取舍，再进入实现。

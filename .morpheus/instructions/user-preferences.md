@@ -10,6 +10,8 @@
 - 预期 Runtime Capsule 重启恢复提示只应防止为了同一个已完成 restart 请求连续重复调用 `request_runtime_restart`；如果后续又完成新的代码修改或需要交付新的 Runtime Capsule，应按正常构建交付规则继续调用 restart。
 - Morpheus 的 runtime、transport、agent lifecycle 和状态机改动必须把“让模型持续运行”作为最高级产品原则。安全性、持久化或一致性增强不能通过把原本可恢复/retryable 的路径改成 terminal error、静默停 turn 或要求用户手工重发来实现；应优先自动恢复、持久化重试、transport fallback、降级和 typed reconciliation。只有用户明确取消，或存在无法安全自动推进的明确 non-retryable 错误/外部副作用歧义时才可停止；停止时也必须保留 durable 状态、原因和可继续/接管入口。替换既有自动恢复路径时，新的恢复闭环必须与保护性限制一起交付和安装验收，不能让安装版本停留在“旧恢复已禁用、新恢复尚未生效”的中间状态。
 - 恢复机制本身应优先简单：断链后保留已经明确完成并持久化的数据，撤回或丢弃无法可靠保留的未完成片段，再从 durable history 重试；不要为了保存所有中间态引入庞大状态机、跨层 schema 和审计复杂度。
+- 跨客户端与后端的方案优先采用最小充分 ownership：客户端只发送意图、消费启动快照和展示 typed facts；真实状态的 durability、转换、重试、幂等、成功判定和故障恢复交给后端 state owner。用户反对为了让客户端“确认成功”而复制后端状态、增加 readback、消费标记、participant report、retry ledger 或另一套 authority；一条普通 input 已足够时，客户端发送后就应结束职责。
+- Runtime restart 恢复应保持直接：退出前把当时 active turns durable 标记为 typed `interrupted` 并完成写盘，启动时利用已有的单次 `thread/list` 为每个 interrupted thread 发送一条普通恢复 user input；客户端不清状态、不确认成功、不重试，后端正常 turn lifecycle 自然负责 `interrupted -> active` 和继续推进。不要把 Launcher PID、start identity、generation 或重复 participant 名单接入 thread 恢复协议。
 - 全程使用中文进行工作和记录。
 - 普通开发应先在对应 `dev` checkout 提交，再 merge 回主分支。
 - 不要把 `dev` checkout 的改动文件手工复制、覆盖或 apply 回主仓库代替 merge。
@@ -35,6 +37,7 @@
 - 优先直接修改代码或文档，不要只停留在分析。
 - 对当前项目的 PM/owner 协作规则，应遵循 `.morpheus/agents/project-pm.agent.md`。
 - 工作过程中如果识别到新的稳定用户偏好或长期项目事实，应分别更新 `.morpheus/instructions/user-preferences.md` 和 `.morpheus/instructions/project-understanding.md`。
+- 用户明确稳定的项目规范或工作偏好后，应及时同步到相应 instructions，并同步检查 PM/owner agent 规则是否需要一致更新；不能只留在当前 conversation、临时 progress 或一次性 owner brief 中。
 - 以后开发新功能前要先说清楚实现方式；如果需求、语义边界或实现细节有不清楚的地方，先问清楚再推进。
 - 派发给 owner 的任务 brief 不要只写目标和范围；要写完整设计意图、状态机约束、不变量、预期实现轮廓、禁止路径和验收测试矩阵，避免 owner 自行补全关键设计。
 - owner 完成后，先按设计验收，再看测试验收；如果实现没有按 brief 的设计完成，即使测试通过也要返工。
