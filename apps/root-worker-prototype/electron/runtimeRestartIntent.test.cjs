@@ -10,9 +10,6 @@ const {
   evaluateRuntimeRestartProof,
   MAX_REQUEST_ID_BYTES,
 } = require("./runtimeRestartIntent.cjs");
-const {
-  participantsFromSealedPrepareReport,
-} = require("./threadAutoResume.cjs");
 
 async function withStore(run, initialState = null) {
   const directory = await fs.mkdtemp(
@@ -40,6 +37,41 @@ function notification(requestId, threadId = "thread-1") {
     },
   };
 }
+
+test("concurrent recoverPending calls share target discovery and recovery", async () => {
+  let releaseDiscovery;
+  const discovery = new Promise((resolve) => {
+    releaseDiscovery = resolve;
+  });
+  let recoverableCalls = 0;
+  let claimCalls = 0;
+  const store = {
+    async recoverable() {
+      recoverableCalls += 1;
+      if (recoverableCalls === 1) {
+        await discovery;
+      }
+      return [];
+    },
+    async claimRecoverable() {
+      claimCalls += 1;
+      return [];
+    },
+  };
+  const controller = createRuntimeRestartController({
+    store,
+    recover: async () => {},
+    inspectLauncherStatus: async () => ({}),
+    logger: { error() {}, warn() {} },
+  });
+
+  const first = controller.recoverPending();
+  const second = controller.recoverPending();
+  releaseDiscovery();
+  assert.deepEqual(await first, await second);
+  assert.equal(claimCalls, 1);
+  assert.equal(recoverableCalls, 2);
+});
 
 function currentStatus(releaseId = "release-new") {
   return {
@@ -272,148 +304,6 @@ test("pending recovery consumes selected/current proof and recovers requester", 
     assert.equal(recovered, 1);
     assert.deepEqual(await store.recoverable(), []);
   });
-});
-
-test("new prepare reports reject malformed interrupted participant shapes", async () => {
-  await withStore(async (store) => {
-    await store.accept(notification("restart-1"));
-    assert.throws(
-      () => store.recordPrepareReport("restart-1", {
-        status: "prepared",
-        sealed: true,
-        threads: null,
-      }),
-      /threads must be an array/,
-    );
-    assert.throws(
-      () => store.recordPrepareReport("restart-1", {
-        status: "prepared",
-        sealed: true,
-        threads: [
-          {
-            status: "interrupted",
-            threadId: "participant-1",
-            provider: "native",
-          },
-        ],
-      }),
-      /requires native provider and turn id/,
-    );
-    assert.throws(
-      () => store.recordPrepareReport("restart-1", {
-        status: "prepared",
-        sealed: true,
-        threads: [
-          {
-            status: "interrupted",
-            threadId: "participant-1",
-            provider: "codex_cli",
-            turnId: "turn-1",
-          },
-        ],
-      }),
-      /requires native provider and turn id/,
-    );
-    assert.throws(
-      () => store.recordPrepareReport("restart-1", {
-        status: "prepared",
-        sealed: true,
-        threads: [
-          {
-            status: "unknown",
-            threadId: "participant-1",
-            provider: "native",
-          },
-        ],
-      }),
-      /invalid outcome status/,
-    );
-    assert.throws(
-      () => store.recordPrepareReport("restart-1", {
-        status: "prepared",
-        sealed: true,
-        threads: [
-          {
-            status: "interrupted",
-            threadId: "participant-1",
-            provider: "native",
-            turnId: "turn-1",
-          },
-          {
-            status: "interrupted",
-            threadId: "participant-1",
-            provider: "native",
-            turnId: "turn-2",
-          },
-        ],
-      }),
-      /duplicate thread outcomes/,
-    );
-  });
-});
-
-test("malformed historical participant report stays typed and retryable", async () => {
-  await withStore(
-    async (store) => {
-      const controller = createRuntimeRestartController({
-        store,
-        hostInstanceId: "host-new",
-        inspectLauncherStatus: async () => currentStatus(),
-        execute: async () => {
-          throw new Error("recovery must not execute another restart");
-        },
-        recoverParticipants: async (record) => {
-          participantsFromSealedPrepareReport(
-            record.prepareReport,
-            [record.requestedByThreadId],
-          );
-        },
-        recover: async () => {},
-        logger: { error() {}, warn() {} },
-      });
-
-      const result = await controller.recoverPending();
-      assert.deepEqual(result.recoveredThreadIds, []);
-      assert.deepEqual(result.failedThreadIds, ["thread-1"]);
-      assert.equal(
-        result.recoveryOutcomes[0].kind,
-        "participant_recovery_failed",
-      );
-      assert.equal(result.recoveryOutcomes[0].retryable, true);
-      assert.deepEqual(result.recoveryOutcomes[0].failedThreadIds, []);
-      assert.equal(
-        result.recoveryOutcomes[0].reason,
-        "runtime_restart_participant_recovery_failed",
-      );
-      assert.equal((await store.recoverable()).length, 1);
-    },
-    {
-      version: 3,
-      records: [
-        {
-          requestId: "restart-1",
-          requestedByThreadId: "thread-1",
-          reason: "runtime update",
-          phase: "awaiting_candidate",
-          createdAtMs: 1,
-          updatedAtMs: 2,
-          expectedActivationId: "activation-1",
-          expectedReleaseId: "release-new",
-          prepareReport: {
-            status: "prepared",
-            sealed: true,
-            threads: [
-              {
-                status: "interrupted",
-                provider: "native",
-                turnId: "turn-without-thread",
-              },
-            ],
-          },
-        },
-      ],
-    },
-  );
 });
 
 test("legacy incomplete recovery stays pending until durable expectation is recorded", async () => {

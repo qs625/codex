@@ -14,55 +14,34 @@ function createThreadAutoResumeCoordinator({
   const completedKeys = new Set();
 
   return {
-    async deliverRestartParticipantRecovery({
-      threadId,
-      turnId,
-      recoveryOccurrenceId,
-    } = {}) {
-      const occurrenceId =
-        normalizeAutoResumeOccurrenceId(recoveryOccurrenceId);
-      const key = autoResumeFingerprint({ id: threadId }, occurrenceId);
-      if (!key || !normalizeAutoResumeOccurrenceId(turnId)) {
-        throw new Error(
-          "restart participant recovery requires a thread, turn, and occurrence",
-        );
-      }
-      if (inFlightKeys.has(key)) {
-        throw new Error(
-          `restart participant recovery is already in flight for ${threadId}`,
-        );
-      }
-      inFlightKeys.add(key);
-      try {
-        if (await hasCompletedAutoResume(stateStore, key)) {
-          completedKeys.add(key);
-          return { delivered: false, alreadyDelivered: true, threadId };
-        }
-        if (completedKeys.has(key)) {
-          await markCompletedAutoResume(stateStore, key);
-          return { delivered: false, alreadyDelivered: true, threadId };
-        }
-        const text = autoResumePromptForOccurrence(occurrenceId);
-        const readResult = await readThread(threadId, true);
-        const thread = readResult?.thread;
-        if (!thread?.id || thread.id !== threadId) {
-          throw new Error(
-            `thread/read returned an invalid participant recovery snapshot for ${threadId}`,
+    async resumeRestartInterruptedThreads(threads = []) {
+      const resumedThreadIds = [];
+      const failedThreadIds = [];
+      const errors = [];
+      for (const thread of pickAutoResumeCandidates(threads)) {
+        try {
+          await sendResumeInput(
+            thread,
+            RESTART_RECOVERY_PROMPTS.projectRootFanout,
+          );
+          resumedThreadIds.push(thread.id);
+        } catch (error) {
+          const message = errorMessage(error);
+          failedThreadIds.push(thread.id);
+          errors.push({ threadId: thread.id, message });
+          logger.warn?.(
+            "[prototype] failed to submit restart recovery input",
+            JSON.stringify({ threadId: thread.id, message }),
           );
         }
-        if (threadContainsUserInput(thread, text)) {
-          completedKeys.add(key);
-          await markCompletedAutoResume(stateStore, key);
-          return { delivered: false, alreadyDelivered: true, threadId };
-        }
-        await subscribeThread(threadId);
-        await sendResumeInput(thread, text);
-        completedKeys.add(key);
-        await markCompletedAutoResume(stateStore, key);
-        return { delivered: true, alreadyDelivered: false, threadId };
-      } finally {
-        inFlightKeys.delete(key);
       }
+      return {
+        resumedThreadIds,
+        skippedThreadIds: [],
+        failedThreadIds,
+        errors,
+        focusThreadId: resumedThreadIds[0] ?? null,
+      };
     },
     async deliverRestartRequesterResult({
       threadId,
@@ -116,399 +95,6 @@ function createThreadAutoResumeCoordinator({
         inFlightKeys.delete(key);
       }
     },
-    async runAfterRuntimeRestartRecovery({
-      hasDurableRestartRecovery = false,
-      recoveryOccurrenceId = null,
-      threads = [],
-      expectedRestart,
-    } = {}) {
-      const occurrence = autoResumeOccurrence({
-        expectedRestart,
-        hasDurableRestartRecovery,
-        recoveryOccurrenceId,
-      });
-      const occurrenceId = occurrence.id;
-      if (
-        !hasDurableRuntimeRestartRecovery({
-          expectedRestart,
-          hasDurableRestartRecovery,
-          recoveryOccurrenceId: occurrenceId,
-        })
-      ) {
-        return emptyAutoResumeResult();
-      }
-      return run(threads, occurrence);
-    },
-  };
-
-  async function run(
-    threads = [],
-    occurrence = { id: null, source: "none" },
-  ) {
-    const occurrenceId = occurrence.id;
-    const resumedThreadIds = [];
-    const skippedThreadIds = [];
-    const failedThreadIds = [];
-    const errors = [];
-
-    for (const thread of pickAutoResumeCandidates(threads)) {
-      const key = autoResumeFingerprint(thread, occurrenceId);
-      if (!key || inFlightKeys.has(key)) {
-        skippedThreadIds.push(thread.id);
-        continue;
-      }
-
-      inFlightKeys.add(key);
-      try {
-        if (await hasCompletedAutoResume(stateStore, key)) {
-          completedKeys.add(key);
-          skippedThreadIds.push(thread.id);
-          continue;
-        }
-        if (completedKeys.has(key)) {
-          await markCompletedAutoResume(stateStore, key);
-          skippedThreadIds.push(thread.id);
-          continue;
-        }
-        const readResult = await readThread(thread.id, true);
-        const restoredThread = readResult?.thread;
-        if (!restoredThread?.id || restoredThread.id !== thread.id) {
-          throw new Error(
-            `thread/read returned an invalid recovery snapshot for ${thread.id}`,
-          );
-        }
-        if (!isAutoResumeEligibleThread(restoredThread)) {
-          skippedThreadIds.push(thread.id);
-          continue;
-        }
-        await subscribeThread(thread.id);
-        await sendResumeInput(
-          restoredThread,
-          autoResumePromptForOccurrence(occurrenceId),
-        );
-        completedKeys.add(key);
-        await markCompletedAutoResume(stateStore, key);
-        resumedThreadIds.push(thread.id);
-      } catch (error) {
-        failedThreadIds.push(thread.id);
-        const message = error instanceof Error ? error.message : String(error);
-        errors.push({ threadId: thread.id, message });
-        logger.warn?.(
-          "[prototype] failed to fan out restart recovery to thread",
-          JSON.stringify({ threadId: thread.id, message }),
-        );
-      } finally {
-        inFlightKeys.delete(key);
-      }
-    }
-
-    return {
-      resumedThreadIds,
-      skippedThreadIds,
-      failedThreadIds,
-      errors,
-      focusThreadId: resumedThreadIds[0] ?? null,
-    };
-  }
-}
-
-async function collectRuntimeRecoveryThreads({
-  listedThreads = [],
-  listLoadedThreadIds,
-  logger = console,
-} = {}) {
-  const threadsById = new Map();
-  for (const thread of listedThreads) {
-    if (thread?.id) {
-      threadsById.set(thread.id, thread);
-    }
-  }
-  if (typeof listLoadedThreadIds !== "function") {
-    return [...threadsById.values()];
-  }
-
-  let loadedThreadIds = [];
-  try {
-    loadedThreadIds = await listLoadedThreadIds();
-  } catch (error) {
-    throw new Error(
-      `failed to list loaded threads for restart recovery: ${errorMessage(error)}`,
-    );
-  }
-
-  for (const threadId of loadedThreadIds) {
-    if (typeof threadId !== "string" || !threadId.trim()) {
-      continue;
-    }
-    const id = threadId.trim();
-    if (threadsById.has(id)) {
-      continue;
-    }
-    threadsById.set(id, { id, updatedAt: 0 });
-  }
-
-  return [...threadsById.values()];
-}
-
-async function runRuntimeRecoveryFanout({
-  autoResumeCoordinator,
-  expectedRestart,
-  hasDurableRestartRecovery = false,
-  listedThreads = [],
-  listLoadedThreadIds,
-  recoveryOccurrenceId = null,
-  logger = console,
-} = {}) {
-  const occurrenceId = autoResumeOccurrenceId({
-    expectedRestart,
-    hasDurableRestartRecovery,
-    recoveryOccurrenceId,
-  });
-  if (
-    !hasDurableRuntimeRestartRecovery({
-      expectedRestart,
-      hasDurableRestartRecovery,
-      recoveryOccurrenceId: occurrenceId,
-    })
-  ) {
-    return emptyAutoResumeResult();
-  }
-  const recoveryThreads = await collectRuntimeRecoveryThreads({
-    listedThreads,
-    listLoadedThreadIds,
-    logger,
-  });
-  const requesterThreadIds = new Set(
-    Array.isArray(expectedRestart?.expectedThreadIds)
-      ? expectedRestart.expectedThreadIds
-      : [],
-  );
-  return autoResumeCoordinator.runAfterRuntimeRestartRecovery({
-    hasDurableRestartRecovery,
-    recoveryOccurrenceId,
-    threads: recoveryThreads.filter(
-      (thread) => !requesterThreadIds.has(thread?.id),
-    ),
-    expectedRestart,
-  });
-}
-
-function scheduleRuntimeRecoveryFanoutRetries({
-  delaysMs = [],
-  logger = console,
-  runFanout,
-  shouldRetry = () => false,
-  setTimeoutFn = setTimeout,
-  clearTimeoutFn = clearTimeout,
-} = {}) {
-  if (typeof runFanout !== "function" || typeof setTimeoutFn !== "function") {
-    return { cancel() {} };
-  }
-  const retryDelays = delaysMs.filter(
-    (delayMs) => Number.isFinite(delayMs) && delayMs >= 0,
-  );
-  let cancelled = false;
-  let timer = null;
-  let attempt = 0;
-
-  const scheduleNext = () => {
-    if (cancelled || retryDelays.length === 0) {
-      return;
-    }
-    const delayMs = retryDelays[Math.min(attempt, retryDelays.length - 1)];
-    attempt += 1;
-    timer = setTimeoutFn(async () => {
-      timer = null;
-      try {
-        const result = await runFanout();
-        if (!cancelled && shouldRetry(result)) {
-          scheduleNext();
-        }
-      } catch (error) {
-        logger.warn?.(
-          "[prototype] delayed restart recovery fanout failed",
-          JSON.stringify({ message: errorMessage(error) }),
-        );
-        scheduleNext();
-      }
-    }, delayMs);
-  };
-
-  scheduleNext();
-  return {
-    cancel() {
-      cancelled = true;
-      if (timer !== null && typeof clearTimeoutFn === "function") {
-        clearTimeoutFn(timer);
-        timer = null;
-      }
-    },
-  };
-}
-
-function mergeAutoResumeResults(...results) {
-  const resumedThreadIds = [];
-  const skippedThreadIds = [];
-  const failedThreadIds = [];
-  const errors = [];
-  let focusThreadId = null;
-  for (const result of results) {
-    if (!result) {
-      continue;
-    }
-    appendUnique(resumedThreadIds, result.resumedThreadIds);
-    appendUnique(skippedThreadIds, result.skippedThreadIds);
-    appendUnique(failedThreadIds, result.failedThreadIds);
-    errors.push(...(Array.isArray(result.errors) ? result.errors : []));
-    focusThreadId = focusThreadId ?? result.focusThreadId ?? null;
-  }
-  removeAll(failedThreadIds, resumedThreadIds);
-  removeAll(skippedThreadIds, resumedThreadIds);
-  removeAll(skippedThreadIds, failedThreadIds);
-  const finalFailedThreadIds = new Set(failedThreadIds);
-  return {
-    resumedThreadIds,
-    skippedThreadIds,
-    failedThreadIds,
-    errors: errors.filter((error) => finalFailedThreadIds.has(error?.threadId)),
-    focusThreadId,
-  };
-}
-
-async function deliverRestartParticipantsSettled({
-  autoResumeCoordinator,
-  participants = [],
-  recoveryOccurrenceId,
-} = {}) {
-  const deliveries = participants.map(({ threadId, turnId }) =>
-    autoResumeCoordinator.deliverRestartParticipantRecovery({
-      threadId,
-      turnId,
-      recoveryOccurrenceId,
-    }),
-  );
-  const settled = await Promise.allSettled(deliveries);
-  const resumedThreadIds = [];
-  const failedThreadIds = [];
-  const errors = [];
-  for (const [index, result] of settled.entries()) {
-    const threadId = participants[index]?.threadId;
-    if (result.status === "fulfilled") {
-      resumedThreadIds.push(threadId);
-      continue;
-    }
-    failedThreadIds.push(threadId);
-    errors.push({
-      threadId,
-      message: errorMessage(result.reason),
-    });
-  }
-  return {
-    resumedThreadIds,
-    skippedThreadIds: [],
-    failedThreadIds,
-    errors,
-    focusThreadId: resumedThreadIds[0] ?? null,
-  };
-}
-
-function participantsFromSealedPrepareReport(
-  prepareReport,
-  requesterThreadIds = [],
-) {
-  if (prepareReport?.sealed !== true) {
-    return [];
-  }
-  if (
-    prepareReport.status !== "prepared" &&
-    prepareReport.status !== "blocked"
-  ) {
-    const error = new Error(
-      "sealed runtime restart prepare report has an invalid status",
-    );
-    error.reason = "runtime_restart_participant_recovery_failed";
-    error.failedThreadIds = [];
-    throw error;
-  }
-  if (!Array.isArray(prepareReport?.threads)) {
-    const error = new Error(
-      "sealed runtime restart prepare report has invalid participant outcomes",
-    );
-    error.reason = "runtime_restart_participant_recovery_failed";
-    error.failedThreadIds = [];
-    throw error;
-  }
-  const interruptedOutcomes = [];
-  const seenThreadIds = new Set();
-  for (const outcome of prepareReport.threads) {
-    const status =
-      typeof outcome?.status === "string" ? outcome.status.trim() : "";
-    const threadId =
-      typeof outcome?.threadId === "string" ? outcome.threadId.trim() : "";
-    const provider =
-      typeof outcome?.provider === "string" ? outcome.provider.trim() : "";
-    const turnId =
-      typeof outcome?.turnId === "string" ? outcome.turnId.trim() : "";
-    const message =
-      typeof outcome?.message === "string" ? outcome.message.trim() : "";
-    const knownStatus =
-      status === "interrupted" ||
-      status === "no_active_turn" ||
-      status === "unsupported_external" ||
-      status === "failed";
-    const validShape =
-      knownStatus &&
-      threadId &&
-      provider &&
-      !seenThreadIds.has(threadId) &&
-      (status !== "interrupted" || (provider === "native" && turnId)) &&
-      (status !== "failed" || message);
-    if (!validShape) {
-      const error = new Error(
-        "sealed runtime restart prepare report has invalid participant outcomes",
-      );
-      error.reason = "runtime_restart_participant_recovery_failed";
-      error.failedThreadIds = threadId ? [threadId] : [];
-      throw error;
-    }
-    seenThreadIds.add(threadId);
-    if (status === "interrupted") {
-      interruptedOutcomes.push({ threadId, turnId });
-    }
-  }
-  const requesterIds = new Set(requesterThreadIds);
-  const participants = new Map();
-  for (const outcome of interruptedOutcomes) {
-    if (!requesterIds.has(outcome.threadId)) {
-      participants.set(outcome.threadId, outcome.turnId);
-    }
-  }
-  return [...participants].map(([threadId, turnId]) => ({
-    threadId,
-    turnId,
-  }));
-}
-
-function hasDurableRuntimeRestartRecovery({
-  expectedRestart,
-  hasDurableRestartRecovery,
-  recoveryOccurrenceId = null,
-}) {
-  return (
-    hasDurableRestartRecovery === true ||
-    Boolean(recoveryOccurrenceId) ||
-    (Array.isArray(expectedRestart?.expectedThreadIds) &&
-      expectedRestart.expectedThreadIds.length > 0)
-  );
-}
-
-function emptyAutoResumeResult() {
-  return {
-    resumedThreadIds: [],
-    skippedThreadIds: [],
-    failedThreadIds: [],
-    errors: [],
-    focusThreadId: null,
   };
 }
 
@@ -518,23 +104,6 @@ async function hasCompletedAutoResume(stateStore, key) {
 
 async function markCompletedAutoResume(stateStore, key) {
   await stateStore?.mark?.(key);
-}
-
-function appendUnique(target, values) {
-  for (const value of Array.isArray(values) ? values : []) {
-    if (!target.includes(value)) {
-      target.push(value);
-    }
-  }
-}
-
-function removeAll(target, values) {
-  for (const value of values) {
-    const index = target.indexOf(value);
-    if (index >= 0) {
-      target.splice(index, 1);
-    }
-  }
 }
 
 function pickAutoResumeCandidates(threads = []) {
@@ -553,43 +122,14 @@ function pickAutoResumeCandidates(threads = []) {
   }
   return [...representatives.values()]
     .filter((thread) => {
-      // Loaded/list discovery contributes an id-only placeholder. It still
-      // needs one authoritative read. Listed metadata already carries the
-      // backend-owned semantic lifecycle, so a Done thread needs no history
-      // read during restart recovery.
       return (
-        thread.lifecycleStatus == null ||
+        !thread.ephemeral &&
         isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus)
       );
     })
     .sort(
       (left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0),
     );
-}
-
-function isAutoResumeEligibleThread(thread) {
-  if (
-    !thread?.id ||
-    !isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus)
-  ) {
-    return false;
-  }
-  // Restart recovery can only address threads that survived as durable records.
-  if (thread.ephemeral) {
-    return false;
-  }
-  return true;
-}
-
-function autoResumeFingerprint(thread, occurrenceId = null) {
-  if (!thread?.id) {
-    return null;
-  }
-  const occurrence = normalizeAutoResumeOccurrenceId(occurrenceId);
-  if (occurrence) {
-    return `restart-v2:${occurrence}:${thread.id}`;
-  }
-  return `${thread.id}:${thread.updatedAt ?? "unknown"}`;
 }
 
 function requesterRecoveryFingerprint(threadId, occurrenceId = null) {
@@ -710,64 +250,15 @@ function userMessageContainsText(item, text) {
   );
 }
 
-function autoResumeOccurrenceId({
-  expectedRestart,
-  hasDurableRestartRecovery,
-  recoveryOccurrenceId,
-} = {}) {
-  return autoResumeOccurrence({
-    expectedRestart,
-    hasDurableRestartRecovery,
-    recoveryOccurrenceId,
-  }).id;
-}
-
-function autoResumeOccurrence({
-  expectedRestart,
-  hasDurableRestartRecovery,
-  recoveryOccurrenceId,
-} = {}) {
-  const explicit = normalizeAutoResumeOccurrenceId(recoveryOccurrenceId);
-  const expected = normalizeAutoResumeOccurrenceId(
-    expectedRestart?.recoveryOccurrenceId,
-  );
-  if (explicit) {
-    return {
-      id: explicit,
-      source: expected && explicit === expected ? "expected" : "explicit",
-    };
-  }
-  if (expected) {
-    return { id: expected, source: "expected" };
-  }
-  if (hasDurableRestartRecovery === true) {
-    return {
-      id: normalizeAutoResumeOccurrenceId(expectedRestart?.payloadRecoveryId),
-      source: "payload",
-    };
-  }
-  return { id: null, source: "none" };
-}
-
 function normalizeAutoResumeOccurrenceId(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function isAutoResumeTargetLifecycleStatus(status) {
   return (
-    status?.type === "active" &&
-    Array.isArray(status.activeFlags) &&
-    status.activeFlags.length === 1 &&
-    status.activeFlags[0] === "running"
+    status?.type === "final" &&
+    status.result?.type === "runtimeRestartInterrupted"
   );
-}
-
-function autoResumePromptForOccurrence(occurrenceId = null) {
-  const occurrence = normalizeAutoResumeOccurrenceId(occurrenceId);
-  if (!occurrence) {
-    return RESTART_RECOVERY_PROMPTS.projectRootFanout;
-  }
-  return `${RESTART_RECOVERY_PROMPTS.projectRootFanout}\n\n恢复标识：${occurrence}`;
 }
 
 function errorMessage(error) {
@@ -857,21 +348,10 @@ function createJsonAutoResumeStateStore(filePath, fs) {
 }
 
 module.exports = {
-  autoResumePromptForOccurrence,
-  autoResumeFingerprint,
   requesterRecoveryFingerprint,
-  autoResumeOccurrenceId,
-  collectRuntimeRecoveryThreads,
   createDurableRequesterInputSender,
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
-  deliverRestartParticipantsSettled,
-  hasDurableRuntimeRestartRecovery,
   isAutoResumeTargetLifecycleStatus,
-  isAutoResumeEligibleThread,
-  mergeAutoResumeResults,
-  participantsFromSealedPrepareReport,
   pickAutoResumeCandidates,
-  runRuntimeRecoveryFanout,
-  scheduleRuntimeRecoveryFanoutRetries,
 };

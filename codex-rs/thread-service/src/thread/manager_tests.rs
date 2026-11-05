@@ -1,4 +1,6 @@
 use super::*;
+use crate::TaskKind;
+use crate::TurnContext;
 use crate::config::test_config;
 use crate::installation_id::INSTALLATION_ID_FILENAME;
 use crate::session::SessionSettingsUpdate;
@@ -6,8 +8,6 @@ use crate::session::tests::make_session_and_context;
 use crate::state_db_bridge::init_state_db;
 use crate::tasks::SessionTask;
 use crate::tasks::SessionTaskContext;
-use crate::TaskKind;
-use crate::TurnContext;
 use codex_agent_runtime::AgentMetadata;
 use codex_extension_api::empty_extension_registry;
 use codex_features::Feature;
@@ -86,7 +86,7 @@ impl SessionTask for RuntimeRestartBlockingTask {
 }
 
 #[tokio::test]
-async fn duplicate_runtime_restart_prepare_does_not_claim_sealed_authority() {
+async fn duplicate_runtime_restart_prepare_is_blocked() {
     let config = test_config().await;
     let auth_manager =
         AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
@@ -95,7 +95,7 @@ async fn duplicate_runtime_restart_prepare_does_not_claim_sealed_authority() {
         &config,
         auth_manager,
         thread_store_from_config(&config, state_db.clone()),
-        state_db,
+        state_db.clone(),
         TEST_INSTALLATION_ID.to_string(),
     );
     manager
@@ -105,24 +105,17 @@ async fn duplicate_runtime_restart_prepare_does_not_claim_sealed_authority() {
         .store(true, Ordering::Release);
 
     let report = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {
-            occurrence_id: "duplicate-occurrence".to_string(),
-            activation_id: "duplicate-activation".to_string(),
-            release_id: "duplicate-release".to_string(),
-            source_generation: r#"{"generation":0}"#.to_string(),
-        })
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
         .await;
 
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Blocked,
         report.status,
     );
-    assert!(!report.sealed);
-    assert!(report.threads.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
-async fn runtime_restart_prepare_drain_timeout_is_unsealed_and_reopens_gate() {
+async fn runtime_restart_prepare_drain_timeout_is_blocked_and_reopens_gate() {
     let config = test_config().await;
     let auth_manager =
         AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
@@ -137,12 +130,7 @@ async fn runtime_restart_prepare_drain_timeout_is_unsealed_and_reopens_gate() {
     let held_permit = Arc::clone(&manager.state.restart_prepare_gate.mutex)
         .lock_owned()
         .await;
-    let request = thread_service_api::RuntimeRestartPrepareRequest {
-        occurrence_id: "timeout-occurrence".to_string(),
-        activation_id: "timeout-activation".to_string(),
-        release_id: "timeout-release".to_string(),
-        source_generation: r#"{"generation":0}"#.to_string(),
-    };
+    let request = thread_service_api::RuntimeRestartPrepareRequest {};
     let (report, ()) = tokio::join!(manager.prepare_runtime_restart(request), async {
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(11)).await;
@@ -153,8 +141,6 @@ async fn runtime_restart_prepare_drain_timeout_is_unsealed_and_reopens_gate() {
         thread_service_api::RuntimeRestartPrepareStatus::Blocked,
         report.status,
     );
-    assert!(!report.sealed);
-    assert!(report.threads.is_empty());
     assert!(
         !manager
             .state
@@ -186,6 +172,7 @@ fn test_thread_service_manager(
     state_db: Option<StateDbHandle>,
     installation_id: String,
 ) -> ThreadService {
+    crate::test_support::set_thread_service_test_mode(/*enabled*/ true);
     let mut config = config.clone();
     config.model_providers.insert(
         config.model_provider_id.clone(),
@@ -2902,8 +2889,8 @@ async fn resumed_thread_keeps_paused_goal_paused() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
-) -> anyhow::Result<()> {
+async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns()
+-> anyhow::Result<()> {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -2913,6 +2900,7 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
     let auth_manager =
         AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
+    let state_db_runtime = state_db.clone().expect("state db");
     let manager = test_thread_service_manager(
         &config,
         auth_manager,
@@ -2950,32 +2938,23 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
     }
 
     let report = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {
-            occurrence_id: "occurrence-concurrent".to_string(),
-            activation_id: "activation-concurrent".to_string(),
-            release_id: "release-concurrent".to_string(),
-            source_generation: r#"{"generation":2}"#.to_string(),
-        })
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
         .await;
 
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Prepared,
         report.status,
     );
-    assert!(report.sealed);
-    for (thread_id, turn_id) in expected {
-        assert!(
-            report.threads.iter().any(|outcome| matches!(
-                outcome,
-                thread_service_api::RuntimeRestartThreadOutcome::Interrupted {
-                    thread_id: actual_thread_id,
-                    provider,
-                    turn_id: actual_turn_id,
-                } if *actual_thread_id == thread_id
-                    && provider == "native"
-                    && actual_turn_id == turn_id
-            )),
-            "missing exact interrupted outcome for thread {thread_id} turn {turn_id}",
+    for (thread_id, _) in expected {
+        let stored = state_db_runtime
+            .get_thread(thread_id)
+            .await?
+            .expect("interrupted thread metadata");
+        assert_eq!(
+            stored.thread_status,
+            Some(protocol::protocol::ThreadLifecycleStatus::Final {
+                result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            }),
         );
     }
 
@@ -2983,8 +2962,8 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
 }
 
 #[tokio::test]
-async fn runtime_restart_prepare_seals_partial_failure_with_sibling_interruption(
-) -> anyhow::Result<()> {
+async fn runtime_restart_prepare_retries_status_persistence_without_resubmitting_successes()
+-> anyhow::Result<()> {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -2994,65 +2973,123 @@ async fn runtime_restart_prepare_seals_partial_failure_with_sibling_interruption
     let auth_manager =
         AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
+    let state_db_runtime = state_db.clone().expect("state db");
     let manager = test_thread_service_manager(
         &config,
         auth_manager,
         thread_store_from_config(&config, state_db.clone()),
-        state_db,
+        state_db.clone(),
         TEST_INSTALLATION_ID.to_string(),
     );
-    let failed = manager.start_thread(config.clone()).await?;
-    let mut interrupted_config = config.clone();
-    interrupted_config.cwd = temp_dir.path().join("interrupted-project").abs();
-    std::fs::create_dir_all(&interrupted_config.cwd).expect("create interrupted project");
-    let interrupted = manager.start_thread(interrupted_config).await?;
-    failed.thread.shutdown_and_wait().await?;
-    let interrupted_turn_id = "restart-turn-surviving-sibling";
-    let turn_context = interrupted
-        .thread
-        .codex
-        .session
-        .new_default_turn_with_sub_id(interrupted_turn_id.to_string())
-        .await;
-    interrupted
-        .thread
-        .codex
-        .session
-        .start_task(turn_context, Vec::new(), RuntimeRestartBlockingTask)
-        .await;
+    let first = manager.start_thread(config.clone()).await?;
+    let mut second_config = config.clone();
+    second_config.cwd = temp_dir.path().join("second-project").abs();
+    std::fs::create_dir_all(&second_config.cwd).expect("create second project");
+    let second = manager.start_thread(second_config).await?;
+    for (thread, turn_id) in [
+        (first.thread.clone(), "restart-turn-first"),
+        (second.thread.clone(), "restart-turn-second"),
+    ] {
+        let turn_context = thread
+            .codex
+            .session
+            .new_default_turn_with_sub_id(turn_id.to_string())
+            .await;
+        thread
+            .codex
+            .session
+            .start_task(turn_context, Vec::new(), RuntimeRestartBlockingTask)
+            .await;
+    }
+    manager
+        .state
+        .restart_prepare_gate
+        .fail_status_persistence_once
+        .store(true, Ordering::Release);
 
     let report = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {
-            occurrence_id: "occurrence-partial".to_string(),
-            activation_id: "activation-partial".to_string(),
-            release_id: "release-partial".to_string(),
-            source_generation: r#"{"generation":3}"#.to_string(),
-        })
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
         .await;
 
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Blocked,
         report.status,
     );
-    assert!(report.sealed);
-    assert!(report.threads.iter().any(|outcome| matches!(
-        outcome,
-        thread_service_api::RuntimeRestartThreadOutcome::Failed {
-            thread_id,
-            provider,
-            ..
-        } if *thread_id == failed.thread_id && provider == "native"
-    )));
-    assert!(report.threads.iter().any(|outcome| matches!(
-        outcome,
-        thread_service_api::RuntimeRestartThreadOutcome::Interrupted {
-            thread_id,
-            provider,
-            turn_id,
-        } if *thread_id == interrupted.thread_id
-            && provider == "native"
-            && turn_id == interrupted_turn_id
-    )));
+    let interrupted_status = protocol::protocol::ThreadLifecycleStatus::Final {
+        result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+    };
+    let first_status = state_db_runtime
+        .get_thread(first.thread_id)
+        .await?
+        .and_then(|thread| thread.thread_status);
+    let second_status = state_db_runtime
+        .get_thread(second.thread_id)
+        .await?
+        .and_then(|thread| thread.thread_status);
+    assert_eq!(
+        usize::from(first_status.as_ref() == Some(&interrupted_status))
+            + usize::from(second_status.as_ref() == Some(&interrupted_status)),
+        1,
+    );
+    let retry = manager
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
+        .await;
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
+        retry.status,
+    );
+    for (thread_id, turn_id, thread) in [
+        (first.thread_id, "restart-turn-first", first.thread),
+        (second.thread_id, "restart-turn-second", second.thread),
+    ] {
+        let prepare_submissions = manager
+            .captured_ops()
+            .into_iter()
+            .filter(|(submitted_thread_id, op)| {
+                submitted_thread_id == &thread_id
+                    && matches!(
+                        op,
+                        Op::RuntimeRestartPrepare {
+                            turn_id: submitted_turn_id,
+                        } if submitted_turn_id == turn_id
+                    )
+            })
+            .count();
+        assert_eq!(
+            prepare_submissions, 1,
+            "retry must not resubmit prepare for an already terminated turn",
+        );
+        assert_eq!(
+            state_db_runtime
+                .get_thread(thread_id)
+                .await?
+                .expect("thread metadata")
+                .thread_status,
+            Some(interrupted_status.clone()),
+        );
+        let restart_receipts = thread
+            .codex
+            .session
+            .display_rollout_items
+            .lock()
+            .await
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item,
+                    RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                        if matches!(
+                            &event.reason,
+                            protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted
+                        ) && event.turn_id.as_deref() == Some(turn_id)
+                )
+            })
+            .count();
+        assert_eq!(
+            restart_receipts, 1,
+            "retry must not interrupt an already terminated turn twice",
+        );
+    }
 
     Ok(())
 }
@@ -3120,12 +3157,7 @@ async fn runtime_restart_preserves_idle_active_goal_and_usage() -> anyhow::Resul
     };
 
     let report = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {
-            occurrence_id: "occurrence-1".to_string(),
-            activation_id: "activation-1".to_string(),
-            release_id: "release-1".to_string(),
-            source_generation: r#"{"generation":1}"#.to_string(),
-        })
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
         .await;
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Prepared,

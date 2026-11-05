@@ -65,7 +65,6 @@ use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RuntimeRestartPrepareReport;
 use app_server_protocol::RuntimeRestartPrepareStatus;
-use app_server_protocol::RuntimeRestartThreadOutcome;
 use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::experimental_required_message;
 use async_trait::async_trait;
@@ -1176,16 +1175,11 @@ impl MessageProcessor {
                         "client/lifecycle/shutdown requires the registered Electron Host connection",
                     ))
                 } else {
-                    let runtime_restart = if let Some(prepare) = params.runtime_restart {
+                    let runtime_restart = if params.runtime_restart.is_some() {
                         let report = self
                             .thread_processor
                             .prepare_runtime_restart(
-                                thread_service_api::RuntimeRestartPrepareRequest {
-                                    occurrence_id: prepare.occurrence_id,
-                                    activation_id: prepare.activation_id,
-                                    release_id: prepare.release_id,
-                                    source_generation: prepare.source_generation,
-                                },
+                                thread_service_api::RuntimeRestartPrepareRequest {},
                             )
                             .await;
                         Some(runtime_restart_prepare_report(report))
@@ -1749,52 +1743,12 @@ fn runtime_restart_prepare_report(
     report: thread_service_api::RuntimeRestartPrepareReport,
 ) -> RuntimeRestartPrepareReport {
     use thread_service_api::RuntimeRestartPrepareStatus as CoreStatus;
-    use thread_service_api::RuntimeRestartThreadOutcome as CoreOutcome;
 
     RuntimeRestartPrepareReport {
         status: match report.status {
             CoreStatus::Prepared => RuntimeRestartPrepareStatus::Prepared,
             CoreStatus::Blocked => RuntimeRestartPrepareStatus::Blocked,
         },
-        sealed: report.sealed,
-        threads: report
-            .threads
-            .into_iter()
-            .map(|outcome| match outcome {
-                CoreOutcome::Interrupted {
-                    thread_id,
-                    provider,
-                    turn_id,
-                } => RuntimeRestartThreadOutcome::Interrupted {
-                    thread_id: thread_id.to_string(),
-                    provider,
-                    turn_id,
-                },
-                CoreOutcome::NoActiveTurn {
-                    thread_id,
-                    provider,
-                } => RuntimeRestartThreadOutcome::NoActiveTurn {
-                    thread_id: thread_id.to_string(),
-                    provider,
-                },
-                CoreOutcome::UnsupportedExternal {
-                    thread_id,
-                    provider,
-                } => RuntimeRestartThreadOutcome::UnsupportedExternal {
-                    thread_id: thread_id.to_string(),
-                    provider,
-                },
-                CoreOutcome::Failed {
-                    thread_id,
-                    provider,
-                    message,
-                } => RuntimeRestartThreadOutcome::Failed {
-                    thread_id: thread_id.to_string(),
-                    provider,
-                    message,
-                },
-            })
-            .collect(),
     }
 }
 

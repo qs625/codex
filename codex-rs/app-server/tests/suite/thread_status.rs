@@ -115,6 +115,7 @@ async fn thread_status_changed_emits_runtime_updates() -> Result<()> {
                             ThreadLifecycleFinalStatus::Completed { .. }
                             | ThreadLifecycleFinalStatus::Errored { .. }
                             | ThreadLifecycleFinalStatus::Interrupted
+                            | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
                             | ThreadLifecycleFinalStatus::Shutdown,
                     } => {
                         if saw_active_running {

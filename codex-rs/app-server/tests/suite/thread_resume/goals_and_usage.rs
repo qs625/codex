@@ -144,7 +144,7 @@ async fn thread_resume_keeps_paused_goal_paused() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn runtime_restart_preserves_and_continues_active_goal_once() -> Result<()> {
+async fn runtime_restart_preserves_idle_goal_without_continuing() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -240,12 +240,7 @@ async fn runtime_restart_preserves_and_continues_active_goal_once() -> Result<()
         let shutdown_id = first_mcp
             .send_client_lifecycle_shutdown_request(ClientLifecycleShutdownParams {
                 reason: Some("runtime restart goal test".to_string()),
-                runtime_restart: Some(RuntimeRestartPrepareParams {
-                    occurrence_id: "occurrence-1".to_string(),
-                    activation_id: "activation-1".to_string(),
-                    release_id: "release-1".to_string(),
-                    source_generation: r#"{"generation":1}"#.to_string(),
-                }),
+                runtime_restart: Some(RuntimeRestartPrepareParams {}),
             })
             .await?;
         let shutdown: ClientLifecycleShutdownResponse = to_response(
@@ -286,11 +281,18 @@ async fn runtime_restart_preserves_and_continues_active_goal_once() -> Result<()
     .await??;
     let notification: ServerNotification = goal_notification.try_into()?;
     let ServerNotification::ThreadGoalUpdated(notification) = notification else {
-        anyhow::bail!("expected resumed active goal snapshot");
+        anyhow::bail!("expected resumed goal snapshot");
     };
-    assert_eq!(ThreadGoalStatus::Active, notification.goal.status);
+    assert_eq!(ThreadGoalStatus::Paused, notification.goal.status);
     assert_eq!(32_605, notification.goal.tokens_used);
     assert_eq!(101, notification.goal.time_used_seconds);
+    assert!(
+        !second_mcp
+            .pending_notification_methods()
+            .iter()
+            .any(|method| method == "turn/started"),
+        "idle goal should not continue without a restart recovery input"
+    );
 
     let complete_id = second_mcp
         .send_raw_request(
@@ -310,14 +312,9 @@ async fn runtime_restart_preserves_and_continues_active_goal_once() -> Result<()
     )?;
     assert_eq!(ThreadGoalStatus::Complete, completed_goal.goal.status);
 
-    timeout(
-        DEFAULT_READ_TIMEOUT,
-        second_mcp.read_stream_until_notification_message("turn/completed"),
-    )
-    .await??;
-    wait_for_responses_request_count(&server, 2).await?;
+    wait_for_responses_request_count(&server, 1).await?;
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    wait_for_responses_request_count(&server, 2).await?;
+    wait_for_responses_request_count(&server, 1).await?;
 
     let get_id = second_mcp
         .send_raw_request("thread/goal/get", Some(json!({ "threadId": thread_id })))

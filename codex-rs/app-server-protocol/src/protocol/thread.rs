@@ -1145,18 +1145,6 @@ pub struct RuntimeRestartHistoryEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub occurrence_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub activation_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_generation: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub classification: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
 

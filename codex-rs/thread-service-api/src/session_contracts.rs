@@ -753,13 +753,8 @@ where
 /// Boxed future returned by thread domain service APIs.
 pub type ThreadServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct RuntimeRestartPrepareRequest {
-    pub occurrence_id: String,
-    pub activation_id: String,
-    pub release_id: String,
-    pub source_generation: String,
-}
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct RuntimeRestartPrepareRequest {}
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -768,34 +763,9 @@ pub enum RuntimeRestartPrepareStatus {
     Blocked,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum RuntimeRestartThreadOutcome {
-    Interrupted {
-        thread_id: ThreadId,
-        provider: String,
-        turn_id: String,
-    },
-    NoActiveTurn {
-        thread_id: ThreadId,
-        provider: String,
-    },
-    UnsupportedExternal {
-        thread_id: ThreadId,
-        provider: String,
-    },
-    Failed {
-        thread_id: ThreadId,
-        provider: String,
-        message: String,
-    },
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RuntimeRestartPrepareReport {
     pub status: RuntimeRestartPrepareStatus,
-    pub sealed: bool,
-    pub threads: Vec<RuntimeRestartThreadOutcome>,
 }
 
 /// Provider-neutral lifecycle runtime boundary.
@@ -813,8 +783,6 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
         Box::pin(async {
             RuntimeRestartPrepareReport {
                 status: RuntimeRestartPrepareStatus::Blocked,
-                sealed: false,
-                threads: Vec::new(),
             }
         })
     }

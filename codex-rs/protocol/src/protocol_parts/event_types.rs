@@ -535,6 +535,7 @@ pub enum ThreadLifecycleFinalStatus {
         message: Option<String>,
     },
     Interrupted,
+    RuntimeRestartInterrupted,
     Shutdown,
 }
 

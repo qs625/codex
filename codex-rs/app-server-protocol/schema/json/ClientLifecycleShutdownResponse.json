@@ -3,23 +3,12 @@
   "definitions": {
     "RuntimeRestartPrepareReport": {
       "properties": {
-        "sealed": {
-          "type": "boolean"
-        },
         "status": {
           "$ref": "#/definitions/RuntimeRestartPrepareStatus"
-        },
-        "threads": {
-          "items": {
-            "$ref": "#/definitions/RuntimeRestartThreadOutcome"
-          },
-          "type": "array"
         }
       },
       "required": [
-        "sealed",
-        "status",
-        "threads"
+        "status"
       ],
       "type": "object"
     },
@@ -29,106 +18,6 @@
         "blocked"
       ],
       "type": "string"
-    },
-    "RuntimeRestartThreadOutcome": {
-      "oneOf": [
-        {
-          "properties": {
-            "provider": {
-              "type": "string"
-            },
-            "status": {
-              "enum": [
-                "interrupted"
-              ],
-              "type": "string"
-            },
-            "thread_id": {
-              "type": "string"
-            },
-            "turn_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "provider",
-            "status",
-            "thread_id",
-            "turn_id"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "provider": {
-              "type": "string"
-            },
-            "status": {
-              "enum": [
-                "no_active_turn"
-              ],
-              "type": "string"
-            },
-            "thread_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "provider",
-            "status",
-            "thread_id"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "provider": {
-              "type": "string"
-            },
-            "status": {
-              "enum": [
-                "unsupported_external"
-              ],
-              "type": "string"
-            },
-            "thread_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "provider",
-            "status",
-            "thread_id"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "message": {
-              "type": "string"
-            },
-            "provider": {
-              "type": "string"
-            },
-            "status": {
-              "enum": [
-                "failed"
-              ],
-              "type": "string"
-            },
-            "thread_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "message",
-            "provider",
-            "status",
-            "thread_id"
-          ],
-          "type": "object"
-        }
-      ]
     }
   },
   "properties": {

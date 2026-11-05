@@ -2,27 +2,6 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
     "RuntimeRestartPrepareParams": {
-      "properties": {
-        "activationId": {
-          "type": "string"
-        },
-        "occurrenceId": {
-          "type": "string"
-        },
-        "releaseId": {
-          "type": "string"
-        },
-        "sourceGeneration": {
-          "description": "Canonical JSON for the exact Launcher source generation.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "activationId",
-        "occurrenceId",
-        "releaseId",
-        "sourceGeneration"
-      ],
       "type": "object"
     }
   },

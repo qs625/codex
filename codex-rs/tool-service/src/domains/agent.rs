@@ -836,6 +836,9 @@ fn lifecycle_status_display_summary(status: &ThreadLifecycleStatus) -> serde_jso
                     ThreadLifecycleFinalStatus::Completed { .. } => "completed",
                     ThreadLifecycleFinalStatus::Errored { .. } => "errored",
                     ThreadLifecycleFinalStatus::Interrupted => "interrupted",
+                    ThreadLifecycleFinalStatus::RuntimeRestartInterrupted => {
+                        "runtimeRestartInterrupted"
+                    }
                     ThreadLifecycleFinalStatus::Shutdown => "shutdown",
                 },
             },

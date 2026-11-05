@@ -193,17 +193,8 @@ const {
   createJsonAutoResumeStateStore,
   createDurableRequesterInputSender,
   createThreadAutoResumeCoordinator,
-  deliverRestartParticipantsSettled,
-  hasDurableRuntimeRestartRecovery,
-  mergeAutoResumeResults,
-  participantsFromSealedPrepareReport,
-  runRuntimeRecoveryFanout,
-  scheduleRuntimeRecoveryFanoutRetries,
 } = require("./threadAutoResume.cjs");
-const {
-  createBootstrapRuntimeRecovery,
-  restartRecoveryNeedsRetry,
-} = require("./bootstrapRuntimeRecovery.cjs");
+const { createBootstrapRuntimeRecovery } = require("./bootstrapRuntimeRecovery.cjs");
 const { resolveInitialThreadName } = require("./threadCreateName.cjs");
 const {
   createRuntimeRestartController,
@@ -405,20 +396,7 @@ const installedArtifactUpdateLifecycle =
     updateArtifacts: (plan) => updateInstalledArtifactsInWorker(plan),
     gracefulShutdownAppServer: (reason, restart = null) =>
       appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch", {
-        ...(restart
-          ? {
-              runtimeRestart: {
-                occurrenceId: restart.occurrenceId,
-                activationId: restart.activationId,
-                releaseId: restart.releaseId,
-                sourceGeneration: restart.sourceGeneration,
-              },
-              beforeStop: (response) =>
-                restart.markRuntimeRestartPrepared?.(
-                  response?.runtimeRestart ?? null,
-                ),
-            }
-          : {}),
+        ...(restart ? { runtimeRestart: {} } : {}),
       }),
     broadcastStatus: broadcastRuntimeStatus,
     logger: console,
@@ -4327,61 +4305,13 @@ function getAutoResumeCoordinator() {
 
 function getBootstrapRuntimeRecovery() {
   if (!bootstrapRuntimeRecovery) {
-    const shouldRunRecovery = (expectedRestart) => {
-      const recoveryOccurrenceId =
-        expectedRestart?.recoveryOccurrenceId ??
-        startupRuntimeRecovery.recoveryOccurrenceId;
-      return (
-        hasDurableRuntimeRestartRecovery({
-          expectedRestart,
-          hasDurableRestartRecovery:
-            startupRuntimeRecovery.hasDurableRestartRecovery,
-          recoveryOccurrenceId,
-        }) || restartRecoveryNeedsRetry(expectedRestart)
-      );
-    };
-    const runFanout = ({ expectedRestart, listedThreads }) => {
-      if (expectedRestart?.recoveryOutcomes?.length > 0) {
-        return Promise.resolve({
-          resumedThreadIds: [],
-          failedThreadIds: [],
-          errors: [],
-        });
-      }
-      const recoveryOccurrenceId =
-        expectedRestart?.recoveryOccurrenceId ??
-        startupRuntimeRecovery.recoveryOccurrenceId;
-      return runRuntimeRecoveryFanout({
-        autoResumeCoordinator: getAutoResumeCoordinator(),
-        expectedRestart,
-        hasDurableRestartRecovery:
-          startupRuntimeRecovery.hasDurableRestartRecovery,
-        listedThreads,
-        listLoadedThreadIds: () => listLoadedThreadIds(appServerClient),
-        recoveryOccurrenceId,
-        logger: console,
-      });
-    };
     bootstrapRuntimeRecovery = createBootstrapRuntimeRecovery({
       listThreads,
       recoverPending: () => getRuntimeRestartController().recoverPending(),
-      shouldRunRecovery,
-      runRecoveryFanout: runFanout,
-      scheduleRecoveryRetries: ({ expectedRestart, runFanout }) => {
-        if (!shouldRunRecovery(expectedRestart)) {
-          return { cancel() {} };
-        }
-        return scheduleRuntimeRecoveryFanoutRetries({
-          delaysMs: [1_000, 5_000, 30_000, 60_000],
-          runFanout,
-          shouldRetry: ({ expectedRestart: retryExpected, autoResume }) =>
-            restartRecoveryNeedsRetry(retryExpected) ||
-            (Array.isArray(autoResume?.failedThreadIds) &&
-              autoResume.failedThreadIds.length > 0),
-          logger: console,
-        });
-      },
-      mergeRecoveryResults: mergeAutoResumeResults,
+      runRecoveryFanout: ({ expectedRestart, listedThreads }) =>
+        getAutoResumeCoordinator().resumeRestartInterruptedThreads(
+          listedThreads,
+        ),
       logger: console,
     });
   }
@@ -4419,7 +4349,6 @@ function getRuntimeRestartController() {
           },
         ),
       recover: recoverRuntimeRestartRecord,
-      recoverParticipants: recoverRuntimeRestartParticipants,
       inspectLauncherStatus: () => runtimeLauncher.status(),
       broadcastStatus: broadcastRuntimeStatus,
       logger: console,
@@ -4443,30 +4372,6 @@ async function recoverRuntimeRestartRecord(record) {
       }),
     });
   }
-}
-
-async function recoverRuntimeRestartParticipants(record) {
-  const { recoveryOccurrenceId, requesterThreadIds } =
-    runtimeRestartRecoveryTargets(record);
-  const participants = participantsFromSealedPrepareReport(
-    record?.prepareReport,
-    requesterThreadIds,
-  );
-  if (participants.length === 0) {
-    return {
-      resumedThreadIds: [],
-      reconciledThreadIds: [],
-      skippedThreadIds: [],
-      failedThreadIds: [],
-      errors: [],
-      focusThreadId: null,
-    };
-  }
-  return deliverRestartParticipantsSettled({
-    autoResumeCoordinator: getAutoResumeCoordinator(),
-    participants,
-    recoveryOccurrenceId,
-  });
 }
 
 function runtimeRestartRecoveryTargets(record) {

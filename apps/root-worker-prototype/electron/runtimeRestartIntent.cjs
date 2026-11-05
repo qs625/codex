@@ -13,11 +13,6 @@ const RECOVERABLE_PHASES = new Set([
   "failed",
   "completed",
 ]);
-const PARTICIPANT_RECOVERY_FAILURE_REASONS = new Set([
-  "runtime_restart_participant_recovery_failed",
-]);
-const MAX_RECOVERY_FAILURE_THREAD_IDS = 100;
-const MAX_RECOVERY_FAILURE_THREAD_ID_LENGTH = 256;
 
 function createRuntimeRestartIntentStore(
   filePath,
@@ -188,26 +183,6 @@ function createRuntimeRestartIntentStore(
       });
     },
 
-    recordPrepareReport(requestId, report) {
-      const normalized = normalizePrepareReport(report);
-      return transact((state) => {
-        const updated = [];
-        const timestamp = now();
-        for (const record of state.records) {
-          if (
-            record.requestId !== requestId &&
-            record.coalescedInto !== requestId
-          ) {
-            continue;
-          }
-          record.prepareReport = normalized;
-          record.updatedAtMs = timestamp;
-          updated.push({ ...record, phase: effectivePhase(record) });
-        }
-        return updated;
-      });
-    },
-
     claimRecoverable(
       claimId,
       currentHostInstanceId = null,
@@ -363,7 +338,6 @@ function createRuntimeRestartController({
   store,
   execute,
   recover,
-  recoverParticipants,
   inspectLauncherStatus,
   broadcastStatus,
   hostInstanceId = randomUUID(),
@@ -384,7 +358,6 @@ function createRuntimeRestartController({
     const result = await recoverPendingRuntimeRestarts({
       store,
       recover,
-      recoverParticipants,
       inspectLauncherStatus,
       logger,
       claimId: recoveryClaimId,
@@ -542,17 +515,36 @@ function createRuntimeRestartController({
       };
     },
 
-    recoverPending() {
+    async recoverPending() {
       if (!recoverPendingPromise) {
-        recoverPendingPromise = recoverPendingRuntimeRestarts({
-          store,
-          recover,
-          recoverParticipants,
-          inspectLauncherStatus,
-          logger,
-          claimId: recoveryClaimId,
-          hostInstanceId,
-        }).finally(() => {
+        recoverPendingPromise = (async () => {
+          let expectedRecords;
+          try {
+            expectedRecords = await store.recoverable();
+          } catch (error) {
+            error.requesterTargetsUnknown = true;
+            throw error;
+          }
+          try {
+            return await recoverPendingRuntimeRestarts({
+              store,
+              recover,
+              inspectLauncherStatus,
+              logger,
+              claimId: recoveryClaimId,
+              hostInstanceId,
+            });
+          } catch (error) {
+            error.expectedThreadIds = [
+              ...new Set(
+                expectedRecords
+                  .map((record) => normalizeString(record.requestedByThreadId))
+                  .filter(Boolean),
+              ),
+            ];
+            throw error;
+          }
+        })().finally(() => {
           recoverPendingPromise = null;
         });
       }
@@ -607,17 +599,8 @@ async function runAcceptedRestart({
       });
       return records;
     };
-    const markRuntimeRestartPrepared = async (report) => {
-      const records = await store.recordPrepareReport(requestId, report);
-      if (records.length === 0) {
-        throw new Error("Runtime restart prepare report has no durable intent");
-      }
-      reportProgress(broadcastStatus, records[0]);
-      return records;
-    };
     const result = await execute(notification, {
       markExpectedRestartHandoffReady,
-      markRuntimeRestartPrepared,
     });
     if (result?.ok) {
       if (!expectedCandidateRecords) {
@@ -742,7 +725,6 @@ function settledHandoffForRecord(record) {
 async function recoverPendingRuntimeRestarts({
   store,
   recover,
-  recoverParticipants,
   inspectLauncherStatus,
   logger = console,
   claimId = randomUUID(),
@@ -769,7 +751,6 @@ async function recoverPendingRuntimeRestarts({
       group,
       claimId,
       recover,
-      recoverParticipants,
       inspectLauncherStatus,
       logger,
     );
@@ -866,7 +847,6 @@ async function recoverClaimedGroup(
   records,
   claimId,
   recover,
-  recoverParticipants,
   inspectLauncherStatus,
   logger,
 ) {
@@ -877,56 +857,9 @@ async function recoverClaimedGroup(
     await store.releaseClaims(requestIds, claimId);
     return { disposition: "pending", outcome: outcome.proof };
   }
-  let participantFailure = null;
-  if (typeof recoverParticipants === "function") {
-    try {
-      const participantRecovery = await recoverParticipants({
-        ...record,
-        phase: outcome.phase,
-        outcomeProof: outcome.proof,
-        recoveryRecords: records,
-      });
-      const failedThreadIds = normalizeRecoveryFailureThreadIds(
-        participantRecovery?.failedThreadIds,
-      );
-      if (failedThreadIds.length > 0) {
-        participantFailure = {
-          reason: "runtime_restart_participant_recovery_failed",
-          failedThreadIds,
-          detail: "one or more participant recoveries remain retryable",
-        };
-      }
-    } catch (error) {
-      const proposedReason = normalizeString(error?.reason);
-      const reason = PARTICIPANT_RECOVERY_FAILURE_REASONS.has(proposedReason)
-        ? proposedReason
-        : "runtime_restart_participant_recovery_failed";
-      participantFailure = {
-        reason,
-        failedThreadIds: normalizeRecoveryFailureThreadIds(
-          error?.failedThreadIds,
-        ),
-        detail: errorMessage(error),
-      };
-    }
-  }
-  if (participantFailure) {
-    logger.warn?.(
-      "[prototype] failed to recover runtime restart participants",
-      JSON.stringify({
-        requestIds,
-        threadId: record.requestedByThreadId,
-        reason: participantFailure.reason,
-        failedThreadIds: participantFailure.failedThreadIds,
-        detail: participantFailure.detail,
-      }),
-    );
-  }
   if (typeof recover !== "function" || !record?.requestedByThreadId) {
     await store.releaseClaims(requestIds, claimId);
-    return participantFailure
-      ? participantRecoveryFailureOutcome(participantFailure, outcome.proof)
-      : { disposition: "failed", outcome: outcome.proof };
+    return { disposition: "failed", outcome: outcome.proof };
   }
   try {
     await recover({
@@ -935,13 +868,6 @@ async function recoverClaimedGroup(
       outcomeProof: outcome.proof,
       recoveryRecords: records,
     });
-    if (participantFailure) {
-      await store.releaseClaims(requestIds, claimId);
-      return participantRecoveryFailureOutcome(
-        participantFailure,
-        outcome.proof,
-      );
-    }
     const consumed = await store.consumeClaims(requestIds, claimId, {
       phase: outcome.phase,
       proof: outcome.proof,
@@ -969,35 +895,6 @@ async function recoverClaimedGroup(
     );
     return { disposition: "failed", outcome: outcome.proof };
   }
-}
-
-function participantRecoveryFailureOutcome(failure, outcomeProof) {
-  return {
-    disposition: "failed",
-    outcome: {
-      kind: "participant_recovery_failed",
-      retryable: true,
-      reason: failure.reason,
-      failedThreadIds: failure.failedThreadIds,
-      outcomeProof,
-    },
-  };
-}
-
-function normalizeRecoveryFailureThreadIds(threadIds) {
-  return Array.isArray(threadIds)
-    ? [
-        ...new Set(
-          threadIds
-            .map(normalizeString)
-            .filter(
-              (threadId) =>
-                threadId &&
-                threadId.length <= MAX_RECOVERY_FAILURE_THREAD_ID_LENGTH,
-            ),
-        ),
-      ].slice(0, MAX_RECOVERY_FAILURE_THREAD_IDS)
-    : [];
 }
 
 async function resolveRecoveryOutcome(record, inspectLauncherStatus) {
@@ -1232,63 +1129,6 @@ function normalizeExpectedCandidate(expectation) {
     expectedActivationId,
     expectedReleaseId,
   };
-}
-
-function normalizePrepareReport(report) {
-  const status = normalizeString(report?.status);
-  if (status !== "prepared" && status !== "blocked") {
-    throw new Error("Runtime restart prepare report has an invalid status");
-  }
-  if (!Array.isArray(report?.threads)) {
-    throw new Error("Runtime restart prepare report threads must be an array");
-  }
-  const seenThreadIds = new Set();
-  const threads = report.threads.map((outcome) => {
-        const outcomeStatus = normalizeString(outcome?.status);
-        const threadId = normalizeString(
-          outcome?.threadId ?? outcome?.thread_id,
-        );
-        const provider = normalizeString(outcome?.provider);
-        if (!outcomeStatus || !threadId || !provider) {
-          throw new Error("Runtime restart prepare report has an invalid outcome");
-        }
-        if (
-          outcomeStatus !== "interrupted" &&
-          outcomeStatus !== "no_active_turn" &&
-          outcomeStatus !== "unsupported_external" &&
-          outcomeStatus !== "failed"
-        ) {
-          throw new Error(
-            "Runtime restart prepare report has an invalid outcome status",
-          );
-        }
-        const turnId = normalizeString(outcome?.turnId ?? outcome?.turn_id);
-        if (outcomeStatus === "interrupted" && (!turnId || provider !== "native")) {
-          throw new Error(
-            "Runtime restart interrupted outcome requires native provider and turn id",
-          );
-        }
-        if (seenThreadIds.has(threadId)) {
-          throw new Error(
-            "Runtime restart prepare report has duplicate thread outcomes",
-          );
-        }
-        const message = normalizeString(outcome?.message);
-        if (outcomeStatus === "failed" && !message) {
-          throw new Error(
-            "Runtime restart failed outcome requires a message",
-          );
-        }
-        seenThreadIds.add(threadId);
-        return {
-          status: outcomeStatus,
-          threadId,
-          provider,
-          ...(turnId ? { turnId } : {}),
-          ...(message ? { message } : {}),
-        };
-      });
-  return { status, sealed: report?.sealed === true, threads };
 }
 
 function expectedCandidateFromExecutionResult(result) {

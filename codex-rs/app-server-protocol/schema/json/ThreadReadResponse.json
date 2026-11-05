@@ -1827,43 +1827,7 @@
     },
     "RuntimeRestartHistoryEvent": {
       "properties": {
-        "activationId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "classification": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "message": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "occurrenceId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "provider": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "releaseId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "sourceGeneration": {
           "type": [
             "string",
             "null"
@@ -4013,6 +3977,22 @@
             "type"
           ],
           "title": "InterruptedThreadLifecycleFinalStatus",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "enum": [
+                "runtimeRestartInterrupted"
+              ],
+              "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatusType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatus",
           "type": "object"
         },
         {

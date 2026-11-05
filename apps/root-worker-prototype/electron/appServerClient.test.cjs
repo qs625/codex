@@ -865,92 +865,46 @@ test("ordinary graceful shutdown still skips when no child is running", async ()
 
 test("runtime restart fails closed when no owned child is running", async () => {
   const client = new AppServerClient({ autoStart: false });
-  let prepareReports = 0;
 
   const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: { occurrenceId: "restart-1" },
-    beforeStop: async () => {
-      prepareReports += 1;
-    },
+    runtimeRestart: {},
   });
 
   assert.equal(result.ok, false);
   assert.equal(result.skipped, true);
-  assert.equal(result.sealed, false);
   assert.match(result.reason, /requires a running owned app-server child/);
-  assert.equal(prepareReports, 0);
 });
 
-test("runtime restart fails closed without durable prepare persistence", async () => {
+test("runtime restart keeps the child running unless app-server prepares", async () => {
+  const requests = [];
   const client = new AppServerClient({ autoStart: false });
   client.child = { pid: 11, exitCode: null };
-  client.request = async () => {
-    throw new Error("shutdown request must not be sent");
+  client.request = async (method, params) => {
+    requests.push([method, params]);
+    return {
+      shutdown: false,
+      runtimeRestart: { status: "blocked" },
+    };
   };
   client.stopChildProcess = async () => {
     throw new Error("child must remain running");
   };
 
   const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: { occurrenceId: "restart-1" },
+    runtimeRestart: {},
   });
 
   assert.equal(result.ok, false);
-  assert.equal(result.skipped, false);
-  assert.equal(result.sealed, false);
-  assert.match(result.reason, /requires durable prepare report persistence/);
+  assert.match(result.reason, /preparation did not complete/);
+  assert.deepEqual(requests, [
+    [
+      "client/lifecycle/shutdown",
+      { reason: "capsule switch", runtimeRestart: {} },
+    ],
+  ]);
 });
 
-test("runtime restart keeps the child running when response omits prepare report", async () => {
-  const client = new AppServerClient({ autoStart: false });
-  client.child = { pid: 11, exitCode: null };
-  client.request = async () => ({ shutdown: true });
-  let prepareReports = 0;
-  client.stopChildProcess = async () => {
-    throw new Error("child must remain running");
-  };
-
-  const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: {
-      occurrenceId: "restart-1",
-      sourceGeneration: '{"releaseId":"release-old","pid":41,"startIdentity":9}',
-    },
-    beforeStop: async () => {
-      prepareReports += 1;
-    },
-  });
-
-  assert.equal(result.ok, false);
-  assert.equal(result.sealed, false);
-  assert.match(result.reason, /missing a prepare report/);
-  assert.equal(prepareReports, 0);
-});
-
-test("runtime restart fails closed without exact active source generation", async () => {
-  const client = new AppServerClient({ autoStart: false });
-  client.child = { pid: 11, exitCode: null };
-  client.request = async () => {
-    throw new Error("shutdown request must not be sent");
-  };
-  client.stopChildProcess = async () => {
-    throw new Error("child must remain running");
-  };
-
-  for (const sourceGeneration of [undefined, null, "", "   "]) {
-    const result = await client.gracefulShutdown("capsule switch", {
-      runtimeRestart: {
-        occurrenceId: "restart-1",
-        sourceGeneration,
-      },
-      beforeStop: async () => {},
-    });
-    assert.equal(result.ok, false);
-    assert.equal(result.sealed, false);
-    assert.match(result.reason, /requires the exact active source generation/);
-  }
-});
-
-test("runtime restart persists the prepare report before stopping the child", async () => {
+test("runtime restart stops the child only after prepared barrier ack", async () => {
   const events = [];
   const requests = [];
   const client = new AppServerClient({ autoStart: false });
@@ -960,7 +914,7 @@ test("runtime restart persists the prepare report before stopping the child", as
     requests.push([method, params]);
     return {
       shutdown: true,
-      runtimeRestart: { status: "prepared", sealed: true, threads: [] },
+      runtimeRestart: { status: "prepared" },
     };
   };
   client.stopChildProcess = async () => {
@@ -969,42 +923,20 @@ test("runtime restart persists the prepare report before stopping the child", as
   };
 
   const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: {
-      occurrenceId: "restart-1",
-      activationId: "activation-1",
-      releaseId: "release-new",
-      sourceGeneration: '{"releaseId":"release-old","pid":41,"startIdentity":9}',
-    },
-    beforeStop: async () => {
-      events.push("persist-start");
-      await Promise.resolve();
-      events.push("persist-end");
-    },
+    runtimeRestart: {},
   });
 
   assert.equal(result.ok, true);
-  assert.equal(result.sealed, true);
   assert.deepEqual(requests, [
     [
       "client/lifecycle/shutdown",
       {
         reason: "capsule switch",
-        runtimeRestart: {
-          occurrenceId: "restart-1",
-          activationId: "activation-1",
-          releaseId: "release-new",
-          sourceGeneration:
-            '{"releaseId":"release-old","pid":41,"startIdentity":9}',
-        },
+        runtimeRestart: {},
       },
     ],
   ]);
-  assert.deepEqual(events, [
-    "request",
-    "persist-start",
-    "persist-end",
-    "stop",
-  ]);
+  assert.deepEqual(events, ["request", "stop"]);
 });
 
 test("app-server graceful shutdown accepts a child already cleared by its exit handler", async () => {
@@ -1027,59 +959,6 @@ test("app-server graceful shutdown accepts a child already cleared by its exit h
 
   assert.equal(result.ok, true);
   assert.equal(client.child, null);
-});
-
-test("sealed restart stops the child when prepare report persistence fails", async () => {
-  const client = new AppServerClient({ autoStart: false });
-  client.child = { pid: 11, exitCode: null };
-  client.request = async () => ({
-    shutdown: false,
-    runtimeRestart: { status: "blocked", sealed: true, threads: [] },
-  });
-  let stops = 0;
-  client.stopChildProcess = async () => {
-    stops += 1;
-    return { ok: true, forced: false };
-  };
-
-  const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: {
-      sourceGeneration: '{"releaseId":"release-old","pid":41,"startIdentity":9}',
-    },
-    beforeStop: async () => {
-      throw new Error("persist failed");
-    },
-  });
-
-  assert.equal(stops, 1);
-  assert.equal(result.ok, false);
-  assert.equal(result.sealed, true);
-  assert.match(result.reason, /persist failed/);
-});
-
-test("nonsealed blocked restart does not stop after persistence failure", async () => {
-  const client = new AppServerClient({ autoStart: false });
-  client.child = { pid: 11, exitCode: null };
-  client.request = async () => ({
-    shutdown: false,
-    runtimeRestart: { status: "blocked", sealed: false, threads: [] },
-  });
-  client.stopChildProcess = async () => {
-    throw new Error("nonsealed child must remain running");
-  };
-
-  await assert.rejects(
-    client.gracefulShutdown("capsule switch", {
-      runtimeRestart: {
-        sourceGeneration:
-          '{"releaseId":"release-old","pid":41,"startIdentity":9}',
-      },
-      beforeStop: async () => {
-        throw new Error("persist failed");
-      },
-    }),
-    /persist failed/,
-  );
 });
 
 test("app-server client treats signal-exited children as stopped", async () => {

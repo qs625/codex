@@ -473,13 +473,11 @@ function readComputerUseHelperExecutable(appPath) {
   );
 }
 
-async function persistRuntimeRestartPrepareReport() {}
-
-const TEST_SOURCE_GENERATION =
-  '{"releaseId":"release-old","pid":41,"startIdentity":1700000000000000}';
-
-function activeSourceGeneration() {
-  return TEST_SOURCE_GENERATION;
+function preparedRuntimeRestartShutdown() {
+  return {
+    ok: true,
+    response: { runtimeRestart: { status: "prepared" } },
+  };
 }
 
 test("installed update awaits async app exit after app-server shutdown", async () => {
@@ -494,7 +492,6 @@ test("installed update awaits async app exit after app-server shutdown", async (
       return {};
     },
     runtimeLauncher: {
-      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         events.push({ type: "select", request });
@@ -515,13 +512,16 @@ test("installed update awaits async app exit after app-server shutdown", async (
         manifest: { target: { os: "darwin", arch: "arm64" } },
       };
     },
-    async gracefulShutdownAppServer(reason, restart) {
+    async gracefulShutdownAppServer(reason, runtimeRestart) {
       events.push({
         type: "shutdown",
         reason,
-        sourceGeneration: restart.sourceGeneration,
+        runtimeRestart,
       });
-      await restart.markRuntimeRestartPrepared({});
+      return {
+        ok: true,
+        response: { runtimeRestart: { status: "prepared" } },
+      };
     },
     broadcastStatus(status) {
       events.push({ type: "status", status });
@@ -534,9 +534,6 @@ test("installed update awaits async app exit after app-server shutdown", async (
     {
       async markExpectedRestartHandoffReady(expectation) {
         events.push({ type: "handoff-ready", expectation });
-      },
-      async markRuntimeRestartPrepared() {
-        events.push({ type: "prepare-persisted" });
       },
     },
   );
@@ -551,7 +548,6 @@ test("installed update awaits async app exit after app-server shutdown", async (
       "build",
       "status",
       "shutdown",
-      "prepare-persisted",
       "select",
       "status",
       "handoff-ready",
@@ -574,9 +570,9 @@ test("installed update awaits async app exit after app-server shutdown", async (
   assert.deepEqual(events[3], {
     type: "shutdown",
     reason: "update",
-    sourceGeneration: TEST_SOURCE_GENERATION,
+    runtimeRestart: {},
   });
-  assert.deepEqual(events[5], {
+  assert.deepEqual(events[4], {
     type: "select",
     request: {
       activationId: "candidate-1",
@@ -584,7 +580,7 @@ test("installed update awaits async app exit after app-server shutdown", async (
       reason: "update",
     },
   });
-  assert.deepEqual(events[6], {
+  assert.deepEqual(events[5], {
     type: "status",
     status: {
       lifecycle: {
@@ -597,7 +593,7 @@ test("installed update awaits async app exit after app-server shutdown", async (
       },
     },
   });
-  assert.deepEqual(events[7], {
+  assert.deepEqual(events[6], {
     type: "handoff-ready",
     expectation: {
       activationId: "candidate-1",
@@ -606,125 +602,7 @@ test("installed update awaits async app exit after app-server shutdown", async (
   });
 });
 
-test("installed update fails closed when durable prepare persistence is unavailable", async () => {
-  let shutdownCalls = 0;
-  let selections = 0;
-  let handoffMarkers = 0;
-  let exits = 0;
-  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
-    appExit() {
-      exits += 1;
-    },
-    async resolvePlan() {
-      return {};
-    },
-    runtimeLauncher: {
-      activeSourceGeneration,
-      supported: true,
-      async selectCandidate() {
-        selections += 1;
-        return {
-          activationId: "candidate-1",
-          releaseId: "release-1",
-        };
-      },
-    },
-    async updateArtifacts() {
-      return {
-        ok: true,
-        activationId: "candidate-1",
-        releaseId: "release-1",
-      };
-    },
-    async gracefulShutdownAppServer() {
-      shutdownCalls += 1;
-      return { ok: true };
-    },
-  });
-
-  const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
-    async markExpectedRestartHandoffReady() {
-      handoffMarkers += 1;
-    },
-  });
-
-  assert.equal(result.ok, false);
-  assert.equal(result.relaunching, false);
-  assert.match(result.reason, /prepare persistence is unavailable/);
-  assert.equal(shutdownCalls, 0);
-  assert.equal(selections, 0);
-  assert.equal(handoffMarkers, 0);
-  assert.equal(exits, 0);
-});
-
-test("installed update fails closed when Launcher cannot prove the active source generation", async () => {
-  let shutdownCalls = 0;
-  let selections = 0;
-  let handoffMarkers = 0;
-  let exits = 0;
-  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
-    appExit() {
-      exits += 1;
-    },
-    async resolvePlan() {
-      return {};
-    },
-    runtimeLauncher: {
-      activeSourceGeneration() {
-        return "";
-      },
-      supported: true,
-      async selectCandidate() {
-        selections += 1;
-        return {
-          activationId: "candidate-1",
-          releaseId: "release-1",
-        };
-      },
-    },
-    async updateArtifacts() {
-      return {
-        ok: true,
-        activationId: "candidate-1",
-        releaseId: "release-1",
-      };
-    },
-    async gracefulShutdownAppServer() {
-      shutdownCalls += 1;
-      return { ok: true };
-    },
-  });
-
-  const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
-    async markExpectedRestartHandoffReady() {
-      handoffMarkers += 1;
-    },
-    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
-  });
-
-  assert.equal(result.ok, false);
-  assert.equal(result.relaunching, false);
-  assert.match(result.reason, /active source generation is unavailable/);
-  assert.equal(shutdownCalls, 0);
-  assert.equal(selections, 0);
-  assert.equal(handoffMarkers, 0);
-  assert.equal(exits, 0);
-});
-
-test("main forwards the Launcher source generation without rewriting it", () => {
-  const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-
-  assert.match(
-    mainSource,
-    /sourceGeneration:\s*restart\.sourceGeneration/,
-  );
-  assert.doesNotMatch(
-    mainSource,
-    /sourceGeneration:\s*JSON\.stringify\(restart\.sourceGeneration\)/,
-  );
-});
-
-test("unsealed app-server prepare failure leaves selection and Host untouched", async () => {
+test("blocked runtime restart leaves selection and Host untouched", async () => {
   let handoffMarkers = 0;
   let exits = 0;
   let selections = 0;
@@ -736,7 +614,6 @@ test("unsealed app-server prepare failure leaves selection and Host untouched", 
       return {};
     },
     runtimeLauncher: {
-      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         selections += 1;
@@ -753,8 +630,14 @@ test("unsealed app-server prepare failure leaves selection and Host untouched", 
         releaseId: "release-1",
       };
     },
-    async gracefulShutdownAppServer() {
-      throw new Error("shutdown timed out");
+    async gracefulShutdownAppServer(reason, runtimeRestart) {
+      assert.equal(reason, "update");
+      assert.deepEqual(runtimeRestart, {});
+      return {
+        ok: false,
+        reason: "app-server runtime restart preparation did not complete",
+        response: { runtimeRestart: { status: "blocked" } },
+      };
     },
   });
 
@@ -762,114 +645,14 @@ test("unsealed app-server prepare failure leaves selection and Host untouched", 
     async markExpectedRestartHandoffReady() {
       handoffMarkers += 1;
     },
-    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
   });
 
   assert.equal(result.ok, false);
   assert.equal(result.relaunching, false);
-  assert.match(result.reason, /shutdown timed out/);
+  assert.match(result.reason, /preparation did not complete/);
   assert.equal(selections, 0);
   assert.equal(handoffMarkers, 0);
   assert.equal(exits, 0);
-});
-
-test("sealed prepare failure does not report relaunch when Host exit rejects", async () => {
-  let handoffMarkers = 0;
-  let exits = 0;
-  let selections = 0;
-  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
-    async appExit() {
-      exits += 1;
-      throw new Error("owned child exit blocked");
-    },
-    async resolvePlan() {
-      return {};
-    },
-    runtimeLauncher: {
-      activeSourceGeneration,
-      supported: true,
-      async selectCandidate(request) {
-        selections += 1;
-        return {
-          activationId: request.activationId,
-          releaseId: "release-1",
-        };
-      },
-    },
-    async updateArtifacts() {
-      return {
-        ok: true,
-        activationId: "candidate-1",
-        releaseId: "release-1",
-      };
-    },
-    async gracefulShutdownAppServer() {
-      return { ok: false, sealed: true, reason: "shutdown rejected" };
-    },
-  });
-
-  const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
-    async markExpectedRestartHandoffReady() {
-      handoffMarkers += 1;
-    },
-    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
-  });
-
-  assert.equal(result.ok, false);
-  assert.equal(result.relaunching, false);
-  assert.match(result.reason, /owned child exit blocked/);
-  assert.equal(selections, 0);
-  assert.equal(handoffMarkers, 0);
-  assert.equal(exits, 1);
-});
-
-test("sealed shutdown failure exits without selecting or marking handoff", async () => {
-  const exits = [];
-  let selections = 0;
-  let handoffMarkers = 0;
-  const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
-    appExit(code) {
-      exits.push(code);
-    },
-    async resolvePlan() {
-      return {};
-    },
-    runtimeLauncher: {
-      activeSourceGeneration,
-      supported: true,
-      async selectCandidate(request) {
-        selections += 1;
-        return {
-          activationId: request.activationId,
-          releaseId: "release-1",
-        };
-      },
-    },
-    async updateArtifacts() {
-      return {
-        ok: true,
-        activationId: "candidate-1",
-        releaseId: "release-1",
-      };
-    },
-    async gracefulShutdownAppServer() {
-      return { ok: false, sealed: true, reason: "receipt persistence failed" };
-    },
-  });
-
-  const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
-    async markExpectedRestartHandoffReady() {
-      handoffMarkers += 1;
-    },
-    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
-  });
-
-  assert.equal(result.ok, false);
-  assert.equal(result.relaunching, false);
-  assert.match(result.reason, /receipt persistence failed/);
-  assert.equal(selections, 0);
-  assert.equal(handoffMarkers, 0);
-  assert.deepEqual(exits, [EXPECTED_CAPSULE_SWITCH_EXIT_CODE]);
 });
 
 test("selected candidate does not report supervised relaunch when Host exit keeps failing", async () => {
@@ -883,7 +666,6 @@ test("selected candidate does not report supervised relaunch when Host exit keep
       return {};
     },
     runtimeLauncher: {
-      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         return {
@@ -900,14 +682,12 @@ test("selected candidate does not report supervised relaunch when Host exit keep
       };
     },
     async gracefulShutdownAppServer() {
-      return { ok: true };
+      return preparedRuntimeRestartShutdown();
     },
     logger: { error() {}, warn() {} },
   });
 
-  const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
-    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
-  });
+  const result = await lifecycle.requestUpdateAndRelaunch("update");
 
   assert.equal(result.ok, false);
   assert.equal(result.relaunching, false);
@@ -927,7 +707,6 @@ test("selection result mismatch exits after the app-server has stopped", async (
       return {};
     },
     runtimeLauncher: {
-      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         return {
@@ -945,7 +724,7 @@ test("selection result mismatch exits after the app-server has stopped", async (
     },
     async gracefulShutdownAppServer() {
       shutdownCalls += 1;
-      return { ok: true };
+      return preparedRuntimeRestartShutdown();
     },
   });
 
@@ -953,7 +732,6 @@ test("selection result mismatch exits after the app-server has stopped", async (
     async markExpectedRestartHandoffReady() {
       handoffMarkers += 1;
     },
-    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
   });
 
   assert.equal(result.ok, false);
@@ -974,7 +752,6 @@ test("handoff marker failure exits after immediate selection ownership", async (
       return {};
     },
     runtimeLauncher: {
-      activeSourceGeneration,
       supported: true,
       async selectCandidate(request) {
         return {
@@ -992,7 +769,7 @@ test("handoff marker failure exits after immediate selection ownership", async (
     },
     async gracefulShutdownAppServer() {
       shutdownCalls += 1;
-      return { ok: true };
+      return preparedRuntimeRestartShutdown();
     },
   });
 
@@ -1000,7 +777,6 @@ test("handoff marker failure exits after immediate selection ownership", async (
     async markExpectedRestartHandoffReady() {
       throw new Error("marker failed");
     },
-    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
   });
 
   assert.equal(result.ok, true);
@@ -1023,7 +799,6 @@ test("selection failure removes the candidate and exits after app-server stop", 
       return {};
     },
     runtimeLauncher: {
-      activeSourceGeneration,
       supported: true,
       async selectCandidate() {
         throw new Error("invalid Capsule");
@@ -1043,7 +818,7 @@ test("selection failure removes the candidate and exits after app-server stop", 
     },
     async gracefulShutdownAppServer() {
       shutdownCalls += 1;
-      return { ok: true };
+      return preparedRuntimeRestartShutdown();
     },
   });
 
@@ -1051,7 +826,6 @@ test("selection failure removes the candidate and exits after app-server stop", 
     async markExpectedRestartHandoffReady() {
       handoffMarkers += 1;
     },
-    markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
   });
 
   assert.equal(result.ok, false);
@@ -1080,7 +854,6 @@ test("selection failure does not replace the stable Computer Use helper", async 
         return {};
       },
       runtimeLauncher: {
-        activeSourceGeneration,
         supported: true,
         async selectCandidate() {
           throw new Error("launcher unavailable");
@@ -1103,13 +876,11 @@ test("selection failure does not replace the stable Computer Use helper", async 
         cleaned.push(target);
       },
       async gracefulShutdownAppServer() {
-        return { ok: true };
+        return preparedRuntimeRestartShutdown();
       },
     });
 
-    const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
-      markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
-    });
+    const result = await lifecycle.requestUpdateAndRelaunch("update");
 
     assert.equal(result.ok, false);
     assert.match(result.reason, /launcher unavailable/);
@@ -1167,7 +938,6 @@ test("selected candidate installs stable Computer Use helper from selected artif
         return {};
       },
       runtimeLauncher: {
-        activeSourceGeneration,
         supported: true,
         async selectCandidate(request) {
           return {
@@ -1199,16 +969,14 @@ test("selected candidate installs stable Computer Use helper from selected artif
         };
       },
       async gracefulShutdownAppServer() {
-        return { ok: true };
+        return preparedRuntimeRestartShutdown();
       },
       runCommand(command, args, options) {
         commands.push({ args, command, options });
       },
     });
 
-    const result = await lifecycle.requestUpdateAndRelaunch("update", null, {
-      markRuntimeRestartPrepared: persistRuntimeRestartPrepareReport,
-    });
+    const result = await lifecycle.requestUpdateAndRelaunch("update");
 
     assert.equal(result.ok, true);
     assert.equal(result.computerUseHelper.status, "installed");
