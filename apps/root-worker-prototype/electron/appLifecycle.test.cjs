@@ -8,6 +8,7 @@ const {
   createAppRelaunchAdapter,
   createClientRelaunchNotificationHandler,
   createClientRelaunchRequestHandler,
+  createRuntimeRestartRequestController,
   createInstalledArtifactUpdateLifecycleAdapter,
   createRendererCrashRecoveryController,
   createRendererRecoveryBudget,
@@ -1080,7 +1081,7 @@ test("client relaunch request acknowledges only the durable Host handoff", async
         restarting: true,
         unsupported: false,
         message:
-          "Runtime Capsule restart handoff is durably owned by the Host executor.",
+          "Runtime Capsule restart handoff is accepted by the Host executor.",
       },
     },
   ]);
@@ -1118,6 +1119,91 @@ test("client relaunch request returns typed unsupported without acceptance", asy
       },
     },
   ]);
+});
+
+test("runtime restart controller acknowledges only the in-memory Host handoff", async () => {
+  let markReady;
+  const controller = createRuntimeRestartRequestController({
+    execute: async (_request, handoff) => {
+      markReady = handoff.markExpectedRestartHandoffReady;
+      await new Promise(() => {});
+    },
+  });
+
+  const admission = await controller.handle({
+    params: { requestId: "restart-1" },
+  });
+  let settled = false;
+  void admission.handoff.then(() => {
+    settled = true;
+  });
+  await Promise.resolve();
+  assert.equal(settled, false);
+
+  await markReady();
+  assert.deepEqual(await admission.handoff, {
+    ok: true,
+    restarting: true,
+  });
+});
+
+test("runtime restart controller preserves blocked and unsupported results", async () => {
+  const blocked = createRuntimeRestartRequestController({
+    execute: async () => ({
+      ok: false,
+      relaunching: false,
+      reason: "selection blocked",
+    }),
+  });
+  assert.deepEqual(await (await blocked.handle({})).handoff, {
+    ok: false,
+    restarting: false,
+    unsupported: false,
+    reason: "selection blocked",
+  });
+
+  const unsupported = createRuntimeRestartRequestController({
+    execute: async () => ({
+      ok: false,
+      unsupported: true,
+      relaunching: false,
+      reason: "source unavailable",
+    }),
+  });
+  assert.deepEqual(await (await unsupported.handle({})).handoff, {
+    ok: false,
+    restarting: false,
+    unsupported: true,
+    reason: "source unavailable",
+  });
+});
+
+test("runtime restart controller returns execution rejection before handoff", async () => {
+  const controller = createRuntimeRestartRequestController({
+    execute: async () => {
+      throw new Error("candidate preparation failed");
+    },
+  });
+
+  assert.deepEqual(await (await controller.handle({})).handoff, {
+    ok: false,
+    restarting: false,
+    reason: "candidate preparation failed",
+  });
+});
+
+test("runtime restart handoff stays accepted after the marker even if exit later fails", async () => {
+  const controller = createRuntimeRestartRequestController({
+    execute: async (_request, handoff) => {
+      await handoff.markExpectedRestartHandoffReady();
+      throw new Error("exit failed after selection");
+    },
+  });
+
+  assert.deepEqual(await (await controller.handle({})).handoff, {
+    ok: true,
+    restarting: true,
+  });
 });
 
 test("client relaunch without mode uses the current relaunch path", async () => {

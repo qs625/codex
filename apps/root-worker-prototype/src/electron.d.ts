@@ -139,35 +139,6 @@ declare global {
           focusThreadId: string | null;
           errors: Array<{ threadId: string; message: string }>;
         };
-        expectedRestart?: {
-          recoveredThreadIds: string[];
-          failedThreadIds: string[];
-          expectedRequestIds: string[];
-          expectedThreadIds: string[];
-          recoveryOutcomes?: Array<{
-            kind: string;
-            retryable?: boolean;
-            stage?: string | null;
-            reason?: string | null;
-            expectedActivationId?: string | null;
-            expectedReleaseId?: string | null;
-            actualSelectedKind?: "external" | "seed" | null;
-            actualSelectedReleaseId?: string | null;
-            committedActivationId?: string | null;
-            committedReleaseId?: string | null;
-            committedAt?: string | null;
-            commitRevision?: number | null;
-            sourceReleaseId?: string | null;
-            sourceLaunchInstanceId?: string | null;
-            fallbackKind?: "external" | "seed" | null;
-            fallbackReleaseId?: string | null;
-            launchInstanceId?: string | null;
-            requestIds?: string[];
-            requestedByThreadId?: string | null;
-          }>;
-          recoveryOccurrenceId: string | null;
-          focusThreadId: string | null;
-        };
         appServer: {
           connected: boolean;
           pid: number | null;
@@ -814,34 +785,6 @@ declare global {
               activationId?: string | null;
               releaseId?: string | null;
               reason?: string | null;
-            };
-            runtimeRestart?: {
-              requestId?: string | null;
-              requestedByThreadId?: string | null;
-              phase?: string | null;
-              reason?: string | null;
-              createdAtMs?: number | null;
-              updatedAtMs?: number | null;
-              coalescedInto?: string | null;
-              activationId?: string | null;
-              releaseId?: string | null;
-              proof?: {
-                kind: string;
-                retryable?: boolean;
-                stage?: string | null;
-                reason?: string | null;
-                expectedActivationId?: string | null;
-                expectedReleaseId?: string | null;
-                committedActivationId?: string | null;
-                committedReleaseId?: string | null;
-                committedAt?: string | null;
-                commitRevision?: number | null;
-                sourceReleaseId?: string | null;
-                sourceLaunchInstanceId?: string | null;
-                fallbackKind?: "external" | "seed" | null;
-                fallbackReleaseId?: string | null;
-                launchInstanceId?: string | null;
-              } | null;
             };
             relaunch?: {
               ok: boolean;

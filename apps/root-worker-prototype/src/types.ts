@@ -648,53 +648,10 @@ export type BootstrapResponse = {
     focusThreadId: string | null;
     errors: Array<{ threadId: string; message: string }>;
   };
-  expectedRestart?: {
-    recoveredThreadIds: string[];
-    failedThreadIds: string[];
-    expectedRequestIds: string[];
-    expectedThreadIds: string[];
-    recoveryOutcomes?: RuntimeRestartRecoveryProof[];
-    recoveryOccurrenceId: string | null;
-    focusThreadId: string | null;
-  };
   appServer: {
     connected: boolean;
     pid: number | null;
   };
-};
-
-export type RuntimeRestartRecoveryProof = {
-  kind:
-    | "committed_active"
-    | "fallback"
-    | "in_progress"
-    | "mismatch"
-    | "proof_unavailable"
-    | "failed";
-  retryable?: boolean;
-  stage?: string | null;
-  reason?: string | null;
-  expectedActivationId?: string | null;
-  expectedReleaseId?: string | null;
-  actualSelectedKind?: "external" | "seed" | null;
-  actualSelectedReleaseId?: string | null;
-  externalCurrentReleaseId?: string | null;
-  activeReleaseId?: string | null;
-  pendingActivationId?: string | null;
-  pendingReleaseId?: string | null;
-  committedActivationId?: string | null;
-  committedReleaseId?: string | null;
-  committedAt?: string | null;
-  commitRevision?: number | null;
-  sourceReleaseId?: string | null;
-  sourceLaunchInstanceId?: string | null;
-  fallbackKind?: "external" | "seed" | null;
-  fallbackReleaseId?: string | null;
-  launchInstanceId?: string | null;
-  spawnAttemptId?: string | null;
-  failureCode?: string | null;
-  requestIds?: string[];
-  requestedByThreadId?: string | null;
 };
 
 type RunReasoningEffortOption = {
@@ -819,18 +776,6 @@ export type NotificationEnvelope = {
       activationId?: string | null;
       releaseId?: string | null;
       reason?: string | null;
-    };
-    runtimeRestart?: {
-      requestId?: string | null;
-      requestedByThreadId?: string | null;
-      phase?: string | null;
-      reason?: string | null;
-      createdAtMs?: number | null;
-      updatedAtMs?: number | null;
-      coalescedInto?: string | null;
-      activationId?: string | null;
-      releaseId?: string | null;
-      proof?: RuntimeRestartRecoveryProof | null;
     };
     runtimeSupervision?: {
       kind:

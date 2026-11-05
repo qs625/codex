@@ -13,7 +13,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-test("bootstrap returns the first metadata list without awaiting recovery", async () => {
+test("bootstrap returns the first metadata list without awaiting fanout", async () => {
   const pending = deferred();
   const calls = [];
   const bootstrap = createBootstrapRuntimeRecovery({
@@ -21,91 +21,59 @@ test("bootstrap returns the first metadata list without awaiting recovery", asyn
       calls.push("list");
       return { threads: [{ id: "thread-a" }] };
     },
-    recoverPending: async () => {
-      calls.push("recover");
+    runRecoveryFanout: async ({ listedThreads }) => {
+      calls.push(["fanout", listedThreads]);
       return pending.promise;
-    },
-    runRecoveryFanout: async () => {
-      calls.push("fanout");
-      return {};
     },
   });
 
   assert.deepEqual(await bootstrap.loadMetadata(), {
     threads: [{ id: "thread-a" }],
   });
-  assert.deepEqual(calls, ["list", "recover"]);
-  pending.resolve({ expectedThreadIds: [] });
-  await bootstrap.recoveryTask();
-  assert.deepEqual(calls, ["list", "recover", "fanout"]);
+  assert.deepEqual(calls, [
+    "list",
+    ["fanout", [{ id: "thread-a" }]],
+  ]);
+  pending.resolve({ resumedThreadIds: ["thread-a"] });
+  assert.deepEqual(await bootstrap.recoveryTask(), {
+    resumedThreadIds: ["thread-a"],
+  });
 });
 
-test("bootstrap uses one startup snapshot and never retries or relists", async () => {
+test("bootstrap fans out one startup snapshot only once", async () => {
   let listCalls = 0;
-  let fanoutCalls = 0;
+  const snapshots = [];
   const bootstrap = createBootstrapRuntimeRecovery({
     listThreads: async () => ({
-      threads: [
-        { id: "requester" },
-        { id: `thread-${++listCalls}` },
-      ],
+      threads: [{ id: `thread-${++listCalls}` }],
     }),
-    recoverPending: async () => ({ expectedThreadIds: ["requester"] }),
-    runRecoveryFanout: async ({ expectedRestart, listedThreads }) => {
-      fanoutCalls += 1;
-      assert.deepEqual(expectedRestart.expectedThreadIds, ["requester"]);
-      assert.deepEqual(listedThreads, [{ id: "thread-1" }]);
-      return { failedThreadIds: ["thread-1"] };
+    runRecoveryFanout: async ({ listedThreads }) => {
+      snapshots.push(listedThreads);
+      return {};
     },
-    logger: { warn() {} },
   });
 
   await bootstrap.loadMetadata();
   await bootstrap.recoveryTask();
   await bootstrap.loadMetadata();
   assert.equal(listCalls, 2);
-  assert.equal(fanoutCalls, 1);
+  assert.deepEqual(snapshots, [[{ id: "thread-1" }]]);
 });
 
-test("requester recovery rejection does not cancel nonrequester fanout", async () => {
-  const calls = [];
-  const requesterError = new Error("requester delivery failed");
-  requesterError.expectedThreadIds = ["requester"];
-  const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => ({
-      threads: [{ id: "requester" }, { id: "participant" }],
-    }),
-    recoverPending: async () => {
-      throw requesterError;
-    },
-    runRecoveryFanout: async ({ listedThreads }) => {
-      calls.push(listedThreads.map((thread) => thread.id));
-      return {};
-    },
-    logger: { warn() {} },
-  });
-
-  await bootstrap.loadMetadata();
-  await bootstrap.recoveryTask();
-  assert.deepEqual(calls, [["participant"]]);
-});
-
-test("unknown requester targets fail closed without fanout", async () => {
+test("disposed bootstrap skips startup fanout", async () => {
+  const pending = deferred();
   let fanoutCalls = 0;
-  const targetError = new Error("intent store unreadable");
-  targetError.requesterTargetsUnknown = true;
   const bootstrap = createBootstrapRuntimeRecovery({
-    listThreads: async () => ({ threads: [{ id: "requester" }] }),
-    recoverPending: async () => {
-      throw targetError;
-    },
+    listThreads: async () => pending.promise,
     runRecoveryFanout: async () => {
       fanoutCalls += 1;
     },
-    logger: { warn() {} },
   });
 
-  await bootstrap.loadMetadata();
+  const metadata = bootstrap.loadMetadata();
+  bootstrap.dispose();
+  pending.resolve({ threads: [{ id: "thread-a" }] });
+  await metadata;
   assert.equal(await bootstrap.recoveryTask(), null);
   assert.equal(fanoutCalls, 0);
 });

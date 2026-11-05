@@ -1198,7 +1198,6 @@ function makeRuntimeRestartProgress(
   return {
     status: "active",
     requestId: "restart-1",
-    originThreadId: "thread-1",
     stage: "shuttingDownAppServer",
     stageLabel: "Stopping app-server",
     message: "Stopping the current app-server before switching capsules.",
@@ -4268,26 +4267,17 @@ test("renders schedule agenda groups expanded by default", () => {
 
 test("renders runtime restart progress in thread analysis", () => {
   const markup = renderRightPanel(makeThread([]), "skills", null, {
-    runtimeRestartProgress: makeRuntimeRestartProgress({
-      sourceReleaseId: "release-source",
-      sourceGenerationId: "launch-source",
-      commitRevision: 42,
-      committedAt: "2026-10-11T00:00:00Z",
-    }),
+    runtimeRestartProgress: makeRuntimeRestartProgress(),
   });
 
   assert.match(markup, /Runtime Restart/);
   assert.match(markup, /Stopping app-server/);
   assert.match(markup, /Running/);
   assert.match(markup, /restart-1/);
-  assert.match(markup, /thread-1/);
   assert.match(markup, /release-1/);
   assert.match(markup, /activation-1/);
-  assert.match(markup, /release-source/);
-  assert.match(markup, /launch-source/);
-  assert.match(markup, /Receipt revision/);
-  assert.match(markup, />42</);
-  assert.match(markup, /2026-10-11T00:00:00Z/);
+  assert.doesNotMatch(markup, /Proof/);
+  assert.doesNotMatch(markup, /Source generation/);
 });
 
 test("hides runtime restart progress while idle and surfaces failures", () => {

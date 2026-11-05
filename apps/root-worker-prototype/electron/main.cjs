@@ -180,6 +180,7 @@ const {
   createRendererCrashRecoveryController,
   createRendererRecoveryBudget,
   createRendererReloadLifecycleAdapter,
+  createRuntimeRestartRequestController,
   isClientRelaunchNotification,
   observeClientRelaunchResult,
   rendererCrashRecoveryHtml,
@@ -190,28 +191,12 @@ const {
   updateInstalledArtifactsInWorker,
 } = require("./installedArtifactUpdate.cjs");
 const {
-  createJsonAutoResumeStateStore,
-  createDurableRequesterInputSender,
   createThreadAutoResumeCoordinator,
 } = require("./threadAutoResume.cjs");
 const { createBootstrapRuntimeRecovery } = require("./bootstrapRuntimeRecovery.cjs");
 const { resolveInitialThreadName } = require("./threadCreateName.cjs");
-const {
-  createRuntimeRestartController,
-  createRuntimeRestartIntentStore,
-  recoverRuntimeRestartAfterThreadTerminal,
-} = require("./runtimeRestartIntent.cjs");
-const {
-  formatPayloadRuntimeRecoveryPrompt,
-  formatRuntimeRestartRequesterPrompt,
-} = require("./restartRecoveryPrompts.cjs");
 const { createRuntimeLauncher } = require("./runtimeLauncher.cjs");
-const {
-  recoverLauncherStateAtStartup,
-  recoverPayloadRuntimeFailureIfPresent,
-  recordLauncherRecoveryIfPresent,
-  writePayloadFailureEvidence,
-} = require("./runtimeLaunchState.cjs");
+const { writePayloadFailureEvidence } = require("./runtimeLaunchState.cjs");
 const { applyRemoteDebuggingConfig } = require("./remoteDebugging.cjs");
 const { startRemoteDebuggingProxy } = require("./remoteDebuggingProxy.cjs");
 const {
@@ -443,10 +428,8 @@ const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
 let bootstrapRuntimeRecovery = null;
 let runtimeRestartController = null;
-let runtimeRestartIntentStore = null;
 let quittingAfterAppServerStop = false;
 let fatalPayloadExitRequested = false;
-let startupRuntimeRecovery = { hasDurableRestartRecovery: false };
 const defaultWorkspace = resolveDefaultWorkspace();
 const devServerUrl =
   process.env.ROOT_WORKER_DEV_SERVER_URL ?? "http://127.0.0.1:5173";
@@ -806,20 +789,6 @@ appServerClient.on("notification", (notification) => {
   if (normalizedNotification.method === "command/exec/started") {
     return;
   }
-  if (
-    normalizedNotification.method === "thread/status/changed" &&
-    normalizedNotification.params?.lifecycleStatus?.type === "final"
-  ) {
-    void recoverRuntimeRestartAfterThreadTerminal(
-      getRuntimeRestartController(),
-      normalizedNotification,
-    ).catch((error) => {
-      console.error(
-        "[prototype] runtime restart recovery after thread terminal failed",
-        error,
-      );
-    });
-  }
   broadcast("codex:notification", normalizedNotification);
 });
 
@@ -959,7 +928,6 @@ ipcMain.handle("codex:bootstrap", async () => {
       errors: [],
       focusThreadId: null,
     },
-    expectedRestart: null,
     appServer: appServerClient.status,
   };
 });
@@ -1966,39 +1934,6 @@ if (payloadLaunchClaim.ok) {
       void ensureDefaultWorkspace()
         .then(async () => {
           await appServerClient.ready();
-          startupRuntimeRecovery = await recoverLauncherStateAtStartup({
-            recordLauncherRecovery: () =>
-              recordLauncherRecoveryIfPresent({
-                appServerClient,
-                evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
-                fs,
-                listThreads,
-                subscribeThread,
-              }),
-            recoverPayloadFailure: () =>
-              recoverPayloadRuntimeFailureIfPresent({
-                evidencePath: process.env.RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH,
-                formatPayloadRuntimeRecoveryPrompt,
-                fs,
-                sendSelfCommand: async (text) =>
-                  sendSelfCommandToThread({
-                    appServerClient,
-                    buildTurnInput,
-                    loadThreadForTurn: async (threadId) =>
-                      (await subscribeThread(threadId)).thread ?? null,
-                    normalizeThread,
-                    persistSystemThreadId: persistCurrentSystemSelfThreadId,
-                    project: await ensureSelfProjectForCurrentApp(),
-                    rememberThreadRuntime,
-                    startThreadTurn,
-                    text,
-                    threads: await listAllThreads(
-                      appServerClient,
-                      normalizeThread,
-                    ),
-                  }),
-              }),
-          });
           const window = await activateCurrentPayloadWindow();
           resolvePayloadStartupReady();
           // Keep the first window visible before a system permission prompt can
@@ -4294,19 +4229,7 @@ function reloadWindowRenderer(window) {
 function getAutoResumeCoordinator() {
   if (!autoResumeCoordinator) {
     autoResumeCoordinator = createThreadAutoResumeCoordinator({
-      readThread,
-      subscribeThread,
       sendResumeInput: sendAutoResumeInput,
-      sendRequesterInput: createDurableRequesterInputSender({
-        notificationSource: appServerClient,
-        sendInput: sendAutoResumeInput,
-        readThread: (threadId, includeTurns) =>
-          readThread(threadId, includeTurns),
-      }),
-      stateStore: createJsonAutoResumeStateStore(
-        path.join(app.getPath("userData"), "runtime-autoresume.json"),
-        fs,
-      ),
       logger: console,
     });
   }
@@ -4317,8 +4240,7 @@ function getBootstrapRuntimeRecovery() {
   if (!bootstrapRuntimeRecovery) {
     bootstrapRuntimeRecovery = createBootstrapRuntimeRecovery({
       listThreads,
-      recoverPending: () => getRuntimeRestartController().recoverPending(),
-      runRecoveryFanout: ({ expectedRestart, listedThreads }) =>
+      runRecoveryFanout: ({ listedThreads }) =>
         getAutoResumeCoordinator().resumeRestartInterruptedThreads(
           listedThreads,
         ),
@@ -4328,21 +4250,10 @@ function getBootstrapRuntimeRecovery() {
   return bootstrapRuntimeRecovery;
 }
 
-function getRuntimeRestartIntentStore() {
-  if (!runtimeRestartIntentStore) {
-    runtimeRestartIntentStore = createRuntimeRestartIntentStore(
-      path.join(app.getPath("userData"), "runtime-restart-intents.json"),
-      { fs },
-    );
-  }
-  return runtimeRestartIntentStore;
-}
-
 function getRuntimeRestartController() {
   if (!runtimeRestartController) {
-    runtimeRestartController = createRuntimeRestartController({
-      store: getRuntimeRestartIntentStore(),
-      execute: (notification, handoff = null) =>
+    runtimeRestartController = createRuntimeRestartRequestController({
+      execute: (notification, handoff) =>
         observeClientRelaunchResult(
           handleClientRelaunchNotification({
             ...notification,
@@ -4358,61 +4269,9 @@ function getRuntimeRestartController() {
             requestId: notification.params?.requestId ?? null,
           },
         ),
-      recover: recoverRuntimeRestartRecord,
-      inspectLauncherStatus: () => runtimeLauncher.status(),
-      broadcastStatus: broadcastRuntimeStatus,
-      logger: console,
     });
   }
   return runtimeRestartController;
-}
-
-async function recoverRuntimeRestartRecord(record) {
-  const { recoveryOccurrenceId, requestId, requesterThreadIds } =
-    runtimeRestartRecoveryTargets(record);
-  for (const requesterThreadId of requesterThreadIds) {
-    await getAutoResumeCoordinator().deliverRestartRequesterResult({
-      threadId: requesterThreadId,
-      recoveryOccurrenceId,
-      text: formatRuntimeRestartRequesterPrompt({
-        phase: record.phase,
-        requestId,
-        reason: record.outcomeProof?.reason ?? record.error,
-        outcomeProof: record.outcomeProof,
-      }),
-    });
-  }
-}
-
-function runtimeRestartRecoveryTargets(record) {
-  const requestId =
-    typeof record?.coalescedInto === "string" && record.coalescedInto.trim()
-      ? record.coalescedInto.trim()
-      : typeof record?.requestId === "string" && record.requestId.trim()
-        ? record.requestId.trim()
-        : null;
-  if (!requestId) {
-    throw new Error("runtime restart recovery requires a request id");
-  }
-  const recoveryOccurrenceId = `runtime-restart:${requestId}`;
-  const requesterThreadIds = [
-    ...new Set(
-      (Array.isArray(record?.recoveryRecords)
-        ? record.recoveryRecords
-        : [record]
-      )
-        .map((candidate) =>
-          typeof candidate?.requestedByThreadId === "string"
-            ? candidate.requestedByThreadId.trim()
-            : "",
-        )
-        .filter(Boolean),
-    ),
-  ];
-  if (requesterThreadIds.length === 0) {
-    throw new Error("runtime restart recovery requires a requester thread id");
-  }
-  return { recoveryOccurrenceId, requestId, requesterThreadIds };
 }
 
 async function sendAutoResumeInput(thread, text) {
