@@ -8,57 +8,41 @@ use crate::capsule::gc_unreferenced_external_artifacts;
 use crate::capsule::import_incoming;
 use crate::capsule::load_and_verify_capsule;
 use crate::capsule::verify_record_for_spawn;
-use crate::control::ActiveLaunchPhase;
-use crate::control::ActiveLaunchRecord;
 use crate::control::CapsuleRef;
-use crate::control::CommittedSelectionReceipt;
 use crate::control::ControlPaths;
 use crate::control::ControlState;
-use crate::control::ExecutorEpoch;
-use crate::control::FailureProjection;
-use crate::control::PayloadRegistration;
-use crate::control::PendingSelection;
-use crate::control::RuntimeGeneration;
+use crate::control::DirectChild;
+use crate::control::LastDiagnostic;
 use crate::control::SelectedRuntime;
 use crate::control::StateLock;
-use crate::control::SupervisionObservation;
-use crate::control::SupervisionWarning;
-use crate::control::cas_update;
 use crate::control::load_unlocked;
 use crate::control::update_locked;
 use crate::migration::migrate_legacy_state;
-use crate::process::CooperativeCleanupEvidence;
-use crate::process::ProcessCleanupError;
-use crate::process::ProcessGroupRecord;
 use crate::process::ProcessIdentity;
-use crate::process::ProcessRecord;
 use crate::process::TerminationPolicy;
-use crate::process::signal_identity_if_exact;
 use crate::process::terminate_identity_and_wait;
 use crate::seed::discover_seed;
 use serde::Serialize;
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::process::CommandExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::process::Stdio;
 use std::time::Duration;
-use std::time::Instant;
 
 const REQUEST_SCHEMA_VERSION: u32 = 1;
+const RETRY_INITIAL_DELAY: Duration = Duration::from_millis(100);
+const RETRY_MAX_DELAY: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug)]
 pub struct LauncherPaths {
     pub root: PathBuf,
     pub control: ControlPaths,
     pub executor_lock: PathBuf,
-    pub attempts: PathBuf,
     pub failure_evidence: PathBuf,
 }
 
@@ -67,16 +51,13 @@ impl LauncherPaths {
         Self {
             control: ControlPaths::new(root.clone()),
             executor_lock: root.join("executor.lock"),
-            attempts: root.join("attempts"),
             failure_evidence: root.join("failure-evidence.json"),
             root,
         }
     }
 
     fn ensure(&self) -> Result<()> {
-        self.control.ensure()?;
-        std::fs::create_dir_all(&self.attempts)
-            .map_err(|error| crate::io_error(format!("create {}", self.attempts.display()), error))
+        self.control.ensure()
     }
 }
 
@@ -89,8 +70,6 @@ pub enum RunOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub control: ControlState,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub failure: Option<FailureProjection>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -101,26 +80,13 @@ pub struct SelectCandidateResult {
     pub control: ControlState,
 }
 
-struct LaunchOutcome {
-    status: ExitStatus,
-    payload_pid: Option<i32>,
-    handoff_committed: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct RuntimeFailure {
-    code: String,
-    message: String,
-    details: BTreeMap<String, String>,
-}
-
-enum ExternalFallback {
-    Restored,
-    SelectionChanged,
-}
-
 struct ExecutorLease {
     _file: File,
+}
+
+enum LaunchAttemptError {
+    SelectionChanged,
+    Failed(LauncherError),
 }
 
 impl ExecutorLease {
@@ -161,52 +127,19 @@ pub fn select_candidate(
             "run must initialize the trusted Seed before selecting a candidate".to_string(),
         )
     })?;
-    let candidate = import_incoming(&paths.root, &request.activation_id, &request.target)?;
-    let candidate = capsule_ref(&candidate);
+    let candidate = capsule_ref(&import_incoming(
+        &paths.root,
+        &request.activation_id,
+        &request.target,
+    )?);
     let release_id = candidate.release_id.clone();
-    let current = load_unlocked(&paths.control)?.ok_or_else(|| {
-        LauncherError::Conflict("control state disappeared during candidate import".to_string())
+    let control = update_locked(&paths.control, |state| {
+        apply_selected_candidate(state, &candidate);
+        state.last_diagnostic = None;
+        Ok(())
     })?;
-    let control = if selection_is_already_current(&current, &candidate)
-        && current.active_launch.is_none()
-        && current.pending_selection.is_none()
-        && current.committed_selection.as_ref().is_some_and(|receipt| {
-            receipt.activation_id == request.activation_id
-                && receipt.candidate == candidate
-                && receipt.source_generation.is_none()
-        }) {
-        current
-    } else {
-        update_locked(&paths.control, |state| {
-            if let Some(pending) = &state.pending_selection {
-                if pending.activation_id == request.activation_id && pending.candidate == candidate
-                {
-                    return Ok(());
-                }
-            }
-            let source_generation = state
-                .active_launch
-                .as_ref()
-                .and_then(RuntimeGeneration::from_active_launch);
-            if state.active_launch.is_some() && source_generation.is_none() {
-                retire_unidentified_active_launch(
-                    state,
-                    "candidate selection found an active launch without durable payload identity",
-                );
-            }
-            state.pending_selection = Some(PendingSelection {
-                activation_id: request.activation_id.clone(),
-                candidate: candidate.clone(),
-                source_generation,
-                handoff_ready: state.active_launch.is_none(),
-            });
-            if state.active_launch.is_none() {
-                commit_pending_selection(state, None)?;
-            }
-            Ok(())
-        })?
-    };
-    gc_unreferenced_external_artifacts_locked(paths, &control);
+    drop(_lock);
+    gc_unreferenced_external_artifacts_at_safe_boundary(paths);
     Ok(SelectCandidateResult {
         activation_id: request.activation_id,
         release_id,
@@ -214,37 +147,17 @@ pub fn select_candidate(
     })
 }
 
+/// One-release compatibility surface. Selection is already durable; arming is a no-op.
 pub fn arm_candidate(
     paths: &LauncherPaths,
     request: ArmCandidateRequest,
 ) -> Result<SelectCandidateResult> {
     validate_arm_candidate(&request)?;
-    let _lock = StateLock::acquire(&paths.control)?;
-    let control = update_locked(&paths.control, |state| {
-        let pending = state.pending_selection.as_mut().ok_or_else(|| {
-            LauncherError::Conflict("no Runtime Capsule selection is pending".to_string())
-        })?;
-        if pending.activation_id != request.activation_id {
-            return Err(LauncherError::Conflict(
-                "pending Runtime Capsule activation does not match the handoff request".to_string(),
-            ));
-        }
-        if pending.source_generation.is_none() && state.active_launch.is_none() {
-            return Err(LauncherError::Conflict(
-                "a selection without a running source generation commits immediately".to_string(),
-            ));
-        }
-        pending.handoff_ready = true;
-        Ok(())
-    })?;
-    let pending = control.pending_selection.as_ref().ok_or_else(|| {
-        LauncherError::Conflict("pending Runtime Capsule selection disappeared".to_string())
-    })?;
-    let activation_id = pending.activation_id.clone();
-    let release_id = pending.candidate.release_id.clone();
+    let control = ControlState::load(&paths.control)?
+        .ok_or_else(|| LauncherError::Conflict("control state is not initialized".to_string()))?;
     Ok(SelectCandidateResult {
-        activation_id,
-        release_id,
+        activation_id: request.activation_id,
+        release_id: control.selected.capsule().release_id.clone(),
         control,
     })
 }
@@ -252,19 +165,7 @@ pub fn arm_candidate(
 pub fn status(paths: &LauncherPaths) -> Result<Status> {
     let control = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state is not initialized".to_string()))?;
-    let failure = if control.last_failure.is_some() {
-        control.last_failure.clone()
-    } else if control.committed_selection.is_none() {
-        crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)?.filter(
-            |failure| {
-                failure.release_id == control.selected.capsule().release_id
-                    || failure.fallback.as_ref() == Some(&control.selected)
-            },
-        )
-    } else {
-        None
-    };
-    Ok(Status { control, failure })
+    Ok(Status { control })
 }
 
 pub fn run(
@@ -275,214 +176,140 @@ pub fn run(
 ) -> Result<RunOutcome> {
     paths.ensure()?;
     let _executor = ExecutorLease::acquire(&paths.executor_lock)?;
-    let (seed, seed_record) = discover_seed(outer_bundle, &target)?;
-    migrate_legacy_state(&paths.control)?;
-    ControlState::load_or_initialize(&paths.control, seed.clone())?;
-    ExecutorEpoch::acquire_and_bump_epoch(&paths.control, seed.clone())?;
-    let state = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    let state = reconcile_active_launch(paths, state)?;
-    let state = reconcile_legacy_takeover(paths, state, &seed_record, &target)?;
-    rebind_seed(paths, state.revision, state.executor_epoch, seed)?;
-    gc_unreferenced_external_artifacts_at_safe_boundary(paths);
-
+    let (seed, _) = discover_seed(outer_bundle, &target)?;
+    let mut retry_delay = RETRY_INITIAL_DELAY;
     loop {
-        let state = ControlState::load(&paths.control)?
-            .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-        let selected = match load_selected(&state, &target) {
-            Ok(selected) => selected,
-            Err(error) if matches!(state.selected, SelectedRuntime::External { .. }) => {
-                let _ = restore_failed_external(
-                    paths,
-                    &state,
-                    RuntimeFailure::load(error.to_string()),
-                    None,
-                )?;
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        let outcome = match launch_selected(paths, &state, &selected, &target, launcher_path) {
-            Ok(outcome) => outcome,
+        match migrate_legacy_state(&paths.control).and_then(|_| {
+            ControlState::load_or_initialize(&paths.control, seed.clone()).map(|_| ())
+        }) {
+            Ok(()) => break,
             Err(error) => {
-                let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
-                    LauncherError::Conflict("control state disappeared".to_string())
-                })?;
-                if latest.active_launch.is_none()
-                    && latest.selected.capsule().release_id != selected.release_id
-                {
-                    continue;
-                }
-                if latest.active_launch.is_some() {
-                    return Err(error);
-                }
-                if matches!(latest.selected, SelectedRuntime::External { .. }) {
-                    let _ = restore_failed_external(
-                        paths,
-                        &latest,
-                        RuntimeFailure::spawn_or_load(error.to_string()),
-                        None,
-                    )?;
-                    continue;
-                }
-                return Err(error);
+                best_effort_diagnostic(
+                    paths,
+                    "unknown",
+                    "control_initialize_retry",
+                    &error.to_string(),
+                );
+                std::thread::sleep(retry_delay);
+                retry_delay = next_retry_delay(retry_delay);
             }
-        };
-        if should_restart_after_launch(&outcome) {
-            continue;
         }
-        let Some(failure) = RuntimeFailure::from_exit_status(&outcome.status) else {
-            return Ok(RunOutcome::Exited(outcome.status.code().unwrap_or(0)));
-        };
-        handle_unexpected_payload_exit(paths, &selected.release_id, outcome.payload_pid, failure)?;
     }
-}
-
-/// Exit code emitted by Electron after a successfully selected Runtime Capsule
-/// update. It asks the Launcher to return to the supervise loop and spawn the
-/// current persisted selection.
-const CAPSULE_SWITCH_EXIT_CODE: i32 = 75;
-
-fn is_selected_capsule_switch(status: &std::process::ExitStatus) -> bool {
-    status.code() == Some(CAPSULE_SWITCH_EXIT_CODE)
-}
-
-fn should_restart_after_launch(outcome: &LaunchOutcome) -> bool {
-    outcome.handoff_committed || is_selected_capsule_switch(&outcome.status)
-}
-
-fn reconcile_legacy_takeover(
-    paths: &LauncherPaths,
-    state: ControlState,
-    _seed: &CapsuleRecord,
-    _target: &CapsuleTarget,
-) -> Result<ControlState> {
-    if !state.legacy_takeover_pending {
-        return Ok(state);
-    }
-    persist_legacy_takeover(
-        paths,
-        Vec::new(),
-        vec![SupervisionWarning {
-            code: "legacy_takeover_not_attempted".to_string(),
-            message: "Launcher ownership is limited to its registered direct payload identity; legacy processes were not enumerated or signaled".to_string(),
-            identity: None,
-            executable: None,
-            release_id: None,
-            first_observed_at: rfc3339_now(),
-            last_attempted_at: rfc3339_now(),
-            attempt_count: 1,
-        }],
-    )
-}
-
-fn persist_legacy_takeover(
-    paths: &LauncherPaths,
-    observed_exited: Vec<ProcessIdentity>,
-    warnings: Vec<SupervisionWarning>,
-) -> Result<ControlState> {
-    let state = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    cas_update(
-        &paths.control,
-        state.revision,
-        state.executor_epoch,
-        |next| {
-            next.legacy_takeover_pending = false;
-            let mut combined_warnings = match &next.supervision {
-                SupervisionObservation::Degraded { warnings, .. } => warnings.clone(),
-                _ => Vec::new(),
-            };
-            let mut prior_processes = match &next.supervision {
-                SupervisionObservation::Degraded {
-                    observed_processes, ..
-                } => observed_processes.clone(),
-                _ => Vec::new(),
-            };
-            let prior_reason = match &next.supervision {
-                SupervisionObservation::Degraded { reason, .. } => Some(reason.clone()),
-                _ => None,
-            };
-            combined_warnings.extend(warnings.clone());
-            combined_warnings.sort_by(|left, right| {
-                (left.identity, &left.code).cmp(&(right.identity, &right.code))
-            });
-            combined_warnings
-                .dedup_by(|left, right| left.identity == right.identity && left.code == right.code);
-            if combined_warnings.is_empty()
-                && matches!(
-                    &next.supervision,
-                    SupervisionObservation::DirectPayloadObservedExited { .. }
-                )
-                && observed_exited.is_empty()
-            {
-                return Ok(());
+    best_effort_rebind_seed(paths, seed);
+    retry_delay = RETRY_INITIAL_DELAY;
+    loop {
+        match supervise_cycle(paths, &target, launcher_path) {
+            Ok(()) => retry_delay = RETRY_INITIAL_DELAY,
+            Err(error) => {
+                best_effort_diagnostic(paths, "unknown", "supervisor_retry", &error.to_string());
+                std::thread::sleep(retry_delay);
+                retry_delay = next_retry_delay(retry_delay);
             }
-            if combined_warnings.is_empty() {
-                next.supervision = SupervisionObservation::LegacyTakeoverComplete {
-                    observed_identities: observed_exited.clone(),
-                    observed_at: rfc3339_now(),
-                };
-            } else {
-                prior_processes.sort_by_key(|process| process.identity);
-                prior_processes.dedup_by_key(|process| process.identity);
-                next.supervision = SupervisionObservation::Degraded {
-                    generation: None,
-                    reason: prior_reason.map_or_else(
-                        || {
-                            "legacy Runtime takeover completed with non-gating warnings"
-                                .to_string()
-                        },
-                        |reason| {
-                            format!(
-                                "{reason}; legacy Runtime takeover completed with non-gating warnings"
-                            )
-                        },
-                    ),
-                    observed_processes: prior_processes,
-                    warnings: combined_warnings,
-                    observed_at: rfc3339_now(),
-                };
-            }
-            Ok(())
-        },
-    )
-}
-
-fn reconcile_active_launch(paths: &LauncherPaths, state: ControlState) -> Result<ControlState> {
-    let Some(active) = state.active_launch.as_ref() else {
-        return Ok(state);
-    };
-    let Some(payload) = &active.payload_registration else {
-        return complete_generation_degraded(
-            paths,
-            active,
-            "a prior launch was reserved without a durable payload registration".to_string(),
-            Vec::new(),
-            Vec::new(),
-        );
-    };
-    match cleanup_payload(payload) {
-        Ok(evidence) => complete_generation_stop(paths, active, evidence.observed_exited),
-        Err(error) => {
-            let reason = format!("prior Runtime generation cleanup failed: {error}");
-            let observed_processes = observed_generation_processes(active);
-            let warnings = cleanup_warnings(&reason, &observed_processes, None);
-            complete_generation_degraded(paths, active, reason, observed_processes, warnings)
         }
     }
 }
 
-fn launch_selected(
+fn supervise_cycle(
     paths: &LauncherPaths,
-    state: &ControlState,
-    selected: &CapsuleRecord,
     target: &CapsuleTarget,
     launcher_path: &Path,
-) -> Result<LaunchOutcome> {
-    let verified = verify_record_for_spawn(selected, target)?;
-    let (launch_instance_id, spawn_attempt_id) = launch_identity();
-    let _reserved = reserve_active_launch(paths, state, &launch_instance_id, &spawn_attempt_id)?;
+) -> Result<()> {
+    best_effort_stop_persisted_direct_child(paths);
+    let state = ControlState::load(&paths.control)?
+        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
+    let origin_release_id = state.selected.capsule().release_id.clone();
+    let candidates = launch_candidates(&state);
+    let mut last_error = None;
+
+    for candidate in candidates {
+        match launch_and_wait(paths, &origin_release_id, &candidate, target, launcher_path) {
+            Ok(status) => {
+                best_effort_clear_direct_child(paths, None);
+                let latest = ControlState::load(&paths.control).ok().flatten();
+                if latest.as_ref().is_some_and(|current| {
+                    current.selected.capsule().release_id != candidate.release_id
+                }) {
+                    return Ok(());
+                }
+                best_effort_diagnostic(
+                    paths,
+                    &candidate.release_id,
+                    exit_diagnostic_code(&status),
+                    &format!("long-running payload exited unexpectedly: {status}"),
+                );
+                last_error = Some(LauncherError::Launch(format!(
+                    "payload {} exited unexpectedly: {status}",
+                    candidate.release_id
+                )));
+            }
+            Err(LaunchAttemptError::SelectionChanged) => return Ok(()),
+            Err(LaunchAttemptError::Failed(error)) => {
+                best_effort_diagnostic(
+                    paths,
+                    &candidate.release_id,
+                    "payload_spawn_or_wait_failed",
+                    &error.to_string(),
+                );
+                last_error = Some(error);
+            }
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| {
+        LauncherError::Launch("no verified Runtime Capsule was available".to_string())
+    }))
+}
+
+fn launch_candidates(state: &ControlState) -> Vec<CapsuleRef> {
+    let mut candidates = Vec::new();
+    let mut seen = BTreeSet::new();
+    let previous = matches!(state.selected, SelectedRuntime::External { .. })
+        .then_some(state.external_previous.as_ref())
+        .flatten();
+    for candidate in [
+        Some(state.selected.capsule()),
+        previous,
+        Some(&state.trusted_seed.capsule),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if seen.insert(candidate.release_id.clone()) {
+            candidates.push(candidate.clone());
+        }
+    }
+    candidates
+}
+
+fn apply_selected_candidate(state: &mut ControlState, candidate: &CapsuleRef) {
+    if state.external_current.as_ref() != Some(candidate) {
+        state.external_previous = state
+            .external_current
+            .take()
+            .filter(|current| current.release_id != candidate.release_id);
+        state.external_current = Some(candidate.clone());
+    }
+    state.selected = SelectedRuntime::external(candidate.clone());
+}
+
+fn launch_and_wait(
+    paths: &LauncherPaths,
+    origin_release_id: &str,
+    capsule: &CapsuleRef,
+    target: &CapsuleTarget,
+    launcher_path: &Path,
+) -> std::result::Result<ExitStatus, LaunchAttemptError> {
+    let record =
+        load_and_verify_capsule(&capsule.root, target).map_err(LaunchAttemptError::Failed)?;
+    if record.release_id != capsule.release_id {
+        return Err(LaunchAttemptError::Failed(LauncherError::InvalidArtifact(
+            format!(
+                "verified release {} does not match selected release {}",
+                record.release_id, capsule.release_id
+            ),
+        )));
+    }
+    let verified = verify_record_for_spawn(&record, target).map_err(LaunchAttemptError::Failed)?;
     let mut command = std::process::Command::new(&verified.executable);
     command
         .args(&verified.manifest.launch.arguments)
@@ -493,797 +320,202 @@ fn launch_selected(
             &verified.root,
             &verified.release_id,
             &verified.manifest.target,
-            &launch_instance_id,
-            &spawn_attempt_id,
         ))
-        .stdin(Stdio::null())
-        .process_group(0);
+        .stdin(Stdio::null());
     if let Some(cwd) = &verified.cwd {
         command.current_dir(cwd);
     }
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            clear_active_launch(paths, &launch_instance_id)?;
-            return Err(crate::io_error(
-                format!("launch {}", verified.executable.display()),
-                error,
-            ));
-        }
-    };
-    let pid = i32::try_from(child.id())
-        .map_err(|_| LauncherError::Launch("spawned payload pid does not fit i32".to_string()))?;
-    let Some(process_group) = ProcessGroupRecord::observe(pid)
-        .map_err(|error| crate::io_error("observe spawned payload group", error))?
-    else {
-        let status = child
-            .wait()
-            .map_err(|error| crate::io_error("wait for early payload exit", error))?;
-        clear_active_launch(paths, &launch_instance_id)?;
-        return Ok(LaunchOutcome {
-            status,
-            payload_pid: Some(pid),
-            handoff_committed: false,
-        });
-    };
-    let process_group = match process_group.require_dedicated() {
-        Ok(process_group) => process_group,
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(LauncherError::Launch(format!(
-                "spawned payload did not lead a dedicated group: {error}"
+    let mut child = command.spawn().map_err(|error| {
+        LaunchAttemptError::Failed(crate::io_error(
+            format!("launch {}", verified.executable.display()),
+            error,
+        ))
+    })?;
+    let pid = match i32::try_from(child.id()) {
+        Ok(pid) => pid,
+        Err(_) => {
+            reap_unregistered_child(&mut child);
+            return Err(LaunchAttemptError::Failed(LauncherError::Launch(
+                "spawned payload pid does not fit i32".to_string(),
             )));
         }
     };
-    let payload = PayloadRegistration {
-        release_id: verified.release_id.clone(),
-        launch_instance_id: launch_instance_id.clone(),
-        spawn_attempt_id: spawn_attempt_id.clone(),
-        payload: process_group.leader,
-        process_group,
-    };
-    if let Err(error) = persist_active_launch(
-        paths,
-        &launch_instance_id,
-        &spawn_attempt_id,
-        payload.clone(),
-    ) {
-        let durable_target = record_cleanup_target(paths, &launch_instance_id, payload.clone());
-        return match (
-            durable_target,
-            terminate_direct_child(paths, &launch_instance_id, &mut child, &payload),
-        ) {
-            (Ok(()), Ok(())) => {
-                clear_active_launch(paths, &launch_instance_id)?;
-                Err(error)
-            }
-            (Ok(()), Err(cleanup_error)) => {
-                let cleanup_error = handle_direct_cleanup_failure(
-                    paths,
-                    &selected.release_id,
-                    &launch_instance_id,
-                    "direct payload cleanup after registration failure",
-                    cleanup_error,
-                )?;
-                Err(cleanup_error)
-            }
-            (Err(record_error), Ok(())) => {
-                clear_active_launch(paths, &launch_instance_id)?;
-                Err(LauncherError::Launch(format!(
-                    "{error}; could not record cleanup target: {record_error}"
-                )))
-            }
-            (Err(record_error), Err(cleanup_error)) => {
-                let cleanup_context = format!(
-                    "direct payload cleanup after registration failure ({error}; \
-                     could not record cleanup target: {record_error})"
-                );
-                let cleanup_error = handle_direct_cleanup_failure(
-                    paths,
-                    &selected.release_id,
-                    &launch_instance_id,
-                    &cleanup_context,
-                    cleanup_error,
-                )?;
-                Err(cleanup_error)
-            }
-        };
-    }
-
-    loop {
-        if let Some(status) = child
-            .try_wait()
-            .map_err(|error| crate::io_error("observe payload exit", error))?
-        {
-            let cleanup = match cleanup_payload(&payload) {
-                Ok(cleanup) => cleanup,
+    let identity = match ProcessIdentity::observe(pid) {
+        Ok(Some(identity)) => identity,
+        Ok(None) => {
+            return match child.wait() {
+                Ok(status) => Ok(status),
                 Err(error) => {
-                    let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
-                        LauncherError::Conflict("control state disappeared".to_string())
-                    })?;
-                    let active = latest.active_launch.as_ref().ok_or_else(|| {
-                        LauncherError::Conflict(
-                            "active Runtime generation disappeared during cleanup".to_string(),
-                        )
-                    })?;
-                    let message = format!(
-                        "payload exit could not be confirmed for the exact registered identity: {error}"
-                    );
-                    let observed_processes = observed_generation_processes(active);
-                    let warnings =
-                        cleanup_warnings(&message, &observed_processes, Some(&selected.release_id));
-                    complete_generation_degraded(
-                        paths,
-                        active,
-                        message.clone(),
-                        observed_processes,
-                        warnings,
-                    )?;
-                    write_runtime_diagnostic(
-                        paths,
-                        &selected.release_id,
-                        status.code().unwrap_or(1),
-                        &message,
-                    )?;
-                    return Ok(LaunchOutcome {
-                        status,
-                        payload_pid: Some(pid),
-                        handoff_committed: latest
-                            .pending_selection
-                            .as_ref()
-                            .is_some_and(|pending| pending.handoff_ready),
-                    });
+                    reap_unregistered_child(&mut child);
+                    Err(LaunchAttemptError::Failed(crate::io_error(
+                        "wait for early payload exit",
+                        error,
+                    )))
                 }
             };
-            let latest = ControlState::load(&paths.control)?
-                .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-            let active = latest.active_launch.as_ref().ok_or_else(|| {
-                LauncherError::Conflict(
-                    "active Runtime generation disappeared before completion".to_string(),
-                )
-            })?;
-            let handoff_committed = latest.pending_selection.as_ref().is_some_and(|pending| {
-                pending.handoff_ready
-                    && pending.source_generation.as_ref()
-                        == RuntimeGeneration::from_active_launch(active).as_ref()
-            });
-            complete_generation_stop(paths, active, cleanup.observed_exited)?;
-            return Ok(LaunchOutcome {
-                status,
-                payload_pid: Some(pid),
-                handoff_committed,
-            });
         }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-}
-
-fn terminate_direct_child(
-    _paths: &LauncherPaths,
-    _launch_instance_id: &str,
-    child: &mut std::process::Child,
-    payload: &PayloadRegistration,
-) -> std::result::Result<(), ProcessCleanupError> {
-    signal_identity_if_exact(payload.payload, libc::SIGTERM)?;
-    let term_deadline = Instant::now() + TerminationPolicy::default().term_timeout;
-    while Instant::now() < term_deadline {
-        if child.try_wait().map_err(ProcessCleanupError::Io)?.is_some() {
-            return Ok(());
+        Err(error) => {
+            reap_unregistered_child(&mut child);
+            return Err(LaunchAttemptError::Failed(crate::io_error(
+                "observe direct payload identity",
+                error,
+            )));
         }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    child.kill().map_err(ProcessCleanupError::Io)?;
-    child.wait().map_err(ProcessCleanupError::Io)?;
-    Ok(())
-}
-
-fn cleanup_payload(
-    payload: &PayloadRegistration,
-) -> std::result::Result<CooperativeCleanupEvidence, ProcessCleanupError> {
-    terminate_identity_and_wait(payload.payload, TerminationPolicy::default())
-}
-
-fn handle_direct_cleanup_failure(
-    paths: &LauncherPaths,
-    release_id: &str,
-    launch_instance_id: &str,
-    context: &str,
-    error: ProcessCleanupError,
-) -> Result<LauncherError> {
-    let message = format!(
-        "{context} did not prove the exact registered payload identity exited: {error}; \
-         the residual is retained as non-gating degraded supervision evidence"
-    );
-    write_runtime_diagnostic(paths, release_id, 1, &message)?;
-    let state = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    let active = state.active_launch.as_ref().ok_or_else(|| {
-        LauncherError::Conflict(format!(
-            "active launch {launch_instance_id} disappeared before degraded evidence"
-        ))
-    })?;
-    let observed_processes = observed_generation_processes(active);
-    let warnings = cleanup_warnings(&message, &observed_processes, Some(release_id));
-    complete_generation_degraded(paths, active, message.clone(), observed_processes, warnings)?;
-    Ok(LauncherError::Launch(message))
-}
-
-fn reserve_active_launch(
-    paths: &LauncherPaths,
-    state: &ControlState,
-    launch_instance_id: &str,
-    spawn_attempt_id: &str,
-) -> Result<ControlState> {
-    cas_update(
-        &paths.control,
-        state.revision,
-        state.executor_epoch,
-        |next| {
-            if next.active_launch.is_some() {
-                return Err(LauncherError::Conflict(
-                    "an earlier payload launch is still recorded".to_string(),
-                ));
-            }
-            if next.selected.capsule().release_id != state.selected.capsule().release_id {
-                return Err(LauncherError::Conflict(
-                    "selected runtime changed before payload launch".to_string(),
-                ));
-            }
-            next.active_launch = Some(ActiveLaunchRecord {
-                selected: next.selected.clone(),
-                launch_instance_id: launch_instance_id.to_string(),
-                spawn_attempt_id: spawn_attempt_id.to_string(),
-                phase: ActiveLaunchPhase::SpawnPlanned,
-                payload_registration: None,
-            });
-            Ok(())
-        },
-    )
-}
-
-fn persist_active_launch(
-    paths: &LauncherPaths,
-    launch_instance_id: &str,
-    spawn_attempt_id: &str,
-    payload: PayloadRegistration,
-) -> Result<()> {
-    let current = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    cas_update(
-        &paths.control,
-        current.revision,
-        current.executor_epoch,
-        |next| {
-            if next
-                .active_launch
-                .as_ref()
-                .is_none_or(|active| active.launch_instance_id != launch_instance_id)
-            {
-                return Err(LauncherError::Conflict(
-                    "payload launch reservation disappeared".to_string(),
-                ));
-            }
-            next.active_launch = Some(ActiveLaunchRecord {
-                selected: next.selected.clone(),
-                launch_instance_id: launch_instance_id.to_string(),
-                spawn_attempt_id: spawn_attempt_id.to_string(),
-                phase: ActiveLaunchPhase::Running,
-                payload_registration: Some(payload.clone()),
-            });
-            Ok(())
-        },
-    )?;
-    Ok(())
-}
-
-fn record_cleanup_target(
-    paths: &LauncherPaths,
-    launch_instance_id: &str,
-    payload: PayloadRegistration,
-) -> Result<()> {
-    loop {
-        let current = ControlState::load(&paths.control)?
-            .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-        let active = current.active_launch.as_ref().ok_or_else(|| {
-            LauncherError::Conflict("payload launch reservation disappeared".to_string())
-        })?;
-        if active.launch_instance_id != launch_instance_id {
-            return Err(LauncherError::Conflict(
-                "payload launch reservation was replaced".to_string(),
-            ));
-        }
-        if active.payload_registration.as_ref() == Some(&payload) {
-            return Ok(());
-        }
-        match cas_update(
-            &paths.control,
-            current.revision,
-            current.executor_epoch,
-            |next| {
-                let active = next.active_launch.as_mut().ok_or_else(|| {
-                    LauncherError::Conflict("payload launch reservation disappeared".to_string())
-                })?;
-                if active.launch_instance_id != launch_instance_id {
-                    return Err(LauncherError::Conflict(
-                        "payload launch reservation was replaced".to_string(),
-                    ));
-                }
-                active.phase = ActiveLaunchPhase::Running;
-                active.payload_registration = Some(payload.clone());
-                Ok(())
-            },
-        ) {
-            Ok(_) => return Ok(()),
-            Err(LauncherError::Conflict(_)) => continue,
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-fn launch_identity() -> (String, String) {
-    let launch = format!("{}-{}", std::process::id(), unix_time_ms());
-    (launch.clone(), format!("runtime-{launch}"))
-}
-
-fn build_payload_environment(
-    paths: &LauncherPaths,
-    launcher_path: &Path,
-    capsule_root: &Path,
-    release_id: &str,
-    target: &CapsuleTarget,
-    launch_instance_id: &str,
-    spawn_attempt_id: &str,
-) -> BTreeMap<String, String> {
-    const ALLOWLIST: [&str; 17] = [
-        "HOME",
-        "USER",
-        "LOGNAME",
-        "TMPDIR",
-        "PATH",
-        "SHELL",
-        "LANG",
-        "LC_ALL",
-        "LC_CTYPE",
-        "__CF_USER_TEXT_ENCODING",
-        "DISPLAY",
-        "WAYLAND_DISPLAY",
-        "XDG_RUNTIME_DIR",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "MORPHEUS_HOME",
-        "ROOT_WORKER_WORKSPACE",
-        "ROOT_WORKER_SOURCE_WORKSPACE",
-    ];
-    let inherited = std::env::vars().collect::<BTreeMap<_, _>>();
-    let mut environment = ALLOWLIST
-        .into_iter()
-        .filter_map(|name| {
-            inherited
-                .get(name)
-                .map(|value| (name.to_string(), value.clone()))
-        })
-        .collect::<BTreeMap<_, _>>();
-    for (key, value) in [
-        (
-            "RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH",
-            paths.failure_evidence.display().to_string(),
-        ),
-        (
-            "RUNTIME_CAPSULE_LAUNCHER_PATH",
-            launcher_path.display().to_string(),
-        ),
-        (
-            "RUNTIME_CAPSULE_LAUNCHER_HOME",
-            paths.root.display().to_string(),
-        ),
-        ("RUNTIME_CAPSULE_ROOT", capsule_root.display().to_string()),
-        ("RUNTIME_CAPSULE_RELEASE_ID", release_id.to_string()),
-        ("RUNTIME_CAPSULE_TARGET_OS", target.os.clone()),
-        ("RUNTIME_CAPSULE_TARGET_ARCH", target.arch.clone()),
-        (
-            "RUNTIME_CAPSULE_LAUNCH_INSTANCE_ID",
-            launch_instance_id.to_string(),
-        ),
-        (
-            "RUNTIME_CAPSULE_SPAWN_ATTEMPT_ID",
-            spawn_attempt_id.to_string(),
-        ),
-    ] {
-        environment.insert(key.to_string(), value);
-    }
-    environment
-}
-
-fn clear_active_launch(paths: &LauncherPaths, launch_instance_id: &str) -> Result<ControlState> {
-    let state = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    if state
-        .active_launch
-        .as_ref()
-        .is_none_or(|active| active.launch_instance_id != launch_instance_id)
-    {
-        return Ok(state);
-    }
-    cas_update(
-        &paths.control,
-        state.revision,
-        state.executor_epoch,
-        |next| {
-            if next
-                .active_launch
-                .as_ref()
-                .is_some_and(|active| active.launch_instance_id == launch_instance_id)
-            {
-                next.active_launch = None;
-            }
-            Ok(())
-        },
-    )
-}
-
-fn complete_generation_stop(
-    paths: &LauncherPaths,
-    active: &ActiveLaunchRecord,
-    observed_identities: BTreeSet<ProcessIdentity>,
-) -> Result<ControlState> {
-    let generation = RuntimeGeneration::from_active_launch(active).ok_or_else(|| {
-        LauncherError::Conflict(
-            "cannot complete Runtime generation without durable payload identity".to_string(),
-        )
-    })?;
-    if observed_identities != BTreeSet::from([generation.payload]) {
-        return Err(LauncherError::Conflict(
-            "cannot complete Runtime generation without observing exactly its direct payload identity"
-                .to_string(),
-        ));
-    }
-    let state = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    cas_update(
-        &paths.control,
-        state.revision,
-        state.executor_epoch,
-        |next| {
-            if next
-                .active_launch
-                .as_ref()
-                .and_then(RuntimeGeneration::from_active_launch)
-                .as_ref()
-                != Some(&generation)
-            {
-                return Err(LauncherError::Conflict(
-                    "active Runtime generation changed before direct payload exit commit"
-                        .to_string(),
-                ));
-            }
-            if let Some(pending) = &next.pending_selection {
-                if pending.source_generation.as_ref() != Some(&generation) {
-                    return Err(LauncherError::Conflict(
-                        "pending selection is not bound to the stopped Runtime generation"
-                            .to_string(),
-                    ));
-                }
-            }
-            next.active_launch = None;
-            if !matches!(&next.supervision, SupervisionObservation::Degraded { .. }) {
-                next.supervision = SupervisionObservation::DirectPayloadObservedExited {
-                    generation: Some(generation.clone()),
-                    observed_identities: vec![generation.payload],
-                    observed_at: rfc3339_now(),
-                };
-            }
-            if next
-                .pending_selection
-                .as_ref()
-                .is_some_and(|pending| !pending.handoff_ready)
-            {
-                next.pending_selection = None;
-                return Ok(());
-            }
-            commit_pending_selection(next, Some(&generation))
-        },
-    )
-}
-
-fn commit_pending_selection(
-    state: &mut ControlState,
-    stopped_generation: Option<&RuntimeGeneration>,
-) -> Result<()> {
-    let Some(pending) = state.pending_selection.clone() else {
-        return Ok(());
     };
-    if pending.source_generation.as_ref() != stopped_generation {
-        return Err(LauncherError::Conflict(
-            "pending selection cannot commit before its source payload identity is observed exited"
-                .to_string(),
-        ));
+    match persist_running_selection_and_child(paths, origin_release_id, capsule, identity) {
+        Ok(true) => {}
+        Ok(false) => {
+            reap_unregistered_child(&mut child);
+            return Err(LaunchAttemptError::SelectionChanged);
+        }
+        Err(error) => {
+            reap_unregistered_child(&mut child);
+            best_effort_clear_direct_child(paths, Some(identity));
+            return Err(LaunchAttemptError::Failed(error));
+        }
     }
-    if !pending.handoff_ready {
-        return Err(LauncherError::Conflict(
-            "pending selection handoff was not armed".to_string(),
-        ));
+    match child.wait() {
+        Ok(status) => Ok(status),
+        Err(error) => {
+            reap_unregistered_child(&mut child);
+            Err(LaunchAttemptError::Failed(crate::io_error(
+                "wait for direct payload",
+                error,
+            )))
+        }
     }
-    if !selection_is_already_current(state, &pending.candidate) {
-        state.external_previous = state.external_current.clone();
-        state.external_current = Some(pending.candidate.clone());
-        state.selected = SelectedRuntime::external(pending.candidate.clone());
-    }
-    state.committed_selection = Some(CommittedSelectionReceipt {
-        activation_id: pending.activation_id,
-        candidate: pending.candidate,
-        source_generation: pending.source_generation,
-        committed_at: rfc3339_now(),
-        control_revision: state
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| LauncherError::Conflict("control revision exhausted".to_string()))?,
-    });
-    state.last_failure = None;
-    state.pending_selection = None;
-    Ok(())
 }
 
-fn complete_generation_degraded(
+fn persist_running_selection_and_child(
     paths: &LauncherPaths,
-    active: &ActiveLaunchRecord,
-    reason: String,
-    observed_processes: Vec<ProcessRecord>,
-    warnings: Vec<SupervisionWarning>,
-) -> Result<ControlState> {
-    let generation = RuntimeGeneration::from_active_launch(active);
-    let state = ControlState::load(&paths.control)?
+    origin_release_id: &str,
+    capsule: &CapsuleRef,
+    identity: ProcessIdentity,
+) -> Result<bool> {
+    let _lock = StateLock::acquire(&paths.control)?;
+    let current = load_unlocked(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    cas_update(
-        &paths.control,
-        state.revision,
-        state.executor_epoch,
-        |next| {
-            if next
-                .active_launch
-                .as_ref()
-                .map(|value| &value.launch_instance_id)
-                != Some(&active.launch_instance_id)
-            {
-                return Err(LauncherError::Conflict(
-                    "active Runtime generation changed before degraded evidence commit".to_string(),
-                ));
-            }
-            let handoff_ready = next
-                .pending_selection
-                .as_ref()
-                .is_some_and(|pending| pending.handoff_ready);
-            next.active_launch = None;
-            merge_degraded_supervision(
-                next,
-                generation.clone(),
-                &reason,
-                &observed_processes,
-                &warnings,
-            );
-            if !handoff_ready {
-                next.pending_selection = None;
-                return Ok(());
-            }
-            commit_pending_selection(next, generation.as_ref())
-        },
-    )
+    if current.selected.capsule().release_id != origin_release_id {
+        return Ok(false);
+    }
+    let mut applied = false;
+    update_locked(&paths.control, |state| {
+        applied = apply_running_candidate_if_origin(state, origin_release_id, capsule, identity);
+        Ok(())
+    })?;
+    Ok(applied)
 }
 
-fn merge_degraded_supervision(
+fn apply_running_candidate_if_origin(
     state: &mut ControlState,
-    generation: Option<RuntimeGeneration>,
-    reason: &str,
-    observed_processes: &[ProcessRecord],
-    warnings: &[SupervisionWarning],
+    origin_release_id: &str,
+    capsule: &CapsuleRef,
+    identity: ProcessIdentity,
+) -> bool {
+    if state.selected.capsule().release_id != origin_release_id {
+        return false;
+    }
+    apply_running_candidate(state, capsule, identity);
+    true
+}
+
+fn reap_unregistered_child(child: &mut std::process::Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn apply_running_candidate(
+    state: &mut ControlState,
+    capsule: &CapsuleRef,
+    identity: ProcessIdentity,
 ) {
-    let (
-        had_existing_degraded,
-        existing_generation,
-        existing_reason,
-        mut combined_processes,
-        mut combined_warnings,
-        observed_at,
-    ) = match &state.supervision {
-        SupervisionObservation::Degraded {
-            generation,
-            reason,
-            observed_processes,
-            warnings,
-            observed_at,
-        } => (
-            true,
-            generation.clone(),
-            Some(reason.clone()),
-            observed_processes.clone(),
-            warnings.clone(),
-            observed_at.clone(),
-        ),
-        _ => (false, None, None, Vec::new(), Vec::new(), rfc3339_now()),
-    };
-    combined_processes.extend_from_slice(observed_processes);
-    combined_processes.sort_by_key(|process| process.identity);
-    combined_processes.dedup_by_key(|process| process.identity);
-    for warning in warnings {
-        if let Some(existing) = combined_warnings
-            .iter_mut()
-            .find(|existing| existing.identity == warning.identity && existing.code == warning.code)
-        {
-            existing.message = warning.message.clone();
-            existing.last_attempted_at = warning.last_attempted_at.clone();
-            existing.attempt_count = existing.attempt_count.saturating_add(warning.attempt_count);
-            if existing.executable.is_none() {
-                existing.executable = warning.executable.clone();
-            }
-            if existing.release_id.is_none() {
-                existing.release_id = warning.release_id.clone();
-            }
-        } else {
-            combined_warnings.push(warning.clone());
-        }
-    }
-    combined_warnings
-        .sort_by(|left, right| (left.identity, &left.code).cmp(&(right.identity, &right.code)));
-    let combined_reason = merge_degraded_reason(existing_reason.as_deref(), reason);
-    let combined_generation = if !had_existing_degraded {
-        generation
-    } else if existing_generation == generation {
-        existing_generation
+    if capsule == &state.trusted_seed.capsule {
+        state.selected = SelectedRuntime::seed(capsule.clone());
     } else {
-        None
-    };
-    state.supervision = SupervisionObservation::Degraded {
-        generation: combined_generation,
-        reason: combined_reason,
-        observed_processes: combined_processes,
-        warnings: combined_warnings,
-        observed_at,
-    };
-}
-
-fn merge_degraded_reason(existing: Option<&str>, new_reason: &str) -> String {
-    let mut reasons = existing
-        .into_iter()
-        .flat_map(|value| value.split("; "))
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .collect::<Vec<_>>();
-    for reason in new_reason.split("; ").filter(|value| !value.is_empty()) {
-        if !reasons.iter().any(|existing| existing == reason) {
-            reasons.push(reason.to_string());
+        let failed_current = state
+            .external_current
+            .replace(capsule.clone())
+            .filter(|current| current.release_id != capsule.release_id);
+        if let Some(failed_current) = failed_current {
+            state.external_previous = Some(failed_current);
         }
+        state.selected = SelectedRuntime::external(capsule.clone());
     }
-    reasons.join("; ")
+    state.direct_child = Some(DirectChild {
+        release_id: capsule.release_id.clone(),
+        identity,
+    });
 }
 
-fn observed_generation_processes(active: &ActiveLaunchRecord) -> Vec<ProcessRecord> {
-    let _ = active;
-    Vec::new()
-}
-
-fn cleanup_warnings(
-    reason: &str,
-    processes: &[ProcessRecord],
-    release_id: Option<&str>,
-) -> Vec<SupervisionWarning> {
-    let observed_at = rfc3339_now();
-    if processes.is_empty() {
-        return vec![SupervisionWarning {
-            code: "cleanup_unproven".to_string(),
-            message: reason.to_string(),
-            identity: None,
-            executable: None,
-            release_id: release_id.map(str::to_string),
-            first_observed_at: observed_at.clone(),
-            last_attempted_at: observed_at,
-            attempt_count: 1,
-        }];
-    }
-    processes
-        .iter()
-        .map(|process| SupervisionWarning {
-            code: "cleanup_residual".to_string(),
-            message: reason.to_string(),
-            identity: Some(process.identity),
-            executable: process.executable.clone(),
-            release_id: release_id.map(str::to_string),
-            first_observed_at: observed_at.clone(),
-            last_attempted_at: observed_at.clone(),
-            attempt_count: 1,
-        })
-        .collect()
-}
-
-fn retire_unidentified_active_launch(state: &mut ControlState, reason: &str) {
-    let launch_instance_id = state
-        .active_launch
-        .as_ref()
-        .map(|active| active.launch_instance_id.clone());
-    state.active_launch = None;
-    let warning = SupervisionWarning {
-        code: "missing_generation_identity".to_string(),
-        message: launch_instance_id
-            .as_ref()
-            .map(|launch| format!("{reason}; launchInstanceId={launch}"))
-            .unwrap_or_else(|| reason.to_string()),
-        identity: None,
-        executable: None,
-        release_id: None,
-        first_observed_at: rfc3339_now(),
-        last_attempted_at: rfc3339_now(),
-        attempt_count: 1,
-    };
-    merge_degraded_supervision(state, None, reason, &[], &[warning]);
-}
-
-fn restore_failed_external(
-    paths: &LauncherPaths,
-    state: &ControlState,
-    failure: RuntimeFailure,
-    payload_pid: Option<i32>,
-) -> Result<ExternalFallback> {
-    let failed = match &state.selected {
-        SelectedRuntime::External { capsule } => capsule.clone(),
-        SelectedRuntime::Seed { .. } => {
-            return Err(LauncherError::Conflict(
-                "only an external selection can fall back".to_string(),
-            ));
+fn best_effort_stop_persisted_direct_child(paths: &LauncherPaths) {
+    let child = ControlState::load(&paths.control)
+        .ok()
+        .flatten()
+        .and_then(|state| state.direct_child);
+    if let Some(child) = child {
+        if let Err(error) =
+            terminate_identity_and_wait(child.identity, TerminationPolicy::default())
+        {
+            best_effort_diagnostic(
+                paths,
+                &child.release_id,
+                "direct_child_cleanup_failed",
+                &error.to_string(),
+            );
         }
+        best_effort_clear_direct_child(paths, Some(child.identity));
+    }
+}
+
+fn best_effort_clear_direct_child(paths: &LauncherPaths, expected: Option<ProcessIdentity>) {
+    let Ok(_lock) = StateLock::acquire(&paths.control) else {
+        return;
     };
-    let committed_selection = state
-        .committed_selection
-        .as_ref()
-        .filter(|receipt| receipt.candidate.release_id == failed.release_id)
-        .cloned();
-    let base_evidence = runtime_failure_projection(
-        paths,
-        failed.clone(),
-        failure,
-        payload_pid,
-        committed_selection.as_ref(),
-    )?;
-    let restored = match cas_update(
-        &paths.control,
-        state.revision,
-        state.executor_epoch,
-        |next| {
-            if next.selected.capsule().release_id != failed.release_id {
-                return Err(LauncherError::Conflict(
-                    "selected runtime changed before fallback".to_string(),
-                ));
-            }
-            if let Some(previous) = next.external_previous.take() {
-                next.external_current = Some(previous.clone());
-                next.selected = SelectedRuntime::external(previous);
-            } else {
-                next.external_current = None;
-                next.selected = SelectedRuntime::seed(next.trusted_seed.capsule.clone());
-            }
-            let mut evidence = base_evidence;
-            evidence.fallback_release_id = Some(next.selected.capsule().release_id.clone());
-            evidence.fallback = Some(next.selected.clone());
-            next.last_failure = Some(evidence);
-            Ok(())
+    let _ = update_locked(&paths.control, |state| {
+        if expected.is_none()
+            || state
+                .direct_child
+                .as_ref()
+                .is_some_and(|child| Some(child.identity) == expected)
+        {
+            state.direct_child = None;
+        }
+        Ok(())
+    });
+}
+
+fn best_effort_rebind_seed(paths: &LauncherPaths, seed: crate::TrustedSeed) {
+    let Ok(_lock) = StateLock::acquire(&paths.control) else {
+        return;
+    };
+    let _ = update_locked(&paths.control, |state| {
+        let seed_is_selected = matches!(state.selected, SelectedRuntime::Seed { .. });
+        state.trusted_seed = seed.clone();
+        if seed_is_selected {
+            state.selected = SelectedRuntime::seed(seed.capsule.clone());
+        }
+        Ok(())
+    });
+}
+
+fn best_effort_diagnostic(paths: &LauncherPaths, release_id: &str, code: &str, message: &str) {
+    let diagnostic = LastDiagnostic {
+        release_id: if release_id.is_empty() {
+            "unknown".to_string()
+        } else {
+            release_id.chars().take(256).collect()
         },
-    ) {
-        Ok(restored) => restored,
-        Err(LauncherError::Conflict(_)) => {
-            let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
-                LauncherError::Conflict("control state disappeared during fallback".to_string())
-            })?;
-            if latest.revision != state.revision || latest.executor_epoch != state.executor_epoch {
-                return Ok(ExternalFallback::SelectionChanged);
-            }
-            return Err(LauncherError::Conflict(
-                "external fallback conflicted without a newer selection".to_string(),
-            ));
-        }
-        Err(error) => return Err(error),
+        code: code.chars().take(128).collect(),
+        message: message.chars().take(2048).collect(),
+        occurred_at: rfc3339_now(),
     };
-    gc_unreferenced_external_artifacts_at_safe_boundary(paths);
-    if let Some(evidence) = &restored.last_failure {
-        let _ = crate::control::write_json_atomic(&paths.failure_evidence, evidence);
+    if let Ok(_lock) = StateLock::acquire(&paths.control) {
+        let _ = update_locked(&paths.control, |state| {
+            state.last_diagnostic = Some(diagnostic.clone());
+            Ok(())
+        });
     }
-    Ok(ExternalFallback::Restored)
+    let _ = crate::control::write_json_atomic(&paths.failure_evidence, &diagnostic);
 }
 
 fn gc_unreferenced_external_artifacts_at_safe_boundary(paths: &LauncherPaths) {
@@ -1293,30 +525,11 @@ fn gc_unreferenced_external_artifacts_at_safe_boundary(paths: &LauncherPaths) {
     let Ok(Some(state)) = load_unlocked(&paths.control) else {
         return;
     };
-    gc_unreferenced_external_artifacts_locked(paths, &state);
-}
-
-fn gc_unreferenced_external_artifacts_locked(paths: &LauncherPaths, state: &ControlState) {
     let artifacts = paths.root.join("artifacts");
     let mut protected = BTreeSet::new();
     for capsule in [
         state.external_current.as_ref(),
         state.external_previous.as_ref(),
-        match &state.selected {
-            SelectedRuntime::External { capsule } => Some(capsule),
-            SelectedRuntime::Seed { .. } => None,
-        },
-        state
-            .active_launch
-            .as_ref()
-            .and_then(|active| match &active.selected {
-                SelectedRuntime::External { capsule } => Some(capsule),
-                SelectedRuntime::Seed { .. } => None,
-            }),
-        state
-            .pending_selection
-            .as_ref()
-            .map(|pending| &pending.candidate),
     ]
     .into_iter()
     .flatten()
@@ -1343,193 +556,60 @@ fn is_content_digest(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn handle_unexpected_payload_exit(
+fn build_payload_environment(
     paths: &LauncherPaths,
-    launched_release_id: &str,
-    payload_pid: Option<i32>,
-    failure: RuntimeFailure,
-) -> Result<()> {
-    let latest = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    if latest.selected.capsule().release_id != launched_release_id {
-        return Ok(());
-    }
-    if matches!(latest.selected, SelectedRuntime::External { .. }) {
-        let _ = restore_failed_external(paths, &latest, failure, payload_pid)?;
-    } else {
-        write_runtime_failure(paths, &latest, failure, payload_pid)?;
-    }
-    Ok(())
-}
-
-impl RuntimeFailure {
-    fn from_exit_status(status: &ExitStatus) -> Option<Self> {
-        if status.success() {
-            return None;
-        }
-        if let Some(signal) = status.signal() {
-            return Some(Self {
-                code: "payload_exit_signal".to_string(),
-                message: format!("payload terminated by signal {signal}"),
-                details: BTreeMap::from([("signal".to_string(), signal.to_string())]),
-            });
-        }
-        let code = status.code().unwrap_or(1);
-        Some(Self {
-            code: "payload_exit_code".to_string(),
-            message: format!("payload exited with code {code}"),
-            details: BTreeMap::from([("exitCode".to_string(), code.to_string())]),
-        })
-    }
-
-    fn load(message: String) -> Self {
-        Self::spawn_or_load_with_stage(message, "load")
-    }
-
-    fn spawn_or_load(message: String) -> Self {
-        Self::spawn_or_load_with_stage(message, "spawn_or_load")
-    }
-
-    fn spawn_or_load_with_stage(message: String, stage: &str) -> Self {
-        Self {
-            code: "payload_spawn_or_load_error".to_string(),
-            message: format!("payload {stage} failed: {message}"),
-            details: BTreeMap::from([("stage".to_string(), stage.to_string())]),
+    launcher_path: &Path,
+    capsule_root: &Path,
+    release_id: &str,
+    target: &CapsuleTarget,
+) -> std::collections::BTreeMap<String, String> {
+    const ALLOWLIST: [&str; 17] = [
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LOGNAME",
+        "MORPHEUS_HOME",
+        "PATH",
+        "SHELL",
+        "SSH_AUTH_SOCK",
+        "TMPDIR",
+        "USER",
+        "XDG_CACHE_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_RUNTIME_DIR",
+        "XDG_STATE_HOME",
+        "__CF_USER_TEXT_ENCODING",
+    ];
+    let mut environment = std::collections::BTreeMap::new();
+    for key in ALLOWLIST {
+        if let Some(value) = std::env::var_os(key) {
+            environment.insert(key.to_string(), value.to_string_lossy().into_owned());
         }
     }
-}
-
-fn write_runtime_failure(
-    paths: &LauncherPaths,
-    expected: &ControlState,
-    failure: RuntimeFailure,
-    payload_pid: Option<i32>,
-) -> Result<()> {
-    let failed = expected.selected.capsule().clone();
-    let committed_selection = expected
-        .committed_selection
-        .as_ref()
-        .filter(|receipt| receipt.candidate.release_id == failed.release_id);
-    let evidence =
-        runtime_failure_projection(paths, failed, failure, payload_pid, committed_selection)?;
-    let mut expected_revision = expected.revision;
-    for _ in 0..3 {
-        match cas_update(
-            &paths.control,
-            expected_revision,
-            expected.executor_epoch,
-            |next| {
-                next.last_failure = Some(evidence.clone());
-                Ok(())
-            },
-        ) {
-            Ok(committed) => {
-                if let Some(evidence) = &committed.last_failure {
-                    let _ = crate::control::write_json_atomic(&paths.failure_evidence, evidence);
-                }
-                return Ok(());
-            }
-            Err(LauncherError::Conflict(_)) => {
-                let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
-                    LauncherError::Conflict(
-                        "control state disappeared while recording Runtime failure".to_string(),
-                    )
-                })?;
-                if latest.executor_epoch != expected.executor_epoch
-                    || latest.selected != expected.selected
-                    || latest.active_launch != expected.active_launch
-                    || latest.committed_selection != expected.committed_selection
-                {
-                    return Ok(());
-                }
-                expected_revision = latest.revision;
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    Err(LauncherError::Conflict(
-        "control state kept changing while recording Runtime failure".to_string(),
-    ))
-}
-
-fn runtime_failure_projection(
-    paths: &LauncherPaths,
-    failed: CapsuleRef,
-    failure: RuntimeFailure,
-    payload_pid: Option<i32>,
-    committed_selection: Option<&CommittedSelectionReceipt>,
-) -> Result<FailureProjection> {
-    let mut evidence =
-        crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-            .ok()
-            .flatten()
-            .filter(|existing| {
-                existing.release_id == failed.release_id
-                    && existing.code == "payload_reported_error"
-                    && !existing.message.trim().is_empty()
-                    && existing.occurred_at.len() <= 64
-                    && chrono::DateTime::parse_from_rfc3339(&existing.occurred_at).is_ok()
-                    && payload_pid.is_some_and(|pid| {
-                        existing
-                            .details
-                            .get("payloadPid")
-                            .is_some_and(|recorded| recorded == &pid.to_string())
-                    })
-            })
-            .unwrap_or_else(|| FailureProjection {
-                activation_id: committed_selection.map_or_else(
-                    || format!("runtime-{}", unix_time_ms()),
-                    |receipt| receipt.activation_id.clone(),
-                ),
-                release_id: failed.release_id.clone(),
-                source_generation: committed_selection
-                    .and_then(|receipt| receipt.source_generation.clone()),
-                occurred_at: rfc3339_now(),
-                fallback_release_id: None,
-                code: failure.code,
-                message: failure.message,
-                failed: Some(failed),
-                fallback: None,
-                evidence_path: Some(paths.failure_evidence.clone()),
-                details: failure.details,
-            });
-    if let Some(receipt) = committed_selection {
-        evidence.activation_id.clone_from(&receipt.activation_id);
-        evidence.source_generation = receipt.source_generation.clone();
-    }
-    evidence.evidence_path = Some(paths.failure_evidence.clone());
-    Ok(evidence)
-}
-
-fn rebind_seed(
-    paths: &LauncherPaths,
-    revision: u64,
-    epoch: u64,
-    seed: crate::TrustedSeed,
-) -> Result<ControlState> {
-    let state = ControlState::load(&paths.control)?
-        .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
-    if state.revision != revision || state.executor_epoch != epoch {
-        return Err(LauncherError::Conflict(
-            "Seed state changed during startup".to_string(),
-        ));
-    }
-    if state.trusted_seed == seed {
-        return Ok(state);
-    }
-    cas_update(&paths.control, revision, epoch, |next| {
-        let selected_seed = matches!(next.selected, SelectedRuntime::Seed { .. });
-        next.trusted_seed = seed.clone();
-        if selected_seed {
-            next.selected = SelectedRuntime::seed(seed.capsule.clone());
-        }
-        Ok(())
-    })
-}
-
-fn load_selected(state: &ControlState, target: &CapsuleTarget) -> Result<CapsuleRecord> {
-    let capsule = state.selected.capsule();
-    load_and_verify_capsule(&capsule.root, target)
+    environment.insert(
+        "RUNTIME_CAPSULE_LAUNCHER_HOME".to_string(),
+        paths.root.to_string_lossy().into_owned(),
+    );
+    environment.insert(
+        "RUNTIME_CAPSULE_LAUNCHER_PATH".to_string(),
+        launcher_path.to_string_lossy().into_owned(),
+    );
+    environment.insert(
+        "RUNTIME_CAPSULE_ROOT".to_string(),
+        capsule_root.to_string_lossy().into_owned(),
+    );
+    environment.insert(
+        "RUNTIME_CAPSULE_RELEASE_ID".to_string(),
+        release_id.to_string(),
+    );
+    environment.insert("RUNTIME_CAPSULE_TARGET_OS".to_string(), target.os.clone());
+    environment.insert(
+        "RUNTIME_CAPSULE_TARGET_ARCH".to_string(),
+        target.arch.clone(),
+    );
+    environment
 }
 
 fn capsule_ref(record: &CapsuleRecord) -> CapsuleRef {
@@ -1539,14 +619,6 @@ fn capsule_ref(record: &CapsuleRecord) -> CapsuleRef {
         entrypoint: record.executable.clone(),
         metadata: serde_json::Value::Null,
     }
-}
-
-fn selection_is_already_current(state: &ControlState, candidate: &CapsuleRef) -> bool {
-    state.external_current.as_ref() == Some(candidate)
-        && matches!(
-            &state.selected,
-            SelectedRuntime::External { capsule } if capsule == candidate
-        )
 }
 
 fn validate_select_candidate(request: &SelectCandidateRequest) -> Result<()> {
@@ -1567,37 +639,21 @@ fn validate_arm_candidate(request: &ArmCandidateRequest) -> Result<()> {
     Ok(())
 }
 
-fn write_runtime_diagnostic(
-    paths: &LauncherPaths,
-    release_id: &str,
-    code: i32,
-    message: &str,
-) -> Result<()> {
-    crate::control::write_json_atomic(
-        &paths.failure_evidence,
-        &FailureProjection {
-            activation_id: format!("runtime-{}", unix_time_ms()),
-            release_id: release_id.to_string(),
-            source_generation: None,
-            occurred_at: rfc3339_now(),
-            fallback_release_id: None,
-            code: format!("payload_exit_{code}"),
-            message: message.to_string(),
-            failed: None,
-            fallback: None,
-            evidence_path: None,
-            details: BTreeMap::new(),
-        },
-    )
+fn exit_diagnostic_code(status: &ExitStatus) -> &'static str {
+    if status.success() {
+        "payload_unexpected_successful_exit"
+    } else if status.signal().is_some() {
+        "payload_exit_signal"
+    } else {
+        "payload_exit_code"
+    }
 }
 
-fn unix_time_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .try_into()
-        .unwrap_or(u64::MAX)
+fn next_retry_delay(current: Duration) -> Duration {
+    current
+        .checked_mul(2)
+        .unwrap_or(RETRY_MAX_DELAY)
+        .min(RETRY_MAX_DELAY)
 }
 
 fn rfc3339_now() -> String {
@@ -1607,1955 +663,143 @@ fn rfc3339_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control::CapsuleRef;
-    use crate::control::TrustedSeed;
-    use crate::CapsuleEntry;
-    use sha2::Digest;
-    use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
 
-    fn capsule(root: &Path, id: &str) -> CapsuleRef {
-        let root = root.join(id);
+    fn capsule(release: &str) -> CapsuleRef {
         CapsuleRef {
-            release_id: format!("release-{id}"),
-            entrypoint: root.join("bin/runtime"),
-            root,
+            release_id: release.to_string(),
+            root: PathBuf::from(format!("/{release}")),
+            entrypoint: PathBuf::from(format!("/{release}/run")),
             metadata: serde_json::Value::Null,
         }
     }
 
-    fn capsule_record(root: &Path, id: &str) -> CapsuleRecord {
-        let root = root.join(id);
-        let executable = root.join("bin/runtime");
-        CapsuleRecord {
-            release_id: format!("release-{id}"),
-            digest: id.to_string(),
-            root,
-            executable,
-            cwd: None,
-            manifest: crate::capsule::CapsuleManifest {
-                schema_version: 1,
-                release_id: format!("release-{id}"),
-                target: CapsuleTarget {
-                    os: "darwin".to_string(),
-                    arch: "arm64".to_string(),
-                },
-                launch: crate::capsule::CapsuleLaunch {
-                    executable: "bin/runtime".to_string(),
-                    arguments: Vec::new(),
-                    cwd: None,
-                },
-                process_supervision: crate::capsule::CapsuleProcessSupervision {
-                    contract: "cooperative-observed-v1".to_string(),
-                    prohibited_behaviors: Vec::new(),
-                },
-                entries: Vec::new(),
+    fn external_state() -> ControlState {
+        let seed = capsule("seed");
+        let current = capsule("current");
+        let previous = capsule("previous");
+        ControlState {
+            schema_version: crate::control::CONTROL_SCHEMA_VERSION,
+            revision: 1,
+            trusted_seed: crate::TrustedSeed {
+                capsule: seed,
+                trust_anchor: "/outer".into(),
                 metadata: serde_json::Value::Null,
             },
+            external_current: Some(current.clone()),
+            external_previous: Some(previous),
+            selected: SelectedRuntime::external(current),
+            direct_child: None,
+            last_diagnostic: None,
         }
     }
 
-    fn write_incoming_capsule(root: &Path, target: &CapsuleTarget, payload: &[u8]) {
-        let executable = root.join("bin/runtime");
-        std::fs::create_dir_all(executable.parent().expect("bin")).expect("bin");
-        std::fs::create_dir_all(root.join("work")).expect("work");
-        std::fs::write(&executable, payload).expect("runtime");
-        for directory in [root.to_path_buf(), root.join("bin"), root.join("work")] {
-            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755))
-                .expect("directory mode");
-        }
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
-            .expect("executable mode");
-        let mut manifest = crate::capsule::CapsuleManifest {
-            schema_version: 2,
-            release_id: format!("sha256:{}", "0".repeat(64)),
-            target: target.clone(),
-            launch: crate::capsule::CapsuleLaunch {
-                executable: "bin/runtime".to_string(),
-                arguments: Vec::new(),
-                cwd: Some("work".to_string()),
-            },
-            process_supervision: crate::capsule::CapsuleProcessSupervision {
-                contract: "cooperative-observed-v1".to_string(),
-                prohibited_behaviors: [
-                    "daemonize",
-                    "double-fork",
-                    "setsid",
-                    "process-group-escape",
-                ]
-                .map(str::to_string)
-                .to_vec(),
-            },
-            entries: vec![
-                CapsuleEntry::Directory {
-                    path: "bin".to_string(),
-                },
-                CapsuleEntry::File {
-                    path: "bin/runtime".to_string(),
-                    sha256: format!("{:x}", sha2::Sha256::digest(payload)),
-                    executable: true,
-                },
-                CapsuleEntry::Directory {
-                    path: "work".to_string(),
-                },
-            ],
-            metadata: serde_json::Value::Null,
-        };
-        manifest.release_id =
-            crate::capsule::compute_release_id(&manifest).expect("release identity");
-        std::fs::write(
-            root.join("capsule.json"),
-            serde_json::to_vec_pretty(&manifest).expect("manifest json"),
-        )
-        .expect("manifest");
-        std::fs::set_permissions(
-            root.join("capsule.json"),
-            std::fs::Permissions::from_mode(0o644),
-        )
-        .expect("manifest mode");
-    }
-
     #[test]
-    fn payload_capsule_entry_accepts_reserved_and_running_launch_tuples() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let target = CapsuleTarget {
-            os: "darwin".to_string(),
-            arch: "arm64".to_string(),
-        };
-        let capsule_root = temp.path().join("capsule");
-        write_incoming_capsule(&capsule_root, &target, b"runtime");
-        let manifest: crate::capsule::CapsuleManifest = serde_json::from_slice(
-            &std::fs::read(capsule_root.join("capsule.json")).expect("manifest"),
-        )
-        .expect("parse manifest");
-        let capsule = CapsuleRef {
-            release_id: manifest.release_id.clone(),
-            root: capsule_root.clone(),
-            entrypoint: capsule_root.join("bin/runtime"),
-            metadata: serde_json::Value::Null,
-        };
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule,
-            trust_anchor: temp.path().join("outer.app"),
-            metadata: serde_json::Value::Null,
-        });
-        state.active_launch = Some(ActiveLaunchRecord {
-            selected: state.selected.clone(),
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-            phase: ActiveLaunchPhase::SpawnPlanned,
-            payload_registration: None,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state).expect("control");
-        let identity = crate::PayloadCapsuleIdentity {
-            state_root: paths.root.clone(),
-            capsule_root: capsule_root.clone(),
-            release_id: manifest.release_id.clone(),
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-        };
-
-        crate::verify_payload_capsule_entry(&identity, &target, "bin/runtime")
-            .expect("reserved tuple");
-        let mut mismatched = identity.clone();
-        mismatched.spawn_attempt_id = "spawn-other".to_string();
-        assert!(matches!(
-            crate::verify_payload_capsule_entry(&mismatched, &target, "bin/runtime"),
-            Err(LauncherError::Conflict(_))
-        ));
-
-        let payload = ProcessIdentity {
-            pid: 42,
-            start_identity: 7,
-        };
-        let active = state.active_launch.as_mut().expect("active launch");
-        active.phase = ActiveLaunchPhase::Running;
-        active.payload_registration = Some(PayloadRegistration {
-            release_id: manifest.release_id,
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-            payload,
-            process_group: ProcessGroupRecord {
-                leader: payload,
-                pgid: payload.pid,
-            },
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state).expect("control");
-        crate::verify_payload_capsule_entry(&identity, &target, "bin/runtime")
-            .expect("running tuple");
-
-        let guard = crate::begin_cooperative_capsule_spawn(identity, target, "bin/runtime")
-            .expect("cooperative spawn guard");
-        let (acquired_tx, acquired_rx) = std::sync::mpsc::channel();
-        let control_paths = paths.control.clone();
-        let waiter = std::thread::spawn(move || {
-            let _lock = crate::control::StateLock::acquire(&control_paths).expect("waiter lock");
-            acquired_tx.send(()).expect("send acquired");
-        });
-        assert!(
-            acquired_rx.recv_timeout(Duration::from_millis(50)).is_err(),
-            "control mutation must wait while spawn proof is open"
-        );
-        guard.confirm().expect("confirm cooperative spawn");
-        drop(guard);
-        acquired_rx
-            .recv_timeout(Duration::from_secs(1))
-            .expect("control mutation resumes after confirmation");
-        waiter.join().expect("waiter");
-    }
-
-    #[test]
-    fn candidate_selection_preserves_degraded_ledger_when_retiring_unidentified_launch() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let target = CapsuleTarget {
-            os: "darwin".to_string(),
-            arch: "arm64".to_string(),
-        };
-        let historical_identity = ProcessIdentity {
-            pid: 42,
-            start_identity: 9001,
-        };
-        let historical_process = ProcessRecord {
-            identity: historical_identity,
-            parent_pid: 1,
-            pgid: 42,
-            executable: None,
-        };
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(temp.path(), "seed"),
-            trust_anchor: temp.path().join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        state.active_launch = Some(ActiveLaunchRecord {
-            selected: state.selected.clone(),
-            launch_instance_id: "unidentified-launch".to_string(),
-            spawn_attempt_id: "unidentified-spawn".to_string(),
-            phase: ActiveLaunchPhase::SpawnPlanned,
-            payload_registration: None,
-        });
-        state.supervision = SupervisionObservation::Degraded {
-            generation: None,
-            reason: "historical residual".to_string(),
-            observed_processes: vec![historical_process],
-            warnings: vec![SupervisionWarning {
-                code: "historical_residual".to_string(),
-                message: "historical residual".to_string(),
-                identity: Some(historical_identity),
-                executable: None,
-                release_id: None,
-                first_observed_at: "first".to_string(),
-                last_attempted_at: "last".to_string(),
-                attempt_count: 1,
-            }],
-            observed_at: "observed".to_string(),
-        };
-        crate::control::write_json_atomic(&paths.control.control, &state).expect("write control");
-        let activation_id = "availability-first";
-        write_incoming_capsule(
-            &paths.root.join("incoming").join(activation_id),
-            &target,
-            b"#!/bin/sh\nexit 0\n",
-        );
-
-        let selected = select_candidate(
-            &paths,
-            SelectCandidateRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: activation_id.to_string(),
-                target,
-                reason: "test".to_string(),
-            },
-        )
-        .expect("select candidate");
-
-        assert!(selected.control.active_launch.is_none());
-        assert!(selected.control.pending_selection.is_none());
+    fn retry_delay_is_bounded() {
         assert_eq!(
-            selected.control.selected.capsule().release_id,
-            selected.release_id
+            next_retry_delay(Duration::from_millis(100)),
+            Duration::from_millis(200)
         );
-        assert!(matches!(
-            selected.control.committed_selection,
-            Some(ref receipt)
-                if receipt.activation_id == activation_id
-                    && receipt.candidate.release_id == selected.release_id
-                    && receipt.source_generation.is_none()
-                    && receipt.control_revision == selected.control.revision
-        ));
-        assert!(matches!(
-            selected.control.supervision,
-            SupervisionObservation::Degraded {
-                ref reason,
-                ref observed_processes,
-                ref warnings,
-                ..
-            } if reason.contains("historical residual")
-                && reason.contains("active launch without durable payload identity")
-                && observed_processes
-                    .iter()
-                    .any(|process| process.identity == historical_identity)
-                && warnings
-                    .iter()
-                    .any(|warning| warning.code == "historical_residual")
-                && warnings
-                    .iter()
-                    .any(|warning| warning.code == "missing_generation_identity")
-        ));
-    }
-
-    #[test]
-    fn same_release_selection_overwrites_the_receipt_for_a_new_activation_and_retries_idempotently()
-    {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let temp_root = temp.path().canonicalize().expect("canonical temp root");
-        let paths = LauncherPaths::new(temp_root.join("state"));
-        paths.ensure().expect("paths");
-        let target = CapsuleTarget {
-            os: "darwin".to_string(),
-            arch: "arm64".to_string(),
-        };
-        let state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(&temp_root, "seed"),
-            trust_anchor: temp_root.join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write initial control");
-        let payload = b"#!/bin/sh\nexit 0\n";
-
-        for activation_id in ["activation-a", "activation-b"] {
-            write_incoming_capsule(
-                &paths.root.join("incoming").join(activation_id),
-                &target,
-                payload,
-            );
-            select_candidate(
-                &paths,
-                SelectCandidateRequest {
-                    schema_version: REQUEST_SCHEMA_VERSION,
-                    activation_id: activation_id.to_string(),
-                    target: target.clone(),
-                    reason: "test".to_string(),
-                },
-            )
-            .expect("select same release");
-        }
-
-        let second = ControlState::load(&paths.control)
-            .expect("load second activation")
-            .expect("state");
-        let second_revision = second.revision;
-        assert!(matches!(
-            second.committed_selection,
-            Some(ref receipt)
-                if receipt.activation_id == "activation-b"
-                    && &receipt.candidate == second.selected.capsule()
-                    && receipt.source_generation.is_none()
-                    && receipt.control_revision == second_revision
-        ));
-
-        let retried = select_candidate(
-            &paths,
-            SelectCandidateRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "activation-b".to_string(),
-                target,
-                reason: "retry".to_string(),
-            },
-        )
-        .expect("retry same activation");
-
-        assert_eq!(retried.control.revision, second_revision);
         assert_eq!(
-            retried.control.committed_selection,
-            second.committed_selection
+            next_retry_delay(Duration::from_secs(2)),
+            Duration::from_secs(2)
         );
     }
 
     #[test]
-    fn degraded_merge_deduplicates_reason_increments_attempt_and_avoids_cross_generation_claim() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let payload = ProcessIdentity {
-            pid: 42,
-            start_identity: 9001,
-        };
-        let mut state = active_state(temp.path(), payload);
-        let first_generation =
-            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
-                .expect("generation");
-        let mut second_generation = first_generation.clone();
-        second_generation.launch_instance_id = "launch-2".to_string();
-        let first_warning = SupervisionWarning {
-            code: "cleanup_residual".to_string(),
-            message: "cleanup failed".to_string(),
-            identity: Some(payload),
-            executable: None,
-            release_id: None,
-            first_observed_at: "first".to_string(),
-            last_attempted_at: "attempt-1".to_string(),
-            attempt_count: 1,
-        };
-        state.supervision = SupervisionObservation::Degraded {
-            generation: Some(first_generation),
-            reason: "historical; cleanup failed".to_string(),
-            observed_processes: Vec::new(),
-            warnings: vec![first_warning],
-            observed_at: "observed-first".to_string(),
-        };
-        let repeated_warning = SupervisionWarning {
-            code: "cleanup_residual".to_string(),
-            message: "cleanup failed".to_string(),
-            identity: Some(payload),
-            executable: None,
-            release_id: None,
-            first_observed_at: "ignored-new-first".to_string(),
-            last_attempted_at: "attempt-2".to_string(),
-            attempt_count: 1,
-        };
+    fn fallback_candidates_are_current_previous_then_seed_without_duplicates() {
+        let state = external_state();
+        assert_eq!(
+            launch_candidates(&state)
+                .into_iter()
+                .map(|candidate| candidate.release_id)
+                .collect::<Vec<_>>(),
+            ["current", "previous", "seed"]
+        );
+    }
 
-        merge_degraded_supervision(
+    #[test]
+    fn immediate_selection_rotates_once_and_same_release_is_idempotent() {
+        let mut state = external_state();
+        let candidate = capsule("candidate");
+        apply_selected_candidate(&mut state, &candidate);
+        assert_eq!(state.external_current, Some(candidate.clone()));
+        assert_eq!(
+            state
+                .external_previous
+                .as_ref()
+                .map(|value| value.release_id.as_str()),
+            Some("current")
+        );
+        apply_selected_candidate(&mut state, &candidate);
+        assert_eq!(state.external_current, Some(candidate));
+        assert_eq!(
+            state
+                .external_previous
+                .as_ref()
+                .map(|value| value.release_id.as_str()),
+            Some("current")
+        );
+    }
+
+    #[test]
+    fn stale_spawn_projection_cannot_replace_a_newer_selection() {
+        let mut state = external_state();
+        let newer = capsule("newer");
+        apply_selected_candidate(&mut state, &newer);
+        let before = state.clone();
+        assert!(!apply_running_candidate_if_origin(
             &mut state,
-            Some(second_generation),
-            "cleanup failed",
-            &[],
-            &[repeated_warning],
-        );
-
-        assert!(matches!(
-            state.supervision,
-            SupervisionObservation::Degraded {
-                generation: None,
-                ref reason,
-                ref warnings,
-                ref observed_at,
-                ..
-            } if reason == "historical; cleanup failed"
-                && observed_at == "observed-first"
-                && warnings.len() == 1
-                && warnings[0].attempt_count == 2
-                && warnings[0].first_observed_at == "first"
-                && warnings[0].last_attempted_at == "attempt-2"
-        ));
-    }
-
-    #[test]
-    fn degraded_reason_merge_deduplicates_repeated_compound_reason() {
-        let reason =
-            "cleanup failed; the residual is retained as non-gating degraded supervision evidence";
-
-        assert_eq!(merge_degraded_reason(Some(reason), reason), reason);
-    }
-
-    fn active_state(root: &Path, payload: ProcessIdentity) -> ControlState {
-        let seed_capsule = capsule(root, "seed");
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule: seed_capsule.clone(),
-            trust_anchor: root.join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        state.active_launch = Some(ActiveLaunchRecord {
-            selected: state.selected.clone(),
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-            phase: ActiveLaunchPhase::Running,
-            payload_registration: Some(PayloadRegistration {
-                release_id: seed_capsule.release_id.clone(),
-                launch_instance_id: "launch-1".to_string(),
-                spawn_attempt_id: "spawn-1".to_string(),
-                payload,
-                process_group: ProcessGroupRecord {
-                    leader: payload,
-                    pgid: payload.pid,
-                },
-            }),
-        });
-        state
-    }
-
-    fn external_state(root: &Path, with_previous: bool) -> ControlState {
-        let current = capsule(root, "current");
-        let previous = capsule(root, "previous");
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(root, "seed"),
-            trust_anchor: root.join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        state.external_current = Some(current.clone());
-        state.external_previous = with_previous.then_some(previous);
-        state.selected = SelectedRuntime::external(current);
-        state
-    }
-
-    fn artifact_capsule(state_root: &Path, digit: char) -> CapsuleRef {
-        let digest = digit.to_string().repeat(64);
-        let root = state_root.join("artifacts").join(&digest);
-        std::fs::create_dir_all(&root).expect("artifact");
-        CapsuleRef {
-            release_id: format!("sha256:{digest}"),
-            entrypoint: root.join("bin/runtime"),
-            root,
-            metadata: serde_json::Value::Null,
-        }
-    }
-
-    #[test]
-    fn activation_gc_keeps_current_and_previous_and_removes_the_retired_generation() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let retired = artifact_capsule(&paths.root, 'a');
-        let previous = artifact_capsule(&paths.root, 'b');
-        let current = artifact_capsule(&paths.root, 'c');
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(temp.path(), "seed"),
-            trust_anchor: temp.path().join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        state.external_current = Some(current.clone());
-        state.external_previous = Some(previous.clone());
-        state.selected = SelectedRuntime::external(current);
-
-        gc_unreferenced_external_artifacts_locked(&paths, &state);
-
-        assert!(!retired.root.exists());
-        assert!(previous.root.is_dir());
-        assert!(state.selected.capsule().root.is_dir());
-    }
-
-    #[test]
-    fn fallback_gc_removes_failed_current_after_the_durable_selection_transition() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let previous = artifact_capsule(&paths.root, 'a');
-        let failed = artifact_capsule(&paths.root, 'b');
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(temp.path(), "seed"),
-            trust_anchor: temp.path().join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        state.external_current = Some(failed.clone());
-        state.external_previous = Some(previous.clone());
-        state.selected = SelectedRuntime::external(failed);
-        crate::control::write_json_atomic(&paths.control.control, &state).expect("write state");
-
-        restore_failed_external(
-            &paths,
-            &state,
-            RuntimeFailure::load("load failed".to_string()),
-            None,
-        )
-        .expect("restore previous");
-
-        let restored = ControlState::load(&paths.control)
-            .expect("load state")
-            .expect("state");
-        assert_eq!(restored.selected.capsule(), &previous);
-        assert!(previous.root.is_dir());
-        assert!(!state.selected.capsule().root.exists());
-    }
-
-    #[test]
-    fn seed_fallback_gc_removes_all_unreferenced_external_artifacts() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let failed = artifact_capsule(&paths.root, 'a');
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(temp.path(), "seed"),
-            trust_anchor: temp.path().join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        state.external_current = Some(failed.clone());
-        state.selected = SelectedRuntime::external(failed.clone());
-        crate::control::write_json_atomic(&paths.control.control, &state).expect("write state");
-
-        restore_failed_external(
-            &paths,
-            &state,
-            RuntimeFailure::load("load failed".to_string()),
-            None,
-        )
-        .expect("restore Seed");
-
-        let restored = ControlState::load(&paths.control)
-            .expect("load state")
-            .expect("state");
-        assert!(matches!(restored.selected, SelectedRuntime::Seed { .. }));
-        assert!(!failed.root.exists());
-    }
-
-    #[test]
-    fn active_launch_reference_is_protected_during_gc() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let active = artifact_capsule(&paths.root, 'a');
-        let current = artifact_capsule(&paths.root, 'b');
-        let retired = artifact_capsule(&paths.root, 'c');
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(temp.path(), "seed"),
-            trust_anchor: temp.path().join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        state.external_current = Some(current.clone());
-        state.selected = SelectedRuntime::external(current.clone());
-        state.active_launch = Some(ActiveLaunchRecord {
-            selected: SelectedRuntime::external(active.clone()),
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-            phase: ActiveLaunchPhase::SpawnPlanned,
-            payload_registration: None,
-        });
-
-        gc_unreferenced_external_artifacts_locked(&paths, &state);
-
-        assert!(active.root.is_dir());
-        assert!(current.root.is_dir());
-        assert!(!retired.root.exists());
-    }
-
-    #[test]
-    fn repeat_selection_of_current_capsule_is_a_control_no_op() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let state = external_state(temp.path(), true);
-        let current = state
-            .external_current
-            .as_ref()
-            .expect("current external capsule");
-
-        assert!(selection_is_already_current(&state, current));
-    }
-
-    #[test]
-    fn failed_external_selection_restores_previous_generation() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let mut state = external_state(temp.path(), true);
-        let failed = state.selected.capsule().clone();
-        let source_payload = ProcessIdentity {
-            pid: 41,
-            start_identity: 410,
-        };
-        let source_generation = RuntimeGeneration {
-            release_id: "release-source".to_string(),
-            launch_instance_id: "launch-source".to_string(),
-            payload: source_payload,
-            process_group: ProcessGroupRecord {
-                leader: source_payload,
-                pgid: source_payload.pid,
+            "current",
+            &capsule("current"),
+            ProcessIdentity {
+                pid: 42,
+                start_identity: 9,
             },
-        };
-        state.revision = 1;
-        state.committed_selection = Some(CommittedSelectionReceipt {
-            activation_id: "activation-failed".to_string(),
-            candidate: failed.clone(),
-            source_generation: Some(source_generation.clone()),
-            committed_at: "2026-10-11T00:00:00.000Z".to_string(),
-            control_revision: 1,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
+        ));
+        assert_eq!(state, before);
+    }
 
-        match restore_failed_external(
-            &paths,
-            &state,
-            RuntimeFailure::load("load failed".to_string()),
-            None,
-        )
-        .expect("restore previous")
-        {
-            ExternalFallback::Restored => {}
-            ExternalFallback::SelectionChanged => panic!("selection did not change"),
-        }
-        let restored = ControlState::load(&paths.control)
-            .expect("load restored state")
-            .expect("restored state");
-        assert_eq!(restored.selected.capsule().release_id, "release-previous");
+    #[test]
+    fn previous_and_seed_projection_keep_fallback_facts_consistent() {
+        let mut state = external_state();
+        let failed = state.external_current.clone().expect("current");
+        let previous = state.external_previous.clone().expect("previous");
+        apply_running_candidate(
+            &mut state,
+            &previous,
+            ProcessIdentity {
+                pid: 42,
+                start_identity: 9,
+            },
+        );
+        assert_eq!(state.external_current, Some(previous));
+        assert_eq!(state.external_previous, Some(failed));
+        let seed = state.trusted_seed.capsule.clone();
+        apply_running_candidate(
+            &mut state,
+            &seed,
+            ProcessIdentity {
+                pid: 43,
+                start_identity: 10,
+            },
+        );
+        assert!(matches!(state.selected, SelectedRuntime::Seed { .. }));
         assert_eq!(
-            restored
-                .external_current
+            state
+                .direct_child
                 .as_ref()
-                .map(|capsule| capsule.release_id.as_str()),
-            Some("release-previous")
-        );
-        assert!(restored.external_previous.is_none());
-
-        let evidence =
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read fallback evidence")
-                .expect("fallback evidence");
-        assert_eq!(evidence.release_id, failed.release_id);
-        assert_eq!(evidence.activation_id, "activation-failed");
-        assert_eq!(evidence.source_generation, Some(source_generation));
-        assert_eq!(
-            evidence.fallback_release_id.as_deref(),
-            Some("release-previous")
-        );
-        assert_eq!(restored.last_failure.as_ref(), Some(&evidence));
-
-        std::fs::remove_file(&paths.failure_evidence).expect("remove mirrored failure evidence");
-        let recovered_status = status(&paths).expect("status from atomic control evidence");
-        assert_eq!(recovered_status.failure, Some(evidence));
-    }
-
-    #[test]
-    fn failed_only_external_selection_restores_seed() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = external_state(temp.path(), false);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
-
-        match restore_failed_external(
-            &paths,
-            &state,
-            RuntimeFailure::spawn_or_load("spawn failed".to_string()),
-            None,
-        )
-        .expect("restore Seed")
-        {
-            ExternalFallback::Restored => {}
-            ExternalFallback::SelectionChanged => panic!("selection did not change"),
-        }
-        let restored = ControlState::load(&paths.control)
-            .expect("load restored state")
-            .expect("restored state");
-        assert!(matches!(restored.selected, SelectedRuntime::Seed { .. }));
-        assert!(restored.external_current.is_none());
-        assert!(restored.external_previous.is_none());
-    }
-
-    #[test]
-    fn abnormal_external_exit_restores_previous_and_records_exit_code() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = external_state(temp.path(), true);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
-        let status = Command::new("/bin/sh")
-            .args(["-c", "exit 23"])
-            .status()
-            .expect("run exited payload");
-        let failure = RuntimeFailure::from_exit_status(&status).expect("abnormal payload exit");
-
-        handle_unexpected_payload_exit(&paths, "release-current", None, failure)
-            .expect("restore previous");
-
-        let restored = ControlState::load(&paths.control)
-            .expect("load restored state")
-            .expect("state");
-        assert_eq!(restored.selected.capsule().release_id, "release-previous");
-        let evidence =
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read evidence")
-                .expect("evidence");
-        assert_eq!(evidence.code, "payload_exit_code");
-        assert_eq!(evidence.details.get("exitCode"), Some(&"23".to_string()));
-        assert_eq!(
-            evidence.fallback_release_id.as_deref(),
-            Some("release-previous")
+                .map(|child| child.release_id.as_str()),
+            Some("seed")
         );
     }
 
     #[test]
-    fn signaled_external_exit_restores_seed_and_records_signal() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = external_state(temp.path(), false);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
-        let status = Command::new("/bin/sh")
-            .args(["-c", "kill -TERM $$"])
-            .status()
-            .expect("run signaled payload");
-        let failure = RuntimeFailure::from_exit_status(&status).expect("abnormal payload exit");
-
-        handle_unexpected_payload_exit(&paths, "release-current", None, failure)
-            .expect("restore seed");
-
-        let restored = ControlState::load(&paths.control)
-            .expect("load restored state")
-            .expect("state");
-        assert!(matches!(restored.selected, SelectedRuntime::Seed { .. }));
-        let evidence =
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read evidence")
-                .expect("evidence");
-        assert_eq!(evidence.code, "payload_exit_signal");
-        assert_eq!(
-            evidence.details.get("signal"),
-            Some(&libc::SIGTERM.to_string())
-        );
-    }
-
-    #[test]
-    fn successful_exit_and_newer_selection_do_not_trigger_fallback() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = external_state(temp.path(), true);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
-        let success = Command::new("/bin/sh")
-            .args(["-c", "exit 0"])
-            .status()
-            .expect("run successful payload");
-        assert!(RuntimeFailure::from_exit_status(&success).is_none());
-
-        let replacement = capsule(temp.path(), "replacement");
-        let mut selected_after_exit = state.clone();
-        selected_after_exit.external_previous = selected_after_exit.external_current.clone();
-        selected_after_exit.external_current = Some(replacement.clone());
-        selected_after_exit.selected = SelectedRuntime::external(replacement);
-        crate::control::write_json_atomic(&paths.control.control, &selected_after_exit)
-            .expect("write new selection");
-        let failed = RuntimeFailure::from_exit_status(
-            &Command::new("/bin/sh")
-                .args(["-c", "exit 9"])
-                .status()
-                .expect("run failed payload"),
-        )
-        .expect("abnormal payload exit");
-
-        handle_unexpected_payload_exit(&paths, "release-current", None, failed)
-            .expect("ignore stale payload exit");
-
-        let current = ControlState::load(&paths.control)
-            .expect("load current state")
-            .expect("state");
-        assert_eq!(current.selected.capsule().release_id, "release-replacement");
-        assert!(
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read evidence")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn seed_failure_does_not_repopulate_last_failure_after_a_new_selection_commit() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let expected = ControlState::initialize(TrustedSeed {
-            capsule: capsule(temp.path(), "seed"),
-            trust_anchor: temp.path().join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &expected)
-            .expect("write seed state");
-
-        let replacement = capsule(temp.path(), "replacement");
-        let mut selected_after_failure = expected.clone();
-        selected_after_failure.revision = 1;
-        selected_after_failure.external_current = Some(replacement.clone());
-        selected_after_failure.selected = SelectedRuntime::external(replacement);
-        crate::control::write_json_atomic(&paths.control.control, &selected_after_failure)
-            .expect("write newer selection");
-
-        write_runtime_failure(
-            &paths,
-            &expected,
-            RuntimeFailure::load("stale Seed failure".to_string()),
-            None,
-        )
-        .expect("ignore stale Seed failure");
-
-        let current = ControlState::load(&paths.control)
-            .expect("load current state")
-            .expect("state");
-        assert_eq!(current.selected, selected_after_failure.selected);
-        assert!(current.last_failure.is_none());
-        assert!(
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read mirrored failure evidence")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn seed_failure_control_commit_survives_failure_evidence_mirror_io_error() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(temp.path(), "seed"),
-            trust_anchor: temp.path().join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write seed state");
-        std::fs::create_dir(&paths.failure_evidence)
-            .expect("make mirror path unwritable as a file");
-
-        write_runtime_failure(
-            &paths,
-            &state,
-            RuntimeFailure::load("Seed failed".to_string()),
-            None,
-        )
-        .expect("control failure commit remains authoritative");
-
-        let committed = ControlState::load(&paths.control)
-            .expect("load control")
-            .expect("control");
-        assert!(committed.last_failure.is_some());
-        assert!(paths.failure_evidence.is_dir());
-    }
-
-    #[test]
-    fn schema_five_fallback_evidence_remains_visible_after_control_migration() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let mut state = external_state(temp.path(), true);
-        let failed = state.selected.capsule().clone();
-        let fallback = state.external_previous.take().expect("previous");
-        state.external_current = Some(fallback.clone());
-        state.selected = SelectedRuntime::external(fallback.clone());
-        let mut value = serde_json::to_value(&state).expect("serialize control");
-        value["schemaVersion"] = serde_json::Value::from(5);
-        crate::control::write_json_atomic(&paths.control.control, &value)
-            .expect("write schema five control");
-        let evidence = FailureProjection {
-            activation_id: "legacy-activation".to_string(),
-            release_id: failed.release_id.clone(),
-            source_generation: None,
-            occurred_at: "2026-10-11T00:00:00.000Z".to_string(),
-            fallback_release_id: Some(fallback.release_id.clone()),
-            code: "payload_exit_code".to_string(),
-            message: "legacy candidate failed".to_string(),
-            failed: Some(failed),
-            fallback: Some(state.selected.clone()),
-            evidence_path: Some(paths.failure_evidence.clone()),
-            details: BTreeMap::new(),
-        };
-        crate::control::write_json_atomic(&paths.failure_evidence, &evidence)
-            .expect("write legacy fallback evidence");
-
-        let recovered = status(&paths).expect("status");
-
-        assert_eq!(recovered.failure, Some(evidence));
-        assert!(recovered.control.committed_selection.is_none());
-        assert!(recovered.control.last_failure.is_none());
-    }
-
-    #[test]
-    fn capsule_switch_exit_accepts_identical_selection() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = external_state(temp.path(), true);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
-
-        let status = Command::new("/bin/sh")
-            .args(["-c", &format!("exit {CAPSULE_SWITCH_EXIT_CODE}")])
-            .status()
-            .expect("run capsule switch exit");
-
-        assert!(is_selected_capsule_switch(&status));
-        assert!(
-            RuntimeFailure::from_exit_status(&status).is_some(),
-            "exit 75 is still an abnormal payload code outside the supervisor switch path"
-        );
-    }
-
-    #[test]
-    fn capsule_switch_exit_accepts_new_release_selection() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = external_state(temp.path(), true);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
-
-        let replacement = capsule(temp.path(), "replacement");
-        let mut selected_after_exit = state.clone();
-        selected_after_exit.external_previous = selected_after_exit.external_current.clone();
-        selected_after_exit.external_current = Some(replacement.clone());
-        selected_after_exit.selected = SelectedRuntime::external(replacement);
-        crate::control::write_json_atomic(&paths.control.control, &selected_after_exit)
-            .expect("write release selection");
-
-        let status = Command::new("/bin/sh")
-            .args(["-c", &format!("exit {CAPSULE_SWITCH_EXIT_CODE}")])
-            .status()
-            .expect("run capsule switch exit");
-
-        assert!(is_selected_capsule_switch(&status));
-    }
-
-    #[test]
-    fn committed_handoff_restarts_after_a_non_switch_payload_exit() {
-        let status = Command::new("/bin/sh")
-            .args(["-c", "exit 9"])
-            .status()
-            .expect("run abnormal payload exit");
-        let outcome = LaunchOutcome {
-            status,
-            payload_pid: Some(123),
-            handoff_committed: true,
-        };
-
-        assert!(should_restart_after_launch(&outcome));
-    }
-
-    #[test]
-    fn early_exiting_payload_reason_is_preserved_when_launcher_selects_fallback() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = external_state(temp.path(), false);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
-        crate::control::write_json_atomic(
-            &paths.failure_evidence,
-            &FailureProjection {
-                activation_id: "payload-123".to_string(),
-                release_id: "release-current".to_string(),
-                source_generation: None,
-                occurred_at: "2026-09-10T00:00:00.000Z".to_string(),
-                fallback_release_id: None,
-                code: "payload_reported_error".to_string(),
-                message: "renderer initialization failed".to_string(),
-                failed: None,
-                fallback: None,
-                evidence_path: None,
-                details: BTreeMap::from([
-                    ("payloadPid".to_string(), "123".to_string()),
-                    ("source".to_string(), "payload".to_string()),
-                ]),
-            },
-        )
-        .expect("write payload evidence");
-
-        handle_unexpected_payload_exit(
-            &paths,
-            "release-current",
-            Some(123),
-            RuntimeFailure::spawn_or_load("fallback reason".to_string()),
-        )
-        .expect("restore seed");
-
-        let evidence =
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read evidence")
-                .expect("evidence");
-        assert_eq!(evidence.code, "payload_reported_error");
-        assert_eq!(evidence.message, "renderer initialization failed");
-        assert_eq!(
-            evidence.fallback_release_id.as_deref(),
-            Some("release-seed")
-        );
-    }
-
-    #[test]
-    fn fallback_drops_a_stale_failure_after_a_new_selection() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let state = external_state(temp.path(), false);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write external state");
-
-        let replacement = capsule(temp.path(), "replacement");
-        let mut selected_after_failure = state.clone();
-        selected_after_failure.revision += 1;
-        selected_after_failure.external_previous = selected_after_failure.external_current.clone();
-        selected_after_failure.external_current = Some(replacement.clone());
-        selected_after_failure.selected = SelectedRuntime::external(replacement);
-        crate::control::write_json_atomic(&paths.control.control, &selected_after_failure)
-            .expect("write newer selection");
-
-        assert!(matches!(
-            restore_failed_external(
-                &paths,
-                &state,
-                RuntimeFailure::load("stale load failure".to_string()),
-                None,
-            )
-            .expect("detect newer selection"),
-            ExternalFallback::SelectionChanged
-        ));
-        assert!(
-            crate::control::read_json_if_exists::<FailureProjection>(&paths.failure_evidence)
-                .expect("read fallback evidence")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn reused_payload_pid_is_treated_as_the_exact_payload_having_exited() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let live = ProcessIdentity::observe(
-            i32::try_from(std::process::id()).expect("current pid fits i32"),
-        )
-        .expect("observe current process")
-        .expect("current process is live");
-        let stale = ProcessIdentity {
-            pid: live.pid,
-            start_identity: live.start_identity.wrapping_add(1),
-        };
-        assert_ne!(stale, live, "test needs a mismatched process identity");
-        let state = active_state(temp.path(), stale);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write active state");
-
-        let reconciled = reconcile_active_launch(&paths, state).expect("reconcile stale launch");
-        assert!(reconciled.active_launch.is_none());
-        assert!(matches!(
-            reconciled.supervision,
-            SupervisionObservation::DirectPayloadObservedExited { .. }
-        ));
-    }
-
-    #[test]
-    fn missing_payload_is_treated_as_the_exact_payload_having_exited() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let mut child = std::process::Command::new("sh")
-            .args(["-c", "sleep 1"])
+    fn unregistered_child_is_reaped() {
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 30"])
             .spawn()
-            .expect("spawn short-lived child");
-        let child_pid = i32::try_from(child.id()).expect("child pid fits i32");
-        let payload = ProcessIdentity::observe(child_pid)
-            .expect("observe child process")
-            .expect("child process is live");
-        child.kill().expect("kill child");
-        child.wait().expect("wait for child");
-        assert!(
-            ProcessIdentity::observe(payload.pid)
-                .expect("observe exited child")
-                .is_none(),
-            "test needs an exited payload root"
-        );
-        let state = active_state(temp.path(), payload);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write active state");
-
-        let reconciled = reconcile_active_launch(&paths, state).expect("reconcile missing launch");
-        assert!(reconciled.active_launch.is_none());
-        assert!(
-            ControlState::load(&paths.control)
-                .expect("load state")
-                .expect("state")
-                .active_launch
-                .is_none()
-        );
-        assert!(matches!(
-            reconciled.supervision,
-            SupervisionObservation::DirectPayloadObservedExited { .. }
-        ));
-    }
-
-    #[test]
-    fn direct_cleanup_failures_are_durable_degraded_and_non_gating() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let state = active_state(temp.path(), payload);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write active state");
-
-        let error = handle_direct_cleanup_failure(
-            &paths,
-            "release-seed",
-            "launch-1",
-            "test cleanup",
-            ProcessCleanupError::Blocked("untracked member".to_string()),
-        )
-        .expect("classify degraded cleanup");
-        assert!(error.to_string().contains("non-gating degraded"));
-        let degraded = ControlState::load(&paths.control)
-            .expect("load after degraded cleanup")
-            .expect("state");
-        assert!(degraded.active_launch.is_none());
-        assert!(matches!(
-            degraded.supervision,
-            SupervisionObservation::Degraded { .. }
-        ));
-
-        let state = active_state(temp.path(), payload);
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("restore active state");
-        let error = handle_direct_cleanup_failure(
-            &paths,
-            "release-seed",
-            "launch-1",
-            "test cleanup",
-            ProcessCleanupError::TimedOut("still alive".to_string()),
-        )
-        .expect("classify timeout");
-        assert!(error.to_string().contains("timed out"));
-        let timed_out = ControlState::load(&paths.control)
-            .expect("load after timeout")
-            .expect("state");
-        assert!(timed_out.active_launch.is_none());
-        assert!(
-            matches!(
-                timed_out.supervision,
-                SupervisionObservation::Degraded { .. }
-            ),
-            "timeout must remain durable non-gating supervision evidence"
-        );
-    }
-
-    #[test]
-    fn persisted_degraded_state_does_not_reject_restart_reconciliation() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let mut state = active_state(temp.path(), payload);
-        state.revision = 17;
-        let historical_process = crate::process::ProcessRecord {
-            identity: payload,
-            parent_pid: 1,
-            pgid: payload.pid,
-            executable: None,
-        };
-        state.supervision = SupervisionObservation::Degraded {
-            generation: None,
-            reason: "manual resolution required".to_string(),
-            observed_processes: vec![historical_process.clone()],
-            warnings: cleanup_warnings(
-                "manual resolution required",
-                std::slice::from_ref(&historical_process),
-                None,
-            ),
-            observed_at: rfc3339_now(),
-        };
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write degraded state");
-
-        let reconciled =
-            reconcile_active_launch(&paths, state).expect("degraded state must not gate restart");
-
-        assert!(reconciled.active_launch.is_none());
-        let persisted = ControlState::load(&paths.control)
-            .expect("load degraded state")
-            .expect("state");
-        assert!(matches!(
-            persisted.supervision,
-            SupervisionObservation::Degraded {
-                ref reason,
-                ref observed_processes,
-                ref warnings,
-                ..
-            } if reason == "manual resolution required"
-                && observed_processes.iter().any(|process| process.identity == payload)
-                && warnings.iter().any(|warning| warning.identity == Some(payload))
-        ));
-    }
-
-    #[test]
-    fn migrated_v4_blocked_evidence_survives_successful_active_cleanup() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let state = active_state(temp.path(), payload);
-        let generation =
-            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
-                .expect("generation");
-        let mut value = serde_json::to_value(&state).expect("serialize state");
-        value["schemaVersion"] = serde_json::Value::from(4);
-        value.as_object_mut().expect("object").remove("supervision");
-        value
-            .as_object_mut()
-            .expect("object")
-            .remove("legacyTakeoverPending");
-        value["supervisionGate"] = serde_json::json!({
-            "kind": "blocked",
-            "generation": generation,
-            "reason": "historical residual",
-            "observedProcesses": [{
-                "identity": payload,
-                "parentPid": 1,
-                "pgid": payload.pid
-            }]
-        });
-        crate::control::write_json_atomic(&paths.control.control, &value)
-            .expect("write v4 blocked state");
-        let migrated = ControlState::load(&paths.control)
-            .expect("load migrated state")
-            .expect("state");
-
-        let reconciled =
-            reconcile_active_launch(&paths, migrated).expect("cleanup migrated active generation");
-
-        assert!(reconciled.active_launch.is_none());
-        assert!(matches!(
-            reconciled.supervision,
-            SupervisionObservation::Degraded {
-                ref reason,
-                ref observed_processes,
-                ref warnings,
-                ..
-            } if reason == "historical residual"
-                && observed_processes.iter().any(|process| process.identity == payload)
-                && warnings.iter().any(|warning| warning.identity == Some(payload))
-        ));
-    }
-
-    #[test]
-    fn schema_three_takeover_without_attributable_processes_does_not_claim_generation_empty() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let mut state = ControlState::initialize(TrustedSeed {
-            capsule: capsule(temp.path(), "seed"),
-            trust_anchor: temp.path().join("seed-anchor"),
-            metadata: serde_json::Value::Null,
-        });
-        state.legacy_takeover_pending = true;
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write takeover state");
-
-        let completed =
-            persist_legacy_takeover(&paths, Vec::new(), Vec::new()).expect("complete takeover");
-
-        assert!(!completed.legacy_takeover_pending);
-        assert!(matches!(
-            completed.supervision,
-            SupervisionObservation::LegacyTakeoverComplete {
-                ref observed_identities,
-                ..
-            } if observed_identities.is_empty()
-        ));
-    }
-
-    #[test]
-    fn degraded_generation_cleanup_still_commits_an_armed_candidate() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let mut state = active_state(temp.path(), payload);
-        let generation =
-            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
-                .expect("generation");
-        let candidate = capsule(temp.path(), "candidate");
-        state.pending_selection = Some(PendingSelection {
-            activation_id: "candidate-activation".to_string(),
-            candidate: candidate.clone(),
-            source_generation: Some(generation.clone()),
-            handoff_ready: true,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write pending state");
-
-        let completed = complete_generation_degraded(
-            &paths,
-            state.active_launch.as_ref().expect("active"),
-            "cleanup timed out".to_string(),
-            Vec::new(),
-            cleanup_warnings("cleanup timed out", &[], None),
-        )
-        .expect("commit degraded cleanup");
-
-        assert!(completed.active_launch.is_none());
-        assert!(completed.pending_selection.is_none());
-        assert_eq!(completed.selected, SelectedRuntime::external(candidate));
-        assert!(matches!(
-            completed.committed_selection,
-            Some(ref receipt)
-                if receipt.activation_id == "candidate-activation"
-                    && receipt.source_generation.as_ref() == Some(&generation)
-                    && receipt.control_revision == completed.revision
-        ));
-        assert!(matches!(
-            completed.supervision,
-            SupervisionObservation::Degraded { .. }
-        ));
-    }
-
-    #[test]
-    fn consecutive_degraded_cleanup_merges_warning_evidence() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let first = ProcessIdentity {
-            pid: 900_001,
-            start_identity: 1,
-        };
-        let second = ProcessIdentity {
-            pid: 900_002,
-            start_identity: 2,
-        };
-        let mut state = active_state(temp.path(), first);
-        state.supervision = SupervisionObservation::Degraded {
-            generation: None,
-            reason: "first residual".to_string(),
-            observed_processes: vec![crate::process::ProcessRecord {
-                identity: first,
-                parent_pid: 1,
-                pgid: first.pid,
-                executable: None,
-            }],
-            warnings: vec![SupervisionWarning {
-                code: "cleanup_residual".to_string(),
-                message: "first residual".to_string(),
-                identity: Some(first),
-                executable: None,
-                release_id: None,
-                first_observed_at: rfc3339_now(),
-                last_attempted_at: rfc3339_now(),
-                attempt_count: 1,
-            }],
-            observed_at: rfc3339_now(),
-        };
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write first degraded state");
-        let second_process = crate::process::ProcessRecord {
-            identity: second,
-            parent_pid: 1,
-            pgid: second.pid,
-            executable: None,
-        };
-
-        let completed = complete_generation_degraded(
-            &paths,
-            state.active_launch.as_ref().expect("active"),
-            "second residual".to_string(),
-            vec![second_process.clone()],
-            cleanup_warnings(
-                "second residual",
-                std::slice::from_ref(&second_process),
-                None,
-            ),
-        )
-        .expect("merge degraded cleanup");
-
-        assert!(matches!(
-            completed.supervision,
-            SupervisionObservation::Degraded {
-                ref observed_processes,
-                ref warnings,
-                ..
-            } if observed_processes.iter().any(|process| process.identity == first)
-                && observed_processes.iter().any(|process| process.identity == second)
-                && warnings.iter().any(|warning| warning.identity == Some(first))
-                && warnings.iter().any(|warning| warning.identity == Some(second))
-        ));
-    }
-
-    #[test]
-    fn degraded_cleanup_discards_an_unarmed_pending_candidate() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let mut state = active_state(temp.path(), payload);
-        let generation =
-            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
-                .expect("generation");
-        state.pending_selection = Some(PendingSelection {
-            activation_id: "candidate-activation".to_string(),
-            candidate: capsule(temp.path(), "candidate"),
-            source_generation: Some(generation),
-            handoff_ready: false,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write unarmed pending state");
-
-        let completed = complete_generation_degraded(
-            &paths,
-            state.active_launch.as_ref().expect("active"),
-            "cleanup timed out".to_string(),
-            Vec::new(),
-            cleanup_warnings("cleanup timed out", &[], None),
-        )
-        .expect("complete degraded cleanup");
-
-        assert!(completed.pending_selection.is_none());
-        assert_eq!(completed.selected, state.selected);
-        assert!(completed.committed_selection.is_none());
-    }
-
-    #[test]
-    fn degraded_cleanup_commits_an_armed_same_release_restart_without_rotation() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let current = capsule(temp.path(), "current");
-        let previous = capsule(temp.path(), "previous");
-        let mut state = active_state(temp.path(), payload);
-        state.external_current = Some(current.clone());
-        state.external_previous = Some(previous.clone());
-        state.selected = SelectedRuntime::external(current.clone());
-        let active = state.active_launch.as_mut().expect("active");
-        active.selected = state.selected.clone();
-        active
-            .payload_registration
-            .as_mut()
-            .expect("payload")
-            .release_id = current.release_id.clone();
-        let generation = RuntimeGeneration::from_active_launch(active).expect("generation");
-        state.pending_selection = Some(PendingSelection {
-            activation_id: "same-release".to_string(),
-            candidate: current.clone(),
-            source_generation: Some(generation.clone()),
-            handoff_ready: true,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write same-release state");
-
-        let completed = complete_generation_degraded(
-            &paths,
-            state.active_launch.as_ref().expect("active"),
-            "cleanup timed out".to_string(),
-            Vec::new(),
-            cleanup_warnings("cleanup timed out", &[], None),
-        )
-        .expect("commit same-release degraded cleanup");
-
-        assert!(completed.pending_selection.is_none());
-        assert_eq!(
-            completed.selected,
-            SelectedRuntime::external(current.clone())
-        );
-        assert_eq!(completed.external_current, Some(current));
-        assert_eq!(completed.external_previous, Some(previous));
-        assert!(matches!(
-            completed.committed_selection,
-            Some(ref receipt)
-                if receipt.activation_id == "same-release"
-                    && receipt.source_generation.as_ref() == Some(&generation)
-                    && receipt.control_revision == completed.revision
-        ));
-    }
-
-    #[test]
-    fn direct_payload_exit_commit_rotates_selection_after_payload_stop() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let mut state = active_state(temp.path(), payload);
-        let generation =
-            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
-                .expect("generation");
-        let candidate = capsule(temp.path(), "candidate");
-        state.pending_selection = Some(PendingSelection {
-            activation_id: "candidate-activation".to_string(),
-            candidate: candidate.clone(),
-            source_generation: Some(generation.clone()),
-            handoff_ready: true,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write pending state");
-
-        let completed = complete_generation_stop(
-            &paths,
-            state.active_launch.as_ref().expect("active"),
-            BTreeSet::from([payload]),
-        )
-        .expect("commit direct payload exit");
-
-        assert!(completed.active_launch.is_none());
-        assert!(completed.pending_selection.is_none());
-        assert_eq!(
-            completed.selected,
-            SelectedRuntime::external(candidate.clone())
-        );
-        assert_eq!(completed.external_current, Some(candidate));
-        assert!(matches!(
-            completed.committed_selection,
-            Some(ref receipt)
-                if receipt.activation_id == "candidate-activation"
-                    && receipt.source_generation.as_ref() == Some(&generation)
-                    && receipt.control_revision == completed.revision
-        ));
-        assert!(matches!(
-            completed.supervision,
-            SupervisionObservation::DirectPayloadObservedExited {
-                generation: Some(ref observed),
-                ..
-            } if observed == &generation
-        ));
-    }
-
-    #[test]
-    fn direct_payload_exit_commits_armed_same_release_handoff_without_rotating_history() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let mut state = external_state(temp.path(), true);
-        let current = state
-            .external_current
-            .clone()
-            .expect("current external capsule");
-        let previous = state.external_previous.clone();
-        state.active_launch = Some(ActiveLaunchRecord {
-            selected: state.selected.clone(),
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-            phase: ActiveLaunchPhase::Running,
-            payload_registration: Some(PayloadRegistration {
-                release_id: current.release_id.clone(),
-                launch_instance_id: "launch-1".to_string(),
-                spawn_attempt_id: "spawn-1".to_string(),
-                payload,
-                process_group: ProcessGroupRecord {
-                    leader: payload,
-                    pgid: payload.pid,
-                },
-            }),
-        });
-        let generation =
-            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
-                .expect("generation");
-        state.revision = 1;
-        state.committed_selection = Some(CommittedSelectionReceipt {
-            activation_id: "older-same-release".to_string(),
-            candidate: current.clone(),
-            source_generation: Some(generation.clone()),
-            committed_at: "2026-10-11T00:00:00.000Z".to_string(),
-            control_revision: 1,
-        });
-        state.pending_selection = Some(PendingSelection {
-            activation_id: "same-release-restart".to_string(),
-            candidate: current.clone(),
-            source_generation: Some(generation.clone()),
-            handoff_ready: true,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write same-release handoff");
-
-        let completed = complete_generation_stop(
-            &paths,
-            state.active_launch.as_ref().expect("active"),
-            BTreeSet::from([payload]),
-        )
-        .expect("commit same-release handoff");
-
-        assert!(completed.active_launch.is_none());
-        assert!(completed.pending_selection.is_none());
-        assert_eq!(
-            completed.selected,
-            SelectedRuntime::external(current.clone())
-        );
-        assert_eq!(completed.external_current, Some(current));
-        assert_eq!(completed.external_previous, previous);
-        assert!(matches!(
-            completed.committed_selection,
-            Some(ref receipt)
-                if receipt.activation_id == "same-release-restart"
-                    && receipt.source_generation.as_ref() == Some(&generation)
-                    && receipt.control_revision == completed.revision
-        ));
-    }
-
-    #[test]
-    fn direct_payload_exit_discards_a_candidate_without_handoff_authorization() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let mut state = active_state(temp.path(), payload);
-        let generation =
-            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
-                .expect("generation");
-        let original_selection = state.selected.clone();
-        state.pending_selection = Some(PendingSelection {
-            activation_id: "candidate-activation".to_string(),
-            candidate: capsule(temp.path(), "candidate"),
-            source_generation: Some(generation),
-            handoff_ready: false,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write unarmed pending state");
-
-        let completed = complete_generation_stop(
-            &paths,
-            state.active_launch.as_ref().expect("active"),
-            BTreeSet::from([payload]),
-        )
-        .expect("complete without handoff");
-
-        assert!(completed.pending_selection.is_none());
-        assert_eq!(completed.selected, original_selection);
-        assert!(completed.committed_selection.is_none());
-    }
-
-    #[test]
-    fn arm_candidate_durably_authorizes_only_the_matching_pending_activation() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        let mut state = active_state(temp.path(), payload);
-        let generation =
-            RuntimeGeneration::from_active_launch(state.active_launch.as_ref().expect("active"))
-                .expect("generation");
-        state.pending_selection = Some(PendingSelection {
-            activation_id: "candidate-activation".to_string(),
-            candidate: capsule(temp.path(), "candidate"),
-            source_generation: Some(generation),
-            handoff_ready: false,
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write pending state");
-
-        let armed = arm_candidate(
-            &paths,
-            ArmCandidateRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "candidate-activation".to_string(),
-            },
-        )
-        .expect("arm candidate");
-
-        assert!(
-            armed
-                .control
-                .pending_selection
-                .as_ref()
-                .is_some_and(|pending| pending.handoff_ready)
-        );
-        assert!(armed.control.committed_selection.is_none());
-        let error = arm_candidate(
-            &paths,
-            ArmCandidateRequest {
-                schema_version: REQUEST_SCHEMA_VERSION,
-                activation_id: "different-activation".to_string(),
-            },
-        )
-        .expect_err("mismatched activation must be rejected");
-        assert!(error.to_string().contains("does not match"));
-    }
-
-    #[test]
-    fn restart_recovery_reaps_observed_child_after_group_leader_exits() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let child_pid_path = temp.path().join("child.pid");
-        let mut command = std::process::Command::new("/bin/sh");
-        command
-            .args(["-c", "sleep 30 & echo $! > \"$1\"; sleep 0.2", "sh"])
-            .arg(&child_pid_path);
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setpgid(0, 0) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let mut leader = command.spawn().expect("spawn generation leader");
-        let leader_pid = i32::try_from(leader.id()).expect("leader pid fits i32");
-        let process_group = ProcessGroupRecord::observe(leader_pid)
-            .expect("observe leader")
-            .expect("leader identity")
-            .require_dedicated()
-            .expect("dedicated process group");
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let child_pid = loop {
-            if let Ok(raw) = std::fs::read_to_string(&child_pid_path) {
-                if let Ok(pid) = raw.trim().parse::<i32>() {
-                    break pid;
-                }
-            }
-            assert!(Instant::now() < deadline, "child pid was not published");
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        let child_identity = ProcessIdentity::observe(child_pid)
-            .expect("observe child")
-            .expect("child is alive");
-        leader.wait().expect("wait for leader exit");
-        assert!(
-            child_identity.is_alive().expect("observe reparented child"),
-            "fixture child must survive its leader"
-        );
-
-        let payload = PayloadRegistration {
-            release_id: "release-seed".to_string(),
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-            payload: process_group.leader,
-            process_group,
-        };
-        let mut state = active_state(temp.path(), payload.payload);
-        state.active_launch = Some(ActiveLaunchRecord {
-            selected: state.selected.clone(),
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-            phase: ActiveLaunchPhase::Running,
-            payload_registration: Some(payload),
-        });
-        crate::control::write_json_atomic(&paths.control.control, &state)
-            .expect("write recoverable generation");
-
-        let reconciled =
-            reconcile_active_launch(&paths, state).expect("reconcile reparented child");
-
-        assert!(reconciled.active_launch.is_none());
-        assert!(
-            child_identity.is_alive().expect("observe unowned child"),
-            "Launcher must not signal a payload descendant"
-        );
-        signal_identity_if_exact(child_identity, libc::SIGKILL).expect("clean up test child");
-        assert!(matches!(
-            reconciled.supervision,
-            SupervisionObservation::DirectPayloadObservedExited { .. }
-        ));
-    }
-
-    #[test]
-    fn active_launch_schema_does_not_persist_descendants() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let payload = ProcessIdentity {
-            pid: 999_999,
-            start_identity: 1,
-        };
-        crate::control::write_json_atomic(
-            &paths.control.control,
-            &active_state(temp.path(), payload),
-        )
-        .expect("write active state");
-        let persisted = std::fs::read_to_string(&paths.control.control).expect("read control");
-        assert!(!persisted.contains("knownDescendants"));
-    }
-
-    #[test]
-    fn direct_cleanup_waits_for_the_exact_payload_identity() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let paths = LauncherPaths::new(temp.path().join("state"));
-        paths.ensure().expect("paths");
-        let mut command = std::process::Command::new("/bin/sh");
-        command.arg("-c").arg("sleep 5");
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setpgid(0, 0) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let mut child = command.spawn().expect("spawn direct payload");
-        let pid = i32::try_from(child.id()).expect("payload pid fits i32");
-        let process_group = ProcessGroupRecord::observe(pid)
-            .expect("observe payload group")
-            .expect("payload group")
-            .require_dedicated()
-            .expect("dedicated group");
-        let payload = PayloadRegistration {
-            release_id: "release-seed".to_string(),
-            launch_instance_id: "launch-1".to_string(),
-            spawn_attempt_id: "spawn-1".to_string(),
-            payload: process_group.leader,
-            process_group,
-        };
-        crate::control::write_json_atomic(
-            &paths.control.control,
-            &active_state(temp.path(), payload.payload),
-        )
-        .expect("write active state");
-
-        terminate_direct_child(&paths, "launch-1", &mut child, &payload)
-            .expect("terminate direct payload");
-        assert!(!payload.payload.is_alive().expect("observe payload"));
-    }
-
-    #[test]
-    fn payload_environment_proves_the_launcher_spawn_generation_without_activation_broker() {
-        let paths = LauncherPaths::new(PathBuf::from("/tmp/runtime-launcher-state"));
-        let environment = build_payload_environment(
-            &paths,
-            Path::new("/Applications/Runtime.app/Contents/MacOS/MorpheusLauncher"),
-            Path::new("/tmp/runtime-launcher-state/artifacts/release-1"),
-            "release-1",
-            &CapsuleTarget {
-                os: "darwin".to_string(),
-                arch: "arm64".to_string(),
-            },
-            "launch-1",
-            "spawn-1",
-        );
-        assert_eq!(
-            environment.get("RUNTIME_CAPSULE_ROOT").map(String::as_str),
-            Some("/tmp/runtime-launcher-state/artifacts/release-1")
-        );
-        assert_eq!(
-            environment
-                .get("RUNTIME_CAPSULE_RELEASE_ID")
-                .map(String::as_str),
-            Some("release-1")
-        );
-        assert_eq!(
-            environment
-                .get("RUNTIME_CAPSULE_TARGET_OS")
-                .map(String::as_str),
-            Some("darwin")
-        );
-        assert_eq!(
-            environment
-                .get("RUNTIME_CAPSULE_TARGET_ARCH")
-                .map(String::as_str),
-            Some("arm64")
-        );
-        assert_eq!(
-            environment
-                .get("RUNTIME_CAPSULE_LAUNCH_INSTANCE_ID")
-                .map(String::as_str),
-            Some("launch-1")
-        );
-        assert_eq!(
-            environment
-                .get("RUNTIME_CAPSULE_SPAWN_ATTEMPT_ID")
-                .map(String::as_str),
-            Some("spawn-1")
-        );
-        assert!(!environment.contains_key("RUNTIME_CAPSULE_ACTIVATION_SOCKET_PATH"));
-        assert!(!environment.contains_key("RUNTIME_CAPSULE_ACTIVATION_TOKEN"));
+            .expect("spawn child");
+        reap_unregistered_child(&mut child);
+        assert!(child.try_wait().expect("observe child").is_some());
     }
 }

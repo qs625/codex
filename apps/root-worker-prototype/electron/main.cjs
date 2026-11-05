@@ -352,18 +352,24 @@ if (payloadLaunchClaim.ok) {
 const lspManager = new LspManager();
 const runtimeLauncher = createRuntimeLauncher();
 let rendererRecoveryBudget;
-function runtimeSupervisionStatus() {
+function runtimeLauncherFacts() {
   if (!runtimeLauncher.supported) {
     return {};
   }
   try {
-    const supervision = runtimeLauncher.status()?.control?.supervision;
-    return supervision && typeof supervision === "object"
-      ? { runtimeSupervision: supervision }
+    const control = runtimeLauncher.status()?.control;
+    return control && typeof control === "object"
+      ? {
+          runtimeLauncher: {
+            selected: control.selected ?? null,
+            directChild: control.directChild ?? null,
+            lastDiagnostic: control.lastDiagnostic ?? null,
+          },
+        }
       : {};
   } catch (error) {
     console.warn(
-      "[prototype] failed to read Runtime Capsule supervision status",
+      "[prototype] failed to read Runtime Launcher facts",
       error,
     );
     return {};
@@ -373,7 +379,7 @@ function broadcastRuntimeStatus(status) {
   broadcast("codex:status", {
     ...appServerClient.status,
     ...status,
-    ...runtimeSupervisionStatus(),
+    ...runtimeLauncherFacts(),
   });
 }
 const appRelaunch = createAppRelaunchAdapter({
@@ -404,7 +410,6 @@ const installedArtifactUpdateLifecycle =
                 occurrenceId: restart.occurrenceId,
                 activationId: restart.activationId,
                 releaseId: restart.releaseId,
-                sourceGeneration: JSON.stringify(restart.sourceGeneration),
               },
               beforeStop: (response) =>
                 restart.markRuntimeRestartPrepared?.(
@@ -732,25 +737,23 @@ function rendererGenerationFromUrl(value) {
   }
 }
 
-function currentPayloadLaunchGeneration() {
+function currentPayloadIdentity() {
   try {
-    const active = runtimeLauncher.status()?.control?.activeLaunch;
-    const registration = active?.payloadRegistration;
+    const control = runtimeLauncher.status()?.control;
+    const selected = control?.selected?.capsule;
+    const directChild = control?.directChild;
     if (
-      typeof active?.launchInstanceId !== "string" ||
-      active.launchInstanceId.length === 0 ||
-      active.launchInstanceId !== registration?.launchInstanceId ||
-      active.spawnAttemptId !== registration?.spawnAttemptId ||
-      active.selected?.capsule?.releaseId !== registration?.releaseId ||
-      registration?.payload?.pid !== process.pid
+      typeof selected?.releaseId !== "string" ||
+      selected.releaseId.length === 0 ||
+      selected.releaseId !== directChild?.releaseId ||
+      directChild?.pid !== process.pid
     ) {
       return null;
     }
     return {
-      releaseId: registration.releaseId,
-      launchInstanceId: registration.launchInstanceId,
-      payload: registration.payload,
-      processGroup: registration.processGroup,
+      releaseId: directChild.releaseId,
+      pid: directChild.pid,
+      startIdentity: directChild.startIdentity,
     };
   } catch {
     return null;
@@ -760,7 +763,7 @@ function currentPayloadLaunchGeneration() {
 function getRendererRecoveryBudget() {
   if (rendererRecoveryBudget === undefined) {
     rendererRecoveryBudget = createRendererRecoveryBudget(
-      currentPayloadLaunchGeneration(),
+      currentPayloadIdentity(),
     );
   }
   return rendererRecoveryBudget;

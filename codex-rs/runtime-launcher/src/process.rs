@@ -1,9 +1,7 @@
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -24,40 +22,8 @@ impl ProcessIdentity {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessGroupRecord {
-    pub leader: ProcessIdentity,
-    pub pgid: i32,
-}
-
-impl ProcessGroupRecord {
-    pub fn observe(leader_pid: i32) -> io::Result<Option<Self>> {
-        Ok(process_record(leader_pid)?.map(|record| Self {
-            leader: record.identity,
-            pgid: record.pgid,
-        }))
-    }
-
-    pub fn require_dedicated(self) -> Result<Self, ProcessCleanupError> {
-        if self.pgid != self.leader.pid {
-            return Err(ProcessCleanupError::Blocked(format!(
-                "process {} joined pgid {} instead of leading a dedicated process group",
-                self.leader.pid, self.pgid
-            )));
-        }
-        Ok(self)
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessRecord {
-    pub identity: ProcessIdentity,
-    pub parent_pid: i32,
-    pub pgid: i32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub executable: Option<PathBuf>,
+struct ProcessRecord {
+    identity: ProcessIdentity,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,33 +43,17 @@ impl Default for TerminationPolicy {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CooperativeCleanupEvidence {
-    pub term_was_sent: bool,
-    pub kill_was_sent: bool,
-    pub observed_exited: BTreeSet<ProcessIdentity>,
-}
-
 #[derive(Debug)]
 pub enum ProcessCleanupError {
     Io(io::Error),
-    Blocked(String),
     TimedOut(String),
-    Unsupported(String),
 }
 
 impl fmt::Display for ProcessCleanupError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(formatter, "{error}"),
-            Self::Blocked(message) => write!(formatter, "process cleanup blocked: {message}"),
             Self::TimedOut(message) => write!(formatter, "process cleanup timed out: {message}"),
-            Self::Unsupported(message) => {
-                write!(
-                    formatter,
-                    "cooperative process cleanup is unsupported: {message}"
-                )
-            }
         }
     }
 }
@@ -112,7 +62,7 @@ impl std::error::Error for ProcessCleanupError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
-            Self::Blocked(_) | Self::TimedOut(_) | Self::Unsupported(_) => None,
+            Self::TimedOut(_) => None,
         }
     }
 }
@@ -126,22 +76,14 @@ impl From<io::Error> for ProcessCleanupError {
 pub fn terminate_identity_and_wait(
     target: ProcessIdentity,
     policy: TerminationPolicy,
-) -> Result<CooperativeCleanupEvidence, ProcessCleanupError> {
-    let term_was_sent = signal_identity(target, libc::SIGTERM)?;
+) -> Result<(), ProcessCleanupError> {
+    signal_identity(target, libc::SIGTERM)?;
     if wait_for_identity_exit(target, policy.term_timeout, policy.poll_interval)? {
-        return Ok(CooperativeCleanupEvidence {
-            term_was_sent,
-            kill_was_sent: false,
-            observed_exited: BTreeSet::from([target]),
-        });
+        return Ok(());
     }
-    let kill_was_sent = signal_identity(target, libc::SIGKILL)?;
+    signal_identity(target, libc::SIGKILL)?;
     if wait_for_identity_exit(target, policy.kill_timeout, policy.poll_interval)? {
-        return Ok(CooperativeCleanupEvidence {
-            term_was_sent,
-            kill_was_sent,
-            observed_exited: BTreeSet::from([target]),
-        });
+        return Ok(());
     }
     Err(ProcessCleanupError::TimedOut(format!(
         "payload identity {}/{} is still alive after SIGKILL",
@@ -170,29 +112,6 @@ fn wait_for_identity_exit(
     }
 }
 
-fn signal_group(pgid: i32, signal: i32) -> io::Result<bool> {
-    if pgid <= 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid process group id {pgid}"),
-        ));
-    }
-    let result = unsafe { libc::killpg(pgid, signal) };
-    if result == 0 {
-        return Ok(true);
-    }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(libc::ESRCH) {
-        Ok(false)
-    } else {
-        Err(error)
-    }
-}
-
-pub fn process_group_exists(pgid: i32) -> io::Result<bool> {
-    signal_group(pgid, 0)
-}
-
 fn signal_identity(identity: ProcessIdentity, signal: i32) -> io::Result<bool> {
     if !identity.is_alive()? {
         return Ok(false);
@@ -209,13 +128,6 @@ fn signal_identity(identity: ProcessIdentity, signal: i32) -> io::Result<bool> {
     }
 }
 
-pub fn signal_identity_if_exact(
-    identity: ProcessIdentity,
-    signal: i32,
-) -> Result<bool, ProcessCleanupError> {
-    Ok(signal_identity(identity, signal)?)
-}
-
 #[cfg(target_os = "linux")]
 mod platform {
     use super::*;
@@ -229,20 +141,7 @@ mod platform {
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
             Err(error) => return Err(error),
         };
-        let mut record = parse_proc_stat(&stat)?;
-        record.executable = match fs::read_link(format!("/proc/{pid}/exe")) {
-            Ok(path) => Some(path),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-                ) =>
-            {
-                None
-            }
-            Err(error) => return Err(error),
-        };
-        Ok(Some(record))
+        parse_proc_stat(&stat).map(Some)
     }
 
     fn parse_proc_stat(stat: &str) -> io::Result<ProcessRecord> {
@@ -259,17 +158,12 @@ mod platform {
         if fields.len() <= 19 {
             return Err(invalid_stat());
         }
-        let parent_pid = fields[1].parse::<i32>().map_err(|_| invalid_stat())?;
-        let pgid = fields[2].parse::<i32>().map_err(|_| invalid_stat())?;
         let start_identity = fields[19].parse::<u64>().map_err(|_| invalid_stat())?;
         Ok(ProcessRecord {
             identity: ProcessIdentity {
                 pid,
                 start_identity,
             },
-            parent_pid,
-            pgid,
-            executable: None,
         })
     }
 
@@ -286,8 +180,6 @@ mod platform {
             let stat = "42 (a tricky) name) S 7 42 42 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9001 0";
             let record = parse_proc_stat(stat).expect("parse");
             assert_eq!(record.identity.pid, 42);
-            assert_eq!(record.parent_pid, 7);
-            assert_eq!(record.pgid, 42);
             assert_eq!(record.identity.start_identity, 9001);
         }
     }
@@ -297,10 +189,8 @@ mod platform {
 mod platform {
     use super::*;
     use std::mem;
-    use std::os::unix::ffi::OsStringExt;
 
     const PROC_PIDTBSDINFO: i32 = 3;
-    const PROC_PIDPATHINFO_MAXSIZE: usize = 4096;
 
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -337,7 +227,6 @@ mod platform {
             buffer: *mut libc::c_void,
             buffersize: i32,
         ) -> i32;
-        fn proc_pidpath(pid: i32, buffer: *mut libc::c_void, buffersize: u32) -> i32;
     }
 
     pub(super) fn process_record(pid: i32) -> io::Result<Option<ProcessRecord>> {
@@ -368,20 +257,6 @@ mod platform {
                 format!("proc_pidinfo returned {read} bytes, expected {expected}"),
             ));
         }
-        let mut path = vec![0_u8; PROC_PIDPATHINFO_MAXSIZE];
-        let path_length = unsafe {
-            proc_pidpath(
-                pid,
-                path.as_mut_ptr().cast(),
-                PROC_PIDPATHINFO_MAXSIZE as u32,
-            )
-        };
-        let executable = if path_length > 0 {
-            path.truncate(path_length as usize);
-            Some(PathBuf::from(std::ffi::OsString::from_vec(path)))
-        } else {
-            None
-        };
         Ok(Some(ProcessRecord {
             identity: ProcessIdentity {
                 pid: info.pbi_pid as i32,
@@ -390,12 +265,8 @@ mod platform {
                     .saturating_mul(1_000_000)
                     .saturating_add(info.pbi_start_tvusec),
             },
-            parent_pid: info.pbi_ppid as i32,
-            pgid: info.pbi_pgid as i32,
-            executable,
         }))
     }
-
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -408,5 +279,4 @@ mod platform {
             "process identity is only implemented on Linux and macOS",
         ))
     }
-
 }

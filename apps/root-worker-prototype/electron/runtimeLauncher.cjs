@@ -33,19 +33,6 @@ function createRuntimeLauncher({
       );
       return normalizeSelectionResult(response, activationId);
     },
-    armCandidate: ({ activationId }) => {
-      const response = invokeLauncherRequest(
-        launcherPath,
-        stateRoot,
-        "arm-candidate",
-        {
-          schemaVersion: 1,
-          activationId: requiredString(activationId),
-        },
-        invocationOptions,
-      );
-      return normalizeSelectionResult(response, activationId);
-    },
     status: () =>
       normalizeStatusResult(
         invokeLauncher(launcherPath, ["--state-root", stateRoot, "status"], {
@@ -73,21 +60,6 @@ function normalizeStatusResult(response) {
   const result = response?.result ?? response;
   if (!result?.control || typeof result.control !== "object") {
     throw new Error("Runtime launcher status did not return typed control state");
-  }
-  const legacyGate = result.control.supervisionGate;
-  if (
-    !result.control.supervision &&
-    legacyGate &&
-    typeof legacyGate === "object"
-  ) {
-    result.control.supervision =
-      legacyGate.kind === "blocked"
-        ? {
-            ...legacyGate,
-            kind: "degraded",
-            warnings: legacyGate.warnings ?? [],
-          }
-        : legacyGate;
   }
   return result;
 }

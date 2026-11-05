@@ -490,14 +490,14 @@ test("retry classification keeps pending proof and failed recovery re-enterable"
   assert.equal(
     restartRecoveryNeedsRetry({
       failedThreadIds: ["requester"],
-      recoveryOutcomes: [{ kind: "committed_active" }],
+      recoveryOutcomes: [{ kind: "selected_current" }],
     }),
     true,
   );
   assert.equal(
     restartRecoveryNeedsRetry({
       recoveredThreadIds: ["requester"],
-      recoveryOutcomes: [{ kind: "committed_active" }],
+      recoveryOutcomes: [{ kind: "selected_current" }],
     }),
     false,
   );
@@ -510,9 +510,7 @@ test("retry classification keeps pending proof and failed recovery re-enterable"
   );
   assert.equal(
     restartRecoveryNeedsRetry({
-      recoveryOutcomes: [
-        { kind: "source_recovered_before_arm", retryable: true },
-      ],
+      recoveryOutcomes: [{ kind: "mismatch", retryable: true }],
     }),
     true,
   );
@@ -524,15 +522,6 @@ test("delayed proof retry consumes persisted same-release participant recovery",
   );
   try {
     const intentPath = path.join(directory, "intents.json");
-    const sourceGeneration = {
-      releaseId: "release-same",
-      launchInstanceId: "launch-old",
-      payload: { pid: 41, startIdentity: 410 },
-      processGroup: {
-        leader: { pid: 41, startIdentity: 410 },
-        pgid: 41,
-      },
-    };
     const occurrenceId = "runtime-restart:restart-1";
     const participantThreadId = "participant-thread";
     const participantTurnId = "participant-turn";
@@ -550,7 +539,6 @@ test("delayed proof retry consumes persisted same-release participant recovery",
             updatedAtMs: 2,
             expectedActivationId: "activation-1",
             expectedReleaseId: "release-same",
-            sourceGeneration,
             handoffRecordedByHostInstanceId: "host-old",
             prepareReport: {
               status: "prepared",
@@ -632,8 +620,8 @@ test("delayed proof retry consumes persisted same-release participant recovery",
       },
       inspectLauncherStatus: () =>
         proofReady
-          ? committedSameReleaseStatus(sourceGeneration)
-          : armedSameReleaseStatus(sourceGeneration),
+          ? selectedSameReleaseStatus()
+          : previousReleaseStatus(),
       hostInstanceId: "host-new",
       logger: { error: () => {}, warn: () => {} },
     });
@@ -655,7 +643,7 @@ test("delayed proof retry consumes persisted same-release participant recovery",
 
     await bootstrap.loadMetadata();
     const initial = await bootstrap.recoveryTask();
-    assert.equal(initial.expectedRestart.recoveryOutcomes[0].kind, "in_progress");
+    assert.equal(initial.expectedRestart.recoveryOutcomes[0].kind, "mismatch");
     assert.equal(bootstrap.recoveryTask(), null);
     assert.deepEqual(sent, []);
     assert.equal(
@@ -680,72 +668,34 @@ test("delayed proof retry consumes persisted same-release participant recovery",
     assert.equal(persisted.records[0].outcomePhase, "completed");
     assert.equal(
       persisted.records[0].outcomeProof.kind,
-      "committed_active",
+      "selected_current",
     );
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }
 });
 
-function capsule(releaseId) {
+function previousReleaseStatus() {
   return {
-    releaseId,
-    root: `/runtime/${releaseId}`,
-    entrypoint: `/runtime/${releaseId}/bin/runtime`,
+    current: {
+      selected: { kind: "external", releaseId: "release-old" },
+      currentReleaseId: "release-old",
+      directChild: null,
+    },
+    lastDiagnostic: null,
   };
 }
 
-function armedSameReleaseStatus(sourceGeneration) {
+function selectedSameReleaseStatus() {
   return {
-    control: {
-      revision: 10,
-      selected: { kind: "external", capsule: capsule("release-same") },
-      externalCurrent: capsule("release-same"),
-      activeLaunch: null,
-      pendingSelection: {
-        activationId: "activation-1",
-        candidate: capsule("release-same"),
-        sourceGeneration,
-        handoffReady: true,
-      },
-      committedSelection: null,
-    },
-    failure: null,
-  };
-}
-
-function committedSameReleaseStatus(sourceGeneration) {
-  const selected = { kind: "external", capsule: capsule("release-same") };
-  return {
-    control: {
-      revision: 12,
-      selected,
-      externalCurrent: capsule("release-same"),
-      activeLaunch: {
-        selected,
-        launchInstanceId: "launch-new",
-        spawnAttemptId: "spawn-new",
-        phase: "running",
-        payloadRegistration: {
-          releaseId: "release-same",
-          launchInstanceId: "launch-new",
-          spawnAttemptId: "spawn-new",
-          payload: { pid: 42, startIdentity: 420 },
-          processGroup: {
-            leader: { pid: 42, startIdentity: 420 },
-            pgid: 42,
-          },
-        },
-      },
-      pendingSelection: null,
-      committedSelection: {
-        activationId: "activation-1",
-        candidate: capsule("release-same"),
-        sourceGeneration,
-        committedAt: "2026-10-20T00:00:00Z",
-        controlRevision: 11,
+    current: {
+      selected: { kind: "external", releaseId: "release-same" },
+      currentReleaseId: "release-same",
+      directChild: {
+        releaseId: "release-same",
+        pid: 42,
       },
     },
-    failure: null,
+    lastDiagnostic: null,
   };
 }

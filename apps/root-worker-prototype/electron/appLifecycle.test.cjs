@@ -14,8 +14,8 @@ const {
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
 
-// The Runtime Capsule launcher interprets payload exit 75 as a supervised switch.
-const EXPECTED_CAPSULE_SWITCH_EXIT_CODE = 75;
+// Selection is immediate; the supervised payload exits normally.
+const EXPECTED_CAPSULE_SWITCH_EXIT_CODE = 0;
 
 test("full app relaunch cleans up owned children before relaunch and exit", async () => {
   const events = [];
@@ -84,12 +84,8 @@ test("full app relaunch stays blocked when owned child cleanup fails", async () 
 function rendererRecoveryBudget() {
   return createRendererRecoveryBudget({
     releaseId: "release-a",
-    launchInstanceId: "launch-a",
-    payload: { pid: 4100, startIdentity: 99 },
-    processGroup: {
-      leader: { pid: 4100, startIdentity: 99 },
-      pgid: 4100,
-    },
+    pid: 4100,
+    startIdentity: 99,
   });
 }
 
@@ -380,7 +376,7 @@ test("generationless fatal after an early healthy acknowledgement fails closed",
   assert.equal(exits.length, 1);
 });
 
-test("renderer recovery latch is shared by windows in one launch generation", async () => {
+test("renderer recovery latch is shared by windows for one direct payload", async () => {
   const budget = rendererRecoveryBudget();
   const exits = [];
   const controller = createRendererCrashRecoveryController({
@@ -400,10 +396,7 @@ test("renderer recovery latch is shared by windows in one launch generation", as
 
   assert.equal(reopenedResult.mode, "terminal");
   assert.equal(exits.length, 1);
-  assert.equal(
-    controller.state().launchGeneration.launchInstanceId,
-    "launch-a",
-  );
+  assert.equal(controller.state().payloadIdentity.pid, 4100);
 });
 
 test("missing or malformed launch identity fails closed", async () => {
@@ -411,7 +404,6 @@ test("missing or malformed launch identity fails closed", async () => {
   assert.equal(
     createRendererRecoveryBudget({
       releaseId: "release-a",
-      launchInstanceId: "launch-a",
     }),
     null,
   );
@@ -502,18 +494,6 @@ test("installed update awaits async app exit after app-server shutdown", async (
           control: { selected: { kind: "external" } },
         };
       },
-      async armCandidate(request) {
-        events.push({ type: "arm", request });
-        return {
-          activationId: request.activationId,
-          releaseId: `sha256:${"a".repeat(64)}`,
-          control: {
-            pendingSelection: {
-              handoffReady: true,
-            },
-          },
-        };
-      },
     },
     async updateArtifacts() {
       events.push({ type: "build" });
@@ -554,7 +534,6 @@ test("installed update awaits async app exit after app-server shutdown", async (
       "select",
       "status",
       "handoff-ready",
-      "arm",
       "status",
       "shutdown",
       "exit",
@@ -593,25 +572,19 @@ test("installed update awaits async app exit after app-server shutdown", async (
       },
     },
   });
-  assert.deepEqual(events[5], {
-    type: "arm",
-    request: { activationId: "candidate-1" },
-  });
-  assert.equal(events[6].status.lifecycle.phase, "shuttingDownAppServer");
-  assert.deepEqual(events[7], { type: "shutdown", reason: "update" });
+  assert.equal(events[5].status.lifecycle.phase, "shuttingDownAppServer");
+  assert.deepEqual(events[6], { type: "shutdown", reason: "update" });
   assert.deepEqual(events[4], {
     type: "handoff-ready",
     expectation: {
       activationId: "candidate-1",
       releaseId: `sha256:${"a".repeat(64)}`,
-      sourceGeneration: null,
     },
   });
 });
 
-test("armed candidate keeps supervised ownership when app-server prepare persistence throws", async () => {
+test("selected candidate keeps supervised ownership when app-server prepare persistence throws", async () => {
   let handoffMarkers = 0;
-  let armCalls = 0;
   let exits = 0;
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
     appExit() {
@@ -626,14 +599,6 @@ test("armed candidate keeps supervised ownership when app-server prepare persist
         return {
           activationId: request.activationId,
           releaseId: "release-1",
-        };
-      },
-      async armCandidate(request) {
-        armCalls += 1;
-        return {
-          activationId: request.activationId,
-          releaseId: "release-1",
-          control: { pendingSelection: { handoffReady: true } },
         };
       },
     },
@@ -659,13 +624,11 @@ test("armed candidate keeps supervised ownership when app-server prepare persist
   assert.equal(result.relaunching, true);
   assert.match(result.reason, /shutdown timed out/);
   assert.equal(handoffMarkers, 1);
-  assert.equal(armCalls, 1);
   assert.equal(exits, 1);
 });
 
 test("catch fallback does not report relaunch when async app exit rejects", async () => {
   let handoffMarkers = 0;
-  let armCalls = 0;
   let exits = 0;
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
     async appExit() {
@@ -681,14 +644,6 @@ test("catch fallback does not report relaunch when async app exit rejects", asyn
         return {
           activationId: request.activationId,
           releaseId: "release-1",
-        };
-      },
-      async armCandidate(request) {
-        armCalls += 1;
-        return {
-          activationId: request.activationId,
-          releaseId: "release-1",
-          control: { pendingSelection: { handoffReady: true } },
         };
       },
     },
@@ -714,11 +669,10 @@ test("catch fallback does not report relaunch when async app exit rejects", asyn
   assert.equal(result.relaunching, false);
   assert.match(result.reason, /owned child exit blocked/);
   assert.equal(handoffMarkers, 1);
-  assert.equal(armCalls, 1);
   assert.equal(exits, 1);
 });
 
-test("armed candidate keeps supervised ownership after sealed shutdown failure", async () => {
+test("selected candidate keeps supervised ownership after sealed shutdown failure", async () => {
   const exits = [];
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
     appExit(code) {
@@ -733,13 +687,6 @@ test("armed candidate keeps supervised ownership after sealed shutdown failure",
         return {
           activationId: request.activationId,
           releaseId: "release-1",
-        };
-      },
-      async armCandidate(request) {
-        return {
-          activationId: request.activationId,
-          releaseId: "release-1",
-          control: { pendingSelection: { handoffReady: true } },
         };
       },
     },
@@ -763,7 +710,7 @@ test("armed candidate keeps supervised ownership after sealed shutdown failure",
   assert.deepEqual(exits, [EXPECTED_CAPSULE_SWITCH_EXIT_CODE]);
 });
 
-test("armed candidate does not report supervised relaunch when Host exit keeps failing", async () => {
+test("selected candidate does not report supervised relaunch when Host exit keeps failing", async () => {
   let exitAttempts = 0;
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
     appExit() {
@@ -779,13 +726,6 @@ test("armed candidate does not report supervised relaunch when Host exit keeps f
         return {
           activationId: request.activationId,
           releaseId: "release-1",
-        };
-      },
-      async armCandidate(request) {
-        return {
-          activationId: request.activationId,
-          releaseId: "release-1",
-          control: { pendingSelection: { handoffReady: true } },
         };
       },
     },
@@ -810,7 +750,7 @@ test("armed candidate does not report supervised relaunch when Host exit keeps f
   assert.equal(exitAttempts, 2);
 });
 
-test("arm failure leaves the source Host and app-server running", async () => {
+test("selection result mismatch leaves the source Host and app-server running", async () => {
   const exits = [];
   let handoffMarkers = 0;
   let shutdownCalls = 0;
@@ -826,16 +766,8 @@ test("arm failure leaves the source Host and app-server running", async () => {
       async selectCandidate(request) {
         return {
           activationId: request.activationId,
-          releaseId: "release-1",
-          control: {
-            pendingSelection: {
-              handoffReady: false,
-            },
-          },
+          releaseId: "release-other",
         };
-      },
-      async armCandidate() {
-        throw new Error("arm failed");
       },
     },
     async updateArtifacts() {
@@ -858,15 +790,15 @@ test("arm failure leaves the source Host and app-server running", async () => {
   });
 
   assert.equal(result.ok, false);
-  assert.match(result.reason, /arm failed/);
-  assert.equal(handoffMarkers, 1);
+  assert.match(result.reason, /does not match/);
+  assert.equal(handoffMarkers, 0);
   assert.equal(shutdownCalls, 0);
   assert.deepEqual(exits, []);
 });
 
-test("handoff marker failure stops before app-server shutdown and candidate arm", async () => {
+test("handoff marker failure exits after immediate selection ownership", async () => {
   const exits = [];
-  let armCalls = 0;
+  let shutdownCalls = 0;
   const lifecycle = createInstalledArtifactUpdateLifecycleAdapter({
     appExit(code) {
       exits.push(code);
@@ -882,18 +814,6 @@ test("handoff marker failure stops before app-server shutdown and candidate arm"
           releaseId: "release-1",
         };
       },
-      async armCandidate(request) {
-        armCalls += 1;
-        return {
-          activationId: request.activationId,
-          releaseId: "release-1",
-          control: {
-            pendingSelection: {
-              handoffReady: true,
-            },
-          },
-        };
-      },
     },
     async updateArtifacts() {
       return {
@@ -903,6 +823,7 @@ test("handoff marker failure stops before app-server shutdown and candidate arm"
       };
     },
     async gracefulShutdownAppServer() {
+      shutdownCalls += 1;
       return { ok: true };
     },
   });
@@ -913,10 +834,11 @@ test("handoff marker failure stops before app-server shutdown and candidate arm"
     },
   });
 
-  assert.equal(result.ok, false);
+  assert.equal(result.ok, true);
+  assert.equal(result.relaunching, true);
   assert.match(result.reason, /marker failed/);
-  assert.equal(armCalls, 0);
-  assert.deepEqual(exits, []);
+  assert.equal(shutdownCalls, 0);
+  assert.deepEqual(exits, [EXPECTED_CAPSULE_SWITCH_EXIT_CODE]);
 });
 
 test("selection failure removes only the unselected incoming candidate", async () => {
@@ -1062,20 +984,12 @@ test("selected candidate installs stable Computer Use helper from selected artif
             activationId: request.activationId,
             releaseId: `sha256:${"a".repeat(64)}`,
             control: {
-              pendingSelection: {
-                candidate: { root: selectedRoot },
-              },
-            },
-          };
-        },
-        async armCandidate(request) {
-          return {
-            activationId: request.activationId,
-            releaseId: `sha256:${"a".repeat(64)}`,
-            control: {
-              pendingSelection: {
-                candidate: { root: selectedRoot },
-                handoffReady: true,
+              selected: {
+                kind: "external",
+                capsule: {
+                  releaseId: `sha256:${"a".repeat(64)}`,
+                  root: selectedRoot,
+                },
               },
             },
           };
