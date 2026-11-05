@@ -4,6 +4,10 @@ use crate::installation_id::INSTALLATION_ID_FILENAME;
 use crate::session::SessionSettingsUpdate;
 use crate::session::tests::make_session_and_context;
 use crate::state_db_bridge::init_state_db;
+use crate::tasks::SessionTask;
+use crate::tasks::SessionTaskContext;
+use crate::TaskKind;
+use crate::TurnContext;
 use codex_agent_runtime::AgentMetadata;
 use codex_extension_api::empty_extension_registry;
 use codex_features::Feature;
@@ -53,9 +57,112 @@ use thread_store_api::AppendThreadItemsParams;
 use thread_store_api::ExternalLiveRestoreEligibility;
 use thread_store_api::ReadThreadParams;
 use thread_store_api::ResumeThreadParams;
+use tokio_util::sync::CancellationToken;
 use wiremock::MockServer;
 
 const TEST_INSTALLATION_ID: &str = "11111111-1111-4111-8111-111111111111";
+
+struct RuntimeRestartBlockingTask;
+
+impl SessionTask for RuntimeRestartBlockingTask {
+    fn kind(&self) -> TaskKind {
+        TaskKind::Regular
+    }
+
+    fn span_name(&self) -> &'static str {
+        "session_task.runtime_restart_blocking"
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        _session: Arc<SessionTaskContext>,
+        _ctx: Arc<TurnContext>,
+        _input: Vec<UserInput>,
+        cancellation_token: CancellationToken,
+    ) -> Option<String> {
+        cancellation_token.cancelled().await;
+        None
+    }
+}
+
+#[tokio::test]
+async fn duplicate_runtime_restart_prepare_does_not_claim_sealed_authority() {
+    let config = test_config().await;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    manager
+        .state
+        .restart_prepare_gate
+        .closed
+        .store(true, Ordering::Release);
+
+    let report = manager
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {
+            occurrence_id: "duplicate-occurrence".to_string(),
+            activation_id: "duplicate-activation".to_string(),
+            release_id: "duplicate-release".to_string(),
+            source_generation: r#"{"generation":0}"#.to_string(),
+        })
+        .await;
+
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Blocked,
+        report.status,
+    );
+    assert!(!report.sealed);
+    assert!(report.threads.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn runtime_restart_prepare_drain_timeout_is_unsealed_and_reopens_gate() {
+    let config = test_config().await;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let held_permit = Arc::clone(&manager.state.restart_prepare_gate.mutex)
+        .lock_owned()
+        .await;
+    let request = thread_service_api::RuntimeRestartPrepareRequest {
+        occurrence_id: "timeout-occurrence".to_string(),
+        activation_id: "timeout-activation".to_string(),
+        release_id: "timeout-release".to_string(),
+        source_generation: r#"{"generation":0}"#.to_string(),
+    };
+    let (report, ()) = tokio::join!(manager.prepare_runtime_restart(request), async {
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_secs(11)).await;
+    });
+    drop(held_permit);
+
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Blocked,
+        report.status,
+    );
+    assert!(!report.sealed);
+    assert!(report.threads.is_empty());
+    assert!(
+        !manager
+            .state
+            .restart_prepare_gate
+            .closed
+            .load(Ordering::Acquire),
+    );
+}
 
 fn thread_store_from_config(
     config: &Config,
@@ -2791,6 +2898,162 @@ async fn resumed_thread_keeps_paused_goal_paused() -> anyhow::Result<()> {
     );
 
     resumed.thread.shutdown_and_wait().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
+) -> anyhow::Result<()> {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let first = manager.start_thread(config.clone()).await?;
+    let mut second_config = config.clone();
+    second_config.cwd = temp_dir.path().join("second-project").abs();
+    std::fs::create_dir_all(&second_config.cwd).expect("create second project");
+    let second = manager.start_thread(second_config).await?;
+    let expected = [
+        (first.thread_id, "restart-turn-first"),
+        (second.thread_id, "restart-turn-second"),
+    ];
+    for (thread, (_, turn_id)) in [
+        (first.thread.clone(), expected[0]),
+        (second.thread.clone(), expected[1]),
+    ] {
+        let turn_context = thread
+            .codex
+            .session
+            .new_default_turn_with_sub_id(turn_id.to_string())
+            .await;
+        thread
+            .codex
+            .session
+            .start_task(turn_context, Vec::new(), RuntimeRestartBlockingTask)
+            .await;
+        assert_eq!(
+            thread.codex.session.active_turn_id().await.as_deref(),
+            Some(turn_id),
+        );
+    }
+
+    let report = manager
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {
+            occurrence_id: "occurrence-concurrent".to_string(),
+            activation_id: "activation-concurrent".to_string(),
+            release_id: "release-concurrent".to_string(),
+            source_generation: r#"{"generation":2}"#.to_string(),
+        })
+        .await;
+
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
+        report.status,
+    );
+    assert!(report.sealed);
+    for (thread_id, turn_id) in expected {
+        assert!(
+            report.threads.iter().any(|outcome| matches!(
+                outcome,
+                thread_service_api::RuntimeRestartThreadOutcome::Interrupted {
+                    thread_id: actual_thread_id,
+                    provider,
+                    turn_id: actual_turn_id,
+                } if *actual_thread_id == thread_id
+                    && provider == "native"
+                    && actual_turn_id == turn_id
+            )),
+            "missing exact interrupted outcome for thread {thread_id} turn {turn_id}",
+        );
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn runtime_restart_prepare_seals_partial_failure_with_sibling_interruption(
+) -> anyhow::Result<()> {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let failed = manager.start_thread(config.clone()).await?;
+    let mut interrupted_config = config.clone();
+    interrupted_config.cwd = temp_dir.path().join("interrupted-project").abs();
+    std::fs::create_dir_all(&interrupted_config.cwd).expect("create interrupted project");
+    let interrupted = manager.start_thread(interrupted_config).await?;
+    failed.thread.shutdown_and_wait().await?;
+    let interrupted_turn_id = "restart-turn-surviving-sibling";
+    let turn_context = interrupted
+        .thread
+        .codex
+        .session
+        .new_default_turn_with_sub_id(interrupted_turn_id.to_string())
+        .await;
+    interrupted
+        .thread
+        .codex
+        .session
+        .start_task(turn_context, Vec::new(), RuntimeRestartBlockingTask)
+        .await;
+
+    let report = manager
+        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {
+            occurrence_id: "occurrence-partial".to_string(),
+            activation_id: "activation-partial".to_string(),
+            release_id: "release-partial".to_string(),
+            source_generation: r#"{"generation":3}"#.to_string(),
+        })
+        .await;
+
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Blocked,
+        report.status,
+    );
+    assert!(report.sealed);
+    assert!(report.threads.iter().any(|outcome| matches!(
+        outcome,
+        thread_service_api::RuntimeRestartThreadOutcome::Failed {
+            thread_id,
+            provider,
+            ..
+        } if *thread_id == failed.thread_id && provider == "native"
+    )));
+    assert!(report.threads.iter().any(|outcome| matches!(
+        outcome,
+        thread_service_api::RuntimeRestartThreadOutcome::Interrupted {
+            thread_id,
+            provider,
+            turn_id,
+        } if *thread_id == interrupted.thread_id
+            && provider == "native"
+            && turn_id == interrupted_turn_id
+    )));
+
     Ok(())
 }
 

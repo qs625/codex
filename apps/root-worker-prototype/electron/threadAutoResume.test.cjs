@@ -15,10 +15,10 @@ const {
   createJsonAutoResumeStateStore,
   createThreadAutoResumeCoordinator,
   deliverRestartParticipantsSettled,
-  hasTerminalRuntimeRestartOutcome,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
   mergeAutoResumeResults,
+  participantsFromSealedPrepareReport,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
@@ -188,6 +188,188 @@ test("sealed participant recovery starts every delivery concurrently and settles
       message: "participant-2 durable send failed",
     },
   ]);
+});
+
+test("sealed prepare report is the only participant recovery authority", async () => {
+  const participants = participantsFromSealedPrepareReport(
+      {
+        status: "prepared",
+        sealed: true,
+        threads: [
+          {
+            status: "interrupted",
+            threadId: "requester",
+            provider: "native",
+            turnId: "requester-turn",
+          },
+          {
+            status: "interrupted",
+            threadId: "participant-a",
+            provider: "native",
+            turnId: "turn-a",
+          },
+          {
+            status: "interrupted",
+            threadId: "participant-b",
+            provider: "native",
+            turnId: "turn-b",
+          },
+          {
+            status: "no_active_turn",
+            threadId: "waiting-before-restart",
+            provider: "native",
+          },
+          {
+            status: "failed",
+            threadId: "failed-before-restart",
+            provider: "native",
+            message: "prepare submit failed",
+          },
+        ],
+      },
+      ["requester"],
+    );
+  assert.deepEqual(
+    participants,
+    [
+      { threadId: "participant-a", turnId: "turn-a" },
+      { threadId: "participant-b", turnId: "turn-b" },
+    ],
+  );
+  assert.deepEqual(
+    participantsFromSealedPrepareReport(
+      {
+        status: "prepared",
+        sealed: true,
+        threads: [
+          {
+            status: "no_active_turn",
+            threadId: "final-before-restart",
+            provider: "native",
+          },
+        ],
+      },
+      [],
+    ),
+    [],
+  );
+  const delivered = [];
+  const result = await deliverRestartParticipantsSettled({
+    autoResumeCoordinator: {
+      async deliverRestartParticipantRecovery(participant) {
+        delivered.push(participant);
+        return { delivered: true, threadId: participant.threadId };
+      },
+    },
+    participants,
+    recoveryOccurrenceId: "runtime-restart:r1",
+  });
+  assert.deepEqual(delivered, [
+    {
+      threadId: "participant-a",
+      turnId: "turn-a",
+      recoveryOccurrenceId: "runtime-restart:r1",
+    },
+    {
+      threadId: "participant-b",
+      turnId: "turn-b",
+      recoveryOccurrenceId: "runtime-restart:r1",
+    },
+  ]);
+  assert.deepEqual(result.resumedThreadIds, [
+    "participant-a",
+    "participant-b",
+  ]);
+});
+
+test("malformed historical interrupted participants fail retryably without invented ids", () => {
+  assert.throws(
+    () =>
+      participantsFromSealedPrepareReport({
+        status: "prepared",
+        sealed: true,
+        threads: [
+          {
+            status: "interrupted",
+            threadId: "participant-a",
+            provider: "native",
+          },
+        ],
+      }),
+    (error) => {
+      assert.equal(
+        error.reason,
+        "runtime_restart_participant_recovery_failed",
+      );
+      assert.deepEqual(error.failedThreadIds, ["participant-a"]);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      participantsFromSealedPrepareReport({
+        status: "prepared",
+        sealed: true,
+        threads: [
+          {
+            status: "interrupted",
+            provider: "native",
+            turnId: "turn-without-thread",
+          },
+        ],
+      }),
+    (error) => {
+      assert.equal(
+        error.reason,
+        "runtime_restart_participant_recovery_failed",
+      );
+      assert.deepEqual(error.failedThreadIds, []);
+      return true;
+    },
+  );
+  for (const prepareReport of [
+    { status: "prepared", sealed: true, threads: null },
+    {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "unknown",
+          threadId: "participant-unknown",
+          provider: "native",
+        },
+      ],
+    },
+    {
+      status: "prepared",
+      sealed: true,
+      threads: [
+        {
+          status: "interrupted",
+          threadId: "participant-duplicate",
+          provider: "native",
+          turnId: "turn-1",
+        },
+        {
+          status: "interrupted",
+          threadId: "participant-duplicate",
+          provider: "native",
+          turnId: "turn-2",
+        },
+      ],
+    },
+  ]) {
+    assert.throws(
+      () => participantsFromSealedPrepareReport(prepareReport),
+      (error) => {
+        assert.equal(
+          error.reason,
+          "runtime_restart_participant_recovery_failed",
+        );
+        return true;
+      },
+    );
+  }
 });
 
 test("durable requester sender uses the effective notification turn for active steer", async () => {
@@ -500,139 +682,6 @@ test("general fanout excludes requester even when requester is active running", 
 
   assert.deepEqual(result.resumedThreadIds, ["other-active"]);
   assert.deepEqual(sent, ["other-active"]);
-});
-
-test("terminal requester outcome still fans out to other eligible listed and loaded threads", async () => {
-  const sent = [];
-  const snapshots = new Map(
-    [
-      projectRootThread({ id: "requester", updatedAt: 5 }),
-      projectRootThread({ id: "listed-active", updatedAt: 4 }),
-      projectRootThread({
-        id: "listed-final",
-        updatedAt: 3,
-        lifecycleStatus: { type: "final", result: { type: "completed" } },
-      }),
-      projectRootThread({
-        id: "loaded-subagent",
-        updatedAt: 2,
-        parentThreadId: "listed-active",
-        threadSource: "subagent",
-      }),
-    ].map((thread) => [thread.id, thread]),
-  );
-  const coordinator = createThreadAutoResumeCoordinator({
-    readThread: async (threadId) => ({ thread: snapshots.get(threadId) }),
-    subscribeThread: async () => {},
-    sendResumeInput: async (thread) => sent.push(thread.id),
-    stateStore: { has: async () => false, mark: async () => {} },
-  });
-  const expectedRestart = {
-    ...runtimeRestartRecovery(["requester"], "restart-1"),
-    recoveryOutcomes: [{ kind: "selected_current" }],
-  };
-
-  assert.equal(hasTerminalRuntimeRestartOutcome(expectedRestart), true);
-  const result = await runRuntimeRecoveryFanout({
-    autoResumeCoordinator: coordinator,
-    expectedRestart,
-    listedThreads: [
-      snapshots.get("requester"),
-      snapshots.get("listed-active"),
-      snapshots.get("listed-final"),
-    ],
-    listLoadedThreadIds: async () => ["loaded-subagent"],
-  });
-
-  assert.deepEqual(result.resumedThreadIds, [
-    "listed-active",
-    "loaded-subagent",
-  ]);
-  assert.deepEqual(sent, ["listed-active", "loaded-subagent"]);
-});
-
-test("generic fanout excludes exact and retryable interrupted participants", async () => {
-  const occurrenceId = "runtime-restart:restart-1";
-  const completed = new Set();
-  const genericSends = [];
-  const participantSends = [];
-  const snapshots = new Map(
-    [
-      projectRootThread({ id: "participant-complete", updatedAt: 4 }),
-      projectRootThread({ id: "participant-retry", updatedAt: 3 }),
-      projectRootThread({ id: "other-active", updatedAt: 2 }),
-    ].map((thread) => [thread.id, thread]),
-  );
-  const coordinator = createThreadAutoResumeCoordinator({
-    readThread: async (threadId) => ({ thread: snapshots.get(threadId) }),
-    subscribeThread: async () => {},
-    sendResumeInput: async (thread) => {
-      if (thread.id === "participant-complete") {
-        participantSends.push(thread.id);
-      } else {
-        genericSends.push(thread.id);
-      }
-    },
-    stateStore: {
-      has: async (key) => completed.has(key),
-      mark: async (key) => completed.add(key),
-    },
-  });
-  await coordinator.deliverRestartParticipantRecovery({
-    threadId: "participant-complete",
-    turnId: "turn-1",
-    recoveryOccurrenceId: occurrenceId,
-  });
-  const expectedRestart = {
-    ...runtimeRestartRecovery(["requester"], "restart-1"),
-    recoveryOutcomes: [
-      {
-        kind: "participant_recovery_failed",
-        retryable: true,
-        failedThreadIds: ["participant-retry"],
-        outcomeProof: { kind: "selected_current" },
-      },
-    ],
-  };
-
-  assert.equal(hasTerminalRuntimeRestartOutcome(expectedRestart), true);
-  const result = await runRuntimeRecoveryFanout({
-    autoResumeCoordinator: coordinator,
-    expectedRestart,
-    listedThreads: [...snapshots.values()],
-  });
-
-  assert.deepEqual(participantSends, ["participant-complete"]);
-  assert.deepEqual(genericSends, ["other-active"]);
-  assert.deepEqual(result.resumedThreadIds, ["other-active"]);
-  assert.deepEqual(result.skippedThreadIds, ["participant-complete"]);
-});
-
-test("retryable launcher proof does not authorize generic fanout", () => {
-  assert.equal(
-    hasTerminalRuntimeRestartOutcome({
-      recoveryOutcomes: [{ kind: "mismatch", retryable: true }],
-    }),
-    false,
-  );
-  assert.equal(
-    hasTerminalRuntimeRestartOutcome({
-      recoveryOutcomes: [{ kind: "proof_unavailable", retryable: true }],
-    }),
-    false,
-  );
-  assert.equal(
-    hasTerminalRuntimeRestartOutcome({
-      recoveryOutcomes: [{ kind: "fallback" }],
-    }),
-    true,
-  );
-  assert.equal(
-    hasTerminalRuntimeRestartOutcome({
-      recoveryOutcomes: [{ kind: "failed" }],
-    }),
-    true,
-  );
 });
 
 test("a requester listed as an interrupted participant receives only requester recovery", async () => {

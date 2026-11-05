@@ -283,44 +283,13 @@ async function runRuntimeRecoveryFanout({
       ? expectedRestart.expectedThreadIds
       : [],
   );
-  const participantThreadIds = new Set(
-    (expectedRestart?.recoveryOutcomes ?? []).flatMap((outcome) =>
-      outcome?.kind === "participant_recovery_failed" &&
-      Array.isArray(outcome.failedThreadIds)
-        ? outcome.failedThreadIds
-        : [],
-    ),
-  );
   return autoResumeCoordinator.runAfterRuntimeRestartRecovery({
     hasDurableRestartRecovery,
     recoveryOccurrenceId,
     threads: recoveryThreads.filter(
-      (thread) =>
-        !requesterThreadIds.has(thread?.id) &&
-        !participantThreadIds.has(thread?.id),
+      (thread) => !requesterThreadIds.has(thread?.id),
     ),
     expectedRestart,
-  });
-}
-
-function hasTerminalRuntimeRestartOutcome(expectedRestart) {
-  const outcomes = Array.isArray(expectedRestart?.recoveryOutcomes)
-    ? expectedRestart.recoveryOutcomes
-    : [];
-  return outcomes.some((outcome) => {
-    if (
-      outcome?.kind === "selected_current" ||
-      outcome?.kind === "fallback" ||
-      outcome?.kind === "failed"
-    ) {
-      return true;
-    }
-    return (
-      outcome?.kind === "participant_recovery_failed" &&
-      hasTerminalRuntimeRestartOutcome({
-        recoveryOutcomes: [outcome.outcomeProof],
-      })
-    );
   });
 }
 
@@ -441,6 +410,83 @@ async function deliverRestartParticipantsSettled({
     errors,
     focusThreadId: resumedThreadIds[0] ?? null,
   };
+}
+
+function participantsFromSealedPrepareReport(
+  prepareReport,
+  requesterThreadIds = [],
+) {
+  if (prepareReport?.sealed !== true) {
+    return [];
+  }
+  if (
+    prepareReport.status !== "prepared" &&
+    prepareReport.status !== "blocked"
+  ) {
+    const error = new Error(
+      "sealed runtime restart prepare report has an invalid status",
+    );
+    error.reason = "runtime_restart_participant_recovery_failed";
+    error.failedThreadIds = [];
+    throw error;
+  }
+  if (!Array.isArray(prepareReport?.threads)) {
+    const error = new Error(
+      "sealed runtime restart prepare report has invalid participant outcomes",
+    );
+    error.reason = "runtime_restart_participant_recovery_failed";
+    error.failedThreadIds = [];
+    throw error;
+  }
+  const interruptedOutcomes = [];
+  const seenThreadIds = new Set();
+  for (const outcome of prepareReport.threads) {
+    const status =
+      typeof outcome?.status === "string" ? outcome.status.trim() : "";
+    const threadId =
+      typeof outcome?.threadId === "string" ? outcome.threadId.trim() : "";
+    const provider =
+      typeof outcome?.provider === "string" ? outcome.provider.trim() : "";
+    const turnId =
+      typeof outcome?.turnId === "string" ? outcome.turnId.trim() : "";
+    const message =
+      typeof outcome?.message === "string" ? outcome.message.trim() : "";
+    const knownStatus =
+      status === "interrupted" ||
+      status === "no_active_turn" ||
+      status === "unsupported_external" ||
+      status === "failed";
+    const validShape =
+      knownStatus &&
+      threadId &&
+      provider &&
+      !seenThreadIds.has(threadId) &&
+      (status !== "interrupted" || (provider === "native" && turnId)) &&
+      (status !== "failed" || message);
+    if (!validShape) {
+      const error = new Error(
+        "sealed runtime restart prepare report has invalid participant outcomes",
+      );
+      error.reason = "runtime_restart_participant_recovery_failed";
+      error.failedThreadIds = threadId ? [threadId] : [];
+      throw error;
+    }
+    seenThreadIds.add(threadId);
+    if (status === "interrupted") {
+      interruptedOutcomes.push({ threadId, turnId });
+    }
+  }
+  const requesterIds = new Set(requesterThreadIds);
+  const participants = new Map();
+  for (const outcome of interruptedOutcomes) {
+    if (!requesterIds.has(outcome.threadId)) {
+      participants.set(outcome.threadId, outcome.turnId);
+    }
+  }
+  return [...participants].map(([threadId, turnId]) => ({
+    threadId,
+    turnId,
+  }));
 }
 
 function hasDurableRuntimeRestartRecovery({
@@ -821,10 +867,10 @@ module.exports = {
   createThreadAutoResumeCoordinator,
   deliverRestartParticipantsSettled,
   hasDurableRuntimeRestartRecovery,
-  hasTerminalRuntimeRestartOutcome,
   isAutoResumeTargetLifecycleStatus,
   isAutoResumeEligibleThread,
   mergeAutoResumeResults,
+  participantsFromSealedPrepareReport,
   pickAutoResumeCandidates,
   runRuntimeRecoveryFanout,
   scheduleRuntimeRecoveryFanoutRetries,
