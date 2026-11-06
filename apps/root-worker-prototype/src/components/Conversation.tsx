@@ -2149,6 +2149,7 @@ function getToolIcon(category: NonNullable<ConversationEntry["toolCategory"]>) {
       return <ShareIcon />;
     case "workflow":
       return <BranchIcon />;
+    case "system":
     case "external":
     default:
       return <CodeIcon />;

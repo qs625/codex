@@ -155,6 +155,27 @@ function initializationToolsEntry(
   };
 }
 
+test("system tool rows retain the existing generic code icon presentation", () => {
+  const entry: ConversationEntry = {
+    id: "recovery-1",
+    kind: "event",
+    author: "/self",
+    role: "system",
+    text: "Model stream recovered.",
+    timestamp: "09:41",
+    attachments: [],
+    toolName: "Model stream recovery",
+    toolStatus: "completed",
+    toolCategory: "system",
+  };
+  assert.equal(
+    renderToStaticMarkup(<ToolRow entries={[entry]} isOpen />),
+    renderToStaticMarkup(
+      <ToolRow entries={[{ ...entry, toolCategory: "external" }]} isOpen />,
+    ),
+  );
+});
+
 test("image generation tool row keeps generated payload out of the v3 group", () => {
   const entry: ConversationEntry = {
     id: "image-call-1",
