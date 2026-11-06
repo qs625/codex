@@ -43,6 +43,10 @@ separately below. Full evidence, migration history and isolated test limitations
     Wire roundtrip, filesystem focused and debug app-server planned.
     Capacity gate2.5GiB resolved by PM deleting only idle tracked-clean dev3
     target/debug/incremental (5.1G apparent); actual free6.1GiB. No other deletion.
+    Protocol2/exec filesystem47 PASS. app-server fs compile hit real ENOSPC,
+    original /tmp/dev2-filesystem-app-fs.log retained (no tests ran).
+    PM then removed only idle tracked-clean dev target/debug/incremental
+    (19G apparent), free215MiB→15GiB; owner retry same fs command/new log then build.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
