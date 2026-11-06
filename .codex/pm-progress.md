@@ -26,6 +26,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `search-related-context-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: renderer lib conversationSearch/relatedThreadContext and direct callers
+  base_commit: `df1a6ed97`
+  status: auditing
+  next_action: check historical exclusions, inventory old output/duplicate conversion
+  validation: preserve search inputs/reference identity/history display context and order
+  commit: none
+
+- id: `compact-api-boundary-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: compact-service-api and direct host adapters
+  base_commit: `df1a6ed97`
+  status: auditing
+  next_action: historical exclusion check and unused facade/DTO/error inventory
+  validation: preserve triggers/manual-auto/provider recovery/history/token liveness
+  commit: none
+
+- id: `network-proxy-api-boundary-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: network-proxy-api and direct adapters/callers
+  base_commit: `df1a6ed97`
+  status: auditing
+  next_action: historical exclusion check and API/duplicate authority inventory
+  validation: preserve auth/approval/host safety gates, environment and proxy lifecycle
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
