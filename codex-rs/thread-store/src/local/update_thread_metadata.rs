@@ -254,17 +254,21 @@ async fn apply_metadata_update(
             if let Some(name) = patch.name {
                 metadata.title = name.unwrap_or_default();
             }
-            if let Some(model_provider) = patch.model_provider {
-                metadata.model_provider = model_provider;
-            }
-            if let Some(model) = patch.model {
-                metadata.model = Some(model);
-            }
-            if let Some(reasoning_effort) = patch.reasoning_effort {
-                metadata.reasoning_effort = Some(reasoning_effort);
-            }
             if let Some(run_config) = patch.run_config {
+                metadata.model_provider = run_config.model_provider.clone();
+                metadata.model = Some(run_config.model.clone());
+                metadata.reasoning_effort = run_config.reasoning_effort;
                 metadata.run_config = Some(run_config);
+            } else {
+                if let Some(model_provider) = patch.model_provider {
+                    metadata.model_provider = model_provider;
+                }
+                if let Some(model) = patch.model {
+                    metadata.model = Some(model);
+                }
+                if let Some(reasoning_effort) = patch.reasoning_effort {
+                    metadata.reasoning_effort = Some(reasoning_effort);
+                }
             }
             if let Some(created_at) = patch.created_at {
                 metadata.created_at = created_at;
@@ -1711,6 +1715,56 @@ mod tests {
             .await
             .expect("thread memory mode should be readable");
         assert_eq!(memory_mode.as_deref(), Some("disabled"));
+    }
+
+    #[tokio::test]
+    async fn run_config_patch_atomically_repairs_model_provider_and_effort() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3_051);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-35-00", uuid).expect("session file");
+        let run_config = protocol::protocol::ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            service_tier: None,
+        };
+
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    model: Some("wrong-model".to_string()),
+                    model_provider: Some("openai".to_string()),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+                    run_config: Some(run_config.clone()),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("atomic run config patch should apply");
+
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state read should succeed")
+            .expect("thread metadata should exist");
+        assert_eq!(metadata.model.as_deref(), Some("deepseek-flash"));
+        assert_eq!(metadata.model_provider, "deepseek");
+        assert_eq!(
+            metadata.reasoning_effort,
+            Some(protocol::openai_models::ReasoningEffort::Low)
+        );
+        assert_eq!(metadata.run_config, Some(run_config));
     }
 
     #[tokio::test]

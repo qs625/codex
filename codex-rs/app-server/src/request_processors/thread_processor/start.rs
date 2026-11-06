@@ -859,7 +859,7 @@ impl ThreadRequestProcessor {
                 &mut request_overrides,
                 &mut typesafe_overrides,
             )
-            .await;
+            .await?;
         let mut resume_agent_metadata = resume_source_thread
             .as_ref()
             .and_then(|thread| {
@@ -1032,6 +1032,9 @@ impl ThreadRequestProcessor {
                 let config_snapshot = live_snapshot.config_snapshot;
                 thread.thread_source = config_snapshot.thread_source.map(Into::into);
                 overlay_live_root_agent_metadata(&mut thread, &config_snapshot);
+                thread.model = Some(config_snapshot.model.clone());
+                thread.model_provider = config_snapshot.model_provider_id.clone();
+                thread.reasoning_effort = config_snapshot.reasoning_effort;
 
                 self.thread_watch_manager
                     .upsert_thread(thread.clone())
@@ -1124,23 +1127,31 @@ impl ThreadRequestProcessor {
         thread_history: &InitialHistory,
         request_overrides: &mut Option<HashMap<String, serde_json::Value>>,
         typesafe_overrides: &mut ConfigOverrides,
-    ) -> Option<ThreadMetadata> {
+    ) -> Result<Option<ThreadMetadata>, JSONRPCErrorError> {
         let InitialHistory::Resumed(resumed_history) = thread_history else {
-            return None;
+            return Ok(None);
         };
-        let state_db_ctx = self.state_db.clone()?;
+        let Some(state_db_ctx) = self.state_db.clone() else {
+            return Ok(None);
+        };
         let mut persisted_metadata = state_db_ctx
             .get_thread(resumed_history.conversation_id)
             .await
             .ok()
-            .flatten()?;
-        merge_persisted_resume_metadata_from_history(
+            .flatten();
+        let Some(metadata) = persisted_metadata.as_mut() else {
+            return Ok(None);
+        };
+        let reconciled = merge_persisted_resume_metadata_from_history(
             request_overrides,
             typesafe_overrides,
-            &mut persisted_metadata,
+            metadata,
             thread_history,
         );
-        Some(persisted_metadata)
+        if reconciled {
+            persist_reconciled_thread_run_config(&self.thread_store, metadata).await?;
+        }
+        Ok(persisted_metadata)
     }
 
     pub(super) async fn resume_running_thread(
@@ -1499,12 +1510,16 @@ impl ThreadRequestProcessor {
             /*developer_instructions*/ None, /*personality*/ None,
         );
         if let Some(persisted_metadata) = persisted_metadata.as_mut() {
-            merge_persisted_resume_metadata_from_history(
+            let reconciled = merge_persisted_resume_metadata_from_history(
                 &mut request_overrides,
                 &mut typesafe_overrides,
                 persisted_metadata,
                 &thread_history,
             );
+            if reconciled {
+                persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
+                    .await?;
+            }
         }
 
         let config = load_resume_config_for_agent_role(

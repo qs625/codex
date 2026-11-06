@@ -369,14 +369,18 @@ mod thread_processor_behavior_tests {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
 
-        merge_persisted_resume_metadata_from_history(
+        let reconciled = merge_persisted_resume_metadata_from_history(
             &mut request_overrides,
             &mut typesafe_overrides,
             &mut metadata,
             &history,
         );
 
-        assert_eq!(metadata.run_config, Some(latest));
+        assert!(reconciled);
+        assert_eq!(metadata.run_config, Some(latest.clone()));
+        assert_eq!(metadata.model.as_deref(), Some(latest.model.as_str()));
+        assert_eq!(metadata.model_provider, latest.model_provider);
+        assert_eq!(metadata.reasoning_effort, latest.reasoning_effort);
         assert_eq!(typesafe_overrides.model, Some("latest".to_string()));
         assert_eq!(
             request_overrides,
@@ -2038,8 +2042,7 @@ mod thread_processor_behavior_tests {
             },
             ThreadItem::InjectedContext { sections, .. },
             ThreadItem::AgentMessage {
-                text: post_compact,
-                ..
+                text: post_compact, ..
             },
         ] = turns[0].items.as_slice()
         else {
@@ -2882,6 +2885,193 @@ mod thread_processor_behavior_tests {
             Some(HashMap::from([(
                 "model_reasoning_effort".to_string(),
                 serde_json::Value::String("high".to_string()),
+            )]))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_repairs_replayed_stale_projection() -> Result<()> {
+        let mut request_overrides = Some(HashMap::from([(
+            "model_reasoning_effort".to_string(),
+            serde_json::Value::String("low".to_string()),
+        )]));
+        let mut typesafe_overrides = ConfigOverrides {
+            model: Some("deepseek-flash".to_string()),
+            model_provider: Some("openai".to_string()),
+            ..Default::default()
+        };
+        let mut persisted_metadata =
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+        persisted_metadata.model_provider = "openai".to_string();
+        persisted_metadata.run_config = Some(ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        });
+
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &persisted_metadata,
+        );
+
+        assert_eq!(typesafe_overrides.model.as_deref(), Some("deepseek-flash"));
+        assert_eq!(
+            typesafe_overrides.model_provider.as_deref(),
+            Some("deepseek")
+        );
+        assert_eq!(typesafe_overrides.service_tier, Some(None));
+        assert_eq!(
+            request_overrides,
+            Some(HashMap::from([(
+                "model_reasoning_effort".to_string(),
+                serde_json::Value::String("low".to_string()),
+            )]))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_preserves_provider_only_override() -> Result<()> {
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides {
+            model_provider: Some("openai".to_string()),
+            ..Default::default()
+        };
+        let mut persisted_metadata =
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+        persisted_metadata.model_provider = "openai".to_string();
+        persisted_metadata.run_config = Some(ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        });
+
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &persisted_metadata,
+        );
+
+        assert_eq!(typesafe_overrides.model, None);
+        assert_eq!(typesafe_overrides.model_provider.as_deref(), Some("openai"));
+        assert_eq!(typesafe_overrides.service_tier, None);
+        assert_eq!(request_overrides, None);
+        Ok(())
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_preserves_model_only_override() -> Result<()> {
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides {
+            model: Some("deepseek-flash".to_string()),
+            ..Default::default()
+        };
+        let mut persisted_metadata =
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+        persisted_metadata.model_provider = "openai".to_string();
+        persisted_metadata.run_config = Some(ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        });
+
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &persisted_metadata,
+        );
+
+        assert_eq!(typesafe_overrides.model.as_deref(), Some("deepseek-flash"));
+        assert_eq!(typesafe_overrides.model_provider, None);
+        assert_eq!(typesafe_overrides.service_tier, None);
+        assert_eq!(request_overrides, None);
+        Ok(())
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_preserves_different_explicit_effort() -> Result<()> {
+        let mut request_overrides = Some(HashMap::from([(
+            "model_reasoning_effort".to_string(),
+            serde_json::Value::String("high".to_string()),
+        )]));
+        let mut typesafe_overrides = ConfigOverrides {
+            model: Some("deepseek-flash".to_string()),
+            model_provider: Some("openai".to_string()),
+            ..Default::default()
+        };
+        let mut persisted_metadata =
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+        persisted_metadata.model_provider = "openai".to_string();
+        persisted_metadata.run_config = Some(ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        });
+
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &persisted_metadata,
+        );
+
+        assert_eq!(typesafe_overrides.model.as_deref(), Some("deepseek-flash"));
+        assert_eq!(typesafe_overrides.model_provider.as_deref(), Some("openai"));
+        assert_eq!(typesafe_overrides.service_tier, None);
+        assert_eq!(
+            request_overrides,
+            Some(HashMap::from([(
+                "model_reasoning_effort".to_string(),
+                serde_json::Value::String("high".to_string()),
+            )]))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn merge_persisted_resume_metadata_preserves_different_explicit_service_tier() -> Result<()> {
+        let mut request_overrides = Some(HashMap::from([(
+            "model_reasoning_effort".to_string(),
+            serde_json::Value::String("low".to_string()),
+        )]));
+        let mut typesafe_overrides = ConfigOverrides {
+            model: Some("deepseek-flash".to_string()),
+            model_provider: Some("openai".to_string()),
+            service_tier: Some(Some("priority".to_string())),
+            ..Default::default()
+        };
+        let mut persisted_metadata =
+            test_thread_metadata(Some("deepseek-flash"), Some(ReasoningEffort::Low))?;
+        persisted_metadata.model_provider = "openai".to_string();
+        persisted_metadata.run_config = Some(ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        });
+
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &persisted_metadata,
+        );
+
+        assert_eq!(typesafe_overrides.model.as_deref(), Some("deepseek-flash"));
+        assert_eq!(typesafe_overrides.model_provider.as_deref(), Some("openai"));
+        assert_eq!(
+            typesafe_overrides.service_tier,
+            Some(Some("priority".to_string()))
+        );
+        assert_eq!(
+            request_overrides,
+            Some(HashMap::from([(
+                "model_reasoning_effort".to_string(),
+                serde_json::Value::String("low".to_string()),
             )]))
         );
         Ok(())

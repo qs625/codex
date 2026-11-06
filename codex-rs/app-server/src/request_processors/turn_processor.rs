@@ -7,6 +7,7 @@ use crate::request_processors::thread_processor::load_resume_config_for_agent_ro
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_history;
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
+use crate::request_processors::thread_processor::persist_reconciled_thread_run_config;
 use crate::request_processors::thread_processor::restore_persisted_display_turns_from_rollout_items;
 use crate::request_processors::thread_processor::stored_thread_root_agent_metadata_with_persisted;
 use crate::request_processors::thread_processor::stored_thread_session_source_with_agent_metadata;
@@ -1048,12 +1049,16 @@ impl TurnRequestProcessor {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         if let Some(persisted_metadata) = persisted_metadata.as_mut() {
-            merge_persisted_resume_metadata_from_history(
+            let reconciled = merge_persisted_resume_metadata_from_history(
                 &mut request_overrides,
                 &mut typesafe_overrides,
                 persisted_metadata,
                 &thread_history,
             );
+            if reconciled {
+                persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
+                    .await?;
+            }
         }
 
         let config = load_resume_config_for_agent_role(
