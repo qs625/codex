@@ -30,13 +30,13 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: conversation.ts, conversationUserInput.ts and related existing tests
   base_commit: `8c5cbd5c6`
-  status: implementation_in_progress
-  next_action: parse annotations once per original input index, construct/format
-    ordinary entries once; fixed reviewer PASS then focused tests/Vite build.
-    Preserve raw Inspect, provenance, chronology/ids and all legacy/malformed guards.
-  validation: PM verified batch+per-item parser duplication and double summary
-    formatting in buildUserMessageEntries. No API/schema/UI behavior expansion.
-  commit: none
+  status: merged_pending_capsule_delivery
+  pending_capsule_delivery: true
+  next_action: batch complete Capsule with MCP cleanup then installed self-debug.
+  validation: fixed reviewer Final PASS; focused three files 204/204 and Vite
+    production build PASS. PM inspected diff; raw Inspect/provenance, chronology/
+    ids, malformed and legacy compatibility preserved. Only two production files.
+  commit: `1e92ffe5a04bbf59ffad1254c864bfb89f356f98` merged canonical
 
 - id: `code-health-backend-audit`
   owner: `owner_dev_3`
@@ -63,15 +63,30 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: controlled same-release restart
   files: runtime-launcher supervisor and existing logs
   base_commit: `c999b2ace`
-  status: dispatched
+  status: blocked_stable_shell_delivery
   next_action: root cause confirmed: Host controlled exit0 + release-only
     supervision classification makes same-release restart unexpected.
-    Read-only audit of supported stable Launcher update and version compatibility
-    before implementing reserved-exit-code contract; no half-migration install.
+    Existing App/DMG producer supports whole-shell replacement; Capsule producer
+    cannot update running Launcher. Defer implementation until coordinated shell
+    install/session exit is in scope; no unsigned binary overwrite or half-migration.
   validation: user-requested repeat reproduces supervisor_retry/exit-status-0
     at 17:48:58.706Z. Control 548478, payload 47838, app-server 47846.
     Four Done statuses and event counts again unchanged; active /self resumed.
     Evidence in fixed-writer-verification archive and repeat before/after captures.
+  commit: none
+
+- id: `code-health-model-config-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch (read-only)
+  task_type: refactor_discovery
+  depends_on: none
+  files: model-service/config error and validation ownership
+  base_commit: `8c5cbd5c6`
+  status: dispatched
+  next_action: propose at most one proven coherent tranche; exclude catalog,
+    DeepSeek, retry state machines and other owners' files. No implementation yet.
+  validation: caller/authority evidence and behavior-preservation regression matrix.
   commit: none
 
 - id: `inter-agent-directionality-annotation-design`
