@@ -261,6 +261,7 @@ pub trait CodeModeTurnHost: Send + Sync {
     fn invoke_tool(
         &self,
         invocation: CodeModeNestedToolCall,
+        cancellation: CodeModeBoxFuture<'static, ()>,
     ) -> CodeModeBoxResultFuture<'_, JsonValue>;
 
     fn notify(
@@ -291,7 +292,12 @@ pub trait CodeModeRuntimeService: Send + Sync {
 
     fn allocate_cell_id(&self) -> String;
 
-    fn execute(&self, request: ExecuteRequest) -> CodeModeBoxResultFuture<'_, RuntimeResponse>;
+    /// Keep cancellation attached to the cell until it exits, including after a yield.
+    fn execute(
+        &self,
+        request: ExecuteRequest,
+        cancellation: CodeModeBoxFuture<'static, ()>,
+    ) -> CodeModeBoxResultFuture<'_, RuntimeResponse>;
 
     fn wait(&self, request: WaitRequest) -> CodeModeBoxResultFuture<'_, WaitOutcome>;
 
@@ -336,7 +342,11 @@ impl CodeModeRuntimeService for DisabledCodeModeRuntimeService {
         "disabled".to_string()
     }
 
-    fn execute(&self, _request: ExecuteRequest) -> CodeModeBoxResultFuture<'_, RuntimeResponse> {
+    fn execute(
+        &self,
+        _request: ExecuteRequest,
+        _cancellation: CodeModeBoxFuture<'static, ()>,
+    ) -> CodeModeBoxResultFuture<'_, RuntimeResponse> {
         Box::pin(async { Err("code-mode runtime is not available".to_string()) })
     }
 

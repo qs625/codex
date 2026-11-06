@@ -1365,8 +1365,9 @@ impl ThreadContextCapability for Session {
     fn code_mode_execute(
         &self,
         request: ExecuteRequest,
+        cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
     ) -> SessionCapabilityFuture<'_, Result<RuntimeResponse, String>> {
-        Box::pin(async move { Session::code_mode_execute(self, request).await })
+        Box::pin(async move { Session::code_mode_execute(self, request, cancellation).await })
     }
 
     fn code_mode_wait(

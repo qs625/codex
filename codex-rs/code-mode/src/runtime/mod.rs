@@ -58,11 +58,12 @@ pub enum WaitToPendingOutcome {
 
 #[derive(Debug)]
 pub(crate) enum TurnMessage {
-    ToolCall(CodeModeNestedToolCall),
+    ToolCall(CodeModeNestedToolCall, tokio_util::sync::CancellationToken),
     Notify {
         cell_id: String,
         call_id: String,
         text: String,
+        cancellation: tokio_util::sync::CancellationToken,
     },
 }
 
