@@ -42,27 +42,31 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `type-boundary-conversation-audit`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current read-only
-  task_type: refactor_discovery
+  branch: `fix/display-fact-type-boundaries`
+  task_type: type_repair_and_bounded_bugfix
   depends_on: provider view merged
   files: conversation.ts, relatedThreadContext.ts and relevant type callers
   base_commit: `2291c1f47`
-  status: dispatched
-  next_action: 审计system kind/raw Inspect类型及缺失lifecycle返回；行为修复须单独说明。
-  validation: `/tmp/owner-dev-view-tsc-after.log` 3诊断，调用链/类型/兼容矩阵。
+  status: implementation_in_progress
+  next_action: 补system union且图标不变，raw Inspect引用现有input型；
+    缺失runtimeRestartInterrupted label明确补Interrupted，独立bugfix提交。
+  validation: scope types/Conversation/related context 3生产文件；
+    固定review后focused/tsc/Vite，不改原始writer、schema或恢复输入。
   commit: none
 
 - id: `type-boundary-restart-progress-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current read-only
-  task_type: refactor_discovery
+  branch: `refactor/restart-progress-narrowing`
+  task_type: behavior_preserving_refactor
   depends_on: none
   files: runtimeRestartProgress.ts and existing test
   base_commit: `2291c1f47`
-  status: dispatched
-  next_action: 审计已gate的kind与helper宽类型、旧fixture形状，不改Launcher语义。
-  validation: 3个既有tsc诊断，caller/type事实与最小矩阵；不实现。
+  status: implementation_in_progress
+  next_action: 单caller投影回原kind gate，删除宽helper；fixture按现有shape；
+    不新增producer/改变Launcher。当前未找到该兼容字段生产赋值点。
+  validation: 固定review后focused/tsc；补previous=null的精确identity门禁
+    回归，不能用sticky active前置短路冒称覆盖。
   commit: none
 
 - id: `type-boundary-workspace-drag-audit`
