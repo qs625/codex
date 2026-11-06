@@ -66,6 +66,7 @@ import {
   updateThreadTurnLifecycle,
   upsertThread,
   upsertThreadMetadataPreservingTurns,
+  upsertThreadSubscriptionMetadataPreservingTurns,
   type ThreadUpdate,
 } from "./thread";
 import { CHAT_COMPAT_CWD_BASENAME } from "./chatCompat";
@@ -2916,6 +2917,66 @@ test("upsertThreadMetadataPreservingTurns reopens completed lifecycle from fresh
   assert.equal(threads[0]?.updatedAt, 20);
   assert.deepEqual(threads[0]?.gitInfo, { branch: "new-branch" });
   assert.equal(threads[0]?.turns.length, 1);
+});
+
+test("subscription metadata cannot overwrite a newer running status notification", () => {
+  const lifecycleStatusAtRequestStart = {
+    type: "final" as const,
+    result: { type: "completed" as const },
+  };
+  const existing = {
+    ...makeThread(),
+    lifecycleStatus: {
+      type: "active" as const,
+      activeFlags: ["running" as const],
+    },
+    turns: [makeTurn("turn-live", [])],
+  };
+  const staleSubscription = {
+    ...makeThread(),
+    lifecycleStatus: {
+      type: "final" as const,
+      result: { type: "completed" as const },
+    },
+    preview: "fresh subscription metadata",
+    turns: [],
+  };
+
+  const [merged] = upsertThreadSubscriptionMetadataPreservingTurns(
+    [existing],
+    staleSubscription,
+    lifecycleStatusAtRequestStart,
+  );
+
+  assert.deepEqual(merged?.lifecycleStatus, existing.lifecycleStatus);
+  assert.equal(merged?.preview, "fresh subscription metadata");
+  assert.deepEqual(merged?.turns, existing.turns);
+});
+
+test("subscription metadata supplies lifecycle when no notification arrived during request", () => {
+  const lifecycleStatusAtRequestStart = {
+    type: "final" as const,
+    result: { type: "completed" as const },
+  };
+  const existing = {
+    ...makeThread(),
+    lifecycleStatus: lifecycleStatusAtRequestStart,
+  };
+  const activeSubscription = {
+    ...makeThread(),
+    lifecycleStatus: {
+      type: "active" as const,
+      activeFlags: ["running" as const],
+    },
+  };
+
+  const [merged] = upsertThreadSubscriptionMetadataPreservingTurns(
+    [existing],
+    activeSubscription,
+    lifecycleStatusAtRequestStart,
+  );
+
+  assert.deepEqual(merged?.lifecycleStatus, activeSubscription.lifecycleStatus);
 });
 
 test("upsertThreadMetadataPreservingTurns preserves thread stats when omitted", () => {

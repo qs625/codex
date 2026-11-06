@@ -144,6 +144,13 @@ pub(crate) async fn apply_bespoke_event_handling(
         id: event_turn_id,
         msg,
     } = event;
+    if matches!(&msg, EventMsg::TurnStarted(_)) {
+        // TurnStarted is the authority that the thread is running. Publish it
+        // before name reconciliation, whose runtime read must not delay status.
+        thread_watch_manager
+            .note_turn_started(&conversation_id.to_string())
+            .await;
+    }
     if matches!(
         &msg,
         EventMsg::UserMessage(_) | EventMsg::TurnStarted(_) | EventMsg::TurnComplete(_)
@@ -160,9 +167,6 @@ pub(crate) async fn apply_bespoke_event_handling(
             EventMsg::TurnStarted(payload) => {
                 // While not technically necessary as it was already done on TurnComplete, be extra cautios and abort any pending server requests.
                 outgoing.abort_pending_server_requests().await;
-                thread_watch_manager
-                    .note_turn_started(&conversation_id.to_string())
-                    .await;
                 let turn = {
                     let state = thread_state.lock().await;
                     let mut turn = state.active_turn_snapshot().unwrap_or_else(|| Turn {
