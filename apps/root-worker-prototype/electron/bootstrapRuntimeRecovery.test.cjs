@@ -29,7 +29,17 @@ test("bootstrap returns the first metadata list without awaiting fanout", async 
   const bootstrap = createBootstrapRuntimeRecovery({
     listThreads: async () => {
       calls.push("list");
-      return { threads: [{ id: "thread-a" }] };
+      return {
+        threads: [
+          {
+            id: "thread-a",
+            lifecycleStatus: {
+              type: "final",
+              result: { type: "runtimeRestartInterrupted" },
+            },
+          },
+        ],
+      };
     },
     runRecoveryFanout: async ({ listedThreads }) => {
       calls.push(["fanout", listedThreads]);
@@ -38,11 +48,30 @@ test("bootstrap returns the first metadata list without awaiting fanout", async 
   });
 
   assert.deepEqual(await bootstrap.loadMetadata(), {
-    threads: [{ id: "thread-a" }],
+    threads: [
+      {
+        id: "thread-a",
+        lifecycleStatus: {
+          type: "final",
+          result: { type: "runtimeRestartInterrupted" },
+        },
+      },
+    ],
   });
   assert.deepEqual(calls, [
     "list",
-    ["fanout", [{ id: "thread-a" }]],
+    [
+      "fanout",
+      [
+        {
+          id: "thread-a",
+          lifecycleStatus: {
+            type: "final",
+            result: { type: "runtimeRestartInterrupted" },
+          },
+        },
+      ],
+    ],
   ]);
   pending.resolve({ resumedThreadIds: ["thread-a"] });
   assert.deepEqual(await bootstrap.recoveryTask(), {
@@ -53,9 +82,18 @@ test("bootstrap returns the first metadata list without awaiting fanout", async 
 test("bootstrap fans out one startup snapshot only once", async () => {
   let listCalls = 0;
   const snapshots = [];
+  const restartInterrupted = {
+    type: "final",
+    result: { type: "runtimeRestartInterrupted" },
+  };
   const bootstrap = createBootstrapRuntimeRecovery({
     listThreads: async () => ({
-      threads: [{ id: `thread-${++listCalls}` }],
+      threads: [
+        {
+          id: `thread-${++listCalls}`,
+          lifecycleStatus: restartInterrupted,
+        },
+      ],
     }),
     runRecoveryFanout: async ({ listedThreads }) => {
       snapshots.push(listedThreads);
@@ -67,7 +105,65 @@ test("bootstrap fans out one startup snapshot only once", async () => {
   await bootstrap.recoveryTask();
   await bootstrap.loadMetadata();
   assert.equal(listCalls, 2);
-  assert.deepEqual(snapshots, [[{ id: "thread-1" }]]);
+  assert.deepEqual(snapshots, [
+    [{ id: "thread-1", lifecycleStatus: restartInterrupted }],
+  ]);
+});
+
+test("empty or stale metadata does not consume the startup recovery snapshot", async () => {
+  const snapshots = [
+    { threads: [] },
+    {
+      threads: [
+        {
+          id: "completed",
+          lifecycleStatus: {
+            type: "final",
+            result: { type: "completed" },
+          },
+        },
+      ],
+    },
+    {
+      threads: [
+        {
+          id: "restart-interrupted",
+          lifecycleStatus: {
+            type: "final",
+            result: { type: "runtimeRestartInterrupted" },
+          },
+        },
+      ],
+    },
+  ];
+  const fanouts = [];
+  const bootstrap = createBootstrapRuntimeRecovery({
+    listThreads: async () => snapshots.shift(),
+    runRecoveryFanout: async ({ listedThreads }) => {
+      fanouts.push(listedThreads);
+      return { resumedThreadIds: listedThreads.map((thread) => thread.id) };
+    },
+  });
+
+  await bootstrap.loadMetadata();
+  assert.equal(bootstrap.recoveryTask(), null);
+  await bootstrap.loadMetadata();
+  assert.equal(bootstrap.recoveryTask(), null);
+  await bootstrap.loadMetadata();
+  assert.deepEqual(await bootstrap.recoveryTask(), {
+    resumedThreadIds: ["restart-interrupted"],
+  });
+  assert.deepEqual(fanouts, [
+    [
+      {
+        id: "restart-interrupted",
+        lifecycleStatus: {
+          type: "final",
+          result: { type: "runtimeRestartInterrupted" },
+        },
+      },
+    ],
+  ]);
 });
 
 test("wire thread/list preserves an interrupted parent and restores typed threads once", async () => {
@@ -182,7 +278,17 @@ test("disposed bootstrap skips startup fanout", async () => {
 
   const metadata = bootstrap.loadMetadata();
   bootstrap.dispose();
-  pending.resolve({ threads: [{ id: "thread-a" }] });
+  pending.resolve({
+    threads: [
+      {
+        id: "thread-a",
+        lifecycleStatus: {
+          type: "final",
+          result: { type: "runtimeRestartInterrupted" },
+        },
+      },
+    ],
+  });
   await metadata;
   assert.equal(await bootstrap.recoveryTask(), null);
   assert.equal(fanoutCalls, 0);

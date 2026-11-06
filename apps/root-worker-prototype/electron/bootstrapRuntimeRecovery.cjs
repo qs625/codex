@@ -1,3 +1,7 @@
+const {
+  pickAutoResumeCandidates,
+} = require("./threadAutoResume.cjs");
+
 function createBootstrapRuntimeRecovery({
   listThreads,
   runRecoveryFanout,
@@ -19,7 +23,11 @@ function createBootstrapRuntimeRecovery({
   };
 
   function startRecovery(listedThreads) {
-    if (disposed || recoveryTask) {
+    if (
+      disposed ||
+      recoveryTask ||
+      pickAutoResumeCandidates(listedThreads).length === 0
+    ) {
       return recoveryTask;
     }
     recoveryTask = Promise.resolve()
