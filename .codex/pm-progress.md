@@ -23,6 +23,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `code-health-core-op-preflight`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `refactor/core-op-single-lookup`
+  task_type: behavior_preserving_refactor
+  depends_on: none
+  files: thread_processor/ops.rs and minimal existing regression coverage
+  base_commit: `1fc5c1105`
+  status: dispatched
+  next_action: 删除submit_core_op重复loaded preflight；保留external能力门禁、
+    command真实lookup及同一ThreadNotFound映射，先核实trace无业务副作用。
+  validation: PM已核验manager真正lookup；固定review PASS后focused验证和
+    debug app-server build，保留missing/native/external错误顺序与提交次数。
+  commit: none
+
 - id: `code-health-tool-boundary-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
