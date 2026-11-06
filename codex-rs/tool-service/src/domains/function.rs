@@ -534,10 +534,6 @@ async fn wait_on_barrier(args: BarrierArgs) -> Result<(), FunctionCallError> {
 struct PlanToolOutput;
 
 impl ToolOutput for PlanToolOutput {
-    fn log_preview(&self) -> String {
-        PLAN_UPDATED_MESSAGE.to_string()
-    }
-
     fn success_for_logging(&self) -> bool {
         true
     }
@@ -562,10 +558,6 @@ struct ViewImageOutput {
 }
 
 impl ToolOutput for ViewImageOutput {
-    fn log_preview(&self) -> String {
-        self.image_url.clone()
-    }
-
     fn success_for_logging(&self) -> bool {
         true
     }

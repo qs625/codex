@@ -600,10 +600,6 @@ impl GeneratedImageOutput {
 }
 
 impl ToolOutput for GeneratedImageOutput {
-    fn log_preview(&self) -> String {
-        "[generated image]".to_string()
-    }
-
     fn success_for_logging(&self) -> bool {
         true
     }
