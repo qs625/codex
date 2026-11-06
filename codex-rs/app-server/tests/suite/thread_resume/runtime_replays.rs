@@ -833,7 +833,7 @@ async fn thread_read_after_restart_keeps_unified_exec_command_execution_items() 
     )
     .await??;
 
-    timeout(DEFAULT_READ_TIMEOUT, async {
+    let scoped_command_id = timeout(DEFAULT_READ_TIMEOUT, async {
         loop {
             let notif = first_mcp
                 .read_stream_until_notification_message("item/completed")
@@ -844,10 +844,10 @@ async fn thread_read_after_restart_keeps_unified_exec_command_execution_items() 
                     .clone()
                     .expect("item/completed should include params"),
             )?;
-            if let ThreadItem::CommandExecution { id, .. } = &completed.item
-                && id == "uexec-reload-1"
+            if let ThreadItem::CommandExecution { id, .. } = completed.item
+                && id.starts_with("uexec-reload-1-attempt-")
             {
-                return Ok::<(), anyhow::Error>(());
+                return Ok::<String, anyhow::Error>(id);
             }
         }
     })
@@ -888,18 +888,34 @@ async fn thread_read_after_restart_keeps_unified_exec_command_execution_items() 
                 status,
                 exit_code,
                 ..
-            } if id == "uexec-reload-1" => Some((id.clone(), *source, status.clone(), *exit_code)),
+            } if id == &scoped_command_id => {
+                Some((id.clone(), *source, status.clone(), *exit_code))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(
         command_items,
         vec![(
-            "uexec-reload-1".to_string(),
+            scoped_command_id.clone(),
             app_server_protocol::CommandExecutionSource::UnifiedExecStartup,
             app_server_protocol::CommandExecutionStatus::Completed,
             Some(0),
         )]
+    );
+    assert!(
+        !thread
+            .turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .any(|item| matches!(
+                item,
+                ThreadItem::CommandExecutionNotification {
+                    command_item_id,
+                    ..
+                } if command_item_id == &scoped_command_id
+            )),
+        "an inline command must not produce a command execution notification item"
     );
 
     Ok(())

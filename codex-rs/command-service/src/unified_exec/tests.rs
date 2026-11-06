@@ -273,6 +273,15 @@ async fn notification_wait_after_ignores_existing_snapshot_and_returns_next_kind
 }
 
 #[test]
+fn background_notification_activation_requires_explicit_runtime_state() {
+    let state = CommandNotificationState::default();
+
+    assert!(!state.is_background_session_active());
+    state.activate_background_session();
+    assert!(state.is_background_session_active());
+}
+
+#[test]
 fn wait_backoff_advances_to_max_and_resets_to_initial() {
     let mut state = WaitBackoffState::new(Duration::from_millis(50), Duration::from_millis(120));
 

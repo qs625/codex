@@ -5,8 +5,6 @@ use codex_shell_utils::parse_command::parse_command;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
-use protocol::models::CommandExecutionNotificationKind;
-use protocol::models::ResponseItem;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ExecCommandBeginEvent;
 use protocol::protocol::ExecCommandEndEvent;
@@ -18,7 +16,6 @@ use thread_service_api::ThreadRuntimeCapability;
 use tokio::sync::Mutex;
 
 use super::HeadTailBuffer;
-use super::bound_command_notification_output;
 use super::resolve_aggregated_output;
 
 pub(super) fn command_output_notification_message(command_item_id: &str) -> String {
@@ -158,30 +155,6 @@ pub(crate) async fn emit_unified_exec_end_with_output(
             }),
         )
         .await;
-
-    if process_id.is_some() {
-        let notification_output = (!output.aggregated_output.text.is_empty())
-            .then(|| bound_command_notification_output(output.aggregated_output.text));
-        let message = command_exit_notification_message(
-            &call_id,
-            notification_output.as_deref(),
-            Some(output.exit_code),
-        );
-        session_ref
-            .record_model_items_and_emit_display_events(
-                turn_ref.as_ref(),
-                vec![ResponseItem::CommandExecutionNotification {
-                    id: Some(format!("{call_id}:notification:exit")),
-                    command_item_id: call_id,
-                    kind: CommandExecutionNotificationKind::Exit,
-                    message,
-                    output: notification_output,
-                    exit_code: Some(output.exit_code),
-                    created_at_ms: completed_at_ms,
-                }],
-            )
-            .await;
-    }
 }
 
 #[cfg(test)]
