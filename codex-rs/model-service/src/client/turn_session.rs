@@ -10,6 +10,25 @@ pub(super) fn next_logical_request_id() -> u64 {
     NEXT_LOGICAL_REQUEST_ID.fetch_add(1, Ordering::Relaxed)
 }
 
+fn apply_chatgpt_responses_compatibility_headers(
+    headers: &mut ApiHeaderMap,
+    is_openai_provider: bool,
+    auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+) {
+    if !is_openai_provider
+        || !auth.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend)
+    {
+        return;
+    }
+    if let Some(user_agent) = crate::chatgpt_responses_user_agent() {
+        headers.insert(http::header::USER_AGENT, user_agent);
+    }
+    headers.insert(
+        "version",
+        HeaderValue::from_static(crate::CHATGPT_RESPONSES_COMPATIBILITY_VERSION),
+    );
+}
+
 struct ModelLogicalRequestScope {
     state: Arc<StdMutex<LogicalRequestState>>,
     id: u64,
@@ -421,12 +440,11 @@ impl ModelClientSession {
                 if let Some(header_value) = self.client.generate_attestation_header_for().await {
                     headers.insert(X_OAI_ATTESTATION_HEADER, header_value);
                 }
-                if self.client.state.provider.info().is_openai()
-                    && auth.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend)
-                    && let Some(user_agent) = crate::chatgpt_responses_user_agent()
-                {
-                    headers.insert(http::header::USER_AGENT, user_agent);
-                }
+                apply_chatgpt_responses_compatibility_headers(
+                    &mut headers,
+                    self.client.state.provider.info().is_openai(),
+                    auth,
+                );
                 headers
             },
             compression,
@@ -1264,6 +1282,67 @@ mod probe_lease_tests {
     use std::time::Duration;
 
     use super::*;
+
+    fn bearer_auth(mode: AuthMode) -> codex_auth_types::RequestAuthSnapshot {
+        codex_auth_types::RequestAuthSnapshot::Bearer(codex_auth_types::BearerRequestAuthSnapshot {
+            auth_mode: mode,
+            token: Some("token".to_string()),
+            account_id: Some("account".to_string()),
+            chatgpt_user_id: Some("user".to_string()),
+            is_workspace_account: false,
+            is_fedramp_account: false,
+        })
+    }
+
+    #[test]
+    fn chatgpt_openai_requests_override_source_build_identity_headers() {
+        let mut headers = ApiHeaderMap::new();
+        headers.insert("version", HeaderValue::from_static("0.0.0"));
+        headers.insert("chatgpt-account-id", HeaderValue::from_static("account"));
+        let auth = bearer_auth(AuthMode::Chatgpt);
+
+        apply_chatgpt_responses_compatibility_headers(&mut headers, true, Some(&auth));
+
+        assert_eq!(
+            headers.get("version"),
+            Some(&HeaderValue::from_static(
+                crate::CHATGPT_RESPONSES_COMPATIBILITY_VERSION
+            ))
+        );
+        assert!(
+            headers
+                .get(http::header::USER_AGENT)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.contains("/0.159.1 "))
+        );
+        assert_eq!(
+            headers.get("chatgpt-account-id"),
+            Some(&HeaderValue::from_static("account"))
+        );
+    }
+
+    #[test]
+    fn api_key_and_non_openai_requests_keep_provider_identity_headers() {
+        for (is_openai_provider, auth_mode) in
+            [(true, AuthMode::ApiKey), (false, AuthMode::Chatgpt)]
+        {
+            let mut headers = ApiHeaderMap::new();
+            headers.insert("version", HeaderValue::from_static("0.0.0"));
+            let auth = bearer_auth(auth_mode);
+
+            apply_chatgpt_responses_compatibility_headers(
+                &mut headers,
+                is_openai_provider,
+                Some(&auth),
+            );
+
+            assert_eq!(
+                headers.get("version"),
+                Some(&HeaderValue::from_static("0.0.0"))
+            );
+            assert!(!headers.contains_key(http::header::USER_AGENT));
+        }
+    }
 
     #[test]
     fn auth_recovery_cannot_reduce_planned_web_search_capability() {
