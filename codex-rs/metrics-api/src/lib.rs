@@ -240,12 +240,6 @@ pub fn record_global_counter(metric: &str, inc: i64, tags: &[(&str, &str)]) {
     }
 }
 
-pub fn record_global_histogram(metric: &str, value: i64, tags: &[(&str, &str)]) {
-    if let Some(metrics) = global_metrics() {
-        metrics.histogram(metric, value, tags);
-    }
-}
-
 pub fn record_global_duration(metric: &str, duration: Duration, tags: &[(&str, &str)]) {
     if let Some(metrics) = global_metrics() {
         metrics.record_duration(metric, duration, tags);
