@@ -20,5 +20,3 @@ pub use extension_tools::memory_extension_tool_name;
 pub use extension_tools::memory_extension_tools;
 pub use local::LocalMemoriesBackend;
 pub use server::MemoriesMcpServer;
-pub use server::run_server;
-pub use server::run_stdio_server;

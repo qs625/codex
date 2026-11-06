@@ -42,8 +42,6 @@ pub use mcp::READ_TOOL_NAME;
 pub use mcp::SEARCH_TOOL_NAME;
 pub use mcp::memory_extension_tool_name;
 pub use mcp::memory_extension_tools;
-pub use mcp::run_server;
-pub use mcp::run_stdio_server;
 pub use memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider;
 pub use memory_service_api::MemoryConsolidationAgent;
 pub use memory_service_api::MemoryReadFuture;

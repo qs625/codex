@@ -12,12 +12,8 @@ use super::backend::ReadMemoryResponse;
 use super::backend::SearchMatchMode;
 use super::backend::SearchMemoriesRequest;
 use super::backend::SearchMemoriesResponse;
-use super::local::LocalMemoriesBackend;
 use super::schema;
-use anyhow::Context;
-use codex_utils_absolute_path::AbsolutePathBuf;
 use rmcp::ErrorData as McpError;
-use rmcp::ServiceExt;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::CallToolRequestParams;
 use rmcp::model::CallToolResult;
@@ -183,27 +179,6 @@ impl<B: MemoriesBackend> ServerHandler for MemoriesMcpServer<B> {
             meta: None,
         })
     }
-}
-
-pub async fn run_server<T, E, A>(codex_home: &AbsolutePathBuf, transport: T) -> anyhow::Result<()>
-where
-    T: rmcp::transport::IntoTransport<rmcp::RoleServer, E, A>,
-    E: std::error::Error + Send + Sync + 'static,
-{
-    let backend = LocalMemoriesBackend::from_codex_home(codex_home);
-    tokio::fs::create_dir_all(backend.root())
-        .await
-        .with_context(|| format!("create memories root at {}", backend.root().display()))?;
-    MemoriesMcpServer::new(backend)
-        .serve(transport)
-        .await?
-        .waiting()
-        .await?;
-    Ok(())
-}
-
-pub async fn run_stdio_server(codex_home: &AbsolutePathBuf) -> anyhow::Result<()> {
-    run_server(codex_home, (tokio::io::stdin(), tokio::io::stdout())).await
 }
 
 fn list_tool() -> Tool {
