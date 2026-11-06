@@ -67,53 +67,43 @@ export function runtimeRestartProgressFromStatus(
     (supervision?.kind === "direct_payload_observed_exited" &&
       hasExactDirectPayloadExit(supervision))
   ) {
-    return progressFromSupervision(supervision, previous, now);
+    const degraded = supervision.kind === "degraded";
+    const legacyTakeover = supervision.kind === "legacy_takeover_complete";
+    const observedIdentityCount = supervision.observedIdentities?.length ?? 0;
+    const observedProcessCount = supervision.observedProcesses?.length ?? 0;
+    const warningCount = supervision.warnings?.length ?? 0;
+    const stage = degraded
+      ? "supervisionDegraded"
+      : legacyTakeover
+        ? "legacyTakeoverComplete"
+        : "directPayloadObservedExited";
+    return {
+      status: degraded ? "degraded" : "completed",
+      requestId: previous?.requestId ?? null,
+      stage,
+      stageLabel: stageLabel(stage),
+      message: degraded
+        ? `Runtime supervision continued with ${warningCount} warning${warningCount === 1 ? "" : "s"} and ${observedProcessCount} observed process${observedProcessCount === 1 ? "" : "es"}.`
+        : legacyTakeover
+          ? `Legacy Runtime supervision migration completed with ${observedIdentityCount} exited process identit${observedIdentityCount === 1 ? "y" : "ies"}.`
+          : "The exact direct Runtime payload identity was observed exited.",
+      reason: stringOrNull(supervision.reason),
+      activationId: previous?.activationId ?? null,
+      releaseId:
+        stringOrNull(supervision.generation?.releaseId) ??
+        previous?.releaseId ??
+        null,
+      supervisionKind: supervision.kind,
+      generationId: stringOrNull(
+        supervision.generation?.launchInstanceId,
+      ),
+      observedIdentityCount,
+      observedProcessCount,
+      warningCount,
+      updatedAtMs: now(),
+    };
   }
   return previous;
-}
-
-function progressFromSupervision(
-  supervision: NonNullable<
-    NonNullable<NotificationEnvelope["status"]>["runtimeSupervision"]
-  >,
-  previous: RuntimeRestartProgress | null,
-  now: () => number,
-): RuntimeRestartProgress {
-  const degraded = supervision.kind === "degraded";
-  const legacyTakeover = supervision.kind === "legacy_takeover_complete";
-  const observedIdentityCount = supervision.observedIdentities?.length ?? 0;
-  const observedProcessCount = supervision.observedProcesses?.length ?? 0;
-  const warningCount = supervision.warnings?.length ?? 0;
-  const stage = degraded
-    ? "supervisionDegraded"
-    : legacyTakeover
-      ? "legacyTakeoverComplete"
-      : "directPayloadObservedExited";
-  return {
-    status: degraded ? "degraded" : "completed",
-    requestId: previous?.requestId ?? null,
-    stage,
-    stageLabel: stageLabel(stage),
-    message: degraded
-      ? `Runtime supervision continued with ${warningCount} warning${warningCount === 1 ? "" : "s"} and ${observedProcessCount} observed process${observedProcessCount === 1 ? "" : "es"}.`
-      : legacyTakeover
-        ? `Legacy Runtime supervision migration completed with ${observedIdentityCount} exited process identit${observedIdentityCount === 1 ? "y" : "ies"}.`
-        : "The exact direct Runtime payload identity was observed exited.",
-    reason: stringOrNull(supervision.reason),
-    activationId: previous?.activationId ?? null,
-    releaseId:
-      stringOrNull(supervision.generation?.releaseId) ??
-      previous?.releaseId ??
-      null,
-    supervisionKind: supervision.kind,
-    generationId: stringOrNull(
-      supervision.generation?.launchInstanceId,
-    ),
-    observedIdentityCount,
-    observedProcessCount,
-    warningCount,
-    updatedAtMs: now(),
-  };
 }
 
 function hasExactDirectPayloadExit(
