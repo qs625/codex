@@ -31,6 +31,8 @@ pub type ModelProviderFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProviderCapabilities {
     pub namespace_tools: bool,
+    /// Whether the provider accepts the grammar-backed free-form `exec` tool.
+    pub freeform_exec_tool: bool,
     /// Whether the provider route supports the hosted Responses API
     /// `image_generation` authorization and metering contract.
     pub image_generation: bool,
@@ -44,6 +46,7 @@ impl Default for ProviderCapabilities {
     fn default() -> Self {
         Self {
             namespace_tools: true,
+            freeform_exec_tool: true,
             image_generation: true,
             standalone_image_generation: false,
             hosted_web_search: HostedWebSearchCapability::Available,

@@ -14,6 +14,79 @@ use crate::stream_events_utils::InFlightToolResult;
 struct RewriteAgentMessageContributor;
 
 #[test]
+fn provider_tool_filter_removes_only_freeform_exec_and_is_request_scoped() {
+    let specs = vec![
+        tool_service_api::ToolSpec::Freeform(tool_service_api::FreeformTool {
+            name: codex_code_mode_api::PUBLIC_TOOL_NAME.to_string(),
+            description: "execute code".to_string(),
+            format: tool_service_api::FreeformToolFormat {
+                r#type: "grammar".to_string(),
+                syntax: "lark".to_string(),
+                definition: "start: SOURCE".to_string(),
+            },
+        }),
+        tool_service_api::ToolSpec::Freeform(tool_service_api::FreeformTool {
+            name: "apply_patch".to_string(),
+            description: "apply a patch".to_string(),
+            format: tool_service_api::FreeformToolFormat {
+                r#type: "grammar".to_string(),
+                syntax: "lark".to_string(),
+                definition: "start: PATCH".to_string(),
+            },
+        }),
+        tool_service_api::ToolSpec::Function(tool_service_api::ResponsesApiTool {
+            name: "lookup".to_string(),
+            description: "look up a value".to_string(),
+            strict: false,
+            defer_loading: None,
+            parameters: tool_service_api::JsonSchema::object(
+                std::collections::BTreeMap::new(),
+                None,
+                None,
+            ),
+            output_schema: None,
+        }),
+    ];
+    let deepseek_capabilities = model_service_api::ProviderCapabilities {
+        freeform_exec_tool: false,
+        ..model_service_api::ProviderCapabilities::default()
+    };
+
+    let deepseek_specs = filter_provider_tool_specs(specs.clone(), deepseek_capabilities);
+    assert_eq!(
+        deepseek_specs
+            .iter()
+            .map(tool_service_api::ToolSpec::name)
+            .collect::<Vec<_>>(),
+        vec!["apply_patch", "lookup"]
+    );
+    let deepseek_wire_tools =
+        tool_service_api::create_tools_json_for_responses_api(&deepseek_specs)
+            .expect("filtered tools should serialize");
+    assert!(
+        deepseek_wire_tools
+            .iter()
+            .all(|tool| tool["name"] != "exec")
+    );
+    assert!(
+        deepseek_wire_tools
+            .iter()
+            .any(|tool| tool["type"] == "custom" && tool["name"] == "apply_patch")
+    );
+    assert!(
+        deepseek_wire_tools
+            .iter()
+            .any(|tool| tool["type"] == "function" && tool["name"] == "lookup")
+    );
+
+    let openai_specs = filter_provider_tool_specs(
+        specs.clone(),
+        model_service_api::ProviderCapabilities::default(),
+    );
+    assert_eq!(openai_specs, specs);
+}
+
+#[test]
 fn prompt_handoff_moves_model_input_without_cloning() {
     let retained_text = "x".repeat(1024 * 1024);
     let retained_ptr = retained_text.as_ptr();

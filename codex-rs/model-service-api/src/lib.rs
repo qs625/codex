@@ -63,6 +63,7 @@ pub use provider_info::AMAZON_BEDROCK_DEFAULT_BASE_URL;
 pub use provider_info::AMAZON_BEDROCK_GPT_5_4_MODEL_ID;
 pub use provider_info::AMAZON_BEDROCK_PROVIDER_ID;
 pub use provider_info::CHATGPT_CODEX_BASE_URL;
+pub use provider_info::DEEPSEEK_PROVIDER_ID;
 pub use provider_info::DEFAULT_LMSTUDIO_PORT;
 pub use provider_info::DEFAULT_OLLAMA_PORT;
 pub use provider_info::DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS;

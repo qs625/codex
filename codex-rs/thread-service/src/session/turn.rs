@@ -2199,9 +2199,31 @@ pub(crate) fn model_visible_tool_specs(
     if !tool_inputs.expose_model_visible_tools {
         return Vec::new();
     }
-    sess.services
+    let specs = sess
+        .services
         .tool_service
-        .model_visible_specs(tool_service_request(sess, turn_context, tool_inputs))
+        .model_visible_specs(tool_service_request(sess, turn_context, tool_inputs));
+    filter_provider_tool_specs(
+        specs,
+        turn_context.prepared_model_provider_request.capabilities,
+    )
+}
+
+fn filter_provider_tool_specs(
+    mut specs: Vec<tool_service_api::ToolSpec>,
+    capabilities: model_service_api::ProviderCapabilities,
+) -> Vec<tool_service_api::ToolSpec> {
+    if capabilities.freeform_exec_tool {
+        return specs;
+    }
+    specs.retain(|spec| {
+        !matches!(
+            spec,
+            tool_service_api::ToolSpec::Freeform(tool)
+                if tool.name == codex_code_mode_api::PUBLIC_TOOL_NAME
+        )
+    });
+    specs
 }
 
 #[allow(clippy::too_many_arguments)]

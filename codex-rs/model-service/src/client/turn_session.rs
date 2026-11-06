@@ -76,6 +76,7 @@ fn provider_capabilities_cover(
         )
     );
     (!planned.namespace_tools || available.namespace_tools)
+        && (!planned.freeform_exec_tool || available.freeform_exec_tool)
         && (!planned.image_generation || available.image_generation)
         && (!planned.standalone_image_generation || available.standalone_image_generation)
         && hosted_web_search_covers
@@ -1266,6 +1267,14 @@ mod probe_lease_tests {
         let planned = ProviderCapabilities::default();
         let refreshed = ProviderCapabilities {
             hosted_web_search: HostedWebSearchCapability::Unavailable,
+            ..ProviderCapabilities::default()
+        };
+        assert!(!provider_capabilities_cover(refreshed, planned));
+        assert!(provider_capabilities_cover(planned, refreshed));
+
+        let planned = ProviderCapabilities::default();
+        let refreshed = ProviderCapabilities {
+            freeform_exec_tool: false,
             ..ProviderCapabilities::default()
         };
         assert!(!provider_capabilities_cover(refreshed, planned));
