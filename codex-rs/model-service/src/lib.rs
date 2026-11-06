@@ -139,3 +139,31 @@ pub fn bundled_models_response() -> std::result::Result<ModelsResponse, serde_js
 /// Update this only after validating request filtering, catalog decoding, cache compatibility,
 /// and model-list projection against the corresponding official OpenAI Codex catalog.
 pub const OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION: &str = "0.159.1";
+
+/// Official Codex release contract implemented by ChatGPT-auth Responses requests.
+///
+/// This is intentionally separate from catalog compatibility: changing model
+/// discovery support must not silently change inference request identity.
+pub const CHATGPT_RESPONSES_COMPATIBILITY_VERSION: &str = "0.159.1";
+
+fn chatgpt_responses_user_agent() -> Option<http::HeaderValue> {
+    http::HeaderValue::from_str(
+        &transport_client_identity::get_codex_user_agent_with_version(
+            CHATGPT_RESPONSES_COMPATIBILITY_VERSION,
+        ),
+    )
+    .ok()
+}
+
+#[cfg(test)]
+mod chatgpt_responses_user_agent_tests {
+    use super::*;
+    #[test]
+    fn chatgpt_responses_uses_validated_compatibility_version() {
+        let header = chatgpt_responses_user_agent()
+            .expect("ChatGPT Responses compatibility version should form a valid user agent");
+        let value = header.to_str().expect("user agent should be ASCII");
+        assert!(value.contains("/0.159.1 "));
+        assert!(!value.contains("/0.0.0 "));
+    }
+}

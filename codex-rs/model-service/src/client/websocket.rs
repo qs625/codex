@@ -190,6 +190,7 @@ impl ModelClientSession {
                     api_auth,
                     Some(turn_state),
                     turn_metadata_header,
+                    options.extra_headers.clone(),
                     auth_context,
                     request_route_telemetry,
                 )

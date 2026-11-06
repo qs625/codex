@@ -401,6 +401,7 @@ impl ModelClientSession {
         &self,
         turn_metadata_header: Option<&str>,
         compression: Compression,
+        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
     ) -> ApiResponsesOptions {
         let turn_metadata_header = parse_turn_metadata_header(turn_metadata_header);
         let session_id = self.client.state.session_id.to_string();
@@ -418,6 +419,12 @@ impl ModelClientSession {
                 headers.extend(self.client.build_responses_identity_headers());
                 if let Some(header_value) = self.client.generate_attestation_header_for().await {
                     headers.insert(X_OAI_ATTESTATION_HEADER, header_value);
+                }
+                if self.client.state.provider.info().is_openai()
+                    && auth.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend)
+                    && let Some(user_agent) = crate::chatgpt_responses_user_agent()
+                {
+                    headers.insert(http::header::USER_AGENT, user_agent);
                 }
                 headers
             },
@@ -495,7 +502,11 @@ impl ModelClientSession {
                 );
             let compression = self.responses_request_compression(client_setup.auth.as_ref());
             let mut options = self
-                .build_responses_options(turn_metadata_header, compression)
+                .build_responses_options(
+                    turn_metadata_header,
+                    compression,
+                    client_setup.auth.as_ref(),
+                )
                 .await;
 
             let request = self.client.build_responses_request(
@@ -638,7 +649,11 @@ impl ModelClientSession {
             let compression = self.responses_request_compression(client_setup.auth.as_ref());
 
             let options = self
-                .build_responses_options(turn_metadata_header, compression)
+                .build_responses_options(
+                    turn_metadata_header,
+                    compression,
+                    client_setup.auth.as_ref(),
+                )
                 .await;
             let request = self.client.build_responses_request(
                 &client_setup.api_provider,
