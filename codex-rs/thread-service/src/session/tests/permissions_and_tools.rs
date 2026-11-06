@@ -1231,6 +1231,54 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
 }
 
 #[tokio::test]
+async fn runtime_restart_idle_shutdown_emits_normal_shutdown_even_for_stale_turn_id() {
+    // Exercise both the public shutdown owner and the handler race where a
+    // snapshotted task finished before RuntimeRestartPrepare was dispatched.
+    for stale_turn_id in [None, Some("finished-turn"), Some("")] {
+        let (session, turn_context, rx_event) = make_session_and_context_with_rx().await;
+        let (tx_sub, rx_sub) = async_channel::bounded(4);
+        let (_agent_status_tx, agent_status) = watch::channel(AgentStatus::Completed(None));
+        let loop_session = Arc::clone(&session);
+        let loop_handle = tokio::spawn(async move {
+            submission_loop(loop_session, Arc::clone(&turn_context.config), rx_sub).await;
+        });
+        let codex = Codex {
+            tx_sub,
+            rx_event,
+            agent_status,
+            session,
+            session_loop_termination: session_loop_termination_from_handle(loop_handle),
+        };
+        if let Some(turn_id) = stale_turn_id {
+            codex
+                .submit(Op::RuntimeRestartPrepare {
+                    turn_id: turn_id.to_string(),
+                })
+                .await
+                .expect("submit stale prepare");
+            codex.session_loop_termination.clone().await;
+        } else {
+            codex
+                .shutdown_for_runtime_restart_and_wait()
+                .await
+                .expect("idle shutdown");
+        }
+        let mut normal_shutdown = false;
+        while let Ok(event) = codex.rx_event.try_recv() {
+            assert!(!matches!(
+                event.msg,
+                EventMsg::RuntimeRestartShutdownComplete | EventMsg::TurnAborted(_)
+            ));
+            normal_shutdown |= matches!(event.msg, EventMsg::ShutdownComplete);
+        }
+        assert!(
+            normal_shutdown,
+            "idle session must fully shut down normally"
+        );
+    }
+}
+
+#[tokio::test]
 async fn shutdown_and_wait_allows_multiple_waiters() {
     let (session, _turn_context) = make_session_and_context().await;
     let (tx_sub, rx_sub) = async_channel::bounded(4);

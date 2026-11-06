@@ -1922,13 +1922,22 @@ impl ThreadServiceState {
         self.restart_prepare_gate.acquire().await
     }
 
+    pub(crate) async fn acquire_runtime_restart_completion_permit(&self) -> RuntimeRestartPermit {
+        // Existing tasks may finish while prepare drains in-flight scheduling.
+        // Once prepare owns this mutex they wait, cancellably, for its outcome.
+        RuntimeRestartPermit {
+            _guard: Arc::clone(&self.restart_prepare_gate.mutex)
+                .lock_owned()
+                .await,
+        }
+    }
+
     async fn shutdown_for_runtime_restart_with_timeout(
         &self,
         request: thread_service_api::RuntimeRestartPrepareRequest,
         timeout: Duration,
     ) -> thread_service_api::RuntimeRestartPrepareReport {
-        let (mut report, _restart_shutdown_permit) =
-            self.prepare_runtime_restart(request).await;
+        let (mut report, _restart_shutdown_permit) = self.prepare_runtime_restart(request).await;
         if report.status != thread_service_api::RuntimeRestartPrepareStatus::Prepared {
             return report;
         }
@@ -2032,12 +2041,48 @@ impl ThreadServiceState {
                 .iter()
                 .map(|(id, thread)| (*id, Arc::clone(thread)))
                 .collect();
-            let mut pending = self.restart_prepare_gate.pending_turns.lock().await;
-            for (thread_id, thread) in threads {
-                if let Some(turn_id) = thread.codex.session.active_turn_id().await {
-                    pending.insert(thread_id, (thread, turn_id));
+            let mut snapshots = Vec::new();
+            for (thread_id, thread) in &threads {
+                match thread
+                    .codex
+                    .session
+                    .prepare_goal_turn_for_runtime_restart(&restart_shutdown_permit)
+                    .await
+                {
+                    Ok(Some(turn_id)) => {
+                        snapshots.push((*thread_id, (Arc::clone(thread), turn_id)));
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        warn!(%thread_id, %err, "failed to settle goal continuation before runtime restart");
+                        self.restart_prepare_gate
+                            .closed
+                            .store(false, Ordering::Release);
+                        drop(restart_shutdown_permit);
+                        // No turn was interrupted yet. Restore ordinary scheduling
+                        // after releasing the exclusive gate, including continuations
+                        // that raced with its closure.
+                        for (_, thread) in &threads {
+                            thread
+                                .codex
+                                .session
+                                .maybe_continue_goal_if_idle_runtime()
+                                .await;
+                        }
+                        return (
+                            thread_service_api::RuntimeRestartPrepareReport {
+                                status: RuntimeRestartPrepareStatus::Blocked,
+                            },
+                            None,
+                        );
+                    }
                 }
             }
+            self.restart_prepare_gate
+                .pending_turns
+                .lock()
+                .await
+                .extend(snapshots);
         }
         let pending_turns = self
             .restart_prepare_gate
@@ -2690,10 +2735,8 @@ impl ThreadServiceState {
             .into_iter()
             .map(|(thread_id, thread)| async move {
                 let agent_control = thread.codex.session.services.agent_control.clone();
-                let native_shutdown = tokio::time::timeout(
-                    timeout,
-                    thread.shutdown_for_runtime_restart_and_wait(),
-                );
+                let native_shutdown =
+                    tokio::time::timeout(timeout, thread.shutdown_for_runtime_restart_and_wait());
                 let external_shutdown = agent_control
                     .shutdown_all_live_external_threads_for_runtime_teardown_bounded(timeout);
                 let (native_shutdown, external_report) =
@@ -3218,10 +3261,7 @@ impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
         request: thread_service_api::RuntimeRestartPrepareRequest,
     ) -> thread_service_api::ThreadServiceFuture<'a, thread_service_api::RuntimeRestartPrepareReport>
     {
-        Box::pin(self.shutdown_for_runtime_restart_with_timeout(
-            request,
-            Duration::from_secs(10),
-        ))
+        Box::pin(self.shutdown_for_runtime_restart_with_timeout(request, Duration::from_secs(10)))
     }
 
     fn shutdown_all_threads_bounded<'a>(

@@ -124,6 +124,17 @@ enum FinishedTurnAction {
     ContinueGoalOrNotifyParent,
 }
 
+#[cfg(test)]
+pub(crate) struct BeforeGoalContinuationHook {
+    pub(crate) reached: tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    pub(crate) resume: tokio::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
+
+#[cfg(test)]
+pub(crate) struct CompletionWaitHook {
+    pub(crate) reached: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+}
+
 enum FinishedTurnPreparation {
     Ready {
         leftover_pending_input: Vec<PendingInputItem>,
@@ -797,259 +808,336 @@ impl Session {
         }
     }
 
-    pub async fn on_task_finished(
-        self: &Arc<Self>,
+    pub fn on_task_finished<'a>(
+        self: &'a Arc<Self>,
         turn_context: Arc<TurnContext>,
         last_agent_message: Option<String>,
-    ) {
-        turn_context
-            .turn_metadata_state
-            .cancel_git_enrichment_task();
-
-        let mut should_clear_active_turn = false;
-        let mut token_usage_at_turn_start = None;
-        let mut turn_had_memory_citation = false;
-        let mut turn_tool_calls = 0_u64;
-        let mut records_turn_token_usage_on_span = false;
-        let mut terminal_handoff = false;
-        let turn_state = {
-            let mut active = self.active_turn.lock().await;
-            if let Some(at) = active.as_mut()
-                && let Some(removed_task) = at.remove_task(&turn_context.sub_id)
-            {
-                records_turn_token_usage_on_span = removed_task.records_turn_token_usage_on_span;
-                if removed_task.active_turn_is_empty {
-                    should_clear_active_turn = true;
-                    let turn_state = Arc::clone(&at.turn_state);
-                    Some(turn_state)
-                } else {
-                    None
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            // Finish existing work before prepare's snapshot, or wait cancellably
+            // behind its exclusive permit. A failed prepare releases us to finish;
+            // a real abort cancels this wait and owns the interruption lifecycle.
+            let cancellation = {
+                let active = self.active_turn.lock().await;
+                active
+                    .as_ref()
+                    .and_then(|turn| turn.tasks.get(&turn_context.sub_id))
+                    .map(|task| task.cancellation_token.clone())
+                    .unwrap_or_default()
+            };
+            let acquire = self
+                .services
+                .agent_control
+                .acquire_runtime_restart_completion_permit();
+            tokio::pin!(acquire);
+            #[cfg(test)]
+            let acquire = std::future::poll_fn(|cx| {
+                use std::future::Future;
+                let result = acquire.as_mut().poll(cx);
+                if result.is_pending()
+                    && let Some(hook) = turn_context.extension_data.get::<CompletionWaitHook>()
+                    && let Some(reached) = hook.reached.lock().expect("completion wait hook").take()
+                {
+                    let _ = reached.send(());
                 }
-            } else {
-                None
-            }
-        };
-        if let Some(turn_state) = turn_state.as_ref() {
-            let ts = turn_state.lock().await;
-            turn_had_memory_citation = ts.has_memory_citation;
-            turn_tool_calls = ts.tool_calls;
-            token_usage_at_turn_start = Some(ts.token_usage_at_turn_start.clone());
-            terminal_handoff = ts.terminal_handoff();
-        }
-        // Emit token usage metrics.
-        if let Some(token_usage_at_turn_start) = token_usage_at_turn_start {
-            // TODO(jif): drop this
-            let tmp_mem = (
-                "tmp_mem_enabled",
-                if self.enabled(Feature::MemoryTool) {
-                    "true"
-                } else {
-                    "false"
-                },
-            );
-            let network_proxy_active = match self.services.network_proxy.as_ref() {
-                Some(started_network_proxy) => {
-                    match started_network_proxy.proxy().current_config().await {
-                        Ok(config) => config.network.enabled,
+                result
+            });
+            let completion_permit = tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return,
+                result = acquire => {
+                    match result {
+                        Ok(permit) => Some(permit),
                         Err(err) => {
-                            warn!(
-                                "failed to read managed network proxy state for turn metrics: {err:#}"
-                            );
-                            false
+                            // A missing owner cannot be preparing a restart. Preserve
+                            // ordinary local completion rather than invent a handoff.
+                            warn!("thread owner unavailable during turn completion: {err}");
+                            None
                         }
                     }
                 }
-                None => false,
             };
-            emit_turn_network_proxy_metric(
-                self.services.session_telemetry.as_ref(),
-                network_proxy_active,
-                tmp_mem,
-            );
-            self.services.session_telemetry.histogram(
-                TURN_TOOL_CALL_METRIC,
-                i64::try_from(turn_tool_calls).unwrap_or(i64::MAX),
-                &[tmp_mem],
-            );
-            let total_token_usage = self.total_token_usage().await.unwrap_or_default();
-            let turn_token_usage = TokenUsage {
-                input_tokens: (total_token_usage.input_tokens
-                    - token_usage_at_turn_start.input_tokens)
-                    .max(0),
-                cached_input_tokens: (total_token_usage.cached_input_tokens
-                    - token_usage_at_turn_start.cached_input_tokens)
-                    .max(0),
-                output_tokens: (total_token_usage.output_tokens
-                    - token_usage_at_turn_start.output_tokens)
-                    .max(0),
-                reasoning_output_tokens: (total_token_usage.reasoning_output_tokens
-                    - token_usage_at_turn_start.reasoning_output_tokens)
-                    .max(0),
-                total_tokens: (total_token_usage.total_tokens
-                    - token_usage_at_turn_start.total_tokens)
-                    .max(0),
-            };
-            if records_turn_token_usage_on_span {
-                let current_span = Span::current();
-                current_span.record(
-                    "codex.turn.token_usage.input_tokens",
-                    turn_token_usage.input_tokens,
-                );
-                current_span.record(
-                    "codex.turn.token_usage.cached_input_tokens",
-                    turn_token_usage.cached_input(),
-                );
-                current_span.record(
-                    "codex.turn.token_usage.non_cached_input_tokens",
-                    turn_token_usage.non_cached_input(),
-                );
-                current_span.record(
-                    "codex.turn.token_usage.output_tokens",
-                    turn_token_usage.output_tokens,
-                );
-                current_span.record(
-                    "codex.turn.token_usage.reasoning_output_tokens",
-                    turn_token_usage.reasoning_output_tokens,
-                );
-                current_span.record(
-                    "codex.turn.token_usage.total_tokens",
-                    turn_token_usage.total_tokens,
-                );
-            }
-            self.services
-                .analytics_events_client
-                .track_turn_token_usage(TurnTokenUsageFact {
-                    turn_id: turn_context.sub_id.clone(),
-                    thread_id: self.conversation_id.to_string(),
-                    token_usage: turn_token_usage.clone(),
-                });
-            self.services.session_telemetry.histogram(
-                TURN_TOKEN_USAGE_METRIC,
-                turn_token_usage.total_tokens,
-                &[("token_type", "total"), tmp_mem],
-            );
-            self.services.session_telemetry.histogram(
-                TURN_TOKEN_USAGE_METRIC,
-                turn_token_usage.input_tokens,
-                &[("token_type", "input"), tmp_mem],
-            );
-            self.services.session_telemetry.histogram(
-                TURN_TOKEN_USAGE_METRIC,
-                turn_token_usage.cached_input(),
-                &[("token_type", "cached_input"), tmp_mem],
-            );
-            self.services.session_telemetry.histogram(
-                TURN_TOKEN_USAGE_METRIC,
-                turn_token_usage.output_tokens,
-                &[("token_type", "output"), tmp_mem],
-            );
-            self.services.session_telemetry.histogram(
-                TURN_TOKEN_USAGE_METRIC,
-                turn_token_usage.reasoning_output_tokens,
-                &[("token_type", "reasoning_output"), tmp_mem],
-            );
-        }
-        emit_turn_memory_metric(
-            self.services.session_telemetry.as_ref(),
-            turn_context.features.enabled(Feature::MemoryTool),
-            turn_context.config.memories.use_memories,
-            turn_had_memory_citation,
-        );
-        let (completed_at, duration_ms) = turn_context
-            .turn_timing_state
-            .completed_at_and_duration_ms()
-            .await;
-        let time_to_first_token_ms = turn_context
-            .turn_timing_state
-            .time_to_first_token_ms()
-            .await;
-        if should_clear_active_turn {
-            self.emit_turn_stop_lifecycle(turn_context.extension_data.as_ref());
-        }
-        if let Err(err) = self
-            .services
-            .goal_service
-            .finish_turn_goal_accounting(
-                self.as_ref(),
-                turn_context.as_ref(),
-                should_clear_active_turn,
-            )
-            .await
-        {
-            warn!("failed to finish turn goal accounting: {err}");
-        }
-        let restart_for_leftover_pending_input = if should_clear_active_turn {
-            let preparation = if let Some(turn_state) = turn_state.as_ref() {
-                self.prepare_finished_turn_state(turn_state).await
-            } else {
-                FinishedTurnPreparation::Noop
-            };
-            preparation
-                .record_leftover(self.as_ref(), turn_context.as_ref())
-                .await
-        } else {
-            None
-        };
+            turn_context
+                .turn_metadata_state
+                .cancel_git_enrichment_task();
 
-        let event = EventMsg::TurnComplete(TurnCompleteEvent {
-            turn_id: turn_context.sub_id.clone(),
-            last_agent_message,
-            completed_at,
-            duration_ms,
-            time_to_first_token_ms,
-        });
-        self.send_event(turn_context.as_ref(), event).await;
-        self.services
-            .guardian_rejection_circuit_breaker
-            .lock()
-            .await
-            .clear_turn(&turn_context.sub_id);
-
-        let finished_turn_action = match restart_for_leftover_pending_input {
-            Some(restart_for_leftover_pending_input) => {
-                let has_thread_pending_work = if let Some(turn_state) = turn_state.as_ref() {
-                    self.finalize_finished_turn_state(turn_state)
-                        .await
-                        .unwrap_or(false)
-                } else {
-                    false
-                };
-                if terminal_handoff {
-                    FinishedTurnAction::Noop
-                } else if has_thread_pending_work {
-                    FinishedTurnAction::StartPendingWork
-                } else if restart_for_leftover_pending_input {
-                    FinishedTurnAction::StartLeftoverPendingInput
-                } else {
-                    FinishedTurnAction::ContinueGoalOrNotifyParent
-                }
-            }
-            None => FinishedTurnAction::Noop,
-        };
-
-        match finished_turn_action {
-            FinishedTurnAction::Noop => {}
-            FinishedTurnAction::StartPendingWork => {
-                spawn_follow_up_turn_start(Arc::clone(self), FollowUpTurnStart::PendingWork);
-            }
-            FinishedTurnAction::StartLeftoverPendingInput => {
-                spawn_follow_up_turn_start(
-                    Arc::clone(self),
-                    FollowUpTurnStart::LeftoverPendingInput,
-                );
-            }
-            FinishedTurnAction::ContinueGoalOrNotifyParent => {
-                if let Err(err) = self
-                    .services
-                    .goal_service
-                    .maybe_continue_active_goal(self.as_ref())
-                    .await
+            let mut should_clear_active_turn = false;
+            let mut token_usage_at_turn_start = None;
+            let mut turn_had_memory_citation = false;
+            let mut turn_tool_calls = 0_u64;
+            let mut records_turn_token_usage_on_span = false;
+            let mut terminal_handoff = false;
+            let turn_state = {
+                let mut active = self.active_turn.lock().await;
+                if let Some(at) = active.as_mut()
+                    && let Some(removed_task) = at.remove_task(&turn_context.sub_id)
                 {
-                    warn!("failed to continue active goal while idle: {err}");
+                    records_turn_token_usage_on_span =
+                        removed_task.records_turn_token_usage_on_span;
+                    if removed_task.active_turn_is_empty {
+                        should_clear_active_turn = true;
+                        let turn_state = Arc::clone(&at.turn_state);
+                        Some(turn_state)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
                 }
-                Box::pin(self.maybe_notify_parent_of_final_status(turn_context.as_ref())).await;
+            };
+            if let Some(turn_state) = turn_state.as_ref() {
+                let ts = turn_state.lock().await;
+                turn_had_memory_citation = ts.has_memory_citation;
+                turn_tool_calls = ts.tool_calls;
+                token_usage_at_turn_start = Some(ts.token_usage_at_turn_start.clone());
+                terminal_handoff = ts.terminal_handoff();
             }
-        }
+            // Emit token usage metrics.
+            if let Some(token_usage_at_turn_start) = token_usage_at_turn_start {
+                // TODO(jif): drop this
+                let tmp_mem = (
+                    "tmp_mem_enabled",
+                    if self.enabled(Feature::MemoryTool) {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                );
+                let network_proxy_active = match self.services.network_proxy.as_ref() {
+                    Some(started_network_proxy) => {
+                        match started_network_proxy.proxy().current_config().await {
+                            Ok(config) => config.network.enabled,
+                            Err(err) => {
+                                warn!(
+                                    "failed to read managed network proxy state for turn metrics: {err:#}"
+                                );
+                                false
+                            }
+                        }
+                    }
+                    None => false,
+                };
+                emit_turn_network_proxy_metric(
+                    self.services.session_telemetry.as_ref(),
+                    network_proxy_active,
+                    tmp_mem,
+                );
+                self.services.session_telemetry.histogram(
+                    TURN_TOOL_CALL_METRIC,
+                    i64::try_from(turn_tool_calls).unwrap_or(i64::MAX),
+                    &[tmp_mem],
+                );
+                let total_token_usage = self.total_token_usage().await.unwrap_or_default();
+                let turn_token_usage = TokenUsage {
+                    input_tokens: (total_token_usage.input_tokens
+                        - token_usage_at_turn_start.input_tokens)
+                        .max(0),
+                    cached_input_tokens: (total_token_usage.cached_input_tokens
+                        - token_usage_at_turn_start.cached_input_tokens)
+                        .max(0),
+                    output_tokens: (total_token_usage.output_tokens
+                        - token_usage_at_turn_start.output_tokens)
+                        .max(0),
+                    reasoning_output_tokens: (total_token_usage.reasoning_output_tokens
+                        - token_usage_at_turn_start.reasoning_output_tokens)
+                        .max(0),
+                    total_tokens: (total_token_usage.total_tokens
+                        - token_usage_at_turn_start.total_tokens)
+                        .max(0),
+                };
+                if records_turn_token_usage_on_span {
+                    let current_span = Span::current();
+                    current_span.record(
+                        "codex.turn.token_usage.input_tokens",
+                        turn_token_usage.input_tokens,
+                    );
+                    current_span.record(
+                        "codex.turn.token_usage.cached_input_tokens",
+                        turn_token_usage.cached_input(),
+                    );
+                    current_span.record(
+                        "codex.turn.token_usage.non_cached_input_tokens",
+                        turn_token_usage.non_cached_input(),
+                    );
+                    current_span.record(
+                        "codex.turn.token_usage.output_tokens",
+                        turn_token_usage.output_tokens,
+                    );
+                    current_span.record(
+                        "codex.turn.token_usage.reasoning_output_tokens",
+                        turn_token_usage.reasoning_output_tokens,
+                    );
+                    current_span.record(
+                        "codex.turn.token_usage.total_tokens",
+                        turn_token_usage.total_tokens,
+                    );
+                }
+                self.services
+                    .analytics_events_client
+                    .track_turn_token_usage(TurnTokenUsageFact {
+                        turn_id: turn_context.sub_id.clone(),
+                        thread_id: self.conversation_id.to_string(),
+                        token_usage: turn_token_usage.clone(),
+                    });
+                self.services.session_telemetry.histogram(
+                    TURN_TOKEN_USAGE_METRIC,
+                    turn_token_usage.total_tokens,
+                    &[("token_type", "total"), tmp_mem],
+                );
+                self.services.session_telemetry.histogram(
+                    TURN_TOKEN_USAGE_METRIC,
+                    turn_token_usage.input_tokens,
+                    &[("token_type", "input"), tmp_mem],
+                );
+                self.services.session_telemetry.histogram(
+                    TURN_TOKEN_USAGE_METRIC,
+                    turn_token_usage.cached_input(),
+                    &[("token_type", "cached_input"), tmp_mem],
+                );
+                self.services.session_telemetry.histogram(
+                    TURN_TOKEN_USAGE_METRIC,
+                    turn_token_usage.output_tokens,
+                    &[("token_type", "output"), tmp_mem],
+                );
+                self.services.session_telemetry.histogram(
+                    TURN_TOKEN_USAGE_METRIC,
+                    turn_token_usage.reasoning_output_tokens,
+                    &[("token_type", "reasoning_output"), tmp_mem],
+                );
+            }
+            emit_turn_memory_metric(
+                self.services.session_telemetry.as_ref(),
+                turn_context.features.enabled(Feature::MemoryTool),
+                turn_context.config.memories.use_memories,
+                turn_had_memory_citation,
+            );
+            let (completed_at, duration_ms) = turn_context
+                .turn_timing_state
+                .completed_at_and_duration_ms()
+                .await;
+            let time_to_first_token_ms = turn_context
+                .turn_timing_state
+                .time_to_first_token_ms()
+                .await;
+            if should_clear_active_turn {
+                self.emit_turn_stop_lifecycle(turn_context.extension_data.as_ref());
+            }
+            if let Err(err) = self
+                .services
+                .goal_service
+                .finish_turn_goal_accounting(
+                    self.as_ref(),
+                    turn_context.as_ref(),
+                    should_clear_active_turn,
+                )
+                .await
+            {
+                warn!("failed to finish turn goal accounting: {err}");
+            }
+            let restart_for_leftover_pending_input = if should_clear_active_turn {
+                let preparation = if let Some(turn_state) = turn_state.as_ref() {
+                    self.prepare_finished_turn_state(turn_state).await
+                } else {
+                    FinishedTurnPreparation::Noop
+                };
+                preparation
+                    .record_leftover(self.as_ref(), turn_context.as_ref())
+                    .await
+            } else {
+                None
+            };
+
+            let event = EventMsg::TurnComplete(TurnCompleteEvent {
+                turn_id: turn_context.sub_id.clone(),
+                last_agent_message,
+                completed_at,
+                duration_ms,
+                time_to_first_token_ms,
+            });
+            self.send_event(turn_context.as_ref(), event).await;
+            self.services
+                .guardian_rejection_circuit_breaker
+                .lock()
+                .await
+                .clear_turn(&turn_context.sub_id);
+
+            let finished_turn_action = match restart_for_leftover_pending_input {
+                Some(restart_for_leftover_pending_input) => {
+                    let has_thread_pending_work = if let Some(turn_state) = turn_state.as_ref() {
+                        self.finalize_finished_turn_state(turn_state)
+                            .await
+                            .unwrap_or(false)
+                    } else {
+                        false
+                    };
+                    if terminal_handoff {
+                        FinishedTurnAction::Noop
+                    } else if has_thread_pending_work {
+                        FinishedTurnAction::StartPendingWork
+                    } else if restart_for_leftover_pending_input {
+                        FinishedTurnAction::StartLeftoverPendingInput
+                    } else {
+                        FinishedTurnAction::ContinueGoalOrNotifyParent
+                    }
+                }
+                None => FinishedTurnAction::Noop,
+            };
+
+            match finished_turn_action {
+                FinishedTurnAction::Noop => {
+                    drop(completion_permit);
+                }
+                FinishedTurnAction::StartPendingWork => {
+                    drop(completion_permit);
+                    spawn_follow_up_turn_start(Arc::clone(self), FollowUpTurnStart::PendingWork);
+                }
+                FinishedTurnAction::StartLeftoverPendingInput => {
+                    drop(completion_permit);
+                    spawn_follow_up_turn_start(
+                        Arc::clone(self),
+                        FollowUpTurnStart::LeftoverPendingInput,
+                    );
+                }
+                FinishedTurnAction::ContinueGoalOrNotifyParent => {
+                    #[cfg(test)]
+                    if let Some(hook) = turn_context
+                        .extension_data
+                        .get::<BeforeGoalContinuationHook>()
+                    {
+                        if let Some(reached) = hook.reached.lock().await.take() {
+                            let _ = reached.send(());
+                        }
+                        if let Some(resume) = hook.resume.lock().await.take() {
+                            let _ = resume.await;
+                        }
+                    }
+                    let restart_pending = if let Some(permit) = completion_permit.as_ref() {
+                        match self.continue_goal_with_restart_permit(permit).await {
+                            Ok(restart_pending) => restart_pending,
+                            Err(err) => {
+                                warn!("failed to continue active goal while idle: {err}");
+                                true
+                            }
+                        }
+                    } else {
+                        if let Err(err) = self
+                            .services
+                            .goal_service
+                            .maybe_continue_active_goal(self.as_ref())
+                            .await
+                        {
+                            warn!("failed to continue active goal while idle: {err}");
+                        }
+                        false
+                    };
+                    drop(completion_permit);
+                    if restart_pending {
+                        self.maybe_start_turn_for_pending_work().await;
+                    }
+                    Box::pin(self.maybe_notify_parent_of_final_status(turn_context.as_ref())).await;
+                }
+            }
+        })
     }
 
     async fn take_active_turn(&self) -> Option<ActiveTurn> {

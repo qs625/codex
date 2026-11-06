@@ -692,12 +692,24 @@ impl Session {
                 return;
             }
         };
-        let Ok(_continuation_guard) = self.goal_runtime.continuation_lock.acquire().await else {
-            tracing::warn!("goal continuation semaphore closed");
-            return;
+        let restart_pending_work = match self.start_goal_continuation_turn().await {
+            Ok(restart_pending_work) => restart_pending_work,
+            Err(err) => {
+                tracing::warn!("failed to start goal continuation: {err}");
+                true
+            }
         };
-        let Some(candidate) = self.goal_continuation_candidate_if_active().await else {
-            return;
+        drop(restart_permit);
+        if restart_pending_work {
+            self.maybe_start_turn_for_pending_work().await;
+        }
+    }
+
+    /// The caller owns the restart permit while reserving and launching work.
+    async fn start_goal_continuation_turn(self: &Arc<Self>) -> anyhow::Result<bool> {
+        let _continuation_guard = self.goal_runtime.continuation_lock.acquire().await?;
+        let Some(candidate) = self.goal_continuation_candidate_if_active().await? else {
+            return Ok(false);
         };
 
         let turn_state = {
@@ -705,7 +717,7 @@ impl Session {
             self.sync_mailbox_pending_buffer().await;
             let mut active_turn = self.active_turn.lock().await;
             if active_turn.is_some() || self.has_pending_turn_input_locked().await {
-                return;
+                return Ok(false);
             }
             let active_turn = active_turn.get_or_insert_with(ActiveTurn::default);
             Arc::clone(&active_turn.turn_state)
@@ -718,13 +730,17 @@ impl Session {
             }
         }
         self.goal_continuation_before_launch_hook().await;
-        if !self
-            .goal_continuation_still_active_after_reservation(&candidate.goal_id, &turn_state)
+        match self
+            .check_goal_continuation_after_reservation(&candidate.goal_id, &turn_state)
             .await
         {
-            drop(restart_permit);
-            self.maybe_start_turn_for_pending_work().await;
-            return;
+            Ok(true) => {}
+            Ok(false) => return Ok(true),
+            Err(err) => {
+                self.clear_reserved_goal_continuation_turn(&turn_state)
+                    .await;
+                return Err(err);
+            }
         }
 
         let turn_context = self
@@ -741,57 +757,109 @@ impl Session {
         if !still_reserved {
             self.clear_reserved_goal_continuation_turn(&turn_state)
                 .await;
-            drop(restart_permit);
-            self.maybe_start_turn_for_pending_work().await;
-            return;
+            return Ok(true);
         }
         self.mark_thread_goal_continuation_turn_started(turn_context.sub_id.clone())
             .await;
+        let started_turn_id = turn_context.sub_id.clone();
+        let mut status = self.subscribe_own_agent_status();
         self.start_task_without_external_pending_input(
             turn_context,
             Vec::new(),
             RegularTask::new(),
         )
         .await;
+        // RegularTask owns the real typed start event. Wait for that audit fact
+        // while still holding the scheduling permit, before prepare can abort it.
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let _ = status.borrow_and_update();
+                if self.display_rollout_items.lock().await.iter().any(|item| {
+                    matches!(
+                        item,
+                        protocol::protocol::RolloutItem::EventMsg(EventMsg::TurnStarted(event))
+                            if event.turn_id == started_turn_id
+                    )
+                }) {
+                    return Ok::<(), anyhow::Error>(());
+                }
+                status
+                    .changed()
+                    .await
+                    .context("goal continuation status channel closed")?;
+            }
+        })
+        .await
+        .context("goal continuation did not publish its turn start")??;
+        Ok(false)
     }
 
-    pub(crate) async fn goal_continuation_still_active_after_reservation(
+    pub(crate) fn continue_goal_with_restart_permit<'a>(
+        self: &'a Arc<Self>,
+        _permit: &'a crate::thread::RuntimeRestartPermit,
+    ) -> futures::future::BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async move { self.start_goal_continuation_turn().await })
+    }
+
+    /// Close the ordinary between-turn goal continuation gap before the restart
+    /// snapshot. This borrows the manager's drained permit rather than reacquiring
+    /// the closed gate. All work still launches through the normal goal owner.
+    pub(crate) async fn prepare_goal_turn_for_runtime_restart(
+        self: &Arc<Self>,
+        _permit: &crate::thread::RuntimeRestartPermit,
+    ) -> anyhow::Result<Option<String>> {
+        if let Some(turn_id) = self.active_turn_id().await {
+            return Ok(Some(turn_id));
+        }
+        if !self.enabled(Feature::Goals)
+            || should_ignore_goal_for_mode(self.collaboration_mode().await.mode)
+        {
+            return Ok(None);
+        }
+        let Some(state_db) = self.state_db_for_thread_goals().await? else {
+            return Ok(None);
+        };
+        let Some(goal) = self.read_goal_for_continuation(state_db.as_ref()).await? else {
+            return Ok(None);
+        };
+        if goal.status != state_api::ThreadGoalStatus::Active {
+            return Ok(None);
+        }
+        self.start_goal_continuation_turn().await?;
+        let current = self.read_goal_for_continuation(state_db.as_ref()).await?;
+        anyhow::ensure!(
+            current
+                .as_ref()
+                .is_some_and(|current| current.goal_id == goal.goal_id),
+            "goal changed while preparing runtime restart"
+        );
+        let turn_id = self.active_turn_id().await;
+        anyhow::ensure!(
+            current.is_some_and(|current| current.status != state_api::ThreadGoalStatus::Active)
+                || turn_id.is_some(),
+            "active goal continuation did not launch before runtime restart"
+        );
+        Ok(turn_id)
+    }
+
+    async fn check_goal_continuation_after_reservation(
         &self,
         goal_id: &str,
         turn_state: &Arc<Mutex<TurnState>>,
-    ) -> bool {
-        let goal_is_current = match self.state_db_for_thread_goals().await {
-            Ok(Some(state_db)) => match self.read_goal_for_continuation(state_db.as_ref()).await {
-                Ok(Some(goal))
-                    if goal.goal_id == goal_id
-                        && goal.status == state_api::ThreadGoalStatus::Active =>
-                {
-                    true
-                }
-                Ok(Some(_)) | Ok(None) => {
-                    tracing::debug!(
-                        "skipping active goal continuation because the goal changed before launch"
-                    );
-                    false
-                }
-                Err(err) => {
-                    tracing::warn!("failed to re-read thread goal before continuation: {err}");
-                    false
-                }
-            },
-            Ok(None) => {
-                tracing::debug!("skipping active goal continuation for ephemeral thread");
-                false
-            }
-            Err(err) => {
-                tracing::warn!("failed to open state db before goal continuation: {err}");
-                false
-            }
+    ) -> anyhow::Result<bool> {
+        let goal_is_current = match self.state_db_for_thread_goals().await? {
+            Some(state_db) => self
+                .read_goal_for_continuation(state_db.as_ref())
+                .await?
+                .is_some_and(|goal| {
+                    goal.goal_id == goal_id && goal.status == state_api::ThreadGoalStatus::Active
+                }),
+            None => false,
         };
         if !goal_is_current {
             self.clear_reserved_goal_continuation_turn(turn_state).await;
         }
-        goal_is_current
+        Ok(goal_is_current)
     }
 
     #[cfg(test)]
@@ -817,49 +885,41 @@ impl Session {
 
     async fn goal_continuation_candidate_if_active(
         self: &Arc<Self>,
-    ) -> Option<GoalContinuationCandidate> {
+    ) -> anyhow::Result<Option<GoalContinuationCandidate>> {
         if self.has_pending_goal_continuation_input().await {
-            return None;
+            return Ok(None);
         }
         if !self.enabled(Feature::Goals) {
-            return None;
+            return Ok(None);
         }
         if should_ignore_goal_for_mode(self.collaboration_mode().await.mode) {
             tracing::debug!("skipping active goal continuation while plan mode is active");
-            return None;
+            return Ok(None);
         }
-        let state_db = match self.state_db_for_thread_goals().await {
-            Ok(Some(state_db)) => state_db,
-            Ok(None) => {
+        let state_db = match self.state_db_for_thread_goals().await? {
+            Some(state_db) => state_db,
+            None => {
                 tracing::debug!("skipping active goal continuation for ephemeral thread");
-                return None;
-            }
-            Err(err) => {
-                tracing::warn!("failed to open state db for goal continuation: {err}");
-                return None;
+                return Ok(None);
             }
         };
-        let goal = match self.read_goal_for_continuation(state_db.as_ref()).await {
-            Ok(Some(goal)) => goal,
-            Ok(None) => {
+        let goal = match self.read_goal_for_continuation(state_db.as_ref()).await? {
+            Some(goal) => goal,
+            None => {
                 tracing::debug!("skipping active goal continuation because no goal is set");
-                return None;
-            }
-            Err(err) => {
-                tracing::warn!("failed to read thread goal for continuation: {err}");
-                return None;
+                return Ok(None);
             }
         };
         if goal.status != state_api::ThreadGoalStatus::Active {
             tracing::debug!(status = ?goal.status, "skipping inactive thread goal");
-            return None;
+            return Ok(None);
         }
         let goal_id = goal.goal_id.clone();
         let goal = protocol_goal_from_state(goal);
-        Some(GoalContinuationCandidate {
+        Ok(Some(GoalContinuationCandidate {
             goal_id,
             items: vec![goal_continuation_input_item(&goal)],
-        })
+        }))
     }
 
     #[expect(
