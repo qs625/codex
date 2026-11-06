@@ -29,13 +29,14 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `guardian-rejection-test-ownership-investigation`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: validation_gap_investigation
+  branch: owner dedicated test repair branch
+  task_type: test_fixture_repair
   depends_on: none
-  files: guardian_internal_tests.rs and direct session fixture construction chain
+  files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs (visibility only)
   base_commit: `67586f46a`
-  status: investigating
-  next_action: explain Arc mutation precondition failure; propose construction-time setup
+  status: implementing_review
+  next_action: reuse construction-time config helper, locally wire turn Weak;
+    fixed review then exact HTTP rejection and adjacent/helper regressions/debug build
   validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
   commit: none
 
