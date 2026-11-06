@@ -3,19 +3,8 @@ export function formatResponseItemDetails(sections: Array<[string, unknown]>) {
     .filter(
       ([, value]) => value !== null && value !== undefined && value !== "",
     )
-    .map(([label, value]) => `${label}\n${formatUnknownValue(value)}`)
+    .map(([label, value]) => `${label}\n${safeJson(value)}`)
     .join("\n\n");
-}
-
-function formatUnknownValue(value: unknown) {
-  if (typeof value === "string") {
-    return value;
-  }
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
 }
 
 export function safeJson(value: unknown) {
