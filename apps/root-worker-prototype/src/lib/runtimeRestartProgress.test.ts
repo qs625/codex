@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { runtimeRestartProgressFromStatus } from "./runtimeRestartProgress";
+import type { NotificationEnvelope } from "../types";
 
 test("projects current Runtime restart lifecycle facts", () => {
   const progress = runtimeRestartProgressFromStatus(
@@ -134,8 +135,8 @@ test("projects degraded Launcher supervision without fabricating completion", ()
     runtimeSupervision: {
       kind: "degraded",
       reason: "cleanup warning",
-      observedProcesses: [{ pid: 10 }],
-      warnings: ["unobserved descendant"],
+      observedProcesses: [{ identity: { pid: 10 } }],
+      warnings: [{ message: "unobserved descendant" }],
     },
   });
 
@@ -143,6 +144,91 @@ test("projects degraded Launcher supervision without fabricating completion", ()
   assert.equal(progress?.reason, "cleanup warning");
   assert.equal(progress?.observedProcessCount, 1);
   assert.equal(progress?.warningCount, 1);
+});
+
+test("rejects incomplete direct-exit evidence without sticky progress", () => {
+  const cases: NonNullable<NotificationEnvelope["status"]>["runtimeSupervision"][] = [
+    {
+      kind: "direct_payload_observed_exited",
+      generation: { payload: { pid: 10, startIdentity: 20 } },
+      observedIdentities: [{ pid: 10, startIdentity: 21 }],
+    },
+    {
+      kind: "direct_payload_observed_exited",
+      observedIdentities: [{ pid: 10, startIdentity: 20 }],
+    },
+    {
+      kind: "direct_payload_observed_exited",
+      generation: { payload: { pid: 10, startIdentity: 20 } },
+      observedIdentities: [
+        { pid: 10, startIdentity: 20 },
+        { pid: 11, startIdentity: 22 },
+      ],
+    },
+  ];
+  for (const runtimeSupervision of cases) {
+    assert.equal(
+      runtimeRestartProgressFromStatus(
+        { connected: true, runtimeSupervision },
+        null,
+        () => { throw new Error("rejected evidence must not update time"); },
+      ),
+      null,
+    );
+  }
+});
+
+test("unobserved and missing supervision preserve stable progress", () => {
+  const stable = runtimeRestartProgressFromStatus({
+    connected: true,
+    lifecycle: {
+      type: "clientRelaunch",
+      phase: "completed",
+      requestId: "restart-stable",
+    },
+  });
+  assert.equal(stable?.status, "completed");
+  const statuses: NotificationEnvelope["status"][] = [
+    undefined,
+    { connected: true },
+    { connected: true, runtimeSupervision: { kind: "unobserved" } },
+  ];
+  for (const status of statuses) {
+    for (const previous of [null, stable]) {
+      assert.equal(
+        runtimeRestartProgressFromStatus(status, previous, () => {
+          throw new Error("unchanged progress must not update time");
+        }),
+        previous,
+      );
+    }
+  }
+});
+
+test("projects legacy takeover with one timestamp read and unchanged input", () => {
+  const status: NotificationEnvelope["status"] = {
+    connected: true,
+    runtimeSupervision: {
+      kind: "legacy_takeover_complete",
+      generation: { releaseId: "release-legacy", launchInstanceId: "launch-legacy" },
+      observedIdentities: [{ pid: 10, startIdentity: 20 }],
+    },
+  };
+  const original = structuredClone(status);
+  let reads = 0;
+  const progress = runtimeRestartProgressFromStatus(status, null, () => {
+    reads += 1;
+    return 123;
+  });
+  assert.equal(progress?.status, "completed");
+  assert.equal(progress?.stage, "legacyTakeoverComplete");
+  assert.equal(progress?.supervisionKind, "legacy_takeover_complete");
+  assert.equal(progress?.observedIdentityCount, 1);
+  assert.equal(progress?.releaseId, "release-legacy");
+  assert.equal(progress?.generationId, "launch-legacy");
+  assert.equal(progress?.updatedAtMs, 123);
+  assert.equal(reads, 1);
+  assert.deepEqual(status, original);
 });
 
 test("current lifecycle wins over stale Launcher supervision in one snapshot", () => {
