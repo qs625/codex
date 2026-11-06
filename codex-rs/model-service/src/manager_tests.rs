@@ -17,6 +17,7 @@ use model_service_api::ProviderAccountError;
 use model_service_api::SharedModelProviderAuthManager;
 use pretty_assertions::assert_eq;
 use protocol::openai_models::ModelsResponse;
+use protocol::openai_models::ReasoningEffort;
 use serde_json::json;
 use std::collections::VecDeque;
 use std::path::Path;
@@ -506,9 +507,7 @@ async fn openai_catalog_requests_use_validated_compatibility_version() {
 
     assert_eq!(
         endpoint.requested_versions(),
-        vec![Some(
-            crate::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION.to_string()
-        )]
+        vec![Some("0.159.1".to_string())]
     );
 }
 
@@ -900,7 +899,7 @@ async fn refresh_available_models_refetches_when_cache_stale() {
 }
 
 #[tokio::test]
-async fn refresh_available_models_refetches_when_legacy_workspace_version_is_cached() {
+async fn refresh_available_models_refetches_when_0_155_catalog_is_cached() {
     let initial_models = vec![remote_model("old", "Old", /*priority*/ 1)];
     let codex_home = tempdir().expect("temp dir");
     let updated_models = vec![remote_model("new", "New", /*priority*/ 2)];
@@ -915,7 +914,7 @@ async fn refresh_available_models_refetches_when_legacy_workspace_version_is_cac
     manager
         .cache_manager
         .mutate_cache_for_test(|cache| {
-            cache.client_version = Some("0.0.0".to_string());
+            cache.client_version = Some("0.155.0".to_string());
         })
         .await
         .expect("cache mutation succeeds");
@@ -928,7 +927,7 @@ async fn refresh_available_models_refetches_when_legacy_workspace_version_is_cac
     assert_eq!(
         endpoint.fetch_count(),
         2,
-        "version mismatch should fetch models again"
+        "the 0.155 catalog must be refetched under the 0.159.1 contract"
     );
     assert_eq!(
         endpoint.requested_versions(),
@@ -941,7 +940,7 @@ async fn refresh_available_models_refetches_when_legacy_workspace_version_is_cac
 }
 
 #[tokio::test]
-async fn offline_refresh_rejects_legacy_workspace_version_cache_without_fetching() {
+async fn offline_refresh_rejects_0_155_catalog_without_fetching() {
     let cached_models = vec![remote_model("legacy", "Legacy", /*priority*/ 1)];
     let codex_home = tempdir().expect("temp dir");
     let writer_endpoint = TestModelsEndpoint::new(vec![cached_models]);
@@ -954,7 +953,7 @@ async fn offline_refresh_rejects_legacy_workspace_version_cache_without_fetching
     writer
         .cache_manager
         .mutate_cache_for_test(|cache| {
-            cache.client_version = Some("0.0.0".to_string());
+            cache.client_version = Some("0.155.0".to_string());
         })
         .await
         .expect("cache mutation succeeds");
@@ -1296,4 +1295,54 @@ fn bundled_models_json_roundtrips() {
         !response.models.is_empty(),
         "bundled models.json should contain at least one model"
     );
+
+    let visible_models = response
+        .models
+        .iter()
+        .filter(|model| model.visibility == ModelVisibility::List)
+        .collect::<Vec<_>>();
+    let visible_slugs = visible_models
+        .iter()
+        .map(|model| model.slug.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        &visible_slugs[..4],
+        ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"]
+    );
+
+    let available = build_available_models(response.models, /*uses_codex_backend*/ true);
+    assert_eq!(
+        available.first().map(|model| model.model.as_str()),
+        Some("gpt-6.1-sol"),
+        "official priority should make GPT-6.1 Sol the bundled default"
+    );
+    let gpt_6_1 = available
+        .iter()
+        .find(|model| model.model == "gpt-6.1-sol")
+        .expect("bundled catalog should list GPT-6.1 Sol");
+    assert!(gpt_6_1.show_in_picker);
+    assert!(gpt_6_1.supported_in_api);
+    assert!(gpt_6_1.is_default);
+    assert_eq!(gpt_6_1.default_reasoning_effort, ReasoningEffort::Low);
+    assert_eq!(
+        gpt_6_1
+            .supported_reasoning_efforts
+            .iter()
+            .map(|preset| preset.effort)
+            .collect::<Vec<_>>(),
+        vec![
+            ReasoningEffort::Low,
+            ReasoningEffort::Medium,
+            ReasoningEffort::High,
+            ReasoningEffort::XHigh,
+            ReasoningEffort::Max,
+            ReasoningEffort::Ultra,
+        ]
+    );
+    for legacy_slug in ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"] {
+        assert!(
+            available.iter().any(|model| model.model == legacy_slug),
+            "bundled catalog should preserve {legacy_slug}"
+        );
+    }
 }
