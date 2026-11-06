@@ -41,7 +41,7 @@ pub(crate) fn start_turn_worker(
     tracker: SharedTurnDiffTracker,
     attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     cancellation_token: CancellationToken,
-) -> Option<Box<dyn CodeModeTurnWorker>> {
+) -> Box<dyn CodeModeTurnWorker> {
     // Exec is available alongside direct tools, independently of CodeMode.
     // Every exposed exec needs a consumer for its nested calls.
     let exec = ExecContext {
@@ -55,7 +55,7 @@ pub(crate) fn start_turn_worker(
         attempt_context,
         cancellation_token,
     });
-    Some(service.start_turn_worker(host))
+    service.start_turn_worker(host)
 }
 
 struct CoreTurnHost {
@@ -319,8 +319,7 @@ mod tests {
             )),
             model_service_api::unavailable_model_attempt_context(),
             CancellationToken::new(),
-        )
-        .expect("exec must have a worker regardless of CodeMode visibility");
+        );
         let host = runtime
             .host
             .lock()
