@@ -31,7 +31,6 @@ export type SettingsConfigState = {
   fields: ConfigFieldState[];
   providerRegistry: ProviderRegistryEntry[];
   modelOptions: ModelOptionEntry[];
-  globalSections: SettingsFieldSection[];
   configInventory: ConfigInventoryRow[];
   resourceOverview: ResourceOverviewSection[];
   userConfigPath: string | null;
@@ -258,7 +257,6 @@ export function buildSettingsConfigState(
     fields,
     providerRegistry: catalog.providerRegistry,
     modelOptions: catalog.modelOptions,
-    globalSections: buildGlobalSettingsSections(fields),
     configInventory: buildConfigInventory(response, fields),
     resourceOverview: buildResourceOverview(response),
     userConfigPath: findUserConfigPath(response.layers, response.origins),
