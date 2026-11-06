@@ -168,3 +168,15 @@ file、voice 入口均有直接生产调用，未扩审其内部语义。
 
 仅晋升无consumer plugin projections层与memory stdio启动便利入口，
 不扩大为允许删除真实PluginRuntime/extension/MCP handler职责。
+
+第七轮 file/MCP 审计（571e9e18b）非晋升部分：
+
+- file tree removedPaths供invalidate，reconcile处理自身输入与errors不同key集合；
+  不为去重计算新增plan DTO或改变helper独立入口。edit lifecycle path fence、
+  load token/root fence、LSP cancelled和watch早到取消/cleanup均有独立职责。
+- MCP environment/cwd/HTTP选择、has_servers、server_pollutes_memory、
+  metadata/cache入口均有真实caller；Disabled实现总Ok不证明真实manager/
+  connection错误可删。Session/dependency即时refresh与queued refresh是
+  真实路径，必须保留；elicitation/auth/approval/外部JSON与恢复不重开。
+
+仅晋升重复captured save-memory policy与无consumer service refresh转发。

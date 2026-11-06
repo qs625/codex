@@ -15,45 +15,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule a743b8e2, source 3fd002290.
+remain included in complete signed Capsule 3f8f8349, source 8811fbe8c.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548507, payload 80448,
-app-server 80461, lastDiagnostic absent; six Done status/counts unchanged.
+abort counts. Active /self resumes. Latest control 548510, payload 84273,
+app-server 84284, lastDiagnostic absent; six Done status/counts unchanged.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `unused-mcp-refresh-forwarder`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
-  task_type: behavior_preserving_code_health
-  depends_on: none (idle incremental recovery completed, free22.84GiB)
-  files: mcp-service-api/src/lib.rs and mcp-service/src/service.rs
-  base_commit: `571e9e18b`
-  status: implementing_review
-  next_action: delete unused refresh_servers_now declaration/forwarder; fixed review
-    then queued-refresh focused test/debug app-server/rg/diff
-  validation: preserve provider-neutral/approval/external JSON and existing NO-GO;
-    real Session/dependency immediate refresh and queued paths unchanged; 22 lines pure deletion
-  commit: none
-
-- id: `file-preview-save-owner-cleanup`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/remove-save-preview-memory-policy`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: useFilePreviewController/filePreviewMemory and two existing test files
-  base_commit: `571e9e18b`
-  status: implementing_review
-  next_action: remove memory wrapper repeating captured controller root/path gate;
-    fixed review then memory/controller/browser/RightPanel tests, tsc/Vite
-  validation: preserve controller gate/setPreview timing/captured facts and null-root
-    memory identity; no path permission/IO/watch/LSP or UI changes
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -172,7 +142,13 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-- 当前 release `a743b8e2…` / source `3fd002290`，plugin旧projections和memory
+- 当前 release `3f8f8349…` / source `8811fbe8c`，preview重复save policy与
+  无consumer MCP refresh转发已删除安装，无pending Capsule。
+  独立review、150tests/tsc0/Vite/debug/full build/签名/hash/进程/六Done PASS；
+  实际scratch编辑保存/顺序root切换通过，scratch与临时tabs清理、面板还原、
+  reload console0。Monaco自动化输入失败及覆盖边界均单列。
+  `pm-progress-archive/2026-11-06-closeout/preview-mcp-owner-cleanup.md`。
+- 前一 release `a743b8e2…` / source `3fd002290`，plugin旧projections和memory
   transport便利入口已删除安装，无pending Capsule。五文件95纯删，
   独立review、47项focused tests/debug/full build/签名/hash/进程/六Done PASS。
   memory测试非stdio E2E，Bazel未跑；空间不足只清理四个own completed staging。
@@ -218,7 +194,7 @@ separately below. Full evidence, migration history and isolated test limitations
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述a743b8e2为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述3f8f8349为准。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`

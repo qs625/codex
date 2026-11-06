@@ -30,3 +30,4 @@
 - [2026-11-06-closeout/orphan-extension-source-removal.md](2026-11-06-closeout/orphan-extension-source-removal.md)：两孤立源码副本101行删除、唯一authority验证、同payload构建与same-release重启验收。
 - [2026-11-06-closeout/workflow-service-construction.md](2026-11-06-closeout/workflow-service-construction.md)：workflow旧构造器与虚假Result accessor收口、Node/FakeBridge验证与完整安装证据。
 - [2026-11-06-closeout/plugin-memory-dead-api-removal.md](2026-11-06-closeout/plugin-memory-dead-api-removal.md)：plugin旧投影层/memory transport便利入口95行删除，47项验证及完整安装证据。
+- [2026-11-06-closeout/preview-mcp-owner-cleanup.md](2026-11-06-closeout/preview-mcp-owner-cleanup.md)：preview保存单owner与MCP旧转发收口、150项验证和实际scratch保存安装验收。
