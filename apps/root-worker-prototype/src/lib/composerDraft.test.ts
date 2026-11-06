@@ -7,6 +7,7 @@ import {
   consumeSubmittedComposerDraft,
   getComposerDraft,
   isClearComposerCommand,
+  isCompactComposerCommand,
   isGoalCancelComposerCommand,
   parseGoalComposerCommand,
   planSubmittedComposerDraftConsumption,
@@ -586,6 +587,77 @@ test("detects clear command only when the draft has no attachments", () => {
     }),
     false,
   );
+});
+
+test("detects only exact compact command without attachments", () => {
+  assert.equal(
+    isCompactComposerCommand({
+      text: " /compact ",
+      skills: [],
+      images: [],
+    }),
+    true,
+  );
+  assert.equal(
+    isCompactComposerCommand({
+      text: "/compact now",
+      skills: [],
+      images: [],
+    }),
+    false,
+  );
+  assert.equal(
+    isCompactComposerCommand({
+      text: "/compact",
+      skills: [{ name: "review", path: "skills/review.md" }],
+      images: [],
+    }),
+    false,
+  );
+  assert.equal(
+    isCompactComposerCommand({
+      text: "/compact",
+      skills: [],
+      images: [makeImage("compact-context")],
+    }),
+    false,
+  );
+  assert.equal(
+    isCompactComposerCommand({
+      text: "/compact",
+      skills: [],
+      images: [],
+      annotations: [makeBrowserAnnotation("compact-context")],
+    }),
+    false,
+  );
+});
+
+test("compact snapshot consumption preserves edits made while the RPC is pending", () => {
+  const submitted = {
+    text: "/compact",
+    skills: [],
+    images: [],
+  };
+  const drafts = {
+    "thread-a": {
+      text: "/compact\nnew work",
+      skills: [],
+      images: [],
+    },
+  };
+
+  const consumption = consumeSubmittedComposerDraft(
+    drafts,
+    "thread-a",
+    submitted,
+  );
+
+  assert.deepEqual(consumption.draftsByThreadId["thread-a"], {
+    text: "\nnew work",
+    skills: [],
+    images: [],
+  });
 });
 
 test("detects goal cancel command only when the draft has no attachments", () => {

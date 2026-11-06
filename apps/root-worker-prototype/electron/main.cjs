@@ -1121,6 +1121,12 @@ ipcMain.handle("codex:unsubscribeThread", async (_event, threadId) => {
   return unsubscribeThread(threadId);
 });
 
+ipcMain.handle("codex:compactThread", async (_event, threadId) => {
+  return appServerClient.request("thread/compact/start", {
+    threadId,
+  });
+});
+
 ipcMain.handle("codex:getThreadGoal", async (_event, threadId) => {
   const response = await appServerClient.request("thread/goal/get", {
     threadId,

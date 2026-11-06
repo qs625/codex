@@ -290,6 +290,7 @@ declare global {
       unsubscribeThread: (
         threadId: string,
       ) => Promise<{ status: "unsubscribed" | "notSubscribed" }>;
+      compactThread: (threadId: string) => Promise<Record<string, never>>;
       getThreadGoal: (threadId: string) => Promise<{ goal: unknown | null }>;
       setThreadGoal: (payload: {
         threadId: string;

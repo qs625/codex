@@ -57,6 +57,54 @@ test("composer UI policy starts only after the submission gate accepts", () => {
   );
 });
 
+test("exact compact command uses the typed RPC without entering user message submission", () => {
+  const sendMessageSource = sourceSlice(
+    appSource,
+    "  async function sendMessage() {",
+    "  function submitComposerDraftToThread(",
+  );
+  const compactGuardIndex = sourceIndex(
+    sendMessageSource,
+    "if (isCompactComposerCommand(draftToSend)) {",
+  );
+  const compactRequestIndex = sourceIndex(
+    sendMessageSource,
+    "await window.codexDesktop.compactThread(threadId);",
+    compactGuardIndex,
+  );
+  const consumeDraftIndex = sourceIndex(
+    sendMessageSource,
+    "consumeSubmittedComposerDraftForThread(threadId, draftToSend);",
+    compactRequestIndex,
+  );
+  const compactReturnIndex = sourceIndex(
+    sendMessageSource,
+    "return;",
+    consumeDraftIndex,
+  );
+  const userSubmissionIndex = sourceIndex(
+    sendMessageSource,
+    "const submission = submitComposerDraftToThread({",
+    compactReturnIndex,
+  );
+
+  assert.ok(
+    compactGuardIndex <
+      compactRequestIndex &&
+      compactRequestIndex < consumeDraftIndex &&
+      consumeDraftIndex < compactReturnIndex &&
+      compactReturnIndex < userSubmissionIndex,
+  );
+  assert.equal(
+    sendMessageSource.match(/window\.codexDesktop\.compactThread\(/g)?.length,
+    1,
+  );
+  assert.match(
+    sendMessageSource,
+    /catch \(compactError\) \{\s*setError\(toErrorMessage\(compactError\)\);/,
+  );
+});
+
 test("annotation-only Send now uses the shared gate and consumes only its matching snapshot after success", () => {
   const browserSubmissionSource = sourceSlice(
     appSource,
