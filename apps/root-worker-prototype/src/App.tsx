@@ -3237,7 +3237,9 @@ function App() {
   }
 
   function openRightPanelObjectInWorkspace(
-    payload: WorkspaceObjectDragPayload | WorkspaceObjectDragPayload["kind"],
+    payload:
+      | NonNullable<ReturnType<typeof readWorkspaceObjectDragData>>
+      | WorkspaceObjectDragPayload["kind"],
   ) {
     const normalizedPayload =
       typeof payload === "string" ? { kind: payload } : payload;
@@ -3614,9 +3616,12 @@ function App() {
   }
 
   function handleReturnWorkspaceObjectToRightPanel(
-    payload: WorkspaceObjectDragPayload,
+    payload: NonNullable<ReturnType<typeof readWorkspaceObjectDragData>>,
   ) {
     if (payload.kind === "browser") {
+      if (!("browserTabId" in payload)) {
+        return;
+      }
       const tab = workspaceTabsRef.current.find(
         (item) =>
           item.kind === "browser" && item.browserTabId === payload.browserTabId,
@@ -3634,6 +3639,9 @@ function App() {
       return;
     }
     if (payload.kind === "terminal") {
+      if (!("terminalTabId" in payload)) {
+        return;
+      }
       const tab = workspaceTabsRef.current.find(
         (item) =>
           item.kind === "terminal" &&
