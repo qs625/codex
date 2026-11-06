@@ -26,6 +26,32 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `metrics-trace-api-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: metrics-api/rollout-trace-api and direct adapters/callers
+  base_commit: `a7094d45e`
+  status: auditing
+  next_action: inventory unused transitional APIs or repeated projection; proposal first
+  validation: preserve schema/sampling/privacy/trace ordering and actual success tracing
+  commit: none
+
+- id: `code-mode-api-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: code-mode-api and direct bridge callers
+  base_commit: `a7094d45e`
+  status: auditing
+  next_action: inventory dead facade or duplicate conversion; proposal first
+  validation: preserve V8/cancellation/async yield-wait/recovery, exclude prior dispatcher NO-GO
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
