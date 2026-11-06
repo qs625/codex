@@ -44,20 +44,19 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `connector-policy-single-authority`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/connector-policy-authority`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: connectors-api filter, optional metadata tests, mcp-service codex_apps,
     plugin-service-api old module/lib/Cargo.toml, minimal Cargo.lock
   base_commit: `c76dd793d`
-  status: implementing_review
-  next_action: delete duplicate plugin connector module, reuse canonical policy/
-    sanitizer; fixed review then policy/slug/MCP focused tests and debug build
+  status: pending_capsule_delivery
+  next_action: canonical batch Capsule build/restart and installed verification
   validation: preserve OAuth/network errors, request authority, availability/provider contract
-  commit: none
+  commit: `340229183` (merged main)
   validation_result: final review PASS; filter7/metadata1/MCP normalize7/cache1
-    tests PASS16. Debug build ENOSPC (241MiB free); authorized dev2-only
-    target/debug/incremental cache cleanup and same-command retry, no test rerun.
+    tests PASS16. Debug build first ENOSPC; dev2-only incremental cleanup
+    restored18GiB, same-command retry PASS48.73s, no test rerun. Bazel not run.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
