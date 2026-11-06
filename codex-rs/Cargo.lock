@@ -4132,10 +4132,6 @@ dependencies = [
 [[package]]
 name = "compact-service-api"
 version = "0.0.0"
-dependencies = [
- "codex-utils-absolute-path",
- "protocol",
-]
 
 [[package]]
 name = "compact_str"

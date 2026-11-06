@@ -10,7 +10,3 @@ workspace = true
 [lib]
 name = "compact_service_api"
 path = "src/lib.rs"
-
-[dependencies]
-codex-utils-absolute-path = { workspace = true }
-protocol = { workspace = true }
