@@ -102,7 +102,7 @@ const invokeChannels = {
     `
       getTerminalState:getState createTerminal:create selectTerminalTab:select
       focusTerminalCommand:focusCommand closeTerminalTab:close
-      reattachTerminalTabs:reattach writeTerminal:write resizeTerminal:resize
+      writeTerminal:write resizeTerminal:resize
       updateTerminalPreferredSize:updatePreferredSize terminateTerminal:terminate
     `,
   ),

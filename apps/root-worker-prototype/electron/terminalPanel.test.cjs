@@ -23,7 +23,6 @@ const {
   liveCommandSessionForTerminalFocus,
   markTerminalExited,
   mergeTerminalSessions,
-  reattachTerminalSessions,
   replayBufferFromDescriptor,
   setTerminalTabSize,
   selectTerminalTab,
@@ -703,19 +702,6 @@ test("server generation replaces the optimistic user terminal identity", () => {
   assert.equal(state.tabs.length, 1);
   assert.equal(tab.generation, "runtime-generation");
   assert.equal(tab.status, "running");
-});
-
-test("explicit reattach clears detached tombstones", () => {
-  const state = createTerminalPanelState();
-  mergeTerminalSessions(state, [descriptor()], "thread");
-  closeTerminalTab(state, state.tabs[0].id);
-  assert.equal(terminalPanelSnapshot(state).detachedCount, 2);
-
-  assert.equal(reattachTerminalSessions(state), 2);
-  mergeTerminalSessions(state, [descriptor()], "thread");
-
-  assert.equal(state.tabs.length, 1);
-  assert.equal(terminalPanelSnapshot(state).detachedCount, 0);
 });
 
 test("focusing a non-PTY command creates a read-only output tab", () => {
@@ -1575,25 +1561,6 @@ test("closed read-only fallback detaches later live descriptor with different pr
     "thread",
   );
   assert.equal(state.tabs.length, 0);
-
-  assert.equal(reattachTerminalSessions(state), 2);
-  mergeTerminalSessions(
-    state,
-    [
-      descriptor({
-        sessionId: "model:thread:call:42",
-        generation: "call",
-        commandItemId: "call",
-        processId: "42",
-        title: "npm test",
-        cwd: "/repo",
-      }),
-    ],
-    "thread",
-  );
-  assert.equal(state.tabs.length, 1);
-  assert.equal(state.tabs[0].readOnlyOutput, undefined);
-  assert.equal(state.tabs[0].canResize, true);
 });
 
 test("live command session can match process id when descriptor lacks command item id", () => {
