@@ -776,7 +776,7 @@ pub struct RuntimeRestartPrepareReport {
 /// traits until those request DTOs can move here without introducing dependency
 /// cycles.
 pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
-    fn prepare_runtime_restart<'a>(
+    fn shutdown_for_runtime_restart<'a>(
         &'a self,
         _request: RuntimeRestartPrepareRequest,
     ) -> ThreadServiceFuture<'a, RuntimeRestartPrepareReport> {

@@ -1717,11 +1717,32 @@ impl ThreadService {
         report
     }
 
-    pub async fn prepare_runtime_restart(
+    pub async fn shutdown_for_runtime_restart(
         &self,
         request: thread_service_api::RuntimeRestartPrepareRequest,
     ) -> thread_service_api::RuntimeRestartPrepareReport {
-        self.state.prepare_runtime_restart(request).await
+        self.shutdown_for_runtime_restart_with_timeout(request, Duration::from_secs(10))
+            .await
+    }
+
+    async fn shutdown_for_runtime_restart_with_timeout(
+        &self,
+        request: thread_service_api::RuntimeRestartPrepareRequest,
+        timeout: Duration,
+    ) -> thread_service_api::RuntimeRestartPrepareReport {
+        let (mut report, _restart_shutdown_permit) =
+            self.state.prepare_runtime_restart(request).await;
+        if report.status != thread_service_api::RuntimeRestartPrepareStatus::Prepared {
+            return report;
+        }
+
+        let shutdown = self
+            .shutdown_all_threads_for_runtime_restart_bounded(timeout)
+            .await;
+        if !shutdown.submit_failed.is_empty() || !shutdown.timed_out.is_empty() {
+            report.status = thread_service_api::RuntimeRestartPrepareStatus::Blocked;
+        }
+        report
     }
 
     pub async fn shutdown_all_threads_for_runtime_teardown_bounded(
@@ -1729,6 +1750,23 @@ impl ThreadService {
         timeout: Duration,
     ) -> ThreadShutdownReport {
         let mut report = self.state.shutdown_native_threads_bounded(timeout).await;
+        let external_report = self
+            .root_external_agent_control()
+            .shutdown_all_live_external_threads_for_runtime_teardown_bounded(timeout)
+            .await;
+        merge_thread_shutdown_report(&mut report, external_report);
+        sort_thread_shutdown_report(&mut report);
+        report
+    }
+
+    async fn shutdown_all_threads_for_runtime_restart_bounded(
+        &self,
+        timeout: Duration,
+    ) -> ThreadShutdownReport {
+        let mut report = self
+            .state
+            .shutdown_native_threads_for_runtime_restart_bounded(timeout)
+            .await;
         let external_report = self
             .root_external_agent_control()
             .shutdown_all_live_external_threads_for_runtime_teardown_bounded(timeout)
@@ -1884,44 +1922,85 @@ impl ThreadServiceState {
         self.restart_prepare_gate.acquire().await
     }
 
+    async fn shutdown_for_runtime_restart_with_timeout(
+        &self,
+        request: thread_service_api::RuntimeRestartPrepareRequest,
+        timeout: Duration,
+    ) -> thread_service_api::RuntimeRestartPrepareReport {
+        let (mut report, _restart_shutdown_permit) =
+            self.prepare_runtime_restart(request).await;
+        if report.status != thread_service_api::RuntimeRestartPrepareStatus::Prepared {
+            return report;
+        }
+        let shutdown = self
+            .shutdown_native_threads_for_runtime_restart_bounded(timeout)
+            .await;
+        if !shutdown.submit_failed.is_empty() || !shutdown.timed_out.is_empty() {
+            report.status = thread_service_api::RuntimeRestartPrepareStatus::Blocked;
+        }
+        report
+    }
+
     async fn prepare_runtime_restart(
         &self,
         _request: thread_service_api::RuntimeRestartPrepareRequest,
-    ) -> thread_service_api::RuntimeRestartPrepareReport {
+    ) -> (
+        thread_service_api::RuntimeRestartPrepareReport,
+        Option<RuntimeRestartPermit>,
+    ) {
         use thread_service_api::RuntimeRestartPrepareStatus;
 
-        let retrying = !self
-            .restart_prepare_gate
-            .pending_turns
-            .lock()
-            .await
-            .is_empty();
-        if self
+        let observed_closed = self
             .restart_prepare_gate
             .closed
-            .swap(true, Ordering::AcqRel)
-            && !retrying
-        {
-            return thread_service_api::RuntimeRestartPrepareReport {
-                status: RuntimeRestartPrepareStatus::Blocked,
-            };
-        }
+            .swap(true, Ordering::AcqRel);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        let Ok(_drained) = tokio::time::timeout_at(
+        let Ok(drained) = tokio::time::timeout_at(
             deadline,
             Arc::clone(&self.restart_prepare_gate.mutex).lock_owned(),
         )
         .await
         else {
-            if !retrying {
+            if !observed_closed {
                 self.restart_prepare_gate
                     .closed
                     .store(false, Ordering::Release);
             }
-            return thread_service_api::RuntimeRestartPrepareReport {
-                status: RuntimeRestartPrepareStatus::Blocked,
-            };
+            return (
+                thread_service_api::RuntimeRestartPrepareReport {
+                    status: RuntimeRestartPrepareStatus::Blocked,
+                },
+                None,
+            );
         };
+        let restart_shutdown_permit = RuntimeRestartPermit { _guard: drained };
+        let fresh = if self.restart_prepare_gate.closed.load(Ordering::Acquire) {
+            !observed_closed
+        } else {
+            self.restart_prepare_gate
+                .closed
+                .store(true, Ordering::Release);
+            true
+        };
+        let retrying_persistence = !self
+            .restart_prepare_gate
+            .pending_turns
+            .lock()
+            .await
+            .is_empty();
+
+        if !fresh && !retrying_persistence {
+            let has_live_native = !self.threads.read().await.is_empty();
+            let has_live_external = !self.external_live_threads.read().await.is_empty();
+            let report = thread_service_api::RuntimeRestartPrepareReport {
+                status: if has_live_native || has_live_external {
+                    RuntimeRestartPrepareStatus::Prepared
+                } else {
+                    RuntimeRestartPrepareStatus::Blocked
+                },
+            };
+            return (report, Some(restart_shutdown_permit));
+        }
 
         let external = self.external_live_threads.read().await;
         let has_active_external = external.iter().any(|(_, record)| {
@@ -1932,17 +2011,20 @@ impl ThreadServiceState {
         });
         drop(external);
         if has_active_external {
-            if !retrying {
+            if fresh {
                 self.restart_prepare_gate
                     .closed
                     .store(false, Ordering::Release);
             }
-            return thread_service_api::RuntimeRestartPrepareReport {
-                status: RuntimeRestartPrepareStatus::Blocked,
-            };
+            return (
+                thread_service_api::RuntimeRestartPrepareReport {
+                    status: RuntimeRestartPrepareStatus::Blocked,
+                },
+                None,
+            );
         }
 
-        if !retrying {
+        if !retrying_persistence {
             let threads: Vec<_> = self
                 .threads
                 .read()
@@ -2044,13 +2126,16 @@ impl ThreadServiceState {
             .lock()
             .await
             .is_empty();
-        thread_service_api::RuntimeRestartPrepareReport {
-            status: if prepared {
-                RuntimeRestartPrepareStatus::Prepared
-            } else {
-                RuntimeRestartPrepareStatus::Blocked
+        (
+            thread_service_api::RuntimeRestartPrepareReport {
+                status: if prepared {
+                    RuntimeRestartPrepareStatus::Prepared
+                } else {
+                    RuntimeRestartPrepareStatus::Blocked
+                },
             },
-        }
+            Some(restart_shutdown_permit),
+        )
     }
 
     #[cfg(test)]
@@ -2589,6 +2674,61 @@ impl ThreadServiceState {
         report
     }
 
+    async fn shutdown_native_threads_for_runtime_restart_bounded(
+        &self,
+        timeout: Duration,
+    ) -> ThreadShutdownReport {
+        let threads = {
+            let threads = self.threads.read().await;
+            threads
+                .iter()
+                .map(|(thread_id, thread)| (*thread_id, Arc::clone(thread)))
+                .collect::<Vec<_>>()
+        };
+
+        let mut shutdowns = threads
+            .into_iter()
+            .map(|(thread_id, thread)| async move {
+                let agent_control = thread.codex.session.services.agent_control.clone();
+                let native_shutdown = tokio::time::timeout(
+                    timeout,
+                    thread.shutdown_for_runtime_restart_and_wait(),
+                );
+                let external_shutdown = agent_control
+                    .shutdown_all_live_external_threads_for_runtime_teardown_bounded(timeout);
+                let (native_shutdown, external_report) =
+                    tokio::join!(native_shutdown, external_shutdown);
+                let outcome = match native_shutdown {
+                    Ok(Ok(())) => ShutdownOutcome::Complete,
+                    Ok(Err(_)) => ShutdownOutcome::SubmitFailed,
+                    Err(_) => ShutdownOutcome::TimedOut,
+                };
+                (thread_id, outcome, external_report)
+            })
+            .collect::<FuturesUnordered<_>>();
+        let mut report = ThreadShutdownReport::default();
+
+        while let Some((thread_id, outcome, external_report)) = shutdowns.next().await {
+            merge_thread_shutdown_report(&mut report, external_report);
+            match outcome {
+                ShutdownOutcome::Complete => report.completed.push(thread_id),
+                ShutdownOutcome::SubmitFailed => report.submit_failed.push(thread_id),
+                ShutdownOutcome::TimedOut => report.timed_out.push(thread_id),
+            }
+        }
+
+        let mut tracked_threads = self.threads.write().await;
+        for thread_id in &report.completed {
+            if tracked_threads.remove(thread_id).is_some() {
+                self.root_agent_registry
+                    .release_uncounted_thread_metadata(*thread_id);
+            }
+        }
+
+        sort_thread_shutdown_report(&mut report);
+        report
+    }
+
     pub(crate) async fn shutdown_live_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
         if let Ok(thread) = self.get_thread(thread_id).await {
             thread.codex.session.ensure_rollout_materialized().await;
@@ -3073,12 +3213,15 @@ impl thread_service_api::LiveThreadActivitySource for ThreadServiceState {
 }
 
 impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
-    fn prepare_runtime_restart<'a>(
+    fn shutdown_for_runtime_restart<'a>(
         &'a self,
         request: thread_service_api::RuntimeRestartPrepareRequest,
     ) -> thread_service_api::ThreadServiceFuture<'a, thread_service_api::RuntimeRestartPrepareReport>
     {
-        Box::pin(ThreadServiceState::prepare_runtime_restart(self, request))
+        Box::pin(self.shutdown_for_runtime_restart_with_timeout(
+            request,
+            Duration::from_secs(10),
+        ))
     }
 
     fn shutdown_all_threads_bounded<'a>(

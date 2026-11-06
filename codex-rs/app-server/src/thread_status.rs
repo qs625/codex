@@ -250,8 +250,12 @@ impl ThreadWatchManager {
         .await;
     }
 
-    pub(crate) async fn note_turn_interrupted(&self, thread_id: &str) {
-        self.update_runtime_for_thread(thread_id, |runtime| {
+    pub(crate) async fn note_turn_interrupted(
+        &self,
+        thread_id: &str,
+        result: ThreadLifecycleFinalStatus,
+    ) {
+        self.update_runtime_for_thread(thread_id, move |runtime| {
             runtime.running = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
@@ -259,15 +263,17 @@ impl ThreadWatchManager {
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
             runtime.post_turn_wait_event_subscription = false;
-            runtime.final_status = Some(ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Interrupted,
-            });
+            runtime.final_status = Some(ThreadLifecycleStatus::Final { result });
         })
         .await;
     }
 
-    pub(crate) async fn note_thread_shutdown(&self, thread_id: &str) {
-        self.update_runtime_for_thread(thread_id, |runtime| {
+    pub(crate) async fn note_thread_shutdown(
+        &self,
+        thread_id: &str,
+        result: ThreadLifecycleFinalStatus,
+    ) {
+        self.update_runtime_for_thread(thread_id, move |runtime| {
             runtime.running = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
@@ -276,9 +282,7 @@ impl ThreadWatchManager {
             runtime.post_turn_wait_command = false;
             runtime.post_turn_wait_event_subscription = false;
             runtime.has_system_error = None;
-            runtime.final_status = Some(ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Shutdown,
-            });
+            runtime.final_status = Some(ThreadLifecycleStatus::Final { result });
         })
         .await;
     }
@@ -854,7 +858,12 @@ mod tests {
             .await;
 
         manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
-        manager.note_turn_interrupted(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_turn_interrupted(
+                INTERACTIVE_THREAD_ID,
+                ThreadLifecycleFinalStatus::Interrupted,
+            )
+            .await;
         assert_eq!(
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
@@ -1206,7 +1215,12 @@ mod tests {
             .await;
 
         manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
-        manager.note_thread_shutdown(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_thread_shutdown(
+                INTERACTIVE_THREAD_ID,
+                ThreadLifecycleFinalStatus::Shutdown,
+            )
+            .await;
 
         assert_eq!(
             manager
@@ -1216,6 +1230,41 @@ mod tests {
                 result: ThreadLifecycleFinalStatus::Shutdown,
             },
         );
+    }
+
+    #[tokio::test]
+    async fn shutdown_cleanup_preserves_runtime_restart_interruption() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_turn_interrupted(
+                INTERACTIVE_THREAD_ID,
+                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            )
+            .await;
+        manager
+            .note_thread_shutdown(
+                INTERACTIVE_THREAD_ID,
+                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            )
+            .await;
+
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            },
+        );
+        assert_eq!(manager.running_turn_count().await, 0);
     }
 
     #[tokio::test]
@@ -1451,7 +1500,12 @@ mod tests {
             ),
         );
 
-        manager.note_thread_shutdown(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_thread_shutdown(
+                INTERACTIVE_THREAD_ID,
+                ThreadLifecycleFinalStatus::Shutdown,
+            )
+            .await;
         assert_eq!(
             recv_persisted_status(&mut persisted_rx).await,
             (

@@ -171,6 +171,9 @@ pub enum EventMsg {
     /// Notification that the agent is shutting down.
     ShutdownComplete,
 
+    /// Notification that the agent is shutting down for a runtime restart.
+    RuntimeRestartShutdownComplete,
+
     /// Entered review mode.
     EnteredReviewMode(ReviewRequest),
 

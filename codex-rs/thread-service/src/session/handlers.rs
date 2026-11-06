@@ -578,6 +578,10 @@ async fn shutdown_with_abort_reason(
     sub_id: String,
     abort_reason: TurnAbortReason,
 ) -> bool {
+    let runtime_restart = matches!(
+        abort_reason,
+        TurnAbortReason::RuntimeRestartInterrupted
+    );
     shutdown_session_runtime(sess, abort_reason).await;
     info!("Shutting down Codex instance");
     let history = sess.clone_history().await;
@@ -592,7 +596,9 @@ async fn shutdown_with_abort_reason(
         &[],
     );
 
-    emit_thread_stop_lifecycle(sess.as_ref());
+    if !runtime_restart {
+        emit_thread_stop_lifecycle(sess.as_ref());
+    }
 
     // Gracefully flush and shutdown thread persistence on session end so tests
     // that inspect durable state do not race with the background writer.
@@ -612,7 +618,11 @@ async fn shutdown_with_abort_reason(
 
     let event = Event {
         id: sub_id,
-        msg: EventMsg::ShutdownComplete,
+        msg: if runtime_restart {
+            EventMsg::RuntimeRestartShutdownComplete
+        } else {
+            EventMsg::ShutdownComplete
+        },
     };
     sess.services
         .rollout_thread_trace

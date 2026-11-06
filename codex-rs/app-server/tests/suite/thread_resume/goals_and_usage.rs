@@ -283,7 +283,7 @@ async fn runtime_restart_preserves_idle_goal_without_continuing() -> Result<()> 
     let ServerNotification::ThreadGoalUpdated(notification) = notification else {
         anyhow::bail!("expected resumed goal snapshot");
     };
-    assert_eq!(ThreadGoalStatus::Paused, notification.goal.status);
+    assert_eq!(ThreadGoalStatus::Active, notification.goal.status);
     assert_eq!(32_605, notification.goal.tokens_used);
     assert_eq!(101, notification.goal.time_used_seconds);
     assert!(

@@ -1178,7 +1178,7 @@ impl MessageProcessor {
                     let runtime_restart = if params.runtime_restart.is_some() {
                         let report = self
                             .thread_processor
-                            .prepare_runtime_restart(
+                            .shutdown_for_runtime_restart(
                                 thread_service_api::RuntimeRestartPrepareRequest {},
                             )
                             .await;

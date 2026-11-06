@@ -839,8 +839,16 @@ pub(crate) async fn apply_bespoke_event_handling(
                 outgoing.abort_pending_server_requests().await;
                 respond_to_pending_interrupts(&thread_state, &outgoing).await;
 
+                let final_result = if matches!(
+                    &turn_aborted_event.reason,
+                    protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted
+                ) {
+                    app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
+                } else {
+                    app_server_protocol::ThreadLifecycleFinalStatus::Interrupted
+                };
                 thread_watch_manager
-                    .note_turn_interrupted(&conversation_id.to_string())
+                    .note_turn_interrupted(&conversation_id.to_string(), final_result)
                     .await;
                 handle_turn_interrupted(
                     conversation_id,
@@ -992,7 +1000,18 @@ pub(crate) async fn apply_bespoke_event_handling(
             }
             EventMsg::ShutdownComplete => {
                 thread_watch_manager
-                    .note_thread_shutdown(&conversation_id.to_string())
+                    .note_thread_shutdown(
+                        &conversation_id.to_string(),
+                        app_server_protocol::ThreadLifecycleFinalStatus::Shutdown,
+                    )
+                    .await;
+            }
+            EventMsg::RuntimeRestartShutdownComplete => {
+                thread_watch_manager
+                    .note_thread_shutdown(
+                        &conversation_id.to_string(),
+                        app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                    )
                     .await;
             }
 

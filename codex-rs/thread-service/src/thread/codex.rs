@@ -211,6 +211,10 @@ impl CodexThread {
         self.codex.shutdown_and_wait().await
     }
 
+    pub async fn shutdown_for_runtime_restart_and_wait(&self) -> CodexResult<()> {
+        self.codex.shutdown_for_runtime_restart_and_wait().await
+    }
+
     /// Wait until the underlying session loop has terminated.
     pub async fn wait_until_terminated(&self) {
         self.codex.session_loop_termination.clone().await;
