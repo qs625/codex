@@ -164,10 +164,8 @@ impl ToolServiceApi for ToolService {
         request: ToolDispatchRequest<'_>,
     ) -> ToolServiceFuture<'_, Result<ToolCallOutcome, FunctionCallError>> {
         let tool_request = Self::typed_request(request.tool);
-        if matches!(
-            domains::route_for_tool_name(&tool_request, &request.call.tool_name),
-            domains::DirectToolRoute::Workflow
-        ) {
+        let domain = domains::classify_tool_name(&tool_request, &request.call.tool_name);
+        if matches!(domain, domains::ToolDomain::Workflow) {
             let workflow_api = Arc::clone(&self.workflow_api);
             let turn = Arc::clone(&tool_request.turn);
             let call = request.call;
@@ -177,7 +175,6 @@ impl ToolServiceApi for ToolService {
                     .map(ToolCallOutcome::ReturnToModel)
             });
         }
-        let domain = domains::classify_tool_name(&tool_request, &request.call.tool_name);
         let code_mode_nested_tool_specs = if matches!(domain, domains::ToolDomain::CodeMode)
             && domains::code_mode::requires_nested_tool_specs(&request.call)
         {

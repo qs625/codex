@@ -1,6 +1,104 @@
 use super::*;
 
 #[tokio::test]
+async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch() -> Result<()> {
+    for (tool, arguments) in [
+        ("workflow_list", "{}"),
+        ("update_plan", r#"{"plan":[]}"#),
+        ("unknown_routing_test_tool", "{}"),
+    ] {
+        let unknown = tool == "unknown_routing_test_tool";
+        let mut model_responses = vec![responses::sse(vec![
+            responses::ev_response_created("routing-response"),
+            responses::ev_function_call("routing-call", tool, arguments),
+            responses::ev_completed("routing-response"),
+        ])];
+        if !unknown {
+            model_responses.push(create_final_assistant_message_sse_response("Done")?);
+        }
+        let server = create_mock_responses_server_sequence(model_responses).await;
+        let codex_home = TempDir::new()?;
+        let workspace = TempDir::new()?;
+        create_config_toml(
+            codex_home.path(),
+            &server.uri(),
+            "never",
+            &BTreeMap::default(),
+        )?;
+        let mut mcp = McpProcess::new(codex_home.path()).await?;
+        timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+        let request = mcp
+            .send_thread_start_request(ThreadStartParams {
+                model: Some("mock-model".to_string()),
+                cwd: Some(workspace.path().to_string_lossy().into_owned()),
+                ..Default::default()
+            })
+            .await?;
+        let response = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(request)),
+        )
+        .await??;
+        let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+        let request = mcp
+            .send_turn_start_request(TurnStartParams {
+                thread_id: thread.id,
+                input: vec![V2UserInput::Text {
+                    text: format!("call {tool}"),
+                    text_elements: Vec::new(),
+                }],
+                ..Default::default()
+            })
+            .await?;
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(request)),
+        )
+        .await??;
+        let notification = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_notification_message("turn/completed"),
+        )
+        .await??;
+        let completed: TurnCompletedNotification =
+            serde_json::from_value(notification.params.expect("turn/completed params"))?;
+        let requests = server.received_requests().await.expect("model requests");
+        if unknown {
+            assert_eq!(completed.turn.status, TurnStatus::Failed);
+            assert!(
+                completed
+                    .turn
+                    .error
+                    .expect("unknown tool is fatal")
+                    .message
+                    .contains("tool domain legacy is not classified for unknown_routing_test_tool")
+            );
+            assert_eq!(requests.len(), 1, "fatal errors must not resample");
+        } else {
+            assert_eq!(completed.turn.status, TurnStatus::Completed);
+            assert!(completed.turn.error.is_none());
+            assert_eq!(requests.len(), 2, "successful tools return to the model");
+            let body = requests[1].body_json::<serde_json::Value>()?;
+            let output = body["input"]
+                .as_array()
+                .expect("model input")
+                .iter()
+                .find(|item| item["call_id"] == "routing-call" && item["type"] == "function_call_output")
+                .expect("tool response");
+            let text = output["output"].as_str().expect("text tool response");
+            if tool == "workflow_list" {
+                let registry: serde_json::Value = serde_json::from_str(text)?;
+                assert!(registry["workflows"].is_array());
+                assert!(registry["diagnostics"].is_array());
+            } else {
+                assert_eq!(text, "Plan updated");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result<()> {
     let cases = [
         (

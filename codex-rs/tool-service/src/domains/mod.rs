@@ -29,7 +29,6 @@ use crate::context::TypedToolSpecRequest;
 /// - `ToolService` 对外仍然只有四个固定入口。
 /// - 各个 domain 在这里按 tool name 注册自己的 specs / parallel / dispatch。
 /// - 不再引入新的通用 handler trait；每个 domain 只是普通模块函数。
-/// - 未迁移 domain 临时回落到 legacy router，后续逐个替换。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ToolDomain {
     Agent,
@@ -46,11 +45,6 @@ pub(crate) enum ToolDomain {
     ImageGeneration,
     Mcp,
     RuntimeState,
-    Workflow,
-    Legacy,
-}
-
-pub(crate) enum DirectToolRoute {
     Workflow,
     Legacy,
 }
@@ -91,17 +85,6 @@ pub(crate) fn classify_tool_name(
         ToolDomain::Extension
     } else {
         ToolDomain::Legacy
-    }
-}
-
-pub(crate) fn route_for_tool_name(
-    request: &TypedToolSpecRequest<'_>,
-    tool_name: &ToolName,
-) -> DirectToolRoute {
-    if matches!(classify_tool_name(request, tool_name), ToolDomain::Workflow) {
-        DirectToolRoute::Workflow
-    } else {
-        DirectToolRoute::Legacy
     }
 }
 
