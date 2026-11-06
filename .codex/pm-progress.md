@@ -6,7 +6,15 @@ DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
 Design review PASS never substitutes for explicit user design approval.
 
-## Active Queue
+## Installed Runtime Verification (historical implementation detail below)
+
+Final fixed→fixed verification passed: four Completed threads retained exact
+durable status and task/input/abort counts. Active /self resumed. Current full
+Capsule c422957f, source c999b2ace, revision 548473, payload 37600,
+app-server 37608. Exact renderer console zero. Full final evidence and test
+limitations: `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
+One separate supervisor_retry diagnostic remains for bounded investigation;
+do not claim a diagnostic-free restart.
 
 - id: `cold-turn-start-lifecycle-projection`
   owner: `owner_dev_2`
@@ -16,7 +24,7 @@ Design review PASS never substitutes for explicit user design approval.
   depends_on: first fixed-writer installation exposed stale interrupted
   files: app-server turn_processor and actual process regression
   base_commit: `fb57a7312`
-  status: merged_capsule_building
+  status: installed_effective
   next_action: normal cold turn/start must ensure the existing idempotent
     conversation listener before submit, so real native events update lifecycle.
     Cold interrupted→turn/start→Active/Completed→new process list regression,
@@ -32,6 +40,13 @@ Design review PASS never substitutes for explicit user design approval.
     because its one-shot retryable server-error mock exhausts into retrying 404;
     source-reviewed unchanged baseline, NOT independently baseline-run and NOT PASS.
   commit: `ebee7b81e6b3eb2829dcb8a6e95380463f95e46b` merged canonical
+  prepared_capsule: `c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
+    source `c999b2ace13a905118573ab2cfd435e5ef4b2288`, full build and
+    codesign deep/strict PASS; `/tmp/morpheus-cold-listener-capsule.json`.
+    After activation confirm old interrupted facts clear via normal recovery,
+    capture four completed DB/rollout baselines to
+    `/tmp/morpheus-fixed-writer-before.json`, then controlled restart of same
+    built release and compare unchanged Done counts. No extra owner prompts.
 
 - id: `restart-child-notification-burst`
   owner: `owner_dev_2`
@@ -41,7 +56,7 @@ Design review PASS never substitutes for explicit user design approval.
   depends_on: installed restart at `0614e82f…`
   files: restart interrupted selection, startup recovery fanout, child notifications
   base_commit: `1107e5a09`
-  status: installed_pending_fixed_writer_verification
+  status: installed_effective
   pending_sync_from_main: false (all three clean dev checkouts fast-forwarded
     to merge `fb57a7312`; unique untracked user/design assets preserved)
   next_action: fix idle loaded shutdown incorrectly using RuntimeRestartInterrupted,
@@ -65,9 +80,11 @@ Design review PASS never substitutes for explicit user design approval.
     renderer exact 6fbb1e6e. Legacy handoff recovered owner3 as expected, but
     cold-turn-start listener gap prevented durable lifecycle clear; fix that
     normal lifecycle path before recapturing Done baseline/controlled restart.
-    After migration capture four completed threads again, commit this delivery
-    checkpoint to obtain a distinct verification Capsule, build then restart
-    from fixed writer; compare DB final + rollout counts without waking owners.
+    After listener migration capture four completed threads again, then request
+    one controlled fixed-writer restart using the already-built complete release;
+    same-release selection is idempotent and preserves external previous.
+    Prove a new payload PID/ready and compare DB final + rollout counts without
+    waking owners. Do not manufacture code changes just to change release identity.
   validation: rollout confirms Done owners/reviewers had no active turn before
     restart. Blanket shutdown calls RuntimeRestartPrepare with empty turn id,
     then unconditionally persists interrupted and startup fanout recovers it.
@@ -79,6 +96,22 @@ Design review PASS never substitutes for explicit user design approval.
     exact baseline run on clean dev3 `5cbfba303` reproduces same failure
     (`context_and_history.rs:5020`), not caused by this fix.
   commit: `e1ffd33d3ed32a37e7470021911c432c2f2bc4fe` merged canonical
+
+## Active Queue
+
+- id: `same-release-supervisor-retry-diagnostic`
+  owner: PM
+  checkout: canonical read-only
+  branch: main
+  task_type: investigation
+  depends_on: controlled same-release restart
+  files: runtime-launcher supervisor and existing logs
+  base_commit: `c999b2ace`
+  status: queued
+  next_action: classify exit-status-0 retry at 16:35:41.681Z; current payload
+    stable and recovery succeeded. No repeat restart or product change yet.
+  validation: control revision 548473 retains supervisor_retry; PID 37600 stable.
+  commit: none
 
 - id: `inter-agent-directionality-annotation-design`
   owner: `ui_design`
@@ -175,8 +208,10 @@ Design review PASS never substitutes for explicit user design approval.
 
 ## Installed-Effective Delivery
 
-- release `sha256:0614e82f848e2749818b3439dd414e30a1e72ae452df6453f202bacd31610180`
-- manifest source `1107e5a0930aafd32e8b41ecaf152b3655b9040a`
+- current release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
+- manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
+- Earlier exec/annotation/catalog installation evidence below is retained from
+  the preceding 0614e82f release; all remain included in current c422957f.
 - canonical full producer and deep/strict signature verification passed.
 - restart tool returned aborted across process handoff; post-restart control
   revision `548462`, selected/current/directChild agree, PID `22509`,
@@ -201,8 +236,8 @@ Design review PASS never substitutes for explicit user design approval.
 
 ## Checkout and Asset Safety
 
-- dev3 clean at `1107e5a09`; dev/dev2 last reported clean tracked at `a0f55f75d`,
-  idle and pending fast-forward to current main.
+- All three dev checkouts synchronized to `c999b2ace` before final verification;
+  idle, tracked clean, unique untracked assets preserved.
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
   wider chronology/DTO/drawer proposal is historical, not approved scope.
