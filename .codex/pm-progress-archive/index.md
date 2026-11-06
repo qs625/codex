@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Log/environment authority cleanup](2026-11-06-closeout/log-environment-authority-cleanup.md): 59 net lines removed,102 tests and full Capsule delivery; six Done snapshots unchanged.
+
 ## Retention Rule
 - `.codex/pm-progress.md` keeps current active work, current operational known issues, and recent work from roughly the last half month.
 - Older completed work and stale known issues move into this directory instead of staying in the live progress file.

@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-LogEntry与exec环境identity桥清理已验收并Git merge，pending_capsule_delivery。
+LogEntry与exec环境identity桥清理已安装，无待交付产品代码。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -15,43 +15,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 69b09068, source 233291eee.
+remain included in complete signed Capsule 8eb51099, source 5dd1261ec.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548528, Launcher 22263,
-payload 17071, app-server 17083, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/search-compact-network-cleanup.md`.
+counts exactly. Active /self resumes. Control 548531, Launcher 22263,
+payload 22124, app-server 22135, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/log-environment-authority-cleanup.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `log-entry-single-authority`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: refactor/state-log-entry-authority
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: state/src/model/log.rs, state/src/runtime/api.rs
-  base_commit: `14a18ca7e`
-  status: pending_capsule_delivery
-  next_action: canonical complete Capsule and installed verification
-  validation: fixed review PASS; log_db 6, runtime logs 23 and debug build PASS
-  commit: `6967f1e21`
-
-- id: `exec-environment-identity-bridge`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/sandbox-environment-identity-bridge
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: thread-service/src/turn_runtime_capability.rs
-  base_commit: `14a18ca7e`
-  status: pending_capsule_delivery
-  next_action: canonical complete Capsule and installed verification
-  validation: fixed review PASS; 3 focused and sandbox API 70 tests/debug PASS.
-    Err/None structural equivalence only; no platform/patch dynamic integration claim.
-  commit: `5abb26366`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
