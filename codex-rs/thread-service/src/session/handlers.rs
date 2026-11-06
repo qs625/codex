@@ -549,7 +549,7 @@ pub async fn set_thread_memory_mode(sess: &Arc<Session>, sub_id: String, mode: T
 
 #[allow(clippy::await_holding_invalid_type)]
 async fn shutdown_session_runtime(sess: &Arc<Session>, abort_reason: TurnAbortReason) {
-    sess.abort_all_tasks(abort_reason).await;
+    sess.abort_all_tasks_for_shutdown(abort_reason).await;
     let _ = sess.conversation.shutdown().await;
     sess.services
         .command_service_state
