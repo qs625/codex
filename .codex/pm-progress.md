@@ -31,13 +31,51 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: frontend Thread identity, run-config/send snapshots and callers
   base_commit: `99786a206`
-  status: implementation_in_progress
-  next_action: frontend runtime-overlaid Thread.provider准确声明nullable，
-    复用现有selection型消除controller/App复制shape；至多4生产文件，
-    保留wire/persisted string与reject-null、override Map及既有发布/发送语义。
-  validation: PM核验错误Thread返回声明与App复制shape；固定review PASS后
-    focused run-config/send/controller/picker、Electron null precedence和Vite；
-    tsc前后诊断差异隔离历史债，不以cast掩盖caller错误。纯TS无Cargo。
+  status: merged_pending_capsule_delivery
+  pending_capsule_delivery: true
+  next_action: 与剩余明确类型错位修复批量交付，保留wire string/reject-null。
+  validation: 固定review PASS，focused/Electron 79/79和Vite PASS；tsc
+    9→8唯一消除sendMessagePayload TS2322，新增0，其余诊断逐条一致。
+    PM复核日志，3生产文件无runtime表达式变化。全项目尚未typecheck绿。
+  commit: `1e48b2497cd1f08284d5be9ecce90ccd72cb80d8`, merge `2291c1f47`
+
+- id: `type-boundary-conversation-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current read-only
+  task_type: refactor_discovery
+  depends_on: provider view merged
+  files: conversation.ts, relatedThreadContext.ts and relevant type callers
+  base_commit: `2291c1f47`
+  status: dispatched
+  next_action: 审计system kind/raw Inspect类型及缺失lifecycle返回；行为修复须单独说明。
+  validation: `/tmp/owner-dev-view-tsc-after.log` 3诊断，调用链/类型/兼容矩阵。
+  commit: none
+
+- id: `type-boundary-restart-progress-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current read-only
+  task_type: refactor_discovery
+  depends_on: none
+  files: runtimeRestartProgress.ts and existing test
+  base_commit: `2291c1f47`
+  status: dispatched
+  next_action: 审计已gate的kind与helper宽类型、旧fixture形状，不改Launcher语义。
+  validation: 3个既有tsc诊断，caller/type事实与最小矩阵；不实现。
+  commit: none
+
+- id: `type-boundary-workspace-drag-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current read-only
+  task_type: refactor_discovery
+  depends_on: none
+  files: workspaceObjectDrag.ts and consumers/tests
+  base_commit: `2291c1f47`
+  status: dispatched
+  next_action: 审计contains兼容型与legacy kind-only payload真实入口，不删兼容或加cast。
+  validation: 2个既有tsc诊断，真实行为/类型及最小矩阵；不实现。
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
