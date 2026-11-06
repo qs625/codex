@@ -29,30 +29,33 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `hooks-fixed-layer-order-contract`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/hooks-layer-ordering`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: hooks-api declarations/config_layers/list/runtime and direct adapters
   base_commit: `04b7c86fa`
-  status: implementing_review
-  next_action: remove unused hook ordering enum/parameter/reverse;
-    fixed review then config_rules/discovery tests and debug app-server
+  status: pending_capsule_delivery
+  next_action: canonical batch build/restart and installed verification
   validation: preserve hook execution/approval/event ordering and config diagnostics
-  commit: none
+  commit: `7fe6a3c52` (merged main)
+  validation_result: fixed final review PASS; 14 tests including real stack
+    ordering/disabled regression, debug app-server/static/diff PASS
 
 - id: `exec-policy-request-single-authority`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/permissions-request-authority`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: permissions-service/src/lib.rs, permissions-service/src/exec_policy.rs
   base_commit: `04b7c86fa`
-  status: implementing_review
-  next_action: reexport API request type, delete duplicate DTO/conversion;
-    fixed review then crate/manager focused tests and debug app-server
+  status: pending_capsule_delivery
+  next_action: canonical batch build/restart and installed verification
   validation: preserve real security/execpolicy/network boundary checks and diagnostics
-  commit: none
+  commit: `8272f73bb` (merged main)
+  validation_result: fixed review PASS; 82 tests, debug app-server/diff PASS.
+    Focused escalation test fails at context_and_history:6826 before manager
+    call; same test on base04b7c86fa dynamically fails at same assertion.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
