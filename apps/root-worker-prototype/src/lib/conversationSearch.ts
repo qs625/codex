@@ -6,7 +6,6 @@ export type ConversationSearchResult = {
   entryId: string;
   source: string;
   sourceLabel: string;
-  matchIndex: number;
   start: number;
   end: number;
   preview: string;
@@ -139,7 +138,6 @@ function* scanConversationSearchResults(
               entryId: entry.id,
               source: source.key,
               sourceLabel: source.label,
-              matchIndex: match.start,
               start: match.start,
               end: match.end,
               preview: buildSearchPreview(source.text, match.start, match.end),
