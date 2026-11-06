@@ -408,3 +408,19 @@ previewBlockText NO-GO因其唯一consumer已无生产接线而定点重开。�
 
 本轮三新模块完成caller库存，其余历史筛选停止；三路NO-GO，无源码/测试/
 build/cache改动。PM抽查voice stop字段及terminal environment/header边界。
+
+第二十一轮 projection/utilities（1126b25f3）：
+
+- string/elapsed沿历史Round18/19保留结论停止，仅定位文件/声明；public
+  contracts/function-item consumers无新退休证据，不声称本轮caller-complete。
+  stream-parser沿Round22/136完整NO-GO停止，不进入parser状态机。
+- template沿Round10保留结论；有限入口核对确认parsed复用与one-shot均
+  documented，parse四错/byte offset、render missing/extra/duplicate和
+  Error::source有真实contract，不当无语义包装删除，不改首错顺序。
+- renderer systemNotification新库存：唯一导出有App/tests consumer，completed
+  edge、preload同步异常与Promise拒绝是不同best-effort边界；true表示符合
+  通知edge非投递成功。历史Electron helper结论不能冒充renderer已审。
+
+仅晋升context analysis始终空的toolBreakdown旧输出/专用DTO与workflow
+panel-global timeline死投影。后端raw breakdown→categories及每run timeline
+仍为真实consumer，相关guards/排序/limit/skills/budget均保持。
