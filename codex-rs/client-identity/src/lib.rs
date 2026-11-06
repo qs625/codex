@@ -122,7 +122,15 @@ pub fn default_identity_headers() -> HeaderMap {
 }
 
 pub fn get_codex_user_agent() -> String {
-    let build_version = env!("CARGO_PKG_VERSION");
+    get_codex_user_agent_with_version(env!("CARGO_PKG_VERSION"))
+}
+
+/// Build the Codex user agent with an explicit protocol compatibility version.
+///
+/// Source builds use the workspace package version (`0.0.0`), while selected
+/// upstream-compatible request routes may need to report the release contract
+/// they actually implement.
+pub fn get_codex_user_agent_with_version(build_version: &str) -> String {
     let os_info = os_info::get();
     let originator = originator();
     let prefix = format!(

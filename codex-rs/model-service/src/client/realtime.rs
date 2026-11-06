@@ -52,12 +52,14 @@ impl ModelClient {
         api_auth: SharedAuthProvider,
         turn_state: Option<Arc<OnceLock<String>>>,
         turn_metadata_header: Option<&str>,
+        request_headers: ApiHeaderMap,
         auth_context: AuthRequestTelemetryContext,
         request_route_telemetry: RequestRouteTelemetry,
     ) -> std::result::Result<ApiWebSocketConnection, ApiError> {
-        let headers = self
+        let mut extra_headers = self
             .build_websocket_headers(turn_state.as_ref(), turn_metadata_header)
             .await;
+        extra_headers.extend(request_headers);
         let websocket_telemetry = ModelClientSession::build_websocket_telemetry(
             session_telemetry,
             auth_context,
@@ -71,7 +73,7 @@ impl ModelClient {
             .api_runtime_factory
             .responses_websocket_connector(api_provider, api_auth);
         let request = ResponsesWebsocketConnectRequest {
-            extra_headers: headers,
+            extra_headers,
             default_headers: transport_client_identity::default_identity_headers(),
             turn_state,
             telemetry: Some(websocket_telemetry),
