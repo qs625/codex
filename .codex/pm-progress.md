@@ -58,16 +58,17 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `rollout-unused-config-alias`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/remove-rollout-config-alias`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: rollout-api/src/lib.rs, rollout/src/config.rs, rollout/src/lib.rs
   base_commit: `f7a76831d`
-  status: implementing_review
-  next_action: delete unused Config alias/reexport chain; fixed review then
-    rollout-api lib tests/debug app-server and precise alias/diff checks
+  status: pending_capsule_delivery
+  next_action: batch delivery after guardian validation
   validation: preserve durability/replay/quarantine/history order and barriers
-  commit: none
+  commit: `e64d2dbcf` (merged main)
+  validation_result: fixed review PASS; rollout-api 38/38, debug app-server,
+    precise alias inventory/diff PASS; no new durability E2E claim
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
