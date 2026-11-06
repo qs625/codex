@@ -1,7 +1,6 @@
 pub mod config_layers;
 mod load_outcome;
 mod manifest;
-pub mod mcp_connector;
 pub mod mention_syntax;
 mod runtime;
 mod types;

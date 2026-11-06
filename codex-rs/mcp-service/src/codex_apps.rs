@@ -11,10 +11,10 @@ use std::time::Instant;
 use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use crate::runtime::emit_duration;
 use crate::tools::MCP_TOOLS_CACHE_WRITE_DURATION_METRIC;
+use codex_connectors_api::filter::is_connector_id_allowed;
+use codex_connectors_api::metadata::sanitize_name;
 use mcp_types::CodexAppsToolsCacheKey;
 use mcp_types::ToolInfo;
-use plugin_service_api::mcp_connector::is_connector_id_allowed;
-use plugin_service_api::mcp_connector::sanitize_name;
 use serde::Deserialize;
 use serde::Serialize;
 use sha1::Digest;
@@ -209,9 +209,9 @@ pub(crate) fn filter_disallowed_codex_apps_tools(tools: Vec<ToolInfo>) -> Vec<To
     tools
         .into_iter()
         .filter(|tool| {
-            tool.connector_id
-                .as_deref()
-                .is_none_or(is_connector_id_allowed)
+            tool.connector_id.as_deref().is_none_or(|id| {
+                is_connector_id_allowed(id, transport_client_identity::originator().value.as_str())
+            })
         })
         .collect()
 }

@@ -42,11 +42,10 @@ pub fn filter_disallowed_connectors(
     connectors: Vec<AppInfo>,
     originator_value: &str,
 ) -> Vec<AppInfo> {
-    let first_party_chat_originator = is_first_party_chat_originator(originator_value);
     connectors
         .into_iter()
         .filter(|connector| {
-            is_connector_id_allowed(connector.id.as_str(), first_party_chat_originator)
+            is_connector_id_allowed(connector.id.as_str(), originator_value)
         })
         .collect()
 }
@@ -55,8 +54,8 @@ fn is_first_party_chat_originator(originator_value: &str) -> bool {
     originator_value == "codex_atlas" || originator_value == "codex_chatgpt_desktop"
 }
 
-fn is_connector_id_allowed(connector_id: &str, first_party_chat_originator: bool) -> bool {
-    let disallowed_connector_ids = if first_party_chat_originator {
+pub fn is_connector_id_allowed(connector_id: &str, originator_value: &str) -> bool {
+    let disallowed_connector_ids = if is_first_party_chat_originator(originator_value) {
         FIRST_PARTY_CHAT_DISALLOWED_CONNECTOR_IDS
     } else {
         DISALLOWED_CONNECTOR_IDS
@@ -95,6 +94,29 @@ mod tests {
             name: name.to_string(),
             install_url: Some(connector_install_url(name, id)),
             ..app(id)
+        }
+    }
+
+    #[test]
+    fn connector_id_policy_preserves_originator_specific_restrictions() {
+        for (id, ordinary_allowed, first_party_allowed) in [
+            ("alpha", true, true),
+            ("asdk_app_6938a94a61d881918ef32cb999ff937c", false, true),
+            ("connector_2b0a9009c9c64bf9933a3dae3f2b1254", false, true),
+            ("connector_3f8d1a79f27c4c7ba1a897ab13bf37dc", false, true),
+            ("connector_68de829bf7648191acd70a907364c67c", false, true),
+            ("connector_68e004f14af881919eb50893d3d9f523", false, true),
+            ("connector_69272cb413a081919685ec3c88d1744e", false, true),
+            ("connector_0f9c9d4592e54d0a9a12b3f44a1e2010", true, false),
+        ] {
+            for (originator, expected) in [
+                ("codex_cli", ordinary_allowed),
+                ("codex_atlas", first_party_allowed),
+                ("codex_chatgpt_desktop", first_party_allowed),
+                ("CODEX_ATLAS", ordinary_allowed),
+            ] {
+                assert_eq!(is_connector_id_allowed(id, originator), expected);
+            }
         }
     }
 
