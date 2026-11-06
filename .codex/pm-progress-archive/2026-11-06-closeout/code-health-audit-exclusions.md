@@ -108,3 +108,20 @@ handoff；同 release 会误记 unexpected 并 backoff 自动恢复。真实异�
 未改代码、未运行 Cargo/tests、未唤醒 reviewer。未来新证据若允许立项，
 需覆盖 native/external/missing、loaded/cold authority、rename并发、
 listener替换/close fence、usage模式与失败降级；当前不重复调查。
+
+第三轮 command/exec 转换审计（ace12c3b3，固定 dev3）：
+
+- ExecCommandRunOutput 是 service raw DTO，ExecCommandToolOutput 是本地
+  response/code-mode/hook adapter。唯一转换 helper inline 只搬行；
+  alias 会遇到跨crate trait impl 边界，不以搬移语义换删除包装。
+- initial snapshot lossy 诊断、异步 watcher 跨chunk UTF8解码、模型 token
+  truncation 分别有真实输入/预算语义，不合并。活进程先存储再激活通知
+  承担取消与输出顺序，不改 initial-wait/async item contract。
+- direct/code-mode是互斥消费，completed hook是额外投影，不为少量重复
+  formatting 新增 cache/构造器。stdin interaction事实/history/ack不同，
+  cwd前后解析及独立service EmptyStdin校验仍保留。
+
+例外晋升：补审整个workspace确认 ToolOutput::log_preview 无消费者，
+只有声明、11个impl和Box转发；允许四文件删除该API及两个专用helper。
+不因删除范围小否决明确消失的旧概念。该候选独立review/验证，不将
+其成功扩大为允许删除上述真实边界。

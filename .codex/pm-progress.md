@@ -24,18 +24,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `command-output-cleanup-audit`
+- id: `unused-tool-output-log-preview`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: code_health_audit
+  branch: owner creates dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: tool-service exec/command output conversion and direct callers
-  base_commit: `ace12c3b3`
-  status: auditing
-  next_action: return bounded ownership/deletion proposal or evidence NO-GO; no implementation yet
-  validation: read-only; preserve initial-wait/async notification, cancellation,
-    typed errors, external checks and recovery liveness; no shutdown/restart changes
+  files: tool-types/tool_output.rs; tool-service/output.rs; domains/function.rs and image_generation.rs
+  base_commit: `bf73ad54a` (owner ff from ace12c3b3 before implementation)
+  status: implementing
+  next_action: delete unused log_preview trait method/11 impls/two exclusive helpers,
+    fixed reviewer PASS before Rust validation; deliver commit
+  validation: workspace-wide caller inventory found only Box forwarding, no consumer.
+    Four files/net ~134 deleted lines, no new API/dependency. tool-types lib,
+    existing focused output tests, debug app-server and rg/diff check after review.
+    Preserve model/code-mode/hooks, UTF8/notification/diagnostics; no shutdown changes.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
