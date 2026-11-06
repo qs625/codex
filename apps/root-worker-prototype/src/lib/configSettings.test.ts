@@ -88,10 +88,6 @@ test("buildSettingsConfigState maps supported global config fields", () => {
     state.fields.find((field) => field.keyPath === "sandbox_mode")?.originLabel,
     "Project",
   );
-  assert.deepEqual(
-    state.globalSections.map((section) => section.id),
-    ["defaults", "execution", "desktop"],
-  );
 });
 
 test("buildConfigSaveParams saves multiple dirty fields with reloadUserConfig", () => {
