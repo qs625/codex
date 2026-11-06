@@ -29,16 +29,17 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `settings-unused-section-snapshot`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/remove-unused-settings-sections-snapshot`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: renderer lib configSettings/runConfig/accountSettings and direct callers
   base_commit: `f7a76831d`
-  status: implementing_review
-  next_action: delete unconsumed globalSections output and adapt existing test;
-    fixed review then focused tests/tsc/Vite
+  status: pending_capsule_delivery
+  next_action: batch with guardian/rollout cleanups then installed verification
   validation: preserve wire/provider-null and external config boundaries; no UI change
-  commit: none
+  commit: `ad1d7c9e3` (merged main)
+  validation_result: fixed review PASS; 28 tests, tsc/Vite/diff PASS;
+    no full UI click E2E
 
 - id: `guardian-unused-spawn-entry`
   owner: `owner_dev_2`
