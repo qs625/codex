@@ -44,16 +44,18 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `guardian-unused-spawn-entry`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/remove-unused-guardian-entrypoints`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: approval-service/src/guardian.rs
   base_commit: `f7a76831d`
-  status: implementing_review
-  next_action: delete unused spawn/runtime entry and rationale wrapper/imports;
-    fixed review then focused guardian tests/debug app-server/static checks
+  status: pending_capsule_delivery
+  next_action: canonical batch Capsule and installed verification
   validation: preserve real approval/guardian/network policy gates and diagnostics
-  commit: none
+  commit: `6614475ff` (merged main)
+  validation_result: fixed review PASS; timeout 1 PASS, rejection 1 FAIL at
+    unchanged fixture Arc ownership assertion before approval call (no baseline
+    rerun); PM accepts coverage gap for dead API deletion. Debug build/static/diff PASS.
 
 - id: `rollout-unused-config-alias`
   owner: `owner_dev_3`
