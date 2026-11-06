@@ -1,6 +1,3 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
-use protocol::models::ResponseItem;
-
 pub const DEFAULT_AUTO_COMPACT_RATIO: f64 = 0.90;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,42 +63,6 @@ impl AutoCompactTrigger {
     pub fn is_reached_by(self, total_usage_tokens: i64) -> bool {
         total_usage_tokens >= self.token_count
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CompactMemoryBundle {
-    pub snapshots: Vec<CompactMemorySnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompactReplacementFile {
-    pub path: AbsolutePathBuf,
-    pub role: CompactMemoryRole,
-    pub label: Option<String>,
-    pub token_limit: usize,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompactMemoryRole {
-    CurrentWork,
-    ProjectUnderstanding,
-    UserPreferences,
-    Custom,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompactMemorySnapshot {
-    pub role: CompactMemoryRole,
-    pub label: String,
-    pub content: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ReplacementHistoryInput {
-    pub initial_context: Vec<ResponseItem>,
-    pub memory_bundle: CompactMemoryBundle,
-    pub recent_real_user_messages: Vec<String>,
-    pub final_output: Option<String>,
 }
 
 #[cfg(test)]
