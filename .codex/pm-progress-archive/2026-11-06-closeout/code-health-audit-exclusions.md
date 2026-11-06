@@ -387,3 +387,24 @@ previewBlockText NO-GO因其唯一consumer已无生产接线而定点重开。�
 
 全三路NO-GO，无源码/验证/cache改动；PM抽查capture finalizer、auth mode
 映射与11个前端导出。保持当前authority，无实施/merge/Capsule事项。
+
+第二十轮 coverage-led leaf audit（761936a79）：
+
+- 新查voiceCaptureState：toggle条件有Panels consumer，stop的session/status/
+  message三字段由controller分别消费，thread ID用于final transcript等待。
+  null/silent输入是真contract，不删投影字段或移入异步controller。新查
+  annotationGeometry：唯一位置函数及left/top/arrowLeft/placement全被组件
+  或直接contract tests读取；上下摆放/viewport/arrow clamps是不同约束。
+  两模块NO-GO，无重构收益。panelSizing/restartProgress历史NO-GO停止。
+- file-search沿历史296及后续caller-complete NO-GO停止，旧file_name_from_path
+  已退休不重复。terminal-detection仅is_zellij曾退休，故本轮新核剩余API：
+  TerminalInfo结构供TUI/CLI，user_agent为sanitized transport header，非重复
+  DTO。唯一OnceLock、injectable Environment、tmux两个来源、zellij fallback、
+  非Unicode warning/命令失败None与sanitize均有职责，保probe与缓存时点。
+- features沿Round137、client-identity沿294完整库存、install-context沿Round6
+  及后续private-live/injectable API结论停止，无新源码/caller扫描。保registry/
+  legacy/config precedence、Originator状态和InstallContext::from_exe。
+  此处明确沿用历史证据，不声称本轮重新证明全部consumer未变。
+
+本轮三新模块完成caller库存，其余历史筛选停止；三路NO-GO，无源码/测试/
+build/cache改动。PM抽查voice stop字段及terminal environment/header边界。
