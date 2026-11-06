@@ -81,8 +81,6 @@ use model_service_api::build_session_headers;
 use model_service_api::create_text_param_for_request;
 use model_service_api::response_create_client_metadata;
 use session_telemetry_api::SharedSessionTelemetry;
-use session_telemetry_api::SseEventTelemetry as SessionSseEventTelemetry;
-use session_telemetry_api::WebsocketEventTelemetry as SessionWebsocketEventTelemetry;
 use transport_client_types::RequestTelemetry;
 use transport_client_types::TransportError;
 
