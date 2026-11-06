@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-JSON/analytics/telemetry三项已安装；旧notification展示死链已merge待Capsule。
+旧notification展示死链已安装，无待交付产品代码。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -16,30 +16,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 071353ec, source 55896a4ff.
+remain included in complete signed Capsule 27b9f098, source aa64bd65f.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548537, Launcher 22263,
-payload 30823, app-server 30834, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/json-analytics-telemetry-cleanup.md`.
+counts exactly. Active /self resumes. Control 548540, Launcher 22263,
+payload 32390, app-server 32400, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/notification-presentation-retirement.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `retire-command-notification-presentation`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/retire-command-notification-presentation
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: conversationToolPresentation.ts/test.ts, conversationFormatting.ts
-  base_commit: `f424816c4`
-  status: pending_capsule_delivery
-  next_action: complete canonical producer and installed verification
-  validation: fixed review/129 lib+6 component tests/tsc/Vite/diff PASS;
-    one dead-API test retired; renderer old symbols absent, Android same name retained
-  commit: `5084b05dd`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
