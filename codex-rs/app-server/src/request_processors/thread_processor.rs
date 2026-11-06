@@ -380,7 +380,21 @@ pub(super) fn merge_persisted_resume_metadata(
     typesafe_overrides: &mut ConfigOverrides,
     persisted_metadata: &ThreadMetadata,
 ) {
-    if !has_model_resume_override(request_overrides.as_ref(), typesafe_overrides) {
+    let stale_projection_replayed =
+        persisted_metadata
+            .run_config
+            .as_ref()
+            .is_some_and(|run_config| {
+                resume_request_replays_stale_model_projection(
+                    request_overrides.as_ref(),
+                    typesafe_overrides,
+                    persisted_metadata,
+                    run_config,
+                )
+            });
+    if stale_projection_replayed
+        || !has_model_resume_override(request_overrides.as_ref(), typesafe_overrides)
+    {
         if let Some(run_config) = persisted_metadata.run_config.as_ref() {
             typesafe_overrides.model = Some(run_config.model.clone());
             typesafe_overrides.model_provider = Some(run_config.model_provider.clone());
@@ -446,16 +460,22 @@ pub(super) fn merge_persisted_resume_metadata_from_history(
     typesafe_overrides: &mut ConfigOverrides,
     persisted_metadata: &mut ThreadMetadata,
     thread_history: &InitialHistory,
-) {
+) -> bool {
     let rollout_items: &[RolloutItem] = match thread_history {
         InitialHistory::New | InitialHistory::Cleared => &[],
         InitialHistory::Resumed(resumed) => resumed.history.as_slice(),
         InitialHistory::Forked(items) => items.as_slice(),
     };
-    if let Some(run_config) = latest_thread_run_config(rollout_items) {
+    let latest_run_config = latest_thread_run_config(rollout_items);
+    let run_config_changed = latest_run_config
+        .as_ref()
+        .is_some_and(|run_config| persisted_metadata.run_config.as_ref() != Some(run_config));
+    if let Some(run_config) = latest_run_config {
         persisted_metadata.run_config = Some(run_config);
     }
     merge_persisted_resume_metadata(request_overrides, typesafe_overrides, persisted_metadata);
+    let projection_changed = reconcile_thread_metadata_with_run_config(persisted_metadata);
+    run_config_changed || projection_changed
 }
 
 pub(super) fn latest_thread_run_config(
@@ -512,6 +532,82 @@ fn has_model_resume_override(
         || request_overrides.is_some_and(|overrides| overrides.contains_key("model"))
         || request_overrides
             .is_some_and(|overrides| overrides.contains_key("model_reasoning_effort"))
+}
+
+fn resume_request_replays_stale_model_projection(
+    request_overrides: Option<&HashMap<String, serde_json::Value>>,
+    typesafe_overrides: &ConfigOverrides,
+    persisted_metadata: &ThreadMetadata,
+    run_config: &protocol::protocol::ThreadRunConfig,
+) -> bool {
+    if persisted_metadata.model.as_deref() == Some(run_config.model.as_str())
+        && persisted_metadata.model_provider == run_config.model_provider
+    {
+        return false;
+    }
+    let requested_model = typesafe_overrides.model.as_deref().or_else(|| {
+        request_overrides
+            .and_then(|overrides| overrides.get("model"))
+            .and_then(serde_json::Value::as_str)
+    });
+    let requested_provider = typesafe_overrides.model_provider.as_deref();
+    let reasoning_effort_matches = request_overrides
+        .and_then(|overrides| overrides.get("model_reasoning_effort"))
+        .is_none_or(|value| match value {
+            serde_json::Value::Null => run_config.reasoning_effort.is_none(),
+            serde_json::Value::String(value) => run_config
+                .reasoning_effort
+                .is_some_and(|effort| effort.to_string() == *value),
+            _ => false,
+        });
+    requested_model.is_some_and(|model| persisted_metadata.model.as_deref() == Some(model))
+        && requested_provider.is_some_and(|provider| persisted_metadata.model_provider == provider)
+        && reasoning_effort_matches
+        && typesafe_overrides
+            .service_tier
+            .as_ref()
+            .is_none_or(|service_tier| service_tier == &run_config.service_tier)
+}
+
+fn reconcile_thread_metadata_with_run_config(metadata: &mut ThreadMetadata) -> bool {
+    let Some(run_config) = metadata.run_config.as_ref() else {
+        return false;
+    };
+    let changed = metadata.model.as_deref() != Some(run_config.model.as_str())
+        || metadata.model_provider != run_config.model_provider
+        || metadata.reasoning_effort != run_config.reasoning_effort;
+    if changed {
+        metadata.model = Some(run_config.model.clone());
+        metadata.model_provider = run_config.model_provider.clone();
+        metadata.reasoning_effort = run_config.reasoning_effort;
+    }
+    changed
+}
+
+pub(super) async fn persist_reconciled_thread_run_config(
+    thread_store: &Arc<dyn ThreadStore>,
+    metadata: &ThreadMetadata,
+) -> Result<(), JSONRPCErrorError> {
+    let Some(run_config) = metadata.run_config.clone() else {
+        return Ok(());
+    };
+    thread_store
+        .update_thread_metadata(thread_store::UpdateThreadMetadataParams {
+            thread_id: metadata.id,
+            patch: StoreThreadMetadataPatch {
+                run_config: Some(run_config),
+                ..Default::default()
+            },
+            include_archived: true,
+        })
+        .await
+        .map(|_| ())
+        .map_err(|err| {
+            internal_error(format!(
+                "failed to reconcile persisted run config for thread {}: {err}",
+                metadata.id
+            ))
+        })
 }
 
 fn validate_dynamic_tools(tools: &[ApiDynamicToolSpec]) -> Result<(), String> {

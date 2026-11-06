@@ -1,6 +1,201 @@
 use super::*;
 
 #[tokio::test]
+async fn thread_resume_repairs_stale_provider_projection_from_atomic_run_config() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join("config.toml"),
+        format!(
+            r#"
+model = "gpt-default"
+model_provider = "openai"
+approval_policy = "never"
+sandbox_mode = "read-only"
+
+[features]
+sqlite = true
+
+[model_providers.deepseek]
+name = "DeepSeek"
+base_url = "{}/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+"#,
+            server.uri()
+        ),
+    )?;
+
+    let thread_id = ThreadId::new();
+    let thread_id_string = thread_id.to_string();
+    let rollout_path = rollout_path(
+        codex_home.path(),
+        "2025-01-05T11-00-00",
+        thread_id_string.as_str(),
+    );
+    std::fs::create_dir_all(rollout_path.parent().expect("rollout parent"))?;
+    let run_config = ThreadRunConfig {
+        model: "deepseek-flash".to_string(),
+        model_provider: "deepseek".to_string(),
+        reasoning_effort: Some(ReasoningEffort::Low),
+        service_tier: None,
+    };
+    let session_meta = SessionMeta {
+        id: thread_id,
+        forked_from_id: None,
+        timestamp: "2025-01-05T11:00:00Z".to_string(),
+        cwd: codex_home.path().to_path_buf(),
+        originator: "codex".to_string(),
+        cli_version: "0.0.0".to_string(),
+        source: RolloutSessionSource::Cli,
+        thread_source: None,
+        root_thread_mode: None,
+        agent_path: None,
+        agent_nickname: None,
+        agent_role: None,
+        model_provider: Some("openai".to_string()),
+        base_instructions: None,
+        dynamic_tools: None,
+        memory_mode: None,
+        subscriptions: None,
+        external_reconnect: None,
+    };
+    std::fs::write(
+        &rollout_path,
+        [
+            json!({
+                "timestamp": "2025-01-05T11:00:00Z",
+                "type": "session_meta",
+                "payload": serde_json::to_value(SessionMetaLine {
+                    meta: session_meta,
+                    git: None,
+                })?,
+            })
+            .to_string(),
+            json!({
+                "timestamp": "2025-01-05T11:00:01Z",
+                "type": "event_msg",
+                "payload": serde_json::to_value(EventMsg::ThreadRunConfigUpdated(
+                    ThreadRunConfigUpdatedEvent {
+                        run_config: run_config.clone(),
+                    },
+                ))?,
+            })
+            .to_string(),
+            json!({
+                "timestamp": "2025-01-05T11:00:02Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "persisted input"}]
+                }
+            })
+            .to_string(),
+        ]
+        .join("\n")
+            + "\n",
+    )?;
+
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "openai".to_string()).await?;
+    let mut metadata = state::ThreadMetadataBuilder::new(
+        thread_id,
+        rollout_path.clone(),
+        Utc::now(),
+        RolloutSessionSource::Cli,
+    )
+    .build("openai");
+    metadata.model = Some("deepseek-flash".to_string());
+    metadata.model_provider = "openai".to_string();
+    metadata.reasoning_effort = Some(ReasoningEffort::Low);
+    metadata.run_config = Some(run_config.clone());
+    metadata.cwd = codex_home.path().to_path_buf();
+    state_db.upsert_thread(&metadata).await?;
+    state_db
+        .mark_backfill_complete(/*last_watermark*/ None)
+        .await?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let resume_id = mcp
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: thread_id_string.clone(),
+            model: Some("deepseek-flash".to_string()),
+            model_provider: Some("openai".to_string()),
+            ..Default::default()
+        })
+        .await?;
+    let resume_response: ThreadResumeResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(resume_id)),
+        )
+        .await??,
+    )?;
+    assert_eq!(resume_response.model, "deepseek-flash");
+    assert_eq!(resume_response.model_provider, "deepseek");
+    assert_eq!(resume_response.reasoning_effort, Some(ReasoningEffort::Low));
+    assert_eq!(resume_response.thread.model_provider, "deepseek");
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id_string.clone(),
+            include_turns: false,
+        })
+        .await?;
+    let read_response: ThreadReadResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+        )
+        .await??,
+    )?;
+    assert_eq!(read_response.thread.model_provider, "deepseek");
+    assert_eq!(read_response.run_config, Some(run_config.clone()));
+
+    let list_id = mcp
+        .send_thread_list_request(ThreadListParams {
+            cursor: None,
+            limit: Some(10),
+            sort_key: None,
+            sort_direction: None,
+            model_providers: Some(Vec::new()),
+            source_kinds: None,
+            archived: None,
+            cwd: None,
+            use_state_db_only: true,
+            search_term: None,
+        })
+        .await?;
+    let list_response: ThreadListResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(list_id)),
+        )
+        .await??,
+    )?;
+    let listed = list_response
+        .data
+        .iter()
+        .find(|thread| thread.id == thread_id_string)
+        .expect("resumed thread should be listed");
+    assert_eq!(listed.model_provider, "deepseek");
+
+    let repaired = state_db
+        .get_thread(thread_id)
+        .await?
+        .expect("repaired metadata should remain durable");
+    assert_eq!(repaired.model.as_deref(), Some("deepseek-flash"));
+    assert_eq!(repaired.model_provider, "deepseek");
+    assert_eq!(repaired.reasoning_effort, Some(ReasoningEffort::Low));
+    assert_eq!(repaired.run_config, Some(run_config));
+    Ok(())
+}
+
+#[tokio::test]
 async fn thread_resume_prefers_persisted_git_metadata_for_local_threads() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
