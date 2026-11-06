@@ -29,7 +29,7 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `guardian-rejection-test-ownership-investigation`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: owner dedicated test repair branch
+  branch: `test/guardian-response-error-fixture`
   task_type: test_fixture_repair
   depends_on: none
   files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs,
@@ -37,16 +37,14 @@ separately below. Full evidence, migration history and isolated test limitations
   base_commit: `67586f46a`
   pending_sync_from_main: true; active uncommitted guardian repair retained,
     sync after commit/acceptance or explicit repair closure
-  status: investigating_new_failure
-  next_action: default AgentControl has dead manager Weak; child spawn_task permit
-    necessarily rejects before RegularTask. Authorized optional test-helper control
-    injection + retained real manager in target; remove temporary diagnostics.
-    Fixed final review then exact target and original matrix/build if PASS.
+  status: validating
+  next_action: target POST/error propagation and four adjacent/helper tests PASS;
+    finish debug app-server build, commit and PM full diff acceptance
   validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
   commit: none
-  validation_result: five target runs failed after old ownership panic removed;
-    HTTP single_request not reached. Remaining regressions/build paused;
-    two-file uncommitted repair and diagnostic evidence preserved.
+  validation_result: final fixed reviewer PASS; exact target1 POST single_request
+    and all original assertions PASS3.33s, cancel/timeout/two hosted tests4 PASS.
+    Historical five timeout runs retained; temporary diagnostics removed.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

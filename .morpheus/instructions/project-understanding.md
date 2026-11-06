@@ -257,6 +257,7 @@
 
 ## Validation Defaults
 - thread-service裸Session测试fixture可注入DisabledToolServiceForTests，不能据其dispatch失败宣称验证了生产权限gate。需要真实dispatch的用例应显式接线真实ToolService并保留严格拒绝/后续活性断言。Arc::get_mut还要求无Weak；生产self Weak应在正确构造阶段接线，不为测试删除真实ownership或用make_mut绕过。
+- 需要启动真实child turn的测试必须持有真实ThreadService并注入其AgentControl；默认control的manager Weak为空，不能通过task启动的restart permit gate。测试应在构造前配置session、保活home/cwd并按mock选择HTTP或WS，不能绕过生产gate来迎合fixture。
 - 默认只做最小必要验证，不默认运行全量 `cargo test`、广域 `just fix`、snapshot、schema 或 lockfile workflow。
 - 涉及 app-server、runtime、protocol 或 root-worker 后端启动路径时，默认在 `codex-rs/` 下运行 `cargo build -p app-server --bin app-server`。
 - 只有确实改到 CLI/TUI 或 CLI app-server 包装时，才增加 `cargo build -p codex-cli`。
