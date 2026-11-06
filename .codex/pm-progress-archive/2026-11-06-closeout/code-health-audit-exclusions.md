@@ -196,3 +196,16 @@ file、voice 入口均有直接生产调用，未扩审其内部语义。
 
 files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利包装，
 不删除真实tool_result_with_tags与success tracing。
+
+第九轮 metrics/trace/code-mode（a7094d45e）非晋升部分：
+
+- TraceWriter create/write payload/append/flush都有真实I/O或serialization失败；
+  append与append_with_context均有生产caller，不能丢envelope上下文或顺序。
+  thread/tool/code cell/compaction投影分别有消费者，不合并事件语义。
+- metrics global counter/duration/timer、RuntimeMetricsSummary merge/is_empty/
+  responses_api_summary与实际MetricsSink::histogram均有消费者。
+- code-mode stored values/execute/wait/host回调/metadata/Disabled service均有
+  实际caller；WaitOutcome转换保留先判LiveCell的provenance，图片/文本输出
+  有protocol差异，不重开ToolOutput/参数解析或V8状态机。
+
+仅晋升无人调用global histogram helper与bridge始终Some的worker返回型收窄。

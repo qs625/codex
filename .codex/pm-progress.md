@@ -26,30 +26,34 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `metrics-trace-api-audit`
+- id: `unused-global-histogram-helper`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: metrics-api/rollout-trace-api and direct adapters/callers
+  files: metrics-api/src/lib.rs
   base_commit: `a7094d45e`
-  status: auditing
-  next_action: inventory unused transitional APIs or repeated projection; proposal first
-  validation: preserve schema/sampling/privacy/trace ordering and actual success tracing
+  status: implementing_review
+  next_action: delete six-line unused record_global_histogram; fixed review then
+    exact symbol/diff, runtime_summary1 and debug app-server
+  validation: preserve actual MetricsSink histogram/global counter/duration/timer;
+    no schema/sampling/privacy/trace ordering changes
   commit: none
 
-- id: `code-mode-api-audit`
+- id: `code-mode-worker-return-contract`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: code-mode-api and direct bridge callers
+  files: thread-service/src/code_mode_turn_bridge.rs
   base_commit: `a7094d45e`
-  status: auditing
-  next_action: inventory dead facade or duplicate conversion; proposal first
-  validation: preserve V8/cancellation/async yield-wait/recovery, exclude prior dispatcher NO-GO
+  status: implementing_review
+  next_action: remove always-Some worker Option and test expect; fixed review then
+    existing enabled/disabled nested worker tests and debug build
+  validation: preserve same worker/RAII scope/creation/drop and Disabled worker;
+    no V8/cancellation/async yield-wait/recovery changes
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
