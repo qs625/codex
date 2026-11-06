@@ -878,6 +878,19 @@ impl TurnRequestProcessor {
                 })?;
         }
 
+        // Lazy restore must consume the new turn's lifecycle events as well as
+        // load its history. Attach before submit so even a fast completion can
+        // replace the persisted interruption through the normal event path.
+        match self
+            .ensure_conversation_listener(thread_id, request_id.connection_id)
+            .await?
+        {
+            EnsureConversationListenerResult::Attached => {}
+            EnsureConversationListenerResult::ConnectionClosed => {
+                return Err(invalid_request("connection closed before turn start"));
+            }
+        }
+
         // Start the turn by submitting the user input. Return its submission id as turn_id.
         let turn_op = if has_any_overrides {
             Op::UserInputWithTurnContext {

@@ -20,6 +20,8 @@ use app_server_protocol::ThreadListParams;
 use app_server_protocol::ThreadListResponse;
 use app_server_protocol::ThreadLoadedListParams;
 use app_server_protocol::ThreadLoadedListResponse;
+use app_server_protocol::ThreadReadParams;
+use app_server_protocol::ThreadReadResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::TurnCompletedNotification;
@@ -27,6 +29,7 @@ use app_server_protocol::TurnInterruptParams;
 use app_server_protocol::TurnInterruptResponse;
 use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartResponse;
+use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::McpProcess;
@@ -158,6 +161,13 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             Some(30_000),
             "call_restart_sleep",
         )?,
+        create_shell_command_sse_response(
+            vec!["sleep".to_string(), "3".to_string()],
+            Some(&working_directory),
+            Some(3_000),
+            "call_recovery_sleep",
+        )?,
+        create_final_assistant_message_sse_response("recovered")?,
     ])
     .await;
     create_config_toml(&codex_home, &server.uri(), "never", "workspace-write")?;
@@ -369,6 +379,140 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             .expect("completed thread remains listed")
             .lifecycle_status,
         ThreadLifecycleStatus::completed(Some("already done".to_string())),
+    );
+
+    // The desktop sends ordinary turn/start directly to a cold interrupted
+    // thread; it does not issue thread/resume first.
+    let recovery_request = restarted
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread_id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "continue after restart".to_string(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .await?;
+    let recovery: TurnStartResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            restarted.read_stream_until_response_message(RequestId::Integer(recovery_request)),
+        )
+        .await??,
+    )?;
+    let started = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_notification_message("turn/started"),
+    )
+    .await??;
+    let started: TurnStartedNotification =
+        serde_json::from_value(started.params.expect("started params"))?;
+    assert_eq!(started.thread_id, thread_id);
+    assert_eq!(started.turn.id, recovery.turn.id);
+    timeout(DEFAULT_READ_TIMEOUT, async {
+        loop {
+            let stored = state_db
+                .get_thread(ThreadId::from_string(&thread_id)?)
+                .await?
+                .expect("recovering thread");
+            if matches!(
+                stored.thread_status,
+                Some(ThreadLifecycleStatus::Active { .. })
+            ) {
+                return Ok::<(), anyhow::Error>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await??;
+    let notification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_notification_message("turn/completed"),
+    )
+    .await??;
+    let recovered: TurnCompletedNotification =
+        serde_json::from_value(notification.params.expect("completed params"))?;
+    assert_eq!(recovered.thread_id, thread_id);
+    assert_eq!(recovered.turn.id, recovery.turn.id);
+    assert_eq!(recovered.turn.status, TurnStatus::Completed);
+    assert!(
+        timeout(
+            std::time::Duration::from_millis(200),
+            restarted.read_stream_until_matching_notification(
+                "duplicate lifecycle event",
+                |event| {
+                    matches!(event.method.as_str(), "turn/started" | "turn/completed")
+                        && event
+                            .params
+                            .as_ref()
+                            .and_then(|params| params.get("threadId"))
+                            .and_then(serde_json::Value::as_str)
+                            == Some(thread_id.as_str())
+                }
+            ),
+        )
+        .await
+        .is_err(),
+        "recovery emits one start and one completion"
+    );
+    let completed_status = ThreadLifecycleStatus::completed(Some("recovered".to_string()));
+    assert_eq!(
+        state_db
+            .get_thread(ThreadId::from_string(&thread_id)?)
+            .await?
+            .expect("recovered thread")
+            .thread_status,
+        Some(completed_status.clone()),
+    );
+    drop(restarted);
+    let mut cold = McpProcess::new(&codex_home).await?;
+    timeout(DEFAULT_READ_TIMEOUT, cold.initialize()).await??;
+    let list_request = cold
+        .send_thread_list_request(ThreadListParams {
+            cursor: None,
+            limit: Some(100),
+            sort_key: None,
+            sort_direction: None,
+            model_providers: None,
+            source_kinds: None,
+            archived: None,
+            cwd: None,
+            use_state_db_only: false,
+            search_term: None,
+        })
+        .await?;
+    let listed: ThreadListResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            cold.read_stream_until_response_message(RequestId::Integer(list_request)),
+        )
+        .await??,
+    )?;
+    assert_eq!(
+        listed
+            .data
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .expect("cold recovered thread")
+            .lifecycle_status,
+        completed_status,
+    );
+    let read_request = cold
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread_id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read: ThreadReadResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            cold.read_stream_until_response_message(RequestId::Integer(read_request)),
+        )
+        .await??,
+    )?;
+    assert_eq!(
+        read.thread.lifecycle_status,
+        ThreadLifecycleStatus::completed(Some("recovered".to_string())),
     );
 
     Ok(())
