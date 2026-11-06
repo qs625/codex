@@ -11,7 +11,7 @@
 </head>
 <body>
 <div class="shell">
-<nav class="index" aria-label="Inter-agent UI story"><strong>Directionality</strong><a href="#baseline">Baseline</a><a href="#step-a">A · Agent input</a><a href="#step-b">B · Agent output</a><a href="#step-c">C · Command event</a><a href="#step-d">D · Lifecycle</a><a href="#step-e">E · Failure</a><a href="#step-f">F · Annotation message</a><a href="#step-h">H · Draft added</a><a href="#step-i">I · Reopen + accumulate</a><a href="#step-j">J · Edit / remove</a><a href="#step-k">K · Sending snapshot</a><a href="#step-l">L · Send failed</a><a href="#step-m">M · Accepted + suffix</a><a href="#step-g">G · User input</a><a href="#contract">Contract</a></nav>
+<nav class="index" aria-label="Inter-agent UI story"><strong>Directionality</strong><a href="#baseline">Baseline</a><a href="#step-a">A · Agent input</a><a href="#step-b">B · Agent output</a><a href="#step-c">C · Command event</a><a href="#step-d">D · Lifecycle</a><a href="#step-e">E · Failure</a><a href="#step-f">F · Annotation message</a><a href="#step-h">H · Draft added</a><a href="#step-i">I · Reopen + accumulate</a><a href="#step-j">J · Edit / remove</a><a href="#step-k">K · Sending snapshot</a><a href="#step-l">L · Send failed</a><a href="#step-m">M · Accepted + suffix</a><a href="#step-n">N · Inspect entry</a><a href="#step-o">O · Inspect input</a><a href="#step-p">P · Provenance unavailable</a><a href="#step-q">Q · Mixed + reload</a><a href="#step-r">R · Close + focus</a><a href="#step-g">G · User input</a><a href="#contract">Contract</a></nav>
 <main class="story">
 <p class="intro">唯一权威设计 · 右侧＝进入当前 thread / agent 的 typed input fact；左侧＝当前 agent 产生的内容与本侧状态。视觉方向只靠相对位置，文字保持最小；对齐不改变 chronology。</p>
 
@@ -160,6 +160,62 @@
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 conversation baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 conversation baseline"></button><figcaption><span class="source">Baseline</span>复用同一 ordered timeline。</figcaption></figure>
     <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack ordered message hierarchy reference" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack ordered message hierarchy 参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用消息顺序与作者层级；拒绝把多 annotation 合成不可审计 blob。</figcaption></figure>
   </div>
+  <p class="next">下一动作：检查 accepted annotation 的真实输入，继续 <a href="#step-n">N</a></p>
+</section>
+
+<section id="step-n" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="N">
+  <p class="eyebrow">N · Accepted annotation · collapsed</p><h2>Authored cell 仍是 projection，只增加 Inspect 入口</h2>
+  <p class="copy"><b>动作：</b>accepted annotation 出现在 conversation。<b>动作后：</b>主 authored cell 继续只显示 selection → comment → light source；底部提供轻量 `Inspect annotation input`，不把 JSON、selector 或内部 ID 铺进时间线。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-n-annotation-inspect-entry.png" data-caption="Accepted annotation 保持 collapsed projection，并提供 Inspect annotation input" data-source="Morpheus contextual design · installed annotation baseline + current Inspect message entry"><img src="assets/state-n-annotation-inspect-entry.png" alt="完整 Morpheus UI，两条 accepted annotation 保持 selection、comment、light source 的 collapsed authored cell，并各自提供 Inspect annotation input"></button><figcaption><span class="source">完整状态 · collapsed</span>display projection 不是 input；内部 provenance 仍不可见。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 installed annotation conversation 与 Inspect message 入口 baseline" data-source="Morpheus installed Electron · current conversation"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 Morpheus annotation conversation 与既有 Inspect message 入口"></button><figcaption><span class="source">真实 baseline</span>复用 conversation 内轻量 Inspect 入口，不增加新页面。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 activity 层级参考" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实 activity item 的主内容与次级动作层级"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用主内容优先、次级动作弱化；拒绝把审计数据常驻正文。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：按 Enter / Space 或点击 Inspect，继续 <a href="#step-o">O</a></p>
+</section>
+
+<section id="step-o" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="O">
+  <p class="eyebrow">O · Inspect annotation input</p><h2>复用现有 Tool Inspector，分开显示两个真实输入</h2>
+  <p class="copy"><b>动作：</b>用户打开 `Inspect annotation input`。<b>动作后：</b>现有全高 Tool Inspector layer 取代右侧 surface，并把标题设为 `Annotation input`；两个真实区块固定标为 `Structured user input` 与 `Model input`。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-o-annotation-inspect-open.png" data-caption="Tool Inspector 显示 structured JSON 与原始 provider-visible model input" data-source="Morpheus contextual design · current ToolInspectorPanel structure + canonical annotation input formatter"><img src="assets/state-o-annotation-inspect-open.png" alt="完整 Morpheus UI，右侧 Tool Inspector 的 Structured user input 展示 conversationAnnotation JSON，Model input 展示原始 provider-visible annotation 文本"></button><figcaption><span class="source">完整状态 · inspector open</span>标题获得焦点；× 与 Escape 关闭。两区块都可复制，内容区域独立滚动。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-self-conversation.png" data-caption="当前 Morpheus 完整 shell 与右侧 surface baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-self-conversation.png" alt="当前安装态 Morpheus conversation 与右侧 surface 的完整 shell"></button><figcaption><span class="source">真实 baseline</span>复用既有 right-side layer，不增加 modal、tab 或全局导航。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 compact audit hierarchy reference" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实 compact activity 与 audit hierarchy 参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用清楚 section hierarchy；拒绝把 raw input 混进 authored cell。</figcaption></figure>
+  </div>
+  <p class="contract-note"><b>真实数据边界：</b>`Structured user input` 直接序列化 persisted `conversationAnnotation`；`Model input` 直接展示 `ConversationAnnotationInput.prompt_text()` 的 provider-visible 原始内容。display projection 不参与生成两者，也不能反向补全它们。</p>
+  <p class="next">下一动作：检查历史项缺失 provenance 时的表现，继续 <a href="#step-p">P</a></p>
+</section>
+
+<section id="step-p" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="P">
+  <p class="eyebrow">P · Missing provenance</p><h2>缺失值明确 unavailable，不猜测、不回填</h2>
+  <p class="copy"><b>动作：</b>用户 Inspect 一个 legacy accepted annotation。<b>动作后：</b>结构化区按真实输入格式显示可用字段，缺少的 session/tab/URL/selector 显示 `null` 或 `unavailable`；原始 model input 若持久化则原样展示。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-p-annotation-inspect-unavailable.png" data-caption="Missing provenance 在 Structured user input 与 Model input 中明确 unavailable" data-source="Morpheus contextual design · durable legacy input constraint"><img src="assets/state-p-annotation-inspect-unavailable.png" alt="完整 Morpheus UI，Tool Inspector 对 legacy annotation 的缺失 provenance 显示 null 与 unavailable，不推测内部值"></button><figcaption><span class="source">完整状态 · unavailable</span>不提供 repair、retry 或猜测值；缺失本身是审计事实。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-annotation-conversation.png" data-caption="当前 annotation history baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-annotation-conversation.png" alt="当前安装态 annotation history conversation baseline"></button><figcaption><span class="source">真实 baseline</span>历史 display 可存在，但不能据 display 反推 internal provenance。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear 真实 status hierarchy reference" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 真实状态层级与缺失信息的克制表达参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用克制状态说明；拒绝红色错误卡或虚构修复动作。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：reload 含普通文本与多 annotation 的历史，继续 <a href="#step-q">Q</a></p>
+</section>
+
+<section id="step-q" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="Q">
+  <p class="eyebrow">Q · Mixed / multi annotation · reload</p><h2>Chronology 不合并，Inspector 只绑定当前 authored item</h2>
+  <p class="copy"><b>动作：</b>reload 含普通文本、Browser annotation、App annotation 的历史并 Inspect 第二条 annotation。<b>动作后：</b>三条 authored cells 按原顺序各自恢复一次；Inspector 只显示选中 App item 的 structured/model input。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-q-annotation-inspect-reload-mixed.png" data-caption="Reload 后 mixed chronology 稳定，Inspector 绑定第二条 App annotation" data-source="Morpheus contextual design · persisted ordered UserInput contract"><img src="assets/state-q-annotation-inspect-reload-mixed.png" alt="完整 Morpheus UI，普通文本、Browser annotation、App annotation 按顺序恢复，右侧 Inspector 只显示选中的第二条 App annotation 输入"></button><figcaption><span class="source">完整状态 · reload</span>不重复、不重排、不把多个 annotations 合并成一个审计 blob。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-m-annotation-accepted.png" data-caption="Accepted mixed authored timeline baseline" data-source="Morpheus contextual design · persisted typed input contract"><img src="assets/state-m-annotation-accepted.png" alt="Accepted 普通文本与多 annotation authored cells 的既有顺序状态"></button><figcaption><span class="source">设计 baseline</span>沿用 M 的独立 authored rows 与 suffix ownership。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-slack-mention-in-message.png" data-caption="Slack ordered message hierarchy reference" data-source="Slack official Help Center capture"><img src="assets/reference-slack-mention-in-message.png" alt="Slack 真实 ordered message hierarchy 参考"></button><figcaption><span class="source">参考 · Slack 官方</span>采用顺序与独立 item；拒绝多输入折叠为不可审计摘要。</figcaption></figure>
+  </div>
+  <p class="next">下一动作：按 Escape 或 × 关闭，继续 <a href="#step-r">R</a></p>
+</section>
+
+<section id="step-r" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="R">
+  <p class="eyebrow">R · Close / focus return</p><h2>关闭后恢复原 surface，并把焦点还给同一触发器</h2>
+  <p class="copy"><b>动作：</b>用户按 Escape 或激活 ×。<b>动作后：</b>Tool Inspector 关闭、原右侧 surface 恢复，焦点回到打开它的 `Inspect annotation input`；再次 Enter / Space 可重开同一 item。</p>
+  <div class="evidence">
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-r-annotation-inspect-close-focus.png" data-caption="Inspector 关闭后焦点返回原 Inspect annotation input" data-source="Morpheus contextual design · existing Tool Inspector focus-return contract"><img src="assets/state-r-annotation-inspect-close-focus.png" alt="完整 Morpheus UI，Tool Inspector 已关闭，右侧 Browser surface 恢复，焦点环位于原 Inspect annotation input 按钮"></button><figcaption><span class="source">完整状态 · focus return</span>背景 chronology、scroll 与 authored cells 不变；没有 toast。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-installed-self-conversation.png" data-caption="当前右侧 Browser surface 与 conversation baseline" data-source="Morpheus installed Electron"><img src="assets/baseline-installed-self-conversation.png" alt="当前安装态 Morpheus 右侧 Browser surface 与 conversation baseline"></button><figcaption><span class="source">真实 baseline</span>关闭仅恢复既有 surface，不触发导航或数据变更。</figcaption></figure>
+    <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-linear-current-indicator.png" data-caption="Linear compact focus hierarchy reference" data-source="Linear verified capture from prior design evidence"><img src="assets/reference-linear-current-indicator.png" alt="Linear 紧凑交互目标与状态层级参考"></button><figcaption><span class="source">参考 · Linear 实机证据</span>采用克制 focus/state 层级；拒绝额外关闭确认。</figcaption></figure>
+  </div>
   <p class="next">下一动作：普通 user message 进入当前 agent，继续 <a href="#step-g">G</a></p>
 </section>
 
@@ -193,6 +249,8 @@
     <div><strong>Draft lifecycle</strong>Add 后 draft 归当前 composer；close / cancel / reopen 不清除。Browser / App 多批次按加入顺序累积；tray 高度有界并内部滚动/折叠。Edit 只改 comment、selection 只读可核对；Remove 只删目标 draft。</div>
     <div><strong>Submit snapshot</strong>Send 捕获 immutable snapshot；pending 期间新增内容成为可编辑 unsent suffix。失败时 snapshot 与 suffix 合并回全部可编辑 drafts，不生成 conversation item；成功只清 snapshot，suffix 保留。</div>
     <div><strong>Persistence + provenance</strong>Accepted selection/comment 在 reload / history replay 后稳定恢复且不重复，并与 model-visible typed input 一致。默认不显示 URL、DOM path、selector、destination、thread/tab/session/internal ids；这些只进 Inspect。</div>
+    <div><strong>Annotation Inspector</strong>`Inspect annotation input` 只出现在 accepted annotation authored cell。复用现有 Tool Inspector layer；标题 `Annotation input`，真实区块固定为 `Structured user input` 与 `Model input`，并明确 `Display projection is not input.`。前者来自 persisted typed UserInput，后者来自实际 provider-visible prompt text；禁止从 display projection 重建。</div>
+    <div><strong>Inspector lifecycle</strong>打开后标题聚焦，Tab 留在现有 panel 顺序；Escape / × 关闭并把焦点还给原触发器。切换 item 时滚动归零；reload 后按 stable item identity 恢复/重开，不复制 timeline item。缺失 provenance 显示 `null` / `unavailable`，不猜测、不 repair。</div>
     <div><strong>Non-goals</strong>不新增页面/面板，不改 pending-input、delivery、dedupe、history schema/protocol 或 model context 语义；只投影既有 typed ownership。Annotation 必须复用并修复既有 display/history persistence，不能隐藏。</div>
   </div>
   <p class="contract-note risk"><strong>风险：</strong>历史兼容 item 若缺 senderPath / recipientPath，不可猜测；视觉显示 `@unknown`，SR 说明方向未知，原始事实留给 Inspector。视觉摘要不会删除 persisted/reload/model-visible typed fact；长 path 截断不能造成两个 agent 视觉同名。</p>
