@@ -25,11 +25,14 @@ use model_service_api::SharedModelsManager;
 use model_service_api::WebSearchContentCapability;
 use protocol::error::Result as CodexResult;
 use protocol::openai_models::ModelsResponse;
+use protocol::openai_models::ReasoningEffort;
+use protocol::openai_models::ReasoningEffortPreset;
 
 use crate::amazon_bedrock::AmazonBedrockModelProvider;
 use crate::provider_auth_support::auth_manager_for_provider;
 use crate::provider_auth_support::login_auth_manager;
 use crate::provider_models_endpoint::OpenAiModelsEndpoint;
+use crate::provider_models_endpoint::SparseModelDefaults;
 
 /// Adapts serializable provider metadata into API-client provider configuration.
 pub fn model_provider_info_to_api_provider(
@@ -280,6 +283,7 @@ impl ModelProvider for ConfiguredModelProvider {
                 let endpoint = Arc::new(OpenAiModelsEndpoint::new(
                     self.info.clone(),
                     self.auth_manager.clone(),
+                    sparse_model_defaults(provider_id),
                 ));
                 if provider_id == OPENAI_PROVIDER_ID {
                     Arc::new(OpenAiModelsManager::new(
@@ -299,6 +303,31 @@ impl ModelProvider for ConfiguredModelProvider {
             }
         }
     }
+}
+
+fn sparse_model_defaults(provider_id: &str) -> Option<SparseModelDefaults> {
+    if provider_id != DEEPSEEK_PROVIDER_ID {
+        return None;
+    }
+    Some(SparseModelDefaults {
+        default_reasoning_level: ReasoningEffort::High,
+        supported_reasoning_levels: vec![
+            ReasoningEffortPreset {
+                effort: ReasoningEffort::Low,
+                description: "Fast responses with lighter reasoning".to_string(),
+            },
+            ReasoningEffortPreset {
+                effort: ReasoningEffort::High,
+                description: "Greater reasoning depth for complex problems".to_string(),
+            },
+            ReasoningEffortPreset {
+                effort: ReasoningEffort::Max,
+                description: "Maximum reasoning depth for the hardest problems".to_string(),
+            },
+        ],
+        context_window: 500_000,
+        max_context_window: 1_048_576,
+    })
 }
 
 #[cfg(test)]

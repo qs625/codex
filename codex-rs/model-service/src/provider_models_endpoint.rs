@@ -34,7 +34,11 @@ use crate::provider_runtime::model_provider_info_to_api_provider;
 use protocol::error::CodexErr;
 use protocol::error::Result as CoreResult;
 use protocol::openai_models::ModelInfo;
+use protocol::openai_models::ModelVisibility;
 use protocol::openai_models::ModelsResponse;
+use protocol::openai_models::ReasoningEffort;
+use protocol::openai_models::ReasoningEffortPreset;
+use serde::Deserialize;
 
 const MODELS_REFRESH_TIMEOUT: Duration = Duration::from_secs(5);
 const MODELS_ENDPOINT: &str = "/models";
@@ -44,16 +48,27 @@ const MODELS_ENDPOINT: &str = "/models";
 pub(crate) struct OpenAiModelsEndpoint {
     provider_info: ModelProviderInfo,
     auth_manager: Option<SharedModelProviderAuthManager>,
+    sparse_model_defaults: Option<SparseModelDefaults>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct SparseModelDefaults {
+    pub(crate) default_reasoning_level: ReasoningEffort,
+    pub(crate) supported_reasoning_levels: Vec<ReasoningEffortPreset>,
+    pub(crate) context_window: i64,
+    pub(crate) max_context_window: i64,
 }
 
 impl OpenAiModelsEndpoint {
     pub(crate) fn new(
         provider_info: ModelProviderInfo,
         auth_manager: Option<SharedModelProviderAuthManager>,
+        sparse_model_defaults: Option<SparseModelDefaults>,
     ) -> Self {
         Self {
             provider_info,
             auth_manager,
+            sparse_model_defaults,
         }
     }
 
@@ -79,6 +94,10 @@ impl OpenAiModelsEndpoint {
 
 #[async_trait]
 impl ModelsEndpointClient for OpenAiModelsEndpoint {
+    fn supports_provider_catalog(&self) -> bool {
+        self.sparse_model_defaults.is_some()
+    }
+
     fn has_command_auth(&self) -> bool {
         self.provider_info.has_command_auth()
     }
@@ -119,6 +138,7 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
                 client_version,
                 HeaderMap::new(),
                 Some(request_telemetry),
+                self.sparse_model_defaults.as_ref(),
             ),
         )
         .await
@@ -134,6 +154,7 @@ async fn list_models_request(
     client_version: Option<&str>,
     extra_headers: HeaderMap,
     request_telemetry: Option<Arc<dyn RequestTelemetry>>,
+    sparse_model_defaults: Option<&SparseModelDefaults>,
 ) -> Result<(Vec<ModelInfo>, Option<String>), model_service_api::ApiError> {
     let response = run_with_retry(
         provider.retry.to_policy(),
@@ -171,7 +192,7 @@ async fn list_models_request(
         .and_then(|value| value.to_str().ok())
         .map(ToString::to_string);
     let models_response =
-        serde_json::from_slice::<ModelsResponse>(&response.body).map_err(|error| {
+        decode_models_response(&response.body, sparse_model_defaults).map_err(|error| {
             model_service_api::ApiError::Stream(format!(
                 "failed to decode models response: {error}; body: {}",
                 String::from_utf8_lossy(&response.body)
@@ -179,6 +200,45 @@ async fn list_models_request(
         })?;
 
     Ok((models_response.models, header_etag))
+}
+
+#[derive(Deserialize)]
+struct SparseModelsResponse {
+    data: Vec<SparseModel>,
+}
+
+#[derive(Deserialize)]
+struct SparseModel {
+    id: String,
+}
+
+fn decode_models_response(
+    body: &[u8],
+    sparse_model_defaults: Option<&SparseModelDefaults>,
+) -> Result<ModelsResponse, serde_json::Error> {
+    if let Ok(response) = serde_json::from_slice::<ModelsResponse>(body) {
+        return Ok(response);
+    }
+
+    let sparse_response = serde_json::from_slice::<SparseModelsResponse>(body)?;
+    let Some(defaults) = sparse_model_defaults else {
+        return serde_json::from_slice::<ModelsResponse>(body);
+    };
+    let models = sparse_response
+        .data
+        .into_iter()
+        .map(|sparse_model| {
+            let mut model = crate::model_info::model_info_from_slug(&sparse_model.id);
+            model.display_name = sparse_model.id;
+            model.default_reasoning_level = Some(defaults.default_reasoning_level);
+            model.supported_reasoning_levels = defaults.supported_reasoning_levels.clone();
+            model.visibility = ModelVisibility::List;
+            model.context_window = Some(defaults.context_window);
+            model.max_context_window = Some(defaults.max_context_window);
+            model
+        })
+        .collect();
+    Ok(ModelsResponse { models })
 }
 
 fn append_client_version_query(request: &mut Request, client_version: &str) {
@@ -329,6 +389,7 @@ mod tests {
         let endpoint = OpenAiModelsEndpoint::new(
             provider_info_with_command_auth(),
             /*auth_manager*/ None,
+            /*sparse_model_defaults*/ None,
         );
 
         assert!(endpoint.has_command_auth());
@@ -339,6 +400,7 @@ mod tests {
         let endpoint = OpenAiModelsEndpoint::new(
             ModelProviderInfo::create_openai_provider(/*base_url*/ None),
             /*auth_manager*/ None,
+            /*sparse_model_defaults*/ None,
         );
 
         assert!(!endpoint.has_command_auth());
