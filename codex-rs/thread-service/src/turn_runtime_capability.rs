@@ -3,20 +3,6 @@ use std::sync::Arc;
 use crate::session::turn_context::TurnContext;
 use codex_approval_service_api::routes_approval_to_guardian;
 
-struct CommandApplyPatchEnvironmentBridge {
-    inner: Arc<dyn codex_sandboxing_api::ApplyPatchEnvironment>,
-}
-
-impl codex_sandboxing_api::ApplyPatchEnvironment for CommandApplyPatchEnvironmentBridge {
-    fn environment_id(&self) -> &str {
-        self.inner.environment_id()
-    }
-
-    fn filesystem(&self) -> Arc<dyn codex_file_system::ExecutorFileSystem> {
-        self.inner.filesystem()
-    }
-}
-
 impl thread_service_api::ThreadRuntimeCapability for TurnContext {
     fn runtime_turn_id(&self) -> String {
         self.turn_id()
@@ -231,17 +217,5 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         tool_service_api::FunctionCallError,
     > {
         self.resolve_exec_command_environment(environment_id, workdir)
-            .map(|resolved| {
-                resolved.map(
-                    |resolved| codex_sandboxing_api::ResolvedExecCommandEnvironment {
-                        cwd: resolved.cwd,
-                        sandbox_cwd: resolved.sandbox_cwd,
-                        environment: resolved.environment,
-                        apply_patch_environment: Arc::new(CommandApplyPatchEnvironmentBridge {
-                            inner: resolved.apply_patch_environment,
-                        }),
-                    },
-                )
-            })
     }
 }
