@@ -17,7 +17,6 @@ use crate::protocol::FsCreateDirectoryParams;
 use crate::protocol::FsCreateDirectoryResponse;
 use crate::protocol::FsGetMetadataParams;
 use crate::protocol::FsGetMetadataResponse;
-use crate::protocol::FsReadDirectoryEntry;
 use crate::protocol::FsReadDirectoryParams;
 use crate::protocol::FsReadDirectoryResponse;
 use crate::protocol::FsReadFileParams;
@@ -97,13 +96,7 @@ impl FileSystemHandler {
             .get_metadata(&params.path, params.sandbox.as_ref())
             .await
             .map_err(map_fs_error)?;
-        Ok(FsGetMetadataResponse {
-            is_directory: metadata.is_directory,
-            is_file: metadata.is_file,
-            is_symlink: metadata.is_symlink,
-            created_at_ms: metadata.created_at_ms,
-            modified_at_ms: metadata.modified_at_ms,
-        })
+        Ok(metadata)
     }
 
     pub(crate) async fn read_directory(
@@ -114,14 +107,7 @@ impl FileSystemHandler {
             .file_system
             .read_directory(&params.path, params.sandbox.as_ref())
             .await
-            .map_err(map_fs_error)?
-            .into_iter()
-            .map(|entry| FsReadDirectoryEntry {
-                file_name: entry.file_name,
-                is_directory: entry.is_directory,
-                is_file: entry.is_file,
-            })
-            .collect();
+            .map_err(map_fs_error)?;
         Ok(FsReadDirectoryResponse { entries })
     }
 
