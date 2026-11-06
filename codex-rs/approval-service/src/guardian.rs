@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use codex_analytics_api::GuardianApprovalRequestSource;
 use codex_analytics_api::GuardianReviewAnalyticsResult;
 use codex_analytics_api::GuardianReviewDecision;
@@ -18,7 +16,6 @@ use codex_guardian::guardian_assessment_action;
 use codex_guardian::guardian_request_target_item_id;
 use codex_guardian::guardian_request_turn_id;
 use codex_guardian::guardian_reviewed_action;
-use thread_service_api::ThreadRuntimeCapability;
 use thread_service_api::ThreadTurnCapability;
 
 #[derive(serde::Serialize)]
@@ -101,10 +98,6 @@ pub async fn guardian_rejection_message(
     )
 }
 
-pub fn guardian_rejection_message_from_rationale(rationale: Option<&str>) -> String {
-    codex_approval_service_api::guardian_rejection_message_from_rationale(rationale)
-}
-
 pub fn guardian_timeout_message() -> String {
     codex_approval_service_api::guardian_timeout_message()
 }
@@ -144,42 +137,6 @@ pub async fn review_approval_request_with_source(
         approval_request_source,
     )
     .await
-}
-
-pub fn spawn_approval_request_review(
-    session: Arc<dyn ApprovalSessionCapability>,
-    turn: Arc<dyn ThreadRuntimeCapability>,
-    review_id: String,
-    request: GuardianApprovalRequest,
-    retry_reason: Option<String>,
-    approval_request_source: GuardianApprovalRequestSource,
-    cancel_token: tokio_util::sync::CancellationToken,
-) -> tokio::sync::oneshot::Receiver<protocol::protocol::ReviewDecision> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            let _ = tx.send(protocol::protocol::ReviewDecision::Denied);
-            return;
-        };
-        let decision = runtime.block_on(async move {
-            tokio::select! {
-                _ = cancel_token.cancelled() => protocol::protocol::ReviewDecision::Abort,
-                decision = run_guardian_review(
-                    session.as_ref(),
-                    turn.as_ref(),
-                    review_id,
-                    request,
-                    retry_reason,
-                    approval_request_source,
-                ) => decision,
-            }
-        });
-        let _ = tx.send(decision);
-    });
-    rx
 }
 
 async fn run_guardian_review(
