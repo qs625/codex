@@ -26,16 +26,18 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `code-health-provider-identity-types`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current (read-only audit)
-  task_type: refactor_discovery
+  branch: `refactor/run-config-view-identity`
+  task_type: behavior_preserving_type_repair
   depends_on: none
   files: frontend Thread identity, run-config/send snapshots and callers
   base_commit: `99786a206`
-  status: dispatched
-  next_action: 核实旧Thread.modelProvider string与transient provider null错位
-    是否仍存在，提出单一ownership/type修复及可删除断言/补偿；不改选择行为。
-  validation: 真实caller/DTO/normalizer、类型和行为不变量；不实现/Cargo。
-    wire/schema/persistence语义变化必须先报，禁止扩大为provider迁移。
+  status: implementation_in_progress
+  next_action: frontend runtime-overlaid Thread.provider准确声明nullable，
+    复用现有selection型消除controller/App复制shape；至多4生产文件，
+    保留wire/persisted string与reject-null、override Map及既有发布/发送语义。
+  validation: PM核验错误Thread返回声明与App复制shape；固定review PASS后
+    focused run-config/send/controller/picker、Electron null precedence和Vite；
+    tsc前后诊断差异隔离历史债，不以cast掩盖caller错误。纯TS无Cargo。
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
