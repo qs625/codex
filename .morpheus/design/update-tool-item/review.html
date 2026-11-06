@@ -26,12 +26,12 @@
 </section>
 <section id="running" data-review-step="running">
 <h2>3 · 多文件进行中</h2><p>收到 InProgress → 同 id 显示进行中与已知文件列表 → 终态原地替换；运行中 kind 描述提议动作，不证明文件已写入。</p>
-<figure><button class="image" type="button" data-morpheus-review-image="assets/state-running-context.png" data-source="Morpheus baseline 上的生成设计情景"><img src="assets/state-running-context.png" alt="完整 Morpheus 上下文中两文件更新进行中，未显示成功统计"></button><figcaption>设计修订约束：逐文件行实现为无外框列表；图中的逐行圆角边框不作为实现依据，待参考补齐后一并修图。</figcaption></figure>
+<figure><button class="image" type="button" data-morpheus-review-image="assets/state-running-context.png" data-source="Morpheus baseline 上的生成设计情景"><img src="assets/state-running-context.png" alt="完整 Morpheus 上下文中两文件更新进行中，以无框非交互列表显示 Proposed update 和 Proposed add"></button><figcaption>逐文件行是非交互提议列表：没有框、chevron 或完成时态；终态到达前不显示成功统计。</figcaption></figure>
 <p class="gap" data-review-reference="missing">对应参考缺口：官方 Codex App 多文件进行中真实截图；需要确认其实际反馈与终态衔接。</p>
 </section>
 <section id="failed" data-review-step="failed">
-<h2>4 · 失败恢复</h2><p>收到 Failed → 显示失败状态与既有 Inspect 入口。当前 FileChange 没有 diagnostic 字段，因此图中的错误详情与 Copy diagnostic 是条件设计，当前实现范围不包含；待有现存 typed 来源证据后才能启用，否则修图删除。</p>
-<figure><button class="image" type="button" data-morpheus-review-image="assets/state-failed-context.png" data-source="Morpheus baseline 上的生成设计情景"><img src="assets/state-failed-context.png" alt="完整 Morpheus 上下文中的失败条件设计，诊断操作当前无typed来源不允许实现"></button><figcaption>待修图：无 typed 诊断来源时仅状态与 Inspect。“I will read…”仅为模型真实 assistant 输出示例，renderer 不得根据 Failed 自动生成此承诺。</figcaption></figure>
+<h2>4 · 失败恢复</h2><p>收到 Failed → 仅显示失败状态、已知路径与既有 Inspect 入口 → 用户可查看原始审计事实，或发送后续输入。FileChange 只有 id/changes/status，没有 diagnostic；本设计不提供详情、复制诊断或自动恢复承诺。</p>
+<figure><button class="image" type="button" data-morpheus-review-image="assets/state-failed-context.png" data-source="Morpheus baseline 上的生成设计情景"><img src="assets/state-failed-context.png" alt="完整 Morpheus 上下文中的最小失败状态，仅失败图标、文件路径和既有 Inspect 入口"></button><figcaption>非交互状态行；不提供展开或 Retry，不推断零写入，不自动生成 assistant 恢复句。</figcaption></figure>
 <p class="gap" data-review-reference="missing">对应参考缺口：官方 Codex App 的实际文件更新失败和恢复路径。</p>
 </section>
 <section id="declined" data-review-step="declined">
@@ -43,23 +43,26 @@
 <h2>实现 contract · 待 owner 复核，未授权实现</h2>
 <p><strong>事实归属：</strong>仅投影 typed <code>ThreadItem FileChange</code> 的 status、id、changes/path/kind/diff；rename 仅来自 typed move_path。统计来自相应 typed diff/content，缺失时不猜零；不从 raw tool 输出、扩展名或空 diff 推断 binary、成功、未写入。</p>
 <p><strong>状态归属：</strong>后端持有 InProgress / Completed / Failed / Declined；客户端持有临时展开态，reload 后默认折叠，历史 item 与完成事实不重插。五幅画面中两幅是 Completed 的折叠/展开，不新增第五种 runtime status。</p>
-<p><strong>交互：</strong>摘要 button 提供 <code>aria-expanded</code>，文件链接为兄弟控件，禁止嵌套 interactive。InProgress 只列提议文件，不提供逐文件展开；图中 Added 必须改为 Proposed add，逐行框与 chevron 待修。多文件完成摘要为 Updated n files，展开按文件分组，每文件独立 disclosure，最多同时展开一个；12 行上限属于该文件预览，包含 hunk header/context，省略提示用剩余总行数而非 changed 行数。rename 显示 source → target。</p>
+<p><strong>交互：</strong>Completed / Declined 且存在 changes 时摘要 button 提供 <code>aria-expanded</code>，文件链接为兄弟控件，禁止嵌套 interactive。InProgress 只列提议文件，不提供逐文件展开；Failed 仅状态与 Inspect。多文件完成摘要为 Updated n files，展开按文件分组，每文件独立 disclosure，最多同时展开一个；12 行上限属于该文件预览，包含 hunk header/context，省略提示用剩余总行数而非 changed 行数。rename 显示 source → target。</p>
 <p>状态变化不抢焦点；terminal 只在当前 live item 状态转换时播报一次，history mount/reload 不播报。长路径换行，diff 独立横向滚动，不撑宽 conversation；reduce-motion 保留状态文字。这里的产品响应式与大 diff 条件仍需真实实现验收，缩小静态设计图不能证明通过。</p>
-<p><strong>实现范围：</strong>保留 typed display 数据的前端映射、file-change renderer、既有 Git Changes 路由和 focused 渲染/交互回归。无新协议、持久化、重试或审批系统；owner 先核实诊断字段及文件导航能力，缺少时收窄 UI，不能伪造能力。</p>
+<p><strong>实现范围：</strong>保留 typed display 数据的前端映射、file-change renderer、既有 Git Changes 路由和 focused 渲染/交互回归。无新协议、持久化、重试、诊断或审批系统；文件导航复用既有能力，不能伪造新能力。</p>
 </section>
 <section id="acceptance" data-review-section="acceptance">
 <h2>验收与当前门禁</h2>
 <table><thead><tr><th>场景</th><th>验收</th></tr></thead><tbody>
 <tr><td>单/多文件、rename</td><td>typed 动作、路径和真实统计；同 id 只一条终态；move_path source → target。</td></tr>
 <tr><td>展开/收起</td><td>mouse、Enter、Space；12 行上限与真实截断计数；导航失败不丢历史。</td></tr>
-<tr><td>失败/拒绝</td><td>当前仅失败状态与Inspect；有真实typed诊断来源才增加复制（本轮未证实）。不误称零写入；拒绝提议不被当作已应用。</td></tr>
+<tr><td>失败/拒绝</td><td>失败仅状态、路径与Inspect，不提供诊断/复制/恢复承诺，不误称零写入；拒绝提议不被当作已应用。</td></tr>
 <tr><td>reload/390px/键盘</td><td>默认折叠、不重复；长路径不溢出；焦点保持、状态非颜色唯一编码。</td></tr>
-<tr><td>设计证据</td><td>BLOCKED：官方 App 五步骤参考；运行中圆角行修图；固定 reviewer 最终复审；本页 installed host 与浏览器验证。</td></tr>
+<tr><td>设计证据</td><td>BLOCKED：仅官方 App 五步骤真实参考。运行中/失败图、普通浏览器与 canonical trusted host 已完成固定 reviewer 复审，无其他设计阻塞。</td></tr>
 </tbody></table>
 <p>环境事实：官方 App <code>com.openai.codex</code> 已运行（显示名称 ChatGPT），当前可见窗口是“设置”；screen recording 已授权，AccessibilityTrusted=false。截图读取可用，但不能据此操作 App 或伪称取得 apply_patch 流程。</p>
 <p>最小恢复条件：系统设置 → 隐私与安全性 → 辅助功能，授权当前实际运行的 <code>/Applications/Root Worker Computer Use.app</code>（进程 9088，http-server），随后重新 inventory 确认 trusted=true，再进入官方 App 的实际文件更新会话。或者用户直接在官方 App 打开现有 apply_patch/file-update 流程，提供各关键状态的真实窗口截图；现有 screen recording 权限已可捕获窗口，当前“设置”窗口不是所需流程证据。无需授权 Terminal 或扩大磁盘权限。</p>
-<p>2026-11-06 验证：6 个图片 marker 与 src 一致，文件均非空、alt 完整，恰好一个共享 dialog。磁盘恢复后已通过独立 designfallback / localhost 浏览器检查：6 图全部加载、mouse / Enter / Space / Escape / Close、焦点返回、手动 reject marker 禁止 fallback、390px 无横向溢出，console 0 error / 0 warning。手动 marker 测试不等于 installed host typed reject 证明；本页 installed trusted host 验证仍待补。</p>
-<p data-review-status="blocked">固定 reviewer /self/ui_design_2/reviewer：本轮 BLOCKED，无 PASS。P1：官方 App 参考缺失、失败图条件诊断待修、running 图完成时态/chevron/行框待修、exact canonical host toolbar 与真实 typed reject 证据待补。P2：多文件/rename/截断须补真实实现验收。本次仅按用户授权提交可用未完成草案，不派发实现，不阻塞已授权 bugfix Capsule；实现仍需用户明确确认。</p>
+<p>2026-11-06 普通浏览器：6 张 baseline/设计图与新增 host 证据图共 7 图全部加载、marker/src/alt 一致，恰好一个共享 dialog；独立 designfallback / localhost 最终串行验证 mouse / Enter / Space / Escape / Close / backdrop、焦点返回、390px 无横向溢出，console 0 error / 0 warning。手动 reject marker 仅证明本页 guard，不作为 host 拒绝链证据。</p>
+<p>安装态 host：重启前 capsule 970fa7b1，经当前 conversation 的真实文件链接打开 exact canonical 本页；点击首图主 renderer 出现 Zoom out / Zoom in / Reset zoom / Copy image to clipboard / Close image preview，guest fallback=false、六图全加载，Escape 关闭，截图已持久化。截图证明既有 host，不证明本需求已实现；后续 Capsule 重启未影响已保存证据。</p>
+<figure><button class="image" type="button" data-morpheus-review-image="assets/evidence-trusted-host.png" data-source="Installed capsule 970fa7b1 · canonical update-tool-item review host"><img src="assets/evidence-trusted-host.png" alt="本权威设计板在真实安装态主renderer中的 ZoomableImage 工具栏验证，含缩放重置复制关闭"></button><figcaption>验证截图，不是额外产品状态；不作为官方 Codex App 参考。</figcaption></figure>
+<p>真实拒绝链以现有实现测试证明：<code>node --test apps/root-worker-prototype/electron/{browserPageReviewImage,reviewImagePreview,localHtmlDocument}.test.cjs</code> 本轮 22/22 PASS。包括 typed invalid-ref rejection 释放 guest slot 且不 fallback、synthetic activation 拒绝、exact top-frame / generation 绑定、URL/path/symlink 越界拒绝；未修改产品代码或添加绕过路径。</p>
+<p data-review-status="blocked">固定 reviewer /self/ui_design_2/reviewer 最终只读复审：BLOCKED，仅剩官方 Codex App 五步骤真实运行参考缺口，无其他需自行修复的设计阻塞。最后复审覆盖修订 running / failed、host 截图、完整 HTML contract / a11y / browser 证据；reviewer 独立运行 host 测试 22/22 PASS，不代表本设计最终 PASS。PM 授权部分设计提交不等于用户确认设计；不派发实现、不阻塞已授权 bugfix Capsule，实现仍需用户明确确认。多文件/rename/大diff/窄屏的产品行为在实现后按验收矩阵重放，不能用静态图片代替。</p>
 </section>
 </main></div>
 <dialog class="review-lightbox" aria-label="图片预览" aria-describedby="preview-caption"><div class="review-lightbox__dialog"><button class="review-lightbox__close" type="button">关闭</button><img class="review-lightbox__image" alt=""><p id="preview-caption" class="review-lightbox__caption"></p></div></dialog>
