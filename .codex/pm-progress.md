@@ -23,43 +23,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `code-health-event-projection-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current (read-only)
-  task_type: refactor_discovery
-  depends_on: none
-  files: frontend typed event→conversation/thread view projection
-  base_commit: `d7a9cd518`
-  status: dispatched
-  next_action: 至多一个有证据候选，查重复派生/扫描/authority；不改UI语义。
-  validation: caller/ownership、不变量、可删路径及focused矩阵；不Cargo/实现。
-  commit: none
-
-- id: `code-health-processor-runtime-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: current (read-only)
-  task_type: refactor_discovery
-  depends_on: none
-  files: app-server request processor runtime dependencies
-  base_commit: `d7a9cd518`
-  status: dispatched
-  next_action: 至多一个可收窄整条依赖/重复preflight候选，避开已完成MCP和恢复热点。
-  validation: authority/callers与回归矩阵；不Cargo/实现。
-  commit: none
-
 - id: `code-health-tool-boundary-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current (read-only)
-  task_type: refactor_discovery
+  branch: `refactor/single-tool-domain-routing`
+  task_type: behavior_preserving_refactor
   depends_on: none
-  files: thread-service tools parameters/error projection
+  files: tool-service lib.rs, domains/mod.rs and necessary existing tests
   base_commit: `d7a9cd518`
-  status: dispatched
-  next_action: 至多一个能删除旧路径/重复解析候选，保留外部输入/权限/副作用门禁。
-  validation: caller/ownership、不变量和focused矩阵；不Cargo/实现。
+  status: implementation_in_progress
+  next_action: 删除 DirectToolRoute 包装，dispatch唯一分类并复用Workflow
+    early branch/普通domain；保留Legacy未知工具拒绝及全部错误/权限语义。
+    PM覆盖owner收益门槛NO-GO：真实删除旧概念和完整重复分类值得实施，
+    不扩大dispatch重写，不夸大性能收益。
+  validation: PM源码确认route仅一个caller；固定review PASS后focused routing/
+    workflow/unknown验证与debug app-server build。
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
