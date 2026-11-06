@@ -62,6 +62,7 @@ impl ModelProvider for AmazonBedrockModelProvider {
         ProviderCapabilities {
             namespace_tools: false,
             freeform_exec_tool: true,
+            replay_reasoning_content: false,
             image_generation: false,
             standalone_image_generation: false,
             hosted_web_search: HostedWebSearchCapability::Unavailable,
@@ -166,6 +167,7 @@ mod tests {
             ProviderCapabilities {
                 namespace_tools: false,
                 freeform_exec_tool: true,
+                replay_reasoning_content: false,
                 image_generation: false,
                 standalone_image_generation: false,
                 hosted_web_search: HostedWebSearchCapability::Unavailable,

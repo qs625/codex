@@ -311,9 +311,7 @@ impl InferenceTraceAttempt {
 
 /// Serializes a response item for trace evidence rather than future request construction.
 ///
-/// The protocol serializer intentionally omits some readable reasoning content
-/// when shaping items for later model requests. Rollout traces need the item as
-/// Codex received it, so this helper restores that content in the raw payload.
+/// Serializes the complete response item into inference trace evidence.
 pub(crate) fn trace_response_item_json(item: &ResponseItem) -> JsonValue {
     let mut value = serde_json::to_value(item).unwrap_or_else(|err| {
         serde_json::json!({
@@ -434,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn traced_response_item_preserves_reasoning_content_omitted_by_normal_serializer() {
+    fn traced_response_item_preserves_reasoning_content() {
         let item = ResponseItem::Reasoning {
             id: "rs-1".to_string(),
             summary: vec![ReasoningItemReasoningSummary::SummaryText {
@@ -449,7 +447,10 @@ mod tests {
         let normal = serde_json::to_value(&item).expect("response item serializes");
         let traced = trace_response_item_json(&item);
 
-        assert_eq!(normal.get("content"), None);
+        assert_eq!(
+            normal.get("content"),
+            Some(&json!([{"type": "text", "text": "raw reasoning"}]))
+        );
         assert_eq!(
             traced,
             json!({

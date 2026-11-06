@@ -33,6 +33,8 @@ pub struct ProviderCapabilities {
     pub namespace_tools: bool,
     /// Whether the provider accepts the grammar-backed free-form `exec` tool.
     pub freeform_exec_tool: bool,
+    /// Whether Responses requests must replay model-emitted plaintext reasoning content.
+    pub replay_reasoning_content: bool,
     /// Whether the provider route supports the hosted Responses API
     /// `image_generation` authorization and metering contract.
     pub image_generation: bool,
@@ -47,6 +49,7 @@ impl Default for ProviderCapabilities {
         Self {
             namespace_tools: true,
             freeform_exec_tool: true,
+            replay_reasoning_content: false,
             image_generation: true,
             standalone_image_generation: false,
             hosted_web_search: HostedWebSearchCapability::Available,

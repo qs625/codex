@@ -117,12 +117,64 @@ mod tests {
     use super::*;
     use protocol::error::ModelInputItemKind;
     use protocol::models::ContentItem;
+    use protocol::models::ReasoningItemContent;
+    use protocol::models::ReasoningItemReasoningSummary;
 
     fn target() -> ModelInputItemReference {
         ModelInputItemReference {
             kind: ModelInputItemKind::FunctionCall,
             call_id: "call-1".to_string(),
         }
+    }
+
+    fn reasoning(content: ReasoningItemContent) -> ResponseItem {
+        ResponseItem::Reasoning {
+            id: "reasoning-1".to_string(),
+            summary: vec![ReasoningItemReasoningSummary::SummaryText {
+                text: "summary".to_string(),
+            }],
+            content: Some(vec![content]),
+            encrypted_content: None,
+        }
+    }
+
+    #[test]
+    fn provider_shaping_replays_deepseek_reasoning_text_and_preserves_openai_contract() {
+        let input = vec![reasoning(ReasoningItemContent::ReasoningText {
+            text: "think before tool".to_string(),
+        })];
+        let mut deepseek = serde_json::json!({ "input": input });
+        let mut openai = deepseek.clone();
+
+        model_service_api::shape_reasoning_content_for_provider(&mut deepseek, true);
+        model_service_api::shape_reasoning_content_for_provider(&mut openai, false);
+
+        assert_eq!(
+            deepseek["input"][0]["content"],
+            serde_json::json!([{
+                "type": "reasoning_text",
+                "text": "think before tool"
+            }])
+        );
+        assert!(openai["input"][0].get("content").is_none());
+    }
+
+    #[test]
+    fn provider_shaping_keeps_non_reasoning_text_content() {
+        let input = vec![reasoning(ReasoningItemContent::Text {
+            text: "provider-visible text".to_string(),
+        })];
+        let mut payload = serde_json::json!({ "input": input });
+
+        model_service_api::shape_reasoning_content_for_provider(&mut payload, false);
+
+        assert_eq!(
+            payload["input"][0]["content"],
+            serde_json::json!([{
+                "type": "text",
+                "text": "provider-visible text"
+            }])
+        );
     }
 
     #[test]

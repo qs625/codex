@@ -851,6 +851,7 @@ pub struct ResponsesApiRequest {
 #[derive(Debug, Clone)]
 pub struct FinalizedResponsesApiRequest {
     request: ResponsesApiRequest,
+    replay_reasoning_content: bool,
 }
 
 pub struct FinalizedResponsesInputSuffix {
@@ -869,10 +870,20 @@ impl FinalizedResponsesWsRequestSuffixError {
 }
 
 impl FinalizedResponsesApiRequest {
-    pub fn finalize(mut request: ResponsesApiRequest) -> Self {
+    pub fn finalize(request: ResponsesApiRequest) -> Self {
+        Self::finalize_with_reasoning_content_replay(request, false)
+    }
+
+    pub fn finalize_with_reasoning_content_replay(
+        mut request: ResponsesApiRequest,
+        replay_reasoning_content: bool,
+    ) -> Self {
         make_responses_input_items_compatible(&mut request.input, &mut request.input_sources);
         assert_eq!(request.input.len(), request.input_sources.len());
-        Self { request }
+        Self {
+            request,
+            replay_reasoning_content,
+        }
     }
 
     pub fn as_request(&self) -> &ResponsesApiRequest {
@@ -885,6 +896,10 @@ impl FinalizedResponsesApiRequest {
 
     pub fn input_sources(&self) -> &[Option<protocol::error::ModelInputItemReference>] {
         &self.request.input_sources
+    }
+
+    pub fn replay_reasoning_content(&self) -> bool {
+        self.replay_reasoning_content
     }
 
     pub fn input_suffix(&self, start: usize) -> Option<FinalizedResponsesInputSuffix> {
@@ -902,8 +917,8 @@ impl FinalizedResponsesApiRequest {
         generate: Option<bool>,
     ) -> FinalizedResponsesWsRequest {
         let request = &self.request;
-        FinalizedResponsesWsRequest::from_finalized(ResponsesWsRequest::ResponseCreate(
-            ResponseCreateWsRequest {
+        FinalizedResponsesWsRequest::from_finalized(
+            ResponsesWsRequest::ResponseCreate(ResponseCreateWsRequest {
                 model: request.model.clone(),
                 instructions: request.instructions.clone(),
                 previous_response_id: None,
@@ -921,8 +936,9 @@ impl FinalizedResponsesApiRequest {
                 text: request.text.clone(),
                 generate,
                 client_metadata,
-            },
-        ))
+            }),
+            self.replay_reasoning_content,
+        )
     }
 
     pub fn to_websocket_request_with_previous_response(
@@ -961,6 +977,7 @@ impl FinalizedResponsesApiRequest {
                 generate,
                 client_metadata,
             }),
+            self.replay_reasoning_content,
         ))
     }
 }
@@ -970,7 +987,10 @@ impl Serialize for FinalizedResponsesApiRequest {
     where
         S: serde::Serializer,
     {
-        self.request.serialize(serializer)
+        let mut value =
+            serde_json::to_value(&self.request).map_err(serde::ser::Error::custom)?;
+        shape_reasoning_content_for_provider(&mut value, self.replay_reasoning_content);
+        value.serialize(serializer)
     }
 }
 
@@ -1068,6 +1088,7 @@ pub enum ResponsesWsRequest {
 #[derive(Debug)]
 pub struct FinalizedResponsesWsRequest {
     request: ResponsesWsRequest,
+    replay_reasoning_content: bool,
 }
 
 impl FinalizedResponsesWsRequest {
@@ -1075,20 +1096,24 @@ impl FinalizedResponsesWsRequest {
         if let ResponsesWsRequest::ResponseCreate(payload) = &mut request {
             make_responses_input_items_compatible(&mut payload.input, &mut payload.input_sources);
         }
-        Self::from_finalized(request)
+        Self::from_finalized(request, false)
     }
 
-    fn from_finalized(request: ResponsesWsRequest) -> Self {
+    fn from_finalized(request: ResponsesWsRequest, replay_reasoning_content: bool) -> Self {
         if let ResponsesWsRequest::ResponseCreate(payload) = &request {
             assert_eq!(payload.input.len(), payload.input_sources.len());
         }
-        Self { request }
+        Self {
+            request,
+            replay_reasoning_content,
+        }
     }
 
     pub fn response_processed(response_id: String) -> Self {
-        Self::from_finalized(ResponsesWsRequest::ResponseProcessed(
-            ResponseProcessedWsRequest { response_id },
-        ))
+        Self::from_finalized(
+            ResponsesWsRequest::ResponseProcessed(ResponseProcessedWsRequest { response_id }),
+            false,
+        )
     }
 
     pub fn input_sources(&self) -> &[Option<protocol::error::ModelInputItemReference>] {
@@ -1103,6 +1128,10 @@ impl FinalizedResponsesWsRequest {
             ResponsesWsRequest::ResponseCreate(payload) => &payload.input,
             ResponsesWsRequest::ResponseProcessed(_) => &[],
         }
+    }
+
+    pub fn replay_reasoning_content(&self) -> bool {
+        self.replay_reasoning_content
     }
 
     pub fn set_previous_response(
@@ -1140,7 +1169,41 @@ impl Serialize for FinalizedResponsesWsRequest {
     where
         S: serde::Serializer,
     {
-        self.request.serialize(serializer)
+        let mut value =
+            serde_json::to_value(&self.request).map_err(serde::ser::Error::custom)?;
+        shape_reasoning_content_for_provider(&mut value, self.replay_reasoning_content);
+        value.serialize(serializer)
+    }
+}
+
+pub fn shape_reasoning_content_for_provider(
+    payload_json: &mut Value,
+    replay_reasoning_content: bool,
+) {
+    if replay_reasoning_content {
+        return;
+    }
+    let Some(Value::Array(items)) = payload_json.get_mut("input") else {
+        return;
+    };
+    for item in items {
+        let Some(object) = item.as_object_mut() else {
+            continue;
+        };
+        if object.get("type").and_then(Value::as_str) != Some("reasoning") {
+            continue;
+        }
+        let contains_reasoning_text = object
+            .get("content")
+            .and_then(Value::as_array)
+            .is_some_and(|content| {
+                content.iter().any(|part| {
+                    part.get("type").and_then(Value::as_str) == Some("reasoning_text")
+                })
+            });
+        if contains_reasoning_text {
+            object.remove("content");
+        }
     }
 }
 
@@ -1229,6 +1292,7 @@ mod tests {
     use protocol::config_types::Verbosity;
     use protocol::error::ModelInputItemKind;
     use protocol::error::ModelInputItemReference;
+    use protocol::models::ReasoningItemContent;
 
     fn responses_request(input: Vec<ResponseItem>) -> ResponsesApiRequest {
         ResponsesApiRequest {
@@ -1256,6 +1320,132 @@ mod tests {
             kind: ModelInputItemKind::FunctionCall,
             call_id: call_id.to_string(),
         }
+    }
+
+    fn reasoning_text(text: &str) -> ResponseItem {
+        ResponseItem::Reasoning {
+            id: "reasoning-1".to_string(),
+            summary: Vec::new(),
+            content: Some(vec![ReasoningItemContent::ReasoningText {
+                text: text.to_string(),
+            }]),
+            encrypted_content: None,
+        }
+    }
+
+    #[test]
+    fn response_item_serialization_preserves_reasoning_text_for_durable_history() {
+        let item = reasoning_text("think before tool");
+        let serialized = serde_json::to_value(&item).expect("serialize reasoning");
+        let restored: ResponseItem =
+            serde_json::from_value(serialized.clone()).expect("restore reasoning");
+
+        assert_eq!(
+            serialized["content"],
+            serde_json::json!([{
+                "type": "reasoning_text",
+                "text": "think before tool"
+            }])
+        );
+        let ResponseItem::Reasoning {
+            summary,
+            content,
+            encrypted_content,
+            ..
+        } = restored
+        else {
+            panic!("restored reasoning item");
+        };
+        assert!(summary.is_empty());
+        assert_eq!(
+            content,
+            Some(vec![ReasoningItemContent::ReasoningText {
+                text: "think before tool".to_string(),
+            }])
+        );
+        assert_eq!(encrypted_content, None);
+    }
+
+    #[test]
+    fn finalized_requests_shape_reasoning_for_provider_contract() {
+        let deepseek = FinalizedResponsesApiRequest::finalize_with_reasoning_content_replay(
+            responses_request(vec![reasoning_text("deepseek reasoning")]),
+            true,
+        );
+        let openai = FinalizedResponsesApiRequest::finalize(responses_request(vec![
+            reasoning_text("openai reasoning"),
+        ]));
+
+        let deepseek_json = serde_json::to_value(deepseek).expect("serialize deepseek request");
+        let openai_json = serde_json::to_value(openai).expect("serialize openai request");
+
+        assert_eq!(
+            deepseek_json["input"][0]["content"][0]["text"],
+            "deepseek reasoning"
+        );
+        assert!(openai_json["input"][0].get("content").is_none());
+    }
+
+    #[test]
+    fn deepseek_websocket_previous_response_suffix_replays_reasoning_text() {
+        let reasoning = reasoning_text("suffix reasoning");
+        let tool_call = ResponseItem::FunctionCall {
+            id: None,
+            name: "lookup".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "call-1".to_string(),
+        };
+        let finalized = FinalizedResponsesApiRequest::finalize_with_reasoning_content_replay(
+            responses_request(vec![reasoning, tool_call]),
+            true,
+        );
+
+        let websocket = match finalized.to_websocket_request_with_previous_response(
+            None,
+            None,
+            "response-1".to_string(),
+            0,
+        ) {
+            Ok(request) => request,
+            Err(_) => panic!("valid suffix"),
+        };
+        let serialized = serde_json::to_value(websocket).expect("serialize websocket request");
+
+        assert_eq!(serialized["previous_response_id"], "response-1");
+        assert_eq!(
+            serialized["input"][0]["content"][0],
+            serde_json::json!({
+                "type": "reasoning_text",
+                "text": "suffix reasoning"
+            })
+        );
+        assert_eq!(serialized["input"][1]["type"], "function_call");
+    }
+
+    #[test]
+    fn openai_websocket_full_and_previous_response_suffix_omit_reasoning_text() {
+        let finalized = FinalizedResponsesApiRequest::finalize(responses_request(vec![
+            reasoning_text("openai websocket reasoning"),
+        ]));
+
+        let full =
+            serde_json::to_value(finalized.to_websocket_request(None, None))
+                .expect("serialize full websocket request");
+        let suffix_request = match finalized.to_websocket_request_with_previous_response(
+            None,
+            None,
+            "response-1".to_string(),
+            0,
+        ) {
+            Ok(request) => request,
+            Err(_) => panic!("valid suffix"),
+        };
+        let suffix =
+            serde_json::to_value(suffix_request).expect("serialize suffix websocket request");
+
+        assert!(full["input"][0].get("content").is_none());
+        assert!(suffix["input"][0].get("content").is_none());
     }
 
     #[test]
