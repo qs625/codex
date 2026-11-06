@@ -9,20 +9,16 @@ import {
   applyRunConfigUpdate,
   RunConfigUpdateGate,
 } from "../lib/runConfigUpdate";
-import { applyRunConfigOverride } from "../lib/sendMessagePayload";
+import {
+  applyRunConfigOverride,
+  type ThreadRunConfigSelection,
+} from "../lib/sendMessagePayload";
 import { toErrorMessage } from "../lib/shared";
 import type {
   RunModel,
   RunModelListResponse,
   Thread,
 } from "../types";
-
-type ThreadRunConfigSelection = {
-  model: string | null;
-  modelProvider: string | null;
-  reasoningEffort: string | null;
-  serviceTier?: string | null;
-};
 
 type RunConfigControllerDependencies = {
   applyThreadSelection: (
