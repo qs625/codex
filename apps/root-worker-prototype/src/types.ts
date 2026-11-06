@@ -595,6 +595,7 @@ export type ThreadGoal = {
   updatedAt: number;
 };
 
+/** Renderer thread view, including runtime run-config overlays, not the raw wire DTO. */
 export type Thread = {
   /** Canonical Morpheus thread identity. Legacy payloads may only include id. */
   threadId?: string;
@@ -605,7 +606,8 @@ export type Thread = {
   forkedFromId: string | null;
   preview: string;
   ephemeral: boolean;
-  modelProvider: string;
+  /** Runtime selection may be provider-neutral; persisted thread identity remains non-null. */
+  modelProvider: string | null;
   model: string | null;
   reasoningEffort: string | null;
   serviceTier?: string | null;

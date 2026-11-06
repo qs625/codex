@@ -116,7 +116,10 @@ import {
   runtimeRestartProgressFromStatus,
   type RuntimeRestartProgress,
 } from "./lib/runtimeRestartProgress";
-import { applyRunConfigSelectionToThread } from "./lib/sendMessagePayload";
+import {
+  applyRunConfigSelectionToThread,
+  type ThreadRunConfigSelection,
+} from "./lib/sendMessagePayload";
 import {
   beginThreadMessageSubmission,
   createThreadMessageSubmissionGate,
@@ -1740,12 +1743,7 @@ function App() {
 
   function updateThreadRunConfigLocally(
     threadId: string,
-    selection: {
-      model: string | null;
-      modelProvider: string | null;
-      reasoningEffort: string | null;
-      serviceTier?: string | null;
-    },
+    selection: ThreadRunConfigSelection,
   ) {
     updateThreadLocally(threadId, (thread) =>
       applyRunConfigSelectionToThread(thread, selection),
