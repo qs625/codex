@@ -37,12 +37,12 @@ separately below. Full evidence, migration history and isolated test limitations
   pending_sync_from_main: true; active uncommitted guardian repair retained,
     sync after commit/acceptance or explicit repair closure
   status: investigating_new_failure
-  next_action: existing wrapper drops TempDir before child test; authorized local
-    TempDir lifetime + existing home-aware builder, not claimed timeout root cause.
-    Final fixed review then target, full original matrix only if target passes.
+  next_action: retained home/cwd assertions pass but target still TimedOut100.09s,
+    HTTP0. Authorized bounded existing ThreadStore child typed-stage diagnostic
+    (<=3s, <=2 children), fixed review then exact single rerun.
   validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
   commit: none
-  validation_result: three target runs failed after old ownership panic removed;
+  validation_result: four target runs failed after old ownership panic removed;
     HTTP single_request not reached. Remaining regressions/build paused;
     two-file uncommitted repair and diagnostic evidence preserved.
 
