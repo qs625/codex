@@ -23,6 +23,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `code-health-provider-identity-types`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current (read-only audit)
+  task_type: refactor_discovery
+  depends_on: none
+  files: frontend Thread identity, run-config/send snapshots and callers
+  base_commit: `99786a206`
+  status: dispatched
+  next_action: 核实旧Thread.modelProvider string与transient provider null错位
+    是否仍存在，提出单一ownership/type修复及可删除断言/补偿；不改选择行为。
+  validation: 真实caller/DTO/normalizer、类型和行为不变量；不实现/Cargo。
+    wire/schema/persistence语义变化必须先报，禁止扩大为provider迁移。
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -178,8 +193,8 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Checkout and Asset Safety
 
-- 本批实现均已提交/merge，三个 dev 即将 clean fast-forward 到本次交付
-  文档checkpoint；没有新的未归档产品改动。unique untracked assets 全部保留。
+- 本批实现均已提交/merge，三个 dev 已 clean fast-forward 到 `99786a206`；
+  没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
   wider chronology/DTO/drawer proposal is historical, not approved scope.
