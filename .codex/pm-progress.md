@@ -26,6 +26,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `renderer-settings-boundary-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: renderer lib configSettings/runConfig/accountSettings and direct callers
+  base_commit: `f7a76831d`
+  status: auditing
+  next_action: inventory repeated normalization/obsolete wrappers; proposal before implementation
+  validation: preserve wire/provider-null and external config boundaries; no UI change
+  commit: none
+
+- id: `approval-service-boundary-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: approval-service/approval-service-api and direct callers
+  base_commit: `f7a76831d`
+  status: auditing
+  next_action: inventory error sources/callers and obsolete facade; proposal first
+  validation: preserve real approval/guardian/network policy gates and diagnostics
+  commit: none
+
+- id: `rollout-api-boundary-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: rollout-api and direct adapters/callers; exclude rollout-trace-api
+  base_commit: `f7a76831d`
+  status: auditing
+  next_action: inventory obsolete API/false optional contracts; proposal first
+  validation: preserve durability/replay/quarantine/history order and barriers
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
