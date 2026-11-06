@@ -15,62 +15,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 0413fe65, source c5d8f0960.
+remain included in complete signed Capsule 1a4882ad, source b4b17c0cf.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548516, Launcher 22263,
-payload 90902, app-server 90910, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/metrics-worker-contract-cleanup.md`.
+counts exactly. Active /self resumes. Control 548519, Launcher 22263,
+payload 93555, app-server 93567, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/settings-guardian-rollout-cleanup.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `settings-unused-section-snapshot`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/remove-unused-settings-sections-snapshot`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: renderer lib configSettings/runConfig/accountSettings and direct callers
-  base_commit: `f7a76831d`
-  status: pending_capsule_delivery
-  next_action: batch with guardian/rollout cleanups then installed verification
-  validation: preserve wire/provider-null and external config boundaries; no UI change
-  commit: `ad1d7c9e3` (merged main)
-  validation_result: fixed review PASS; 28 tests, tsc/Vite/diff PASS;
-    no full UI click E2E
-
-- id: `guardian-unused-spawn-entry`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/remove-unused-guardian-entrypoints`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: approval-service/src/guardian.rs
-  base_commit: `f7a76831d`
-  status: pending_capsule_delivery
-  next_action: canonical batch Capsule and installed verification
-  validation: preserve real approval/guardian/network policy gates and diagnostics
-  commit: `6614475ff` (merged main)
-  validation_result: fixed review PASS; timeout 1 PASS, rejection 1 FAIL at
-    unchanged fixture Arc ownership assertion before approval call (no baseline
-    rerun); PM accepts coverage gap for dead API deletion. Debug build/static/diff PASS.
-
-- id: `rollout-unused-config-alias`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/remove-rollout-config-alias`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: rollout-api/src/lib.rs, rollout/src/config.rs, rollout/src/lib.rs
-  base_commit: `f7a76831d`
-  status: pending_capsule_delivery
-  next_action: batch delivery after guardian validation
-  validation: preserve durability/replay/quarantine/history order and barriers
-  commit: `e64d2dbcf` (merged main)
-  validation_result: fixed review PASS; rollout-api 38/38, debug app-server,
-    precise alias inventory/diff PASS; no new durability E2E claim
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

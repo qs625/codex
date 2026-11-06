@@ -33,3 +33,4 @@
 - [2026-11-06-closeout/preview-mcp-owner-cleanup.md](2026-11-06-closeout/preview-mcp-owner-cleanup.md)：preview保存单owner与MCP旧转发收口、150项验证和实际scratch保存安装验收。
 - [2026-11-06-closeout/telemetry-wrapper-removal.md](2026-11-06-closeout/telemetry-wrapper-removal.md)：两个旧closure wrapper80行删除、7项OTEL测试、安装验收及Done基线顺序差异归因。
 - [2026-11-06-closeout/metrics-worker-contract-cleanup.md](2026-11-06-closeout/metrics-worker-contract-cleanup.md)：无caller histogram便利入口删除、必有worker contract收窄、3项测试与完整Capsule安装验收，六Done精确基线不变。
+- [2026-11-06-closeout/settings-guardian-rollout-cleanup.md](2026-11-06-closeout/settings-guardian-rollout-cleanup.md)：设置旧快照、guardian死入口与rollout别名53行删除，67通过/1 fixture前置失败、完整Capsule验收与六Done不变。
