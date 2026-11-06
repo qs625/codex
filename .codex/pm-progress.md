@@ -46,14 +46,13 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: tool-service lib.rs, domains/mod.rs and necessary existing tests
   base_commit: `d7a9cd518`
-  status: implementation_in_progress
-  next_action: 删除 DirectToolRoute 包装，dispatch唯一分类并复用Workflow
-    early branch/普通domain；保留Legacy未知工具拒绝及全部错误/权限语义。
-    PM覆盖owner收益门槛NO-GO：真实删除旧概念和完整重复分类值得实施，
-    不扩大dispatch重写，不夸大性能收益。
-  validation: PM源码确认route仅一个caller；固定review PASS后focused routing/
-    workflow/unknown验证与debug app-server build。
-  commit: none
+  status: merged_pending_capsule_delivery
+  pending_capsule_delivery: true
+  next_action: 与core-op重复preflight清理同批完整Capsule交付。
+  validation: 固定review PASS；真实进程1test/3case（workflow_list、
+    update_plan、unknown）和debug app-server build PASS；既有spec排序
+    测试PASS但不冒称dispatch覆盖。生产净删20行，无旧route caller。
+  commit: `29be42a07835c4491b4aedcba48223aae874e470`, merge `9a793c28c`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
