@@ -2882,6 +2882,7 @@ async fn try_run_sampling_request(
         Arc::clone(&tool_inputs),
         Arc::clone(&turn_diff_tracker),
         Arc::clone(&attempt_context),
+        cancellation_token.child_token(),
     );
     let mut in_flight: FuturesOrdered<InFlightFuture<'static>> = FuturesOrdered::new();
     let mut completed_tool_results = Vec::new();

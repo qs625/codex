@@ -87,6 +87,15 @@ impl CodeModeService {
     }
 
     pub async fn execute(&self, request: ExecuteRequest) -> Result<RuntimeResponse, String> {
+        self.execute_cancellable(request, Box::pin(std::future::pending()))
+            .await
+    }
+
+    async fn execute_cancellable(
+        &self,
+        request: ExecuteRequest,
+        cancellation: CodeModeBoxFuture<'static, ()>,
+    ) -> Result<RuntimeResponse, String> {
         let initial_yield_time_ms = request.yield_time_ms.unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
         let (response_tx, response_rx) = oneshot::channel();
         self.start_session(
@@ -94,6 +103,7 @@ impl CodeModeService {
             SessionResponseSender::Runtime(response_tx),
             Some(initial_yield_time_ms),
             PendingRuntimeMode::Continue,
+            cancellation,
         )
         .await?;
 
@@ -112,6 +122,7 @@ impl CodeModeService {
             SessionResponseSender::ExecuteToPending(response_tx),
             /*initial_yield_time_ms*/ None,
             PendingRuntimeMode::PauseUntilResumed,
+            Box::pin(std::future::pending()),
         )
         .await?;
 
@@ -126,10 +137,12 @@ impl CodeModeService {
         initial_response_tx: SessionResponseSender,
         initial_yield_time_ms: Option<u64>,
         pending_mode: PendingRuntimeMode,
+        cancellation: CodeModeBoxFuture<'static, ()>,
     ) -> Result<(), String> {
         let cell_id = request.cell_id.clone();
         let (event_tx, event_rx) = mpsc::unbounded_channel();
         let (control_tx, control_rx) = mpsc::unbounded_channel();
+        let cell_cancellation = tokio_util::sync::CancellationToken::new();
         let (runtime_tx, runtime_control_tx, runtime_terminate_handle) = {
             let mut sessions = self.inner.sessions.lock().await;
             if sessions.contains_key(&cell_id) {
@@ -160,6 +173,8 @@ impl CodeModeService {
                 runtime_control_tx,
                 pending_mode,
                 runtime_terminate_handle,
+                cancellation,
+                cell_cancellation,
             },
             event_rx,
             control_rx,
@@ -256,20 +271,32 @@ impl CodeModeService {
                         cell_id,
                         call_id,
                         text,
+                        cancellation,
                     } => {
+                        if cancellation.is_cancelled() {
+                            continue;
+                        }
                         if let Err(err) = host.notify(call_id, cell_id.clone(), text).await {
                             warn!(
                                 "failed to deliver code mode notification for cell {cell_id}: {err}"
                             );
                         }
                     }
-                    TurnMessage::ToolCall(invocation) => {
+                    TurnMessage::ToolCall(invocation, cancellation) => {
                         let host = Arc::clone(&host);
                         let inner = Arc::clone(&inner);
                         tokio::spawn(async move {
                             let cell_id = invocation.cell_id.clone();
                             let runtime_tool_call_id = invocation.runtime_tool_call_id.clone();
-                            let response = host.invoke_tool(invocation).await;
+                            if !inner.sessions.lock().await.contains_key(&cell_id) {
+                                return;
+                            }
+                            if cancellation.is_cancelled() {
+                                return;
+                            }
+                            let response = host
+                                .invoke_tool(invocation, Box::pin(cancellation.cancelled_owned()))
+                                .await;
                             let runtime_tx = inner
                                 .sessions
                                 .lock()
@@ -324,8 +351,12 @@ impl CodeModeRuntimeService for CodeModeService {
         CodeModeService::allocate_cell_id(self)
     }
 
-    fn execute(&self, request: ExecuteRequest) -> CodeModeBoxResultFuture<'_, RuntimeResponse> {
-        Box::pin(async move { CodeModeService::execute(self, request).await })
+    fn execute(
+        &self,
+        request: ExecuteRequest,
+        cancellation: CodeModeBoxFuture<'static, ()>,
+    ) -> CodeModeBoxResultFuture<'_, RuntimeResponse> {
+        Box::pin(async move { self.execute_cancellable(request, cancellation).await })
     }
 
     fn wait(&self, request: WaitRequest) -> CodeModeBoxResultFuture<'_, WaitOutcome> {
@@ -393,6 +424,8 @@ struct SessionControlContext {
     runtime_control_tx: std::sync::mpsc::Sender<RuntimeControlCommand>,
     pending_mode: PendingRuntimeMode,
     runtime_terminate_handle: v8::IsolateHandle,
+    cancellation: CodeModeBoxFuture<'static, ()>,
+    cell_cancellation: tokio_util::sync::CancellationToken,
 }
 
 fn missing_cell_response(cell_id: String) -> RuntimeResponse {
@@ -477,6 +510,8 @@ async fn run_session_control(
         runtime_control_tx,
         pending_mode,
         runtime_terminate_handle,
+        mut cancellation,
+        cell_cancellation,
     } = context;
     let mut content_items = Vec::new();
     let mut pending_tool_call_ids = Vec::new();
@@ -488,6 +523,23 @@ async fn run_session_control(
 
     loop {
         tokio::select! {
+            _ = &mut cancellation, if !termination_requested => {
+                cell_cancellation.cancel();
+                termination_requested = true;
+                yield_timer = None;
+                let _ = runtime_tx.send(RuntimeCommand::Terminate);
+                terminate_paused_runtime(&runtime_control_tx, pending_mode);
+                let _ = runtime_terminate_handle.terminate_execution();
+                if runtime_closed {
+                    if let Some(response_tx) = response_tx.take() {
+                        send_terminal_response(response_tx, RuntimeResponse::Terminated {
+                            cell_id: cell_id.clone(),
+                            content_items: std::mem::take(&mut content_items),
+                        });
+                    }
+                    break;
+                }
+            }
             maybe_event = async {
                 if runtime_closed {
                     std::future::pending::<Option<RuntimeEvent>>().await
@@ -526,7 +578,7 @@ async fn run_session_control(
                 };
                 match event {
                     RuntimeEvent::Started => {
-                        yield_timer = initial_yield_time_ms.map(|initial_yield_time_ms| {
+                        yield_timer = initial_yield_time_ms.filter(|_| !termination_requested).map(|initial_yield_time_ms| {
                             Box::pin(tokio::time::sleep(Duration::from_millis(initial_yield_time_ms)))
                         });
                     }
@@ -554,13 +606,16 @@ async fn run_session_control(
                     }
                     RuntimeEvent::YieldRequested => {
                         yield_timer = None;
-                        send_yield_response(&cell_id, &mut content_items, &mut response_tx);
+                        if !termination_requested {
+                            send_yield_response(&cell_id, &mut content_items, &mut response_tx);
+                        }
                     }
                     RuntimeEvent::Notify { call_id, text } => {
                         let _ = inner.turn_message_tx.send(TurnMessage::Notify {
                             cell_id: cell_id.clone(),
                             call_id,
                             text,
+                            cancellation: cell_cancellation.clone(),
                         }).await;
                     }
                     RuntimeEvent::ToolCall {
@@ -581,7 +636,7 @@ async fn run_session_control(
                         };
                         let _ = inner
                             .turn_message_tx
-                            .send(TurnMessage::ToolCall(tool_call))
+                            .send(TurnMessage::ToolCall(tool_call, cell_cancellation.clone()))
                             .await;
                     }
                     RuntimeEvent::Result {
@@ -629,8 +684,10 @@ async fn run_session_control(
                             break;
                         }
                         response_tx = Some(SessionResponseSender::Runtime(next_response_tx));
-                        yield_timer = Some(Box::pin(tokio::time::sleep(Duration::from_millis(yield_time_ms))));
-                        resume_paused_runtime(&runtime_control_tx, pending_mode);
+                        if !termination_requested {
+                            yield_timer = Some(Box::pin(tokio::time::sleep(Duration::from_millis(yield_time_ms))));
+                            resume_paused_runtime(&runtime_control_tx, pending_mode);
+                        }
                     }
                     SessionControlCommand::PollToPending {
                         response_tx: next_response_tx,
@@ -644,9 +701,12 @@ async fn run_session_control(
                         response_tx =
                             Some(SessionResponseSender::ExecuteToPending(next_response_tx));
                         yield_timer = None;
-                        resume_paused_runtime(&runtime_control_tx, pending_mode);
+                        if !termination_requested {
+                            resume_paused_runtime(&runtime_control_tx, pending_mode);
+                        }
                     }
                     SessionControlCommand::Terminate { response_tx: next_response_tx } => {
+                        cell_cancellation.cancel();
                         if let Some(result) = pending_result.take() {
                             let _ = next_response_tx.send(pending_result_response(&cell_id, result));
                             break;
@@ -687,6 +747,9 @@ async fn run_session_control(
     }
 
     let _ = runtime_tx.send(RuntimeCommand::Terminate);
+    if termination_requested {
+        cell_cancellation.cancel();
+    }
     terminate_paused_runtime(&runtime_control_tx, pending_mode);
     inner.sessions.lock().await.remove(&cell_id);
 }
@@ -764,6 +827,269 @@ mod tests {
             turn_message_rx,
             next_cell_id: AtomicU64::new(1),
         })
+    }
+
+    struct RecordingHost {
+        calls: mpsc::UnboundedSender<String>,
+    }
+
+    impl crate::CodeModeTurnHost for RecordingHost {
+        fn invoke_tool(
+            &self,
+            invocation: crate::CodeModeNestedToolCall,
+            _cancellation: crate::CodeModeBoxFuture<'static, ()>,
+        ) -> crate::CodeModeBoxResultFuture<'_, serde_json::Value> {
+            Box::pin(async move {
+                self.calls
+                    .send(invocation.cell_id)
+                    .expect("record invocation");
+                Ok(serde_json::json!("fresh result"))
+            })
+        }
+
+        fn notify(
+            &self,
+            _call_id: String,
+            _cell_id: String,
+            _text: String,
+        ) -> crate::CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    fn echo_request(cell_id: &str) -> ExecuteRequest {
+        ExecuteRequest {
+            cell_id: cell_id.to_string(),
+            enabled_tools: vec![ToolDefinition {
+                name: "echo".to_string(),
+                tool_name: ToolName::plain("echo"),
+                description: String::new(),
+                kind: CodeModeToolKind::Function,
+                input_schema: None,
+                output_schema: None,
+            }],
+            ..execute_request(r#"text(await tools.echo({}));"#)
+        }
+    }
+
+    async fn await_no_sessions(service: &CodeModeService) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !service.inner.sessions.lock().await.is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("cancelled or completed cell must be removed without a wait call");
+    }
+
+    #[tokio::test]
+    async fn cancellation_after_yield_removes_session_without_wait() {
+        let service = CodeModeService::new();
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let response = service
+            .execute_cancellable(
+                execute_request("await new Promise(() => {});"),
+                Box::pin(cancellation.clone().cancelled_owned()),
+            )
+            .await
+            .expect("execute");
+        assert!(matches!(response, RuntimeResponse::Yielded { .. }));
+        assert!(service.inner.sessions.lock().await.contains_key("1"));
+
+        cancellation.cancel();
+        await_no_sessions(&service).await;
+    }
+
+    #[tokio::test]
+    async fn output_event_backlog_does_not_starve_short_yield_or_termination() {
+        let service = CodeModeService::new();
+        // Cap both time and event count so a failed fairness regression cannot
+        // flood the test process indefinitely. The unresolved promise keeps
+        // the cell live even when the output producer reaches its cap.
+        let response = tokio::time::timeout(
+            Duration::from_secs(2),
+            service.execute(execute_request(
+                r#"
+const deadline = Date.now() + 3000;
+for (let i = 0; i < 50000 && Date.now() < deadline; i++) {
+  text("x");
+}
+await new Promise(() => {});
+"#,
+            )),
+        )
+        .await
+        .expect("short yield must not starve behind output events")
+        .expect("execute output producer");
+        let RuntimeResponse::Yielded { content_items, .. } = response else {
+            panic!("output producer must yield");
+        };
+        assert!(content_items.len() <= 50000);
+        drop(content_items);
+
+        let response = tokio::time::timeout(
+            Duration::from_secs(2),
+            service.wait(WaitRequest {
+                cell_id: "1".to_string(),
+                yield_time_ms: 1,
+                terminate: true,
+            }),
+        )
+        .await
+        .expect("termination must not starve behind output events")
+        .expect("terminate output producer");
+        assert!(matches!(
+            response,
+            WaitOutcome::LiveCell(RuntimeResponse::Terminated { .. })
+        ));
+        await_no_sessions(&service).await;
+    }
+
+    #[tokio::test]
+    async fn cancelled_queued_nested_call_does_not_reach_next_turn_host() {
+        let service = CodeModeService::new();
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let response = service
+            .execute_cancellable(
+                echo_request("cancelled"),
+                Box::pin(cancellation.clone().cancelled_owned()),
+            )
+            .await
+            .expect("execute");
+        assert!(matches!(response, RuntimeResponse::Yielded { .. }));
+        // No worker exists yet: prove that a real V8 nested invocation is queued.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while service.inner.turn_message_rx.is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("nested invocation must enter the queue");
+        cancellation.cancel();
+        await_no_sessions(&service).await;
+
+        let (calls, mut received_calls) = mpsc::unbounded_channel();
+        let _worker = service.start_turn_worker(Arc::new(RecordingHost { calls }));
+        let response = tokio::time::timeout(
+            Duration::from_secs(5),
+            service.execute(ExecuteRequest {
+                yield_time_ms: Some(4_000),
+                ..echo_request("fresh")
+            }),
+        )
+        .await
+        .expect("fresh cell must complete")
+        .expect("fresh execution");
+        assert_eq!(
+            response,
+            RuntimeResponse::Result {
+                cell_id: "fresh".to_string(),
+                content_items: vec![FunctionCallOutputContentItem::InputText {
+                    text: "fresh result".to_string(),
+                }],
+                stored_values: HashMap::new(),
+                error_text: None,
+            }
+        );
+        assert_eq!(received_calls.recv().await.as_deref(), Some("fresh"));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), received_calls.recv())
+                .await
+                .is_err(),
+            "cancelled queued invocation must never reach the new host"
+        );
+        await_no_sessions(&service).await;
+    }
+
+    #[tokio::test]
+    async fn cancellation_after_natural_completion_keeps_service_usable() {
+        let service = CodeModeService::new();
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let response = service
+            .execute_cancellable(
+                ExecuteRequest {
+                    yield_time_ms: Some(4_000),
+                    ..execute_request(r#"text("done");"#)
+                },
+                Box::pin(cancellation.clone().cancelled_owned()),
+            )
+            .await
+            .expect("natural completion");
+        assert!(matches!(
+            response,
+            RuntimeResponse::Result {
+                error_text: None,
+                ..
+            }
+        ));
+        cancellation.cancel();
+        await_no_sessions(&service).await;
+        let response = service
+            .execute(ExecuteRequest {
+                cell_id: "fresh".to_string(),
+                yield_time_ms: Some(4_000),
+                ..execute_request(r#"text("still usable");"#)
+            })
+            .await
+            .expect("execute after late cancellation");
+        assert!(matches!(
+            response,
+            RuntimeResponse::Result {
+                error_text: None,
+                ..
+            }
+        ));
+        await_no_sessions(&service).await;
+    }
+
+    #[tokio::test]
+    async fn cancellation_racing_nested_result_completion_cleans_up_session() {
+        let service = CodeModeService::new();
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let (calls, mut received_calls) = mpsc::unbounded_channel();
+        let _worker = service.start_turn_worker(Arc::new(RecordingHost { calls }));
+        let execute = service.execute_cancellable(
+            ExecuteRequest {
+                yield_time_ms: Some(4_000),
+                ..echo_request("racing")
+            },
+            Box::pin(cancellation.clone().cancelled_owned()),
+        );
+        // The host reports the call immediately before returning its result.
+        // Cancellation and V8's completion can therefore become ready together.
+        let cancel = async {
+            assert_eq!(received_calls.recv().await.as_deref(), Some("racing"));
+            cancellation.cancel();
+        };
+        let (response, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(execute, cancel)
+        })
+        .await
+        .expect("completion/cancellation race must settle");
+        assert!(matches!(
+            response.expect("race response"),
+            RuntimeResponse::Result {
+                error_text: None,
+                ..
+            } | RuntimeResponse::Terminated { .. }
+        ));
+        await_no_sessions(&service).await;
+        let response = service
+            .execute(ExecuteRequest {
+                cell_id: "after-race".to_string(),
+                yield_time_ms: Some(4_000),
+                ..execute_request(r#"text("alive");"#)
+            })
+            .await
+            .expect("service remains usable after race");
+        assert!(matches!(
+            response,
+            RuntimeResponse::Result {
+                error_text: None,
+                ..
+            }
+        ));
+        await_no_sessions(&service).await;
     }
 
     #[tokio::test]
@@ -1495,6 +1821,8 @@ image({
                 runtime_control_tx,
                 pending_mode: PendingRuntimeMode::Continue,
                 runtime_terminate_handle,
+                cancellation: Box::pin(std::future::pending()),
+                cell_cancellation: tokio_util::sync::CancellationToken::new(),
             },
             event_rx,
             control_rx,

@@ -1844,10 +1844,11 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     /// Allocate a new runtime cell id before starting a code-mode execution.
     fn code_mode_allocate_cell_id(&self) -> String;
 
-    /// Execute one code-mode request.
+    /// Execute one code-mode request with cancellation spanning its yielded lifetime.
     fn code_mode_execute(
         &self,
         request: ExecuteRequest,
+        cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
     ) -> SessionCapabilityFuture<'_, Result<RuntimeResponse, String>>;
 
     /// Wait for one bounded code-mode runtime update.

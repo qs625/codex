@@ -20,6 +20,7 @@ use codex_utils_output_truncation::formatted_truncate_text_content_items_with_po
 use codex_utils_output_truncation::truncate_function_output_items_with_policy;
 use command_service_api::resolve_max_tokens;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
+use protocol::protocol::{BuiltinToolCallDisplayEvent, BuiltinToolCallStatus, EventMsg};
 use serde::Deserialize;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
@@ -83,34 +84,94 @@ pub(crate) async fn dispatch(
     turn: Arc<dyn ThreadRuntimeCapability>,
     nested_tool_specs: Vec<ToolSpec>,
     call: ToolCall,
+    cancellation_token: tokio_util::sync::CancellationToken,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let result = match &call.payload {
-        ToolPayload::Custom { input }
-            if call.tool_name.namespace.is_none()
-                && call.tool_name.name.as_str() == codex_code_mode_api::PUBLIC_TOOL_NAME =>
-        {
-            dispatch_execute(
-                session.as_ref(),
-                turn.as_ref(),
-                call.call_id.clone(),
-                input,
-                &nested_tool_specs,
-            )
-            .await?
-        }
-        ToolPayload::Function { arguments }
-            if call.tool_name.namespace.is_none()
-                && call.tool_name.name.as_str() == codex_code_mode_api::WAIT_TOOL_NAME =>
-        {
-            dispatch_wait(session.as_ref(), turn.as_ref(), arguments).await?
-        }
-        _ => {
-            return Err(FunctionCallError::RespondToModel(format!(
-                "{} received unsupported payload",
-                call.tool_name
-            )));
-        }
+    let arguments = match &call.payload {
+        ToolPayload::Custom { input } => serde_json::json!({ "code": input }),
+        ToolPayload::Function { arguments } => serde_json::from_str(arguments)
+            .unwrap_or_else(|_| serde_json::json!({ "arguments": arguments })),
+        _ => serde_json::Value::Null,
     };
+    let display_event = |status, output| BuiltinToolCallDisplayEvent {
+        thread_id: session.conversation_id(),
+        turn_id: turn.runtime_turn_id_str().to_string(),
+        id: call.call_id.clone(),
+        tool: call.tool_name.name.clone(),
+        arguments: arguments.clone(),
+        status,
+        output,
+        lifecycle_at_ms: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64,
+    };
+    session
+        .emit_event(
+            turn.as_ref(),
+            EventMsg::BuiltinToolCallStarted(display_event(
+                BuiltinToolCallStatus::InProgress,
+                None,
+            )),
+        )
+        .await;
+    let operation = async {
+        Ok::<_, FunctionCallError>(match &call.payload {
+            ToolPayload::Custom { input }
+                if call.tool_name.namespace.is_none()
+                    && call.tool_name.name.as_str() == codex_code_mode_api::PUBLIC_TOOL_NAME =>
+            {
+                dispatch_execute(
+                    session.as_ref(),
+                    turn.as_ref(),
+                    call.call_id.clone(),
+                    input,
+                    &nested_tool_specs,
+                    &cancellation_token,
+                )
+                .await?
+            }
+            ToolPayload::Function { arguments }
+                if call.tool_name.namespace.is_none()
+                    && call.tool_name.name.as_str() == codex_code_mode_api::WAIT_TOOL_NAME =>
+            {
+                dispatch_wait(
+                    session.as_ref(),
+                    turn.as_ref(),
+                    arguments,
+                    &cancellation_token,
+                )
+                .await?
+            }
+            _ => {
+                return Err(FunctionCallError::RespondToModel(format!(
+                    "{} received unsupported payload",
+                    call.tool_name
+                )));
+            }
+        })
+    };
+    let result = operation.await;
+    let (status, output) = match &result {
+        Ok(result) => (
+            if result.success == Some(false) {
+                BuiltinToolCallStatus::Failed
+            } else {
+                BuiltinToolCallStatus::Completed
+            },
+            serde_json::json!({ "content": result.body }),
+        ),
+        Err(error) => (
+            BuiltinToolCallStatus::Failed,
+            serde_json::json!({ "error": error.to_string() }),
+        ),
+    };
+    session
+        .emit_event(
+            turn.as_ref(),
+            EventMsg::BuiltinToolCallCompleted(display_event(status, Some(output))),
+        )
+        .await;
+    let result = result?;
 
     Ok(AnyToolResult {
         call_id: call.call_id,
@@ -141,6 +202,7 @@ async fn dispatch_execute(
     call_id: String,
     code: &str,
     nested_tool_specs: &[ToolSpec],
+    cancellation_token: &tokio_util::sync::CancellationToken,
 ) -> Result<FunctionToolOutput, FunctionCallError> {
     let args = parse_exec_source(code).map_err(FunctionCallError::RespondToModel)?;
     let enabled_tools = collect_code_mode_tool_definitions(nested_tool_specs);
@@ -154,15 +216,18 @@ async fn dispatch_execute(
     );
     let started_at = Instant::now();
     let response = session
-        .code_mode_execute(ExecuteRequest {
-            cell_id: runtime_cell_id.clone(),
-            tool_call_id: call_id,
-            enabled_tools,
-            source: args.code,
-            stored_values,
-            yield_time_ms: args.yield_time_ms,
-            max_output_tokens: args.max_output_tokens,
-        })
+        .code_mode_execute(
+            ExecuteRequest {
+                cell_id: runtime_cell_id.clone(),
+                tool_call_id: call_id,
+                enabled_tools,
+                source: args.code,
+                stored_values,
+                yield_time_ms: args.yield_time_ms,
+                max_output_tokens: args.max_output_tokens,
+            },
+            Box::pin(cancellation_token.clone().cancelled_owned()),
+        )
         .await
         .map_err(FunctionCallError::RespondToModel)?;
     session.record_code_mode_cell_initial_response(turn, runtime_cell_id.as_str(), &response);
@@ -178,19 +243,25 @@ async fn dispatch_wait(
     session: &dyn ThreadContextCapability,
     turn: &dyn ThreadRuntimeCapability,
     arguments: &str,
+    cancellation_token: &tokio_util::sync::CancellationToken,
 ) -> Result<FunctionToolOutput, FunctionCallError> {
     let args: ExecWaitArgs = serde_json::from_str(arguments).map_err(|err| {
         FunctionCallError::RespondToModel(format!("failed to parse function arguments: {err}"))
     })?;
     let started_at = Instant::now();
-    let wait_response = session
-        .code_mode_wait(WaitRequest {
-            cell_id: args.cell_id,
-            yield_time_ms: args.yield_time_ms,
-            terminate: args.terminate,
-        })
-        .await
-        .map_err(FunctionCallError::RespondToModel)?;
+    let cell_id = args.cell_id.clone();
+    let wait = session.code_mode_wait(WaitRequest {
+        cell_id: args.cell_id,
+        yield_time_ms: args.yield_time_ms,
+        terminate: args.terminate,
+    });
+    let wait_response = tokio::select! {
+        response = wait => response.map_err(FunctionCallError::RespondToModel)?,
+        _ = cancellation_token.cancelled() => {
+            terminate_cell(session, turn, cell_id).await;
+            return Err(FunctionCallError::RespondToModel("Tool execution cancelled".to_string()));
+        }
+    };
     if let WaitOutcome::LiveCell(response) = &wait_response
         && !matches!(response, RuntimeResponse::Yielded { .. })
     {
@@ -207,6 +278,23 @@ async fn dispatch_wait(
     .map_err(FunctionCallError::RespondToModel)
 }
 
+async fn terminate_cell(
+    session: &dyn ThreadContextCapability,
+    turn: &dyn ThreadRuntimeCapability,
+    cell_id: String,
+) {
+    if let Ok(WaitOutcome::LiveCell(response)) = session
+        .code_mode_wait(WaitRequest {
+            cell_id,
+            yield_time_ms: DEFAULT_WAIT_YIELD_TIME_MS,
+            terminate: true,
+        })
+        .await
+    {
+        session.record_code_mode_cell_ended(turn, runtime_cell_id(&response), &response);
+    }
+}
+
 async fn handle_runtime_response(
     session: &dyn ThreadContextCapability,
     turn: &dyn ThreadRuntimeCapability,
@@ -215,6 +303,7 @@ async fn handle_runtime_response(
     started_at: Instant,
 ) -> Result<FunctionToolOutput, String> {
     let script_status = format_script_status(&response);
+    let terminated = matches!(response, RuntimeResponse::Terminated { .. });
     match response {
         RuntimeResponse::Yielded { content_items, .. }
         | RuntimeResponse::Terminated { content_items, .. } => {
@@ -222,7 +311,10 @@ async fn handle_runtime_response(
             sanitize_runtime_image_detail(turn, &mut content_items);
             content_items = truncate_code_mode_result(content_items, max_output_tokens);
             prepend_script_status(&mut content_items, &script_status, started_at.elapsed());
-            Ok(FunctionToolOutput::from_content(content_items, Some(true)))
+            Ok(FunctionToolOutput::from_content(
+                content_items,
+                Some(!terminated),
+            ))
         }
         RuntimeResponse::Result {
             content_items,

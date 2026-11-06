@@ -494,8 +494,12 @@ impl Session {
     pub(crate) async fn code_mode_execute(
         &self,
         request: ExecuteRequest,
+        cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
     ) -> Result<RuntimeResponse, String> {
-        self.services.code_mode_service.execute(request).await
+        self.services
+            .code_mode_service
+            .execute(request, cancellation)
+            .await
     }
 
     pub(crate) async fn code_mode_wait(&self, request: WaitRequest) -> Result<WaitOutcome, String> {

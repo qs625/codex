@@ -481,10 +481,6 @@ impl TurnContext {
         self.features.enabled(Feature::ApplyPatchStreamingEvents)
     }
 
-    pub(crate) fn code_mode_enabled(&self) -> bool {
-        self.features.enabled(Feature::CodeMode)
-    }
-
     pub(crate) fn discovery_context(&self) -> thread_service_api::ThreadDiscoveryContext {
         let mut project_roots = self
             .config

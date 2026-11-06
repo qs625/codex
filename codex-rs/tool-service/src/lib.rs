@@ -261,6 +261,7 @@ impl ToolServiceApi for ToolService {
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         code_mode_nested_tool_specs.unwrap_or_default(),
                         call,
+                        cancellation_token,
                     )
                     .await
                 }

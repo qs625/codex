@@ -1,6 +1,289 @@
 use super::*;
 
 #[tokio::test]
+async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result<()> {
+    let cases = [
+        (
+            "exec-success",
+            r#"const result = JSON.parse(await tools.list_commands({})); if (!Array.isArray(result.commands)) throw new Error("invalid command list"); text("domain-success");"#,
+            false,
+            "domain-success",
+        ),
+        (
+            "exec-parse-failure",
+            "// @exec: {\"unsupported\": true}\ntext(\"unreachable\");",
+            true,
+            "exec pragma only supports",
+        ),
+        (
+            "exec-runtime-failure",
+            r#"throw new Error("domain-runtime-failure");"#,
+            true,
+            "domain-runtime-failure",
+        ),
+        (
+            "exec-yield",
+            "// @exec: {\"yield_time_ms\": 1}\nawait new Promise(resolve => setTimeout(resolve, 1000)); text(\"domain-after-wait\");",
+            false,
+            "Script running with cell ID 3",
+        ),
+    ];
+    let mut model_responses = Vec::new();
+    for (call_id, source, _, _) in cases {
+        model_responses.push(responses::sse(vec![
+            responses::ev_response_created(&format!("response-{call_id}")),
+            responses::ev_custom_tool_call(call_id, "exec", source),
+            responses::ev_completed(&format!("response-{call_id}")),
+        ]));
+        if call_id == "exec-yield" {
+            model_responses.push(responses::sse(vec![
+                responses::ev_response_created("response-wait"),
+                responses::ev_function_call(
+                    "exec-wait",
+                    "wait",
+                    r#"{"cell_id":"3","yield_time_ms":10000}"#,
+                ),
+                responses::ev_completed("response-wait"),
+            ]));
+        }
+        model_responses.push(create_final_assistant_message_sse_response("Done")?);
+    }
+    let server = create_mock_responses_server_sequence(model_responses).await;
+    let codex_home = TempDir::new()?;
+    let workspace = TempDir::new()?;
+    // Deliberately leave CodeMode at its default (off). Exec is independently available.
+    create_config_toml(
+        codex_home.path(),
+        &server.uri(),
+        "never",
+        &BTreeMap::default(),
+    )?;
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let request = mcp
+        .send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".to_string()),
+            cwd: Some(workspace.path().to_string_lossy().into_owned()),
+            ..Default::default()
+        })
+        .await?;
+    let response = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request)),
+    )
+    .await??;
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+    let mut live_items = Vec::new();
+    for (call_id, source, failed, expected_output) in cases {
+        let request = mcp
+            .send_turn_start_request(TurnStartParams {
+                thread_id: thread.id.clone(),
+                input: vec![V2UserInput::Text {
+                    text: format!("execute {call_id}"),
+                    text_elements: Vec::new(),
+                }],
+                ..Default::default()
+            })
+            .await?;
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(request)),
+        )
+        .await??;
+        let (started, completed, nested, waited) = timeout(DEFAULT_READ_TIMEOUT, async {
+            let mut started = None;
+            let mut completed = None;
+            let mut nested_started = None;
+            let mut nested_completed = None;
+            let mut wait_started = None;
+            let mut wait_completed = None;
+            loop {
+                let JSONRPCMessage::Notification(notification) = mcp.read_next_message().await? else {
+                    continue;
+                };
+                match notification.method.as_str() {
+                    "item/started" => {
+                        let event: ItemStartedNotification = serde_json::from_value(
+                            notification.params.expect("item/started params"),
+                        )?;
+                        if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "exec") {
+                            assert!(started.replace(event.item).is_none(), "one started exec");
+                        } else if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "list_commands") {
+                            assert!(started.is_some(), "outer exec starts before nested dispatch");
+                            assert!(nested_started.replace(event.item).is_none(), "one started nested card");
+                        } else if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "wait") {
+                            assert!(completed.is_some(), "exec yields before wait starts");
+                            assert!(wait_started.replace(event.item).is_none(), "one started wait");
+                        }
+                    }
+                    "item/completed" => {
+                        let event: ItemCompletedNotification = serde_json::from_value(
+                            notification.params.expect("item/completed params"),
+                        )?;
+                        if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "exec") {
+                            assert!(started.is_some(), "exec starts before it completes");
+                            assert!(completed.replace(event.item).is_none(), "one completed exec");
+                        } else if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "list_commands") {
+                            assert!(nested_started.is_some(), "nested card starts before completion");
+                            assert!(nested_completed.replace(event.item).is_none(), "one completed nested card");
+                        } else if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "wait") {
+                            assert!(wait_started.is_some(), "wait starts before completion");
+                            assert!(wait_completed.replace(event.item).is_none(), "one completed wait");
+                        }
+                    }
+                    "turn/completed" => break,
+                    _ => {}
+                }
+            }
+            Ok::<_, anyhow::Error>((
+                started.expect("typed exec start"),
+                completed.expect("typed exec completion"),
+                (nested_started, nested_completed),
+                (wait_started, wait_completed),
+            ))
+        })
+        .await??;
+        let ThreadItem::BuiltinToolCall {
+            id: started_id,
+            arguments,
+            status,
+            output,
+            ..
+        } = started
+        else {
+            unreachable!()
+        };
+        assert_eq!(arguments, serde_json::json!({ "code": source }));
+        assert_eq!(status, DynamicToolCallStatus::InProgress);
+        assert!(output.is_none());
+        let ThreadItem::BuiltinToolCall {
+            id, status, output, ..
+        } = &completed
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            id, &started_id,
+            "typed lifecycle preserves the item identity"
+        );
+        assert!(
+            id.starts_with(call_id),
+            "item must retain provider call provenance"
+        );
+        assert_eq!(
+            status,
+            &if failed {
+                DynamicToolCallStatus::Failed
+            } else {
+                DynamicToolCallStatus::Completed
+            }
+        );
+        assert!(
+            output
+                .as_ref()
+                .expect("typed exec output")
+                .to_string()
+                .contains(expected_output),
+            "exec output must contain {expected_output}: {output:?}"
+        );
+        live_items.push(completed);
+        for (tool, expected, (started, completed)) in [
+            ("list_commands", call_id == "exec-success", nested),
+            ("wait", call_id == "exec-yield", waited),
+        ] {
+            if !expected {
+                assert!(
+                    started.is_none() && completed.is_none(),
+                    "unexpected {tool} card"
+                );
+                continue;
+            }
+            let ThreadItem::BuiltinToolCall {
+                id: started_id,
+                arguments,
+                status,
+                output,
+                ..
+            } = started.expect("typed nested/wait start")
+            else {
+                unreachable!()
+            };
+            assert_eq!(status, DynamicToolCallStatus::InProgress);
+            assert!(output.is_none());
+            let completed = completed.expect("typed nested/wait completion");
+            let ThreadItem::BuiltinToolCall {
+                id, status, output, ..
+            } = &completed
+            else {
+                unreachable!()
+            };
+            assert_eq!(id, &started_id, "{tool} preserves item identity");
+            assert_eq!(*status, DynamicToolCallStatus::Completed);
+            let output = output.as_ref().expect("completed tool output");
+            if tool == "list_commands" {
+                assert_eq!(arguments, serde_json::json!({}));
+                assert_eq!(output, &serde_json::json!({ "commands": [] }));
+            } else {
+                assert_eq!(
+                    arguments,
+                    serde_json::json!({ "cell_id": "3", "yield_time_ms": 10000 })
+                );
+                assert!(output.to_string().contains("domain-after-wait"));
+                assert!(output.to_string().contains("Script completed"));
+            }
+            live_items.push(completed);
+        }
+    }
+    let request = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let response = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request)),
+    )
+    .await??;
+    let loaded: ThreadReadResponse = to_response(response)?;
+    let loaded_items: Vec<_> = loaded
+        .thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter(|item| matches!(item, ThreadItem::BuiltinToolCall { tool, .. } if matches!(tool.as_str(), "exec" | "list_commands" | "wait")))
+        .cloned()
+        .collect();
+    assert_eq!(loaded_items, live_items);
+
+    drop(mcp);
+    let mut restarted = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let request = restarted
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id,
+            include_turns: true,
+        })
+        .await?;
+    let response = timeout(
+        DEFAULT_READ_TIMEOUT,
+        restarted.read_stream_until_response_message(RequestId::Integer(request)),
+    )
+    .await??;
+    let cold: ThreadReadResponse = to_response(response)?;
+    let cold_items: Vec<_> = cold
+        .thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter(|item| matches!(item, ThreadItem::BuiltinToolCall { tool, .. } if matches!(tool.as_str(), "exec" | "list_commands" | "wait")))
+        .cloned()
+        .collect();
+    assert_eq!(cold_items, live_items);
+    Ok(())
+}
+
+#[tokio::test]
 async fn turn_start_file_change_approval_v2() -> Result<()> {
     skip_if_no_network!(Ok(()));
 
