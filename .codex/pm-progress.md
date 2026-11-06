@@ -23,6 +23,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `code-health-event-projection-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current (read-only)
+  task_type: refactor_discovery
+  depends_on: none
+  files: frontend typed event→conversation/thread view projection
+  base_commit: `d7a9cd518`
+  status: dispatched
+  next_action: 至多一个有证据候选，查重复派生/扫描/authority；不改UI语义。
+  validation: caller/ownership、不变量、可删路径及focused矩阵；不Cargo/实现。
+  commit: none
+
+- id: `code-health-processor-runtime-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current (read-only)
+  task_type: refactor_discovery
+  depends_on: none
+  files: app-server request processor runtime dependencies
+  base_commit: `d7a9cd518`
+  status: dispatched
+  next_action: 至多一个可收窄整条依赖/重复preflight候选，避开已完成MCP和恢复热点。
+  validation: authority/callers与回归矩阵；不Cargo/实现。
+  commit: none
+
+- id: `code-health-tool-boundary-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current (read-only)
+  task_type: refactor_discovery
+  depends_on: none
+  files: thread-service tools parameters/error projection
+  base_commit: `d7a9cd518`
+  status: dispatched
+  next_action: 至多一个能删除旧路径/重复解析候选，保留外部输入/权限/副作用门禁。
+  validation: caller/ownership、不变量和focused矩阵；不Cargo/实现。
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -173,8 +212,8 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Checkout and Asset Safety
 
-- 三个 dev 正在按首批交付后的 canonical 做 clean fast-forward，同步前
-  不派下一批实现；unique untracked assets 全部保留。
+- 三个 dev 已 clean fast-forward 到 `d7a9cd518`，下一轮只读审计已派发；
+  unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
   wider chronology/DTO/drawer proposal is historical, not approved scope.
