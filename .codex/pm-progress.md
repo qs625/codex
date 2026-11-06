@@ -25,6 +25,35 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `mcp-api-adapter-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: idle checkout incremental cache recovery (system free4.6GiB)
+  files: mcp-service-api and direct adapters/callers
+  base_commit: `571e9e18b`
+  status: auditing
+  next_action: verify no Cargo process, delete only own debug/incremental cache;
+    then inventory unused APIs/redundant wrappers, proposal first
+  validation: preserve provider-neutral/approval/external JSON and existing NO-GO;
+    no implementation/Cargo/reviewer yet
+  commit: none
+
+- id: `file-controller-cleanup-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: renderer file preview/tree controllers and direct IPC adapters
+  base_commit: `571e9e18b`
+  status: auditing
+  next_action: inventory duplicate parsing or unused helpers; proposal first
+  validation: preserve path permissions/external checks/watch cancellation/cleanup;
+    no UI redesign or prior workspace/preload NO-GO reopening
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
