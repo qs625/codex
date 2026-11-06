@@ -46,17 +46,19 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `code-mode-worker-return-contract`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/require-code-mode-turn-worker`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: thread-service/src/code_mode_turn_bridge.rs
   base_commit: `a7094d45e`
-  status: implementing_review
-  next_action: remove always-Some worker Option and test expect; fixed review then
-    existing enabled/disabled nested worker tests and debug build
+  status: pending_capsule_delivery
+  next_action: complete canonical Capsule build/restart and installed verification
   validation: preserve same worker/RAII scope/creation/drop and Disabled worker;
     no V8/cancellation/async yield-wait/recovery changes
-  commit: none
+  commit: `7e8113837` (merged `e0f0478f1`)
+  pending_capsule_delivery: true
+  validation_result: fixed reviewer PASS; enabled/disabled nested worker fixture
+    2/2, debug app-server build, scoped static/diff checks PASS; not live V8 E2E
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
