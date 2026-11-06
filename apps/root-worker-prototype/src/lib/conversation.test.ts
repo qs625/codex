@@ -1357,6 +1357,157 @@ test("renders command notifications as right-side typed input facts", () => {
   );
 });
 
+test("suppresses an exit notification proven to have completed within initial wait", () => {
+  const thread = makeThread([
+    {
+      type: "commandExecution",
+      id: "cmd-short",
+      command: "printf done",
+      cwd: "/tmp/project",
+      status: "completed",
+      processId: "process-short",
+      initialWaitMs: 1000,
+      notifyOn: "exit",
+      aggregatedOutput: "done",
+      exitCode: 0,
+      durationMs: 25,
+    },
+    {
+      type: "commandExecutionNotification",
+      id: "cmd-short:notification:exit",
+      commandItemId: "cmd-short",
+      kind: "exit",
+      message: "Command exit notification received.",
+      output: "done",
+      exitCode: 0,
+      createdAtMs: 1,
+    },
+  ]);
+
+  const initial = buildConversationState(thread);
+  const reloaded = buildConversationState(thread, initial);
+
+  for (const state of [initial, reloaded]) {
+    assert.deepEqual(
+      state.entries.map((entry) => ({
+        id: entry.id,
+        kind: entry.kind,
+      })),
+      [{ id: "cmd-short", kind: "tool" }],
+    );
+  }
+});
+
+test("reprojects command notifications when paired command timing changes", () => {
+  const notification = {
+    type: "commandExecutionNotification" as const,
+    id: "cmd-changing:notification:exit",
+    commandItemId: "cmd-changing",
+    kind: "exit" as const,
+    message: "Command exit notification received.",
+    output: null,
+    exitCode: 0,
+    createdAtMs: 1,
+  };
+  const command = (durationMs: number) => ({
+    type: "commandExecution" as const,
+    id: "cmd-changing",
+    command: "sleep",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    processId: "process-changing",
+    initialWaitMs: 1000,
+    notifyOn: "exit" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs,
+  });
+  const longThread = makeThread([command(2000), notification]);
+  const shortThread = makeThread([command(25), notification]);
+
+  const longState = buildConversationState(longThread);
+  const shortAfterLong = buildConversationState(shortThread, longState);
+  assert.deepEqual(
+    shortAfterLong.entries.map((entry) => entry.id),
+    buildConversationState(shortThread).entries.map((entry) => entry.id),
+  );
+  assert.deepEqual(
+    shortAfterLong.entries.map((entry) => entry.id),
+    ["cmd-changing"],
+  );
+
+  const shortState = buildConversationState(shortThread);
+  const longAfterShort = buildConversationState(longThread, shortState);
+  assert.deepEqual(
+    longAfterShort.entries.map((entry) => entry.id),
+    buildConversationState(longThread).entries.map((entry) => entry.id),
+  );
+  assert.deepEqual(
+    longAfterShort.entries.map((entry) => entry.id),
+    ["cmd-changing", "cmd-changing:notification:exit"],
+  );
+});
+
+test("keeps background and unpaired command notifications visible", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "commandExecution",
+        id: "cmd-background",
+        command: "sleep 2",
+        cwd: "/tmp/project",
+        status: "completed",
+        processId: "process-background",
+        initialWaitMs: 1000,
+        notifyOn: "output",
+        aggregatedOutput: "done",
+        exitCode: 0,
+        durationMs: 2000,
+      },
+      {
+        type: "commandExecutionNotification",
+        id: "cmd-background:notification:output:1",
+        commandItemId: "cmd-background",
+        kind: "output",
+        message: "Command output notification received.",
+        output: "done",
+        exitCode: null,
+        createdAtMs: 1,
+      },
+      {
+        type: "commandExecutionNotification",
+        id: "cmd-background:notification:exit",
+        commandItemId: "cmd-background",
+        kind: "exit",
+        message: "Command exit notification received.",
+        output: "done",
+        exitCode: 0,
+        createdAtMs: 2,
+      },
+      {
+        type: "commandExecutionNotification",
+        id: "cmd-unpaired:notification:exit",
+        commandItemId: "cmd-unpaired",
+        kind: "exit",
+        message: "Command exit notification received.",
+        output: null,
+        exitCode: 0,
+        createdAtMs: 3,
+      },
+    ]),
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.id),
+    [
+      "cmd-background",
+      "cmd-background:notification:output:1",
+      "cmd-background:notification:exit",
+      "cmd-unpaired:notification:exit",
+    ],
+  );
+});
+
 test("keeps command notification payload out of the compact input fact", () => {
   const largeOutput = `${"output line\n".repeat(400)}UNBOUNDED_COMMAND_SENTINEL`;
   const entries = buildConversationEntries(
