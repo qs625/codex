@@ -26,19 +26,6 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `preferences-menu-output-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current, read-only
-  task_type: code_health_audit
-  depends_on: none
-  files: renderer slashMenu/terminalDisplayPreferences/threadTreeExpansionPreferences
-  base_commit: `14a18ca7e`
-  status: auditing
-  next_action: historical exclusion check and consumer/derived output inventory
-  validation: preserve UI/storage keys and external unknown JSON/compat input behavior
-  commit: none
-
 - id: `state-api-boundary-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

@@ -271,3 +271,11 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
   adapter、Disabled factory错误与环境传播仍有真实消费者，不合并或放宽。
 
 另晋升compact无consumer五DTO簇与network policy重复Args/new，避免双authority。
+
+第十四轮 preferences/state/sandbox API（14a18ca7e）：
+
+- slashMenu延续已交付section/request职责，建议全部字段有执行/搜索/展示
+  消费者，不机械内联单字段壳。terminal prefs、tree expansion延续Round122
+  caller-complete NO-GO；stored strict fallback与interactive clamp输入域不同，
+  unknown/storage/JSON失败真实存在，tree identity/latest-time/order/512 pruning
+  各有职责，不抽跨schema通用helper。全三个模块本轮NO-GO。
