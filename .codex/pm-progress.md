@@ -24,6 +24,36 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `unused-tool-diff-adapter`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
+  depends_on: none
+  files: tool-service-api/src/lib.rs; tool-types/src/tool_output.rs
+  base_commit: `1529de08a`
+  status: implementing
+  next_action: remove uninstantiated generic diff adapter and unused with_success constructor;
+    fixed review before Rust checks, then focused tests/debug build
+  validation: workspace inventory zero consumers; preserve real erased diff consumer,
+    actual success tracing, model/code-mode/hooks; ~42 lines pure deletion
+  commit: none
+
+- id: `unused-terminal-reattach-ipc`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
+  depends_on: none
+  files: preload/main/terminalPanel/electron.d.ts and related focused tests
+  base_commit: `1529de08a`
+  status: implementing
+  next_action: delete old manual terminal reattach IPC chain; fixed review and focused
+    node/TerminalPanel/tsc/Vite validation, independent merge then shared Capsule
+  validation: unique UI caller removed in d72e10190, current renderer zero callers.
+    Preserve tombstones/normal get/create/focus/merge, no UI or reconnect redesign
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
