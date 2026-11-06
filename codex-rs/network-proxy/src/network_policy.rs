@@ -9,7 +9,6 @@ pub use codex_network_proxy_api::NetworkDecisionSource;
 pub use codex_network_proxy_api::NetworkPolicyDecider;
 pub use codex_network_proxy_api::NetworkPolicyDecision;
 pub use codex_network_proxy_api::NetworkPolicyRequest;
-pub use codex_network_proxy_api::NetworkPolicyRequestArgs;
 pub use codex_network_proxy_api::NetworkProtocol;
 use std::sync::Arc;
 
@@ -451,7 +450,7 @@ mod tests {
             }
         });
 
-        let request = NetworkPolicyRequest::new(NetworkPolicyRequestArgs {
+        let request = NetworkPolicyRequest {
             protocol: NetworkProtocol::Http,
             host: "example.com".to_string(),
             port: 80,
@@ -459,7 +458,7 @@ mod tests {
             method: None,
             command: None,
             exec_policy_hint: None,
-        });
+        };
 
         let (decision, events) = capture_events(|| async {
             evaluate_host_policy(&state, Some(&decider), &request)
@@ -512,7 +511,7 @@ mod tests {
             network.set_denied_domains(vec!["blocked.com".to_string()]);
             network
         });
-        let request = NetworkPolicyRequest::new(NetworkPolicyRequestArgs {
+        let request = NetworkPolicyRequest {
             protocol: NetworkProtocol::Http,
             host: "blocked.com".to_string(),
             port: 80,
@@ -520,7 +519,7 @@ mod tests {
             method: Some("GET".to_string()),
             command: None,
             exec_policy_hint: None,
-        });
+        };
 
         let (decision, events) = capture_events(|| async {
             evaluate_host_policy(&state, /*decider*/ None, &request)
@@ -555,7 +554,7 @@ mod tests {
         let state = network_proxy_state_for_policy(NetworkProxySettings::default());
         let decider: Arc<dyn NetworkPolicyDecider> =
             Arc::new(|_req| async { NetworkDecision::ask(REASON_NOT_ALLOWED) });
-        let request = NetworkPolicyRequest::new(NetworkPolicyRequestArgs {
+        let request = NetworkPolicyRequest {
             protocol: NetworkProtocol::Http,
             host: "example.com".to_string(),
             port: 80,
@@ -563,7 +562,7 @@ mod tests {
             method: Some("GET".to_string()),
             command: None,
             exec_policy_hint: None,
-        });
+        };
 
         let (decision, events) = capture_events(|| async {
             evaluate_host_policy(&state, Some(&decider), &request)
@@ -605,7 +604,7 @@ mod tests {
             slug: Some("gpt-5.3-codex".to_string()),
         };
         let state = state_with_metadata(metadata);
-        let request = NetworkPolicyRequest::new(NetworkPolicyRequestArgs {
+        let request = NetworkPolicyRequest {
             protocol: NetworkProtocol::Http,
             host: "example.com".to_string(),
             port: 80,
@@ -613,7 +612,7 @@ mod tests {
             method: Some("GET".to_string()),
             command: None,
             exec_policy_hint: None,
-        });
+        };
 
         let (_decision, events) = capture_events(|| async {
             evaluate_host_policy(&state, /*decider*/ None, &request)
@@ -691,7 +690,7 @@ mod tests {
             network.allow_local_binding = false;
             network
         });
-        let request = NetworkPolicyRequest::new(NetworkPolicyRequestArgs {
+        let request = NetworkPolicyRequest {
             protocol: NetworkProtocol::Http,
             host: "127.0.0.1".to_string(),
             port: 80,
@@ -699,7 +698,7 @@ mod tests {
             method: Some("GET".to_string()),
             command: None,
             exec_policy_hint: None,
-        });
+        };
 
         let decision = evaluate_host_policy(&state, /*decider*/ None, &request)
             .await

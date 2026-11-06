@@ -6,7 +6,6 @@ use crate::network_policy::NetworkDecisionSource;
 use crate::network_policy::NetworkPolicyDecider;
 use crate::network_policy::NetworkPolicyDecision;
 use crate::network_policy::NetworkPolicyRequest;
-use crate::network_policy::NetworkPolicyRequestArgs;
 use crate::network_policy::NetworkProtocol;
 use crate::network_policy::emit_block_decision_audit_event;
 use crate::network_policy::evaluate_host_policy;
@@ -240,7 +239,7 @@ async fn handle_socks5_tcp(
         }
     }
 
-    let request = NetworkPolicyRequest::new(NetworkPolicyRequestArgs {
+    let request = NetworkPolicyRequest {
         protocol: NetworkProtocol::Socks5Tcp,
         host: host.clone(),
         port,
@@ -248,7 +247,7 @@ async fn handle_socks5_tcp(
         method: None,
         command: None,
         exec_policy_hint: None,
-    });
+    };
 
     match evaluate_host_policy(&app_state, policy_decider.as_ref(), &request).await {
         Ok(NetworkDecision::Deny {
@@ -413,7 +412,7 @@ async fn inspect_socks5_udp(
         }
     }
 
-    let request = NetworkPolicyRequest::new(NetworkPolicyRequestArgs {
+    let request = NetworkPolicyRequest {
         protocol: NetworkProtocol::Socks5Udp,
         host: host.clone(),
         port,
@@ -421,7 +420,7 @@ async fn inspect_socks5_udp(
         method: None,
         command: None,
         exec_policy_hint: None,
-    });
+    };
 
     match evaluate_host_policy(&state, policy_decider.as_ref(), &request).await {
         Ok(NetworkDecision::Deny {

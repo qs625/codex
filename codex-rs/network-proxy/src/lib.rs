@@ -54,7 +54,6 @@ pub use network_policy::NetworkDecisionSource;
 pub use network_policy::NetworkPolicyDecider;
 pub use network_policy::NetworkPolicyDecision;
 pub use network_policy::NetworkPolicyRequest;
-pub use network_policy::NetworkPolicyRequestArgs;
 pub use network_policy::NetworkProtocol;
 pub use policy::normalize_host;
 pub use proxy::Args;

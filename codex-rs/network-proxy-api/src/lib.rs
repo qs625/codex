@@ -176,39 +176,6 @@ pub struct NetworkPolicyRequest {
     pub exec_policy_hint: Option<String>,
 }
 
-pub struct NetworkPolicyRequestArgs {
-    pub protocol: NetworkProtocol,
-    pub host: String,
-    pub port: u16,
-    pub client_addr: Option<String>,
-    pub method: Option<String>,
-    pub command: Option<String>,
-    pub exec_policy_hint: Option<String>,
-}
-
-impl NetworkPolicyRequest {
-    pub fn new(args: NetworkPolicyRequestArgs) -> Self {
-        let NetworkPolicyRequestArgs {
-            protocol,
-            host,
-            port,
-            client_addr,
-            method,
-            command,
-            exec_policy_hint,
-        } = args;
-        Self {
-            protocol,
-            host,
-            port,
-            client_addr,
-            method,
-            command,
-            exec_policy_hint,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NetworkDecision {
     Allow,
