@@ -15,48 +15,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 61073fe6, source ad45fe1eb.
+remain included in complete signed Capsule 51db663c, source e5ad7ecce.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548522, Launcher 22263,
-payload 98454, app-server 98466, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/hooks-permissions-authority-cleanup.md`.
+counts exactly. Active /self resumes. Control 548525, Launcher 22263,
+payload 11985, app-server 11998, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/connector-analysis-cleanup.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `analysis-unused-lifetime-seconds`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/remove-unused-lifetime-seconds-output`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: renderer lib threadAnalysis.ts and existing test
-  base_commit: `c76dd793d`
-  status: pending_capsule_delivery
-  next_action: batch with connector single-authority cleanup
-  validation: preserve typed display/model-context distinction, transparency, redaction/order
-  commit: `54e6d0b34` (merged main)
-  validation_result: fixed reviewer PASS; 168 tests, tsc/Vite/diff and symbol
-    inventory PASS; UI label/guards and RightPanel production unchanged
-
-- id: `connector-policy-single-authority`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/connector-policy-authority`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: connectors-api filter, optional metadata tests, mcp-service codex_apps,
-    plugin-service-api old module/lib/Cargo.toml, minimal Cargo.lock
-  base_commit: `c76dd793d`
-  status: pending_capsule_delivery
-  next_action: canonical batch Capsule build/restart and installed verification
-  validation: preserve OAuth/network errors, request authority, availability/provider contract
-  commit: `340229183` (merged main)
-  validation_result: final review PASS; filter7/metadata1/MCP normalize7/cache1
-    tests PASS16. Debug build first ENOSPC; dev2-only incremental cleanup
-    restored18GiB, same-command retry PASS48.73s, no test rerun. Bazel not run.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

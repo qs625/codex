@@ -44,6 +44,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Connector禁用名单/first-party originator policy与callable sanitizer由connectors-api持有；MCP host提供既有originator事实并在原过滤时点复用，不在plugin-service-api重建名单/slug副本。None connector ID、名称碰撞与缓存/availability gate仍由各自真实owner保持。
 - ExecPolicyApprovalRequest 的唯一定义在permissions-service-api；permissions-service保持公开re-export并直接使用该类型，不重建相同DTO和逐字段转接。真正权限决策与async trait边界继续由现有owner持有。
 - HookConfigLayerStack按既有低到高存储顺序提供layers，hooks专属无人使用逆序选项已删除；include_disabled的两种真实读取语义继续保留。其他config/skill/plugin层枚举是独立contract，不据此一并删除。
 - Settings 的全局section由SettingsPanel基于当前editable fields的memo派生；Config read builder只返回已消费facts，不保留无人读取的静态sections快照。真实draft校验、version与错误边界继续保留。

@@ -38,3 +38,4 @@
 - [2026-11-06-closeout/exec-approval-regression-fixture.md](2026-11-06-closeout/exec-approval-regression-fixture.md)：恢复真实ToolService权限拒绝回归，严格1+82测试与debug build通过；纯测试无重启。
 - [2026-11-06-closeout/guardian-handshake-audit.md](2026-11-06-closeout/guardian-handshake-audit.md)：GET-only超时观察的证据边界、non101 typed恢复链与后续可晋升条件；当前无生产补丁。
 - [2026-11-06-closeout/guardian-http-regression-fixture.md](2026-11-06-closeout/guardian-http-regression-fixture.md)：恢复真实guardian HTTP400回归，五项精确测试/debug build通过；原断言保留、历史失败归档、临时诊断删除。
+- [2026-11-06-closeout/connector-analysis-cleanup.md](2026-11-06-closeout/connector-analysis-cleanup.md)：connector规则唯一定义与analysis旧输出删除，184测试/ENOSPC限定恢复与完整Capsule验收，六Done不变。
