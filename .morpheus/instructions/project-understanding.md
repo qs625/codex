@@ -44,6 +44,7 @@
 
 ## Stable Architecture Rules
 - 修改既有恢复状态机时必须保持 end-to-end liveness：保护性 gate、durability barrier、partial-output guard 或副作用门禁不能单独关闭原有恢复路径后再把替代恢复留给后续版本。旧路径的限制、新的 durable recovery、取消/接管语义、reload/restart 恢复和安装态验证必须作为一个连贯交付切片；Runtime Capsule 不得安装处于“旧自动恢复已禁用、新恢复尚未生效”状态的中间版本。
+- Runtime-wide shutdown 的会话/进程退出事实与 active turn interruption 必须分开：只有真正被重启打断的 active turn 才能持久化 `interrupted`。关闭 loaded 但已 Done 的 owner/reviewer 不得覆盖其 Completed，也不得为其制造恢复 input；正常 teardown 同时不得擦除已经持久化的真实 interrupted。客户端仍只消费后端 typed lifecycle，不以 role、tool 名称或显示文案补过滤。
 - Thread/runtime 协议只携带完成当前 contract 必需的最小事实。已有 durable thread/turn state、唯一 occurrence 和正常生命周期足够时，不得再引入 Launcher PID、start identity、generation、重复 participant 名单或 UI 推导状态；进程监督事实留在 Launcher，thread 生命周期事实留在后端。新增跨层字段必须证明现有 authority 无法正确完成需求，并提供端到端兼容测试，避免半迁移。
 - OpenAI 模型可见性由 model-service 的官方 catalog compatibility contract、远端 `/models` 响应和 bundled fallback共同承担；客户端不得硬编码新模型，也不得用展示层推断补齐远端 availability。升级 catalog 时必须同步正确 compatibility version与必要 bundled metadata，并用 version mismatch 自动使旧 `models_cache.json` 失效、重新获取，不能要求用户手工删缓存。
 - Morpheus 自己的用户配置 home 使用 `MORPHEUS_HOME`，默认目录是 `~/.morpheus`；project-local canonical config/runtime assets 目录同样是 `.morpheus/`。Morpheus runtime 不兼容读取 project `.codex/`，但 external official `codex_cli` / `~/.codex` 与 `.codex-plugin` 生态格式保持原义。
