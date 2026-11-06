@@ -6,7 +6,7 @@ import {
   RELATED_THREAD_ACTIVITY_TEXT_LIMIT,
   relatedThreadLifecycleLabel,
 } from "./relatedThreadContext";
-import type { Thread, ThreadItem, Turn } from "../types";
+import type { Thread, ThreadItem, ThreadLifecycleStatus, Turn } from "../types";
 
 function makeTurn(id: string, items: ThreadItem[]): Turn {
   return {
@@ -95,4 +95,22 @@ test("maps blocked lifecycle labels without exposing transcript", () => {
     }),
     "Failed",
   );
+});
+
+test("related thread labels cover every final lifecycle result", () => {
+  const cases: Array<{
+    result: Extract<ThreadLifecycleStatus, { type: "final" }>["result"];
+    label: string;
+  }> = [
+    { result: { type: "completed" }, label: "Completed" },
+    { result: { type: "errored", message: "private error" }, label: "Failed" },
+    { result: { type: "interrupted" }, label: "Interrupted" },
+    { result: { type: "runtimeRestartInterrupted" }, label: "Interrupted" },
+    { result: { type: "shutdown" }, label: "Shut down" },
+  ];
+  for (const { result, label } of cases) {
+    const thread = makeThread([]);
+    thread.lifecycleStatus = { type: "final", result };
+    assert.equal(deriveRelatedThreadContext(thread).lifecycleLabel, label);
+  }
 });
