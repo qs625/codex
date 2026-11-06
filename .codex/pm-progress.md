@@ -26,42 +26,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `renderer-settings-boundary-audit`
+- id: `settings-unused-section-snapshot`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
   files: renderer lib configSettings/runConfig/accountSettings and direct callers
   base_commit: `f7a76831d`
-  status: auditing
-  next_action: inventory repeated normalization/obsolete wrappers; proposal before implementation
+  status: implementing_review
+  next_action: delete unconsumed globalSections output and adapt existing test;
+    fixed review then focused tests/tsc/Vite
   validation: preserve wire/provider-null and external config boundaries; no UI change
   commit: none
 
-- id: `approval-service-boundary-audit`
+- id: `guardian-unused-spawn-entry`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: approval-service/approval-service-api and direct callers
+  files: approval-service/src/guardian.rs
   base_commit: `f7a76831d`
-  status: auditing
-  next_action: inventory error sources/callers and obsolete facade; proposal first
+  status: implementing_review
+  next_action: delete unused spawn/runtime entry and rationale wrapper/imports;
+    fixed review then focused guardian tests/debug app-server/static checks
   validation: preserve real approval/guardian/network policy gates and diagnostics
   commit: none
 
-- id: `rollout-api-boundary-audit`
+- id: `rollout-unused-config-alias`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: rollout-api and direct adapters/callers; exclude rollout-trace-api
+  files: rollout-api/src/lib.rs, rollout/src/config.rs, rollout/src/lib.rs
   base_commit: `f7a76831d`
-  status: auditing
-  next_action: inventory obsolete API/false optional contracts; proposal first
+  status: implementing_review
+  next_action: delete unused Config alias/reexport chain; fixed review then
+    rollout-api lib tests/debug app-server and precise alias/diff checks
   validation: preserve durability/replay/quarantine/history order and barriers
   commit: none
 

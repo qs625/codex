@@ -209,3 +209,16 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
   有protocol差异，不重开ToolOutput/参数解析或V8状态机。
 
 仅晋升无人调用global histogram helper与bridge始终Some的worker返回型收窄。
+
+第十轮 settings/approval/rollout（f7a76831d）非晋升部分：
+
+- account auth/login 分支涵盖真实 apiKey/amazonBedrock；catalog normalization
+  与当前选择补展示职责不同；draft validate/serialize/dirty各有独立输入边界。
+  无profile不引入cache，单分支同文案不单立项。
+- approval cache序列化失败保留诊断与真实请求，exec/apply-patch Result存在
+  真实拒绝/取消/timeout/path错误；network adapter与Deferred.finish有消费者。
+- rollout raw committed截断与active snapshot/fork边界不同；reconstruction、
+  interrupted marker均有真实consumer。state_db Option与try_init是不同错误策略。
+  Session纯同步adapter去async暂不晋升，不为微小机械变化进入replay调度区域。
+
+仅晋升未消费settings sections快照、guardian无caller旧启动入口与rollout旧Config别名链。
