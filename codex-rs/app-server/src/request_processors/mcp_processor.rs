@@ -8,7 +8,6 @@ use protocol::mcp::CallToolResult;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::io;
-use thread_service_api::LiveThreadInspectionRuntime;
 
 const MCP_TOOL_THREAD_ID_META_KEY: &str = "threadId";
 
@@ -118,7 +117,6 @@ impl McpProcessorRuntime for ThreadService {
 pub(crate) struct McpRequestProcessor {
     auth_manager: Arc<AuthManager>,
     runtime: Arc<dyn McpProcessorRuntime>,
-    live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime>,
     outgoing: Arc<OutgoingMessageSender>,
     config_manager: ConfigManager,
     environment_manager: Arc<EnvironmentManager>,
@@ -127,17 +125,15 @@ pub(crate) struct McpRequestProcessor {
 impl McpRequestProcessor {
     pub(crate) fn new(
         auth_manager: Arc<AuthManager>,
-        runtime: Arc<impl McpProcessorRuntime + LiveThreadInspectionRuntime + 'static>,
+        runtime: Arc<impl McpProcessorRuntime + 'static>,
         outgoing: Arc<OutgoingMessageSender>,
         config_manager: ConfigManager,
         environment_manager: Arc<EnvironmentManager>,
     ) -> Self {
-        let live_thread_inspection: Arc<dyn LiveThreadInspectionRuntime> = runtime.clone();
         let runtime: Arc<dyn McpProcessorRuntime> = runtime;
         Self {
             auth_manager,
             runtime,
-            live_thread_inspection,
             outgoing,
             config_manager,
             environment_manager,
@@ -390,12 +386,7 @@ impl McpRequestProcessor {
 
         if let Some(thread_id) = thread_id {
             let thread_id = Self::parse_thread_id(&thread_id)?;
-            ensure_thread_mcp_runtime_available(
-                self.live_thread_inspection.as_ref(),
-                self.runtime.as_ref(),
-                thread_id,
-            )
-            .await?;
+            ensure_thread_mcp_runtime_available(self.runtime.as_ref(), thread_id).await?;
             let runtime = Arc::clone(&self.runtime);
             let request_id = request_id.clone();
 
@@ -467,12 +458,7 @@ impl McpRequestProcessor {
         let outgoing = Arc::clone(&self.outgoing);
         let thread_id = params.thread_id.clone();
         let parsed_thread_id = Self::parse_thread_id(&thread_id)?;
-        ensure_thread_mcp_runtime_available(
-            self.live_thread_inspection.as_ref(),
-            self.runtime.as_ref(),
-            parsed_thread_id,
-        )
-        .await?;
+        ensure_thread_mcp_runtime_available(self.runtime.as_ref(), parsed_thread_id).await?;
         let runtime = Arc::clone(&self.runtime);
         let meta = with_mcp_tool_call_thread_id_meta(params.meta, &thread_id);
         let request_id = request_id.clone();
@@ -649,15 +635,10 @@ fn collect_mcp_status_server_names(
 }
 
 async fn ensure_thread_mcp_runtime_available(
-    live_thread_inspection: &(impl LiveThreadInspectionRuntime + ?Sized),
     runtime: &(impl McpProcessorRuntime + ?Sized),
     thread_id: ThreadId,
 ) -> Result<(), JSONRPCErrorError> {
-    if live_thread_inspection
-        .is_live_thread_loaded(thread_id)
-        .await
-        && runtime.is_thread_mcp_runtime_available(thread_id).await
-    {
+    if runtime.is_thread_mcp_runtime_available(thread_id).await {
         return Ok(());
     }
     Err(invalid_request(format!("thread not found: {thread_id}")))
@@ -691,41 +672,113 @@ fn with_mcp_tool_call_thread_id_meta(
 mod tests {
     use super::*;
     use codex_config_types::McpServerConfig;
-    use codex_features::Feature;
-    use protocol::error::CodexErr;
-    use protocol::error::Result as CodexResult;
     use std::collections::HashSet;
-    use thread_service_api::LiveThreadConfigRefreshSnapshot;
-    use thread_service_api::LiveThreadInfo;
-    use thread_service_api::LiveThreadSnapshot;
-    use thread_service_api::ThreadConfigSnapshot;
 
     #[tokio::test]
-    async fn thread_mcp_gate_rejects_loaded_thread_without_native_mcp_runtime() {
+    async fn thread_mcp_gate_rejects_thread_without_native_mcp_runtime() {
         let thread_id = ThreadId::new();
         let runtime = FakeMcpRuntime {
-            loaded_thread_ids: HashSet::from([thread_id]),
             mcp_runtime_thread_ids: HashSet::new(),
         };
 
-        let err = ensure_thread_mcp_runtime_available(&runtime, &runtime, thread_id)
+        let err = ensure_thread_mcp_runtime_available(&runtime, thread_id)
             .await
             .expect_err("external-only thread should not enter native MCP runtime");
 
         assert_eq!(err.message, format!("thread not found: {thread_id}"));
+        assert_eq!(err.code, crate::error_code::INVALID_REQUEST_ERROR_CODE);
+        assert_eq!(err.data, None);
     }
 
     #[tokio::test]
-    async fn thread_mcp_gate_allows_loaded_native_mcp_runtime() {
+    async fn thread_mcp_gate_allows_native_mcp_runtime() {
         let thread_id = ThreadId::new();
         let runtime = FakeMcpRuntime {
-            loaded_thread_ids: HashSet::from([thread_id]),
             mcp_runtime_thread_ids: HashSet::from([thread_id]),
         };
 
-        ensure_thread_mcp_runtime_available(&runtime, &runtime, thread_id)
+        ensure_thread_mcp_runtime_available(&runtime, thread_id)
             .await
             .expect("native MCP runtime should be accepted");
+    }
+
+    #[tokio::test]
+    async fn thread_mcp_handlers_report_execution_error_after_availability_check() {
+        use crate::outgoing_message::{OutgoingEnvelope, OutgoingMessage};
+        use app_server_protocol::RequestId;
+
+        let home = tempfile::TempDir::new().expect("temporary home");
+        let thread_id = ThreadId::new();
+        let runtime = Arc::new(FakeMcpRuntime {
+            mcp_runtime_thread_ids: HashSet::from([thread_id]),
+        });
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        let processor = McpRequestProcessor::new(
+            AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+            runtime,
+            Arc::new(OutgoingMessageSender::new(
+                tx,
+                codex_analytics::AnalyticsEventsClient::disabled(),
+            )),
+            ConfigManager::without_managed_config_for_tests(home.path().to_path_buf()),
+            Arc::new(EnvironmentManager::default_for_tests()),
+        );
+        for tool_call in [false, true] {
+            let request_id = ConnectionRequestId {
+                connection_id: crate::outgoing_message::ConnectionId(7),
+                request_id: RequestId::Integer(if tool_call { 2 } else { 1 }),
+            };
+            // Availability succeeds, but the fake execution lookup reports that
+            // the thread disappeared. Exercise the actual asynchronous handler
+            // and error routing, rather than mapping the fake error in the test.
+            if tool_call {
+                processor
+                    .call_mcp_server_tool(
+                        &request_id,
+                        McpServerToolCallParams {
+                            thread_id: thread_id.to_string(),
+                            server: "server".to_string(),
+                            tool: "tool".to_string(),
+                            arguments: None,
+                            meta: None,
+                        },
+                    )
+                    .await
+                    .expect("preflight succeeds");
+            } else {
+                processor
+                    .read_mcp_resource(
+                        &request_id,
+                        McpResourceReadParams {
+                            thread_id: Some(thread_id.to_string()),
+                            server: "server".to_string(),
+                            uri: "resource://test".to_string(),
+                        },
+                    )
+                    .await
+                    .expect("preflight succeeds");
+            }
+            let envelope = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                .await
+                .expect("operation error is delivered")
+                .expect("outgoing envelope");
+            let OutgoingEnvelope::ToConnection {
+                connection_id,
+                message: OutgoingMessage::Error(error),
+                ..
+            } = envelope
+            else {
+                panic!("expected targeted execution error");
+            };
+            assert_eq!(connection_id, request_id.connection_id);
+            assert_eq!(error.id, request_id.request_id);
+            assert_eq!(error.error.code, crate::error_code::INTERNAL_ERROR_CODE);
+            assert_eq!(
+                error.error.message,
+                protocol::error::CodexErr::ThreadNotFound(thread_id).to_string()
+            );
+            assert_eq!(error.error.data, None);
+        }
     }
 
     #[test]
@@ -815,7 +868,6 @@ mod tests {
     }
 
     struct FakeMcpRuntime {
-        loaded_thread_ids: HashSet<ThreadId>,
         mcp_runtime_thread_ids: HashSet<ThreadId>,
     }
 
@@ -846,68 +898,26 @@ mod tests {
 
         fn read_thread_mcp_resource<'a>(
             &'a self,
-            _thread_id: ThreadId,
+            thread_id: ThreadId,
             _server: &'a str,
             _uri: &'a str,
         ) -> BoxFuture<'a, anyhow::Result<serde_json::Value>> {
-            Box::pin(async { unreachable!("not used by gate tests") })
+            Box::pin(
+                async move { Err(protocol::error::CodexErr::ThreadNotFound(thread_id).into()) },
+            )
         }
 
         fn call_thread_mcp_tool<'a>(
             &'a self,
-            _thread_id: ThreadId,
+            thread_id: ThreadId,
             _server: &'a str,
             _tool: &'a str,
             _arguments: Option<serde_json::Value>,
             _meta: Option<serde_json::Value>,
         ) -> BoxFuture<'a, anyhow::Result<CallToolResult>> {
-            Box::pin(async { unreachable!("not used by gate tests") })
-        }
-    }
-
-    impl LiveThreadInspectionRuntime for FakeMcpRuntime {
-        fn list_live_thread_ids(&self) -> BoxFuture<'_, Vec<ThreadId>> {
-            Box::pin(async { self.loaded_thread_ids.iter().copied().collect() })
-        }
-
-        fn is_live_thread_loaded(&self, thread_id: ThreadId) -> BoxFuture<'_, bool> {
-            Box::pin(async move { self.loaded_thread_ids.contains(&thread_id) })
-        }
-
-        fn live_thread_info(
-            &self,
-            thread_id: ThreadId,
-        ) -> BoxFuture<'_, CodexResult<LiveThreadInfo>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
-        }
-
-        fn live_thread_snapshot(
-            &self,
-            thread_id: ThreadId,
-        ) -> BoxFuture<'_, CodexResult<LiveThreadSnapshot>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
-        }
-
-        fn live_thread_config_snapshot(
-            &self,
-            thread_id: ThreadId,
-        ) -> BoxFuture<'_, CodexResult<ThreadConfigSnapshot>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
-        }
-
-        fn live_thread_config_refresh_snapshot(
-            &self,
-            thread_id: ThreadId,
-        ) -> BoxFuture<'_, CodexResult<LiveThreadConfigRefreshSnapshot>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
-        }
-
-        fn live_thread_feature_enabled(
-            &self,
-            thread_id: ThreadId,
-            _feature: Feature,
-        ) -> BoxFuture<'_, CodexResult<bool>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
+            Box::pin(
+                async move { Err(protocol::error::CodexErr::ThreadNotFound(thread_id).into()) },
+            )
         }
     }
 }
