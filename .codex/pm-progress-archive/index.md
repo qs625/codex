@@ -24,3 +24,5 @@
 - [2026-11-06-closeout/code-health-batch-two.md](2026-11-06-closeout/code-health-batch-two.md)：单次工具分类、core-op preflight 去重及六Done安装验收。
 - [2026-11-06-closeout/code-health-batch-three.md](2026-11-06-closeout/code-health-batch-three.md)：类型诊断9→0、396项回归、边界bugfix及真实Electron拖放安装验收。
 - [2026-11-06-closeout/submission-close-audit.md](2026-11-06-closeout/submission-close-audit.md)：关闭陈旧缺事件记录，区分独立shutdown pending-work疑点。
+- [2026-11-06-closeout/shutdown-pending-work-delivery.md](2026-11-06-closeout/shutdown-pending-work-delivery.md)：真实task基线、窄shutdown修复、8项回归与完整安装证据。
+- [2026-11-06-closeout/tool-output-preview-removal.md](2026-11-06-closeout/tool-output-preview-removal.md)：未使用preview API四文件150行删除、review/验证限制与完整安装证据。

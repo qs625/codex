@@ -14,35 +14,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 2853d18a, source 617bac47d.
+remain included in complete signed Capsule c16b3c10, source 0b58fe3e3.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548490, payload 65661,
-app-server 65674, lastDiagnostic None for this different-release activation.
+abort counts. Active /self resumes. Latest control 548493, payload 70024,
+app-server 70038, lastDiagnostic None for this different-release activation.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `unused-tool-output-log-preview`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/remove-tool-output-log-preview`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: tool-types/tool_output.rs; tool-service/output.rs; domains/function.rs and image_generation.rs
-  base_commit: `bf73ad54a` (owner ff from ace12c3b3 before implementation)
-  status: merged_capsule_building
-  next_action: complete canonical producer, signature/restart/installed validation,
-    then archive and synchronize idle checkouts
-  validation: workspace-wide caller inventory found only Box forwarding, no consumer.
-    Four files/150 deleted lines, no new API/dependency. Fixed reviewer PASS,
-    tool-types20/image1/debug app-server PASS; residual rg/diff check PASS.
-    Direct/code-mode trace failed at DisabledToolServiceForTests get_goal
-    fixture precondition before output assertion; not green or baseline-attributed.
-    Preserve model/code-mode/hooks, UTF8/notification/diagnostics; no shutdown changes.
-  commit: `0f66afbe7`, merge `65ebc622b`
-  pending_capsule_delivery: source `65ebc622b`; installed remains `2853d18a`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -159,7 +139,11 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-- 当前 release `2853d18a…` / source `617bac47d`，shutdown pending-work修复已安装；
+- 当前 release `c16b3c10…` / source `0b58fe3e3`，未使用ToolOutput preview API
+  已删除并安装，无pending Capsule；四文件150行纯删除，review/21项测试/
+  debug/full build/签名/hash/进程链及六Done保持PASS。trace fixture限制单列，
+  不计绿。证据：`pm-progress-archive/2026-11-06-closeout/tool-output-preview-removal.md`。
+- 前一 release `2853d18a…` / source `617bac47d`，shutdown pending-work修复已安装；
   独立review、8项精确回归、debug/full build、签名/hash/进程链PASS，
   六Done完整status与三事件计数不变。证据：
   `pm-progress-archive/2026-11-06-closeout/shutdown-pending-work-delivery.md`。
@@ -179,7 +163,7 @@ separately below. Full evidence, migration history and isolated test limitations
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述2853d18a为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述c16b3c10为准。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
@@ -209,7 +193,7 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Checkout and Asset Safety
 
-- 本批实现均已提交/merge，三个dev已同步`ace12c3b3`；dev3正只读审计，
+- 本批实现均已提交/merge/安装，三个dev在本轮收尾同步canonical；
   没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
