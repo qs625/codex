@@ -64,91 +64,86 @@ export function formatUserInputContent(
   );
 }
 
-export function annotationsFromUserInput(
-  content: ConversationUserInputContent,
-): ConversationAnnotationUserInput[] {
-  const annotations: ConversationAnnotationUserInput[] = [];
-  for (const annotation of content) {
-    if (
-      annotation.type !== "conversationAnnotation" ||
-      typeof annotation.id !== "string" ||
-      typeof annotation.destinationThreadId !== "string" ||
-      typeof annotation.comment !== "string" ||
-      !annotation.source ||
-      !Array.isArray(annotation.selections)
-    ) {
-      continue;
-    }
-    if (annotation.source.type === "app_dom") {
-      const selections: Extract<
-        ConversationAnnotationUserInput["selections"][number],
-        { type: "app_dom" }
-      >[] = [];
-      for (const [index, selection] of annotation.selections.entries()) {
-        const { descriptor, id, summary } = selection;
-        if (
-          typeof id !== "string" ||
-          typeof summary !== "string" ||
-          !descriptor
-        ) {
-          continue;
-        }
-        const identity = normalizeLegacyAppDomSelectionIdentity(
-          selection,
-          index,
-          annotation.comment,
-        );
-        selections.push({
-          type: "app_dom",
-          id,
-          ...identity,
-          summary: `#${identity.ordinal} ${summary}${
-            identity.comment ? ` — ${identity.comment}` : ""
-          }`,
-          descriptor,
-        });
-      }
-      annotations.push({
-        type: "conversationAnnotation",
-        id: annotation.id,
-        destinationThreadId: annotation.destinationThreadId,
-        source: annotation.source,
-        comment: annotation.comment,
-        selections,
-      });
-      continue;
-    }
+export function annotationFromUserInput(
+  annotation: ConversationUserInputContent[number],
+): ConversationAnnotationUserInput | null {
+  if (
+    annotation.type !== "conversationAnnotation" ||
+    typeof annotation.id !== "string" ||
+    typeof annotation.destinationThreadId !== "string" ||
+    typeof annotation.comment !== "string" ||
+    !annotation.source ||
+    !Array.isArray(annotation.selections)
+  ) {
+    return null;
+  }
+  if (annotation.source.type === "app_dom") {
     const selections: Extract<
       ConversationAnnotationUserInput["selections"][number],
-      { type: "browser_dom" }
+      { type: "app_dom" }
     >[] = [];
-    for (const selection of annotation.selections) {
-      const { id, selectorHint, summary } = selection;
+    for (const [index, selection] of annotation.selections.entries()) {
+      const { descriptor, id, summary } = selection;
       if (
         typeof id !== "string" ||
         typeof summary !== "string" ||
-        typeof selectorHint !== "string"
+        !descriptor
       ) {
         continue;
       }
+      const identity = normalizeLegacyAppDomSelectionIdentity(
+        selection,
+        index,
+        annotation.comment,
+      );
       selections.push({
-        type: "browser_dom",
+        type: "app_dom",
         id,
-        summary,
-        selectorHint,
-        role: selection.role ?? null,
+        ...identity,
+        summary: `#${identity.ordinal} ${summary}${
+          identity.comment ? ` — ${identity.comment}` : ""
+        }`,
+        descriptor,
       });
     }
-    annotations.push({
+    return {
       type: "conversationAnnotation",
       id: annotation.id,
       destinationThreadId: annotation.destinationThreadId,
       source: annotation.source,
       comment: annotation.comment,
       selections,
+    };
+  }
+  const selections: Extract<
+    ConversationAnnotationUserInput["selections"][number],
+    { type: "browser_dom" }
+  >[] = [];
+  for (const selection of annotation.selections) {
+    const { id, selectorHint, summary } = selection;
+    if (
+      typeof id !== "string" ||
+      typeof summary !== "string" ||
+      typeof selectorHint !== "string"
+    ) {
+      continue;
+    }
+    selections.push({
+      type: "browser_dom",
+      id,
+      summary,
+      selectorHint,
+      role: selection.role ?? null,
     });
   }
-  return annotations;
+  return {
+    type: "conversationAnnotation",
+    id: annotation.id,
+    destinationThreadId: annotation.destinationThreadId,
+    source: annotation.source,
+    comment: annotation.comment,
+    selections,
+  };
 }
 
 export function attachmentsFromUserInput(content: ConversationUserInputContent) {

@@ -32,7 +32,7 @@ import {
 } from "./conversationFormatting";
 import {
   attachmentsFromUserInput,
-  annotationsFromUserInput,
+  annotationFromUserInput,
   formatUserInputContent,
 } from "./conversationUserInput";
 import {
@@ -1204,12 +1204,10 @@ function buildUserMessageEntries(
   item: Extract<ThreadItem, { type: "userMessage" }>,
   timestamp: string,
 ) {
-  const annotations = annotationsFromUserInput(item.content);
-  if (annotations.length === 0) {
-    const text = formatUserInputContent(item.content);
-    return text
-      ? [buildOrdinaryUserMessageEntry(item.id, item.content, timestamp)]
-      : [];
+  const annotations = item.content.map(annotationFromUserInput);
+  if (!annotations.some((annotation) => annotation !== null)) {
+    const entry = buildOrdinaryUserMessageEntry(item.id, item.content, timestamp);
+    return entry.text ? [entry] : [];
   }
 
   const entries: ConversationEntry[] = [];
@@ -1219,14 +1217,13 @@ function buildUserMessageEntries(
       return;
     }
     const inputs = item.content.slice(ordinaryStartIndex, endIndex);
-    if (formatUserInputContent(inputs)) {
-      entries.push(
-        buildOrdinaryUserMessageEntry(
-          `${item.id}:content:${ordinaryStartIndex}`,
-          inputs,
-          timestamp,
-        ),
-      );
+    const entry = buildOrdinaryUserMessageEntry(
+      `${item.id}:content:${ordinaryStartIndex}`,
+      inputs,
+      timestamp,
+    );
+    if (entry.text) {
+      entries.push(entry);
     }
   };
 
@@ -1235,7 +1232,7 @@ function buildUserMessageEntries(
       return;
     }
     flushOrdinaryInputs(inputIndex);
-    const annotation = annotationsFromUserInput([input])[0];
+    const annotation = annotations[inputIndex];
     if (annotation) {
       entries.push({
         id: `${item.id}:annotation:${inputIndex}`,
