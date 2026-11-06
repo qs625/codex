@@ -3,10 +3,10 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-三批清理及后续旧API/IPC收口均已安装生效，无待交付代码；
-frontend tsc零诊断，历次验证范围与限制分别归档。
-审计排除证据已归档；
-同步 checkout 后继续从真实重复authority/旧路径选择后续有界批次。
+已合并的生产清理均已安装，无待交付产品代码。
+最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
+原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
+审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
@@ -25,26 +25,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `guardian-rejection-test-ownership-investigation`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `test/guardian-response-error-fixture`
-  task_type: test_fixture_repair
-  depends_on: none
-  files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs,
-    session/tests/context_and_history.rs (one mechanical None)
-  base_commit: `67586f46a`
-  pending_sync_from_main: true; active uncommitted guardian repair retained,
-    sync after commit/acceptance or explicit repair closure
-  status: validating
-  next_action: target POST/error propagation and four adjacent/helper tests PASS;
-    finish debug app-server build, commit and PM full diff acceptance
-  validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
-  commit: none
-  validation_result: final fixed reviewer PASS; exact target1 POST single_request
-    and all original assertions PASS3.33s, cancel/timeout/two hosted tests4 PASS.
-    Historical five timeout runs retained; temporary diagnostics removed.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

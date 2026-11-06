@@ -37,3 +37,4 @@
 - [2026-11-06-closeout/hooks-permissions-authority-cleanup.md](2026-11-06-closeout/hooks-permissions-authority-cleanup.md)：hooks顺序API收窄与permissions请求定义统一，96通过/1基线同样失败，完整Capsule与六Done不变。
 - [2026-11-06-closeout/exec-approval-regression-fixture.md](2026-11-06-closeout/exec-approval-regression-fixture.md)：恢复真实ToolService权限拒绝回归，严格1+82测试与debug build通过；纯测试无重启。
 - [2026-11-06-closeout/guardian-handshake-audit.md](2026-11-06-closeout/guardian-handshake-audit.md)：GET-only超时观察的证据边界、non101 typed恢复链与后续可晋升条件；当前无生产补丁。
+- [2026-11-06-closeout/guardian-http-regression-fixture.md](2026-11-06-closeout/guardian-http-regression-fixture.md)：恢复真实guardian HTTP400回归，五项精确测试/debug build通过；原断言保留、历史失败归档、临时诊断删除。

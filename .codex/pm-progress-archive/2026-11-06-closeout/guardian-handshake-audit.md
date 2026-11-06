@@ -40,3 +40,9 @@ requests, /tmp/dev2-guardian-fixture-http-only.log. Thus WS capability mismatch
 is not a demonstrated sufficient cause of the guardian failure. Investigation
 continues at child spawn/setup/sampling before any mock request; no production
 fallback conclusion follows from either run.
+
+Later fixture repair succeeded with real manager/control, retained home and
+proper construction/Weak wiring; see guardian-http-regression-fixture.md.
+Default AgentControl had a statically certain task permit gate defect.
+No need for a WS production patch was established. This does not retroactively
+prove the exact first stall of either historical run or full WS liveness.
