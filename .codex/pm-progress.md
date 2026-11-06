@@ -43,13 +43,14 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `exec-permission-test-dispatch-investigation`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: validation_gap_investigation
+  branch: owner dedicated test repair branch
+  task_type: test_fixture_repair
   depends_on: none
-  files: context_and_history focused test and direct dispatch fixture chain
+  files: session/tests/context_and_history.rs target test only
   base_commit: `67586f46a`
-  status: investigating
-  next_action: identify real dispatch return and cause; proposal before implementation
+  status: implementing_review
+  next_action: locally assemble real ToolService and Weak bindings; fixed review
+    then exact rejection/grants/manager regression, permissions tests/debug build
   validation: preserve rejection text/granted permissions and subsequent manager assertion;
     baseline failure confirmed, no permissive assertion or bypass
   commit: none
