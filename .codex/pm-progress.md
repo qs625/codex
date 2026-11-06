@@ -30,28 +30,28 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: `source_workspace-dev-3`
   branch: current, read-only
   task_type: code_health_audit
-  depends_on: idle checkout incremental cache recovery (system free4.6GiB)
+  depends_on: none (idle incremental recovery completed, free22.84GiB)
   files: mcp-service-api and direct adapters/callers
   base_commit: `571e9e18b`
   status: auditing
-  next_action: verify no Cargo process, delete only own debug/incremental cache;
-    then inventory unused APIs/redundant wrappers, proposal first
+  next_action: inventory unused APIs/redundant wrappers, proposal first
   validation: preserve provider-neutral/approval/external JSON and existing NO-GO;
     no implementation/Cargo/reviewer yet
   commit: none
 
-- id: `file-controller-cleanup-audit`
+- id: `file-preview-save-owner-cleanup`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: `refactor/remove-save-preview-memory-policy`
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: renderer file preview/tree controllers and direct IPC adapters
+  files: useFilePreviewController/filePreviewMemory and two existing test files
   base_commit: `571e9e18b`
-  status: auditing
-  next_action: inventory duplicate parsing or unused helpers; proposal first
-  validation: preserve path permissions/external checks/watch cancellation/cleanup;
-    no UI redesign or prior workspace/preload NO-GO reopening
+  status: implementing_review
+  next_action: remove memory wrapper repeating captured controller root/path gate;
+    fixed review then memory/controller/browser/RightPanel tests, tsc/Vite
+  validation: preserve controller gate/setPreview timing/captured facts and null-root
+    memory identity; no path permission/IO/watch/LSP or UI changes
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
