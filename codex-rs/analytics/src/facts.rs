@@ -1,3 +1,19 @@
+pub use codex_analytics_api::AppInvocation;
+pub use codex_analytics_api::CodexCompactionEvent;
+pub use codex_analytics_api::CompactionImplementation;
+pub use codex_analytics_api::CompactionPhase;
+pub use codex_analytics_api::CompactionReason;
+pub use codex_analytics_api::CompactionStatus;
+pub use codex_analytics_api::CompactionStrategy;
+pub use codex_analytics_api::CompactionTrigger;
+pub use codex_analytics_api::HookRunFact;
+pub use codex_analytics_api::InvocationType;
+pub use codex_analytics_api::SkillInvocation;
+pub use codex_analytics_api::SubAgentThreadStartedInput;
+pub use codex_analytics_api::TrackEventsContext;
+pub use codex_analytics_api::TurnResolvedConfigFact;
+pub use codex_analytics_api::TurnSubmissionType;
+pub use codex_analytics_api::TurnTokenUsageFact;
 use crate::events::AppServerRpcTransport;
 use crate::events::CodexRuntimeMetadata;
 use crate::events::GuardianReviewEventParams;
@@ -10,36 +26,13 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::ServerResponse;
 use plugin_service_api::PluginTelemetryMetadata;
-use protocol::config_types::ApprovalsReviewer;
-use protocol::config_types::ModeKind;
-use protocol::config_types::Personality;
-use protocol::config_types::ReasoningSummary;
-use protocol::config_types::ServiceTier;
-use protocol::models::PermissionProfile;
-use protocol::openai_models::ReasoningEffort;
-use protocol::protocol::AskForApproval;
-use protocol::protocol::HookEventName;
-use protocol::protocol::HookRunStatus;
-use protocol::protocol::HookSource;
-use protocol::protocol::SessionSource;
-use protocol::protocol::SkillScope;
-use protocol::protocol::SubAgentSource;
-use protocol::protocol::TokenUsage;
 use protocol::request_permissions::RequestPermissionsResponse;
 use serde::Serialize;
-use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AcceptedLineFingerprint {
     pub path_hash: String,
     pub line_hash: String,
-}
-
-#[derive(Clone)]
-pub struct TrackEventsContext {
-    pub model_slug: String,
-    pub thread_id: String,
-    pub turn_id: String,
 }
 
 pub fn build_track_events_context(
@@ -56,47 +49,10 @@ pub fn build_track_events_context(
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum TurnSubmissionType {
-    Default,
-    Queued,
-}
-
-#[derive(Clone)]
-pub struct TurnResolvedConfigFact {
-    pub turn_id: String,
-    pub thread_id: String,
-    pub num_input_images: usize,
-    pub submission_type: Option<TurnSubmissionType>,
-    pub ephemeral: bool,
-    pub session_source: SessionSource,
-    pub model: String,
-    pub model_provider: String,
-    pub permission_profile: PermissionProfile,
-    pub permission_profile_cwd: PathBuf,
-    pub reasoning_effort: Option<ReasoningEffort>,
-    pub reasoning_summary: Option<ReasoningSummary>,
-    pub service_tier: Option<ServiceTier>,
-    pub approval_policy: AskForApproval,
-    pub approvals_reviewer: ApprovalsReviewer,
-    pub sandbox_network_access: bool,
-    pub collaboration_mode: ModeKind,
-    pub personality: Option<Personality>,
-    pub is_first_turn: bool,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
 pub enum ThreadInitializationMode {
     New,
     Forked,
     Resumed,
-}
-
-#[derive(Clone)]
-pub struct TurnTokenUsageFact {
-    pub turn_id: String,
-    pub thread_id: String,
-    pub token_usage: TokenUsage,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -173,104 +129,6 @@ impl From<InputError> for TurnSteerRejectionReason {
             InputError::TooLarge => Self::InputTooLarge,
         }
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct SkillInvocation {
-    pub skill_name: String,
-    pub skill_scope: SkillScope,
-    pub skill_path: PathBuf,
-    pub plugin_id: Option<String>,
-    pub invocation_type: InvocationType,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum InvocationType {
-    Explicit,
-    Implicit,
-}
-
-pub struct AppInvocation {
-    pub connector_id: Option<String>,
-    pub app_name: Option<String>,
-    pub invocation_type: Option<InvocationType>,
-}
-
-#[derive(Clone)]
-pub struct SubAgentThreadStartedInput {
-    pub thread_id: String,
-    pub parent_thread_id: Option<String>,
-    pub product_client_id: String,
-    pub client_name: String,
-    pub client_version: String,
-    pub model: String,
-    pub ephemeral: bool,
-    pub subagent_source: SubAgentSource,
-    pub created_at: u64,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompactionTrigger {
-    Manual,
-    Auto,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompactionReason {
-    UserRequested,
-    ContextLimit,
-    ModelDownshift,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompactionImplementation {
-    Responses,
-    ResponsesCompact,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompactionPhase {
-    StandaloneTurn,
-    PreTurn,
-    MidTurn,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompactionStrategy {
-    Memento,
-    PrefixCompaction,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompactionStatus {
-    Completed,
-    Failed,
-    Interrupted,
-}
-
-#[derive(Clone)]
-pub struct CodexCompactionEvent {
-    pub thread_id: String,
-    pub turn_id: String,
-    pub trigger: CompactionTrigger,
-    pub reason: CompactionReason,
-    pub implementation: CompactionImplementation,
-    pub phase: CompactionPhase,
-    pub strategy: CompactionStrategy,
-    pub status: CompactionStatus,
-    pub error: Option<String>,
-    pub active_context_tokens_before: i64,
-    pub active_context_tokens_after: i64,
-    pub started_at: u64,
-    pub completed_at: u64,
-    pub duration_ms: Option<u64>,
 }
 
 #[allow(dead_code)]
@@ -353,12 +211,6 @@ pub(crate) struct AppUsedInput {
 pub(crate) struct HookRunInput {
     pub tracking: TrackEventsContext,
     pub hook: HookRunFact,
-}
-
-pub struct HookRunFact {
-    pub event_name: HookEventName,
-    pub hook_source: HookSource,
-    pub status: HookRunStatus,
 }
 
 pub(crate) struct PluginUsedInput {
