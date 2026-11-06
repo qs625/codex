@@ -38,12 +38,27 @@ separately below. Full evidence, migration history and isolated test limitations
     sync after commit/acceptance or explicit repair closure
   status: investigating_new_failure
   next_action: static review PASS; exact test now reaches review but TimedOut
-    instead of Denied (97.23s). Authorized minimal method/path/count diagnostic
-    before unchanged assertion; fixed review then exact single rerun.
+    instead of Denied. Diagnostic proves GET /v1/responses total1 matched POST0.
+    Authorized target HTTP-only provider matching mock; final review then target
+    and original regression matrix/build if target passes.
   validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
   commit: none
   validation_result: target 0 passed/1 failed, HTTP single_request not reached;
     remaining regressions/build paused; two-file uncommitted repair preserved
+
+- id: `websocket-handshake-guardian-budget-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: investigation
+  depends_on: HTTP diagnostic evidence from guardian fixture investigation
+  files: model-service WebSocket handshake/error/fallback and guardian deadline callers
+  base_commit: `e567556d0`
+  status: investigating
+  next_action: trace non101 response to typed retry/fallback, propose needed real WS evidence
+  validation: do not infer Upgrade headers or product root cause from GET alone;
+    preserve recovery and cancellation, no retry caps/timeout workaround
+  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
