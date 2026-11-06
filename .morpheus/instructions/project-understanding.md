@@ -44,6 +44,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Code-mode bridge 的 turn worker 对所有已暴露 exec 都必需，包括 Disabled CodeMode；直接返回 Box，由生产 turn 的原具名变量作用域持有并执行动态 Drop。不要重新引入虚假的 Option 或用 CodeMode visibility gate 跳过 nested-call consumer。
 - File preview保存结果的root/path发布gate由preview controller持有，visible与root memory使用同一组已核captured事实；memory helper只做按root存储及null-root identity。不要在后置updater内重复同一捕获值校验并称其为新race fence，也不要移走visible发布前的真实gate。
 - PluginRuntime 是plugin能力/skills/apps/connectors投影的真实入口，plugin-service无consumer的projections free-function兼容层已删除；memory产品使用extension tools，旧无caller stdio启动便利函数已删除，MCP handler/backend/schema仍保留。不要重建平行adapter以绕开真实owner。
 - WorkflowService 只持有Weak runtime引用；可用性错误由执行bridge在调用时upgrade并返回typed unsupported，进度sink仍是best-effort。单纯复制Weak不需要Result或提前upgrade，不应将调度/等待边界移到service构造阶段。

@@ -15,50 +15,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule bcd6dce9, source 3d5675033.
-Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548513, payload 86452,
-app-server 86484, lastDiagnostic absent. Six remain Done; five exact baselines
-unchanged, dev2 has one accounted pre-restart acknowledgement turn, no new abort/input.
+remain included in complete signed Capsule 0413fe65, source c5d8f0960.
+Latest restart preserves all six full Completed statuses and task/input/abort
+counts exactly. Active /self resumes. Control 548516, Launcher 22263,
+payload 90902, app-server 90910, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/metrics-worker-contract-cleanup.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `unused-global-histogram-helper`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/remove-unused-global-histogram`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: metrics-api/src/lib.rs
-  base_commit: `a7094d45e`
-  status: pending_capsule_delivery
-  next_action: batch with code-mode worker cleanup; then installed verification
-  validation: preserve actual MetricsSink histogram/global counter/duration/timer;
-    no schema/sampling/privacy/trace ordering changes
-  commit: `3e7725f8d` (merged main)
-  pending_capsule_delivery: true
-  validation_result: fixed reviewer PASS; exact runtime_summary test 1/1,
-    debug app-server build, hidden symbol rg and diff check PASS; Bazel not run
-
-- id: `code-mode-worker-return-contract`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/require-code-mode-turn-worker`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: thread-service/src/code_mode_turn_bridge.rs
-  base_commit: `a7094d45e`
-  status: pending_capsule_delivery
-  next_action: complete canonical Capsule build/restart and installed verification
-  validation: preserve same worker/RAII scope/creation/drop and Disabled worker;
-    no V8/cancellation/async yield-wait/recovery changes
-  commit: `7e8113837` (merged `e0f0478f1`)
-  pending_capsule_delivery: true
-  validation_result: fixed reviewer PASS; enabled/disabled nested worker fixture
-    2/2, debug app-server build, scoped static/diff checks PASS; not live V8 E2E
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
