@@ -257,3 +257,17 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
   authority；磁盘read/parse警告、OAuth/network与best-effort workspace错误策略
   保留。request-scoped Apps/ready/cache gate不动；connectors-types孤立Bazel
   target不与功能清理捆绑。只另晋升plugin API复制的connector policy/sanitizer。
+
+第十三轮 search/compact/network API（df1a6ed97）：
+
+- relatedThreadContext延续Round71与2026-10-31归档caller-complete NO-GO；
+  source收集/Unicode/chunk/async取消及compact邻接语义不重构，仅晋升重复
+  未消费matchIndex输出。保留start/end/身份/preview与全部输入校验。
+- compact Policy resolve/validate和trigger Result/Option有真实错误/缺失输入
+  contract；显式正数limit绝对值与fallback ceil规则不变。配置同名memory
+  types属于真实schema，EndpointSession与历史替换/恢复边界保持。
+- network BlockedRequest构造生成timestamp，deny/ask附真实source/reason；
+  parse、display fallback、policy normalize输入域不同；runtime快照/boxed
+  adapter、Disabled factory错误与环境传播仍有真实消费者，不合并或放宽。
+
+另晋升compact无consumer五DTO簇与network policy重复Args/new，避免双authority。

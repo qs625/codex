@@ -26,29 +26,31 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `search-related-context-audit`
+- id: `search-unused-match-index`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: renderer lib conversationSearch/relatedThreadContext and direct callers
+  files: renderer lib conversationSearch.ts
   base_commit: `df1a6ed97`
-  status: auditing
-  next_action: check historical exclusions, inventory old output/duplicate conversion
+  status: implementing_review
+  next_action: delete unused duplicate matchIndex member/construction;
+    fixed review then focused tests/tsc/Vite
   validation: preserve search inputs/reference identity/history display context and order
   commit: none
 
-- id: `compact-api-boundary-audit`
+- id: `compact-unused-memory-dto-cluster`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: compact-service-api and direct host adapters
+  files: compact-service-api/src/lib.rs, Cargo.toml, minimal Cargo.lock
   base_commit: `df1a6ed97`
-  status: auditing
-  next_action: historical exclusion check and unused facade/DTO/error inventory
+  status: implementing_review
+  next_action: delete unconsumed five-type memory/replacement cluster and two
+    exclusive dependency edges; fixed review then API/config focused/debug build
   validation: preserve triggers/manual-auto/provider recovery/history/token liveness
   commit: none
 
