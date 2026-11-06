@@ -5,7 +5,6 @@ use codex_config_types::HookStateToml;
 use toml::Value as TomlValue;
 
 use hooks_api::HookConfigLayerStack;
-use hooks_api::HookConfigLayerStackOrdering;
 
 /// Build effective hook state from config layers that are allowed to override
 /// user preferences.
@@ -22,10 +21,7 @@ pub fn hook_states_from_stack(
     };
 
     let mut states: HashMap<String, HookStateToml> = HashMap::new();
-    for layer in config_layer_stack.get_layers(
-        HookConfigLayerStackOrdering::LowestPrecedenceFirst,
-        /*include_disabled*/ true,
-    ) {
+    for layer in config_layer_stack.get_layers(/*include_disabled*/ true) {
         if !matches!(
             layer.name,
             ConfigLayerSource::User { .. } | ConfigLayerSource::SessionFlags

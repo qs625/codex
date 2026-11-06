@@ -15,7 +15,6 @@ use protocol::protocol::HookEventName;
 
 pub use config_layers::HookConfigLayerEntry;
 pub use config_layers::HookConfigLayerStack;
-pub use config_layers::HookConfigLayerStackOrdering;
 pub use config_layers::HookManagedHooksRequirement;
 pub use declarations::PluginHookDeclaration;
 pub use declarations::plugin_hook_declarations;

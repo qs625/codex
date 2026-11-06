@@ -51,12 +51,6 @@ impl HookConfigLayerEntry {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HookConfigLayerStackOrdering {
-    LowestPrecedenceFirst,
-    HighestPrecedenceFirst,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookManagedHooksRequirement {
     pub value: ManagedHooksRequirementsToml,
@@ -92,20 +86,12 @@ impl HookConfigLayerStack {
         self.managed_hooks.as_ref()
     }
 
-    pub fn get_layers(
-        &self,
-        ordering: HookConfigLayerStackOrdering,
-        include_disabled: bool,
-    ) -> Vec<&HookConfigLayerEntry> {
-        let mut layers = self
-            .layers
+    /// Returns layers in lowest-to-highest precedence order.
+    pub fn get_layers(&self, include_disabled: bool) -> Vec<&HookConfigLayerEntry> {
+        self.layers
             .iter()
             .filter(|layer| include_disabled || !layer.is_disabled())
-            .collect::<Vec<_>>();
-        if ordering == HookConfigLayerStackOrdering::HighestPrecedenceFirst {
-            layers.reverse();
-        }
-        layers
+            .collect()
     }
 }
 
@@ -118,5 +104,45 @@ fn default_hooks_config_folder(source: &ConfigLayerSource) -> Option<AbsolutePat
         ConfigLayerSource::SessionFlags => None,
         ConfigLayerSource::LegacyManagedConfigTomlFromFile { .. } => None,
         ConfigLayerSource::LegacyManagedConfigTomlFromMdm => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use codex_utils_absolute_path::test_support::PathBufExt;
+    use codex_utils_absolute_path::test_support::test_path_buf;
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    #[test]
+    fn get_layers_preserves_precedence_with_and_without_disabled_layers() {
+        let low = HookConfigLayerEntry::new(
+            ConfigLayerSource::System {
+                file: test_path_buf("/tmp/system.toml").abs(),
+            },
+            TomlValue::Table(Default::default()),
+        );
+        let disabled_middle = HookConfigLayerEntry::new_with_hooks_config_folder(
+            ConfigLayerSource::User {
+                file: test_path_buf("/tmp/user.toml").abs(),
+                profile: None,
+            },
+            TomlValue::Table(Default::default()),
+            None,
+            true,
+        );
+        let high = HookConfigLayerEntry::new(
+            ConfigLayerSource::SessionFlags,
+            TomlValue::Table(Default::default()),
+        );
+        let stack = HookConfigLayerStack::new(
+            vec![low.clone(), disabled_middle.clone(), high.clone()],
+            false,
+            None,
+        );
+
+        assert_eq!(stack.get_layers(false), vec![&low, &high]);
+        assert_eq!(stack.get_layers(true), vec![&low, &disabled_middle, &high]);
     }
 }

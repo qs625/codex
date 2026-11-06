@@ -25,7 +25,6 @@ use crate::events::common::matcher_pattern_for_event;
 use crate::events::common::validate_matcher_pattern;
 use hooks_api::HookConfigLayerEntry;
 use hooks_api::HookConfigLayerStack;
-use hooks_api::HookConfigLayerStackOrdering;
 use hooks_api::HookListEntry;
 use hooks_api::hook_events_into_matcher_groups;
 use hooks_api::hook_key;
@@ -93,10 +92,7 @@ pub(crate) fn discover_handlers(
             policy,
         );
 
-        for layer in config_layer_stack.get_layers(
-            HookConfigLayerStackOrdering::LowestPrecedenceFirst,
-            /*include_disabled*/ false,
-        ) {
+        for layer in config_layer_stack.get_layers(/*include_disabled*/ false) {
             let (hook_source, is_managed) = hook_metadata_for_config_layer_source(&layer.name);
             let policy_path = config_toml_source_path(layer);
             let policy_source = HookHandlerSource {
