@@ -37,8 +37,9 @@ separately below. Full evidence, migration history and isolated test limitations
   pending_sync_from_main: true; active uncommitted guardian repair retained,
     sync after commit/acceptance or explicit repair closure
   status: investigating_new_failure
-  next_action: HTTP-only reviewed target still TimedOut98.52s, total0/matched0.
-    Read-only trace child spawn/setup/sampling; no further configuration guessing.
+  next_action: existing wrapper drops TempDir before child test; authorized local
+    TempDir lifetime + existing home-aware builder, not claimed timeout root cause.
+    Final fixed review then target, full original matrix only if target passes.
   validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
   commit: none
   validation_result: three target runs failed after old ownership panic removed;
