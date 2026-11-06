@@ -1,4 +1,3 @@
-use codex_utils_string::take_bytes_at_char_boundary;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::models::FunctionCallOutputBody;
 use protocol::models::FunctionCallOutputContentItem;
@@ -9,14 +8,8 @@ use serde_json::Value as JsonValue;
 use crate::LoadableToolSpec;
 use crate::ToolPayload;
 
-const TELEMETRY_PREVIEW_MAX_BYTES: usize = 2 * 1024;
-const TELEMETRY_PREVIEW_MAX_LINES: usize = 64;
-const TELEMETRY_PREVIEW_TRUNCATION_NOTICE: &str = "[... telemetry preview truncated ...]";
-
 /// Model-facing output contract returned by executable tool runtimes.
 pub trait ToolOutput: Send {
-    fn log_preview(&self) -> String;
-
     fn success_for_logging(&self) -> bool;
 
     fn to_response_item(&self, call_id: &str, payload: &ToolPayload) -> ResponseInputItem;
@@ -41,10 +34,6 @@ impl<T> ToolOutput for Box<T>
 where
     T: ToolOutput + ?Sized,
 {
-    fn log_preview(&self) -> String {
-        (**self).log_preview()
-    }
-
     fn success_for_logging(&self) -> bool {
         (**self).success_for_logging()
     }
@@ -82,10 +71,6 @@ impl JsonToolOutput {
 }
 
 impl ToolOutput for JsonToolOutput {
-    fn log_preview(&self) -> String {
-        telemetry_preview(&self.value.to_string())
-    }
-
     fn success_for_logging(&self) -> bool {
         self.success.unwrap_or(true)
     }
@@ -120,12 +105,6 @@ impl ToolOutput for JsonToolOutput {
 }
 
 impl ToolOutput for protocol::mcp::CallToolResult {
-    fn log_preview(&self) -> String {
-        let output = self.as_function_call_output_payload();
-        let preview = output.body.to_text().unwrap_or_else(|| output.to_string());
-        telemetry_preview(&preview)
-    }
-
     fn success_for_logging(&self) -> bool {
         self.success()
     }
@@ -150,19 +129,6 @@ pub struct ToolSearchOutput {
 }
 
 impl ToolOutput for ToolSearchOutput {
-    fn log_preview(&self) -> String {
-        let tools = self
-            .tools
-            .iter()
-            .map(|tool| {
-                serde_json::to_value(tool).unwrap_or_else(|err| {
-                    JsonValue::String(format!("failed to serialize tool_search output: {err}"))
-                })
-            })
-            .collect();
-        telemetry_preview(&JsonValue::Array(tools).to_string())
-    }
-
     fn success_for_logging(&self) -> bool {
         true
     }
@@ -238,46 +204,6 @@ fn content_items_to_code_mode_result(items: &[FunctionCallOutputContentItem]) ->
             .collect::<Vec<_>>()
             .join("\n"),
     )
-}
-
-fn telemetry_preview(content: &str) -> String {
-    let truncated_slice = take_bytes_at_char_boundary(content, TELEMETRY_PREVIEW_MAX_BYTES);
-    let truncated_by_bytes = truncated_slice.len() < content.len();
-
-    let mut preview = String::new();
-    let mut lines_iter = truncated_slice.lines();
-    for idx in 0..TELEMETRY_PREVIEW_MAX_LINES {
-        match lines_iter.next() {
-            Some(line) => {
-                if idx > 0 {
-                    preview.push('\n');
-                }
-                preview.push_str(line);
-            }
-            None => break,
-        }
-    }
-    let truncated_by_lines = lines_iter.next().is_some();
-
-    if !truncated_by_bytes && !truncated_by_lines {
-        return content.to_string();
-    }
-
-    if preview.len() < truncated_slice.len()
-        && truncated_slice
-            .as_bytes()
-            .get(preview.len())
-            .is_some_and(|byte| *byte == b'\n')
-    {
-        preview.push('\n');
-    }
-
-    if !preview.is_empty() && !preview.ends_with('\n') {
-        preview.push('\n');
-    }
-    preview.push_str(TELEMETRY_PREVIEW_TRUNCATION_NOTICE);
-
-    preview
 }
 
 #[cfg(test)]

@@ -1,7 +1,6 @@
 use codex_context_manager::truncate_function_output_payload;
 use codex_utils_output_truncation::TruncationPolicy;
 use codex_utils_output_truncation::formatted_truncate_text;
-use codex_utils_string::take_bytes_at_char_boundary;
 use command_service_api::resolve_max_tokens;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::mcp::CallToolResult;
@@ -19,10 +18,6 @@ use tool_service_api::ToolName;
 use tool_service_api::ToolOutput;
 use tool_service_api::ToolPayload;
 
-const TELEMETRY_PREVIEW_MAX_BYTES: usize = 2 * 1024;
-const TELEMETRY_PREVIEW_MAX_LINES: usize = 64;
-const TELEMETRY_PREVIEW_TRUNCATION_NOTICE: &str = "[... telemetry preview truncated ...]";
-
 #[derive(Clone, Debug)]
 pub(crate) struct McpToolOutput {
     pub(crate) result: CallToolResult,
@@ -32,15 +27,6 @@ pub(crate) struct McpToolOutput {
 }
 
 impl ToolOutput for McpToolOutput {
-    fn log_preview(&self) -> String {
-        let payload = self.response_payload();
-        let preview = payload.body.to_text().unwrap_or_else(|| {
-            serde_json::to_string(&self.result.content)
-                .unwrap_or_else(|err| format!("failed to serialize mcp result: {err}"))
-        });
-        telemetry_preview(&preview)
-    }
-
     fn success_for_logging(&self) -> bool {
         self.result.success()
     }
@@ -118,12 +104,6 @@ impl FunctionToolOutput {
 }
 
 impl ToolOutput for FunctionToolOutput {
-    fn log_preview(&self) -> String {
-        telemetry_preview(
-            &function_call_output_content_items_to_text(&self.body).unwrap_or_default(),
-        )
-    }
-
     fn success_for_logging(&self) -> bool {
         self.success.unwrap_or(true)
     }
@@ -148,10 +128,6 @@ impl ApplyPatchToolOutput {
 }
 
 impl ToolOutput for ApplyPatchToolOutput {
-    fn log_preview(&self) -> String {
-        telemetry_preview(&self.text)
-    }
-
     fn success_for_logging(&self) -> bool {
         true
     }
@@ -190,10 +166,6 @@ pub(crate) struct ExecCommandToolOutput {
 }
 
 impl ToolOutput for ExecCommandToolOutput {
-    fn log_preview(&self) -> String {
-        telemetry_preview(&self.response_text())
-    }
-
     fn success_for_logging(&self) -> bool {
         true
     }
@@ -363,40 +335,4 @@ fn function_tool_response(
         call_id: call_id.to_string(),
         output: FunctionCallOutputPayload { body, success },
     }
-}
-
-fn telemetry_preview(content: &str) -> String {
-    let truncated_slice = take_bytes_at_char_boundary(content, TELEMETRY_PREVIEW_MAX_BYTES);
-    let truncated_by_bytes = truncated_slice.len() < content.len();
-
-    let mut preview = String::new();
-    let mut lines_iter = truncated_slice.lines();
-    for idx in 0..TELEMETRY_PREVIEW_MAX_LINES {
-        match lines_iter.next() {
-            Some(line) => {
-                if idx > 0 {
-                    preview.push('\n');
-                }
-                preview.push_str(line);
-            }
-            None => break,
-        }
-    }
-    let truncated_by_lines = lines_iter.next().is_some();
-    if !truncated_by_bytes && !truncated_by_lines {
-        return content.to_string();
-    }
-    if preview.len() < truncated_slice.len()
-        && truncated_slice
-            .as_bytes()
-            .get(preview.len())
-            .is_some_and(|byte| *byte == b'\n')
-    {
-        preview.push('\n');
-    }
-    if !preview.is_empty() && !preview.ends_with('\n') {
-        preview.push('\n');
-    }
-    preview.push_str(TELEMETRY_PREVIEW_TRUNCATION_NOTICE);
-    preview
 }
