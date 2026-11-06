@@ -597,11 +597,11 @@ fn test_provider_info() -> ModelProviderInfo {
 }
 
 #[derive(Debug)]
-struct ReplayReasoningProvider {
+struct FullHistoryReasoningProvider {
     inner: SharedModelProvider,
 }
 
-impl ModelProvider for ReplayReasoningProvider {
+impl ModelProvider for FullHistoryReasoningProvider {
     fn info(&self) -> &ModelProviderInfo {
         self.inner.info()
     }
@@ -609,6 +609,7 @@ impl ModelProvider for ReplayReasoningProvider {
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
             replay_reasoning_content: true,
+            requires_full_history: true,
             ..self.inner.capabilities()
         }
     }
@@ -619,6 +620,7 @@ impl ModelProvider for ReplayReasoningProvider {
     ) -> ProviderCapabilities {
         ProviderCapabilities {
             replay_reasoning_content: true,
+            requires_full_history: true,
             ..self.inner.capabilities_for_request_setup(setup)
         }
     }
@@ -647,17 +649,17 @@ impl ModelProvider for ReplayReasoningProvider {
 }
 
 #[derive(Debug, Default)]
-struct ReplayReasoningProviderFactory {
+struct FullHistoryReasoningProviderFactory {
     inner: DefaultModelProviderFactory,
 }
 
-impl ModelProviderFactory for ReplayReasoningProviderFactory {
+impl ModelProviderFactory for FullHistoryReasoningProviderFactory {
     fn create_model_provider(
         &self,
         provider_info: ModelProviderInfo,
         auth_manager: Option<SharedModelProviderAuthManager>,
     ) -> SharedModelProvider {
-        Arc::new(ReplayReasoningProvider {
+        Arc::new(FullHistoryReasoningProvider {
             inner: self
                 .inner
                 .create_model_provider(provider_info, auth_manager),
@@ -670,7 +672,7 @@ impl ModelProviderFactory for ReplayReasoningProviderFactory {
         provider_info: ModelProviderInfo,
         auth_manager: Option<SharedModelProviderAuthManager>,
     ) -> SharedModelProvider {
-        Arc::new(ReplayReasoningProvider {
+        Arc::new(FullHistoryReasoningProvider {
             inner: self.inner.create_model_provider_for_id(
                 provider_id,
                 provider_info,
@@ -713,7 +715,7 @@ fn test_client(websocket: Arc<FakeWebsocketState>) -> ModelClient {
     test_client_with_auth(websocket, None, None)
 }
 
-fn replay_reasoning_test_client(websocket: Arc<FakeWebsocketState>) -> ModelClient {
+fn full_history_reasoning_test_client(websocket: Arc<FakeWebsocketState>) -> ModelClient {
     ModelClient::new(
         None,
         SessionId::new(),
@@ -723,7 +725,7 @@ fn replay_reasoning_test_client(websocket: Arc<FakeWebsocketState>) -> ModelClie
             websocket,
             rotate_auth_on_websocket_connect: None,
         }),
-        Arc::new(ReplayReasoningProviderFactory::default()),
+        Arc::new(FullHistoryReasoningProviderFactory::default()),
         test_provider_info(),
         SessionSource::Exec,
         None,
@@ -929,13 +931,12 @@ async fn prefix_extension_reuses_previous_response_id() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn reasoning_replay_provider_keeps_response_items_in_suffix_and_stale_retry()
--> anyhow::Result<()> {
+async fn openai_tool_round_keeps_previous_response_incremental_suffix() -> anyhow::Result<()> {
     let reasoning = ResponseItem::Reasoning {
         id: "reasoning-1".to_string(),
         summary: Vec::new(),
         content: Some(vec![ReasoningItemContent::ReasoningText {
-            text: "think before tool".to_string(),
+            text: "openai reasoning must not be replayed".to_string(),
         }]),
         encrypted_content: Some("encrypted-reasoning".to_string()),
     };
@@ -948,7 +949,7 @@ async fn reasoning_replay_provider_keeps_response_items_in_suffix_and_stale_retr
     };
     let output = ResponseItem::FunctionCallOutput {
         call_id: "call-1".to_string(),
-        output: protocol::models::FunctionCallOutputPayload::from_text("ok".to_string()),
+        output: protocol::models::FunctionCallOutputPayload::from_text("result".to_string()),
     };
     let first_response = vec![
         Ok(ResponseEvent::OutputItemDone(reasoning.clone())),
@@ -960,8 +961,7 @@ async fn reasoning_replay_provider_keeps_response_items_in_suffix_and_stale_retr
         }),
     ];
     let websocket = FakeWebsocketState::new(vec![first_response, completed_response_items()]);
-    websocket.fail_first_reused_websocket_send();
-    let client = replay_reasoning_test_client(Arc::clone(&websocket));
+    let client = test_client(Arc::clone(&websocket));
     let model_info = test_model_info();
     let telemetry = test_telemetry();
     let mut session = client.new_session();
@@ -973,24 +973,126 @@ async fn reasoning_replay_provider_keeps_response_items_in_suffix_and_stale_retr
         &mut session,
         &model_info,
         &telemetry,
-        vec![first, reasoning.clone(), call.clone(), output.clone()],
+        vec![first, reasoning, call, output.clone()],
     )
     .await?;
 
+    assert_eq!(
+        websocket.requests()[1].previous_response_id.as_deref(),
+        Some("resp_1")
+    );
+    assert_eq!(websocket.request_inputs()[1], vec![output]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn full_history_provider_keeps_all_tool_rounds_and_stale_retry() -> anyhow::Result<()> {
+    let reasoning_1 = ResponseItem::Reasoning {
+        id: "reasoning-1".to_string(),
+        summary: Vec::new(),
+        content: Some(vec![ReasoningItemContent::ReasoningText {
+            text: "think before first tool".to_string(),
+        }]),
+        encrypted_content: Some("encrypted-reasoning-1".to_string()),
+    };
+    let call_1 = ResponseItem::FunctionCall {
+        id: Some("function-1".to_string()),
+        name: "lookup".to_string(),
+        namespace: None,
+        arguments: "{}".to_string(),
+        call_id: "call-1".to_string(),
+    };
+    let output_1 = ResponseItem::FunctionCallOutput {
+        call_id: "call-1".to_string(),
+        output: protocol::models::FunctionCallOutputPayload::from_text("first result".to_string()),
+    };
+    let reasoning_2 = ResponseItem::Reasoning {
+        id: "reasoning-2".to_string(),
+        summary: Vec::new(),
+        content: Some(vec![ReasoningItemContent::ReasoningText {
+            text: "think before second tool".to_string(),
+        }]),
+        encrypted_content: Some("encrypted-reasoning-2".to_string()),
+    };
+    let call_2 = ResponseItem::FunctionCall {
+        id: Some("function-2".to_string()),
+        name: "lookup".to_string(),
+        namespace: None,
+        arguments: "{\"second\":true}".to_string(),
+        call_id: "call-2".to_string(),
+    };
+    let output_2 = ResponseItem::FunctionCallOutput {
+        call_id: "call-2".to_string(),
+        output: protocol::models::FunctionCallOutputPayload::from_text("second result".to_string()),
+    };
+    let first_response = vec![
+        Ok(ResponseEvent::OutputItemDone(reasoning_1.clone())),
+        Ok(ResponseEvent::OutputItemDone(call_1.clone())),
+        Ok(ResponseEvent::Completed {
+            response_id: "resp_1".to_string(),
+            token_usage: None,
+            end_turn: Some(false),
+        }),
+    ];
+    let second_response = vec![
+        Ok(ResponseEvent::OutputItemDone(reasoning_2.clone())),
+        Ok(ResponseEvent::OutputItemDone(call_2.clone())),
+        Ok(ResponseEvent::Completed {
+            response_id: "resp_2".to_string(),
+            token_usage: None,
+            end_turn: Some(false),
+        }),
+    ];
+    let websocket = FakeWebsocketState::new(vec![
+        first_response,
+        second_response,
+        completed_response_items(),
+    ]);
+    websocket.fail_first_reused_websocket_send();
+    let client = full_history_reasoning_test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+    let first = user_message("first");
+
+    stream_with_input(&mut session, &model_info, &telemetry, vec![first.clone()]).await?;
+    session.begin_request_transport();
+    let second_input = vec![
+        first.clone(),
+        reasoning_1.clone(),
+        call_1.clone(),
+        output_1.clone(),
+    ];
+    stream_with_input(&mut session, &model_info, &telemetry, second_input.clone()).await?;
+    session.begin_request_transport();
+    let third_input = vec![
+        first,
+        reasoning_1,
+        call_1,
+        output_1,
+        reasoning_2,
+        call_2,
+        output_2,
+    ];
+    stream_with_input(&mut session, &model_info, &telemetry, third_input.clone()).await?;
+
     let requests = websocket.requests();
     let inputs = websocket.request_inputs();
-    assert_eq!(requests[1].previous_response_id.as_deref(), Some("resp_1"));
+    assert_eq!(requests.len(), 4);
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.previous_response_id.is_none())
+    );
+    assert_eq!(inputs[0], vec![user_message("first")]);
+    assert_eq!(inputs[1], second_input);
     assert_eq!(
-        inputs[1],
-        vec![reasoning.clone(), call.clone(), output.clone()]
+        inputs[2], second_input,
+        "stale websocket retry must rebuild the same full request"
     );
     assert_eq!(
-        requests[2].previous_response_id, None,
-        "stale websocket retry must rebuild a full request"
-    );
-    assert_eq!(
-        inputs[2],
-        vec![user_message("first"), reasoning, call, output,]
+        inputs[3], third_input,
+        "later tool rounds must retain every prior reasoning/call/output item"
     );
     Ok(())
 }

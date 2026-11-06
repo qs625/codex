@@ -35,6 +35,8 @@ pub struct ProviderCapabilities {
     pub freeform_exec_tool: bool,
     /// Whether Responses requests must replay model-emitted plaintext reasoning content.
     pub replay_reasoning_content: bool,
+    /// Whether Responses WebSocket requests must send the complete model-visible history.
+    pub requires_full_history: bool,
     /// Whether the provider route supports the hosted Responses API
     /// `image_generation` authorization and metering contract.
     pub image_generation: bool,
@@ -50,6 +52,7 @@ impl Default for ProviderCapabilities {
             namespace_tools: true,
             freeform_exec_tool: true,
             replay_reasoning_content: false,
+            requires_full_history: false,
             image_generation: true,
             standalone_image_generation: false,
             hosted_web_search: HostedWebSearchCapability::Available,

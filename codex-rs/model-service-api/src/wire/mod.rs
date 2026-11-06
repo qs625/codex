@@ -32,6 +32,8 @@ use std::task::Poll;
 use std::time::Duration;
 use transport_client_types::RequestTelemetry;
 
+use crate::ProviderCapabilities;
+
 mod api_bridge;
 mod arc_monitor;
 mod error;
@@ -852,6 +854,7 @@ pub struct ResponsesApiRequest {
 pub struct FinalizedResponsesApiRequest {
     request: ResponsesApiRequest,
     replay_reasoning_content: bool,
+    requires_full_history: bool,
 }
 
 pub struct FinalizedResponsesInputSuffix {
@@ -883,6 +886,20 @@ impl FinalizedResponsesApiRequest {
         Self {
             request,
             replay_reasoning_content,
+            requires_full_history: false,
+        }
+    }
+
+    pub fn finalize_with_provider_capabilities(
+        mut request: ResponsesApiRequest,
+        capabilities: ProviderCapabilities,
+    ) -> Self {
+        make_responses_input_items_compatible(&mut request.input, &mut request.input_sources);
+        assert_eq!(request.input.len(), request.input_sources.len());
+        Self {
+            request,
+            replay_reasoning_content: capabilities.replay_reasoning_content,
+            requires_full_history: capabilities.requires_full_history,
         }
     }
 
@@ -900,6 +917,10 @@ impl FinalizedResponsesApiRequest {
 
     pub fn replay_reasoning_content(&self) -> bool {
         self.replay_reasoning_content
+    }
+
+    pub fn requires_full_history(&self) -> bool {
+        self.requires_full_history
     }
 
     pub fn input_suffix(&self, start: usize) -> Option<FinalizedResponsesInputSuffix> {
@@ -1368,14 +1389,20 @@ mod tests {
 
     #[test]
     fn finalized_requests_shape_reasoning_for_provider_contract() {
-        let deepseek = FinalizedResponsesApiRequest::finalize_with_reasoning_content_replay(
+        let deepseek = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(
             responses_request(vec![reasoning_text("deepseek reasoning")]),
-            true,
+            ProviderCapabilities {
+                replay_reasoning_content: true,
+                requires_full_history: true,
+                ..ProviderCapabilities::default()
+            },
         );
         let openai = FinalizedResponsesApiRequest::finalize(responses_request(vec![
             reasoning_text("openai reasoning"),
         ]));
 
+        assert!(deepseek.requires_full_history());
+        assert!(!openai.requires_full_history());
         let deepseek_json = serde_json::to_value(deepseek).expect("serialize deepseek request");
         let openai_json = serde_json::to_value(openai).expect("serialize openai request");
 
@@ -1387,7 +1414,7 @@ mod tests {
     }
 
     #[test]
-    fn deepseek_websocket_previous_response_suffix_replays_reasoning_text() {
+    fn reasoning_replay_shaping_applies_to_explicit_websocket_suffix() {
         let reasoning = reasoning_text("suffix reasoning");
         let tool_call = ResponseItem::FunctionCall {
             id: None,
