@@ -57,6 +57,7 @@ import {
   consumeSubmittedComposerDraft,
   getComposerDraft,
   isClearComposerCommand,
+  isCompactComposerCommand,
   parseGoalComposerCommand,
   removeConversationAnnotationSnapshot,
   updateComposerDraft,
@@ -2069,6 +2070,19 @@ function App() {
     }
     if (isClearComposerCommand(draftToSend)) {
       await clearCurrentRootSession();
+      return;
+    }
+    if (isCompactComposerCommand(draftToSend)) {
+      setIsSending(true);
+      setError(null);
+      try {
+        await window.codexDesktop.compactThread(threadId);
+        consumeSubmittedComposerDraftForThread(threadId, draftToSend);
+      } catch (compactError) {
+        setError(toErrorMessage(compactError));
+      } finally {
+        setIsSending(false);
+      }
       return;
     }
     const goalCommand = parseGoalComposerCommand(draftToSend);

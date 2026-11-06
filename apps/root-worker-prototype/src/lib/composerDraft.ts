@@ -272,6 +272,15 @@ export function isClearComposerCommand(draft: ComposerDraft) {
   );
 }
 
+export function isCompactComposerCommand(draft: ComposerDraft) {
+  return (
+    draft.text.trim() === "/compact" &&
+    draft.skills.length === 0 &&
+    draft.images.length === 0 &&
+    (draft.annotations?.length ?? 0) === 0
+  );
+}
+
 export function isGoalCancelComposerCommand(draft: ComposerDraft) {
   return parseGoalComposerCommand(draft)?.type === "clear";
 }

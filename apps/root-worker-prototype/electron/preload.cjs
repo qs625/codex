@@ -72,7 +72,7 @@ const invokeChannels = {
       cancelAccountLogin listAgentTypes listThreadProviders selectProjectDirectory
       listSkills listWorkflows createThread getSelfProject startSelfCommand
       archiveThread deleteAgent setThreadRunConfig subscribeThread
-      unsubscribeThread getThreadGoal setThreadGoal clearThreadGoal
+      unsubscribeThread compactThread getThreadGoal setThreadGoal clearThreadGoal
       reportRendererContext reportRendererFatal reportRendererHealthy
       retryRendererCrash openRendererSafeEntry
       listLocalDirectory readLocalFile writeLocalFile readLocalImage
