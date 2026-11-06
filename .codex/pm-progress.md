@@ -52,16 +52,17 @@ separately below. Full evidence, migration history and isolated test limitations
   validation: preserve triggers/manual-auto/provider recovery/history/token liveness
   commit: none
 
-- id: `network-proxy-api-boundary-audit`
+- id: `network-policy-request-single-dto`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: network-proxy-api and direct adapters/callers
+  files: network-proxy-api/lib.rs, network-proxy lib/network_policy/http_proxy/socks5
   base_commit: `df1a6ed97`
-  status: auditing
-  next_action: historical exclusion check and API/duplicate authority inventory
+  status: implementing_review
+  next_action: retire duplicate RequestArgs/new/reexports, direct Request literals;
+    fixed review then API/policy tests, debug app-server and exact inventory/diff
   validation: preserve auth/approval/host safety gates, environment and proxy lifecycle
   commit: none
 
