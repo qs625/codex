@@ -58,16 +58,17 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `network-policy-request-single-dto`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/network-policy-request-authority`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: network-proxy-api/lib.rs, network-proxy lib/network_policy/http_proxy/socks5
   base_commit: `df1a6ed97`
-  status: implementing_review
-  next_action: retire duplicate RequestArgs/new/reexports, direct Request literals;
-    fixed review then API/policy tests, debug app-server and exact inventory/diff
+  status: pending_capsule_delivery
+  next_action: canonical batch delivery with search/compact cleanup
   validation: preserve auth/approval/host safety gates, environment and proxy lifecycle
-  commit: none
+  commit: `28282b3d8` (merged main)
+  validation_result: fixed review PASS; API11/policy7 tests, debug app-server,
+    diff/old symbol inventory PASS; HTTP/SOCKS compile coverage only
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
