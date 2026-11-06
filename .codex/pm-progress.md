@@ -29,16 +29,17 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `search-unused-match-index`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: owner dedicated cleanup branch
+  branch: `cleanup/retire-search-match-index`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: renderer lib conversationSearch.ts
   base_commit: `df1a6ed97`
-  status: implementing_review
-  next_action: delete unused duplicate matchIndex member/construction;
-    fixed review then focused tests/tsc/Vite
+  status: pending_capsule_delivery
+  next_action: batch with compact/network DTO cleanup
   validation: preserve search inputs/reference identity/history display context and order
-  commit: none
+  commit: `d372b3c8f` (merged main)
+  validation_result: fixed review PASS; 4 focused files PASS (case count not
+    retained due output truncation), tsc/Vite/diff/zero old symbol PASS
 
 - id: `compact-unused-memory-dto-cluster`
   owner: `owner_dev_2`
