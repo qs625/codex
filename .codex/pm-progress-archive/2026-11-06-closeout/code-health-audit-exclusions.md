@@ -308,3 +308,30 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
 
 仅晋升FileMetadata/ReadDirectoryEntry与exec wire同形DTO簇及四条往返转换；
 独立app-server wire/schema、请求验证、错误映射和sandbox gate不在scope。
+
+第十六轮 links/exec outputs/git metadata（dd5a41148）：
+
+- filePreviewBrowser.ts全部helpers/导出有consumer；语言/path/displayPath识别、
+  安全localDocument URL与loading/error/git-diff显隐条件保留。controller
+  当前执行结果ignored/unavailable/url与展示eligibility不同，不合并owner。
+  markdown.tsx activation modifier与target eligibility是两个输入域；
+  local callback/HTTP callback/desktop错误诊断/window fallback均有consumer，
+  异步失败后的local路径不得进入window.open。browserUrl Round115与local
+  Markdown image历史NO-GO未重开，已私有化类型不重复立项。
+- exec文件内容为Vec bytes↔dataBase64真实转换；提前改为ByteChunk会改变decode
+  时点和InvalidData/invalid-request诊断。四空响应{}不等于unit的null，
+  helper各expect核验不同operation tag。无同形domain DTO可统一，不为合并
+  空struct名立项。HTTP输出已复用唯一protocol DTO；HeaderMap/Vec保重复header、
+  name/value校验与非UTF8处理，buffered/stream/type-erased API和RMCP SSE/
+  auth/content-type转换有真实职责，错误映射不删。请求/恢复状态机不进入。
+- git-info collect与turn metadata采集字段/时点不同；origin URL与完整fetch
+  remote map、dirty快照不能当重复authority。Git启动/I/O/timeout/nonzero/
+  UTF8/detached/unborn的best-effort Option/Vec语义保留。URL/SCP/GitHub/GHE
+  remote归一化有真实consumer；root同步遍历与ExecutorFileSystem trust输入域
+  不同，gitdir/worktrees/common repo解析不能删除。旧get_git_remote_urls
+  零caller wrapper早已退休，page-local listing dedup不重开。GitInfo与host
+  ApiGitInfo为typed GitSha/String/字段命名真实schema投影，不跨persistence合一。
+
+本轮七个具体模块/职责均NO-GO；三owner始末tracked clean，无源码/测试/
+build/cache/worktree改动，无reviewer唤醒。PM抽查wire/Markdown/trust关键实现。
+无实施候选，不以微型inline、少次predicate或新增通用helper凑数。
