@@ -171,30 +171,6 @@ impl WorkflowService {
             thread_runtime,
         }
     }
-
-    pub fn with_run_manager(
-        workflow_runs: Arc<WorkflowRunManager>,
-        thread_runtime: Weak<dyn WorkflowThreadRuntime>,
-    ) -> Self {
-        Self {
-            workflow_runs,
-            thread_runtime,
-        }
-    }
-
-    pub fn with_run_controller(
-        workflow_runs: Arc<dyn WorkflowRunController>,
-        thread_runtime: Weak<dyn WorkflowThreadRuntime>,
-    ) -> Self {
-        Self {
-            workflow_runs,
-            thread_runtime,
-        }
-    }
-
-    fn thread_runtime(&self) -> Result<Weak<dyn WorkflowThreadRuntime>, String> {
-        Ok(self.thread_runtime.clone())
-    }
 }
 
 impl WorkflowApi for WorkflowService {
@@ -229,7 +205,7 @@ impl WorkflowApi for WorkflowService {
             let workflow_id = args.workflow().map(str::to_string)?;
             let registry = load_registry(context.discovery());
             let updates = self.workflow_runs.subscribe();
-            let thread_runtime = self.thread_runtime()?;
+            let thread_runtime = self.thread_runtime.clone();
             let bridge = Arc::new(ThreadWorkflowRuntimeBridge::new(
                 thread_runtime.clone(),
                 context.turn(),
@@ -275,7 +251,7 @@ impl WorkflowApi for WorkflowService {
         Box::pin(async move {
             let run_id = args.run_id().map(str::to_string)?;
             let updates = self.workflow_runs.subscribe();
-            let thread_runtime = self.thread_runtime()?;
+            let thread_runtime = self.thread_runtime.clone();
             let bridge = Arc::new(ThreadWorkflowRuntimeBridge::new(
                 thread_runtime.clone(),
                 context.turn(),
@@ -309,7 +285,7 @@ impl WorkflowApi for WorkflowService {
         Box::pin(async move {
             let run_id = args.run_id().map(str::to_string)?;
             let run = self.workflow_runs.abort(&run_id, args.reason).await?;
-            ThreadWorkflowProgressSink::new(self.thread_runtime()?, context.turn())
+            ThreadWorkflowProgressSink::new(self.thread_runtime.clone(), context.turn())
                 .record_workflow_progress(
                     &run.run_id,
                     &run.workflow.id,
