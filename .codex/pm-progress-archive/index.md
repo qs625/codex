@@ -21,3 +21,4 @@
 - [2026-11-06-closeout/code-health-batch-one.md](2026-11-06-closeout/code-health-batch-one.md)：持续清理首批实现、review、验证、完整 Capsule 与安装态证据。
 - [2026-11-06-closeout/code-health-audit-exclusions.md](2026-11-06-closeout/code-health-audit-exclusions.md)：首轮排除项及稳定 Launcher 交付边界。
 - [2026-11-06-closeout/fixed-writer-verification.md](2026-11-06-closeout/fixed-writer-verification.md)：Done 线程 fixed-writer 重启及重复重启验收。
+- [2026-11-06-closeout/code-health-batch-two.md](2026-11-06-closeout/code-health-batch-two.md)：单次工具分类、core-op preflight 去重及六Done安装验收。

@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-首批前端解析去重与 MCP authority 收窄已安装生效；准备同步 checkout 后
-进入下一轮有界审计。model-service/config 首轮无候选，排除证据已归档。
+两批四项清理均已安装生效，无待交付代码。审计排除证据已归档；
+同步 checkout 后继续从真实重复authority/旧路径选择后续有界批次。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
@@ -13,46 +13,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule f0064725, source 24552f33a.
+remain included in complete signed Capsule b9a6a444, source 617e5c9bb.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548481, payload 51879,
-app-server 51890, lastDiagnostic None for this different-release activation.
+abort counts. Active /self resumes. Latest control 548484, payload 57249,
+app-server 57273, lastDiagnostic None for this different-release activation.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `code-health-core-op-preflight`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/core-op-single-lookup`
-  task_type: behavior_preserving_refactor
-  depends_on: none
-  files: thread_processor/ops.rs and minimal existing regression coverage
-  base_commit: `1fc5c1105`
-  status: dispatched
-  next_action: 删除submit_core_op重复loaded preflight；保留external能力门禁、
-    command真实lookup及同一ThreadNotFound映射，先核实trace无业务副作用。
-  validation: PM已核验manager真正lookup；固定review PASS后focused验证和
-    debug app-server build，保留missing/native/external错误顺序与提交次数。
-  commit: none
-
-- id: `code-health-tool-boundary-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/single-tool-domain-routing`
-  task_type: behavior_preserving_refactor
-  depends_on: none
-  files: tool-service lib.rs, domains/mod.rs and necessary existing tests
-  base_commit: `d7a9cd518`
-  status: merged_pending_capsule_delivery
-  pending_capsule_delivery: true
-  next_action: 与core-op重复preflight清理同批完整Capsule交付。
-  validation: 固定review PASS；真实进程1test/3case（workflow_list、
-    update_plan、unknown）和debug app-server build PASS；既有spec排序
-    测试PASS但不冒称dispatch覆盖。生产净删20行，无旧route caller。
-  commit: `29be42a07835c4491b4aedcba48223aae874e470`, merge `9a793c28c`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -169,17 +138,22 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-- 当前首批清理 release `f0064725…` / source `24552f33a`，前端 `1e92ffe5a`
+- 当前 release `b9a6a444…` / source `617e5c9bb`，第二批 `29be42a07`、
+  `a7c1995da` 已安装，无 pending Capsule。review、routing实际进程三出口、
+  core-op四个精确用例、debug/full build、签名/manifest hash/进程、安装态
+  workflow与普通工具、console0、active goal以及六Done不变均通过：
+  `pm-progress-archive/2026-11-06-closeout/code-health-batch-two.md`。
+- 首批清理（前一 release `f0064725…` / source `24552f33a`），前端 `1e92ffe5a`
   与后端 `cb193f991` 均已生效，无 pending Capsule。独立 review、前端
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述 f0064725 为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述 b9a6a444 为准。
 
-- previous release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
-- previous manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
+- historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
+- historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
 - Earlier exec/annotation/catalog installation evidence below is retained from
-  the preceding 0614e82f release; all remain included in current c422957f.
+  the preceding 0614e82f release; all remain included in current b9a6a444.
 - canonical full producer and deep/strict signature verification passed.
 - restart tool returned aborted across process handoff; post-restart control
   revision `548462`, selected/current/directChild agree, PID `22509`,
@@ -204,8 +178,8 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Checkout and Asset Safety
 
-- 三个 dev 已 clean fast-forward 到 `d7a9cd518`，下一轮只读审计已派发；
-  unique untracked assets 全部保留。
+- 本批实现均已提交/merge，三个 dev 即将 clean fast-forward 到本次交付
+  文档checkpoint；没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
   wider chronology/DTO/drawer proposal is historical, not approved scope.
