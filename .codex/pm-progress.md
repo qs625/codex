@@ -34,9 +34,12 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs (visibility only)
   base_commit: `67586f46a`
+  pending_sync_from_main: true; active uncommitted guardian repair retained,
+    sync after commit/acceptance or explicit repair closure
   status: investigating_new_failure
   next_action: static review PASS; exact test now reaches review but TimedOut
-    instead of Denied (97.23s). Read-only trace HTTP/child lifecycle before more edits.
+    instead of Denied (97.23s). Authorized minimal method/path/count diagnostic
+    before unchanged assertion; fixed review then exact single rerun.
   validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
   commit: none
   validation_result: target 0 passed/1 failed, HTTP single_request not reached;
