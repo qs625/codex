@@ -35,3 +35,4 @@
 - [2026-11-06-closeout/metrics-worker-contract-cleanup.md](2026-11-06-closeout/metrics-worker-contract-cleanup.md)：无caller histogram便利入口删除、必有worker contract收窄、3项测试与完整Capsule安装验收，六Done精确基线不变。
 - [2026-11-06-closeout/settings-guardian-rollout-cleanup.md](2026-11-06-closeout/settings-guardian-rollout-cleanup.md)：设置旧快照、guardian死入口与rollout别名53行删除，67通过/1 fixture前置失败、完整Capsule验收与六Done不变。
 - [2026-11-06-closeout/hooks-permissions-authority-cleanup.md](2026-11-06-closeout/hooks-permissions-authority-cleanup.md)：hooks顺序API收窄与permissions请求定义统一，96通过/1基线同样失败，完整Capsule与六Done不变。
+- [2026-11-06-closeout/exec-approval-regression-fixture.md](2026-11-06-closeout/exec-approval-regression-fixture.md)：恢复真实ToolService权限拒绝回归，严格1+82测试与debug build通过；纯测试无重启。

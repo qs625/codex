@@ -256,6 +256,7 @@
 - context-window overflow recovery 现在采用 suffix-staged compact：普通请求实际 `ContextWindowExceeded` 后，runtime 临时从 in-memory model-visible history 尾部 staged 最新 suffix item(s)，对剩余 prefix 做 compact；若 compact 仍 overflow 则扩大 suffix，compact 成功后把 suffix 原样接回 replacement history 再 retry 普通请求。该过程不能删除 persisted history，不能重复持久化/展示 suffix；`CompactedItem.visible_replacement_history_len` 用于让 reload history 保留 suffix，但 compact detail 只展示 compacted prefix。当前单条用户输入本身超窗仍是明确的 current-input-too-large 例外。
 
 ## Validation Defaults
+- thread-service裸Session测试fixture可注入DisabledToolServiceForTests，不能据其dispatch失败宣称验证了生产权限gate。需要真实dispatch的用例应显式接线真实ToolService并保留严格拒绝/后续活性断言。Arc::get_mut还要求无Weak；生产self Weak应在正确构造阶段接线，不为测试删除真实ownership或用make_mut绕过。
 - 默认只做最小必要验证，不默认运行全量 `cargo test`、广域 `just fix`、snapshot、schema 或 lockfile workflow。
 - 涉及 app-server、runtime、protocol 或 root-worker 后端启动路径时，默认在 `codex-rs/` 下运行 `cargo build -p app-server --bin app-server`。
 - 只有确实改到 CLI/TUI 或 CLI app-server 包装时，才增加 `cargo build -p codex-cli`。

@@ -34,26 +34,13 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs (visibility only)
   base_commit: `67586f46a`
-  status: implementing_review
-  next_action: reuse construction-time config helper, locally wire turn Weak;
-    fixed review then exact HTTP rejection and adjacent/helper regressions/debug build
+  status: investigating_new_failure
+  next_action: static review PASS; exact test now reaches review but TimedOut
+    instead of Denied (97.23s). Read-only trace HTTP/child lifecycle before more edits.
   validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
   commit: none
-
-- id: `exec-permission-test-dispatch-investigation`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: owner dedicated test repair branch
-  task_type: test_fixture_repair
-  depends_on: none
-  files: session/tests/context_and_history.rs target test only
-  base_commit: `67586f46a`
-  status: implementing_review
-  next_action: locally assemble real ToolService and Weak bindings; fixed review
-    then exact rejection/grants/manager regression, permissions tests/debug build
-  validation: preserve rejection text/granted permissions and subsequent manager assertion;
-    baseline failure confirmed, no permissive assertion or bypass
-  commit: none
+  validation_result: target 0 passed/1 failed, HTTP single_request not reached;
+    remaining regressions/build paused; two-file uncommitted repair preserved
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
