@@ -27,18 +27,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `code-health-round17-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev/dev-2/dev-3
-  branch: current synced owner branches; read-only
-  task_type: code_health_audit
+- id: `conversation-json-authority`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/conversation-json-authority
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: at most 2–3 modules each; frontend formatting projections,
-    analytics API, rollout-trace/session-telemetry read-only output
+  files: conversationFormatting.ts
   base_commit: `4e3c7d4d5`
-  status: auditing
-  next_action: historical exclusion and caller/failure inventory, GO/NO-GO
-  validation: read-only, no build/cache/state-machine changes
+  status: implementing_review
+  next_action: delete duplicate private formatUnknownValue; reuse safeJson
+  validation: fixed review then conversation/tool tests, tsc/Vite; preserve fallback
+  commit: none
+
+- id: `analytics-facts-authority`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/analytics-facts-authority
+  task_type: behavior_preserving_code_health
+  depends_on: none
+  files: analytics facts.rs/api_sink.rs; necessary existing bridge test location
+  base_commit: `4e3c7d4d5`
+  status: implementing_review
+  next_action: API reexport16 types; delete complete From/Vec conversion cluster
+  validation: fixed review then owning analytics/real API bridge tests/debug build;
+    queue/reducer/event schema/times/Guardian mapping excluded
+  commit: none
+
+- id: `telemetry-identity-clones`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/telemetry-identity-clones
+  task_type: behavior_preserving_code_health
+  depends_on: none
+  files: model-service client/mod.rs and telemetry.rs; adapter contract if needed
+  base_commit: `4e3c7d4d5`
+  status: implementing_review
+  next_action: delete two same-type clone helpers; pass original borrowed events
+  validation: fixed review then adapter Some/None/duration, focused telemetry/debug;
+    parser/errors/provider/recovery/sampling unchanged
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
