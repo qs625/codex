@@ -2,6 +2,10 @@
 
 ## Current Priority
 
+User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
+首轮只读审计已并行派发，基线 main `8c5cbd5c6`，三个 dev tracked clean
+并已 fast-forward；保留全部 untracked 资产。审计回报后再确定有界实现 brief。
+
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
 Design review PASS never substitutes for explicit user design approval.
@@ -99,15 +103,43 @@ do not claim a diagnostic-free restart.
 
 ## Active Queue
 
+- id: `code-health-frontend-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch (read-only audit)
+  task_type: refactor_discovery
+  depends_on: none
+  files: root-worker TypeScript caller/validation/error boundaries
+  base_commit: `8c5cbd5c6`
+  status: dispatched
+  next_action: propose 1–2 coherent deletion/narrowing tranches with ownership,
+    invariants, caller evidence and focused regression matrix; no implementation yet.
+  validation: no Cargo/build during discovery; independent review before later Rust checks.
+  commit: none
+
+- id: `code-health-backend-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch (read-only audit)
+  task_type: refactor_discovery
+  depends_on: none
+  files: app-server provider-neutral request/event boundaries
+  base_commit: `8c5cbd5c6`
+  status: dispatched
+  next_action: propose 1–2 coherent tranches; avoid restart/goal and Launcher hotspots.
+  validation: prove redundant checks via authority/types/callers, preserve error
+    observability and liveness; no implementation/Cargo yet.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
-  owner: PM
-  checkout: canonical read-only
-  branch: main
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch (read-only audit)
   task_type: investigation
   depends_on: controlled same-release restart
   files: runtime-launcher supervisor and existing logs
   base_commit: `c999b2ace`
-  status: queued
+  status: dispatched
   next_action: classify exit-status-0 retry at 16:35:41.681Z; current payload
     stable and recovery succeeded. No repeat restart or product change yet.
   validation: user-requested repeat reproduces supervisor_retry/exit-status-0

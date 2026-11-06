@@ -1,6 +1,7 @@
 # User Preferences
 
 ## Stable Preferences
+- 用户要求以持续 active goal 推进代码清理优化，重点减少冗余防御编程、重复校验和复杂错误处理。以真实调用链、类型保证和状态 ownership 证明可删除性；保留外部边界校验、必要诊断与自动恢复活性，不将错误吞掉或用 panic 替代正常错误。按有界 tranche 持续审计、独立 review、验证和交付。
 - 自动 Compact 的正常阈值优先使用模型服务端或显式模型配置返回的正数 `auto_compact_token_limit`，该字段本身就是绝对触发 token 数，不再额外乘比例；字段缺失时才使用 `ceil(model context_window × model_auto_compact_ratio)`，默认比例为 90%。manual Compact 与真正的 context-window exceeded recovery 仍是独立安全路径。
 - Computer Use 的 persistent virtual cursor overlay 应持续绑定并发布在 exact target window 的紧邻上层，不以目标 app/window 是否 frontmost 为绘制门槛；后台时由 macOS 正常窗口层级自然遮挡，用户切回目标 app/window 后无需新 action 自动看到最后逻辑位置。不得自动 activate/raise、使用全局置顶 overlay、移动真实系统鼠标或走坐标 fallback。
 - Morpheus 自身源码的主 checkout 固定为 `~/.morpheus/source_workspace`；普通开发 worktree 固定使用相邻的 `source_workspace-dev`、`source_workspace-dev-2`、`source_workspace-dev-3`，后续构建也从这套 checkout 执行，不再使用 `~/Projects/my-codex*`。
