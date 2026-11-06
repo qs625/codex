@@ -26,30 +26,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `workflow-adapter-cleanup-audit`
+- id: `workflow-unused-constructors-accessor`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: workflow-api/workflow adapters and direct callers
+  files: workflow/src/service.rs
   base_commit: `798ca4dec`
-  status: auditing
-  next_action: identify dead entry or redundant conversion; proposal before implementation
-  validation: preserve cwd discovery, schema and durable waiting/recovery; no Cargo yet
-  commit: none
-
-- id: `skills-boundary-cleanup-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
-  depends_on: none
-  files: skills crate loading/parsing and direct callers
-  base_commit: `798ca4dec`
-  status: auditing
-  next_action: identify duplicate normalization or unused API; proposal first
-  validation: preserve external validation/diagnostics/instruction budget/permissions
+  status: implementing
+  next_action: delete two unused constructors and infallible Result accessor; fixed
+    review before service tests, existing adapter smoke if runnable, debug build
+  validation: direct Weak clones preserve deferred bridge upgrade/typed unsupported
+    and best-effort progress; no schema/discovery/durable waiting/recovery changes
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

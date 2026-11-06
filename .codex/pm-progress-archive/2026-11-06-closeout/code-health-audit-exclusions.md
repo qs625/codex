@@ -138,3 +138,18 @@ file、voice 入口均有直接生产调用，未扩审其内部语义。
 
 无修改/测试/reviewer。manual reattach 已删除；未来只有新产品入口删除
 证据再对具体 capability 重开全链审计，不重复无目标扫 preload。
+
+第五轮 skills 边界（798ca4dec，固定 dev2，只读 NO-GO）：
+
+- skills crate 是嵌入资源安装，skill-service 持发现/解析/cache，
+  skill-service-api 持选择/正文读取，thread-service 消费并记录交接事实。
+  公共安装/cache root、manager/API入口均有真实caller。
+- config-key 与 cwd/force_reload缓存的来源不同，已共享 build_skill_outcome；
+  不直接互调。canonicalize对root/skill/script/workdir不同输入负责，不能
+  假设早先归一化足够或加标记/cache忽略symlink/不存在路径fallback。
+- 必填frontmatter验证硬错误与optional metadata warning/drop不同；
+  执行时per-skill filesystem重新读正文不等于重复frontmatter解析。
+- first-wins保留skill/root/fs映射一致，显式mention歧义/结构化path与
+  implicit命令识别不同；不丢skill scope/path/plugin的analytics事实。
+
+无源码/测试/reviewer变动；只有新contract/caller/profile证据再重开。
