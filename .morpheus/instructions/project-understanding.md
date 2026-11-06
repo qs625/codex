@@ -43,6 +43,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Session teardown 复用共享 abort 主体，但必须禁止其尾部启动 pending work；普通 interrupt 仍需保留 pending continuation。关闭原因、typed abort、goal pause 与 restart gate/barrier 不应为此改变。该边界不等于全局排除所有并发启动。
 - Workspace drag 的 raw kind-only 历史输入与 JSON concrete/active descriptor 不是同一身份事实：raw 表示可绑定的无ID占位，不能为通过类型检查直接补成truthy `"active"`。具体Browser/Terminal ID由其状态owner提供；return-to-panel无ID时只保留面板切换/展开，不关闭workspace tab或发布无效focus。兼容输入类型在浏览器边界如实表达，下游不重复上游已完成的空值归一化。
 - Renderer 的本地 `Thread` 是包含 runtime run-config overlay 的 view，不等于 generated wire `Thread`；现有 provider-neutral selection 可以在 view 中为 null。后端/持久化 `modelProvider` 仍为 string，setThreadRunConfig 仍拒绝缺失 provider。修复前端类型必须如实表达 overlay，不得顺带放宽 wire、改变 selection 发布来源或删除即时发送所需 override。
 - 当前 installedArtifactUpdate 只生产并激活 payload Capsule，不更新正在运行的稳定外壳 Launcher。Host↔Launcher 进程 contract 改动必须核对新旧 Launcher/payload（含 external previous 和 Seed）兼容性；合法外壳更新使用完整 App/DMG 生产及明确安装/旧 Launcher 会话退出边界，不能原位替换签名 bundle 二进制或把仅新 Capsule 生效称为 Launcher 修复已安装。registered payload 及 release 未变本身不能区分受控退出与真实异常，不能因此吞掉 exit0 诊断或移除异常重启 backoff。

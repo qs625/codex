@@ -24,21 +24,8 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `shutdown-pending-work-restart`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `fix/shutdown-pending-work-restart`
-  task_type: bounded_runtime_bug_validation
-  depends_on: none
-  files: thread-service shutdown/task abort ownership and focused regressions
-  base_commit: `a69836581`
-  status: dispatched
-  next_action: 源码发现normal shutdown/channel-close abort后可能重启pending
-    work再teardown。先设计/回归proposal独立review，再动态精确复现，
-    证据充分后修复；保留非shutdown pending活性与restart barrier。
-  validation: 旧缺TurnAborted已证伪并归档submission-close-audit.md；
-    新候选尚未动态复现，不宣称已证实。禁止新状态机/换reason/伪造abort。
-  commit: none
+Shutdown pending-work fix installed-effective; no follow-up action.
+Evidence: `pm-progress-archive/2026-11-06-closeout/shutdown-pending-work-delivery.md`.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
