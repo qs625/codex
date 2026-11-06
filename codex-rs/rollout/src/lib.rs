@@ -31,7 +31,6 @@ pub static INTERACTIVE_SESSION_SOURCES: LazyLock<Vec<SessionSource>> = LazyLock:
     ]
 });
 
-pub use config::Config;
 pub use config::RolloutConfig;
 pub use config::RolloutConfigView;
 pub use layout::rollout_container_path;
