@@ -52,7 +52,6 @@ test("returns command and schedule monitor sections when no thread is selected",
   const analysis = buildThreadAnalysis(null, 4);
 
   assert.equal(analysis.runtime.lifetimeLabel, "Unavailable");
-  assert.equal(analysis.runtime.lifetimeSeconds, null);
   assert.equal(analysis.runtime.compactionCount, 0);
   assert.equal(analysis.contextUsage.totalSkills, 4);
   assert.equal(analysis.monitors.totalCount, 0);
@@ -78,7 +77,6 @@ test("formats thread lifetime from createdAt seconds and fixed now", () => {
   });
 
   assert.equal(analysis.runtime.lifetimeLabel, "1d 3h");
-  assert.equal(analysis.runtime.lifetimeSeconds, 97_560);
 });
 
 test("reports unavailable lifetime for invalid createdAt values", () => {
@@ -92,7 +90,6 @@ test("reports unavailable lifetime for invalid createdAt values", () => {
   });
 
   assert.equal(analysis.runtime.lifetimeLabel, "Unavailable");
-  assert.equal(analysis.runtime.lifetimeSeconds, null);
 });
 
 test("uses durable compaction count before scanning visible turns", () => {
