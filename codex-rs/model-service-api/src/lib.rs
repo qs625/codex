@@ -769,6 +769,9 @@ pub type SharedModelsManager = Arc<dyn ModelsManager>;
 /// model selection, and creation of resolved model clients. Callers should use
 /// this API instead of directly coordinating manager/provider/client layers.
 pub trait ModelServiceApi: Send + Sync {
+    /// Return the provider ID that owns the active model catalog.
+    fn model_catalog_provider_id(&self) -> &str;
+
     /// List currently available models.
     fn list_models(
         &self,

@@ -76,24 +76,25 @@ fn add_active_configured_model(models: &mut Vec<Model>, config: &Config, model: 
     if let Some(model_option) = config.model_options.iter().find(|model_option| {
         model_option.provider == config.model_provider_id && model_option.model == model
     }) {
-        let model = configured_model_from_option(
-            ConfiguredModelOptionView {
-                provider_id: &model_option.provider,
-                model: &model_option.model,
-                max_context_window: model_option.max_context_window,
-                context_window: model_option.context_window,
-                auto_compact_token_limit: model_option.auto_compact_token_limit,
-            },
-            config.model_reasoning_effort,
-            configured_model_description(provider_name.as_deref()),
-        );
-        if let Some(existing) = models
-            .iter_mut()
-            .find(|entry| same_provider_model(entry, &model))
-        {
-            *existing = model;
+        let option = ConfiguredModelOptionView {
+            provider_id: &model_option.provider,
+            model: &model_option.model,
+            max_context_window: model_option.max_context_window,
+            context_window: model_option.context_window,
+            auto_compact_token_limit: model_option.auto_compact_token_limit,
+        };
+        let description = configured_model_description(provider_name.as_deref());
+        if let Some(existing) = models.iter_mut().find(|entry| {
+            entry.model == option.model
+                && entry.model_provider.as_deref() == Some(option.provider_id)
+        }) {
+            apply_configured_model_option_overrides(existing, option, description);
         } else {
-            models.push(model);
+            models.push(configured_model_from_option(
+                option,
+                config.model_reasoning_effort,
+                description,
+            ));
         }
         return;
     }
@@ -124,25 +125,50 @@ fn add_configured_model_options(models: &mut Vec<Model>, config: &Config) {
         }
         let provider = config.model_providers.get(&model_option.provider);
         let provider_name = provider.and_then(|provider| configured_provider_name(&provider.name));
-        let model = configured_model_from_option(
-            ConfiguredModelOptionView {
-                provider_id: &model_option.provider,
-                model: &model_option.model,
-                max_context_window: model_option.max_context_window,
-                context_window: model_option.context_window,
-                auto_compact_token_limit: model_option.auto_compact_token_limit,
-            },
-            config.model_reasoning_effort,
-            configured_model_option_description(provider_name.as_deref()),
-        );
-        if let Some(existing) = models
-            .iter_mut()
-            .find(|entry| same_provider_model(entry, &model))
-        {
-            *existing = model;
+        let option = ConfiguredModelOptionView {
+            provider_id: &model_option.provider,
+            model: &model_option.model,
+            max_context_window: model_option.max_context_window,
+            context_window: model_option.context_window,
+            auto_compact_token_limit: model_option.auto_compact_token_limit,
+        };
+        let description = configured_model_option_description(provider_name.as_deref());
+        if let Some(existing) = models.iter_mut().find(|entry| {
+            entry.model == option.model
+                && entry.model_provider.as_deref() == Some(option.provider_id)
+        }) {
+            apply_configured_model_option_overrides(existing, option, description);
         } else {
-            models.push(model);
+            models.push(configured_model_from_option(
+                option,
+                config.model_reasoning_effort,
+                description,
+            ));
         }
+    }
+}
+
+fn apply_configured_model_option_overrides(
+    model: &mut Model,
+    model_option: ConfiguredModelOptionView<'_>,
+    description: String,
+) {
+    model.id = configured_model_id(model_option.provider_id, model_option.model);
+    model.description = description;
+    if let Some(max_context_window) = model_option.max_context_window {
+        model.max_context_window = Some(max_context_window);
+    }
+    if let Some(context_window) = model_option.context_window {
+        model.context_window = Some(
+            model
+                .max_context_window
+                .map_or(context_window, |max_context_window| {
+                    context_window.min(max_context_window)
+                }),
+        );
+    }
+    if let Some(auto_compact_token_limit) = model_option.auto_compact_token_limit {
+        model.auto_compact_token_limit = Some(auto_compact_token_limit);
     }
 }
 
@@ -334,4 +360,66 @@ fn reasoning_efforts_from_preset(
             description: preset.description.to_string(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn configured_option_preserves_provider_catalog_reasoning_metadata() {
+        let mut model = Model {
+            id: "provider:deepseek:deepseek-flash".to_string(),
+            model: "deepseek-flash".to_string(),
+            model_provider: Some("deepseek".to_string()),
+            upgrade: None,
+            upgrade_info: None,
+            availability_nux: None,
+            display_name: "DeepSeek Flash".to_string(),
+            description: "provider catalog".to_string(),
+            hidden: false,
+            supported_reasoning_efforts: vec![
+                ReasoningEffortOption {
+                    reasoning_effort: ReasoningEffort::Low,
+                    description: "low".to_string(),
+                },
+                ReasoningEffortOption {
+                    reasoning_effort: ReasoningEffort::High,
+                    description: "high".to_string(),
+                },
+                ReasoningEffortOption {
+                    reasoning_effort: ReasoningEffort::Max,
+                    description: "max".to_string(),
+                },
+            ],
+            default_reasoning_effort: ReasoningEffort::High,
+            input_modalities: protocol::openai_models::default_input_modalities(),
+            context_window: Some(1_048_576),
+            max_context_window: Some(1_048_576),
+            auto_compact_token_limit: None,
+            supports_personality: false,
+            additional_speed_tiers: Vec::new(),
+            service_tiers: Vec::new(),
+            is_default: false,
+        };
+        let reasoning = model.supported_reasoning_efforts.clone();
+
+        apply_configured_model_option_overrides(
+            &mut model,
+            ConfiguredModelOptionView {
+                provider_id: "deepseek",
+                model: "deepseek-flash",
+                context_window: Some(1_048_576),
+                max_context_window: Some(1_048_576),
+                auto_compact_token_limit: None,
+            },
+            "配置文件中的模型 · DeepSeek".to_string(),
+        );
+
+        assert_eq!(model.id, "configured:deepseek:deepseek-flash");
+        assert_eq!(model.supported_reasoning_efforts, reasoning);
+        assert_eq!(model.default_reasoning_effort, ReasoningEffort::High);
+        assert_eq!(model.context_window, Some(1_048_576));
+        assert_eq!(model.max_context_window, Some(1_048_576));
+    }
 }

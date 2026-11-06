@@ -217,13 +217,14 @@ pub(crate) async fn apply_requested_spawn_agent_model_overrides(
     }
 
     if let Some(requested_model) = requested_model {
-        let available_models = session.list_spawn_agent_models().await;
+        let (catalog_provider_id, available_models) = session.list_spawn_agent_models().await;
         let selected_model_name = find_spawn_agent_model_name(&available_models, requested_model)?;
         let selected_model_info = session
             .spawn_agent_model_info(&selected_model_name, config)
             .await
             .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?;
 
+        apply_requested_model_provider_binding(config, &selected_model_name, &catalog_provider_id)?;
         config.model = Some(selected_model_name.clone());
         if let Some(reasoning_effort) = requested_reasoning_effort {
             validate_spawn_agent_reasoning_effort(
@@ -248,6 +249,42 @@ pub(crate) async fn apply_requested_spawn_agent_model_overrides(
         config.model_reasoning_effort = Some(reasoning_effort);
     }
 
+    Ok(())
+}
+
+fn apply_requested_model_provider_binding(
+    config: &mut Config,
+    requested_model: &str,
+    catalog_provider_id: &str,
+) -> Result<(), FunctionCallError> {
+    let mut configured_providers = config
+        .model_options
+        .iter()
+        .filter(|model_option| model_option.model == requested_model)
+        .map(|model_option| model_option.provider.as_str());
+    let requested_provider_id = match configured_providers.next() {
+        Some(provider_id) => {
+            if configured_providers.any(|candidate| candidate != provider_id) {
+                return Err(FunctionCallError::RespondToModel(format!(
+                    "Model `{requested_model}` is configured for multiple providers; select a provider-specific model entry"
+                )));
+            }
+            provider_id.to_string()
+        }
+        None => catalog_provider_id.to_string(),
+    };
+    let requested_provider = if requested_provider_id == config.model_provider_id {
+        Some(config.model_provider.clone())
+    } else {
+        config.model_providers.get(&requested_provider_id).cloned()
+    }
+    .ok_or_else(|| {
+        FunctionCallError::RespondToModel(format!(
+            "Model `{requested_model}` requires unavailable provider `{requested_provider_id}`"
+        ))
+    })?;
+    config.model_provider_id = requested_provider_id;
+    config.model_provider = requested_provider;
     Ok(())
 }
 
@@ -346,6 +383,7 @@ mod tests {
     use codex_config_types::ConfigLayerSource;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigLayerStackOrdering;
+    use model_service_api::ModelProviderInfo;
     use pretty_assertions::assert_eq;
 
     #[tokio::test]
@@ -449,5 +487,72 @@ mod tests {
             .expect("child instructions should load");
         assert!(user_instructions.contains("child project instructions"));
         assert!(!user_instructions.contains("parent instructions"));
+    }
+
+    #[tokio::test]
+    async fn requested_model_switches_provider_binding_atomically() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let mut config = ConfigBuilder::default()
+            .codex_home(temp.path().to_path_buf())
+            .fallback_cwd(Some(temp.path().to_path_buf()))
+            .build()
+            .await
+            .expect("build config");
+        let deepseek_provider = ModelProviderInfo {
+            name: "DeepSeek".to_string(),
+            base_url: Some("https://api.deepseek.example/v1".to_string()),
+            ..ModelProviderInfo::default()
+        };
+        config
+            .model_providers
+            .insert("deepseek".to_string(), deepseek_provider.clone());
+        config
+            .model_options
+            .push(model_service_api::ModelOptionToml {
+                model: "deepseek-flash".to_string(),
+                provider: "deepseek".to_string(),
+                ..Default::default()
+            });
+
+        apply_requested_model_provider_binding(&mut config, "deepseek-flash", "openai")
+            .expect("configured model should resolve its provider");
+        assert_eq!(config.model_provider_id, "deepseek");
+        assert_eq!(config.model_provider, deepseek_provider);
+
+        apply_requested_model_provider_binding(&mut config, "gpt-6.1-sol", "openai")
+            .expect("catalog model should resolve its provider");
+        assert_eq!(config.model_provider_id, "openai");
+        assert_eq!(config.model_provider, config.model_providers["openai"]);
+
+        config.model = Some("shared-model".to_string());
+        apply_requested_model_provider_binding(&mut config, "shared-model", "deepseek")
+            .expect("same-slug catalog selection should rebind its provider");
+        assert_eq!(config.model_provider_id, "deepseek");
+        assert_eq!(config.model_provider, deepseek_provider);
+
+        let custom_provider = ModelProviderInfo {
+            name: "Custom".to_string(),
+            base_url: Some("https://models.example/v1".to_string()),
+            ..ModelProviderInfo::default()
+        };
+        config
+            .model_providers
+            .insert("custom".to_string(), custom_provider.clone());
+        apply_requested_model_provider_binding(&mut config, "remote-catalog-model", "custom")
+            .expect("catalog model should retain its typed provider");
+        assert_eq!(config.model_provider_id, "custom");
+        assert_eq!(config.model_provider, custom_provider);
+
+        config.model_provider_id = "standalone".to_string();
+        config.model_provider = ModelProviderInfo {
+            name: "Standalone".to_string(),
+            base_url: Some("https://standalone.example/v1".to_string()),
+            ..ModelProviderInfo::default()
+        };
+        assert!(!config.model_providers.contains_key("standalone"));
+        apply_requested_model_provider_binding(&mut config, "standalone-model", "standalone")
+            .expect("current catalog provider need not be present in the registry");
+        assert_eq!(config.model_provider_id, "standalone");
+        assert_eq!(config.model_provider.name, "Standalone");
     }
 }

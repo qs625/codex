@@ -1115,6 +1115,32 @@ async fn turn_context_with_model_updates_model_fields() {
     );
 }
 
+#[tokio::test]
+async fn agent_shared_config_inherits_effective_model_provider_binding() {
+    let (_, mut turn_context) = make_session_and_context().await;
+    let mut effective_config = (*turn_context.config).clone();
+    let provider = ModelProviderInfo {
+        name: "DeepSeek".to_string(),
+        base_url: Some("https://api.deepseek.example/v1".to_string()),
+        ..ModelProviderInfo::default()
+    };
+    effective_config
+        .model_providers
+        .insert("deepseek".to_string(), provider.clone());
+    effective_config.model_provider_id = "deepseek".to_string();
+    effective_config.model_provider = provider.clone();
+    turn_context.config = Arc::new(effective_config);
+    turn_context.model_info.slug = "deepseek-flash".to_string();
+
+    let inherited = turn_context
+        .build_agent_shared_config(/*cwd*/ None)
+        .expect("agent config should inherit");
+
+    assert_eq!(inherited.model.as_deref(), Some("deepseek-flash"));
+    assert_eq!(inherited.model_provider_id, "deepseek");
+    assert_eq!(inherited.model_provider, provider);
+}
+
 #[test]
 fn falls_back_to_content_when_structured_is_null() {
     let ctr = McpCallToolResult {

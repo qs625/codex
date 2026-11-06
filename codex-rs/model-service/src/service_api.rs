@@ -14,6 +14,10 @@ use model_service_api::SharedModelClientApi;
 use transport_client_types::Response;
 
 impl ModelServiceApi for ModelService {
+    fn model_catalog_provider_id(&self) -> &str {
+        &self.deps.model_catalog_provider_id
+    }
+
     fn list_models(
         &self,
         request: ListModelsRequest,

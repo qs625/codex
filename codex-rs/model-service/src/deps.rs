@@ -17,6 +17,7 @@ use crate::transport_state::ModelTransportStateRegistry;
 #[derive(Clone)]
 pub struct ModelServiceDeps {
     pub models_manager: SharedModelsManager,
+    pub model_catalog_provider_id: String,
     pub api_runtime_factory: SharedApiRuntimeFactory,
     pub provider_auth_manager: Option<SharedModelProviderAuthManager>,
     pub model_provider_factory: SharedModelProviderFactory,
@@ -46,6 +47,7 @@ impl fmt::Debug for ModelServiceDeps {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ModelServiceDeps")
             .field("models_manager", &"<models manager>")
+            .field("model_catalog_provider_id", &self.model_catalog_provider_id)
             .field("api_runtime_factory", &"<api runtime factory>")
             .field(
                 "provider_auth_manager",
@@ -153,6 +155,7 @@ impl ModelService {
         Self::new_with_transport_state(
             ModelServiceDeps {
                 models_manager,
+                model_catalog_provider_id: provider_id,
                 api_runtime_factory: deps.api_runtime_factory,
                 provider_auth_manager: deps.provider_auth_manager,
                 model_provider_factory: deps.model_provider_factory,
