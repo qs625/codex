@@ -180,3 +180,19 @@ file、voice 入口均有直接生产调用，未扩审其内部语义。
   真实路径，必须保留；elicitation/auth/approval/外部JSON与恢复不重开。
 
 仅晋升重复captured save-memory policy与无consumer service refresh转发。
+
+第八轮 files/analytics 边界（e751e204b）非晋升部分：
+
+- openai-files-api上传trait/DTO/auth/disabled/shared alias均有实际消费者。
+  窄header-only AuthProvider、turn path resolver适配器隔离宽依赖，不能
+  因一行委托删除。JSON create/finalize是独立HTTP时点；binary upload、
+  auth JSON和typed URL诊断不能泛化合并。
+- MCP文件字段scalar/array/unsupported、重复declared field重复upload与
+  后续失败不提交pending replacements都有真实contract，不加dedup/cache
+  或提前修改参数。metadata/read/fs与多入口URI归一化不是同输入重复解析。
+- 单caller build_transport内联仅搬四行构造，未删除旧API/owner，不单立项。
+- AnalyticsEventsClient是实际Arc sink，track_*有真实host消费者；context
+  组装多caller，秒/毫秒时钟单位不同，不移走诊断或硬合并。
+
+files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利包装，
+不删除真实tool_result_with_tags与success tracing。

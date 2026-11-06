@@ -25,30 +25,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `telemetry-api-cleanup-audit`
+- id: `unused-telemetry-closure-wrappers`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: analytics-api/session-telemetry-api and direct implementations/callers
+  files: session-telemetry-api/src/lib.rs and otel/src/events/session_telemetry.rs
   base_commit: `e751e204b`
-  status: auditing
-  next_action: inventory unused transitional APIs or redundant Result wrappers; proposal first
-  validation: preserve telemetry schema/privacy/sampling/success tracing/recovery
-  commit: none
-
-- id: `files-api-cleanup-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
-  depends_on: none
-  files: openai-files-api and direct adapters/callers
-  base_commit: `e751e204b`
-  status: auditing
-  next_action: inventory dead facade or repeated conversion; proposal first
-  validation: preserve auth/network retry/endpoint validation/error classification
+  status: implementing_review
+  next_action: delete two unused log_tool_result_with_tags wrappers/exclusive imports;
+    fixed review then precise runtime_summary/export_routing tests and debug build
+  validation: ~80 pure deleted lines; preserve tool_result_with_tags and actual
+    telemetry schema/privacy/sampling/success tracing/recovery; no new tests/deps
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
