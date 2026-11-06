@@ -32,7 +32,8 @@ separately below. Full evidence, migration history and isolated test limitations
   branch: owner dedicated test repair branch
   task_type: test_fixture_repair
   depends_on: none
-  files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs
+  files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs,
+    session/tests/context_and_history.rs (one mechanical None)
   base_commit: `67586f46a`
   pending_sync_from_main: true; active uncommitted guardian repair retained,
     sync after commit/acceptance or explicit repair closure
