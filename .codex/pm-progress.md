@@ -3,118 +3,39 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-首轮只读审计已并行派发，基线 main `8c5cbd5c6`，三个 dev tracked clean
-并已 fast-forward；保留全部 untracked 资产。审计回报后再确定有界实现 brief。
+首轮审计基线 main `8c5cbd5c6`，三个 dev tracked clean 并已 fast-forward；
+保留全部 untracked 资产。前端候选已按源码核实并派实现，其余审计进行中。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
 Design review PASS never substitutes for explicit user design approval.
 
-## Installed Runtime Verification (historical implementation detail below)
+## Installed Runtime Verification
 
-Final fixed→fixed verification passed: four Completed threads retained exact
-durable status and task/input/abort counts. Active /self resumed. Current full
-Capsule c422957f, source c999b2ace, revision 548473, payload 37600,
-app-server 37608. Exact renderer console zero. Full final evidence and test
-limitations: `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
-One separate supervisor_retry diagnostic remains for bounded investigation;
-do not claim a diagnostic-free restart.
-
-- id: `cold-turn-start-lifecycle-projection`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `fix/restart-idle-thread-recovery`
-  task_type: runtime_bugfix
-  depends_on: first fixed-writer installation exposed stale interrupted
-  files: app-server turn_processor and actual process regression
-  base_commit: `fb57a7312`
-  status: installed_effective
-  next_action: normal cold turn/start must ensure the existing idempotent
-    conversation listener before submit, so real native events update lifecycle.
-    Cold interrupted→turn/start→Active/Completed→new process list regression,
-    fixed review/debug build, commit/merge/Capsule.
-  validation: owner_dev3 rollout real recovery completed at 16:13:36.387Z but
-    DB lifecycle remained interrupted. Root cause: cold ensure-load resumes and
-    upserts old state but turn/start never attaches conversation listener;
-    updated_at matches rollout metadata and does NOT prove status rewrite.
-    Existing TurnStarted/Complete projections themselves clear status correctly.
-    Fixed reviewer Final PASS. Actual process 1/1, listener attach 7/7,
-    lazy role 1/1, invalid input 1/1, unsubscribe idle 1/1 and debug build PASS.
-    Extra cached-SystemError unsubscribe fixture times out before unsubscribe
-    because its one-shot retryable server-error mock exhausts into retrying 404;
-    source-reviewed unchanged baseline, NOT independently baseline-run and NOT PASS.
-  commit: `ebee7b81e6b3eb2829dcb8a6e95380463f95e46b` merged canonical
-  prepared_capsule: `c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
-    source `c999b2ace13a905118573ab2cfd435e5ef4b2288`, full build and
-    codesign deep/strict PASS; `/tmp/morpheus-cold-listener-capsule.json`.
-    After activation confirm old interrupted facts clear via normal recovery,
-    capture four completed DB/rollout baselines to
-    `/tmp/morpheus-fixed-writer-before.json`, then controlled restart of same
-    built release and compare unchanged Done counts. No extra owner prompts.
-
-- id: `restart-child-notification-burst`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `fix/restart-idle-thread-recovery`
-  task_type: runtime_bugfix
-  depends_on: installed restart at `0614e82f…`
-  files: restart interrupted selection, startup recovery fanout, child notifications
-  base_commit: `1107e5a09`
-  status: installed_effective
-  pending_sync_from_main: false (all three clean dev checkouts fast-forwarded
-    to merge `fb57a7312`; unique untracked user/design assets preserved)
-  next_action: fix idle loaded shutdown incorrectly using RuntimeRestartInterrupted,
-    preserve active interruption barrier and normal shutdown of all processes;
-    reuse normal goal continuation under the already-held restart permit to
-    close the real finalize→continuation gap, with strict DB/goal-id revalidation
-    failures blocking selection. Normal task completion must participate in
-    the same existing gate so a fast task cannot invalidate snapshot before
-    interruption; review lock/join/cancel ordering before installation.
-    No new startup recovery protocol or client state.
-    Implementation and review complete; full Capsule building. First old→fixed
-    activation still uses old writer and may create one legacy recovery burst.
-    Then validate a restart initiated by the fixed writer; do not hide facts
-    in the client or edit DB. Four-Done baseline saved at
-    `/tmp/morpheus-restart-idle-before.json` must be recaptured after migration.
-    Prepared complete signed Capsule
-    `6fbb1e6ead2de50354e81b48b43bf39423f182116b4d2534a1985feb1c27382a`,
-    source `fb57a7312735ff1390a5c63f03a32b6dae99c403`,
-    details `/tmp/morpheus-restart-idle-capsule.json`.
-    Activated control revision 548465, direct child 32267, lastDiagnostic null;
-    renderer exact 6fbb1e6e. Legacy handoff recovered owner3 as expected, but
-    cold-turn-start listener gap prevented durable lifecycle clear; fix that
-    normal lifecycle path before recapturing Done baseline/controlled restart.
-    After listener migration capture four completed threads again, then request
-    one controlled fixed-writer restart using the already-built complete release;
-    same-release selection is idempotent and preserves external previous.
-    Prove a new payload PID/ready and compare DB final + rollout counts without
-    waking owners. Do not manufacture code changes just to change release identity.
-  validation: rollout confirms Done owners/reviewers had no active turn before
-    restart. Blanket shutdown calls RuntimeRestartPrepare with empty turn id,
-    then unconditionally persists interrupted and startup fanout recovers it.
-    Final reviewer PASS. Final runtime 11/11, goal continuation 6/6,
-    normal shutdown active goal 1/1, shutdown wait/guardian 4/4,
-    native completion 3/3, mixed real app-server process 1/1,
-    debug app-server build and status 28/28 PASS.
-    Additional old cancellation fixture fails before pending input/abort;
-    exact baseline run on clean dev3 `5cbfba303` reproduces same failure
-    (`context_and_history.rs:5020`), not caused by this fix.
-  commit: `e1ffd33d3ed32a37e7470021911c432c2f2bc4fe` merged canonical
+`e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
+are installed in complete signed Capsule c422957f, source c999b2ace.
+Two fixed→fixed restarts preserve four Completed statuses and all task/input/
+abort counts. Active /self resumes. Latest control 548478, payload 47838,
+app-server 47846. The reproducible same-release supervisor_retry is tracked
+separately below. Full evidence, migration history and isolated test limitations:
+`pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
 
 - id: `code-health-frontend-audit`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current branch (read-only audit)
-  task_type: refactor_discovery
+  branch: `refactor/user-input-display-ownership`
+  task_type: behavior_preserving_refactor
   depends_on: none
-  files: root-worker TypeScript caller/validation/error boundaries
+  files: conversation.ts, conversationUserInput.ts and related existing tests
   base_commit: `8c5cbd5c6`
-  status: dispatched
-  next_action: propose 1–2 coherent deletion/narrowing tranches with ownership,
-    invariants, caller evidence and focused regression matrix; no implementation yet.
-  validation: no Cargo/build during discovery; independent review before later Rust checks.
+  status: implementation_in_progress
+  next_action: parse annotations once per original input index, construct/format
+    ordinary entries once; fixed reviewer PASS then focused tests/Vite build.
+    Preserve raw Inspect, provenance, chronology/ids and all legacy/malformed guards.
+  validation: PM verified batch+per-item parser duplication and double summary
+    formatting in buildUserMessageEntries. No API/schema/UI behavior expansion.
   commit: none
 
 - id: `code-health-backend-audit`
