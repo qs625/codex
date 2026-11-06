@@ -15,30 +15,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 3f8f8349, source 8811fbe8c.
+remain included in complete signed Capsule bcd6dce9, source 3d5675033.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548510, payload 84273,
-app-server 84284, lastDiagnostic absent; six Done status/counts unchanged.
+abort counts. Active /self resumes. Latest control 548513, payload 86452,
+app-server 86484, lastDiagnostic absent. Six remain Done; five exact baselines
+unchanged, dev2 has one accounted pre-restart acknowledgement turn, no new abort/input.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `unused-telemetry-closure-wrappers`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: session-telemetry-api/src/lib.rs and otel/src/events/session_telemetry.rs
-  base_commit: `e751e204b`
-  status: implementing_review
-  next_action: delete two unused log_tool_result_with_tags wrappers/exclusive imports;
-    fixed review then precise runtime_summary/export_routing tests and debug build
-  validation: ~80 pure deleted lines; preserve tool_result_with_tags and actual
-    telemetry schema/privacy/sampling/success tracing/recovery; no new tests/deps
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -157,7 +143,12 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-- 当前 release `3f8f8349…` / source `8811fbe8c`，preview重复save policy与
+- 当前 release `bcd6dce9…` / source `3d5675033`，两个无caller telemetry
+  closure wrapper已删除安装，无pending Capsule。review/7tests/debug/full
+  build/签名/hash/进程PASS。六Done保留，dev2基线后重启前确认回合的差异
+  已按事件时间归因，不宣称六个逐字不变；无新增abort/input。
+  `pm-progress-archive/2026-11-06-closeout/telemetry-wrapper-removal.md`。
+- 前一 release `3f8f8349…` / source `8811fbe8c`，preview重复save policy与
   无consumer MCP refresh转发已删除安装，无pending Capsule。
   独立review、150tests/tsc0/Vite/debug/full build/签名/hash/进程/六Done PASS；
   实际scratch编辑保存/顺序root切换通过，scratch与临时tabs清理、面板还原、
@@ -209,7 +200,7 @@ separately below. Full evidence, migration history and isolated test limitations
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述3f8f8349为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述bcd6dce9为准。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
