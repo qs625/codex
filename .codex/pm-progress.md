@@ -24,30 +24,18 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `workspace-owner-cleanup-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
+- id: `command-output-cleanup-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
   branch: current branch, read-only
   task_type: code_health_audit
   depends_on: none
-  files: frontend workspace Browser/Terminal owner and direct callers
+  files: tool-service exec/command output conversion and direct callers
   base_commit: `ace12c3b3`
   status: auditing
   next_action: return bounded ownership/deletion proposal or evidence NO-GO; no implementation yet
-  validation: read-only; preserve raw/concrete drag contract and unique assets
-  commit: none
-
-- id: `live-runtime-cleanup-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: code_health_audit
-  depends_on: none
-  files: app-server provider-neutral live runtime and direct callers
-  base_commit: `ace12c3b3`
-  status: auditing
-  next_action: return bounded deletion proposal or evidence NO-GO; exclude prior audited paths and shutdown/restart
-  validation: read-only; preserve typed errors, external checks and recovery liveness
+  validation: read-only; preserve initial-wait/async notification, cancellation,
+    typed errors, external checks and recovery liveness; no shutdown/restart changes
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
@@ -215,7 +203,7 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Checkout and Asset Safety
 
-- 本批实现均已提交/merge，三个dev已同步`ace12c3b3`；dev/dev2正只读审计，
+- 本批实现均已提交/merge，三个dev已同步`ace12c3b3`；dev3正只读审计，
   没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;

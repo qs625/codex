@@ -70,3 +70,41 @@ handoff；同 release 会误记 unexpected 并 backoff 自动恢复。真实异�
 外壳，完整 App/DMG 安装与旧 Launcher 会话退出不在当前交付范围。
 新旧 Launcher/payload/previous/Seed 需要完整兼容矩阵，不能仅更新 Capsule
 宣称修复已生效。暂记 blocked_stable_shell_delivery。
+
+第三轮 workspace owner 定向审计（ace12c3b3，固定 dev，只读 NO-GO）：
+
+- App bindWorkspaceBrowserTab/bindWorkspaceTerminalTab 重新检查 placeholder
+  存在且未绑定，处理异步迟到；Panel createPendingRef 防重复发起创建。
+  两者不同边界，不能互删。
+- Browser selectBrowserPanelTabs 的 normalizedActiveTab 与 surfaceActiveTab
+  分别表达后端 active 与 manager/workspace/detached 选择。state ingest
+  投影不能替代 surface 参数变化时的 useMemo 计算，不能引入过期缓存。
+- Terminal create 返回的 activeTabId/末尾 tab fallback 没有不可达证明；
+  保留真实响应兼容。Browser 异步错误 revision fence 也必须保留。
+- Browser/Terminal 错误格式化语义不同；Terminal 的微型同形 formatter
+  复用不足以独立建立有价值 tranche。测试 normalizer wrapper 的 import
+  搬动不删除实质兼容路径，不凑清理数量。
+- workspaceTabs storage denied/损坏 JSON catch 是外部偏好存储容错，
+  不应让 tab 切换失败；tabsEqual 空值归一化不等于 drag 解析重复。
+
+未修改代码、未运行测试/build、未唤醒 reviewer。后续仅在新响应 contract
+或实际 profile 证据出现时复核；保留原始设计与生成图片。
+
+第三轮 live runtime 定向审计（ace12c3b3，固定 dev2，只读 NO-GO）：
+
+- live_thread_runtime 的五方法 MemoryConsolidation handle 是仍被 memory
+  使用的窄 native adapter；删除将重新暴露 broad handle，并非净收口。
+- Inspection 各方法及 CreatedThread telemetry adapter 均有生产 caller。
+  manager 窄 trait 委托已用 macro 共享，无无caller旧 facade。
+- display snapshot 与当前 name read 分别承担完整展示和串行事件 rename
+  复验，不能用过期 snapshot 合并。native/external 分支保留在 runtime owner。
+- listener attach fast path 与串行 runner 间有 await/subscribe/watch 和
+  session identity fence，两次 info read 不是重复。external Ok(None)、
+  客户端 invalid request 与 runner internal error 不应合并。
+- usage best-effort wrapper 有两个真实 caller，warning/default 是展示策略；
+  persisted nonzero context 优先与 Include/Exclude 保留 legacy attribution
+  并避免无谓扫描，不能以净删除为由移除。
+
+未改代码、未运行 Cargo/tests、未唤醒 reviewer。未来新证据若允许立项，
+需覆盖 native/external/missing、loaded/cold authority、rename并发、
+listener替换/close fence、usage模式与失败降级；当前不重复调查。
