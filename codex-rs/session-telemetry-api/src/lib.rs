@@ -1,8 +1,5 @@
-use std::borrow::Cow;
-use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
-use std::time::Instant;
 
 use codex_auth_types::AuthEnvTelemetryMetadata;
 use codex_auth_types::TelemetryAuthMode;
@@ -461,41 +458,4 @@ impl SessionTelemetry for DisabledSessionTelemetry {
         _extra_trace_fields: &[(&str, &str)],
     ) {
     }
-}
-
-pub async fn log_tool_result_with_tags<F, Fut, E>(
-    telemetry: &dyn SessionTelemetry,
-    tool_name: &str,
-    call_id: &str,
-    arguments: &str,
-    extra_tags: &[(&str, &str)],
-    extra_trace_fields: &[(&str, &str)],
-    f: F,
-) -> Result<(String, bool), E>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = Result<(String, bool), E>>,
-    E: std::fmt::Display,
-{
-    let start = Instant::now();
-    let result = f().await;
-    let duration = start.elapsed();
-
-    let (output, success) = match &result {
-        Ok((preview, success)) => (Cow::Borrowed(preview.as_str()), *success),
-        Err(error) => (Cow::Owned(error.to_string()), false),
-    };
-
-    telemetry.tool_result_with_tags(
-        tool_name,
-        call_id,
-        arguments,
-        duration,
-        success,
-        output.as_ref(),
-        extra_tags,
-        extra_trace_fields,
-    );
-
-    result
 }

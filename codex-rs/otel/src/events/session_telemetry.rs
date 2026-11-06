@@ -46,9 +46,7 @@ use protocol::user_input::UserInput;
 use session_telemetry_api::ResponseEvent;
 use session_telemetry_api::SseEventTelemetry;
 use session_telemetry_api::WebsocketEventTelemetry;
-use std::borrow::Cow;
 use std::time::Duration;
-use std::time::Instant;
 use tracing::Span;
 
 const SSE_UNKNOWN_KIND: &str = "unknown";
@@ -796,44 +794,6 @@ impl SessionTelemetry {
             decision = %decision.clone().to_string().to_lowercase(),
             source = %source.to_string(),
         );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn log_tool_result_with_tags<F, Fut, E>(
-        &self,
-        tool_name: &str,
-        call_id: &str,
-        arguments: &str,
-        extra_tags: &[(&str, &str)],
-        extra_trace_fields: &[(&str, &str)],
-        f: F,
-    ) -> Result<(String, bool), E>
-    where
-        F: FnOnce() -> Fut,
-        Fut: Future<Output = Result<(String, bool), E>>,
-        E: std::fmt::Display,
-    {
-        let start = Instant::now();
-        let result = f().await;
-        let duration = start.elapsed();
-
-        let (output, success) = match &result {
-            Ok((preview, success)) => (Cow::Borrowed(preview.as_str()), *success),
-            Err(error) => (Cow::Owned(error.to_string()), false),
-        };
-
-        self.tool_result_with_tags(
-            tool_name,
-            call_id,
-            arguments,
-            duration,
-            success,
-            output.as_ref(),
-            extra_tags,
-            extra_trace_fields,
-        );
-
-        result
     }
 
     pub fn log_tool_failed(&self, tool_name: &str, error: &str) {
