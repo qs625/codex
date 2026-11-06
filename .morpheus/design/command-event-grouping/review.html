@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Command events · 分组与可选朗读</title>
+<style>
+:root{color-scheme:light;--ink:#202124;--muted:#636b76;--line:#dfe3e8;--accent:#2361c5}*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:16px}body{margin:0;color:var(--ink);background:#f8f9fa;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.layout{display:grid;grid-template-columns:180px minmax(0,1fr);gap:22px;max-width:1480px;margin:auto;padding:18px}nav{position:sticky;top:18px;height:calc(100dvh - 36px);overflow:auto;border-right:1px solid var(--line);padding:5px 10px 10px 0}nav strong{display:block;font-size:12px;color:var(--muted);padding:5px 8px}nav a{display:block;color:var(--ink);text-decoration:none;padding:7px 8px;border-radius:6px;font-size:13px}nav a:hover,nav a:focus-visible{background:#edf2fa}main{padding-bottom:40px}section{scroll-margin-top:16px;margin-bottom:16px;padding:18px;background:white;border:1px solid var(--line);border-radius:9px}h1,h2{font-size:20px;line-height:1.4;margin:3px 0 8px}h3{font-size:14px;margin:14px 0 4px}.eyebrow{font-size:12px;color:var(--accent);margin:0}.copy,.next,.note{font-size:13px;color:var(--muted);margin:6px 0 12px}.next{margin-top:10px;margin-bottom:0}.evidence{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}figure{margin:0}.media-trigger{display:block;border:0;padding:0;width:100%;background:#f3f4f6;border-radius:7px;cursor:zoom-in}.media-trigger img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:7px}figcaption{font-size:12px;color:var(--muted);margin-top:6px}a{color:var(--accent)}button:focus-visible,a:focus-visible,section:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.facts{display:grid;grid-template-columns:150px minmax(0,1fr);margin:10px 0}.facts dt,.facts dd{padding:8px 0;border-bottom:1px solid var(--line);margin:0;font-size:13px}.facts dt{font-weight:650;padding-right:12px}.note{border-left:2px solid #aabbd4;padding:8px 10px;background:#f7f9fc}.acceptance{width:100%;border-collapse:collapse;font-size:13px}.acceptance th,.acceptance td{padding:9px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}code{font-size:12px;overflow-wrap:anywhere}.review-lightbox{width:min(96vw,1680px);height:94vh;max-width:96vw;max-height:94vh;padding:0;border:0;border-radius:10px;background:#141619;color:white}.review-lightbox::backdrop{background:#111827dc}.review-lightbox__dialog{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto}.review-lightbox__bar{display:flex;justify-content:space-between;align-items:center;padding:10px 14px}.review-lightbox__close{background:#333b46;color:white;border:1px solid #8791a0;border-radius:6px;padding:7px 12px}.review-lightbox__stage{display:flex;align-items:center;justify-content:center;min-height:0;padding:0 12px}.review-lightbox__image{display:block;max-width:100%;max-height:100%;object-fit:contain}.review-lightbox__caption{font-size:12px;text-align:center;margin:0;padding:10px 16px}body.lightbox-open{overflow:hidden}@media(max-width:850px){.layout{grid-template-columns:1fr;padding:10px;gap:10px}nav{position:static;height:auto;display:flex;overflow:auto;border-right:0;border-bottom:1px solid var(--line);padding:4px 0}nav a,nav strong{flex:0 0 auto;white-space:nowrap}.evidence{grid-template-columns:1fr}.facts{grid-template-columns:1fr}.facts dt{border-bottom:0;padding-bottom:0}.facts dd{padding-top:3px}.review-lightbox{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;margin:0;border-radius:0}section{padding:13px}.acceptance th,.acceptance td{padding:6px;overflow-wrap:anywhere}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="设计步骤"><strong>Command events</strong><a href="#baseline">真实 baseline</a><a href="#step-a">A · 单条事件</a><a href="#step-b">B · 连续分组</a><a href="#step-c">C · 展开与审计</a><a href="#step-h">H · 命令失败</a><a href="#step-d">D · 可选朗读入口</a><a href="#step-e">E · 播放快照</a><a href="#step-f">F · 新事件到达</a><a href="#step-g">G · 停止与断组</a><a href="#step-i">I · 朗读不可用</a><a href="#contract">交互 contract</a><a href="#implementation">实现与验收</a><a href="#evidence">证据与限制</a></nav>
+<main>
+<section id="baseline" tabindex="-1" data-review-kind="baseline">
+<p class="eyebrow">唯一权威设计 · external 独立视觉审查 PASS · 等待用户确认 · 不构成实施授权</p>
+<h1>先交付事件分组，朗读仅在能力可用时出现</h1>
+<p class="copy">保留同一 conversation 时间线、现有 Tools disclosure 与 Inspect。A–C/H 是分组主方案；D–G/I 是需要新增客户端能力的条件提案，不代表当前产品已经能朗读。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/baseline-post-restart-command-events.png" data-source="Installed Electron · release 0614e82f… · CDP · 2026-11-06" data-caption="重启后真实异步Command事件与未分组baseline"><img src="assets/baseline-post-restart-command-events.png" alt="新安装态 Morpheus 完整界面，三条独立 Command completed typed input facts 各有时间与Inspect，尚未分组"></button><figcaption>重启后真实 baseline：DOM 确认三条 kind=command 的独立通知；新 event group 与朗读尚未实现。状态图沿用同一 shell 的重启前真实 baseline。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-morpheus-tool-collapsed-live.png" data-source="Morpheus installed Electron · 实际点击 Tools 折叠 · 2026-11-06" data-caption="同产品真实折叠模式参考"><img src="assets/reference-morpheus-tool-collapsed-live.png" alt="本轮实际操作 Morpheus Tools 折叠后的完整界面"></button><figcaption>参考：采用已有行内 disclosure 与计数；拒绝独立 speaker/avatar、卡片身份或第二条时间线。</figcaption></figure>
+</div>
+<p class="note">能力事实：源码未发现消息朗读实现；现有 Voice 是麦克风输入，Realtime 输出为 text。Electron 暴露 Web Speech API，初次 voice 列表为空、稍后为 180，说明发现异步，不能据 API 存在宣称产品可播放；本轮未验证实际发声，也未选择 TTS 技术或新服务。</p>
+</section>
+
+<section id="step-a" tabindex="-1" data-review-kind="storyboard-step" data-review-step="A">
+<p class="eyebrow">A · 基础分组方案</p><h2>只有一条事件时，仍是一条紧凑 row</h2>
+<p class="copy">异步 typed command notification 到达后，显示真实事件标题、时间和可用的 Inspect；单条事件没有分组箭头，当前无朗读能力时不显示 speaker。下一条连续事件到达后进入 B。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-a-reviewed.png" data-source="本轮 baseline + Morpheus live disclosure reference → imagegen" data-caption="A：单条真实事件的展示提案"><img src="assets/state-a-reviewed.png" alt="完整 Morpheus UI，右侧单条 Command output received row 带时间和 Inspect，没有折叠箭头与speaker"></button><figcaption>只表达“收到 output”，不把它当命令成功或新建命令。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-morpheus-tool-collapsed-live.png" data-source="Morpheus installed Electron · 本轮实机" data-caption="A 对应的真实工具密度参考"><img src="assets/reference-morpheus-tool-collapsed-live.png" alt="真实 Morpheus Tools 的紧凑行高、间距与计数参考"></button><figcaption>采用既有紧凑密度；单条不照搬多条 disclosure，也不显示命令正文。</figcaption></figure>
+</div></section>
+
+<section id="step-b" tabindex="-1" data-review-kind="storyboard-step" data-review-step="B">
+<p class="eyebrow">B · 基础分组方案</p><h2>连续事件合成一个 disclosure，计数的是事实条数</h2>
+<p class="copy">第二条及后续 eligible typed event 连续到达时，原位变为默认折叠的 Command events；保留第一条锚点，计数增长但不自动展开。点击 disclosure 或按 Enter/Space 查看 C。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-b-reviewed.png" data-source="本轮 baseline + Morpheus live collapsed reference → imagegen" data-caption="B：连续三事件默认折叠"><img src="assets/state-b-reviewed.png" alt="完整 Morpheus UI，右侧 Command events 3 events 紧凑折叠行，没有speaker"></button><figcaption>分组只压缩占用空间，不暗示三条来自同一 command，也不把 received 计成 completed。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-morpheus-tool-collapsed-live.png" data-source="Morpheus installed Electron · 本轮实机" data-caption="B 对应的真实折叠参考"><img src="assets/reference-morpheus-tool-collapsed-live.png" alt="真实 Morpheus Tools 折叠，disclosure和条数保持行内"></button><figcaption>采用 disclosure＋计数；拒绝复用 Tools 的 completed/running 统计来推断 event 结果。</figcaption></figure>
+</div></section>
+
+<section id="step-c" tabindex="-1" data-review-kind="storyboard-step" data-review-step="C">
+<p class="eyebrow">C · 基础分组方案</p><h2>展开后，每条事实仍可单独审计</h2>
+<p class="copy">展开后按原顺序显示各自的 Command / Subscription 类型、typed 事件标题、时间及真实关联的 Inspect；点击一条只定位它的原 transaction。收起返回 B，不关闭或重写既有审计记录。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-c-reviewed.png" data-source="本轮 baseline + Morpheus live expanded reference → imagegen" data-caption="C：逐条展开且保留类型和Inspect"><img src="assets/state-c-reviewed.png" alt="完整 Morpheus UI，展开三条 Command与Subscription事件，各自显示时间与Inspect"></button><figcaption>输出、退出事件仍是独立事实；图中关联均可用，缺关联时该行不提供假的 Inspect。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-morpheus-tool-expanded-live.png" data-source="Morpheus installed Electron · 本轮真实点击展开" data-caption="C 对应的真实展开参考"><img src="assets/reference-morpheus-tool-expanded-live.png" alt="本轮实际点击 Tools 展开后的真实 Morpheus 完整界面"></button><figcaption>采用行内展开和动作归属；拒绝默认铺 stdout、command id 或制造第二套详情 panel。</figcaption></figure>
+</div></section>
+
+<section id="step-h" tabindex="-1" data-review-kind="storyboard-step" data-review-step="H">
+<p class="eyebrow">H · 基础分组方案的错误状态</p><h2>失败留在所属事件，折叠也不能掩盖失败</h2>
+<p class="copy">有明确 typed failure 的事件加入后，组头显示失败条数，展开后失败行保留图标与文字；Inspect 负责完整错误。这里没有 Retry/Rerun，之后仍按真实时间线接收事件。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-h-failure-reviewed.png" data-source="本轮 baseline + Morpheus live expanded reference → imagegen" data-caption="H：真实typed失败的独立行和组头摘要"><img src="assets/state-h-failure-reviewed.png" alt="完整 Morpheus UI，4事件组头提示1 failed，最后一条Command failed保留警示和Inspect"></button><figcaption>失败统计仅指事件事实的结果，不能宣称命令任务数或最后运行状态。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-morpheus-tool-expanded-live.png" data-source="Morpheus installed Electron · 本轮实机" data-caption="H 对应的真实逐条审计参考"><img src="assets/reference-morpheus-tool-expanded-live.png" alt="真实 Morpheus Tools 展开参考，动作和状态归属每条事实"></button><figcaption>采用状态贴近所属行；失败样本为设计提案，参考不证明新 failure UI 已实现。</figcaption></figure>
+</div></section>
+
+<section id="step-d" tabindex="-1" data-review-kind="storyboard-step" data-review-step="D">
+<p class="eyebrow">D · 条件提案：需要新增并验证客户端朗读能力</p><h2>能力 ready 后，才出现明确的 Read 入口</h2>
+<p class="copy">能力提供者确认可朗读事件摘要时，组头才出现独立 Read N events 按钮；tooltip 和 accessible name 明确“朗读这 N 条事件摘要”。用户主动点击后捕获当前组快照，进入 E；无能力时沿用 B/C 的无 speaker 界面。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-d-ready-reviewed.png" data-source="本轮 baseline + MDN live speech reference → imagegen · proposed capability" data-caption="D：未来能力ready时的手动朗读入口"><img src="assets/state-d-ready-reviewed.png" alt="完整 Morpheus UI，事件组头仅在条件能力ready时提供Read 3 events按钮，当前没有播放高亮"></button><figcaption>Read 是独立按钮，不嵌套在 disclosure 内；图示不是当前 installed 能力。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-mdn-speech-live.png" data-source="https://mdn.github.io/dom-examples/web-speech-api/speak-easy-synthesis/ · 2026-11-06" data-caption="MDN真实运行Speech synthesiser参考"><img src="assets/reference-mdn-speech-live.png" alt="真实运行的MDN Speech synthesiser页面，提供明确Play按钮与声音选择"></button><figcaption>采用主动 Play 入口；拒绝输入框、rate/pitch/voice 控制和 demo 视觉。没有直接证明组快照模式，亦不证明 Morpheus 已可播放。</figcaption></figure>
+</div></section>
+
+<section id="step-e" tabindex="-1" data-review-kind="storyboard-step" data-review-step="E">
+<p class="eyebrow">E · 条件提案</p><h2>读取点击时的快照，Stop 始终在原组头</h2>
+<p class="copy">点击 Read 后按快照顺序读事件类型和有界结果摘要，显示 Reading i of N 与 Stop；展开时仅用轻线标记当前项，不自动滚动或展开。Stop、播放结束或切换 thread 都停止并回到 ready，不改变事件状态。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-e-playing-reviewed.png" data-source="本轮 baseline + MDN live speech reference → imagegen · proposed capability" data-caption="E：固定三条快照正在读取第一条"><img src="assets/state-e-playing-reviewed.png" alt="完整 Morpheus UI，事件组显示Reading 1 of 3与Stop，只有第一条轻线标记"></button><figcaption>不增加 pause/resume、进度条、音频消息或新 panel；播放进度不是 command 运行状态。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-mdn-speech-live.png" data-source="MDN live Speech synthesiser · 本轮实拍" data-caption="E 对应的真实手动语音参考"><img src="assets/reference-mdn-speech-live.png" alt="MDN真实语音演示的显式播放表面"></button><figcaption>采用用户发起后才播放；组内 Stop/进度是本提案，参考没有这一模式，需能力验收。</figcaption></figure>
+</div></section>
+
+<section id="step-f" tabindex="-1" data-review-kind="storyboard-step" data-review-step="F">
+<p class="eyebrow">F · 条件提案</p><h2>新事件加入显示列表，不插入正在读的快照</h2>
+<p class="copy">播放期间第四条事件加入同组，组计数变 4，但 Reading 2 of 3 仍对应原快照，并轻示 1 new；新项不自动插读。停止或完成后显示 Read 4 events，下次点击从当前完整快照第一条重读。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-f-new-reviewed.png" data-source="本轮 baseline + MDN live speech reference → imagegen · proposed capability" data-caption="F：4条显示事实与3条播放快照分离"><img src="assets/state-f-new-reviewed.png" alt="完整 Morpheus UI，4事件组内显示Reading 2 of 3和1 new，新到第四条不进入朗读"></button><figcaption>差额提示只在播放期间存在；不创建消费标记、持久化播放游标或后端队列。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-mdn-speech-live.png" data-source="MDN live Speech synthesiser · 本轮实拍" data-caption="F 对应的真实显式输入播放参考"><img src="assets/reference-mdn-speech-live.png" alt="真实MDN演示，用户明确提交一段文本后才播放"></button><figcaption>采用显式提交一段内容；新事件不插读是本需求取舍，外部快照/增量参考存在缺口。</figcaption></figure>
+</div></section>
+
+<section id="step-g" tabindex="-1" data-review-kind="storyboard-step" data-review-step="G">
+<p class="eyebrow">G · 停止播放 + 真实时间线断点</p><h2>普通消息隔开后，新事件另起一组</h2>
+<p class="copy">用户停止后组头回到 Read 4 events；随后 assistant message 插入，下一条事件保持独立 row，不跨消息并回旧组。切 thread、关闭 workspace、reload 或失去前台时同样停止，回到该 thread 不自动续读。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-g-break-reviewed.png" data-source="本轮 baseline + Morpheus live disclosure reference → imagegen · optional speech ready" data-caption="G：停止后恢复入口，消息断开旧组与新单事件"><img src="assets/state-g-break-reviewed.png" alt="完整 Morpheus UI，上方4事件折叠组恢复Read入口，assistant消息之后是无箭头的独立Subscription事件"></button><figcaption>播放与分组独立：基础方案没有 Read 控件，其余分组断点完全相同。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-morpheus-tool-collapsed-live.png" data-source="Morpheus installed Electron · 本轮实机" data-caption="G 对应的真实消息锚点与分组参考"><img src="assets/reference-morpheus-tool-collapsed-live.png" alt="真实Morpheus中普通消息将不同Tools分组隔开的时间线"></button><figcaption>采用 conversation 锚点间原位折叠；拒绝按时间或同名 command 重新拼接跨消息内容。</figcaption></figure>
+</div></section>
+
+<section id="step-i" tabindex="-1" data-review-kind="storyboard-step" data-review-step="I">
+<p class="eyebrow">I · 条件能力失效 / 播放错误</p><h2>朗读不可用，不影响事件与 Inspect</h2>
+<p class="copy">已显示的朗读入口在能力丢失或播放报错后立即停止，原组头只留下轻量 Read aloud unavailable；说明可由 info 的 focus/hover 读取，后续新组不显示 speaker。无能力的初始状态直接采用 B/C，不堆禁用 UI。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-i-audio-error-reviewed.png" data-source="本轮 baseline + MDN live speech reference → imagegen · proposed error" data-caption="I：音频错误不变更事件的typed状态"><img src="assets/state-i-audio-error-reviewed.png" alt="完整 Morpheus UI，组头显示中性Read aloud unavailable，三条事件与Inspect保留且无失败染色"></button><figcaption>不自动重试、不切换云服务、不请求麦克风、不删除事件；能力重新 ready 后恢复 Read，仍需用户再点击。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-mdn-speech-live.png" data-source="MDN live Speech synthesiser · 本轮实拍" data-caption="I 对应的语音能力参考与缺口"><img src="assets/reference-mdn-speech-live.png" alt="MDN真实Speech synthesiser演示页面，播放依赖可用声音"></button><figcaption>仅提供真实能力背景，未捕获其错误 UI；不可用的中性处理是本设计，明确保留此参考缺口。</figcaption></figure>
+</div></section>
+
+<section id="contract" tabindex="-1" data-review-kind="interaction-contract">
+<p class="eyebrow">展示与朗读的 ownership</p><h2>同一 typed 时间线，两个独立的客户端视图行为</h2>
+<dl class="facts">
+<dt>Eligible facts</dt><dd>仅 commandExecutionNotification 与 eventCommandEvent 的真实异步事实；同步 initial_wait 内完成的命令不凭 begin/end 生成 event。普通 tool、child lifecycle、assistant/user/system notice 均不是本组成员。</dd>
+<dt>分组边界</dt><dd>同 viewed thread、同 turn 的 ordered entries 中最大连续 eligible run；任何其他 item/turn/thread 边界断开。允许混合 Command 与 Subscription 来源，逐行标明类别，绝不推断同一 command。单条普通 row；≥2 默认折叠。首事件 stable id 是组锚点，追加不重置用户展开选择；reload 用同一事实重算，默认折叠。</dd>
+<dt>状态与来源</dt><dd>计数为事件条数。Command output/exit 与 Subscription output/exited/cancelled/failedToStart 依各自 typed 字段映射；received 不等于成功，unknown exit 显示未知，cancelled 单独标取消；failure 仅由 typed failure/非零退出/异常 signal 的既有明确结果表达，不能用输出正文猜。多来源同标题仍保留各自 id 与 Inspect。</dd>
+<dt>审计</dt><dd>Command notification 使用 commandItemId；Subscription 使用 subscriptionId→eventCommandCall.id。关联缺失则不出现 Inspect，不把 subscriptionId 当 transaction id。完整 raw output、sequence/truncated、exitCode/signal、错误与内部标识只在已有审计 surface；截断本身不冒充完整输出。</dd>
+<dt>Capability gate</dt><dd>分组不依赖 TTS。speaker 仅在已批准并实现的本地客户端 capability 明确 ready 时出现；discovering/unsupported/无适用 voice 默认无入口，不把 API 存在或 voice 列表当播放成功。没有授权引入新服务；具体技术和音频实现仍待能力评估。音频权限/服务缺失不得触发麦克风或自动 fallback。</dd>
+<dt>Snapshot 范围</dt><dd>点击 Read 时固定当前组 ordered event ids 与已展示的 typed 摘要，折叠与否都读全部 N 条；内容是“共 N 条事件”及逐条“类别＋事件状态”，失败读“失败”，取消读“已取消”，未知读“结果未知”。不读原 command、stdout/stderr、line、错误正文、path、ID、JSON 或 Inspect 内容。例：“共三条事件。命令输出已收到。订阅输出已收到。命令已完成。”</dd>
+<dt>有界与截断</dt><dd>每条摘要上限 160 字符、一次最多 50 条/8000 字符；超过时 Read accessible name/tooltip 明示“朗读前 50 条事件摘要”，播放计数按快照实际条数，结束提示“还有 N 条未读”。这些仅客户端展示/朗读上限，不删或改写事件，Inspect 保持完整审计。</dd>
+<dt>播放行为</dt><dd>一个客户端同时一个播放会话；再次激活同按钮为 Stop。读另一组先取消旧会话再捕获新快照；无 pause/resume。折叠不停止，组头 Stop 保持可见；不自动展开、滚动或抢焦点。新事件只增加总数与 new 差额，不改变正在读的快照。</dd>
+<dt>停止与恢复</dt><dd>Stop、正常结束、切 thread、关闭 workspace、reload、窗口失去前台、源组删除/retract、capability lost/error 均终止本地音频。手动停止不取消 command。回来不续读；下一次点击从当时完整快照第一条开始。无持久化播放状态或事件消费标记。</dd>
+<dt>反馈与 a11y</dt><dd>独立 disclosure 使用 aria-expanded/controls；Read/Stop 均真实 button，Enter/Space 等价，目标名含组条数。播放仅礼貌播报开始/停止/结束/错误，不逐 token 双重朗读；Reading i of N 是有界文本进度，当前项轻线不只靠颜色。info hover/focus 等价，无 tooltip 才能理解的主动作。Stop 后焦点留在同一位置，错误不抢焦点；Inspect 关闭回原行。</dd>
+<dt>响应式</dt><dd>沿用现有 conversation 宽度与右锚点；≤640px 接近全宽、保留输入右边线，组头可换为两行，disclosure/Read/Stop 不互相覆盖且触控至少 32px。事件正文可换行，计数与状态不截断；折叠区和审计 JSON 各自滚动，不能改变 DOM chronology。</dd>
+</dl>
+</section>
+
+<section id="implementation" tabindex="-1" data-review-kind="implementation-acceptance">
+<p class="eyebrow">可执行实现 brief · 等待用户确认后再派发</p><h2>先完成纯展示分组，再单独评估可选音频能力</h2>
+<p class="copy">展示 owner 在现有 conversation entry→row 分组边界新增纯投影，复用 ToolRow disclosure/Inspect 路径与键盘行为，不改 backend reconciliation、ThreadItem、协议、durable history 或 model-visible context。新音频 adapter 仅属客户端可选能力，不得因为本设计包含 D–I 就视为服务或技术选型已批准。</p>
+<table class="acceptance"><thead><tr><th>验收场景</th><th>必须证明</th></tr></thead><tbody>
+<tr><td>同步/异步与类型</td><td>initial_wait 同步无额外 event；真实两类通知逐条不丢，非 eligible item 与 turn 边界断组，mixed source 不混 transaction。</td></tr>
+<tr><td>单条/连续/增量/reload</td><td>1条无箭头、2+折叠；追加保持锚点与展开选择，消息插入不跨组；reload原序和数量一致，无重复事实。</td></tr>
+<tr><td>失败与审计</td><td>output不是success；unknown/cancelled明确；typed失败折叠仍有提示；Inspect精确关联或缺失时不显示，不产生Retry。</td></tr>
+<tr><td>无 TTS</td><td>分组全部可用且无speaker；voice发现异步不提前ready；没有服务/麦克风请求。I只用于入口曾可用后的局部错误。</td></tr>
+<tr><td>条件音频</td><td>显式点击才读；精确snapshot与有界摘要；raw输出不读；追加不插读；Stop/切thread/blur/reload/错误均取消，旧回调不复活；无自动续读或后台状态authority。</td></tr>
+<tr><td>键盘/窄屏</td><td>1280/1024/640/390无横溢；所有入口可达，折叠与播放互不触发；长路径/长摘要/多失败/50条以上仍可操作，SR不双重刷屏。</td></tr>
+</tbody></table>
+</section>
+
+<section id="evidence" tabindex="-1" data-review-kind="evidence-limitations">
+<p class="eyebrow">真实来源、采用/拒绝与未证实边界</p><h2>截图是设计依据，能力验收仍属于后续实现</h2>
+<p class="copy">本轮 2026-11-06 通过 installed Electron CDP 实际截图 baseline，并真实点击 Tools 展开/折叠取得同产品参考；重启后 release 0614e82f… 另捕获三条真实 command notification，补足未分组样本。MDN Speech synthesiser 为实际访问的运行网页截图，页面仅 favicon 404，不影响内容。旧 11 assets 全部保留为历史素材，因无法恢复生成输入/provenance，本权威 board 不引用，也不据旧 playing 图宣称能力存在。</p>
+<p class="copy">A–I 均由本轮重启前 baseline（assets/baseline-installed-current.png）与相邻真实参考作为图像输入生成，部分图以上一步为 edit target 保持 shell；旧 shell 中无关历史文本是上下文保留，不属于新规格。Morpheus 参考支持分组视觉，MDN 仅支持显式播放；snapshot、增量不插读、停止和错误语义是本需求提案，缺相同外部 App 实例。Subscription 与 failure 的新安装态可见样本仍有缺口；图中的事件内容为 typed contract 下的设计状态，不冒充实测。</p>
+<p class="note" id="validation-status">本轮验证：20 图/20 exact markers、alt/来源/唯一 id/单一 fallback；普通浏览器 mouse/Enter/Space、Escape/Close/backdrop、focus return 均通过，1280/1024/640/390 无横溢，图片完整加载，console 0。重启后 0614e82f… 的真实 conversation 链接打开 canonical trusted host，ZoomableImage 缩放/Reset/Copy/Close 可见、Escape 关闭，HTML fallback=false；host 相关 22/22 测试含 typed reject fail-closed 通过。固定 /self/ui_design/reviewer（provider：codex_cli external）最终明确 PASS，无 P0/P1 阻塞：其用本地图像读取逐张实际查看最终 A–I 九图，另查看真实 baseline 与三张参考图，无 base64 阻塞；审查覆盖视觉一致性、分组/审计、条件 TTS、错误恢复、typed ownership、响应式/a11y 与实现验收，未改文件、未启动 renderer。保留历史事实：此前同路径两个 native 实例在审查前因 input_image image_url must be valid base64 系统错误终止，不计为 native 门禁成功。当前为 external 独立设计审查通过、等待用户明确确认；不等于产品能力已实现，也不授权派发实现或引入 TTS 服务。</p>
+<p class="copy">实现事实定位：conversation.ts 的 commandExecutionNotification 与 eventCommandEvent 分支分别持有 command/subscription inputFact 与各自 Inspect 关联；Conversation.tsx 的 EventRow / ToolRow 是既有 row/disclosure 语法；useVoiceRealtimeController.ts 的麦克风输入和 outputModality: text 不构成消息朗读能力。</p>
+</section>
+</main>
+</div>
+<dialog class="review-lightbox" aria-labelledby="review-lightbox-caption"><div class="review-lightbox__dialog"><div class="review-lightbox__bar"><strong>设计证据大图</strong><button type="button" class="review-lightbox__close">Close</button></div><div class="review-lightbox__stage"><img class="review-lightbox__image" alt="当前设计证据的大图预览"></div><p id="review-lightbox-caption" class="review-lightbox__caption"></p></div></dialog>
+<script>
+(() => {
+ const dialog=document.querySelector(".review-lightbox"), image=dialog.querySelector(".review-lightbox__image"), caption=dialog.querySelector(".review-lightbox__caption");let trigger=null;
+ const close=()=>{if(dialog.open)dialog.close()};
+ document.querySelectorAll(".media-trigger").forEach(button=>button.addEventListener("click",event=>{
+  if(event.defaultPrevented)return;
+  const img=button.querySelector("img");if(!img.complete||!img.naturalWidth)return;
+  trigger=button;image.src=img.currentSrc||img.src;image.alt=img.alt;caption.textContent=`${button.dataset.caption} · 来源：${button.dataset.source}`;document.body.classList.add("lightbox-open");dialog.showModal();dialog.querySelector(".review-lightbox__close").focus();
+ }));
+ dialog.querySelector(".review-lightbox__close").addEventListener("click",close);
+ dialog.addEventListener("cancel",event=>{event.preventDefault();close()});
+ dialog.addEventListener("click",event=>{if(event.target===dialog)close()});
+ dialog.addEventListener("close",()=>{document.body.classList.remove("lightbox-open");image.removeAttribute("src");caption.textContent="";if(trigger?.isConnected)trigger.focus()});
+})();
+</script>
+</body></html>
