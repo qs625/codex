@@ -161,16 +161,6 @@ pub trait ErasedToolArgumentDiffConsumer: Send {
     }
 }
 
-/// Consumes streamed argument diffs for one tool call.
-pub trait ToolArgumentDiffConsumer<DiffContext>: Send {
-    fn consume_diff(&mut self, turn: &DiffContext, call_id: String, diff: &str)
-    -> Option<EventMsg>;
-
-    fn finish(&mut self) -> Result<Option<EventMsg>, FunctionCallError> {
-        Ok(None)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreToolUsePayload {
     pub tool_name: HookToolName,
@@ -272,33 +262,4 @@ pub trait ToolServiceApi: Send + Sync + 'static {
         &self,
         request: ToolDispatchRequest<'_>,
     ) -> ToolServiceFuture<'_, Result<ToolCallOutcome, FunctionCallError>>;
-}
-
-pub struct TypedDiffConsumer<Turn> {
-    inner: Box<dyn ToolArgumentDiffConsumer<Turn>>,
-}
-
-impl<Turn> TypedDiffConsumer<Turn> {
-    pub fn new(inner: Box<dyn ToolArgumentDiffConsumer<Turn>>) -> Self {
-        Self { inner }
-    }
-}
-
-impl<Turn> ErasedToolArgumentDiffConsumer for TypedDiffConsumer<Turn>
-where
-    Turn: ThreadTurnCapability + 'static,
-{
-    fn consume_diff(
-        &mut self,
-        turn: &dyn ThreadTurnCapability,
-        call_id: String,
-        diff: &str,
-    ) -> Option<protocol::protocol::EventMsg> {
-        let turn = turn.as_any().downcast_ref::<Turn>()?;
-        self.inner.consume_diff(turn, call_id, diff)
-    }
-
-    fn finish(&mut self) -> Result<Option<protocol::protocol::EventMsg>, FunctionCallError> {
-        self.inner.finish()
-    }
 }
