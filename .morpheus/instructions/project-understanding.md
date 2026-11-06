@@ -44,6 +44,9 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Analytics共享16型facts由analytics-api唯一定义，analytics保公开re-export，API sink直接传值/Vec；真实concrete client/queue/reducer/event投影仍持有行为。GuardianReview映射、ThreadInitializationMode/TurnStatus及时间helpers不据此合并。
+- SSE/WS事件由session-telemetry-api唯一定义，model-service-api公开re-export；model adapter同步传原Option借用和duration，不重建同型String/JSON副本。parser/transport错误与OTEL输出继续由原owner持有。
+- Conversation详情与tool审计复用conversationFormatting.safeJson的string透传/pretty JSON/String异常fallback；scheduleDisplay的compact JSON是不同展示contract，不跨模块合并。
 - Exec filesystem的bytes/base64转换和操作tag核验是真实协议边界；空响应{}不能替换成unit/null。把String改成反序列化时decode的类型会移动错误时点/分类，不能类推输出metadata DTO统一而当作纯清理。
 - FileMetadata/ReadDirectoryEntry由file-system唯一定义并持有exec wire serde格式；exec-server-protocol保留原公开名称re-export，server/helper/remote/sandboxed直接传递值和Vec。独立app-server wire/schema不合并，真实I/O/transport错误映射与sandbox gate保持；std与Tokio本地实现有不同阻塞/取消职责。
 - LogEntry由state-api唯一定义，state保留公开re-export；日志trait桥直接借用原slice，不重建同形DTO或临时Vec。LogRow/LogQuery与SQL、retention、feedback和队列失败语义仍由原owner持有。

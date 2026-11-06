@@ -335,3 +335,18 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
 本轮七个具体模块/职责均NO-GO；三owner始末tracked clean，无源码/测试/
 build/cache/worktree改动，无reviewer唤醒。PM抽查wire/Markdown/trust关键实现。
 无实施候选，不以微型inline、少次predicate或新增通用helper凑数。
+
+第十七轮 formatting/analytics/telemetry（4e3c7d4d5）：
+
+- scheduleDisplay入口及recurrence/timezone/nextFireAt/unknown输入helpers全部
+  有consumer；compact JSON不同于conversation string passthrough/pretty格式。
+  conversationPresentation过滤commandNotification并去空cell，仍有生产
+  consumer，不动display/recovery边界，历史defer无新退休证据不重开。
+- analytics第八轮Arc sink/track_* host/context/秒毫秒helpers有真实职责；
+  仅晋升16型同形facts及完整From转换簇。GuardianReview mapping、queue
+  best-effort warning/drop、HTTP/auth/reducer/schema/采样全保留。
+- TraceWriter写入/flush及事件投影第九轮NO-GO保持；MCP trace disabled/
+  enabled/id/add_request_meta全部有consumer，object merge/None创建/nonobject
+  fallback是真实输入语义。仅晋升已为同nominal类型的SSE/WS克隆转换链。
+
+另晋升conversationFormatting完整重复私有JSON实现；不新增通用formatter。

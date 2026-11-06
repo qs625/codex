@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-filesystem输出authority清理已安装，无待交付产品代码。
+filesystem输出authority清理已安装；JSON/analytics/telemetry三项已merge待Capsule。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -48,11 +48,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: analytics facts.rs/api_sink.rs; necessary existing bridge test location
   base_commit: `4e3c7d4d5`
-  status: implementing_review
-  next_action: API reexport16 types; delete complete From/Vec conversion cluster
-  validation: fixed review then owning analytics/real API bridge tests/debug build;
-    queue/reducer/event schema/times/Guardian mapping excluded
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete Capsule
+  validation: fixed review/71 owning tests incl real subagent API bridge/debug PASS;
+    bridge representative coverage only; external nominal identity unknown
+  commit: `2b0db1cc5`
 
 - id: `telemetry-identity-clones`
   owner: `owner_dev_3`
@@ -62,11 +62,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: model-service client/mod.rs and telemetry.rs; adapter contract if needed
   base_commit: `4e3c7d4d5`
-  status: implementing_review
-  next_action: delete two same-type clone helpers; pass original borrowed events
-  validation: fixed review then adapter Some/None/duration, focused telemetry/debug;
-    parser/errors/provider/recovery/sampling unchanged
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete Capsule
+  validation: fixed review/20 focused tests/debug PASS; no direct adapter recorded
+    sink test; structural equivalence evidence, no provider integration claim
+  commit: `6524c4142`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
