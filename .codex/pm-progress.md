@@ -24,19 +24,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `submission-close-error-boundary-audit`
+- id: `shutdown-pending-work-restart`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current read-only
-  task_type: current_evidence_audit
+  branch: `fix/shutdown-pending-work-restart`
+  task_type: bounded_runtime_bug_validation
   depends_on: none
-  files: thread-service submission channel/error/shutdown lifecycle callers
-  base_commit: `e9b291fae`
+  files: thread-service shutdown/task abort ownership and focused regressions
+  base_commit: `a69836581`
   status: dispatched
-  next_action: 核实旧submission-loop close缺TurnAborted记录是否仍真实；
-    区分正常shutdown/错误/活性，不照旧文字修、不合成中断或放宽barrier。
-  validation: 当前source sender/receiver authority、事件/写盘顺序和已有覆盖；
-    必须行为修复时另列最小brief，当前不实现/Cargo。
+  next_action: 源码发现normal shutdown/channel-close abort后可能重启pending
+    work再teardown。先设计/回归proposal独立review，再动态精确复现，
+    证据充分后修复；保留非shutdown pending活性与restart barrier。
+  validation: 旧缺TurnAborted已证伪并归档submission-close-audit.md；
+    新候选尚未动态复现，不宣称已证实。禁止新状态机/换reason/伪造abort。
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
@@ -195,8 +196,8 @@ separately below. Full evidence, migration history and isolated test limitations
 - command notification `b63c0159c` / `bf5cd44f0` and restart cleanup `4b1bd4b631` /
   `6fae9921a` were already in previous `970fa7b1`; retained in new release.
   Real async command exit remains visible, inline command remains a tool item.
-- separate known residual: submission-loop channel close lacks TurnAborted;
-  do not claim this delivery repaired it.
+- 旧submission-loop缺TurnAborted记录经当前源码复核已陈旧，未实施修复；
+  独立pending-work teardown疑点正在验证，证据见submission-close-audit.md。
 
 ## Checkout and Asset Safety
 
