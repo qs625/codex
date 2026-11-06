@@ -381,7 +381,15 @@ impl TurnContext {
         cwd: Option<AbsolutePathBuf>,
     ) -> Result<(), FunctionCallError> {
         config.model = Some(self.model_info.slug.clone());
-        config.model_provider = self.provider.info().clone();
+        let model_provider_id = self.config.model_provider_id.clone();
+        let model_provider = self
+            .config
+            .model_providers
+            .get(&model_provider_id)
+            .cloned()
+            .unwrap_or_else(|| self.provider.info().clone());
+        config.model_provider_id = model_provider_id;
+        config.model_provider = model_provider;
         config.model_reasoning_effort = self
             .reasoning_effort
             .or(self.model_info.default_reasoning_level);

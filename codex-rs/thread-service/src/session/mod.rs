@@ -1009,15 +1009,17 @@ impl Session {
 
     pub(crate) async fn list_spawn_agent_models(
         &self,
-    ) -> Vec<protocol::openai_models::ModelPreset> {
-        self.services
-            .model_service
+    ) -> (String, Vec<protocol::openai_models::ModelPreset>) {
+        let model_service = &self.services.model_service;
+        let provider_id = model_service.model_catalog_provider_id().to_string();
+        let models = model_service
             .list_models(ListModelsRequest {
                 include_hidden: true,
                 refresh: ModelCatalogRefresh::Offline,
             })
             .await
-            .unwrap_or_default()
+            .unwrap_or_default();
+        (provider_id, models)
     }
 
     pub(crate) async fn spawn_agent_model_info(
