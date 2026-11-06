@@ -25,3 +25,23 @@ pub(crate) fn sort_connectors_by_accessibility_and_name(connectors: &mut [AppInf
             .then_with(|| left.id.cmp(&right.id))
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_name;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn sanitize_name_preserves_callable_slug_boundaries() {
+        for (name, expected) in [
+            ("", "app"),
+            (" .. ", "app"),
+            ("É💡", "app"),
+            (" A--B__C ", "a__b__c"),
+            ("Google Calendar", "google_calendar"),
+            ("A0", "a0"),
+        ] {
+            assert_eq!(sanitize_name(name), expected);
+        }
+    }
+}
