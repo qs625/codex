@@ -56,9 +56,12 @@ impl<T: HttpTransport> CompactClient<T> {
         input: &CompactionInput<'_>,
         extra_headers: HeaderMap,
     ) -> Result<Vec<ResponseItem>, ApiError> {
-        let body = to_value(input).map_err(|error| {
+        let mut body = to_value(input).map_err(|error| {
             ApiError::Stream(format!("failed to encode compaction input: {error}"))
         })?;
+        // Remote compaction currently targets OpenAI-compatible endpoints,
+        // which retain the historical omission of plaintext reasoning.
+        model_service_api::shape_reasoning_content_for_provider(&mut body, false);
         self.compact(body, extra_headers).await
     }
 }

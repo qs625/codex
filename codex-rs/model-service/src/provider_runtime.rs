@@ -138,7 +138,8 @@ impl ModelProvider for ConfiguredModelProvider {
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
-        let freeform_exec_tool = self.provider_id.as_deref() != Some(DEEPSEEK_PROVIDER_ID);
+        let is_deepseek = self.provider_id.as_deref() == Some(DEEPSEEK_PROVIDER_ID);
+        let freeform_exec_tool = !is_deepseek;
         let standalone_image_generation = self.info.is_openai()
             || self.info.requires_openai_auth
             || self.info.uses_openai_actor_authorization();
@@ -147,6 +148,7 @@ impl ModelProvider for ConfiguredModelProvider {
         if self.provider_id.as_deref() == Some(OPENAI_PROVIDER_ID) && !provider_bearer_configured {
             ProviderCapabilities {
                 freeform_exec_tool,
+                replay_reasoning_content: is_deepseek,
                 image_generation: false,
                 standalone_image_generation,
                 hosted_web_search: HostedWebSearchCapability::Unavailable,
@@ -156,6 +158,7 @@ impl ModelProvider for ConfiguredModelProvider {
         } else {
             ProviderCapabilities {
                 freeform_exec_tool,
+                replay_reasoning_content: is_deepseek,
                 standalone_image_generation,
                 ..ProviderCapabilities::default()
             }
@@ -166,13 +169,15 @@ impl ModelProvider for ConfiguredModelProvider {
         &self,
         setup: &ModelProviderRequestSetup,
     ) -> ProviderCapabilities {
-        let freeform_exec_tool = self.provider_id.as_deref() != Some(DEEPSEEK_PROVIDER_ID);
+        let is_deepseek = self.provider_id.as_deref() == Some(DEEPSEEK_PROVIDER_ID);
+        let freeform_exec_tool = !is_deepseek;
         let standalone_image_generation = self.info.is_openai()
             || self.info.requires_openai_auth
             || self.info.uses_openai_actor_authorization();
         if self.provider_id.as_deref() != Some(OPENAI_PROVIDER_ID) {
             return ProviderCapabilities {
                 freeform_exec_tool,
+                replay_reasoning_content: is_deepseek,
                 standalone_image_generation,
                 ..ProviderCapabilities::default()
             };
@@ -518,10 +523,12 @@ mod tests {
 
         let deepseek_capabilities = prepared_capabilities(&deepseek).await;
         assert!(!deepseek_capabilities.freeform_exec_tool);
+        assert!(deepseek_capabilities.replay_reasoning_content);
         assert!(deepseek_capabilities.namespace_tools);
 
         let custom_capabilities = prepared_capabilities(&custom).await;
         assert!(custom_capabilities.freeform_exec_tool);
+        assert!(!custom_capabilities.replay_reasoning_content);
     }
 
     #[tokio::test]
