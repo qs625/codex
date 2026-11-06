@@ -246,25 +246,6 @@ pub(super) struct ApiTelemetry {
     latest_http_attempt: Mutex<Option<ProviderAttemptTiming>>,
 }
 
-fn session_sse_event_telemetry(event: &SseEventTelemetry) -> SessionSseEventTelemetry {
-    SessionSseEventTelemetry {
-        kind: event.kind.clone(),
-        success: event.success,
-        error_message: event.error_message.clone(),
-    }
-}
-
-fn session_websocket_event_telemetry(
-    event: &WebsocketEventTelemetry,
-) -> SessionWebsocketEventTelemetry {
-    SessionWebsocketEventTelemetry {
-        kind: event.kind.clone(),
-        success: event.success,
-        error_message: event.error_message.clone(),
-        payload: event.payload.clone(),
-    }
-}
-
 impl ApiTelemetry {
     pub(super) fn new(
         session_telemetry: SharedSessionTelemetry,
@@ -439,9 +420,7 @@ impl RequestTelemetry for ApiTelemetry {
 
 impl SseTelemetry for ApiTelemetry {
     fn on_sse_poll(&self, event: Option<&SseEventTelemetry>, duration: Duration) {
-        let telemetry = event.map(session_sse_event_telemetry);
-        self.session_telemetry
-            .log_sse_event(telemetry.as_ref(), duration);
+        self.session_telemetry.log_sse_event(event, duration);
     }
 }
 
@@ -505,8 +484,7 @@ impl WebsocketTelemetry for ApiTelemetry {
     }
 
     fn on_ws_event(&self, event: Option<&WebsocketEventTelemetry>, duration: Duration) {
-        let telemetry = event.map(session_websocket_event_telemetry);
         self.session_telemetry
-            .record_websocket_event(telemetry.as_ref(), duration);
+            .record_websocket_event(event, duration);
     }
 }
