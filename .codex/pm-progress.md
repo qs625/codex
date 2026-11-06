@@ -15,61 +15,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 51db663c, source e5ad7ecce.
+remain included in complete signed Capsule 69b09068, source 233291eee.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548525, Launcher 22263,
-payload 11985, app-server 11998, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/connector-analysis-cleanup.md`.
+counts exactly. Active /self resumes. Control 548528, Launcher 22263,
+payload 17071, app-server 17083, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/search-compact-network-cleanup.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `search-unused-match-index`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `cleanup/retire-search-match-index`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: renderer lib conversationSearch.ts
-  base_commit: `df1a6ed97`
-  status: pending_capsule_delivery
-  next_action: batch with compact/network DTO cleanup
-  validation: preserve search inputs/reference identity/history display context and order
-  commit: `d372b3c8f` (merged main)
-  validation_result: fixed review PASS; 4 focused files PASS (case count not
-    retained due output truncation), tsc/Vite/diff/zero old symbol PASS
-
-- id: `compact-unused-memory-dto-cluster`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/compact-api-retire-dtos`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: compact-service-api/src/lib.rs, Cargo.toml, minimal Cargo.lock
-  base_commit: `df1a6ed97`
-  status: pending_capsule_delivery
-  next_action: canonical batch delivery with search/network cleanup
-  validation: preserve triggers/manual-auto/provider recovery/history/token liveness
-  commit: `534ae4226` (merged main)
-  validation_result: fixed review PASS; API6/config7 tests, debug app-server,
-    exact residue/alias/wildcard/lock/diff PASS; threshold/test bytes unchanged
-
-- id: `network-policy-request-single-dto`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/network-policy-request-authority`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: network-proxy-api/lib.rs, network-proxy lib/network_policy/http_proxy/socks5
-  base_commit: `df1a6ed97`
-  status: pending_capsule_delivery
-  next_action: canonical batch delivery with search/compact cleanup
-  validation: preserve auth/approval/host safety gates, environment and proxy lifecycle
-  commit: `28282b3d8` (merged main)
-  validation_result: fixed review PASS; API11/policy7 tests, debug app-server,
-    diff/old symbol inventory PASS; HTTP/SOCKS compile coverage only
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
