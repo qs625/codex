@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -23,14 +24,20 @@ use model_service_api::DisabledApiRuntimeFactory;
 use model_service_api::FinalizedResponsesWsRequest;
 use model_service_api::ImageGenerationClientRuntime;
 use model_service_api::MemoriesClientRuntime;
+use model_service_api::ModelProvider;
 use model_service_api::ModelProviderAuthFuture;
 use model_service_api::ModelProviderAuthManager;
 use model_service_api::ModelProviderAuthRecoveryError;
+use model_service_api::ModelProviderFactory;
+use model_service_api::ModelProviderFuture;
 use model_service_api::ModelProviderInfo;
+use model_service_api::ModelProviderRequestSetup;
 use model_service_api::ModelProviderUnauthorizedRecovery;
 use model_service_api::ModelProviderUnauthorizedRecoveryStepResult;
 use model_service_api::Provider;
+use model_service_api::ProviderAccountResult;
 use model_service_api::ProviderAttemptContext;
+use model_service_api::ProviderCapabilities;
 use model_service_api::RealtimeCallClientRuntime;
 use model_service_api::RealtimeWebsocketClientRuntime;
 use model_service_api::ResponseEvent;
@@ -41,15 +48,19 @@ use model_service_api::ResponsesWebsocketConnectRequest;
 use model_service_api::ResponsesWebsocketConnectionRuntime;
 use model_service_api::ResponsesWebsocketConnectorRuntime;
 use model_service_api::SharedAuthProvider;
+use model_service_api::SharedModelProvider;
 use model_service_api::SharedModelProviderAuthManager;
+use model_service_api::SharedModelsManager;
 use model_service_api::WireApi;
 use protocol::SessionId;
 use protocol::ThreadId;
 use protocol::account::ProviderAccount;
 use protocol::models::BaseInstructions;
 use protocol::models::ContentItem;
+use protocol::models::ReasoningItemContent;
 use protocol::models::ResponseItem;
 use protocol::openai_models::ModelInfo;
+use protocol::openai_models::ModelsResponse;
 use protocol::protocol::SessionSource;
 use rollout_trace_api::InferenceTraceContext;
 use serde_json::json;
@@ -75,6 +86,7 @@ struct FakeWebsocketState {
     unauthorized_connections_remaining: AtomicUsize,
     fail_first_reused_send: AtomicBool,
     requests: Mutex<Vec<RecordedWebsocketRequest>>,
+    request_inputs: Mutex<Vec<Vec<ResponseItem>>>,
     logical_request_ids: Mutex<Vec<u64>>,
     send_contexts: Mutex<Vec<ProviderAttemptContext>>,
     connect_turn_states: Mutex<Vec<Option<String>>>,
@@ -95,6 +107,7 @@ impl FakeWebsocketState {
         connection_id: usize,
         connection_reused: bool,
         previous_response_id: Option<String>,
+        input: Vec<ResponseItem>,
         context: model_service_api::ProviderAttemptContext,
     ) {
         self.requests
@@ -105,6 +118,10 @@ impl FakeWebsocketState {
                 connection_reused,
                 previous_response_id,
             });
+        self.request_inputs
+            .lock()
+            .expect("request inputs mutex")
+            .push(input);
         self.logical_request_ids
             .lock()
             .expect("logical request ids mutex")
@@ -117,6 +134,13 @@ impl FakeWebsocketState {
 
     fn requests(&self) -> Vec<RecordedWebsocketRequest> {
         self.requests.lock().expect("requests mutex").clone()
+    }
+
+    fn request_inputs(&self) -> Vec<Vec<ResponseItem>> {
+        self.request_inputs
+            .lock()
+            .expect("request inputs mutex")
+            .clone()
     }
 
     fn logical_request_ids(&self) -> Vec<u64> {
@@ -509,6 +533,7 @@ impl ResponsesWebsocketConnectionRuntime for FakeWebsocketConnection {
                 self.connection_id,
                 connection_reused,
                 previous_response_id,
+                request.input().to_vec(),
                 context,
             );
             if connection_reused
@@ -571,6 +596,90 @@ fn test_provider_info() -> ModelProviderInfo {
     }
 }
 
+#[derive(Debug)]
+struct ReplayReasoningProvider {
+    inner: SharedModelProvider,
+}
+
+impl ModelProvider for ReplayReasoningProvider {
+    fn info(&self) -> &ModelProviderInfo {
+        self.inner.info()
+    }
+
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            replay_reasoning_content: true,
+            ..self.inner.capabilities()
+        }
+    }
+
+    fn capabilities_for_request_setup(
+        &self,
+        setup: &ModelProviderRequestSetup,
+    ) -> ProviderCapabilities {
+        ProviderCapabilities {
+            replay_reasoning_content: true,
+            ..self.inner.capabilities_for_request_setup(setup)
+        }
+    }
+
+    fn auth_manager(&self) -> Option<SharedModelProviderAuthManager> {
+        self.inner.auth_manager()
+    }
+
+    fn auth(&self) -> ModelProviderFuture<'_, Option<RequestAuthSnapshot>> {
+        self.inner.auth()
+    }
+
+    fn account_state(&self) -> ProviderAccountResult {
+        self.inner.account_state()
+    }
+
+    fn models_manager(
+        &self,
+        provider_id: &str,
+        codex_home: PathBuf,
+        config_model_catalog: Option<ModelsResponse>,
+    ) -> SharedModelsManager {
+        self.inner
+            .models_manager(provider_id, codex_home, config_model_catalog)
+    }
+}
+
+#[derive(Debug, Default)]
+struct ReplayReasoningProviderFactory {
+    inner: DefaultModelProviderFactory,
+}
+
+impl ModelProviderFactory for ReplayReasoningProviderFactory {
+    fn create_model_provider(
+        &self,
+        provider_info: ModelProviderInfo,
+        auth_manager: Option<SharedModelProviderAuthManager>,
+    ) -> SharedModelProvider {
+        Arc::new(ReplayReasoningProvider {
+            inner: self
+                .inner
+                .create_model_provider(provider_info, auth_manager),
+        })
+    }
+
+    fn create_model_provider_for_id(
+        &self,
+        provider_id: &str,
+        provider_info: ModelProviderInfo,
+        auth_manager: Option<SharedModelProviderAuthManager>,
+    ) -> SharedModelProvider {
+        Arc::new(ReplayReasoningProvider {
+            inner: self.inner.create_model_provider_for_id(
+                provider_id,
+                provider_info,
+                auth_manager,
+            ),
+        })
+    }
+}
+
 fn test_model_info() -> ModelInfo {
     serde_json::from_value(json!({
         "slug": "gpt-test",
@@ -602,6 +711,28 @@ fn test_model_info() -> ModelInfo {
 
 fn test_client(websocket: Arc<FakeWebsocketState>) -> ModelClient {
     test_client_with_auth(websocket, None, None)
+}
+
+fn replay_reasoning_test_client(websocket: Arc<FakeWebsocketState>) -> ModelClient {
+    ModelClient::new(
+        None,
+        SessionId::new(),
+        ThreadId::new(),
+        "test-installation".to_string(),
+        Arc::new(FakeApiRuntimeFactory {
+            websocket,
+            rotate_auth_on_websocket_connect: None,
+        }),
+        Arc::new(ReplayReasoningProviderFactory::default()),
+        test_provider_info(),
+        SessionSource::Exec,
+        None,
+        HashMap::new(),
+        false,
+        false,
+        None,
+        None,
+    )
 }
 
 fn test_client_with_auth(
@@ -793,6 +924,73 @@ async fn prefix_extension_reuses_previous_response_id() -> anyhow::Result<()> {
             connection_reused: true,
             previous_response_id: Some("resp_1".to_string()),
         }
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn reasoning_replay_provider_keeps_response_items_in_suffix_and_stale_retry()
+-> anyhow::Result<()> {
+    let reasoning = ResponseItem::Reasoning {
+        id: "reasoning-1".to_string(),
+        summary: Vec::new(),
+        content: Some(vec![ReasoningItemContent::ReasoningText {
+            text: "think before tool".to_string(),
+        }]),
+        encrypted_content: Some("encrypted-reasoning".to_string()),
+    };
+    let call = ResponseItem::FunctionCall {
+        id: Some("function-1".to_string()),
+        name: "lookup".to_string(),
+        namespace: None,
+        arguments: "{}".to_string(),
+        call_id: "call-1".to_string(),
+    };
+    let output = ResponseItem::FunctionCallOutput {
+        call_id: "call-1".to_string(),
+        output: protocol::models::FunctionCallOutputPayload::from_text("ok".to_string()),
+    };
+    let first_response = vec![
+        Ok(ResponseEvent::OutputItemDone(reasoning.clone())),
+        Ok(ResponseEvent::OutputItemDone(call.clone())),
+        Ok(ResponseEvent::Completed {
+            response_id: "resp_1".to_string(),
+            token_usage: None,
+            end_turn: Some(false),
+        }),
+    ];
+    let websocket = FakeWebsocketState::new(vec![first_response, completed_response_items()]);
+    websocket.fail_first_reused_websocket_send();
+    let client = replay_reasoning_test_client(Arc::clone(&websocket));
+    let model_info = test_model_info();
+    let telemetry = test_telemetry();
+    let mut session = client.new_session();
+    let first = user_message("first");
+
+    stream_with_input(&mut session, &model_info, &telemetry, vec![first.clone()]).await?;
+    session.begin_request_transport();
+    stream_with_input(
+        &mut session,
+        &model_info,
+        &telemetry,
+        vec![first, reasoning.clone(), call.clone(), output.clone()],
+    )
+    .await?;
+
+    let requests = websocket.requests();
+    let inputs = websocket.request_inputs();
+    assert_eq!(requests[1].previous_response_id.as_deref(), Some("resp_1"));
+    assert_eq!(
+        inputs[1],
+        vec![reasoning.clone(), call.clone(), output.clone()]
+    );
+    assert_eq!(
+        requests[2].previous_response_id, None,
+        "stale websocket retry must rebuild a full request"
+    );
+    assert_eq!(
+        inputs[2],
+        vec![user_message("first"), reasoning, call, output,]
     );
     Ok(())
 }
