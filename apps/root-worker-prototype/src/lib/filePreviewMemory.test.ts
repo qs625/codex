@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   getProjectFilePreview,
   rememberProjectFilePreview,
-  rememberSavedProjectFilePreview,
   shouldRestoreProjectFilePreview,
   type FilePreviewMemoryByRootId,
 } from "./filePreviewMemory";
@@ -58,7 +57,7 @@ test("leaves preview memory unchanged without a project root", () => {
   );
 });
 
-test("remembers saved previews only for the current root and path", () => {
+test("replaces a root preview without changing other root memories", () => {
   const original = makePreview("/work/project-one/file1.ts");
   const saved = {
     ...original,
@@ -70,34 +69,7 @@ test("remembers saved previews only for the current root and path", () => {
     "root-2": otherRootPreview,
   };
 
-  assert.deepEqual(
-    rememberSavedProjectFilePreview(
-      memory,
-      "root-2",
-      "root-1",
-      otherRootPreview,
-      saved,
-    ),
-    memory,
-  );
-  assert.deepEqual(
-    rememberSavedProjectFilePreview(
-      memory,
-      "root-1",
-      "root-1",
-      makePreview("/work/project-one/other.ts"),
-      saved,
-    ),
-    memory,
-  );
-
-  const updated = rememberSavedProjectFilePreview(
-    memory,
-    "root-1",
-    "root-1",
-    original,
-    saved,
-  );
+  const updated = rememberProjectFilePreview(memory, "root-1", saved);
 
   assert.equal(updated["root-1"], saved);
   assert.equal(updated["root-2"], otherRootPreview);

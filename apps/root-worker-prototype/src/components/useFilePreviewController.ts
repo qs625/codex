@@ -10,7 +10,6 @@ import { isHtmlFilePreview } from "../lib/filePreviewBrowser";
 import {
   getProjectFilePreview,
   rememberProjectFilePreview,
-  rememberSavedProjectFilePreview,
   type FilePreviewMemoryByRootId,
 } from "../lib/filePreviewMemory";
 import { toErrorMessage } from "../lib/shared";
@@ -278,13 +277,7 @@ export function useFilePreviewController({
       }
       setPreview(savedPreview);
       setPreviewByRootId((current) =>
-        rememberSavedProjectFilePreview(
-          current,
-          currentRootId,
-          saveRootId,
-          currentPreview,
-          savedPreview,
-        ),
+        rememberProjectFilePreview(current, currentRootId, savedPreview),
       );
     },
     [],
