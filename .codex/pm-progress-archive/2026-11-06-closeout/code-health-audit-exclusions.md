@@ -350,3 +350,19 @@ build/cache/worktree改动，无reviewer唤醒。PM抽查wire/Markdown/trust关�
   fallback是真实输入语义。仅晋升已为同nominal类型的SSE/WS克隆转换链。
 
 另晋升conversationFormatting完整重复私有JSON实现；不新增通用formatter。
+
+第十八轮 command summary/memory/skills（f424816c4）：
+
+- skills沿第五轮及历史146–148已完成副本删除的NO-GO提前停止；当前service
+  root/module均API reexport，无新退休证据。SkillsLoadInput默认allowlist与
+  builder仍有语义，load/cache/root/fs/frontmatter边界不重扫，不删公开路径。
+- memory沿第六轮NO-GO提前停止：API已唯一持有contract/citations/startup
+  DTO，concrete负责FS/template。MCP/extension共享backend但各有schema、
+  default/clamp与错误surface，非同形identity转换；consolidation完全不进入。
+  旧stdio便利入口已退休，不重复晋升。历史caller库存明确沿用而非本轮新scan。
+- terminal/thread command focus Round76、active command selector/tail和
+  toolInspector输入/诊断边界已有完整保留证据，不重开。
+
+仅晋升旧notification四API/class与独占bounded formatter死链；历史
+previewBlockText NO-GO因其唯一consumer已无生产接线而定点重开。实际通知
+生产typed inputFact、inspect ID/chronology/raw history/protocol均保持。

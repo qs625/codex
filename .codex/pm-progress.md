@@ -27,18 +27,18 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `code-health-round18-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev/dev-2/dev-3
-  branch: current synced owner branches; read-only
-  task_type: code_health_audit
+- id: `retire-command-notification-presentation`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/retire-command-notification-presentation
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: at most 2–3 modules each; frontend tool summaries,
-    memory API non-recovery DTOs, skill API read-only facts
+  files: conversationToolPresentation.ts/test.ts, conversationFormatting.ts
   base_commit: `f424816c4`
-  status: auditing
-  next_action: historical exclusions/caller/failure inventory and GO/NO-GO
-  validation: read-only; no build/cache changes; free3.9GiB
+  status: implementing_review
+  next_action: delete test-only legacy API/class and exclusive bounded formatter
+  validation: fixed review then production notification/inspector focused tests,
+    tsc/Vite; typed inputFact/history/protocol unchanged; free3.9GiB
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
