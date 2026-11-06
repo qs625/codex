@@ -22,3 +22,4 @@
 - [2026-11-06-closeout/code-health-audit-exclusions.md](2026-11-06-closeout/code-health-audit-exclusions.md)：首轮排除项及稳定 Launcher 交付边界。
 - [2026-11-06-closeout/fixed-writer-verification.md](2026-11-06-closeout/fixed-writer-verification.md)：Done 线程 fixed-writer 重启及重复重启验收。
 - [2026-11-06-closeout/code-health-batch-two.md](2026-11-06-closeout/code-health-batch-two.md)：单次工具分类、core-op preflight 去重及六Done安装验收。
+- [2026-11-06-closeout/code-health-batch-three.md](2026-11-06-closeout/code-health-batch-three.md)：类型诊断9→0、396项回归、边界bugfix及真实Electron拖放安装验收。

@@ -3,7 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-两批四项清理均已安装生效，无待交付代码。审计排除证据已归档；
+三批清理均已安装生效，无待交付代码；frontend tsc零诊断，396/396相关集成测试通过。
+审计排除证据已归档；
 同步 checkout 后继续从真实重复authority/旧路径选择后续有界批次。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
@@ -13,79 +14,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule b9a6a444, source 617e5c9bb.
+remain included in complete signed Capsule 34932d7e, source 02b58345a.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548484, payload 57249,
-app-server 57273, lastDiagnostic None for this different-release activation.
+abort counts. Active /self resumes. Latest control 548487, payload 61009,
+app-server 61020, lastDiagnostic None for this different-release activation.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `code-health-provider-identity-types`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/run-config-view-identity`
-  task_type: behavior_preserving_type_repair
-  depends_on: none
-  files: frontend Thread identity, run-config/send snapshots and callers
-  base_commit: `99786a206`
-  status: merged_pending_capsule_delivery
-  pending_capsule_delivery: true
-  next_action: 与剩余明确类型错位修复批量交付，保留wire string/reject-null。
-  validation: 固定review PASS，focused/Electron 79/79和Vite PASS；tsc
-    9→8唯一消除sendMessagePayload TS2322，新增0，其余诊断逐条一致。
-    PM复核日志，3生产文件无runtime表达式变化。全项目尚未typecheck绿。
-  commit: `1e48b2497cd1f08284d5be9ecce90ccd72cb80d8`, merge `2291c1f47`
-
-- id: `type-boundary-conversation-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `fix/display-fact-type-boundaries`
-  task_type: type_repair_and_bounded_bugfix
-  depends_on: provider view merged
-  files: conversation.ts, relatedThreadContext.ts and relevant type callers
-  base_commit: `2291c1f47`
-  status: merged_pending_capsule_delivery
-  pending_capsule_delivery: true
-  next_action: 与provider view/restart/drag同批交付，related中断label显式bugfix。
-  validation: 固定review PASS；206/206、Vite PASS；tsc8→5仅目标3条删除，
-    其余逐条相同；raw Inspect/live-replay、system图标不变、5个final label覆盖。
-  commit: `8101ba8bd`（类型）和`d39749e0f`（标签bugfix），已merge canonical
-
-- id: `type-boundary-restart-progress-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/restart-progress-narrowing`
-  task_type: behavior_preserving_refactor
-  depends_on: none
-  files: runtimeRestartProgress.ts and existing test
-  base_commit: `2291c1f47`
-  status: merged_pending_capsule_delivery
-  pending_capsule_delivery: true
-  next_action: 与provider/display/drag批量交付；不新增producer/改变Launcher。
-  validation: 固定review PASS，10/10；目标3诊断消除无新增。canonical合并后
-    typecheck仅余drag两条（exit2），无其他诊断。兼容字段无当前producer，
-    不宣称在线Launcher shape覆盖。
-  commit: `e3e51dda6053ee7a8549edbd3ca771be884e7dbc`，已merge canonical
-
-- id: `type-boundary-workspace-drag-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `fix/workspace-drag-boundary-types`
-  task_type: type_repair_and_external_input_bugfix
-  depends_on: none
-  files: workspaceObjectDrag.ts and consumers/tests
-  base_commit: `2291c1f47`
-  status: implementation_in_progress
-  next_action: 保留raw kind-only形状/可绑定占位，read型反映实际union并派生
-    consumer签名；属性收窄代cast。无ID return仅保留面板切换/展开，
-    不关闭tab/无效focus，作为独立bugfix提交。最多helper/App/RightPanel。
-    两提交有依赖，仅整体review/验证/merge/安装；AST实际handler测试不冒称E2E。
-  validation: 固定review后raw/JSON/现代/legacy/arraylike/占位绑定/concrete
-    return矩阵、tsc无新增；不把raw normalize成truthy active或放宽具体ID型。
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -202,7 +139,13 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-- 当前 release `b9a6a444…` / source `617e5c9bb`，第二批 `29be42a07`、
+- 当前 release `34932d7e…` / source `02b58345a`，第三批类型/边界修复已安装，
+  无pending Capsule。canonical tsc零诊断、396/396、独立review/full build/签名/
+  manifest/进程均PASS。真实Electron DOM拖放：raw保留占位/返回不移除tab，
+  concrete返回同Browser ID；临时资源已清理、面板还原，reload provider不变、
+  console0、active goal恢复、六Done不变。细节/限制/两次错误标题假设超时：
+  `pm-progress-archive/2026-11-06-closeout/code-health-batch-three.md`。
+- 前一 release `b9a6a444…` / source `617e5c9bb`，第二批 `29be42a07`、
   `a7c1995da` 已安装，无 pending Capsule。review、routing实际进程三出口、
   core-op四个精确用例、debug/full build、签名/manifest hash/进程、安装态
   workflow与普通工具、console0、active goal以及六Done不变均通过：
@@ -212,12 +155,12 @@ separately below. Full evidence, migration history and isolated test limitations
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述 b9a6a444 为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述34932d7e为准。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
 - Earlier exec/annotation/catalog installation evidence below is retained from
-  the preceding 0614e82f release; all remain included in current b9a6a444.
+  the preceding 0614e82f release; all remain included in current34932d7e.
 - canonical full producer and deep/strict signature verification passed.
 - restart tool returned aborted across process handoff; post-restart control
   revision `548462`, selected/current/directChild agree, PID `22509`,
@@ -242,7 +185,7 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Checkout and Asset Safety
 
-- 本批实现均已提交/merge，三个 dev 已 clean fast-forward 到 `99786a206`；
+- 本批实现均已提交/merge，正在将三个idle clean dev同步本次交付checkpoint；
   没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;

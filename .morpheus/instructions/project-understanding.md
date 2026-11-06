@@ -43,6 +43,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Workspace drag 的 raw kind-only 历史输入与 JSON concrete/active descriptor 不是同一身份事实：raw 表示可绑定的无ID占位，不能为通过类型检查直接补成truthy `"active"`。具体Browser/Terminal ID由其状态owner提供；return-to-panel无ID时只保留面板切换/展开，不关闭workspace tab或发布无效focus。兼容输入类型在浏览器边界如实表达，下游不重复上游已完成的空值归一化。
 - Renderer 的本地 `Thread` 是包含 runtime run-config overlay 的 view，不等于 generated wire `Thread`；现有 provider-neutral selection 可以在 view 中为 null。后端/持久化 `modelProvider` 仍为 string，setThreadRunConfig 仍拒绝缺失 provider。修复前端类型必须如实表达 overlay，不得顺带放宽 wire、改变 selection 发布来源或删除即时发送所需 override。
 - 当前 installedArtifactUpdate 只生产并激活 payload Capsule，不更新正在运行的稳定外壳 Launcher。Host↔Launcher 进程 contract 改动必须核对新旧 Launcher/payload（含 external previous 和 Seed）兼容性；合法外壳更新使用完整 App/DMG 生产及明确安装/旧 Launcher 会话退出边界，不能原位替换签名 bundle 二进制或把仅新 Capsule 生效称为 Launcher 修复已安装。registered payload 及 release 未变本身不能区分受控退出与真实异常，不能因此吞掉 exit0 诊断或移除异常重启 backoff。
 - 修改既有恢复状态机时必须保持 end-to-end liveness：保护性 gate、durability barrier、partial-output guard 或副作用门禁不能单独关闭原有恢复路径后再把替代恢复留给后续版本。旧路径的限制、新的 durable recovery、取消/接管语义、reload/restart 恢复和安装态验证必须作为一个连贯交付切片；Runtime Capsule 不得安装处于“旧自动恢复已禁用、新恢复尚未生效”状态的中间版本。
