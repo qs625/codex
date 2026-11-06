@@ -274,6 +274,17 @@ impl ThreadWatchManager {
         result: ThreadLifecycleFinalStatus,
     ) {
         self.update_runtime_for_thread(thread_id, move |runtime| {
+            // Session cleanup must not rewrite a completed or durably interrupted turn.
+            let preserve_final = matches!(result, ThreadLifecycleFinalStatus::Shutdown)
+                && !runtime.running
+                && runtime.has_system_error.is_none()
+                && matches!(
+                    runtime.final_status,
+                    Some(ThreadLifecycleStatus::Final {
+                        result: ThreadLifecycleFinalStatus::Completed { .. }
+                            | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                    })
+                );
             runtime.running = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
@@ -282,7 +293,9 @@ impl ThreadWatchManager {
             runtime.post_turn_wait_command = false;
             runtime.post_turn_wait_event_subscription = false;
             runtime.has_system_error = None;
-            runtime.final_status = Some(ThreadLifecycleStatus::Final { result });
+            if !preserve_final {
+                runtime.final_status = Some(ThreadLifecycleStatus::Final { result });
+            }
         })
         .await;
     }
@@ -1216,10 +1229,7 @@ mod tests {
 
         manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
         manager
-            .note_thread_shutdown(
-                INTERACTIVE_THREAD_ID,
-                ThreadLifecycleFinalStatus::Shutdown,
-            )
+            .note_thread_shutdown(INTERACTIVE_THREAD_ID, ThreadLifecycleFinalStatus::Shutdown)
             .await;
 
         assert_eq!(
@@ -1250,10 +1260,7 @@ mod tests {
             )
             .await;
         manager
-            .note_thread_shutdown(
-                INTERACTIVE_THREAD_ID,
-                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-            )
+            .note_thread_shutdown(INTERACTIVE_THREAD_ID, ThreadLifecycleFinalStatus::Shutdown)
             .await;
 
         assert_eq!(
@@ -1265,6 +1272,77 @@ mod tests {
             },
         );
         assert_eq!(manager.running_turn_count().await, 0);
+    }
+
+    #[tokio::test]
+    async fn shutdown_cleanup_preserves_completed_turn() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_turn_completed(
+                INTERACTIVE_THREAD_ID,
+                Some("done".to_string()),
+                None,
+                false,
+                false,
+                false,
+            )
+            .await;
+        manager
+            .note_thread_shutdown(INTERACTIVE_THREAD_ID, ThreadLifecycleFinalStatus::Shutdown)
+            .await;
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
+        );
+        assert_eq!(manager.running_turn_count().await, 0);
+    }
+
+    #[tokio::test]
+    async fn shutdown_cleanup_does_not_preserve_errored_turn() {
+        let manager = ThreadWatchManager::new();
+        manager
+            .upsert_thread(test_thread(
+                INTERACTIVE_THREAD_ID,
+                app_server_protocol::SessionSource::Cli,
+            ))
+            .await;
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        manager
+            .note_turn_completed(
+                INTERACTIVE_THREAD_ID,
+                None,
+                Some("failed".to_string()),
+                false,
+                false,
+                false,
+            )
+            .await;
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::errored(Some("failed".to_string())),
+        );
+        manager
+            .note_thread_shutdown(INTERACTIVE_THREAD_ID, ThreadLifecycleFinalStatus::Shutdown)
+            .await;
+        assert_eq!(
+            manager
+                .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
+                .await,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Shutdown
+            },
+        );
     }
 
     #[tokio::test]
@@ -1501,10 +1579,7 @@ mod tests {
         );
 
         manager
-            .note_thread_shutdown(
-                INTERACTIVE_THREAD_ID,
-                ThreadLifecycleFinalStatus::Shutdown,
-            )
+            .note_thread_shutdown(INTERACTIVE_THREAD_ID, ThreadLifecycleFinalStatus::Shutdown)
             .await;
         assert_eq!(
             recv_persisted_status(&mut persisted_rx).await,

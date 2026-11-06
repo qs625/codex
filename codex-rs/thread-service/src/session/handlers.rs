@@ -570,18 +570,16 @@ fn emit_thread_stop_lifecycle(sess: &Session) {
 }
 
 pub async fn shutdown(sess: &Arc<Session>, sub_id: String) -> bool {
-    shutdown_with_abort_reason(sess, sub_id, TurnAbortReason::Interrupted).await
+    shutdown_with_abort_reason(sess, sub_id, TurnAbortReason::Interrupted, false).await
 }
 
 async fn shutdown_with_abort_reason(
     sess: &Arc<Session>,
     sub_id: String,
     abort_reason: TurnAbortReason,
+    restart_interrupted: bool,
 ) -> bool {
-    let runtime_restart = matches!(
-        abort_reason,
-        TurnAbortReason::RuntimeRestartInterrupted
-    );
+    let runtime_restart = matches!(abort_reason, TurnAbortReason::RuntimeRestartInterrupted);
     shutdown_session_runtime(sess, abort_reason).await;
     info!("Shutting down Codex instance");
     let history = sess.clone_history().await;
@@ -618,7 +616,9 @@ async fn shutdown_with_abort_reason(
 
     let event = Event {
         id: sub_id,
-        msg: if runtime_restart {
+        // Runtime teardown also closes idle sessions. Only a turn actually
+        // aborted by prepare may publish an interruption lifecycle fact.
+        msg: if restart_interrupted {
             EventMsg::RuntimeRestartShutdownComplete
         } else {
             EventMsg::ShutdownComplete
@@ -850,10 +850,12 @@ pub(super) async fn submission_loop(
                             .await;
                             false
                         } else {
-                            shutdown_with_abort_reason(&sess, sub.id.clone(), reason).await
+                            shutdown_with_abort_reason(&sess, sub.id.clone(), reason, true).await
                         }
                     } else {
-                        shutdown_with_abort_reason(&sess, sub.id.clone(), reason).await
+                        // The snapshotted turn may have completed before this operation
+                        // reached the session. Closing an idle session is not an interruption.
+                        shutdown_with_abort_reason(&sess, sub.id.clone(), reason, false).await
                     }
                 }
                 Op::Review { review_request } => {

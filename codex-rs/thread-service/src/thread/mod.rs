@@ -26,6 +26,7 @@ pub use thread_service_api::ThreadRuntimeStatus;
 pub use thread_service_api::ThreadShutdownReport;
 
 pub(crate) use manager::ResumeThreadWithHistoryOptions;
+pub(crate) use manager::RuntimeRestartPermit;
 pub(crate) use manager::ThreadServiceState;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use manager::set_thread_service_test_mode_for_tests;

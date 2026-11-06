@@ -16,6 +16,8 @@ use app_server_protocol::ServerRequest;
 use app_server_protocol::ServerRequestResolvedNotification;
 use app_server_protocol::ThreadLifecycleFinalStatus;
 use app_server_protocol::ThreadLifecycleStatus;
+use app_server_protocol::ThreadListParams;
+use app_server_protocol::ThreadListResponse;
 use app_server_protocol::ThreadLoadedListParams;
 use app_server_protocol::ThreadLoadedListResponse;
 use app_server_protocol::ThreadStartParams;
@@ -148,17 +150,19 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
     std::fs::create_dir(&codex_home)?;
     let working_directory = tmp.path().join("workdir");
     std::fs::create_dir(&working_directory)?;
-    let server =
-        create_mock_responses_server_sequence_unchecked(vec![create_shell_command_sse_response(
+    let server = create_mock_responses_server_sequence_unchecked(vec![
+        create_final_assistant_message_sse_response("already done")?,
+        create_shell_command_sse_response(
             shell_command,
             Some(&working_directory),
             Some(30_000),
             "call_restart_sleep",
-        )?])
-        .await;
+        )?,
+    ])
+    .await;
     create_config_toml(&codex_home, &server.uri(), "never", "workspace-write")?;
 
-    let thread_id = {
+    let (thread_id, completed_thread_id) = {
         let mut mcp = McpProcess::new(&codex_home).await?;
         timeout(
             DEFAULT_READ_TIMEOUT,
@@ -182,6 +186,48 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             .await??,
         )?;
         assert!(registered.registered);
+
+        let completed_request = mcp
+            .send_thread_start_request(ThreadStartParams {
+                model: Some("mock-model".to_string()),
+                cwd: Some(working_directory.to_string_lossy().into_owned()),
+                ..Default::default()
+            })
+            .await?;
+        let completed_thread: ThreadStartResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                mcp.read_stream_until_response_message(RequestId::Integer(completed_request)),
+            )
+            .await??,
+        )?;
+        let completed_id = completed_thread.thread.id;
+        let completed_turn = mcp
+            .send_turn_start_request(TurnStartParams {
+                thread_id: completed_id.clone(),
+                input: vec![V2UserInput::Text {
+                    text: "finish before restart".to_string(),
+                    text_elements: Vec::new(),
+                }],
+                ..Default::default()
+            })
+            .await?;
+        let _: TurnStartResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                mcp.read_stream_until_response_message(RequestId::Integer(completed_turn)),
+            )
+            .await??,
+        )?;
+        let notification = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_notification_message("turn/completed"),
+        )
+        .await??;
+        let completed: TurnCompletedNotification =
+            serde_json::from_value(notification.params.expect("completed params"))?;
+        assert_eq!(completed.thread_id, completed_id);
+        assert_eq!(completed.turn.status, TurnStatus::Completed);
 
         let thread_request = mcp
             .send_thread_start_request(ThreadStartParams {
@@ -250,7 +296,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             "runtime threads must be removed before Prepared is returned"
         );
 
-        thread.id
+        (thread.id, completed_id)
     };
 
     let state_db =
@@ -264,6 +310,65 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
         Some(ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
         }),
+    );
+    let completed = state_db
+        .get_thread(ThreadId::from_string(&completed_thread_id)?)
+        .await?
+        .expect("completed thread after runtime restart and transport cleanup");
+    assert_eq!(
+        completed.thread_status,
+        Some(ThreadLifecycleStatus::completed(Some(
+            "already done".to_string()
+        ))),
+    );
+
+    // A fresh process must list only the genuinely interrupted thread as a
+    // restart recovery candidate. The desktop consumes this exact typed fact.
+    let mut restarted = McpProcess::new(&codex_home).await?;
+    timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
+    let list_request = restarted
+        .send_thread_list_request(ThreadListParams {
+            limit: Some(100),
+            cursor: None,
+            sort_key: None,
+            sort_direction: None,
+            model_providers: None,
+            source_kinds: None,
+            archived: None,
+            cwd: None,
+            use_state_db_only: false,
+            search_term: None,
+        })
+        .await?;
+    let listed: ThreadListResponse = to_response(
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            restarted.read_stream_until_response_message(RequestId::Integer(list_request)),
+        )
+        .await??,
+    )?;
+    let interrupted_ids: Vec<_> = listed
+        .data
+        .iter()
+        .filter(|thread| {
+            matches!(
+                thread.lifecycle_status,
+                ThreadLifecycleStatus::Final {
+                    result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
+                }
+            )
+        })
+        .map(|thread| thread.id.as_str())
+        .collect();
+    assert_eq!(interrupted_ids, vec![thread_id.as_str()]);
+    assert_eq!(
+        listed
+            .data
+            .iter()
+            .find(|thread| thread.id == completed_thread_id)
+            .expect("completed thread remains listed")
+            .lifecycle_status,
+        ThreadLifecycleStatus::completed(Some("already done".to_string())),
     );
 
     Ok(())

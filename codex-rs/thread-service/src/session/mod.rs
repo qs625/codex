@@ -652,6 +652,10 @@ impl Session {
             .await
     }
 
+    pub(crate) fn subscribe_own_agent_status(&self) -> watch::Receiver<AgentStatus> {
+        self.agent_status.subscribe()
+    }
+
     pub(crate) async fn list_agents_for_turn(
         &self,
         turn: &TurnContext,

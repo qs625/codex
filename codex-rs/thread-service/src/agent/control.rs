@@ -564,8 +564,19 @@ fn sort_thread_shutdown_report(report: &mut ThreadShutdownReport) {
 }
 
 impl AgentControl {
-    pub(crate) async fn acquire_runtime_restart_permit(&self) -> CodexResult<impl Send + use<>> {
+    pub(crate) async fn acquire_runtime_restart_permit(
+        &self,
+    ) -> CodexResult<crate::thread::RuntimeRestartPermit> {
         self.upgrade()?.acquire_runtime_restart_permit().await
+    }
+
+    pub(crate) async fn acquire_runtime_restart_completion_permit(
+        &self,
+    ) -> CodexResult<crate::thread::RuntimeRestartPermit> {
+        Ok(self
+            .upgrade()?
+            .acquire_runtime_restart_completion_permit()
+            .await)
     }
 
     pub(crate) fn new_with_external_registry(

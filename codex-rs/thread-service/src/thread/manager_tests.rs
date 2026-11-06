@@ -64,6 +64,29 @@ const TEST_INSTALLATION_ID: &str = "11111111-1111-4111-8111-111111111111";
 
 struct RuntimeRestartBlockingTask;
 
+struct RuntimeRestartCompletingTask {
+    finish: Arc<tokio::sync::Notify>,
+}
+
+impl SessionTask for RuntimeRestartCompletingTask {
+    fn kind(&self) -> TaskKind {
+        TaskKind::Regular
+    }
+    fn span_name(&self) -> &'static str {
+        "session_task.restart_completing"
+    }
+    async fn run(
+        self: Arc<Self>,
+        _session: Arc<SessionTaskContext>,
+        _ctx: Arc<TurnContext>,
+        _input: Vec<UserInput>,
+        _cancellation_token: CancellationToken,
+    ) -> Option<String> {
+        self.finish.notified().await;
+        Some("finished".to_string())
+    }
+}
+
 impl SessionTask for RuntimeRestartBlockingTask {
     fn kind(&self) -> TaskKind {
         TaskKind::Regular
@@ -83,6 +106,370 @@ impl SessionTask for RuntimeRestartBlockingTask {
         cancellation_token.cancelled().await;
         None
     }
+}
+
+#[tokio::test]
+async fn runtime_restart_serializes_finalization_and_normal_goal_continuation() -> anyhow::Result<()>
+{
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    config.features.enable(Feature::Goals)?;
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let thread = manager.start_thread(config).await?;
+    let session = &thread.thread.codex.session;
+    let context = session
+        .new_default_turn_with_sub_id("before-goal".to_string())
+        .await;
+    let (reached_tx, reached_rx) = tokio::sync::oneshot::channel();
+    let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
+    context
+        .extension_data
+        .insert(crate::tasks::BeforeGoalContinuationHook {
+            reached: Mutex::new(Some(reached_tx)),
+            resume: Mutex::new(Some(resume_rx)),
+        });
+    let finish = Arc::new(tokio::sync::Notify::new());
+    session
+        .start_task(
+            Arc::clone(&context),
+            Vec::new(),
+            RuntimeRestartCompletingTask {
+                finish: Arc::clone(&finish),
+            },
+        )
+        .await;
+    // Use the real goal service while a normal task is active, not a raw DB write.
+    session
+        .services
+        .goal_service
+        .create_thread_goal(
+            session.as_ref(),
+            context.as_ref(),
+            "Continue across restart".to_string(),
+            None,
+        )
+        .await
+        .map_err(anyhow::Error::msg)?;
+    finish.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), reached_rx).await??;
+    assert!(
+        session.active_turn_id().await.is_none(),
+        "at the exact finalize/continuation gap"
+    );
+    let (report, ()) = tokio::join!(
+        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
+        async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !manager
+                    .state
+                    .restart_prepare_gate
+                    .closed
+                    .load(Ordering::Acquire)
+                {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("restart closes admission before draining completion");
+            resume_tx.send(()).expect("release goal continuation");
+        },
+    );
+    assert_eq!(
+        report.status,
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared
+    );
+    let items = session.display_rollout_items.lock().await;
+    let interrupted_turn = items
+        .iter()
+        .find_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                if event.reason == TurnAbortReason::RuntimeRestartInterrupted =>
+            {
+                event.turn_id.clone()
+            }
+            _ => None,
+        })
+        .expect("real goal continuation interrupted");
+    assert_ne!(interrupted_turn, "before-goal");
+    assert!(items.iter().any(|item| matches!(
+        item, RolloutItem::EventMsg(EventMsg::TurnStarted(event)) if event.turn_id == interrupted_turn
+    )));
+    let started_index = items.iter().position(|item| matches!(
+        item, RolloutItem::EventMsg(EventMsg::TurnStarted(event)) if event.turn_id == interrupted_turn
+    )).expect("started");
+    let aborted_index = items
+        .iter()
+        .position(|item| {
+            matches!(
+                item, RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                    if event.turn_id.as_deref() == Some(interrupted_turn.as_str())
+            )
+        })
+        .expect("aborted");
+    assert!(
+        started_index < aborted_index,
+        "typed start precedes real interruption"
+    );
+    drop(items);
+    let state_db = thread.thread.state_db().expect("state db");
+    assert_eq!(
+        state_db
+            .get_thread_goal(thread.thread_id)
+            .await?
+            .expect("goal")
+            .status,
+        state_api::ThreadGoalStatus::Active,
+    );
+    assert_eq!(
+        state_db
+            .get_thread(thread.thread_id)
+            .await?
+            .expect("thread")
+            .thread_status,
+        Some(protocol::protocol::ThreadLifecycleStatus::Final {
+            result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        }),
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn runtime_restart_fast_task_completion_wait_is_cancelled_by_real_abort() -> anyhow::Result<()>
+{
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let thread = manager.start_thread(config).await?;
+    let session = &thread.thread.codex.session;
+    let context = session
+        .new_default_turn_with_sub_id("fast-task".to_string())
+        .await;
+    let (waiting_tx, waiting_rx) = tokio::sync::oneshot::channel();
+    context
+        .extension_data
+        .insert(crate::tasks::CompletionWaitHook {
+            reached: std::sync::Mutex::new(Some(waiting_tx)),
+        });
+    let finish = Arc::new(tokio::sync::Notify::new());
+    session
+        .start_task(
+            context,
+            Vec::new(),
+            RuntimeRestartCompletingTask {
+                finish: Arc::clone(&finish),
+            },
+        )
+        .await;
+    let permit = manager.state.acquire_runtime_restart_permit().await?;
+    let (report, ()) = tokio::join!(
+        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
+        async {
+            while !manager
+                .state
+                .restart_prepare_gate
+                .closed
+                .load(Ordering::Acquire)
+            {
+                tokio::task::yield_now().await;
+            }
+            finish.notify_one();
+            // Completion cannot remove the task while this scheduling permit
+            // is held, and the already-queued prepare gets the next permit.
+            tokio::time::timeout(Duration::from_secs(5), waiting_rx)
+                .await
+                .expect("completion acquire was polled pending")
+                .expect("completion waiting");
+            drop(permit);
+        },
+    );
+    assert_eq!(
+        report.status,
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared
+    );
+    let items = session.display_rollout_items.lock().await;
+    assert!(items.iter().any(|item| matches!(
+        item, RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+            if event.turn_id.as_deref() == Some("fast-task")
+                && event.reason == TurnAbortReason::RuntimeRestartInterrupted
+    )));
+    assert!(!items.iter().any(|item| matches!(
+        item, RolloutItem::EventMsg(EventMsg::TurnComplete(event)) if event.turn_id == "fast-task"
+    )));
+    Ok(())
+}
+
+#[tokio::test]
+async fn runtime_restart_failed_goal_settle_releases_waiting_completion() -> anyhow::Result<()> {
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    config.features.enable(Feature::Goals)?;
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let first = manager.start_thread(config.clone()).await?;
+    config.cwd = temp_dir.path().join("second").abs();
+    std::fs::create_dir_all(&config.cwd)?;
+    let second = manager.start_thread(config).await?;
+    let session = &first.thread.codex.session;
+    let other = &second.thread.codex.session;
+    let context = session
+        .new_default_turn_with_sub_id("waiting-completion".to_string())
+        .await;
+    let (waiting_tx, waiting_rx) = tokio::sync::oneshot::channel();
+    context
+        .extension_data
+        .insert(crate::tasks::CompletionWaitHook {
+            reached: std::sync::Mutex::new(Some(waiting_tx)),
+        });
+    let other_context = other
+        .new_default_turn_with_sub_id("goal-set".to_string())
+        .await;
+    let finish = Arc::new(tokio::sync::Notify::new());
+    session
+        .start_task(
+            context,
+            Vec::new(),
+            RuntimeRestartCompletingTask {
+                finish: Arc::clone(&finish),
+            },
+        )
+        .await;
+    let (reached_tx, reached_rx) = tokio::sync::oneshot::channel();
+    let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
+    *other.goal_continuation_before_launch_hook.lock().await = Some(Arc::new(
+        crate::session::session::GoalContinuationBeforeLaunchHook {
+            started_tx: Mutex::new(Some(reached_tx)),
+            continue_rx: Mutex::new(Some(resume_rx)),
+            goal_read_count: std::sync::atomic::AtomicUsize::new(0),
+            allow_missing_restart_permit: false,
+        },
+    ));
+    let permit = manager.state.acquire_runtime_restart_permit().await?;
+    let (report, ()) = tokio::join!(
+        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
+        async {
+            while !manager
+                .state
+                .restart_prepare_gate
+                .closed
+                .load(Ordering::Acquire)
+            {
+                tokio::task::yield_now().await;
+            }
+            // A real goal setter can commit while its ordinary continuation
+            // is stopped at closed admission.
+            other
+                .services
+                .goal_service
+                .create_thread_goal(
+                    other.as_ref(),
+                    other_context.as_ref(),
+                    "First objective".to_string(),
+                    None,
+                )
+                .await
+                .expect("normal goal setter");
+            finish.notify_one();
+            tokio::time::timeout(Duration::from_secs(5), waiting_rx)
+                .await
+                .expect("A completion acquire was polled pending")
+                .expect("completion waiting");
+            drop(permit);
+            tokio::time::timeout(Duration::from_secs(5), reached_rx)
+                .await
+                .expect("restart goal reservation")
+                .expect("reservation signal");
+            // Simulate a concurrent replacement after candidate selection;
+            // the new goal id must block this restart, not launch stale work.
+            second
+                .thread
+                .state_db()
+                .expect("state db")
+                .replace_thread_goal(
+                    second.thread_id,
+                    "Replacement objective",
+                    state_api::ThreadGoalStatus::Active,
+                    None,
+                )
+                .await
+                .expect("replace goal");
+            resume_tx.send(()).expect("release reservation");
+        },
+    );
+    assert_eq!(
+        report.status,
+        thread_service_api::RuntimeRestartPrepareStatus::Blocked
+    );
+    assert!(
+        !manager
+            .state
+            .restart_prepare_gate
+            .closed
+            .load(Ordering::Acquire)
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if session
+                .display_rollout_items
+                .lock()
+                .await
+                .iter()
+                .any(|item| {
+                    matches!(
+                        item, RolloutItem::EventMsg(EventMsg::TurnComplete(event))
+                            if event.turn_id == "waiting-completion"
+                    )
+                })
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("blocked prepare releases ordinary completion");
+    assert!(
+        other.active_turn_id().await.is_some(),
+        "replacement goal resumed automatically"
+    );
+    manager
+        .shutdown_all_threads_bounded(Duration::from_secs(10))
+        .await;
+    Ok(())
 }
 
 #[tokio::test]
