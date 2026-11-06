@@ -61,6 +61,7 @@ impl ModelProvider for AmazonBedrockModelProvider {
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
             namespace_tools: false,
+            freeform_exec_tool: true,
             image_generation: false,
             standalone_image_generation: false,
             hosted_web_search: HostedWebSearchCapability::Unavailable,
@@ -164,6 +165,7 @@ mod tests {
             provider.capabilities(),
             ProviderCapabilities {
                 namespace_tools: false,
+                freeform_exec_tool: true,
                 image_generation: false,
                 standalone_image_generation: false,
                 hosted_web_search: HostedWebSearchCapability::Unavailable,

@@ -6,6 +6,7 @@ use crate::manager::OpenAiModelsManager;
 use crate::manager::StaticModelsManager;
 use codex_auth_types::AuthMode;
 use codex_login::AuthManager;
+use model_service_api::DEEPSEEK_PROVIDER_ID;
 use model_service_api::HostedWebSearchCapability;
 use model_service_api::ModelProvider;
 use model_service_api::ModelProviderFactory;
@@ -137,6 +138,7 @@ impl ModelProvider for ConfiguredModelProvider {
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
+        let freeform_exec_tool = self.provider_id.as_deref() != Some(DEEPSEEK_PROVIDER_ID);
         let standalone_image_generation = self.info.is_openai()
             || self.info.requires_openai_auth
             || self.info.uses_openai_actor_authorization();
@@ -144,6 +146,7 @@ impl ModelProvider for ConfiguredModelProvider {
             || self.info.experimental_bearer_token.is_some();
         if self.provider_id.as_deref() == Some(OPENAI_PROVIDER_ID) && !provider_bearer_configured {
             ProviderCapabilities {
+                freeform_exec_tool,
                 image_generation: false,
                 standalone_image_generation,
                 hosted_web_search: HostedWebSearchCapability::Unavailable,
@@ -152,6 +155,7 @@ impl ModelProvider for ConfiguredModelProvider {
             }
         } else {
             ProviderCapabilities {
+                freeform_exec_tool,
                 standalone_image_generation,
                 ..ProviderCapabilities::default()
             }
@@ -162,11 +166,13 @@ impl ModelProvider for ConfiguredModelProvider {
         &self,
         setup: &ModelProviderRequestSetup,
     ) -> ProviderCapabilities {
+        let freeform_exec_tool = self.provider_id.as_deref() != Some(DEEPSEEK_PROVIDER_ID);
         let standalone_image_generation = self.info.is_openai()
             || self.info.requires_openai_auth
             || self.info.uses_openai_actor_authorization();
         if self.provider_id.as_deref() != Some(OPENAI_PROVIDER_ID) {
             return ProviderCapabilities {
+                freeform_exec_tool,
                 standalone_image_generation,
                 ..ProviderCapabilities::default()
             };
@@ -208,6 +214,7 @@ impl ModelProvider for ConfiguredModelProvider {
             ),
         };
         ProviderCapabilities {
+            freeform_exec_tool,
             image_generation,
             standalone_image_generation,
             hosted_web_search,
@@ -494,6 +501,27 @@ mod tests {
                 .await
                 .standalone_image_generation
         );
+    }
+
+    #[tokio::test]
+    async fn deepseek_provider_disables_only_freeform_exec_capability() {
+        let deepseek = create_model_provider_for_id(
+            DEEPSEEK_PROVIDER_ID,
+            provider_for("https://api.deepseek.com/".to_string()),
+            None,
+        );
+        let custom = create_model_provider_for_id(
+            "custom",
+            provider_for("https://example.test/v1".to_string()),
+            None,
+        );
+
+        let deepseek_capabilities = prepared_capabilities(&deepseek).await;
+        assert!(!deepseek_capabilities.freeform_exec_tool);
+        assert!(deepseek_capabilities.namespace_tools);
+
+        let custom_capabilities = prepared_capabilities(&custom).await;
+        assert!(custom_capabilities.freeform_exec_tool);
     }
 
     #[tokio::test]
