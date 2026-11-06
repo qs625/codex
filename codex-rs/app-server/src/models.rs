@@ -274,10 +274,6 @@ fn catalog_model_id(provider_id: &str, id: &str) -> String {
     }
 }
 
-fn same_provider_model(left: &Model, right: &Model) -> bool {
-    left.model == right.model && left.model_provider == right.model_provider
-}
-
 fn provider_sort_key(provider_id: &str) -> (u8, &str) {
     match provider_id {
         OPENAI_PROVIDER_ID => (0, provider_id),
