@@ -57,7 +57,6 @@ test("builds empty analysis when no thread is selected", () => {
   assert.equal(analysis.totalConcreteLoads, 0);
   assert.equal(analysis.reasoningSharePercent, 0);
   assert.deepEqual(analysis.loadedConcreteSkills, []);
-  assert.deepEqual(analysis.toolBreakdown, []);
   assert.equal(analysis.turnTrend.turns.length, 0);
   assert.equal(analysis.turnTrend.rows.length, 14);
   assert.equal(analysis.categories.length, 8);
@@ -451,7 +450,6 @@ test("uses last token usage for budget percent and context usage ratios for toke
     analysis.categories.find((row) => row.id === "otherTools")?.sharePercent,
     0,
   );
-  assert.deepEqual(analysis.toolBreakdown, []);
 });
 
 test("backend explicit empty loaded skills overrides stale thread skill state", () => {
@@ -613,7 +611,6 @@ test("keeps tool I/O fallback when backend context usage has no breakdown data",
 
   const analysis = buildContextUsageAnalysis(thread, 0);
 
-  assert.deepEqual(analysis.toolBreakdown, []);
   assert.equal(
     analysis.categories.find((row) => row.id === "toolCalls")?.label,
     "Tool Inputs & Results",

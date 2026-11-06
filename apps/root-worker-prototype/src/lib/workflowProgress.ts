@@ -59,7 +59,6 @@ type WorkflowPanelViewModel = {
   selectedRun: WorkflowRunView | null;
   runs: WorkflowRunView[];
   availableWorkflows: WorkflowSummary[];
-  timeline: WorkflowTimelineItem[];
 };
 
 type WorkflowProgressRecord = {
@@ -69,7 +68,6 @@ type WorkflowProgressRecord = {
 };
 
 class WorkflowProgressCollection {
-  readonly records: WorkflowProgressRecord[];
   readonly workflowsById: Map<string, WorkflowSummary>;
   private readonly recordsByRun: Map<string, WorkflowProgressRecord[]>;
 
@@ -77,7 +75,6 @@ class WorkflowProgressCollection {
     records: WorkflowProgressRecord[],
     workflowsById: Map<string, WorkflowSummary>,
   ) {
-    this.records = records;
     this.workflowsById = workflowsById;
     this.recordsByRun = groupWorkflowProgressRecordsByRun(records);
   }
@@ -98,10 +95,6 @@ class WorkflowProgressCollection {
         buildWorkflowRunView(runId, runRecords, this.workflowsById),
       )
       .sort(compareWorkflowRuns);
-  }
-
-  recentTimeline(): WorkflowTimelineItem[] {
-    return recentWorkflowTimeline(this.records);
   }
 }
 
@@ -128,7 +121,6 @@ export function buildWorkflowPanelViewModel(
     selectedRun,
     runs,
     availableWorkflows,
-    timeline: collection.recentTimeline(),
   };
 }
 

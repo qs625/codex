@@ -46,16 +46,6 @@ type ContextUsageToolBreakdownId =
   | "searchMedia"
   | "otherTools";
 
-type ContextUsageToolBreakdownSummary = {
-  id: ContextUsageToolBreakdownId;
-  label: string;
-  description: string;
-  inputUnits: number;
-  outputUnits: number;
-  totalUnits: number;
-  sharePercent: number;
-};
-
 type ContextUsageTurnTrendCell = {
   turnId: string;
   label: string;
@@ -81,7 +71,6 @@ export type ContextUsageAnalysis = {
   totalConcreteLoads: number;
   reasoningSharePercent: number;
   categories: ContextUsageCategorySummary[];
-  toolBreakdown: ContextUsageToolBreakdownSummary[];
   loadedConcreteSkills: LoadedSkillSummary[];
   turnTrend: {
     turns: Array<{
@@ -323,7 +312,6 @@ function buildEmptyContextUsageAnalysis(
       0,
       false,
     ),
-    toolBreakdown: [],
     loadedConcreteSkills: [],
     turnTrend: buildEmptyTurnTrend(),
   };
@@ -388,7 +376,6 @@ function buildEstimatedContextUsageAnalysis(
       0,
       false,
     ),
-    toolBreakdown: [],
     loadedConcreteSkills,
     turnTrend: snapshot.turnTrend,
   };
@@ -478,7 +465,6 @@ function buildBackendContextUsageAnalysis(
     totalConcreteLoads,
     reasoningSharePercent,
     categories,
-    toolBreakdown: [],
     loadedConcreteSkills,
     turnTrend: snapshot.turnTrend,
   };
