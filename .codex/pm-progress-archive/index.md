@@ -18,3 +18,6 @@
 - [through-2026-08-18.md](through-2026-08-18.md): work items and completed entries moved from the live progress file on 2026-09-03.
 - [known-issues-through-2026-08-18.md](known-issues-through-2026-08-18.md): older or undated known issues moved from the live progress file on 2026-09-03.
 - [2026-08-07.md](2026-08-07.md): legacy archived completed entries moved from the live progress file on 2026-08-07.
+- [2026-11-06-closeout/code-health-batch-one.md](2026-11-06-closeout/code-health-batch-one.md)：持续清理首批实现、review、验证、完整 Capsule 与安装态证据。
+- [2026-11-06-closeout/code-health-audit-exclusions.md](2026-11-06-closeout/code-health-audit-exclusions.md)：首轮排除项及稳定 Launcher 交付边界。
+- [2026-11-06-closeout/fixed-writer-verification.md](2026-11-06-closeout/fixed-writer-verification.md)：Done 线程 fixed-writer 重启及重复重启验收。

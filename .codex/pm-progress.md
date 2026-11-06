@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-首轮审计基线 main `8c5cbd5c6`，三个 dev tracked clean 并已 fast-forward；
-保留全部 untracked 资产。前端候选已按源码核实并派实现，其余审计进行中。
+首批前端解析去重与 MCP authority 收窄已安装生效；准备同步 checkout 后
+进入下一轮有界审计。model-service/config 首轮无候选，排除证据已归档。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
@@ -13,47 +13,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-are installed in complete signed Capsule c422957f, source c999b2ace.
+remain included in complete signed Capsule f0064725, source 24552f33a.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548478, payload 47838,
-app-server 47846. The reproducible same-release supervisor_retry is tracked
+abort counts. Active /self resumes. Latest control 548481, payload 51879,
+app-server 51890, lastDiagnostic None for this different-release activation.
+The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `code-health-frontend-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: `refactor/user-input-display-ownership`
-  task_type: behavior_preserving_refactor
-  depends_on: none
-  files: conversation.ts, conversationUserInput.ts and related existing tests
-  base_commit: `8c5cbd5c6`
-  status: merged_pending_capsule_delivery
-  pending_capsule_delivery: true
-  next_action: batch complete Capsule with MCP cleanup then installed self-debug.
-  validation: fixed reviewer Final PASS; focused three files 204/204 and Vite
-    production build PASS. PM inspected diff; raw Inspect/provenance, chronology/
-    ids, malformed and legacy compatibility preserved. Only two production files.
-  commit: `1e92ffe5a04bbf59ffad1254c864bfb89f356f98` merged canonical
-
-- id: `code-health-backend-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/mcp-runtime-gate`
-  task_type: behavior_preserving_refactor
-  depends_on: none
-  files: mcp_processor.rs and existing focused tests
-  base_commit: `8c5cbd5c6`
-  status: implementation_in_progress
-  next_action: remove duplicate loaded gate and whole inspection injection;
-    retain native MCP availability and execution-time lookup. Fixed review
-    before Rust/Cargo, then focused regressions and debug app-server build.
-  validation: PM verified native availability delegates actual get_thread;
-    external loaded is not native MCP capability. Preserve missing/code/message,
-    no-thread resource, metadata/OAuth/refresh and unload operation errors.
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -170,8 +138,15 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-- current release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
-- manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
+- 当前首批清理 release `f0064725…` / source `24552f33a`，前端 `1e92ffe5a`
+  与后端 `cb193f991` 均已生效，无 pending Capsule。独立 review、前端
+  204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
+  renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
+  `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
+  下列旧版本信息仅是历史证据，当前 release 以上述 f0064725 为准。
+
+- previous release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
+- previous manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
 - Earlier exec/annotation/catalog installation evidence below is retained from
   the preceding 0614e82f release; all remain included in current c422957f.
 - canonical full producer and deep/strict signature verification passed.
@@ -198,8 +173,8 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Checkout and Asset Safety
 
-- All three dev checkouts synchronized to `c999b2ace` before final verification;
-  idle, tracked clean, unique untracked assets preserved.
+- 三个 dev 正在按首批交付后的 canonical 做 clean fast-forward，同步前
+  不派下一批实现；unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
   wider chronology/DTO/drawer proposal is historical, not approved scope.
