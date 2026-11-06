@@ -92,6 +92,7 @@ impl ModelClientSession {
             previous_request.input(),
             response_items,
             allow_empty_delta,
+            request.replay_reasoning_content(),
         );
         if incremental_start.is_none() {
             trace!("incremental request failed, items didn't match");
@@ -322,18 +323,22 @@ fn incremental_input_start(
     previous_input: &[ResponseItem],
     response_items: &[ResponseItem],
     allow_empty_delta: bool,
+    replay_response_items: bool,
 ) -> Option<usize> {
     if request.input_sources.len() != request.input.len() {
         return None;
     }
-    let incremental = request
-        .input
-        .strip_prefix(previous_input)?
-        .strip_prefix(response_items)?;
+    let response_and_delta = request.input.strip_prefix(previous_input)?;
+    let incremental = response_and_delta.strip_prefix(response_items)?;
     if !allow_empty_delta && incremental.is_empty() {
         return None;
     }
-    let baseline_len = request.input.len() - incremental.len();
+    let suffix = if replay_response_items {
+        response_and_delta
+    } else {
+        incremental
+    };
+    let baseline_len = request.input.len() - suffix.len();
     Some(baseline_len)
 }
 
@@ -514,8 +519,9 @@ mod tests {
             chat_completions_max_tokens: None,
         };
 
-        let start = incremental_input_start(&request, &previous_input, &response_items, true)
-            .expect("valid suffix");
+        let start =
+            incremental_input_start(&request, &previous_input, &response_items, true, false)
+                .expect("valid suffix");
 
         assert_eq!(&request.input[start..], &[call]);
         assert_eq!(&request.input_sources[start..], &[Some(target)]);
@@ -545,7 +551,7 @@ mod tests {
             request.input_sources = vec![None; input.len()];
             request.input = input;
             assert!(
-                incremental_input_start(&request, &previous_input, &response_items, true,)
+                incremental_input_start(&request, &previous_input, &response_items, true, false,)
                     .is_none()
             );
         }
@@ -560,11 +566,12 @@ mod tests {
         request.input_sources = vec![None, None];
 
         assert_eq!(
-            incremental_input_start(&request, &previous_input, &response_items, true),
+            incremental_input_start(&request, &previous_input, &response_items, true, false),
             Some(2)
         );
         assert!(
-            incremental_input_start(&request, &previous_input, &response_items, false).is_none()
+            incremental_input_start(&request, &previous_input, &response_items, false, false)
+                .is_none()
         );
     }
 
@@ -575,7 +582,7 @@ mod tests {
         request.input = vec![previous_input[0].clone(), input_text("suffix")];
         request.input_sources = vec![None];
 
-        assert!(incremental_input_start(&request, &previous_input, &[], true).is_none());
+        assert!(incremental_input_start(&request, &previous_input, &[], true, false).is_none());
     }
 
     #[test]
@@ -587,8 +594,30 @@ mod tests {
         request.input_sources = vec![None, None];
 
         assert_eq!(
-            incremental_input_start(&request, &previous_input, &[], true),
+            incremental_input_start(&request, &previous_input, &[], true, false),
             Some(1)
         );
+    }
+
+    #[test]
+    fn websocket_incremental_suffix_replays_response_items_when_provider_requires_it() {
+        let previous_input = vec![input_text("previous")];
+        let reasoning = input_text("reasoning");
+        let call = input_text("function-call");
+        let output = input_text("function-output");
+        let response_items = vec![reasoning.clone(), call.clone()];
+        let mut request = incremental_request();
+        request.input = vec![
+            previous_input[0].clone(),
+            reasoning.clone(),
+            call.clone(),
+            output.clone(),
+        ];
+        request.input_sources = vec![None; request.input.len()];
+
+        let start = incremental_input_start(&request, &previous_input, &response_items, true, true)
+            .expect("valid replay suffix");
+
+        assert_eq!(&request.input[start..], &[reasoning, call, output]);
     }
 }
