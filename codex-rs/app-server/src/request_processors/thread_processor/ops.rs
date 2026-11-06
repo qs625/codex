@@ -969,13 +969,6 @@ impl ThreadRequestProcessor {
             ExternalThreadInputRoute::NativeRequired => {}
         }
 
-        if !self
-            .live_thread_inspection
-            .is_live_thread_loaded(thread_id)
-            .await
-        {
-            return Err(invalid_request(format!("thread not found: {thread_id}")));
-        }
         self.live_thread_command
             .submit_live_thread_op_with_trace(
                 thread_id,

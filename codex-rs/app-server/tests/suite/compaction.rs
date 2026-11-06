@@ -447,6 +447,17 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
         1,
         "manual compact summary must not also appear as a synthetic agent message"
     );
+    assert_eq!(
+        server
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .iter()
+            .filter(|request| request.url.path().ends_with("/responses"))
+            .count(),
+        1,
+        "one compact submission must produce one model request"
+    );
     Ok(())
 }
 
@@ -768,7 +779,7 @@ async fn thread_compact_start_rejects_invalid_thread_id() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn thread_compact_start_rejects_unknown_thread_id() -> Result<()> {
+async fn thread_compact_start_rejects_unknown_and_cold_thread_ids() -> Result<()> {
     skip_if_no_network!(Ok(()));
 
     let server = responses::start_mock_server().await;
@@ -786,19 +797,42 @@ async fn thread_compact_start_rejects_unknown_thread_id() -> Result<()> {
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
-    let request_id = mcp
-        .send_thread_compact_start_request(ThreadCompactStartParams {
-            thread_id: "67e55044-10b1-426f-9247-bb680e5fe0c8".to_string(),
-        })
-        .await?;
-    let error: JSONRPCError = timeout(
-        DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_error_message(RequestId::Integer(request_id)),
-    )
-    .await??;
+    let cold_thread_id = start_thread(&mut mcp).await?;
+    drop(mcp);
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
-    assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
-    assert!(error.error.message.contains("thread not found"));
+    for thread_id in [
+        "67e55044-10b1-426f-9247-bb680e5fe0c8".to_string(),
+        cold_thread_id,
+    ] {
+        let request_id = mcp
+            .send_thread_compact_start_request(ThreadCompactStartParams {
+                thread_id: thread_id.clone(),
+            })
+            .await?;
+        let error: JSONRPCError = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_error_message(RequestId::Integer(request_id)),
+        )
+        .await??;
+
+        assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
+        assert_eq!(
+            error.error.message,
+            format!("thread not found: {thread_id}")
+        );
+        assert_eq!(error.error.data, None);
+    }
+    assert!(
+        server
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .iter()
+            .all(|request| !request.url.path().ends_with("/responses")),
+        "rejected compact operations must not reach the model"
+    );
 
     Ok(())
 }
