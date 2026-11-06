@@ -47,12 +47,12 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: provider view merged
   files: conversation.ts, relatedThreadContext.ts and relevant type callers
   base_commit: `2291c1f47`
-  status: implementation_in_progress
-  next_action: 补system union且图标不变，raw Inspect引用现有input型；
-    缺失runtimeRestartInterrupted label明确补Interrupted，独立bugfix提交。
-  validation: scope types/Conversation/related context 3生产文件；
-    固定review后focused/tsc/Vite，不改原始writer、schema或恢复输入。
-  commit: none
+  status: merged_pending_capsule_delivery
+  pending_capsule_delivery: true
+  next_action: 与provider view/restart/drag同批交付，related中断label显式bugfix。
+  validation: 固定review PASS；206/206、Vite PASS；tsc8→5仅目标3条删除，
+    其余逐条相同；raw Inspect/live-replay、system图标不变、5个final label覆盖。
+  commit: `8101ba8bd`（类型）和`d39749e0f`（标签bugfix），已merge canonical
 
 - id: `type-boundary-restart-progress-audit`
   owner: `owner_dev_2`
@@ -62,24 +62,29 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: runtimeRestartProgress.ts and existing test
   base_commit: `2291c1f47`
-  status: implementation_in_progress
-  next_action: 单caller投影回原kind gate，删除宽helper；fixture按现有shape；
-    不新增producer/改变Launcher。当前未找到该兼容字段生产赋值点。
-  validation: 固定review后focused/tsc；补previous=null的精确identity门禁
-    回归，不能用sticky active前置短路冒称覆盖。
-  commit: none
+  status: merged_pending_capsule_delivery
+  pending_capsule_delivery: true
+  next_action: 与provider/display/drag批量交付；不新增producer/改变Launcher。
+  validation: 固定review PASS，10/10；目标3诊断消除无新增。canonical合并后
+    typecheck仅余drag两条（exit2），无其他诊断。兼容字段无当前producer，
+    不宣称在线Launcher shape覆盖。
+  commit: `e3e51dda6053ee7a8549edbd3ca771be884e7dbc`，已merge canonical
 
 - id: `type-boundary-workspace-drag-audit`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current read-only
-  task_type: refactor_discovery
+  branch: `fix/workspace-drag-boundary-types`
+  task_type: type_repair_and_external_input_bugfix
   depends_on: none
   files: workspaceObjectDrag.ts and consumers/tests
   base_commit: `2291c1f47`
-  status: dispatched
-  next_action: 审计contains兼容型与legacy kind-only payload真实入口，不删兼容或加cast。
-  validation: 2个既有tsc诊断，真实行为/类型及最小矩阵；不实现。
+  status: implementation_in_progress
+  next_action: 保留raw kind-only形状/可绑定占位，read型反映实际union并派生
+    consumer签名；属性收窄代cast。无ID return仅保留面板切换/展开，
+    不关闭tab/无效focus，作为独立bugfix提交。最多helper/App/RightPanel。
+    两提交有依赖，仅整体review/验证/merge/安装；AST实际handler测试不冒称E2E。
+  validation: 固定review后raw/JSON/现代/legacy/arraylike/占位绑定/concrete
+    return矩阵、tsc无新增；不把raw normalize成truthy active或放宽具体ID型。
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
