@@ -27,6 +27,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `code-health-round20-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: fixed dev/dev-2/dev-3
+  branch: synced current owner branches; read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: historical coverage first, max 2–3 modules each; frontend pure data,
+    file-search/terminal-detection, features/client-identity/install-context
+  base_commit: `761936a79`
+  status: auditing
+  next_action: select not-yet-covered modules, caller/failure inventory, GO/NO-GO
+  validation: read-only; no Cargo/cache changes; no scope expansion if historical NO-GO
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
