@@ -27,19 +27,22 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `unused-tool-output-log-preview`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: owner creates dedicated cleanup branch
+  branch: `refactor/remove-tool-output-log-preview`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: tool-types/tool_output.rs; tool-service/output.rs; domains/function.rs and image_generation.rs
   base_commit: `bf73ad54a` (owner ff from ace12c3b3 before implementation)
-  status: implementing
-  next_action: delete unused log_preview trait method/11 impls/two exclusive helpers,
-    fixed reviewer PASS before Rust validation; deliver commit
+  status: merged_capsule_building
+  next_action: complete canonical producer, signature/restart/installed validation,
+    then archive and synchronize idle checkouts
   validation: workspace-wide caller inventory found only Box forwarding, no consumer.
-    Four files/net ~134 deleted lines, no new API/dependency. tool-types lib,
-    existing focused output tests, debug app-server and rg/diff check after review.
+    Four files/150 deleted lines, no new API/dependency. Fixed reviewer PASS,
+    tool-types20/image1/debug app-server PASS; residual rg/diff check PASS.
+    Direct/code-mode trace failed at DisabledToolServiceForTests get_goal
+    fixture precondition before output assertion; not green or baseline-attributed.
     Preserve model/code-mode/hooks, UTF8/notification/diagnostics; no shutdown changes.
-  commit: none
+  commit: `0f66afbe7`, merge `65ebc622b`
+  pending_capsule_delivery: source `65ebc622b`; installed remains `2853d18a`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
