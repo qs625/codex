@@ -43,6 +43,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- PluginRuntime 是plugin能力/skills/apps/connectors投影的真实入口，plugin-service无consumer的projections free-function兼容层已删除；memory产品使用extension tools，旧无caller stdio启动便利函数已删除，MCP handler/backend/schema仍保留。不要重建平行adapter以绕开真实owner。
 - WorkflowService 只持有Weak runtime引用；可用性错误由执行bridge在调用时upgrade并返回typed unsupported，进度sink仍是best-effort。单纯复制Weak不需要Result或提前upgrade，不应将调度/等待边界移到service构造阶段。
 - ExtensionData 和 extension tool executor/output 的真实定义由 tool-service-api 持有，extension-api 仅公开re-export；旧未接入模块树的state.rs与contributors/tools.rs副本已删除。后续修改必须落在真实authority，不重建平行实现。
 - Terminal 手动批量 Reattach 的产品入口与旧IPC已删除；关闭tab的detached tombstone继续由正常Terminal owner持有，明确具体命令focus/create/merge路径不依赖批量清墓碑。不要为测试清理或恢复旧按钮重新引入该bridge。

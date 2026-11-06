@@ -15,44 +15,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule b0a23c87, source 2c52f5ee9.
+remain included in complete signed Capsule a743b8e2, source 3fd002290.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548504, payload 78118,
-app-server 78126, lastDiagnostic absent; six Done status/counts unchanged.
+abort counts. Active /self resumes. Latest control 548507, payload 80448,
+app-server 80461, lastDiagnostic absent; six Done status/counts unchanged.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `unused-plugin-projections`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: plugin-service/src/projections.rs and lib.rs
-  base_commit: `9ce51c11a`
-  status: implementing
-  next_action: delete unused five-helper compatibility layer; fixed review then mentions tests/debug build
-  validation: full inventory no consumers; 2 files/66 deletions; preserve PluginRuntime
-    real authority, external manifest validation/trust/permissions/diagnostics
-  commit: none
-
-- id: `unused-memory-stdio-convenience`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: memory-service/src/mcp/server.rs, mcp/mod.rs and lib.rs
-  base_commit: `9ce51c11a`
-  status: implementing
-  next_action: delete unused transport convenience/reexports/imports; fixed review,
-    mcp backend/schema tests and debug build; no stdio E2E claim
-  validation: 3 files/29 deletions; preserve real extension tools, MCP handler/backend/
-    schema/errors and consolidation scheduling/token budget/durability/recovery
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -171,7 +142,12 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-- 当前 release `b0a23c87…` / source `2c52f5ee9`，workflow旧构造器及
+- 当前 release `a743b8e2…` / source `3fd002290`，plugin旧projections和memory
+  transport便利入口已删除安装，无pending Capsule。五文件95纯删，
+  独立review、47项focused tests/debug/full build/签名/hash/进程/六Done PASS。
+  memory测试非stdio E2E，Bazel未跑；空间不足只清理四个own completed staging。
+  `pm-progress-archive/2026-11-06-closeout/plugin-memory-dead-api-removal.md`。
+- 前一 release `b0a23c87…` / source `2c52f5ee9`，workflow旧构造器及
   infallible Result accessor收口已安装，无pending Capsule。review/service7/
   Node runner+FakeBridge1/debug/full build/签名/hash/进程/六Done均PASS；
   Node用例非live-agent E2E。证据：
@@ -212,7 +188,7 @@ separately below. Full evidence, migration history and isolated test limitations
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述b0a23c87为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述a743b8e2为准。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
