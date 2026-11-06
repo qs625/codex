@@ -775,14 +775,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         refresh_config: McpServerRefreshConfig,
     ) -> McpRuntimeFuture<'a, ()>;
 
-    fn refresh_servers_now<'a>(
-        &self,
-        session: &'a dyn ThreadContextCapability,
-        turn: &'a dyn ThreadTurnCapability,
-        refresh_config: McpServerRefreshConfig,
-        elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    ) -> McpRuntimeFuture<'a, ()>;
-
     fn cancel_startup<'a>(
         &self,
         session: &'a dyn ThreadContextCapability,

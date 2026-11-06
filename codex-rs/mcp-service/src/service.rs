@@ -633,20 +633,6 @@ impl McpServiceApi for McpService {
         Box::pin(async move { session.queue_mcp_server_refresh(refresh_config).await })
     }
 
-    fn refresh_servers_now<'a>(
-        &self,
-        session: &'a dyn ThreadContextCapability,
-        turn: &'a dyn ThreadTurnCapability,
-        refresh_config: protocol::protocol::McpServerRefreshConfig,
-        elicitation_reviewer: Option<mcp_types::ElicitationReviewerHandle>,
-    ) -> McpRuntimeFuture<'a, ()> {
-        Box::pin(async move {
-            session
-                .refresh_mcp_servers_now(turn, refresh_config, elicitation_reviewer)
-                .await;
-        })
-    }
-
     fn cancel_startup<'a>(
         &self,
         session: &'a dyn ThreadContextCapability,
