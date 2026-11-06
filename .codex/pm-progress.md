@@ -35,10 +35,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: conversationFormatting.ts
   base_commit: `4e3c7d4d5`
-  status: implementing_review
-  next_action: delete duplicate private formatUnknownValue; reuse safeJson
-  validation: fixed review then conversation/tool tests, tsc/Vite; preserve fallback
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete Capsule with backend cleanups
+  validation: fixed review/130 tests/tsc/Vite/diff/zero old symbol PASS
+  commit: `0e942b94f`
 
 - id: `analytics-facts-authority`
   owner: `owner_dev_2`
