@@ -687,6 +687,15 @@ impl Session {
     }
 
     pub async fn abort_all_tasks(self: &Arc<Self>, reason: TurnAbortReason) {
+        self.abort_tasks(reason, /*resume_pending_work*/ true).await;
+    }
+
+    pub(crate) async fn abort_all_tasks_for_shutdown(self: &Arc<Self>, reason: TurnAbortReason) {
+        self.abort_tasks(reason, /*resume_pending_work*/ false)
+            .await;
+    }
+
+    async fn abort_tasks(self: &Arc<Self>, reason: TurnAbortReason, resume_pending_work: bool) {
         let mut aborted_turn = false;
         let mut active_turn_to_clear = None;
         let mut turn_context = None;
@@ -725,7 +734,8 @@ impl Session {
             // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
             let _ = active_turn.clear_pending().await;
         }
-        if reason == TurnAbortReason::Interrupted && aborted_turn {
+        // Interrupting a turn may wake queued work; tearing down the session must leave it queued.
+        if resume_pending_work && reason == TurnAbortReason::Interrupted && aborted_turn {
             self.maybe_start_turn_for_pending_work().await;
         }
     }

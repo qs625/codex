@@ -1194,7 +1194,15 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
         }
     }
 
-    let (mut session, turn_context) = make_session_and_context().await;
+    let (mut session, mut turn_context) = make_session_and_context().await;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("dummy"),
+        turn_context.config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        turn_context.config.codex_home.to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    session.services.agent_control = manager.agent_control();
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorder = Arc::new(LifecycleRecorder {
         calls: Arc::clone(&calls),
@@ -1207,6 +1215,9 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
     session.services.extensions = Arc::new(builder.build());
 
     let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+    turn_context.session = Arc::downgrade(&session);
+    let turn_id = turn_context.sub_id.clone();
     session
         .spawn_task(
             Arc::new(turn_context),
@@ -1217,6 +1228,10 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
             },
         )
         .await;
+    assert_eq!(
+        session.active_turn_id().await.as_deref(),
+        Some(turn_id.as_str())
+    );
 
     let (tx_sub, rx_sub) = async_channel::bounded(1);
     drop(tx_sub);
@@ -1276,6 +1291,138 @@ async fn runtime_restart_idle_shutdown_emits_normal_shutdown_even_for_stale_turn
             "idle session must fully shut down normally"
         );
     }
+}
+
+async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) {
+    struct Recorder(Arc<std::sync::Mutex<Vec<&'static str>>>);
+    impl codex_extension_api::TurnLifecycleContributor for Recorder {
+        fn on_turn_start(&self, _input: codex_extension_api::TurnStartInput<'_>) {
+            self.0.lock().unwrap().push("start");
+        }
+        fn on_turn_abort(&self, _input: codex_extension_api::TurnAbortInput<'_>) {
+            self.0.lock().unwrap().push("abort");
+        }
+    }
+    impl codex_extension_api::ThreadLifecycleContributor<crate::config::Config> for Recorder {
+        fn on_thread_stop(&self, _input: codex_extension_api::ThreadStopInput<'_>) {
+            self.0.lock().unwrap().push("stop");
+        }
+    }
+    let (mut session, mut turn_context) = make_session_and_context().await;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("dummy"),
+        turn_context.config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        turn_context.config.codex_home.to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    session.services.agent_control = manager.agent_control();
+    let (tx, rx) = async_channel::unbounded();
+    session.tx_event = tx;
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorder = Arc::new(Recorder(Arc::clone(&calls)));
+    let mut builder = codex_extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
+    builder.turn_lifecycle_contributor(recorder.clone());
+    builder.thread_lifecycle_contributor(recorder);
+    session.services.extensions = Arc::new(builder.build());
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+    turn_context.session = Arc::downgrade(&session);
+    let turn_context = Arc::new(turn_context);
+    session
+        .spawn_task(
+            Arc::clone(&turn_context),
+            Vec::new(),
+            NeverEndingTask {
+                kind: TaskKind::Regular,
+                listen_to_cancellation_token: true,
+            },
+        )
+        .await;
+    assert_eq!(*calls.lock().unwrap(), vec!["start"]);
+    let queued = PendingInputItem::from(ResponseInputItem::Message {
+        role: "user".to_string(),
+        content: vec![ContentItem::InputText {
+            text: "queued work".to_string(),
+        }],
+        phase: None,
+    });
+    session.idle_pending_input.lock().await.push(queued.clone());
+    assert!(session.has_thread_pending_work_locked().await);
+    if interrupt_only {
+        session.interrupt_task().await;
+        let started = tokio::time::timeout(StdDuration::from_secs(5), async {
+            loop {
+                let event = rx.recv().await.expect("event");
+                if matches!(event.msg, EventMsg::TurnStarted(_)) {
+                    break;
+                }
+            }
+        })
+        .await;
+        let consumed = session.idle_pending_input.lock().await.is_empty();
+        let observed = calls.lock().unwrap().clone();
+        session.abort_all_tasks(TurnAbortReason::Replaced).await;
+        started.expect("queued regular task must start");
+        assert!(consumed);
+        assert_eq!(observed, vec!["start", "abort", "start"]);
+        return;
+    }
+    let (tx, receiver) = async_channel::bounded(1);
+    if shutdown_op {
+        tx.send(Submission {
+            id: "shutdown".to_string(),
+            op: Op::Shutdown,
+            trace: None,
+        })
+        .await
+        .unwrap();
+    }
+    drop(tx);
+    submission_loop(
+        Arc::clone(&session),
+        Arc::clone(&turn_context.config),
+        receiver,
+    )
+    .await;
+    let observed = calls.lock().unwrap().clone();
+    let preserved = session.idle_pending_input.lock().await.clone();
+    let idle = session.active_turn.lock().await.is_none();
+    let mut aborted = false;
+    let mut started = false;
+    while let Ok(event) = rx.try_recv() {
+        match event.msg {
+            EventMsg::TurnAborted(event) => {
+                assert_eq!(event.turn_id.as_deref(), Some(turn_context.sub_id.as_str()));
+                assert_eq!(event.reason, TurnAbortReason::Interrupted);
+                aborted = true;
+            }
+            EventMsg::TurnStarted(_) => started = true,
+            _ => {}
+        }
+    }
+    // Clean up a baseline regression before asserting so it cannot leak a task.
+    session.abort_all_tasks(TurnAbortReason::Replaced).await;
+    assert_eq!(observed, vec!["start", "abort", "stop"]);
+    assert_eq!(preserved, vec![queued]);
+    assert!(idle);
+    assert!(aborted);
+    assert!(!started, "shutdown must not start queued regular work");
+}
+
+#[tokio::test]
+async fn shutdown_does_not_restart_pending_work() {
+    shutdown_pending_work_fixture(true, false).await;
+}
+
+#[tokio::test]
+async fn channel_close_does_not_restart_pending_work() {
+    shutdown_pending_work_fixture(false, false).await;
+}
+
+#[tokio::test]
+async fn interrupt_still_restarts_pending_work() {
+    shutdown_pending_work_fixture(false, true).await;
 }
 
 #[tokio::test]
