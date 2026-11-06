@@ -26,6 +26,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `preferences-menu-output-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: renderer slashMenu/terminalDisplayPreferences/threadTreeExpansionPreferences
+  base_commit: `14a18ca7e`
+  status: auditing
+  next_action: historical exclusion check and consumer/derived output inventory
+  validation: preserve UI/storage keys and external unknown JSON/compat input behavior
+  commit: none
+
+- id: `state-api-boundary-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: state-api DTO/trait with thread_metadata/log/runtime direct adapters
+  base_commit: `14a18ca7e`
+  status: auditing
+  next_action: historical exclusion check and old facade/duplicate DTO/error inventory
+  validation: no DB schema/migration/transaction/query/durability state changes
+  commit: none
+
+- id: `sandboxing-api-boundary-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: sandboxing-api and direct host adapters/callers
+  base_commit: `14a18ca7e`
+  status: auditing
+  next_action: historical exclusion check and obsolete API/pure conversion inventory
+  validation: preserve real platform launch/security/environment/diagnostic boundaries
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
