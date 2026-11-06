@@ -49,8 +49,6 @@ pub struct RolloutConfig {
     pub generate_memories: bool,
 }
 
-pub type Config = RolloutConfig;
-
 impl RolloutConfig {
     pub fn from_view(view: &impl RolloutConfigView) -> Self {
         Self {
