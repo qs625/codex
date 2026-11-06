@@ -44,16 +44,17 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `compact-unused-memory-dto-cluster`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/compact-api-retire-dtos`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: compact-service-api/src/lib.rs, Cargo.toml, minimal Cargo.lock
   base_commit: `df1a6ed97`
-  status: implementing_review
-  next_action: delete unconsumed five-type memory/replacement cluster and two
-    exclusive dependency edges; fixed review then API/config focused/debug build
+  status: pending_capsule_delivery
+  next_action: canonical batch delivery with search/network cleanup
   validation: preserve triggers/manual-auto/provider recovery/history/token liveness
-  commit: none
+  commit: `534ae4226` (merged main)
+  validation_result: fixed review PASS; API6/config7 tests, debug app-server,
+    exact residue/alias/wildcard/lock/diff PASS; threshold/test bytes unchanged
 
 - id: `network-policy-request-single-dto`
   owner: `owner_dev_3`
