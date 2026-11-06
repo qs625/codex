@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-LogEntry与exec环境identity桥清理已安装，无待交付产品代码。
+LogEntry与exec环境identity桥清理已安装；filesystem输出authority已merge待Capsule。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -36,9 +36,8 @@ separately below. Full evidence, migration history and isolated test limitations
     exec-server handler/fs_helper/remote_file_system/sandboxed_file_system;
     necessary existing-location wire contract tests only
   base_commit: `732cf79d8`
-  status: validating
-  next_action: six-file implementation and fixed review PASS; run serial
-    focused wire/filesystem/app-server tests and debug build, then commit.
+  status: pending_capsule_delivery
+  next_action: canonical complete producer/restart/installed verification
   validation: preserve public aliases/camelCase/envelopes/async/errors/sandbox.
     Wire roundtrip, filesystem focused and debug app-server planned.
     Capacity gate2.5GiB resolved by PM deleting only idle tracked-clean dev3
@@ -47,7 +46,9 @@ separately below. Full evidence, migration history and isolated test limitations
     original /tmp/dev2-filesystem-app-fs.log retained (no tests ran).
     PM then removed only idle tracked-clean dev target/debug/incremental
     (19G apparent), free215MiB→15GiB; owner retry same fs command/new log then build.
-  commit: none
+    Review/64 tests/debug build PASS; sandbox metadata/directory helper动态
+    覆盖未证明，仓外nominal identity兼容未知。
+  commit: `68b9a507c`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
