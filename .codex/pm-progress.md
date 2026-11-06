@@ -36,12 +36,13 @@ separately below. Full evidence, migration history and isolated test limitations
     exec-server handler/fs_helper/remote_file_system/sandboxed_file_system;
     necessary existing-location wire contract tests only
   base_commit: `732cf79d8`
-  status: implementing_review
-  next_action: unify two output DTOs and delete four conversion paths;
-    fixed review PASS before validation; inspect disk before Cargo.
+  status: validating
+  next_action: six-file implementation and fixed review PASS; run serial
+    focused wire/filesystem/app-server tests and debug build, then commit.
   validation: preserve public aliases/camelCase/envelopes/async/errors/sandbox.
     Wire roundtrip, filesystem focused and debug app-server planned.
-    Free space2.5GiB; no cache deletion authorized.
+    Capacity gate2.5GiB resolved by PM deleting only idle tracked-clean dev3
+    target/debug/incremental (5.1G apparent); actual free6.1GiB. No other deletion.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
