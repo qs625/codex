@@ -1246,7 +1246,7 @@ function buildUserMessageEntries(
         timestamp,
         attachments: [],
         annotation,
-        structuredUserInput: annotation,
+        structuredUserInput: input,
         modelInputContent:
           item.modelInputProvenance?.segments.find(
             (segment) => segment.sourceInputIndex === inputIndex,

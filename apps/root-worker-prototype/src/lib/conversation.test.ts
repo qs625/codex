@@ -246,6 +246,8 @@ test("projects mixed text and ordered App/Browser generated-wire annotations wit
   );
 
   for (const entries of [liveEntries, replayEntries]) {
+    assert.deepEqual(entries[1]?.structuredUserInput, appAnnotation);
+    assert.deepEqual(entries[2]?.structuredUserInput, browserAnnotation);
     assert.deepEqual(
       entries.map((entry) => ({
         id: entry.id,
