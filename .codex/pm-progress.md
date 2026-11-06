@@ -110,7 +110,10 @@ do not claim a diagnostic-free restart.
   status: queued
   next_action: classify exit-status-0 retry at 16:35:41.681Z; current payload
     stable and recovery succeeded. No repeat restart or product change yet.
-  validation: control revision 548473 retains supervisor_retry; PID 37600 stable.
+  validation: user-requested repeat reproduces supervisor_retry/exit-status-0
+    at 17:48:58.706Z. Control 548478, payload 47838, app-server 47846.
+    Four Done statuses and event counts again unchanged; active /self resumed.
+    Evidence in fixed-writer-verification archive and repeat before/after captures.
   commit: none
 
 - id: `inter-agent-directionality-annotation-design`

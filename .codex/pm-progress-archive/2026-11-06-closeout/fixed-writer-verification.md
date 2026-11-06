@@ -44,3 +44,13 @@ automatically relaunched; PID 37600 remained stable through subsequent checks.
 This does not invalidate the four-thread lifecycle comparison, but clean
 restart diagnostics are NOT claimed. Keep a bounded followup to classify the
 same-release exit path; no further restart or implementation was attempted.
+
+User-requested repeat at 2026-11-06T17:48Z: payload 37600→47838,
+app-server 47846 parent 47838, control 548473→548478. Current/selected/directChild
+agree on c422957f. All four full durable statuses and the three event counts
+above again remain exactly unchanged. Active /self resumed normally.
+Captures: /tmp/morpheus-repeat-restart-before.json and
+/tmp/morpheus-repeat-restart-after.json.
+The same supervisor_retry/exit-status-0 diagnostic recurred at
+17:48:58.706Z, so it is reproducible on same-release restart, not a one-off.
+No additional build/test suite reruns or product changes were necessary.
