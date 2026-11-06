@@ -152,6 +152,7 @@ impl ModelProvider for ConfiguredModelProvider {
             ProviderCapabilities {
                 freeform_exec_tool,
                 replay_reasoning_content: is_deepseek,
+                requires_full_history: is_deepseek,
                 image_generation: false,
                 standalone_image_generation,
                 hosted_web_search: HostedWebSearchCapability::Unavailable,
@@ -162,6 +163,7 @@ impl ModelProvider for ConfiguredModelProvider {
             ProviderCapabilities {
                 freeform_exec_tool,
                 replay_reasoning_content: is_deepseek,
+                requires_full_history: is_deepseek,
                 standalone_image_generation,
                 ..ProviderCapabilities::default()
             }
@@ -181,6 +183,7 @@ impl ModelProvider for ConfiguredModelProvider {
             return ProviderCapabilities {
                 freeform_exec_tool,
                 replay_reasoning_content: is_deepseek,
+                requires_full_history: is_deepseek,
                 standalone_image_generation,
                 ..ProviderCapabilities::default()
             };
@@ -549,15 +552,24 @@ mod tests {
             provider_for("https://example.test/v1".to_string()),
             None,
         );
+        let openai = create_model_provider_for_id(
+            OPENAI_PROVIDER_ID,
+            ModelProviderInfo::create_openai_provider(/*base_url*/ None),
+            None,
+        );
 
+        assert!(deepseek.capabilities().requires_full_history);
         let deepseek_capabilities = prepared_capabilities(&deepseek).await;
         assert!(!deepseek_capabilities.freeform_exec_tool);
         assert!(deepseek_capabilities.replay_reasoning_content);
+        assert!(deepseek_capabilities.requires_full_history);
         assert!(deepseek_capabilities.namespace_tools);
 
         let custom_capabilities = prepared_capabilities(&custom).await;
         assert!(custom_capabilities.freeform_exec_tool);
         assert!(!custom_capabilities.replay_reasoning_content);
+        assert!(!custom_capabilities.requires_full_history);
+        assert!(!prepared_capabilities(&openai).await.requires_full_history);
     }
 
     #[tokio::test]

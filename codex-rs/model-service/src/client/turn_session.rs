@@ -97,6 +97,7 @@ fn provider_capabilities_cover(
     (!planned.namespace_tools || available.namespace_tools)
         && (!planned.freeform_exec_tool || available.freeform_exec_tool)
         && (!planned.replay_reasoning_content || available.replay_reasoning_content)
+        && (!planned.requires_full_history || available.requires_full_history)
         && (!planned.image_generation || available.image_generation)
         && (!planned.standalone_image_generation || available.standalone_image_generation)
         && hosted_web_search_covers
@@ -538,11 +539,9 @@ impl ModelClientSession {
                 summary,
                 service_tier.clone(),
             )?;
-            let request = FinalizedResponsesApiRequest::finalize_with_reasoning_content_replay(
+            let request = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(
                 request,
-                self.client
-                    .capabilities_for_client_setup(&client_setup)
-                    .replay_reasoning_content,
+                self.client.capabilities_for_client_setup(&client_setup),
             );
             let visible_images = model_visible_image_index(request.input());
             let input_sources = request.input_sources().to_vec();
@@ -689,11 +688,9 @@ impl ModelClientSession {
                 summary,
                 service_tier.clone(),
             )?;
-            let request = FinalizedResponsesApiRequest::finalize_with_reasoning_content_replay(
+            let request = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(
                 request,
-                self.client
-                    .capabilities_for_client_setup(&client_setup)
-                    .replay_reasoning_content,
+                self.client.capabilities_for_client_setup(&client_setup),
             );
             let visible_images = model_visible_image_index(request.input());
             let client_metadata = response_create_client_metadata(
@@ -1375,6 +1372,17 @@ mod probe_lease_tests {
         };
         let refreshed = ProviderCapabilities {
             replay_reasoning_content: false,
+            ..ProviderCapabilities::default()
+        };
+        assert!(!provider_capabilities_cover(refreshed, planned));
+        assert!(provider_capabilities_cover(planned, refreshed));
+
+        let planned = ProviderCapabilities {
+            requires_full_history: true,
+            ..ProviderCapabilities::default()
+        };
+        let refreshed = ProviderCapabilities {
+            requires_full_history: false,
             ..ProviderCapabilities::default()
         };
         assert!(!provider_capabilities_cover(refreshed, planned));

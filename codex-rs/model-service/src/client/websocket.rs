@@ -116,7 +116,11 @@ impl ModelClientSession {
         client_metadata: Option<HashMap<String, String>>,
         generate: Option<bool>,
     ) -> FinalizedResponsesWsRequest {
-        let Some(last_response) = self.get_last_response() else {
+        let last_response = self.get_last_response();
+        if full_request.requires_full_history() {
+            return full_request.to_websocket_request(client_metadata, generate);
+        }
+        let Some(last_response) = last_response else {
             return full_request.to_websocket_request(client_metadata, generate);
         };
         let Some(incremental_start) = self.get_incremental_items(
