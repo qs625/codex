@@ -86,6 +86,39 @@ fn client_with_receiver() -> (AnalyticsEventsClient, mpsc::Receiver<AnalyticsFac
     (AnalyticsEventsClient { queue: Some(queue) }, receiver)
 }
 
+#[tokio::test]
+async fn api_sink_subagent_fact_reaches_queue_and_event() {
+    let (client, mut receiver) = client_with_receiver();
+    client.api_client().track_subagent_thread_started(
+        codex_analytics_api::SubAgentThreadStartedInput {
+            thread_id: "api-thread".to_string(),
+            parent_thread_id: None,
+            product_client_id: "api-client".to_string(),
+            client_name: "bridge-client".to_string(),
+            client_version: "1.2.3".to_string(),
+            model: "bridge-model".to_string(),
+            ephemeral: false,
+            subagent_source: protocol::protocol::SubAgentSource::Review,
+            created_at: 127,
+        },
+    );
+
+    let fact = receiver.try_recv().expect("API sink should enqueue the fact");
+    assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
+    let mut reducer = crate::reducer::AnalyticsReducer::default();
+    let mut events = Vec::new();
+    reducer.ingest(fact, &mut events).await;
+    let payload = serde_json::to_value(&events).expect("serialize emitted event");
+    assert_eq!(payload.as_array().unwrap().len(), 1);
+    assert_eq!(payload[0]["event_type"], "codex_thread_initialized");
+    let params = &payload[0]["event_params"];
+    assert_eq!(params["thread_id"], "api-thread");
+    assert_eq!(params["subagent_source"], "review");
+    assert_eq!(params["created_at"], 127);
+    assert_eq!(params["app_server_client"]["product_client_id"], "api-client");
+    assert_eq!(params["app_server_client"]["client_name"], "bridge-client");
+}
+
 fn sample_turn_start_request() -> ClientRequest {
     ClientRequest::TurnStart {
         request_id: RequestId::Integer(1),
