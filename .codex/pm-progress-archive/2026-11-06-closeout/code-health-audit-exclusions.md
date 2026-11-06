@@ -153,3 +153,18 @@ file、voice 入口均有直接生产调用，未扩审其内部语义。
   implicit命令识别不同；不丢skill scope/path/plugin的analytics事实。
 
 无源码/测试/reviewer变动；只有新contract/caller/profile证据再重开。
+
+第六轮 plugin/memory 审计（9ce51c11a）非晋升部分：
+
+- plugin manager manifest后异步skills加载，再由apps/MCP独立load APIs重读
+  manifest。后两入口有独立caller；共享manifest需新入口并改变读取时点、
+  warning次数，不能作为简单行为保持去重。保留外部manifest/MCP JSON
+  必填、路径约束、transport兼容与来源诊断。
+- memory API各provider、citations、startup context、consolidation handle
+  均有真实consumer。optional prompt读取/模板失败是best-effort策略；
+  MCP invalid_params和extension RespondToModel是不同surface。
+  extension str→Value→DTO解析含空白→{}兼容与错误位置文案，不直接合并。
+  两SearchArgs分别拥有schema边界，不新增泛型跨surface合并。
+
+仅晋升无consumer plugin projections层与memory stdio启动便利入口，
+不扩大为允许删除真实PluginRuntime/extension/MCP handler职责。
