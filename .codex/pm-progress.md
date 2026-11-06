@@ -8,6 +8,31 @@ Design review PASS never substitutes for explicit user design approval.
 
 ## Active Queue
 
+- id: `cold-turn-start-lifecycle-projection`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: `fix/restart-idle-thread-recovery`
+  task_type: runtime_bugfix
+  depends_on: first fixed-writer installation exposed stale interrupted
+  files: app-server turn_processor and actual process regression
+  base_commit: `fb57a7312`
+  status: merged_capsule_building
+  next_action: normal cold turn/start must ensure the existing idempotent
+    conversation listener before submit, so real native events update lifecycle.
+    Cold interrupted→turn/start→Active/Completed→new process list regression,
+    fixed review/debug build, commit/merge/Capsule.
+  validation: owner_dev3 rollout real recovery completed at 16:13:36.387Z but
+    DB lifecycle remained interrupted. Root cause: cold ensure-load resumes and
+    upserts old state but turn/start never attaches conversation listener;
+    updated_at matches rollout metadata and does NOT prove status rewrite.
+    Existing TurnStarted/Complete projections themselves clear status correctly.
+    Fixed reviewer Final PASS. Actual process 1/1, listener attach 7/7,
+    lazy role 1/1, invalid input 1/1, unsubscribe idle 1/1 and debug build PASS.
+    Extra cached-SystemError unsubscribe fixture times out before unsubscribe
+    because its one-shot retryable server-error mock exhausts into retrying 404;
+    source-reviewed unchanged baseline, NOT independently baseline-run and NOT PASS.
+  commit: `ebee7b81e6b3eb2829dcb8a6e95380463f95e46b` merged canonical
+
 - id: `restart-child-notification-burst`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -16,14 +41,44 @@ Design review PASS never substitutes for explicit user design approval.
   depends_on: installed restart at `0614e82f…`
   files: restart interrupted selection, startup recovery fanout, child notifications
   base_commit: `1107e5a09`
-  status: in_progress
+  status: installed_pending_fixed_writer_verification
+  pending_sync_from_main: false (all three clean dev checkouts fast-forwarded
+    to merge `fb57a7312`; unique untracked user/design assets preserved)
   next_action: fix idle loaded shutdown incorrectly using RuntimeRestartInterrupted,
     preserve active interruption barrier and normal shutdown of all processes;
-    reviewer, focused matrix, debug build, merge and Capsule.
+    reuse normal goal continuation under the already-held restart permit to
+    close the real finalize→continuation gap, with strict DB/goal-id revalidation
+    failures blocking selection. Normal task completion must participate in
+    the same existing gate so a fast task cannot invalidate snapshot before
+    interruption; review lock/join/cancel ordering before installation.
+    No new startup recovery protocol or client state.
+    Implementation and review complete; full Capsule building. First old→fixed
+    activation still uses old writer and may create one legacy recovery burst.
+    Then validate a restart initiated by the fixed writer; do not hide facts
+    in the client or edit DB. Four-Done baseline saved at
+    `/tmp/morpheus-restart-idle-before.json` must be recaptured after migration.
+    Prepared complete signed Capsule
+    `6fbb1e6ead2de50354e81b48b43bf39423f182116b4d2534a1985feb1c27382a`,
+    source `fb57a7312735ff1390a5c63f03a32b6dae99c403`,
+    details `/tmp/morpheus-restart-idle-capsule.json`.
+    Activated control revision 548465, direct child 32267, lastDiagnostic null;
+    renderer exact 6fbb1e6e. Legacy handoff recovered owner3 as expected, but
+    cold-turn-start listener gap prevented durable lifecycle clear; fix that
+    normal lifecycle path before recapturing Done baseline/controlled restart.
+    After migration capture four completed threads again, commit this delivery
+    checkpoint to obtain a distinct verification Capsule, build then restart
+    from fixed writer; compare DB final + rollout counts without waking owners.
   validation: rollout confirms Done owners/reviewers had no active turn before
     restart. Blanket shutdown calls RuntimeRestartPrepare with empty turn id,
     then unconditionally persists interrupted and startup fanout recovers it.
-  commit: none
+    Final reviewer PASS. Final runtime 11/11, goal continuation 6/6,
+    normal shutdown active goal 1/1, shutdown wait/guardian 4/4,
+    native completion 3/3, mixed real app-server process 1/1,
+    debug app-server build and status 28/28 PASS.
+    Additional old cancellation fixture fails before pending input/abort;
+    exact baseline run on clean dev3 `5cbfba303` reproduces same failure
+    (`context_and_history.rs:5020`), not caused by this fix.
+  commit: `e1ffd33d3ed32a37e7470021911c432c2f2bc4fe` merged canonical
 
 - id: `inter-agent-directionality-annotation-design`
   owner: `ui_design`
@@ -68,15 +123,18 @@ Design review PASS never substitutes for explicit user design approval.
   depends_on: none
   files: `.morpheus/design/command-event-grouping/`
   base_commit: `1107e5a09`
-  status: design_in_progress
-  next_action: unique review.html with grouping boundaries and complete speaker
-    snapshot/start/stop/error/new-event/thread-switch contract; fixed reviewer,
-    then user approval. No current product TTS implementation. Browser voices
+  status: design_complete_awaiting_user_approval
+  next_action: present unique review.html with grouping boundaries and complete
+    speaker snapshot/start/stop/error/new-event/thread-switch contract for
+    explicit user approval. No current product TTS implementation. Browser voices
     initially empty, then voiceschanged reveals 180; API presence is not proof
     of product playback. No new external TTS service assumed.
-  validation: real installed baseline/references and A–G state assets saved;
-    final review pending.
-  commit: none
+  validation: fixed reviewer `/self/ui_design/reviewer` codex_cli external
+    Final PASS with actual nine-state/baseline/three-reference image reading;
+    native image transport failures remain recorded, not counted as native PASS.
+    20 markers, keyboard/focus, 390–1280 layout, console zero, installed trusted
+    toolbar and host 22/22 passed. Only 14 new valid PNGs plus HTML committed.
+  commit: `3927b048a`
 
 - id: `computer-use-act-frame-design`
   owner: queued
