@@ -26,16 +26,17 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `diagnostic-view-projection-audit`
+- id: `analysis-unused-lifetime-seconds`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: renderer lib contextInspector/toolInspector/threadAnalysis and direct callers
+  files: renderer lib threadAnalysis.ts and existing test
   base_commit: `c76dd793d`
-  status: auditing
-  next_action: inventory repeated projections/unused outputs; proposal first
+  status: implementing_review
+  next_action: delete unconsumed lifetimeSeconds output/duplicate calculation;
+    fixed review then focused threadAnalysis/RightPanel tests and tsc/Vite
   validation: preserve typed display/model-context distinction, transparency, redaction/order
   commit: none
 
@@ -50,19 +51,6 @@ separately below. Full evidence, migration history and isolated test limitations
   status: auditing
   next_action: inventory duplicate DTO/obsolete facade/real failure sources
   validation: preserve OAuth/network errors, request authority, availability/provider contract
-  commit: none
-
-- id: `feedback-boundary-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
-  depends_on: none
-  files: feedback-api/feedback and direct host adapters
-  base_commit: `c76dd793d`
-  status: auditing
-  next_action: inventory unused entry/duplicate DTO/error ownership; proposal first
-  validation: preserve diagnostic attachments/privacy/auth and failure diagnostics
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

@@ -240,3 +240,15 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
   不删除比对；Starlark loader read/parse/path诊断保持。
 
 仅晋升hooks无人消费逆序选项与重复ExecPolicyApprovalRequest定义/逐字段转换。
+
+第十二轮 diagnostic/connectors/feedback（c76dd793d）：
+
+- toolInspector的unknown/circular/redaction深度保护与stringify catch有实际
+  输入来源；duration在header/details均消费。contextInspector历史structured
+  输入需fail-closed验证，Exact text/model context与typed display职责不同。
+- feedback延续pre-delivery.md Round137 caller-complete NO-GO：普通/auth-env
+  tags emit兼容行为不同；附件、consent、diagnostics与read/poison/join错误均
+  有真实消费者/来源。公开save_to_temp_file无仓内caller但无新退休contract
+  证据，不重开旧结论。cfg(test)表面整理与微型内联不单立项。
+
+本轮晋升ThreadAnalysis未消费lifetimeSeconds输出，保留实际label与时间guards。
