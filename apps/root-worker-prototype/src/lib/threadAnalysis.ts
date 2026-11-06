@@ -49,7 +49,6 @@ export type ChangedFileSummary = {
 export type ThreadAnalysis = {
   runtime: {
     lifetimeLabel: string;
-    lifetimeSeconds: number | null;
     compactionCount: number;
   };
   contextUsage: ContextUsageAnalysis;
@@ -141,10 +140,6 @@ function buildRuntimeSummary(
 ): ThreadAnalysis["runtime"] {
   return {
     lifetimeLabel: formatThreadLifetime(thread?.createdAt, options.now),
-    lifetimeSeconds: calculateThreadLifetimeSeconds(
-      thread?.createdAt,
-      options.now,
-    ),
     compactionCount: countThreadCompactions(thread),
   };
 }
