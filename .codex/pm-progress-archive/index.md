@@ -28,3 +28,4 @@
 - [2026-11-06-closeout/tool-output-preview-removal.md](2026-11-06-closeout/tool-output-preview-removal.md)：未使用preview API四文件150行删除、review/验证限制与完整安装证据。
 - [2026-11-06-closeout/tool-terminal-dead-api-removal.md](2026-11-06-closeout/tool-terminal-dead-api-removal.md)：旧typed diff adapter/构造器及manual Terminal Reattach整链删除，双owner验证与真实临时Terminal安装验收。
 - [2026-11-06-closeout/orphan-extension-source-removal.md](2026-11-06-closeout/orphan-extension-source-removal.md)：两孤立源码副本101行删除、唯一authority验证、同payload构建与same-release重启验收。
+- [2026-11-06-closeout/workflow-service-construction.md](2026-11-06-closeout/workflow-service-construction.md)：workflow旧构造器与虚假Result accessor收口、Node/FakeBridge验证与完整安装证据。

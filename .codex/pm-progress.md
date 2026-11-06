@@ -15,31 +15,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule d1ad5c10, source ad18d4aa1.
+remain included in complete signed Capsule b0a23c87, source 2c52f5ee9.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548501, payload 76284,
-app-server 76292. Latest same-release restart repeats known supervisor_retry/
-exit0 diagnostic and automatically recovers; six Done status/counts unchanged.
+abort counts. Active /self resumes. Latest control 548504, payload 78118,
+app-server 78126, lastDiagnostic absent; six Done status/counts unchanged.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `workflow-unused-constructors-accessor`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: workflow/src/service.rs
-  base_commit: `798ca4dec`
-  status: implementing
-  next_action: delete two unused constructors and infallible Result accessor; fixed
-    review before service tests, existing adapter smoke if runnable, debug build
-  validation: direct Weak clones preserve deferred bridge upgrade/typed unsupported
-    and best-effort progress; no schema/discovery/durable waiting/recovery changes
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -158,12 +142,17 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
+- 当前 release `b0a23c87…` / source `2c52f5ee9`，workflow旧构造器及
+  infallible Result accessor收口已安装，无pending Capsule。review/service7/
+  Node runner+FakeBridge1/debug/full build/签名/hash/进程/六Done均PASS；
+  Node用例非live-agent E2E。证据：
+  `pm-progress-archive/2026-11-06-closeout/workflow-service-construction.md`。
 - 孤立extension副本 `a9467788c` / merge `2fa5e752f` 已完成：两文件101行删除，
   review/examples check/debug build PASS。完整producer证明manifest entries与
   当前d1ad5c10逐项相同，无运行产物差距、无新installed source metadata。
   重启/签名/hash/进程链/六Done验收通过；已知same-release误诊断单列。
   `pm-progress-archive/2026-11-06-closeout/orphan-extension-source-removal.md`。
-- 当前 release `d1ad5c10…` / source `ad18d4aa1`，旧tool typed adapter/构造器、
+- 前一 release `d1ad5c10…` / source `ad18d4aa1`，旧tool typed adapter/构造器、
   manual Terminal Reattach IPC已删除并安装，无pending Capsule。
   独立review、103项focused tests、tsc0/Vite/debug/full build及签名/版本/
   进程/hash/六Done保持均PASS。真实Electron临时两空shell创建/选择/终止/
@@ -194,7 +183,7 @@ separately below. Full evidence, migration history and isolated test limitations
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述d1ad5c10为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述b0a23c87为准。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
