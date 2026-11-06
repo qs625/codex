@@ -81,13 +81,6 @@ type ConversationCompactionBoundary = {
 
 type ConversationProjectionFacts = {
   commandLookup: Map<string, string>;
-  commandTimingLookup: Map<
-    string,
-    {
-      initialWaitMs: number | null | undefined;
-      durationMs: number | null;
-    }
-  >;
   eventCommandLookup: Map<string, string>;
   historyItemIds: Set<string>;
   canonicalToolsItemId: string | undefined;
@@ -122,7 +115,6 @@ export function buildConversationState(
   const {
     canonicalToolsItemId,
     commandLookup,
-    commandTimingLookup,
     eventCommandLookup,
     historyItemIds,
     latestCompactBoundary,
@@ -244,7 +236,6 @@ export function buildConversationState(
         : undefined;
       const rebuiltEntries =
         displayItem.type !== "contextCompaction" &&
-        displayItem.type !== "commandExecutionNotification" &&
         !(
           displayItem.type === "collabAgentMessage" &&
           displayItem.operation === "childCompletion"
@@ -258,7 +249,6 @@ export function buildConversationState(
               author,
               timestamp,
               commandLookup,
-              commandTimingLookup,
               eventCommandLookup,
               suppressLegacyChildCompletion:
                 displayItem.type === "collabAgentMessage" &&
@@ -519,8 +509,6 @@ function collectConversationProjectionFacts(
   thread: Thread,
 ): ConversationProjectionFacts {
   const commandLookup = new Map<string, string>();
-  const commandTimingLookup: ConversationProjectionFacts["commandTimingLookup"] =
-    new Map();
   const eventCommandLookup = new Map<string, string>();
   const historyItemIds = new Set<string>();
   let canonicalToolsItemId: string | undefined;
@@ -540,10 +528,6 @@ function collectConversationProjectionFacts(
       historyItemIds.add(item.id);
       if (item.type === "commandExecution") {
         commandLookup.set(item.id, item.command);
-        commandTimingLookup.set(item.id, {
-          initialWaitMs: item.initialWaitMs,
-          durationMs: item.durationMs,
-        });
       }
       if (item.type === "eventCommandCall") {
         eventCommandLookup.set(item.subscriptionId, item.id);
@@ -594,7 +578,6 @@ function collectConversationProjectionFacts(
 
   return {
     commandLookup,
-    commandTimingLookup,
     eventCommandLookup,
     historyItemIds,
     canonicalToolsItemId,
@@ -669,14 +652,12 @@ function buildConversationItemEntries(
     author,
     timestamp,
     commandLookup,
-    commandTimingLookup = new Map(),
     eventCommandLookup = new Map(),
     suppressLegacyChildCompletion = false,
   }: {
     author: string;
     timestamp: string;
     commandLookup: Map<string, string>;
-    commandTimingLookup?: ConversationProjectionFacts["commandTimingLookup"];
     eventCommandLookup?: Map<string, string>;
     suppressLegacyChildCompletion?: boolean;
   },
@@ -740,17 +721,6 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "commandExecutionNotification") {
-    const commandTiming = commandTimingLookup.get(item.commandItemId);
-    if (
-      item.kind === "exit" &&
-      commandTiming &&
-      typeof commandTiming.initialWaitMs === "number" &&
-      commandTiming.initialWaitMs > 0 &&
-      typeof commandTiming.durationMs === "number" &&
-      commandTiming.durationMs < commandTiming.initialWaitMs
-    ) {
-      return [];
-    }
     const completed = item.kind === "exit" && item.exitCode === 0;
     const failed =
       item.kind === "exit" &&
