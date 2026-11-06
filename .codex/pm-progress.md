@@ -41,15 +41,18 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `code-health-backend-audit`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch (read-only audit)
-  task_type: refactor_discovery
+  branch: `refactor/mcp-runtime-gate`
+  task_type: behavior_preserving_refactor
   depends_on: none
-  files: app-server provider-neutral request/event boundaries
+  files: mcp_processor.rs and existing focused tests
   base_commit: `8c5cbd5c6`
-  status: dispatched
-  next_action: propose 1–2 coherent tranches; avoid restart/goal and Launcher hotspots.
-  validation: prove redundant checks via authority/types/callers, preserve error
-    observability and liveness; no implementation/Cargo yet.
+  status: implementation_in_progress
+  next_action: remove duplicate loaded gate and whole inspection injection;
+    retain native MCP availability and execution-time lookup. Fixed review
+    before Rust/Cargo, then focused regressions and debug app-server build.
+  validation: PM verified native availability delegates actual get_thread;
+    external loaded is not native MCP capability. Preserve missing/code/message,
+    no-thread resource, metadata/OAuth/refresh and unload operation errors.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
@@ -61,8 +64,10 @@ separately below. Full evidence, migration history and isolated test limitations
   files: runtime-launcher supervisor and existing logs
   base_commit: `c999b2ace`
   status: dispatched
-  next_action: classify exit-status-0 retry at 16:35:41.681Z; current payload
-    stable and recovery succeeded. No repeat restart or product change yet.
+  next_action: root cause confirmed: Host controlled exit0 + release-only
+    supervision classification makes same-release restart unexpected.
+    Read-only audit of supported stable Launcher update and version compatibility
+    before implementing reserved-exit-code contract; no half-migration install.
   validation: user-requested repeat reproduces supervisor_retry/exit-status-0
     at 17:48:58.706Z. Control 548478, payload 47838, app-server 47846.
     Four Done statuses and event counts again unchanged; active /self resumed.
