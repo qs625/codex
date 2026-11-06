@@ -25,6 +25,33 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `plugin-loader-boundary-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: plugin-service loading/registration/manifest and direct callers
+  base_commit: `9ce51c11a`
+  status: auditing
+  next_action: inventory redundant parsing or unused API; proposal before implementation
+  validation: preserve external manifest validation/trust/permissions/diagnostics
+  commit: none
+
+- id: `memory-api-adapter-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: memory-service-api/memory-service adapters and direct callers
+  base_commit: `9ce51c11a`
+  status: auditing
+  next_action: inventory unused API or infallible Result; proposal first
+  validation: preserve consolidation scheduling/token budget/durability/recovery;
+    exclude earlier memory live-handle NO-GO
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
