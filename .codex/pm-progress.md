@@ -17,28 +17,14 @@ Design review PASS never substitutes for explicit user design approval.
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
 remain included in complete signed Capsule d1ad5c10, source ad18d4aa1.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548496, payload 72015,
-app-server 72026, lastDiagnostic None for this different-release activation.
+abort counts. Active /self resumes. Latest control 548501, payload 76284,
+app-server 76292. Latest same-release restart repeats known supervisor_retry/
+exit0 diagnostic and automatically recovers; six Done status/counts unchanged.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `orphan-extension-source-copies`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: ext/extension-api/src/state.rs and contributors/tools.rs
-  base_commit: `1d96352f3`
-  status: implementing
-  next_action: delete two uncompiled orphan copies; fixed review then examples check/debug build
-  validation: no extension-service crate exists; actual authority in tool-service-api,
-    extension-api reexports unchanged. 2 files/101 deletions, no module references.
-    No runtime behavior or test claims; Bazel glob inventory only, no Bazel run.
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -58,6 +44,8 @@ separately below. Full evidence, migration history and isolated test limitations
     at 17:48:58.706Z. Control 548478, payload 47838, app-server 47846.
     Four Done statuses and event counts again unchanged; active /self resumed.
     Evidence in fixed-writer-verification archive and repeat before/after captures.
+    Latest unchanged-payload restart repeats at 2026-11-06T19:54:22.690Z,
+    control548501/payload76284/app-server76292; sixDone unchanged, automatic recovery.
   commit: none
 
 - id: `inter-agent-directionality-annotation-design`
@@ -155,6 +143,11 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
+- 孤立extension副本 `a9467788c` / merge `2fa5e752f` 已完成：两文件101行删除，
+  review/examples check/debug build PASS。完整producer证明manifest entries与
+  当前d1ad5c10逐项相同，无运行产物差距、无新installed source metadata。
+  重启/签名/hash/进程链/六Done验收通过；已知same-release误诊断单列。
+  `pm-progress-archive/2026-11-06-closeout/orphan-extension-source-removal.md`。
 - 当前 release `d1ad5c10…` / source `ad18d4aa1`，旧tool typed adapter/构造器、
   manual Terminal Reattach IPC已删除并安装，无pending Capsule。
   独立review、103项focused tests、tsc0/Vite/debug/full build及签名/版本/
