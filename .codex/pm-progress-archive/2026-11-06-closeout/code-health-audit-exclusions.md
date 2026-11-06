@@ -366,3 +366,24 @@ build/cache/worktree改动，无reviewer唤醒。PM抽查wire/Markdown/trust关�
 仅晋升旧notification四API/class与独占bounded formatter死链；历史
 previewBlockText NO-GO因其唯一consumer已无生产接线而定点重开。实际通知
 生产typed inputFact、inspect ID/chronology/raw history/protocol均保持。
+
+第十九轮 remaining tool presentation/command/auth types（1d3baf6f9）：
+
+- conversationToolPresentation剩余11导出均有生产consumer：conversation消费
+  summary/details/category，conversationActiveCommands消费legacy predicate。
+  内部status/exit/null/finite/label/unknown guards有不同输入语义；structured
+  details保惰性safeJson。无新test-only簇，不为单方法class/wrapper inline立项。
+  toolInspector/focus/active tail历史NO-GO未重扫。
+- command API Wait/Stdin/Snapshot型已唯一定义，service/unified_exec直接
+  reexport/消费。snapshot采集真实进程facts并按thread过滤；trait桥维持对象
+  安全owner，不从delegate推断无错。capture raw bytes+ExitStatus到portable
+  String/exit_code承担decode、Unix signal、timeout124及Denied诊断，
+  非同型DTO复制。run output/stdin/UTF8 watcher历史NO-GO不重开。
+- auth-types/client-types沿pre-delivery Round6 public contract保留结论停止；
+  本轮仅模块起始边界确认，未找到更细原始crate caller库存，不声称重新
+  caller-complete。AuthMode→TelemetryAuthMode为多对一语义，body preparation
+  的serde/compression/header/raw限制及签名精确bytes是真实边界。无新退休
+  证据，不删公开builder，不触auth安全或retry恢复。
+
+全三路NO-GO，无源码/验证/cache改动；PM抽查capture finalizer、auth mode
+映射与11个前端导出。保持当前authority，无实施/merge/Capsule事项。
