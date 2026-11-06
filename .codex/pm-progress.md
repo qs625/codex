@@ -26,6 +26,32 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `workflow-adapter-cleanup-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: workflow-api/workflow adapters and direct callers
+  base_commit: `798ca4dec`
+  status: auditing
+  next_action: identify dead entry or redundant conversion; proposal before implementation
+  validation: preserve cwd discovery, schema and durable waiting/recovery; no Cargo yet
+  commit: none
+
+- id: `skills-boundary-cleanup-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: skills crate loading/parsing and direct callers
+  base_commit: `798ca4dec`
+  status: auditing
+  next_action: identify duplicate normalization or unused API; proposal first
+  validation: preserve external validation/diagnostics/instruction budget/permissions
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
