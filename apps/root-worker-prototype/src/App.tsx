@@ -185,7 +185,7 @@ import {
   updateThreadTurnNotification,
   updateThreadTurnSnapshot,
   upsertThread,
-  upsertThreadMetadataPreservingTurns,
+  upsertThreadSubscriptionMetadataPreservingTurns,
   type ThreadUpdate,
 } from "./lib/thread";
 import {
@@ -1424,6 +1424,9 @@ function App() {
     if (existingPromise) {
       return existingPromise;
     }
+    const lifecycleStatusAtRequestStart = threadsRef.current.find(
+      (thread) => thread.id === threadId,
+    )?.lifecycleStatus;
     const subscribePromise = window.codexDesktop
       .subscribeThread(threadId)
       .then((payload) => {
@@ -1431,7 +1434,13 @@ function App() {
         markThreadSubscribed(threadId);
         if (response.thread) {
           const thread = response.thread;
-          setThreads((current) => upsertThreadMetadata(current, thread));
+          setThreads((current) =>
+            upsertThreadMetadata(
+              current,
+              thread,
+              lifecycleStatusAtRequestStart,
+            ),
+          );
         }
         return true;
       })
@@ -1506,12 +1515,20 @@ function App() {
     return upsertThread(current, applyQueuedThreadUpdates(thread));
   }
 
-  function upsertThreadMetadata(current: Thread[], thread: Thread) {
+  function upsertThreadMetadata(
+    current: Thread[],
+    thread: Thread,
+    lifecycleStatusAtRequestStart: Thread["lifecycleStatus"] | undefined,
+  ) {
     const existing = current.find((candidate) => candidate.id === thread.id);
     if (!existing) {
       return upsertThreadWithPending(current, thread);
     }
-    return upsertThreadMetadataPreservingTurns(current, thread);
+    return upsertThreadSubscriptionMetadataPreservingTurns(
+      current,
+      thread,
+      lifecycleStatusAtRequestStart,
+    );
   }
 
   function markThreadLive(threadId: string) {

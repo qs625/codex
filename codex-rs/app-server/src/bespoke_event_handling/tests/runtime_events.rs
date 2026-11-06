@@ -67,12 +67,12 @@ use super::*;
                 }),
             );
         }
-        let thread_watch_manager = ThreadWatchManager::new();
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
             codex_analytics::AnalyticsEventsClient::disabled(),
         ));
+        let thread_watch_manager = ThreadWatchManager::new_with_outgoing(outgoing.clone());
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
             vec![ConnectionId(1)],
@@ -103,8 +103,22 @@ use super::*;
         )
         .await;
 
-        let msg = recv_broadcast_message(&mut rx).await?;
-        match msg {
+        match recv_broadcast_message(&mut rx).await? {
+            OutgoingMessage::AppServerNotification(ServerNotification::ThreadStatusChanged(
+                notification,
+            )) => {
+                assert_eq!(
+                    notification.lifecycle_status,
+                    ThreadLifecycleStatus::Active {
+                        active_flags: vec![
+                            app_server_protocol::ThreadLifecycleActiveFlag::Running,
+                        ],
+                    }
+                );
+            }
+            other => bail!("expected running status before turn/started, got {other:?}"),
+        }
+        match recv_broadcast_message(&mut rx).await? {
             OutgoingMessage::AppServerNotification(ServerNotification::TurnStarted(n)) => {
                 assert_eq!(n.turn.id, "turn-1");
                 assert_eq!(n.turn.items_view, TurnItemsView::NotLoaded);

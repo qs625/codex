@@ -2815,6 +2815,25 @@ export function upsertThreadMetadataPreservingTurns(
   );
 }
 
+export function upsertThreadSubscriptionMetadataPreservingTurns(
+  threads: Thread[],
+  next: Thread,
+  lifecycleStatusAtRequestStart: ThreadLifecycleStatus | undefined,
+) {
+  const existing = threads.find((thread) => thread.id === next.id);
+  if (!existing) {
+    return [...threads, normalizeThreadSnapshot(next)];
+  }
+  const lifecycleStatus =
+    existing.lifecycleStatus === lifecycleStatusAtRequestStart
+      ? next.lifecycleStatus
+      : existing.lifecycleStatus;
+  return upsertThreadMetadataPreservingTurns(threads, {
+    ...next,
+    lifecycleStatus,
+  });
+}
+
 export type ThreadUpdate = (thread: Thread) => Thread;
 
 export function queuePendingThreadUpdate(
