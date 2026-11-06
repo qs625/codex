@@ -29,16 +29,17 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `analysis-unused-lifetime-seconds`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/remove-unused-lifetime-seconds-output`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: renderer lib threadAnalysis.ts and existing test
   base_commit: `c76dd793d`
-  status: implementing_review
-  next_action: delete unconsumed lifetimeSeconds output/duplicate calculation;
-    fixed review then focused threadAnalysis/RightPanel tests and tsc/Vite
+  status: pending_capsule_delivery
+  next_action: batch with connector single-authority cleanup
   validation: preserve typed display/model-context distinction, transparency, redaction/order
-  commit: none
+  commit: `54e6d0b34` (merged main)
+  validation_result: fixed reviewer PASS; 168 tests, tsc/Vite/diff and symbol
+    inventory PASS; UI label/guards and RightPanel production unchanged
 
 - id: `connector-policy-single-authority`
   owner: `owner_dev_2`
