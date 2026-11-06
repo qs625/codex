@@ -3,7 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-三批清理均已安装生效，无待交付代码；frontend tsc零诊断，396/396相关集成测试通过。
+三批清理及后续旧API/IPC收口均已安装生效，无待交付代码；
+frontend tsc零诊断，历次验证范围与限制分别归档。
 审计排除证据已归档；
 同步 checkout 后继续从真实重复authority/旧路径选择后续有界批次。
 
@@ -14,45 +15,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule c16b3c10, source 0b58fe3e3.
+remain included in complete signed Capsule d1ad5c10, source ad18d4aa1.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548493, payload 70024,
-app-server 70038, lastDiagnostic None for this different-release activation.
+abort counts. Active /self resumes. Latest control 548496, payload 72015,
+app-server 72026, lastDiagnostic None for this different-release activation.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `unused-tool-diff-adapter`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: tool-service-api/src/lib.rs; tool-types/src/tool_output.rs
-  base_commit: `1529de08a`
-  status: implementing
-  next_action: remove uninstantiated generic diff adapter and unused with_success constructor;
-    fixed review before Rust checks, then focused tests/debug build
-  validation: workspace inventory zero consumers; preserve real erased diff consumer,
-    actual success tracing, model/code-mode/hooks; ~42 lines pure deletion
-  commit: none
-
-- id: `unused-terminal-reattach-ipc`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: owner dedicated cleanup branch
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: preload/main/terminalPanel/electron.d.ts and related focused tests
-  base_commit: `1529de08a`
-  status: implementing
-  next_action: delete old manual terminal reattach IPC chain; fixed review and focused
-    node/TerminalPanel/tsc/Vite validation, independent merge then shared Capsule
-  validation: unique UI caller removed in d72e10190, current renderer zero callers.
-    Preserve tombstones/normal get/create/focus/merge, no UI or reconnect redesign
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -169,7 +140,14 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-- 当前 release `c16b3c10…` / source `0b58fe3e3`，未使用ToolOutput preview API
+- 当前 release `d1ad5c10…` / source `ad18d4aa1`，旧tool typed adapter/构造器、
+  manual Terminal Reattach IPC已删除并安装，无pending Capsule。
+  独立review、103项focused tests、tsc0/Vite/debug/full build及签名/版本/
+  进程/hash/六Done保持均PASS。真实Electron临时两空shell创建/选择/终止/
+  关闭与reload不复活PASS；tabs0、正常tombstones2、面板还原、console0。
+  streaming consumer行为测试未覆盖限制明确，见
+  `pm-progress-archive/2026-11-06-closeout/tool-terminal-dead-api-removal.md`。
+- 前一 release `c16b3c10…` / source `0b58fe3e3`，未使用ToolOutput preview API
   已删除并安装，无pending Capsule；四文件150行纯删除，review/21项测试/
   debug/full build/签名/hash/进程链及六Done保持PASS。trace fixture限制单列，
   不计绿。证据：`pm-progress-archive/2026-11-06-closeout/tool-output-preview-removal.md`。
@@ -193,7 +171,7 @@ separately below. Full evidence, migration history and isolated test limitations
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述c16b3c10为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述d1ad5c10为准。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`

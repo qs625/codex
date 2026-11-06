@@ -26,3 +26,4 @@
 - [2026-11-06-closeout/submission-close-audit.md](2026-11-06-closeout/submission-close-audit.md)：关闭陈旧缺事件记录，区分独立shutdown pending-work疑点。
 - [2026-11-06-closeout/shutdown-pending-work-delivery.md](2026-11-06-closeout/shutdown-pending-work-delivery.md)：真实task基线、窄shutdown修复、8项回归与完整安装证据。
 - [2026-11-06-closeout/tool-output-preview-removal.md](2026-11-06-closeout/tool-output-preview-removal.md)：未使用preview API四文件150行删除、review/验证限制与完整安装证据。
+- [2026-11-06-closeout/tool-terminal-dead-api-removal.md](2026-11-06-closeout/tool-terminal-dead-api-removal.md)：旧typed diff adapter/构造器及manual Terminal Reattach整链删除，双owner验证与真实临时Terminal安装验收。
