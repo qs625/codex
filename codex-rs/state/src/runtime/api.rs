@@ -84,22 +84,6 @@ fn phase2_job_claim_outcome_from_state(
     }
 }
 
-fn log_entry_to_state(value: &LogEntry) -> crate::LogEntry {
-    crate::LogEntry {
-        ts: value.ts,
-        ts_nanos: value.ts_nanos,
-        level: value.level.clone(),
-        target: value.target.clone(),
-        message: value.message.clone(),
-        feedback_log_body: value.feedback_log_body.clone(),
-        thread_id: value.thread_id.clone(),
-        process_uuid: value.process_uuid.clone(),
-        module_path: value.module_path.clone(),
-        file: value.file.clone(),
-        line: value.line,
-    }
-}
-
 impl ThreadStateRuntime for StateRuntime {
     fn get_thread(&self, thread_id: ThreadId) -> StateApiFuture<'_, Option<ThreadMetadata>> {
         Box::pin(async move { StateRuntime::get_thread(self, thread_id).await })
@@ -794,10 +778,7 @@ impl MemoryStateRuntime for StateRuntime {
 
 impl LogStateRuntime for StateRuntime {
     fn insert_logs<'a>(&'a self, entries: &'a [LogEntry]) -> StateApiFuture<'a, ()> {
-        Box::pin(async move {
-            let entries = entries.iter().map(log_entry_to_state).collect::<Vec<_>>();
-            StateRuntime::insert_logs(self, entries.as_slice()).await
-        })
+        Box::pin(StateRuntime::insert_logs(self, entries))
     }
 }
 
