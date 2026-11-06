@@ -14,18 +14,41 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 34932d7e, source 02b58345a.
+remain included in complete signed Capsule 2853d18a, source 617bac47d.
 Two fixed→fixed restarts preserve four Completed statuses and all task/input/
-abort counts. Active /self resumes. Latest control 548487, payload 61009,
-app-server 61020, lastDiagnostic None for this different-release activation.
+abort counts. Active /self resumes. Latest control 548490, payload 65661,
+app-server 65674, lastDiagnostic None for this different-release activation.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
 
-Shutdown pending-work fix installed-effective; no follow-up action.
-Evidence: `pm-progress-archive/2026-11-06-closeout/shutdown-pending-work-delivery.md`.
+- id: `workspace-owner-cleanup-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: frontend workspace Browser/Terminal owner and direct callers
+  base_commit: `ace12c3b3`
+  status: auditing
+  next_action: return bounded ownership/deletion proposal or evidence NO-GO; no implementation yet
+  validation: read-only; preserve raw/concrete drag contract and unique assets
+  commit: none
+
+- id: `live-runtime-cleanup-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: app-server provider-neutral live runtime and direct callers
+  base_commit: `ace12c3b3`
+  status: auditing
+  next_action: return bounded deletion proposal or evidence NO-GO; exclude prior audited paths and shutdown/restart
+  validation: read-only; preserve typed errors, external checks and recovery liveness
+  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -142,7 +165,11 @@ Evidence: `pm-progress-archive/2026-11-06-closeout/shutdown-pending-work-deliver
 
 ## Installed-Effective Delivery
 
-- 当前 release `34932d7e…` / source `02b58345a`，第三批类型/边界修复已安装，
+- 当前 release `2853d18a…` / source `617bac47d`，shutdown pending-work修复已安装；
+  独立review、8项精确回归、debug/full build、签名/hash/进程链PASS，
+  六Done完整status与三事件计数不变。证据：
+  `pm-progress-archive/2026-11-06-closeout/shutdown-pending-work-delivery.md`。
+- 前一 release `34932d7e…` / source `02b58345a`，第三批类型/边界修复已安装，
   无pending Capsule。canonical tsc零诊断、396/396、独立review/full build/签名/
   manifest/进程均PASS。真实Electron DOM拖放：raw保留占位/返回不移除tab，
   concrete返回同Browser ID；临时资源已清理、面板还原，reload provider不变、
@@ -158,7 +185,7 @@ Evidence: `pm-progress-archive/2026-11-06-closeout/shutdown-pending-work-deliver
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述34932d7e为准。
+  下列旧版本信息仅是历史证据，当前 release 以上述2853d18a为准。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
@@ -184,11 +211,11 @@ Evidence: `pm-progress-archive/2026-11-06-closeout/shutdown-pending-work-deliver
   `6fae9921a` were already in previous `970fa7b1`; retained in new release.
   Real async command exit remains visible, inline command remains a tool item.
 - 旧submission-loop缺TurnAborted记录经当前源码复核已陈旧，未实施修复；
-  独立pending-work teardown疑点正在验证，证据见submission-close-audit.md。
+  独立pending-work teardown问题已修复交付，见shutdown-pending-work-delivery.md。
 
 ## Checkout and Asset Safety
 
-- 本批实现均已提交/merge，三个idle clean dev已同步`e9b291fae`；
+- 本批实现均已提交/merge，三个dev已同步`ace12c3b3`；dev/dev2正只读审计，
   没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
