@@ -4,19 +4,11 @@ import { trimPath } from "./thread";
 import {
   formatMillisecondsDuration,
   formatSecondsDuration,
-  previewBlockText,
   safeJson,
   stringOrNull,
 } from "./conversationFormatting";
 
-const COMMAND_OUTPUT_PREVIEW_MAX_CHARS = 12_000;
-const COMMAND_OUTPUT_PREVIEW_MAX_LINES = 240;
-
 type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
-type CommandExecutionNotificationItem = Extract<
-  ThreadItem,
-  { type: "commandExecutionNotification" }
->;
 type CommandWaitItem = Extract<ThreadItem, { type: "commandWait" }>;
 type CommandWriteStdinItem = Extract<ThreadItem, { type: "commandWriteStdin" }>;
 type EventCommandCallItem = Extract<ThreadItem, { type: "eventCommandCall" }>;
@@ -36,39 +28,6 @@ function displayCommandExecutionStatus(status: string | null | undefined) {
 
 export function formatCommandExecutionDetails(item: CommandExecutionItem) {
   return new CommandExecutionPresentation(item).details();
-}
-
-export function summarizeCommandExecutionNotification(
-  item: CommandExecutionNotificationItem,
-  commandLookup: Map<string, string>,
-) {
-  return new CommandExecutionNotificationPresentation(
-    item,
-    commandLookup,
-  ).summary();
-}
-
-export function statusForCommandExecutionNotification(
-  item: CommandExecutionNotificationItem,
-) {
-  return new CommandExecutionNotificationPresentation(item).status();
-}
-
-export function formatCommandExecutionNotificationDetails(
-  item: CommandExecutionNotificationItem,
-  commandLabel: string,
-) {
-  return new CommandExecutionNotificationPresentation(
-    item,
-    undefined,
-    commandLabel,
-  ).details();
-}
-
-export function commandExecutionNotificationOutput(
-  item: CommandExecutionNotificationItem,
-) {
-  return new CommandExecutionNotificationPresentation(item).output();
 }
 
 export function isLegacyOrphanCommandOutputPlaceholder(
@@ -153,85 +112,6 @@ class CommandExecutionPresentation {
     }
 
     return sections.join("\n\n");
-  }
-}
-
-class CommandExecutionNotificationPresentation {
-  constructor(
-    private readonly item: CommandExecutionNotificationItem,
-    private readonly commandLookup?: ReadonlyMap<string, string>,
-    private readonly commandLabelOverride?: string,
-  ) {}
-
-  summary() {
-    const kind = this.item.kind || "notification";
-    if (this.item.kind === "output") {
-      return `Command notification • output • ${this.commandLabel()}`;
-    }
-
-    if (this.item.kind === "exit") {
-      const exitCode =
-        this.item.exitCode === null || this.item.exitCode === undefined
-          ? "unknown exit"
-          : `exit ${this.item.exitCode}`;
-      return `Command notification • ${exitCode} • ${this.commandLabel()}`;
-    }
-
-    return `Command notification • ${kind} • ${this.commandLabel()}`;
-  }
-
-  status() {
-    if (
-      this.item.kind === "exit" &&
-      this.item.exitCode !== null &&
-      this.item.exitCode !== undefined
-    ) {
-      return this.item.exitCode === 0 ? "completed" : "failed";
-    }
-    return "completed";
-  }
-
-  details() {
-    const sections = [
-      `Kind\n${this.item.kind || "notification"}`,
-      `Command\n${this.commandLabel()}`,
-      `Command ID\n${this.item.commandItemId}`,
-    ];
-
-    if (this.item.exitCode !== null && this.item.exitCode !== undefined) {
-      sections.push(`Exit Code\n${this.item.exitCode}`);
-    }
-
-    if (this.item.message) {
-      sections.push(`Message\n${this.item.message}`);
-    }
-
-    return sections.join("\n\n");
-  }
-
-  output() {
-    if (this.item.output === null || this.item.output === undefined) {
-      return undefined;
-    }
-    const outputPreview = previewBlockText(this.item.output, {
-      maxChars: COMMAND_OUTPUT_PREVIEW_MAX_CHARS,
-      maxLines: COMMAND_OUTPUT_PREVIEW_MAX_LINES,
-    });
-    return {
-      label:
-        this.item.kind === "exit" ? "Command exit output" : "Command output",
-      text: outputPreview.text,
-      isEmpty: this.item.output.length === 0,
-      terminalEmulated: true,
-    };
-  }
-
-  private commandLabel() {
-    return (
-      this.commandLabelOverride ??
-      this.commandLookup?.get(this.item.commandItemId) ??
-      this.item.commandItemId
-    );
   }
 }
 

@@ -2,15 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  commandExecutionNotificationOutput,
   extractEventDrivenSummaryDetails,
   formatCommandExecutionDetails,
-  formatCommandExecutionNotificationDetails,
   formatEventCommandCallDetails,
   formatStructuredToolDetails,
-  statusForCommandExecutionNotification,
   summarizeCommandExecution,
-  summarizeCommandExecutionNotification,
   summarizeCommandWait,
   summarizeCommandWriteStdin,
   summarizeEventCommandCall,
@@ -20,10 +16,6 @@ import {
 import type { ThreadItem } from "../types";
 
 type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
-type CommandExecutionNotificationItem = Extract<
-  ThreadItem,
-  { type: "commandExecutionNotification" }
->;
 
 function commandExecution(
   overrides: Partial<CommandExecutionItem> = {},
@@ -39,22 +31,6 @@ function commandExecution(
     durationMs: 1234,
     initialWaitMs: 1000,
     notifyOn: "output",
-    ...overrides,
-  };
-}
-
-function commandNotification(
-  overrides: Partial<CommandExecutionNotificationItem> = {},
-): CommandExecutionNotificationItem {
-  return {
-    type: "commandExecutionNotification",
-    id: "notice-1",
-    commandItemId: "cmd-1",
-    kind: "exit",
-    message: "done",
-    output: "ok",
-    exitCode: 0,
-    createdAtMs: 2000,
     ...overrides,
   };
 }
@@ -81,46 +57,6 @@ test("projects command execution summaries and details without changing labels",
       "Exit Code\n2",
     ].join("\n\n"),
   );
-});
-
-test("projects command notifications through lookup, status, details, and output", () => {
-  const lookup = new Map([["cmd-1", "npm test"]]);
-  const outputNotice = commandNotification({
-    kind: "output",
-    output: "line 1\nline 2",
-    exitCode: null,
-  });
-  const failedExit = commandNotification({ exitCode: 1 });
-
-  assert.equal(
-    summarizeCommandExecutionNotification(outputNotice, lookup),
-    "Command notification • output • npm test",
-  );
-  assert.equal(
-    summarizeCommandExecutionNotification(failedExit, lookup),
-    "Command notification • exit 1 • npm test",
-  );
-  assert.equal(
-    statusForCommandExecutionNotification(outputNotice),
-    "completed",
-  );
-  assert.equal(statusForCommandExecutionNotification(failedExit), "failed");
-  assert.equal(
-    formatCommandExecutionNotificationDetails(failedExit, "npm test"),
-    [
-      "Kind\nexit",
-      "Command\nnpm test",
-      "Command ID\ncmd-1",
-      "Exit Code\n1",
-      "Message\ndone",
-    ].join("\n\n"),
-  );
-  assert.deepEqual(commandExecutionNotificationOutput(outputNotice), {
-    label: "Command output",
-    text: "line 1\nline 2",
-    isEmpty: false,
-    terminalEmulated: true,
-  });
 });
 
 test("projects command wait and stdin event summaries", () => {
