@@ -75,20 +75,6 @@ separately below. Full evidence, migration history and isolated test limitations
     Evidence in fixed-writer-verification archive and repeat before/after captures.
   commit: none
 
-- id: `code-health-model-config-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current branch (read-only)
-  task_type: refactor_discovery
-  depends_on: none
-  files: model-service/config error and validation ownership
-  base_commit: `8c5cbd5c6`
-  status: dispatched
-  next_action: propose at most one proven coherent tranche; exclude catalog,
-    DeepSeek, retry state machines and other owners' files. No implementation yet.
-  validation: caller/authority evidence and behavior-preservation regression matrix.
-  commit: none
-
 - id: `inter-agent-directionality-annotation-design`
   owner: `ui_design`
   checkout: none
