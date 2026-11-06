@@ -155,6 +155,15 @@ async fn list_models_returns_all_models_with_large_limit() -> Result<()> {
     let expected_models = expected_visible_models("openai");
 
     assert_eq!(&items[..expected_models.len()], expected_models.as_slice());
+    let gpt_6_1 = items
+        .iter()
+        .find(|item| item.model == "gpt-6.1-sol")
+        .expect("bundled cache should expose GPT-6.1 Sol");
+    assert_eq!(gpt_6_1.model_provider.as_deref(), Some("openai"));
+    assert!(gpt_6_1.is_default);
+    assert!(items.iter().any(|item| item.model == "gpt-6-astra"));
+    assert!(items.iter().any(|item| item.model == "gpt-6-sol"));
+    assert!(items.iter().any(|item| item.model == "gpt-6-luna"));
     assert!(
         items
             .iter()
@@ -470,10 +479,10 @@ async fn list_models_includes_hidden_models() -> Result<()> {
 async fn list_models_uses_chatgpt_remote_catalog_as_source_of_truth() -> Result<()> {
     let server = MockServer::start().await;
     let remote_model_json = json!({
-        "slug": "gpt-6-sol",
-        "display_name": "GPT-6-Sol",
-        "description": "Workhorse model for coding and everyday work.",
-        "default_reasoning_level": "medium",
+        "slug": "gpt-6.1-sol",
+        "display_name": "GPT-6.1-Sol",
+        "description": "Latest workhorse model for coding and everyday work.",
+        "default_reasoning_level": "low",
         "supported_reasoning_levels": [
             {"effort": "low", "description": "Fast responses with lighter reasoning"},
             {"effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks"},
@@ -484,9 +493,9 @@ async fn list_models_uses_chatgpt_remote_catalog_as_source_of_truth() -> Result<
         ],
         "shell_type": "shell_command",
         "visibility": "list",
-        "minimal_client_version": "0.155.0",
+        "minimal_client_version": "0.153.0",
         "supported_in_api": true,
-        "priority": 2,
+        "priority": 1,
         "upgrade": null,
         "base_instructions": "base instructions",
         "supports_reasoning_summaries": false,
@@ -550,7 +559,9 @@ openai_base_url = "{server_uri}/v1"
         expected_openai_items.as_slice()
     );
     assert!(items.iter().any(|item| {
-        item.model == "gpt-6-sol"
+        item.id == "gpt-6.1-sol"
+            && item.model == "gpt-6.1-sol"
+            && item.model_provider.as_deref() == Some("openai")
             && item.supported_reasoning_efforts
                 == vec![
                     ReasoningEffortOption {
@@ -579,8 +590,13 @@ openai_base_url = "{server_uri}/v1"
                         description: "Maximum reasoning with automatic task delegation".to_string(),
                     },
                 ]
-            && item.default_reasoning_effort == ReasoningEffort::Medium
+            && item.default_reasoning_effort == ReasoningEffort::Low
+            && item.is_default
     }));
+    assert!(
+        items.iter().all(|item| item.model != "gpt-6-sol"),
+        "a visible ChatGPT remote catalog remains authoritative over bundled fallback entries"
+    );
     assert!(
         items
             .iter()
