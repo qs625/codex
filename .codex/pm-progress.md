@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-已合并的生产清理均已安装，无待交付产品代码。
+LogEntry与exec环境identity桥清理已验收并Git merge，pending_capsule_delivery。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -29,30 +29,29 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `log-entry-single-authority`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
+  branch: refactor/state-log-entry-authority
   task_type: behavior_preserving_code_health
   depends_on: none
   files: state/src/model/log.rs, state/src/runtime/api.rs
   base_commit: `14a18ca7e`
-  status: implementing_review
-  next_action: reexport API LogEntry, delete duplicate DTO/converter/temp Vec;
-    fixed review then log_db/logs tests and debug app-server
-  validation: no DB schema/migration/transaction/query/durability state changes
-  commit: none
+  status: pending_capsule_delivery
+  next_action: canonical complete Capsule and installed verification
+  validation: fixed review PASS; log_db 6, runtime logs 23 and debug build PASS
+  commit: `6967f1e21`
 
 - id: `exec-environment-identity-bridge`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: owner dedicated cleanup branch
+  branch: refactor/sandbox-environment-identity-bridge
   task_type: behavior_preserving_code_health
   depends_on: none
   files: thread-service/src/turn_runtime_capability.rs
   base_commit: `14a18ca7e`
-  status: implementing_review
-  next_action: delete same-trait bridge and same-DTO Result/Option projection;
-    fixed review then dispatch/environment/API tests and debug app-server
-  validation: preserve real platform launch/security/environment/diagnostic boundaries
-  commit: none
+  status: pending_capsule_delivery
+  next_action: canonical complete Capsule and installed verification
+  validation: fixed review PASS; 3 focused and sandbox API 70 tests/debug PASS.
+    Err/None structural equivalence only; no platform/patch dynamic integration claim.
+  commit: `5abb26366`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -44,6 +44,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- LogEntry由state-api唯一定义，state保留公开re-export；日志trait桥直接借用原slice，不重建同形DTO或临时Vec。LogRow/LogQuery与SQL、retention、feedback和队列失败语义仍由原owner持有。
+- Exec环境capability直接返回TurnContext的inherent resolver结果；不重建同DTO Result/Option或同trait identity包装。CoreApplyPatchEnvironment是真实环境owner，跨apply-patch trait adapter仍有真实边界职责。
 - NetworkPolicyRequest直接持有唯一请求字段；旧同形Args与纯逐字段new已退役。HTTP/SOCKS构造仍在原policy评估位置；BlockedRequest等带时间戳/默认source/真实验证的构造职责不能据此删除。
 - Connector禁用名单/first-party originator policy与callable sanitizer由connectors-api持有；MCP host提供既有originator事实并在原过滤时点复用，不在plugin-service-api重建名单/slug副本。None connector ID、名称碰撞与缓存/availability gate仍由各自真实owner保持。
 - ExecPolicyApprovalRequest 的唯一定义在permissions-service-api；permissions-service保持公开re-export并直接使用该类型，不重建相同DTO和逐字段转接。真正权限决策与async trait边界继续由现有owner持有。
