@@ -94,6 +94,74 @@ function makeInitContext(
   };
 }
 
+test("ordinary user input preserves its item id, summaries and empty filtering", () => {
+  for (const { content, text, attachmentCount } of [
+    { content: [], text: "", attachmentCount: 0 },
+    { content: [{ type: "text", text: "  Hello  " }], text: "Hello", attachmentCount: 0 },
+    { content: [{ type: "image", image_url: "https://example.com/image.png" }], text: "Attached 1 image.", attachmentCount: 1 },
+    { content: [{ type: "skill", name: "review", path: "/skills/review" }], text: "Activated 1 skill.", attachmentCount: 1 },
+    { content: [{ type: "conversationAnnotation" }, { type: "text", text: "After invalid annotation" }], text: "After invalid annotation", attachmentCount: 0 },
+  ]) {
+    const item = { type: "userMessage" as const, id: "ordinary-input", content };
+    for (const input of [item, JSON.parse(JSON.stringify(item))]) {
+      const entries = buildConversationEntries(makeThread([input]));
+      assert.equal(entries.length, text ? 1 : 0);
+      if (text) {
+        assert.equal(entries[0].id, item.id);
+        assert.equal(entries[0].text, text);
+        assert.equal(entries[0].attachments.length, attachmentCount);
+      }
+    }
+  }
+});
+
+test("mixed annotations keep original indices across malformed input and selections", () => {
+  const annotation = {
+    type: "conversationAnnotation",
+    id: "browser-note",
+    destinationThreadId: "thread-1",
+    source: {
+      type: "browser_dom" as const,
+      annotationSessionId: "session-1",
+      browserTabId: "tab-1",
+      pageUrl: "https://example.com",
+      pageTitle: "Example",
+    },
+    comment: "",
+    selections: [
+      { type: "browser_dom" as const, id: "invalid", summary: "Missing selector" },
+      { type: "browser_dom" as const, id: "valid", summary: "Save", selectorHint: "#save" },
+    ],
+  };
+  const item = {
+    type: "userMessage" as const,
+    id: "mixed-invalid",
+    content: [
+      { type: "conversationAnnotation" },
+      { type: "text", text: "Before" },
+      annotation,
+      { type: "conversationAnnotation" },
+      { type: "text", text: "After" },
+    ],
+    modelInputProvenance: {
+      segments: [{ sourceInputIndex: 2, content: [{ type: "input_text" as const, text: "Exact model input" }] }],
+    },
+  };
+  for (const input of [item, JSON.parse(JSON.stringify(item))]) {
+    const entries = buildConversationEntries(makeThread([input]));
+    assert.deepEqual(entries.map((entry) => entry.id), [
+      "mixed-invalid:content:1", "mixed-invalid:annotation:2", "mixed-invalid:content:4",
+    ]);
+    assert.equal(entries[0].text, "Before");
+    assert.equal(entries[2].text, "After");
+    assert.deepEqual(entries[1].structuredUserInput, annotation);
+    assert.deepEqual(entries[1].modelInputContent, item.modelInputProvenance.segments[0].content);
+    assert.deepEqual(entries[1].annotation?.selections, [
+      { type: "browser_dom", id: "valid", summary: "Save", selectorHint: "#save", role: null },
+    ]);
+  }
+});
+
 test("projects durable browser annotation input as a typed audit entry", () => {
   const annotation = {
     type: "conversationAnnotation",

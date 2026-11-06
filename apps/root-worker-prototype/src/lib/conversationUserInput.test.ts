@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   annotationDisplayContent,
-  annotationsFromUserInput,
+  annotationFromUserInput,
   type ConversationAnnotationUserInput,
 } from "./conversationUserInput";
 
@@ -20,7 +20,7 @@ function appDescriptor(label: string) {
 }
 
 test("App DOM audit projection preserves ordinal gaps and per-selection comments", () => {
-  const [annotation] = annotationsFromUserInput([{
+  const annotation = annotationFromUserInput({
     type: "conversationAnnotation",
     id: "annotation-1",
     destinationThreadId: "thread-1",
@@ -52,7 +52,8 @@ test("App DOM audit projection preserves ordinal gaps and per-selection comments
         descriptor: appDescriptor("Fourth"),
       },
     ],
-  }]);
+  });
+  assert.ok(annotation);
   const appSelections = annotation.selections.filter(
     (selection) => selection.type === "app_dom",
   );
@@ -73,7 +74,7 @@ test("App DOM audit projection preserves ordinal gaps and per-selection comments
 });
 
 test("legacy App DOM audit projection derives display identity", () => {
-  const [annotation] = annotationsFromUserInput([{
+  const annotation = annotationFromUserInput({
     type: "conversationAnnotation",
     id: "legacy-annotation",
     destinationThreadId: "thread-1",
@@ -95,7 +96,8 @@ test("legacy App DOM audit projection derives display identity", () => {
         descriptor: appDescriptor("Second legacy target"),
       },
     ],
-  }]);
+  });
+  assert.ok(annotation);
   const appSelections = annotation.selections.filter(
     (selection) => selection.type === "app_dom",
   );
