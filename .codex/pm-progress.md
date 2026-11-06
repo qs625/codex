@@ -25,31 +25,33 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `plugin-loader-boundary-audit`
+- id: `unused-plugin-projections`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: plugin-service loading/registration/manifest and direct callers
+  files: plugin-service/src/projections.rs and lib.rs
   base_commit: `9ce51c11a`
-  status: auditing
-  next_action: inventory redundant parsing or unused API; proposal before implementation
-  validation: preserve external manifest validation/trust/permissions/diagnostics
+  status: implementing
+  next_action: delete unused five-helper compatibility layer; fixed review then mentions tests/debug build
+  validation: full inventory no consumers; 2 files/66 deletions; preserve PluginRuntime
+    real authority, external manifest validation/trust/permissions/diagnostics
   commit: none
 
-- id: `memory-api-adapter-audit`
+- id: `unused-memory-stdio-convenience`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: memory-service-api/memory-service adapters and direct callers
+  files: memory-service/src/mcp/server.rs, mcp/mod.rs and lib.rs
   base_commit: `9ce51c11a`
-  status: auditing
-  next_action: inventory unused API or infallible Result; proposal first
-  validation: preserve consolidation scheduling/token budget/durability/recovery;
-    exclude earlier memory live-handle NO-GO
+  status: implementing
+  next_action: delete unused transport convenience/reexports/imports; fixed review,
+    mcp backend/schema tests and debug build; no stdio E2E claim
+  validation: 3 files/29 deletions; preserve real extension tools, MCP handler/backend/
+    schema/errors and consolidation scheduling/token budget/durability/recovery
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
