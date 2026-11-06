@@ -26,6 +26,33 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `guardian-rejection-test-ownership-investigation`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: validation_gap_investigation
+  depends_on: none
+  files: guardian_internal_tests.rs and direct session fixture construction chain
+  base_commit: `67586f46a`
+  status: investigating
+  next_action: explain Arc mutation precondition failure; propose construction-time setup
+  validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
+  commit: none
+
+- id: `exec-permission-test-dispatch-investigation`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: validation_gap_investigation
+  depends_on: none
+  files: context_and_history focused test and direct dispatch fixture chain
+  base_commit: `67586f46a`
+  status: investigating
+  next_action: identify real dispatch return and cause; proposal before implementation
+  validation: preserve rejection text/granted permissions and subsequent manager assertion;
+    baseline failure confirmed, no permissive assertion or bypass
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
