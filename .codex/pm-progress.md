@@ -24,6 +24,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `submission-close-error-boundary-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current read-only
+  task_type: current_evidence_audit
+  depends_on: none
+  files: thread-service submission channel/error/shutdown lifecycle callers
+  base_commit: `e9b291fae`
+  status: dispatched
+  next_action: 核实旧submission-loop close缺TurnAborted记录是否仍真实；
+    区分正常shutdown/错误/活性，不照旧文字修、不合成中断或放宽barrier。
+  validation: 当前source sender/receiver authority、事件/写盘顺序和已有覆盖；
+    必须行为修复时另列最小brief，当前不实现/Cargo。
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -185,7 +200,7 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Checkout and Asset Safety
 
-- 本批实现均已提交/merge，正在将三个idle clean dev同步本次交付checkpoint；
+- 本批实现均已提交/merge，三个idle clean dev已同步`e9b291fae`；
   没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
