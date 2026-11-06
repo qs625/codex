@@ -26,6 +26,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `send-message-conversion-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: renderer lib sendMessagePayload/sendMessageFlow and direct callers
+  base_commit: `04b7c86fa`
+  status: auditing
+  next_action: inventory repeated conversions and old output contracts; proposal first
+  validation: preserve submission/queue/recovery, attachments, transparency and provider-null
+  commit: none
+
+- id: `hooks-api-boundary-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: hooks-api declarations/config_layers/list/runtime and direct adapters
+  base_commit: `04b7c86fa`
+  status: auditing
+  next_action: inventory unused facades/repeated projection; proposal first
+  validation: preserve hook execution/approval/event ordering and config diagnostics
+  commit: none
+
+- id: `permissions-service-boundary-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: permissions-service/permissions-service-api and direct callers
+  base_commit: `04b7c86fa`
+  status: auditing
+  next_action: inventory obsolete API/repeated validation and true failure sources
+  validation: preserve real security/execpolicy/network boundary checks and diagnostics
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
