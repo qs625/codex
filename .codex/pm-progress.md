@@ -26,19 +26,22 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `code-health-round15-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev/dev-2/dev-3 respectively
-  branch: current synced owner branches; read-only
-  task_type: code_health_audit
+- id: `filesystem-output-authority`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/filesystem-output-authority
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: at most 2–3 modules per owner; export/artifact frontend,
-    non-state-machine DTO/filesystem, model read-only config projections
+  files: file-system/src/lib.rs, exec-server-protocol/src/lib.rs,
+    exec-server handler/fs_helper/remote_file_system/sandboxed_file_system;
+    necessary existing-location wire contract tests only
   base_commit: `732cf79d8`
-  status: auditing
-  next_action: caller/failure/ownership inventory and GO/NO-GO; PM selects scope
-  validation: no builds or code changes; respect prior exclusions.
-    Free space2.5GiB; no cache deletion authorized by this audit.
+  status: implementing_review
+  next_action: unify two output DTOs and delete four conversion paths;
+    fixed review PASS before validation; inspect disk before Cargo.
+  validation: preserve public aliases/camelCase/envelopes/async/errors/sandbox.
+    Wire roundtrip, filesystem focused and debug app-server planned.
+    Free space2.5GiB; no cache deletion authorized.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

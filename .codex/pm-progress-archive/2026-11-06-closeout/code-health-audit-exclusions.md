@@ -288,3 +288,23 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
   真实持有TurnEnvironment，跨apply-patch trait adapter仍是真实边界。
 
 仅晋升重复LogEntry DTO/复制batch与同trait exec环境identity桥/同DTO投影。
+
+第十五轮 artifact/filesystem/model projections（732cf79d8）：
+
+- ArtifactRow及本地helpers全部有consumer；完整源码copy/open与有界展示
+  不同，inline/url fallback、MIME、CSP/escaping和objectURL生命周期保留。
+  ZoomableImage已为共享唯一owner；PNG passthrough/转换、decode/context/
+  encode/clipboard错误及finally revoke、controlled open/focus均有职责。
+  不为微型MIME重复或inline立项。
+- Config到ModelsManagerConfig筛选八字段及四字段metadata override，不是
+  同形复制。model_info global/slug覆盖优先级、context min、truncation mode、
+  fallback/marker/personality与unknown slug warning均保留。hosted search
+  availability和content capability是不同事实，tool-config协商仍必要；
+  不为marker重复contains立项，不重开catalog/EndpointSession历史排除。
+- file-system std实现与exec-server Tokio实现阻塞/取消语义不同；Direct/
+  Unsandboxed对Some/restricted context的拒绝域不同。copy spawn_blocking/
+  JoinError、recursive/symlink/self-descendant/platform helpers都有消费者，
+  不合并实现或抽公共helper。absolute-path/path-utils历史NO-GO不重开。
+
+仅晋升FileMetadata/ReadDirectoryEntry与exec wire同形DTO簇及四条往返转换；
+独立app-server wire/schema、请求验证、错误映射和sandbox gate不在scope。
