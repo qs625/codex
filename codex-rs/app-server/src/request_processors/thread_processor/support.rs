@@ -270,7 +270,9 @@ pub(super) fn normalize_thread_turns_status(
 
 pub(super) fn apply_persisted_thread_lifecycle_status(thread: &mut Thread, items: &[RolloutItem]) {
     match persisted_terminal_agent_status_from_rollout_items(items) {
-        Some(status) if should_project_persisted_terminal_lifecycle_status(thread, &status) => {
+        Some(status)
+            if should_project_persisted_terminal_lifecycle_status(thread, &status, items) =>
+        {
             thread.lifecycle_status =
                 super::ops::thread_lifecycle_status_from_agent_status(&status);
         }
@@ -335,6 +337,7 @@ fn is_persisted_terminal_agent_status(status: &AgentStatus) -> bool {
 pub(super) fn should_project_persisted_terminal_lifecycle_status(
     thread: &Thread,
     status: &AgentStatus,
+    items: &[RolloutItem],
 ) -> bool {
     // Persisted history is the cold-thread authority for the latest turn
     // outcome. The state DB lifecycle value is only a cache and may describe an
@@ -349,7 +352,38 @@ pub(super) fn should_project_persisted_terminal_lifecycle_status(
         // later completed/interrupted/shutdown outcome replaces it.
         return false;
     }
+    if matches!(
+        thread.lifecycle_status,
+        ThreadLifecycleStatus::Final {
+            result: app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        }
+    ) && matches!(status, AgentStatus::Interrupted)
+        && latest_turn_abort_reason(items)
+            == Some(protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted)
+    {
+        // The rollout's generic interrupted projection and the state DB's
+        // restart-specific lifecycle describe the same latest turn. Preserve
+        // the more precise backend fact instead of degrading it.
+        return false;
+    }
     true
+}
+
+fn latest_turn_abort_reason(
+    items: &[RolloutItem],
+) -> Option<protocol::protocol::TurnAbortReason> {
+    let last_turn_id = thread_history::build_turns_from_rollout_items(items)
+        .into_iter()
+        .next_back()?
+        .id;
+    items.iter().rev().find_map(|item| match item {
+        RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(event))
+            if event.turn_id.as_deref() == Some(last_turn_id.as_str()) =>
+        {
+            Some(event.reason.clone())
+        }
+        _ => None,
+    })
 }
 
 pub(in crate::request_processors) fn cold_thread_lifecycle_status(
@@ -605,6 +639,176 @@ mod persisted_lifecycle_status_tests {
         assert_eq!(
             thread.lifecycle_status,
             ThreadLifecycleStatus::system_error(Some("runtime failed".to_string()))
+        );
+    }
+
+    fn native_thread_with_status(status: ThreadLifecycleStatus) -> Thread {
+        let mut thread = external_root_thread();
+        thread.model_provider = "mock_provider".to_string();
+        thread.lifecycle_status = status;
+        thread
+    }
+
+    fn interrupted_turn_items(
+        turn_id: &str,
+        reason: TurnAbortReason,
+    ) -> Vec<RolloutItem> {
+        vec![
+            RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: turn_id.to_string(),
+                    started_at: Some(1),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            )),
+            RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(
+                TurnAbortedEvent {
+                    turn_id: Some(turn_id.to_string()),
+                    reason,
+                    completed_at: Some(2),
+                    duration_ms: None,
+                },
+            )),
+        ]
+    }
+
+    fn runtime_restart_interrupted_status() -> ThreadLifecycleStatus {
+        ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        }
+    }
+
+    #[test]
+    fn cold_projection_preserves_precise_latest_runtime_restart_interruption() {
+        let mut thread = native_thread_with_status(runtime_restart_interrupted_status());
+        let items = interrupted_turn_items(
+            "turn-restart",
+            TurnAbortReason::RuntimeRestartInterrupted,
+        );
+
+        apply_persisted_thread_lifecycle_status(&mut thread, &items);
+
+        assert_eq!(
+            thread.lifecycle_status,
+            runtime_restart_interrupted_status()
+        );
+        assert_eq!(
+            serde_json::to_value(&thread.lifecycle_status).expect("serialize lifecycle"),
+            serde_json::json!({
+                "type": "final",
+                "result": { "type": "runtimeRestartInterrupted" }
+            }),
+        );
+    }
+
+    #[test]
+    fn cold_projection_keeps_ordinary_interruption_ordinary() {
+        let mut thread = native_thread_with_status(ThreadLifecycleStatus::completed(None));
+        let items = interrupted_turn_items("turn-interrupted", TurnAbortReason::Interrupted);
+
+        apply_persisted_thread_lifecycle_status(&mut thread, &items);
+
+        assert_eq!(
+            thread.lifecycle_status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Interrupted,
+            }
+        );
+    }
+
+    #[test]
+    fn later_terminal_outcomes_replace_stale_runtime_restart_interruption() {
+        let mut completed_thread =
+            native_thread_with_status(runtime_restart_interrupted_status());
+        apply_persisted_thread_lifecycle_status(
+            &mut completed_thread,
+            &[RolloutItem::EventMsg(
+                protocol::protocol::EventMsg::TurnComplete(TurnCompleteEvent {
+                    turn_id: "turn-completed".to_string(),
+                    last_agent_message: Some("done".to_string()),
+                    completed_at: Some(3),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                }),
+            )],
+        );
+        assert_eq!(
+            completed_thread.lifecycle_status,
+            ThreadLifecycleStatus::completed(Some("done".to_string()))
+        );
+
+        let mut errored_thread =
+            native_thread_with_status(runtime_restart_interrupted_status());
+        apply_persisted_thread_lifecycle_status(
+            &mut errored_thread,
+            &[
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnStarted(
+                    protocol::protocol::TurnStartedEvent {
+                        turn_id: "turn-failed".to_string(),
+                        started_at: Some(3),
+                        model_context_window: None,
+                        collaboration_mode_kind: Default::default(),
+                    },
+                )),
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::Error(
+                    protocol::protocol::ErrorEvent {
+                        message: "latest failure".to_string(),
+                        codex_error_info: None,
+                    },
+                )),
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnComplete(
+                    TurnCompleteEvent {
+                        turn_id: "turn-failed".to_string(),
+                        last_agent_message: Some("partial".to_string()),
+                        completed_at: Some(4),
+                        duration_ms: None,
+                        time_to_first_token_ms: None,
+                    },
+                )),
+            ],
+        );
+        assert_eq!(
+            errored_thread.lifecycle_status,
+            ThreadLifecycleStatus::errored(Some("latest failure".to_string()))
+        );
+
+        let mut shutdown_thread =
+            native_thread_with_status(runtime_restart_interrupted_status());
+        apply_persisted_thread_lifecycle_status(
+            &mut shutdown_thread,
+            &[RolloutItem::EventMsg(
+                protocol::protocol::EventMsg::ExternalTerminalStatus(
+                    ExternalTerminalStatusEvent {
+                        thread_id: ThreadId::new(),
+                        turn_id: "turn-shutdown".to_string(),
+                        status: ExternalTerminalStatus::Shutdown,
+                        message: None,
+                        terminal_at_ms: 5,
+                    },
+                ),
+            )],
+        );
+        assert_eq!(
+            shutdown_thread.lifecycle_status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Shutdown,
+            }
+        );
+    }
+
+    #[test]
+    fn later_ordinary_interruption_replaces_stale_runtime_restart_interruption() {
+        let mut thread = native_thread_with_status(runtime_restart_interrupted_status());
+        let items = interrupted_turn_items("turn-later", TurnAbortReason::Interrupted);
+
+        apply_persisted_thread_lifecycle_status(&mut thread, &items);
+
+        assert_eq!(
+            thread.lifecycle_status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Interrupted,
+            }
         );
     }
 
