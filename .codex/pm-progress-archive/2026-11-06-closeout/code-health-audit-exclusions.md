@@ -125,3 +125,16 @@ listener替换/close fence、usage模式与失败降级；当前不重复调查�
 只有声明、11个impl和Box转发；允许四文件删除该API及两个专用helper。
 不因删除范围小否决明确消失的旧概念。该候选独立review/验证，不将
 其成功扩大为允许删除上述真实边界。
+
+第四轮剩余 desktop IPC 库存（1d96352f3，固定 dev，只读 NO-GO）：
+
+preload 三个 invoke 方法组及 custom read/subscribe/watch 均有真实生产入口；
+renderer src 的零引用不足以证明删除。retryRendererCrash/openRendererSafeEntry
+由 appLifecycle 生成的 crash recovery HTML 调用，必须保留。report context、
+fatal、healthy 分别是上下文/故障/成功事实，不合并。file watch 订阅/启动/
+停止处理早到取消与正常清理，不以重复防御删除。review-image APIs 仍有
+BrowserPanel caller。剩余 Browser/Terminal、config/account、Git/LSP、goal、
+file、voice 入口均有直接生产调用，未扩审其内部语义。
+
+无修改/测试/reviewer。manual reattach 已删除；未来只有新产品入口删除
+证据再对具体 capability 重开全链审计，不重复无目标扫 preload。

@@ -25,30 +25,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `extension-hook-boundary-audit`
+- id: `orphan-extension-source-copies`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: extension-service/extension-api and direct callers
+  files: ext/extension-api/src/state.rs and contributors/tools.rs
   base_commit: `1d96352f3`
-  status: auditing
-  next_action: inventory dead transitional API or repeated conversion; proposal before implementation
-  validation: preserve hook semantics, typed diagnostics and external boundaries; no Cargo yet
-  commit: none
-
-- id: `desktop-ipc-followup-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current, read-only
-  task_type: code_health_audit
-  depends_on: none
-  files: preload/electron.d.ts/main and direct renderer callers
-  base_commit: `1d96352f3`
-  status: auditing
-  next_action: identify unused internal capability with complete caller inventory; proposal first
-  validation: exclude deleted reattach and prior workspace/UI NO-GO; preserve external contracts
+  status: implementing
+  next_action: delete two uncompiled orphan copies; fixed review then examples check/debug build
+  validation: no extension-service crate exists; actual authority in tool-service-api,
+    extension-api reexports unchanged. 2 files/101 deletions, no module references.
+    No runtime behavior or test claims; Bazel glob inventory only, no Bazel run.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
