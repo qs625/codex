@@ -25,6 +25,32 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `telemetry-api-cleanup-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: analytics-api/session-telemetry-api and direct implementations/callers
+  base_commit: `e751e204b`
+  status: auditing
+  next_action: inventory unused transitional APIs or redundant Result wrappers; proposal first
+  validation: preserve telemetry schema/privacy/sampling/success tracing/recovery
+  commit: none
+
+- id: `files-api-cleanup-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: openai-files-api and direct adapters/callers
+  base_commit: `e751e204b`
+  status: auditing
+  next_action: inventory dead facade or repeated conversion; proposal first
+  validation: preserve auth/network retry/endpoint validation/error classification
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
