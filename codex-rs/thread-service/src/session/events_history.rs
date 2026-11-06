@@ -1371,7 +1371,9 @@ impl Session {
             EventMsg::Error(error) if error.affects_turn_status() => {
                 *self.last_system_error_message.lock().await = Some(error.message.clone());
             }
-            EventMsg::TurnStarted(_) | EventMsg::ShutdownComplete => {
+            EventMsg::TurnStarted(_)
+            | EventMsg::ShutdownComplete
+            | EventMsg::RuntimeRestartShutdownComplete => {
                 *self.last_system_error_message.lock().await = None;
             }
             _ => {}

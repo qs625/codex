@@ -1,12 +1,23 @@
 #![cfg(unix)]
 
 use anyhow::Result;
+use app_server_protocol::ClientInfo;
+use app_server_protocol::ClientLifecycleRegisterParams;
+use app_server_protocol::ClientLifecycleRegisterResponse;
+use app_server_protocol::ClientLifecycleShutdownParams;
+use app_server_protocol::ClientLifecycleShutdownResponse;
 use app_server_protocol::JSONRPCError;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
+use app_server_protocol::RuntimeRestartPrepareParams;
+use app_server_protocol::RuntimeRestartPrepareStatus;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::ServerRequestResolvedNotification;
+use app_server_protocol::ThreadLifecycleFinalStatus;
+use app_server_protocol::ThreadLifecycleStatus;
+use app_server_protocol::ThreadLoadedListParams;
+use app_server_protocol::ThreadLoadedListResponse;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::TurnCompletedNotification;
@@ -22,6 +33,7 @@ use app_test_support::create_mock_responses_server_sequence;
 use app_test_support::create_mock_responses_server_sequence_unchecked;
 use app_test_support::create_shell_command_sse_response;
 use app_test_support::to_response;
+use protocol::ThreadId;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
@@ -124,6 +136,135 @@ async fn turn_interrupt_aborts_running_turn() -> Result<()> {
     )?;
     assert_eq!(completed.thread_id, thread_id);
     assert_eq!(completed.turn.status, TurnStatus::Interrupted);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
+    let shell_command = vec!["sleep".to_string(), "30".to_string()];
+    let tmp = TempDir::new()?;
+    let codex_home = tmp.path().join("codex_home");
+    std::fs::create_dir(&codex_home)?;
+    let working_directory = tmp.path().join("workdir");
+    std::fs::create_dir(&working_directory)?;
+    let server =
+        create_mock_responses_server_sequence_unchecked(vec![create_shell_command_sse_response(
+            shell_command,
+            Some(&working_directory),
+            Some(30_000),
+            "call_restart_sleep",
+        )?])
+        .await;
+    create_config_toml(&codex_home, &server.uri(), "never", "workspace-write")?;
+
+    let thread_id = {
+        let mut mcp = McpProcess::new(&codex_home).await?;
+        timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.initialize_with_client_info(ClientInfo {
+                name: "root_worker_prototype_electron".to_string(),
+                title: None,
+                version: "test".to_string(),
+            }),
+        )
+        .await??;
+        let register_id = mcp
+            .send_client_lifecycle_register_request(ClientLifecycleRegisterParams {
+                host_id: "runtime-restart-shutdown-test".to_string(),
+            })
+            .await?;
+        let registered: ClientLifecycleRegisterResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                mcp.read_stream_until_response_message(RequestId::Integer(register_id)),
+            )
+            .await??,
+        )?;
+        assert!(registered.registered);
+
+        let thread_request = mcp
+            .send_thread_start_request(ThreadStartParams {
+                model: Some("mock-model".to_string()),
+                ..Default::default()
+            })
+            .await?;
+        let ThreadStartResponse { thread, .. } = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                mcp.read_stream_until_response_message(RequestId::Integer(thread_request)),
+            )
+            .await??,
+        )?;
+        let turn_request = mcp
+            .send_turn_start_request(TurnStartParams {
+                thread_id: thread.id.clone(),
+                input: vec![V2UserInput::Text {
+                    text: "run sleep".to_string(),
+                    text_elements: Vec::new(),
+                }],
+                cwd: Some(working_directory),
+                ..Default::default()
+            })
+            .await?;
+        let _: TurnStartResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                mcp.read_stream_until_response_message(RequestId::Integer(turn_request)),
+            )
+            .await??,
+        )?;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+
+        let shutdown_request = mcp
+            .send_client_lifecycle_shutdown_request(ClientLifecycleShutdownParams {
+                reason: Some("runtime restart teardown regression".to_string()),
+                runtime_restart: Some(RuntimeRestartPrepareParams {}),
+            })
+            .await?;
+        let shutdown: ClientLifecycleShutdownResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                mcp.read_stream_until_response_message(RequestId::Integer(shutdown_request)),
+            )
+            .await??,
+        )?;
+        assert!(shutdown.shutdown);
+        assert_eq!(
+            Some(RuntimeRestartPrepareStatus::Prepared),
+            shutdown.runtime_restart.map(|report| report.status)
+        );
+
+        let loaded_request = mcp
+            .send_thread_loaded_list_request(ThreadLoadedListParams::default())
+            .await?;
+        let loaded: ThreadLoadedListResponse = to_response(
+            timeout(
+                DEFAULT_READ_TIMEOUT,
+                mcp.read_stream_until_response_message(RequestId::Integer(loaded_request)),
+            )
+            .await??,
+        )?;
+        assert!(
+            loaded.data.is_empty(),
+            "runtime threads must be removed before Prepared is returned"
+        );
+
+        thread.id
+    };
+
+    let state_db =
+        state::StateRuntime::init(codex_home.clone(), "mock_provider".to_string()).await?;
+    let stored = state_db
+        .get_thread(ThreadId::from_string(&thread_id)?)
+        .await?
+        .expect("runtime restart thread metadata after transport cleanup");
+    assert_eq!(
+        stored.thread_status,
+        Some(ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        }),
+    );
 
     Ok(())
 }

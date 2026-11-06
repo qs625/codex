@@ -105,11 +105,81 @@ async fn duplicate_runtime_restart_prepare_is_blocked() {
         .store(true, Ordering::Release);
 
     let report = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
+        .shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
         .await;
 
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Blocked,
+        report.status,
+    );
+}
+
+#[tokio::test]
+async fn concurrent_runtime_restart_shutdown_returns_one_prepared_and_one_duplicate_blocked() {
+    let config = test_config().await;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    let (first, second) = tokio::join!(
+        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
+        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
+    );
+
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
+        first.status,
+    );
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Blocked,
+        second.status,
+    );
+}
+
+#[tokio::test]
+async fn waiting_restart_request_rechecks_gate_after_preflight_reopens() {
+    let config = test_config().await;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let held_permit = Arc::clone(&manager.state.restart_prepare_gate.mutex)
+        .lock_owned()
+        .await;
+    manager
+        .state
+        .restart_prepare_gate
+        .closed
+        .store(true, Ordering::Release);
+
+    let (report, ()) = tokio::join!(
+        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
+        async {
+            tokio::task::yield_now().await;
+            manager
+                .state
+                .restart_prepare_gate
+                .closed
+                .store(false, Ordering::Release);
+            drop(held_permit);
+        },
+    );
+
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
         report.status,
     );
 }
@@ -131,7 +201,7 @@ async fn runtime_restart_prepare_drain_timeout_is_blocked_and_reopens_gate() {
         .lock_owned()
         .await;
     let request = thread_service_api::RuntimeRestartPrepareRequest {};
-    let (report, ()) = tokio::join!(manager.prepare_runtime_restart(request), async {
+    let (report, ()) = tokio::join!(manager.shutdown_for_runtime_restart(request), async {
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(11)).await;
     });
@@ -148,6 +218,75 @@ async fn runtime_restart_prepare_drain_timeout_is_blocked_and_reopens_gate() {
             .closed
             .load(Ordering::Acquire),
     );
+}
+
+#[tokio::test]
+async fn runtime_restart_shutdown_retries_incomplete_teardown_without_reopening_work()
+-> anyhow::Result<()> {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let state_db_runtime = state_db.clone().expect("state db");
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let thread = manager.start_thread(config).await?;
+    let interrupted = protocol::protocol::ThreadLifecycleStatus::Final {
+        result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+    };
+    assert!(
+        state_db_runtime
+            .set_thread_status(thread.thread_id, Some(&interrupted))
+            .await?
+    );
+
+    let first = manager
+        .shutdown_for_runtime_restart_with_timeout(
+            thread_service_api::RuntimeRestartPrepareRequest {},
+            Duration::ZERO,
+        )
+        .await;
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Blocked,
+        first.status,
+    );
+    assert_eq!(manager.list_thread_ids().await, vec![thread.thread_id]);
+    assert_eq!(
+        state_db_runtime
+            .get_thread(thread.thread_id)
+            .await?
+            .expect("thread metadata after incomplete teardown")
+            .thread_status,
+        Some(interrupted.clone()),
+    );
+
+    let retry = manager
+        .shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
+        .await;
+    assert_eq!(
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
+        retry.status,
+    );
+    assert!(manager.list_thread_ids().await.is_empty());
+    assert_eq!(
+        state_db_runtime
+            .get_thread(thread.thread_id)
+            .await?
+            .expect("thread metadata after teardown retry")
+            .thread_status,
+        Some(interrupted),
+    );
+
+    Ok(())
 }
 
 fn thread_store_from_config(
@@ -2938,18 +3077,41 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
     }
 
     let report = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
+        .shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
         .await;
 
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Prepared,
         report.status,
     );
+    assert!(
+        manager.list_thread_ids().await.is_empty(),
+        "restart shutdown must remove runtime threads before returning Prepared"
+    );
     for (thread_id, _) in expected {
         let stored = state_db_runtime
             .get_thread(thread_id)
             .await?
             .expect("interrupted thread metadata");
+        assert_eq!(
+            stored.thread_status,
+            Some(protocol::protocol::ThreadLifecycleStatus::Final {
+                result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            }),
+        );
+    }
+
+    let cleanup = manager
+        .shutdown_all_threads_for_runtime_teardown_bounded(Duration::from_secs(10))
+        .await;
+    assert!(cleanup.completed.is_empty());
+    assert!(cleanup.submit_failed.is_empty());
+    assert!(cleanup.timed_out.is_empty());
+    for (thread_id, _) in expected {
+        let stored = state_db_runtime
+            .get_thread(thread_id)
+            .await?
+            .expect("interrupted thread metadata after generic cleanup");
         assert_eq!(
             stored.thread_status,
             Some(protocol::protocol::ThreadLifecycleStatus::Final {
@@ -3007,33 +3169,17 @@ async fn runtime_restart_prepare_retries_status_persistence_without_resubmitting
         .fail_status_persistence_once
         .store(true, Ordering::Release);
 
-    let report = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
-        .await;
-
+    let interrupted_status = protocol::protocol::ThreadLifecycleStatus::Final {
+        result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+    };
+    let (report, retry) = tokio::join!(
+        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
+        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
+    );
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Blocked,
         report.status,
     );
-    let interrupted_status = protocol::protocol::ThreadLifecycleStatus::Final {
-        result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-    };
-    let first_status = state_db_runtime
-        .get_thread(first.thread_id)
-        .await?
-        .and_then(|thread| thread.thread_status);
-    let second_status = state_db_runtime
-        .get_thread(second.thread_id)
-        .await?
-        .and_then(|thread| thread.thread_status);
-    assert_eq!(
-        usize::from(first_status.as_ref() == Some(&interrupted_status))
-            + usize::from(second_status.as_ref() == Some(&interrupted_status)),
-        1,
-    );
-    let retry = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
-        .await;
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Prepared,
         retry.status,
@@ -3157,7 +3303,7 @@ async fn runtime_restart_preserves_idle_active_goal_and_usage() -> anyhow::Resul
     };
 
     let report = manager
-        .prepare_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
+        .shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
         .await;
     assert_eq!(
         thread_service_api::RuntimeRestartPrepareStatus::Prepared,
@@ -3173,6 +3319,63 @@ async fn runtime_restart_preserves_idle_active_goal_and_usage() -> anyhow::Resul
     assert_eq!(state_api::ThreadGoalStatus::Active, after_restart.status);
     assert_eq!(32_605, after_restart.tokens_used);
     assert_eq!(101, after_restart.time_used_seconds);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn normal_shutdown_pauses_idle_active_goal() -> anyhow::Result<()> {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    config
+        .features
+        .enable(Feature::Goals)
+        .expect("goals should be enableable in tests");
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let source = manager
+        .resume_thread_with_history(
+            config,
+            InitialHistory::Forked(vec![RolloutItem::ResponseItem(user_msg("keep working"))]),
+            /*persist_extended_history*/ false,
+            /*parent_trace*/ None,
+        )
+        .await?;
+    let state_db = source.thread.state_db().expect("state db");
+    state_db
+        .replace_thread_goal(
+            source.thread_id,
+            "Pause on ordinary shutdown",
+            state_api::ThreadGoalStatus::Active,
+            /*token_budget*/ None,
+        )
+        .await?;
+
+    let report = manager
+        .shutdown_all_threads_bounded(Duration::from_secs(10))
+        .await;
+    assert_eq!(report.completed, vec![source.thread_id]);
+    assert!(report.submit_failed.is_empty());
+    assert!(report.timed_out.is_empty());
+    assert_eq!(
+        state_api::ThreadGoalStatus::Paused,
+        state_db
+            .get_thread_goal(source.thread_id)
+            .await?
+            .expect("goal after ordinary shutdown")
+            .status,
+    );
 
     Ok(())
 }

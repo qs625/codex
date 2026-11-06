@@ -550,12 +550,12 @@ impl ThreadRequestProcessor {
         }
     }
 
-    pub(crate) async fn prepare_runtime_restart(
+    pub(crate) async fn shutdown_for_runtime_restart(
         &self,
         request: thread_service_api::RuntimeRestartPrepareRequest,
     ) -> thread_service_api::RuntimeRestartPrepareReport {
         self.thread_lifecycle_runtime
-            .prepare_runtime_restart(request)
+            .shutdown_for_runtime_restart(request)
             .await
     }
 
