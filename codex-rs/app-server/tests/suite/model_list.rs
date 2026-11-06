@@ -646,6 +646,84 @@ openai_base_url = "{server_uri}/v1"
 }
 
 #[tokio::test]
+async fn list_models_normalizes_sparse_deepseek_catalog_metadata() -> Result<()> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "object": "list",
+            "data": [
+                {"id": "deepseek-flash", "object": "model"},
+                {"id": "deepseek-v4-pro", "object": "model"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join("config.toml"),
+        format!(
+            r#"
+model = "deepseek-flash"
+model_provider = "deepseek"
+
+[model_providers.deepseek]
+name = "DeepSeek"
+base_url = "{}"
+wire_api = "responses"
+experimental_bearer_token = "test-token"
+
+[[model_options]]
+model = "deepseek-flash"
+provider = "deepseek"
+max_context_window = 1048576
+
+[[model_options]]
+model = "deepseek-v4-pro"
+provider = "deepseek"
+context_window = 640000
+max_context_window = 1048576
+"#,
+            server.uri()
+        ),
+    )?;
+    let mut mcp = initialized_mcp_without_api_key(codex_home.path()).await?;
+
+    let ModelListResponse { data: items, .. } =
+        list_models(&mut mcp, Some(100), None, None).await?;
+    let flash = items
+        .iter()
+        .find(|item| item.model == "deepseek-flash")
+        .expect("sparse provider catalog model is listed");
+    assert_eq!(
+        flash
+            .supported_reasoning_efforts
+            .iter()
+            .map(|option| option.reasoning_effort)
+            .collect::<Vec<_>>(),
+        vec![
+            ReasoningEffort::Low,
+            ReasoningEffort::High,
+            ReasoningEffort::Max
+        ]
+    );
+    assert_eq!(flash.default_reasoning_effort, ReasoningEffort::High);
+    assert_eq!(flash.context_window, Some(500_000));
+    assert_eq!(flash.max_context_window, Some(1_048_576));
+
+    let pro = items
+        .iter()
+        .find(|item| item.model == "deepseek-v4-pro")
+        .expect("second sparse provider catalog model is listed");
+    assert_eq!(pro.context_window, Some(640_000));
+    assert_eq!(pro.max_context_window, Some(1_048_576));
+    assert_eq!(pro.default_reasoning_effort, ReasoningEffort::High);
+    Ok(())
+}
+
+#[tokio::test]
 async fn list_models_pagination_works() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
