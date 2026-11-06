@@ -28,6 +28,7 @@
 - workflow JS 脚本等待 agent 完成时应使用语义化 `await agent.wait()`；`poll_event` 是 agent 内部等待事件的 tool，`wf.pollEvent()` 只作为低层/advanced API 保留，不作为普通脚本的推荐等待入口。
 - PM 汇报任务数量和状态时必须覆盖完整队列，包括 queued、dispatched、in-progress、merged、pending_capsule_delivery、installed_effective；不要只报当前正在验收或刚触发的任务，避免遗漏用户之前已提出但暂未派发的排队任务。
 - Thread tree 的用户可见状态不要暴露 runtime 的 `loaded/notLoaded`，也不要显示 `Inactive` 或 `Idle`。正在执行显示 `Active`，等待显示对应 `Waiting`，没有当前工作且没有权威失败时统一显示灰色 `Done`；`Done` 表示当前工作已收口，不代表 thread 以后不能再次启动。
+- Conversation 中连续的 typed command event 应沿用现有 tool item 的分组体验合并展示，并为 command event group 提供 speaker 入口；分组只改变展示，不得丢失逐条审计事实或改变 backend/model context。speaker 的朗读范围、播放状态和增量行为必须先通过真实 UI 设计确认，不能仅添加一个无明确语义的图标。
 - 当已有 queued 任务解除阻塞且存在空闲、不冲突的 dev checkout 时，应主动并行派发；不要等用户追问才推进。若暂不派发，必须明确说明原因（例如 checkout 忙、依赖未 merge、文件/语义冲突或需要先验收高风险修复）。
 - 做代码质量、模块化和性能优化时不要过度保守，不要只挑很小很安全的改动；在设计意图、不变量、禁止路径和回归矩阵清楚的前提下，应主动推进更大但连贯的优化 tranche。
 - 当普通产品开发队列清空、没有高风险 merge、Runtime Capsule 构建重启或安装态验收在途时，PM 应主动利用空档安排代码清理、模块化或性能优化，不等用户重复提醒。代码健康任务仍遵守全局独占规则：在当前安全边界完成后启动，由 `owner_main` 优先承担；每轮选择一个高杠杆、可完整收口的大 tranche，完成 review/回归后重新评估产品队列，新产品任务到来时不得让无边界的长期重构阻塞交付。
