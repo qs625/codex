@@ -6794,14 +6794,42 @@ async fn rejects_escalated_permissions_when_policy_not_on_request() {
     use protocol::models::SandboxPermissions;
     use protocol::protocol::AskForApproval;
 
-    let (session, mut turn_context_raw) = make_session_and_context().await;
+    let (mut session, mut turn_context_raw) = make_session_and_context().await;
+    let thread_runtime = std::sync::Weak::<crate::ThreadService>::new();
+    session.services.tool_service = Arc::new(codex_tool_service::ToolService::new(
+        Arc::clone(&session.services.approval_service),
+        Arc::clone(&session.services.command_service_api),
+        Arc::clone(&session.services.goal_service),
+        Arc::clone(&session.services.mcp_service),
+        Arc::new(permissions_service::PermissionsService),
+        Arc::new(codex_workflow::WorkflowService::new(
+            turn_context_raw.config.codex_home.clone(),
+            thread_runtime.clone(),
+        )),
+        thread_runtime,
+    ));
     // Ensure policy is NOT OnRequest so the early rejection path triggers
     turn_context_raw
         .approval_policy
         .set(AskForApproval::OnFailure)
         .expect("test setup should allow updating approval policy");
     let session = Arc::new(session);
-    let mut turn_context = Arc::new(turn_context_raw);
+    session
+        .self_weak
+        .set(Arc::downgrade(&session))
+        .expect("set session self reference");
+    turn_context_raw.session = Arc::downgrade(&session);
+    let turn_context = Arc::new(turn_context_raw);
+    turn_context
+        .self_weak
+        .set(Arc::downgrade(&turn_context))
+        .expect("set turn self reference");
+    let tool_inputs = test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context));
+    let specs =
+        crate::session::turn::model_visible_tool_specs(&session, &turn_context, &tool_inputs);
+    assert!(specs.iter().any(|spec| {
+        matches!(spec, tool_service_api::ToolSpec::Function(tool) if tool.name == "exec_command")
+    }));
 
     let command_script = "echo hi";
     let sandbox_permissions = SandboxPermissions::RequireEscalated;
@@ -6823,7 +6851,7 @@ async fn rejects_escalated_permissions_when_policy_not_on_request() {
     .await;
 
     let Err(FunctionCallError::RespondToModel(output)) = resp else {
-        panic!("expected error result");
+        panic!("expected approval policy rejection, got {resp:?}");
     };
 
     let expected = format!(
@@ -6837,8 +6865,11 @@ async fn rejects_escalated_permissions_when_policy_not_on_request() {
     // The rejection should not poison the non-escalated path for the same
     // command. Force DangerFullAccess so this check stays focused on approval
     // policy rather than platform-specific sandbox behavior.
-    let turn_context_mut = Arc::get_mut(&mut turn_context).expect("unique turn context Arc");
-    turn_context_mut.permission_profile = PermissionProfile::Disabled;
+    // Dispatch is finished. Take back the same context despite its self Weak;
+    // the remaining manager check only reads its fields, not its lifecycle.
+    let mut turn_context =
+        Arc::try_unwrap(turn_context).expect("dispatch must release all strong turn references");
+    turn_context.permission_profile = PermissionProfile::Disabled;
 
     let file_system_sandbox_policy = turn_context.file_system_sandbox_policy();
     let command = session
