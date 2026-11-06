@@ -22,6 +22,7 @@ use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AskForApproval;
 
 use crate::ExecApprovalRequirement;
+use crate::ExecPolicyApprovalRequest;
 
 const PROMPT_CONFLICT_REASON: &str =
     "approval required by policy, but AskForApproval is set to Never";
@@ -153,17 +154,6 @@ pub struct ExecPolicyCommands {
     pub commands: Vec<Vec<String>>,
     pub used_complex_parsing: bool,
     pub command_origin: ExecPolicyCommandOrigin,
-}
-
-/// Command approval request evaluated against the current exec-policy.
-pub struct ExecPolicyApprovalRequest<'a> {
-    pub command: &'a [String],
-    pub approval_policy: AskForApproval,
-    pub permission_profile: PermissionProfile,
-    pub file_system_sandbox_policy: &'a FileSystemSandboxPolicy,
-    pub sandbox_cwd: &'a Path,
-    pub sandbox_permissions: SandboxPermissions,
-    pub prefix_rule: Option<Vec<String>>,
 }
 
 pub fn is_policy_match(rule_match: &RuleMatch) -> bool {
