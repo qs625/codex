@@ -68,6 +68,7 @@ export function relatedThreadLifecycleLabel(
         case "errored":
           return "Failed";
         case "interrupted":
+        case "runtimeRestartInterrupted":
           return "Interrupted";
         case "shutdown":
           return "Shut down";

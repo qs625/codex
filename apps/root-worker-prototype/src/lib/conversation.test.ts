@@ -94,6 +94,37 @@ function makeInitContext(
   };
 }
 
+test("model stream recovery retains its typed system category after replay", () => {
+  for (const reason of [
+    "streamDisconnected",
+    "responseCompletedBeforeItemDone",
+  ] as const) {
+    const item = {
+      type: "modelStreamRecovery" as const,
+      id: "recovery-1",
+      committedItemCount: 3,
+      reason,
+      occurredAtMs: 1000,
+    };
+    const live = buildConversationEntries(makeThread([item]));
+    const replay = buildConversationEntries(
+      makeThread(JSON.parse(JSON.stringify([item]))),
+    );
+    assert.deepEqual(replay, live);
+    assert.equal(live.length, 1);
+    assert.equal(live[0].id, item.id);
+    assert.equal(live[0].toolCategory, "system");
+    assert.equal(live[0].toolStatus, "completed");
+    assert.match(live[0].text, /3 completed item/);
+    assert.equal(
+      live[0].toolDetails,
+      reason === "streamDisconnected"
+        ? "The model response stream disconnected."
+        : "The model response ended before its active output item was completed.",
+    );
+  }
+});
+
 test("ordinary user input preserves its item id, summaries and empty filtering", () => {
   for (const { content, text, attachmentCount } of [
     { content: [], text: "", attachmentCount: 0 },

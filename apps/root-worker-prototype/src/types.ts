@@ -983,7 +983,10 @@ export type ConversationEntry = {
     path?: string;
   }>;
   annotation?: ConversationAnnotationUserInput;
-  structuredUserInput?: ConversationAnnotationUserInput;
+  structuredUserInput?: Extract<
+    ThreadItem,
+    { type: "userMessage" }
+  >["content"][number];
   modelInputContent?: Array<
     | { type: "input_text"; text: string }
     | { type: "input_image"; image_url: string; detail?: string }
@@ -1035,6 +1038,7 @@ export type ConversationEntry = {
     truncated?: boolean;
   };
   toolCategory?:
+    | "system"
     | "command"
     | "commandNotification"
     | "eventDrivenSubscription"
