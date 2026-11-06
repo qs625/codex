@@ -528,6 +528,7 @@ type ThreadLifecycleFinalStatus =
   | { type: "completed"; lastAgentMessage?: string | null }
   | { type: "errored"; message?: string | null }
   | { type: "interrupted" }
+  | { type: "runtimeRestartInterrupted" }
   | { type: "shutdown" };
 
 export type ThreadLifecycleStatus =
