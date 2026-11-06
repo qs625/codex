@@ -32,15 +32,15 @@ separately below. Full evidence, migration history and isolated test limitations
   branch: owner dedicated test repair branch
   task_type: test_fixture_repair
   depends_on: none
-  files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs (visibility only)
+  files: guardian_internal_tests.rs, session/tests/permissions_and_tools.rs
   base_commit: `67586f46a`
   pending_sync_from_main: true; active uncommitted guardian repair retained,
     sync after commit/acceptance or explicit repair closure
   status: investigating_new_failure
-  next_action: bounded diagnostic confirms persisted guardian child1/HTTP0 but
-    no reliable live-stage conclusion. Read-only inspect spawn return/submit/
-    RegularTask and scoped existing observability before any further rerun.
-  supporting_auditor: owner_dev_3, independent read-only spawn/setup review
+  next_action: default AgentControl has dead manager Weak; child spawn_task permit
+    necessarily rejects before RegularTask. Authorized optional test-helper control
+    injection + retained real manager in target; remove temporary diagnostics.
+    Fixed final review then exact target and original matrix/build if PASS.
   validation: preserve actual review/rationale assertions; no make_mut or fake evaluator
   commit: none
   validation_result: five target runs failed after old ownership panic removed;
