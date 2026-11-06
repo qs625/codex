@@ -1172,28 +1172,6 @@ sqlite = true
     };
     metadata.thread_status = Some(restart_status.clone());
     state_db.upsert_thread(&metadata).await?;
-    append_rollout_item(
-        &rollout_path,
-        RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnStarted(
-            protocol::protocol::TurnStartedEvent {
-                turn_id: "runtime-restart-turn".to_string(),
-                started_at: Some(2),
-                model_context_window: None,
-                collaboration_mode_kind: Default::default(),
-            },
-        )),
-    )?;
-    append_rollout_item(
-        &rollout_path,
-        RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(
-            protocol::protocol::TurnAbortedEvent {
-                turn_id: Some("runtime-restart-turn".to_string()),
-                reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
-                completed_at: Some(3),
-                duration_ms: None,
-            },
-        )),
-    )?;
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
@@ -1218,7 +1196,38 @@ sqlite = true
     assert_eq!(restart_response.data.len(), 1);
     assert_eq!(
         restart_response.data[0].lifecycle_status, restart_status,
-        "thread/list must not degrade a precise restart interruption to ordinary interrupted"
+        "thread/list must return the State DB restart lifecycle unchanged"
+    );
+
+    assert!(
+        state_db.set_thread_status(thread_uuid, None).await?,
+        "thread status should be cleared in State DB"
+    );
+    let request_id = mcp
+        .send_thread_list_request(app_server_protocol::ThreadListParams {
+            cursor: None,
+            limit: Some(10),
+            sort_key: None,
+            sort_direction: None,
+            model_providers: Some(vec!["mock_provider".to_string()]),
+            source_kinds: None,
+            archived: None,
+            cwd: None,
+            use_state_db_only: false,
+            search_term: None,
+        })
+        .await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let missing_status_response = to_response::<ThreadListResponse>(resp)?;
+    assert_eq!(missing_status_response.data.len(), 1);
+    assert_eq!(
+        missing_status_response.data[0].lifecycle_status,
+        ThreadLifecycleStatus::NotLoaded,
+        "thread/list must not infer lifecycle from rollout history when State DB status is absent"
     );
 
     std::fs::remove_file(&rollout_path)?;
