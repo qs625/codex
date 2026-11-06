@@ -39,7 +39,8 @@ pub struct CopyOptions {
     pub recursive: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FileMetadata {
     pub is_directory: bool,
     pub is_file: bool,
@@ -48,7 +49,8 @@ pub struct FileMetadata {
     pub modified_at_ms: i64,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReadDirectoryEntry {
     pub file_name: String,
     pub is_directory: bool,

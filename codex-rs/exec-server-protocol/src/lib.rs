@@ -12,7 +12,9 @@ use std::ops::Deref;
 use std::path::PathBuf;
 
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+pub use codex_file_system::FileMetadata as FsGetMetadataResponse;
 use codex_file_system::FileSystemSandboxContext;
+pub use codex_file_system::ReadDirectoryEntry as FsReadDirectoryEntry;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::ShellEnvironmentPolicyInherit;
 use serde::Deserialize;
@@ -279,27 +281,9 @@ pub struct FsGetMetadataParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FsGetMetadataResponse {
-    pub is_directory: bool,
-    pub is_file: bool,
-    pub is_symlink: bool,
-    pub created_at_ms: i64,
-    pub modified_at_ms: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FsReadDirectoryParams {
     pub path: AbsolutePathBuf,
     pub sandbox: Option<FileSystemSandboxContext>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FsReadDirectoryEntry {
-    pub file_name: String,
-    pub is_directory: bool,
-    pub is_file: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -474,8 +458,42 @@ mod base64_bytes {
 
 #[cfg(test)]
 mod tests {
+    use super::FsGetMetadataResponse;
+    use super::FsReadDirectoryEntry;
     use super::HttpRequestParams;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn filesystem_metadata_json_contract() {
+        let value = FsGetMetadataResponse {
+            is_directory: false,
+            is_file: true,
+            is_symlink: true,
+            created_at_ms: i64::MIN,
+            modified_at_ms: i64::MAX,
+        };
+        let json = r#"{"isDirectory":false,"isFile":true,"isSymlink":true,"createdAtMs":-9223372036854775808,"modifiedAtMs":9223372036854775807}"#;
+        assert_eq!(serde_json::to_string(&value).unwrap(), json);
+        assert_eq!(
+            serde_json::from_str::<FsGetMetadataResponse>(json).unwrap(),
+            value
+        );
+    }
+
+    #[test]
+    fn filesystem_directory_entry_json_contract() {
+        let value = FsReadDirectoryEntry {
+            file_name: "目录.txt".to_owned(),
+            is_directory: false,
+            is_file: true,
+        };
+        let json = r#"{"fileName":"目录.txt","isDirectory":false,"isFile":true}"#;
+        assert_eq!(serde_json::to_string(&value).unwrap(), json);
+        assert_eq!(
+            serde_json::from_str::<FsReadDirectoryEntry>(json).unwrap(),
+            value
+        );
+    }
 
     #[test]
     fn http_request_timeout_treats_omitted_and_null_as_no_timeout() {

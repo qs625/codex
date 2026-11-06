@@ -119,13 +119,7 @@ impl ExecutorFileSystem for RemoteFileSystem {
                 })
                 .await
                 .map_err(map_remote_error)?;
-            Ok(FileMetadata {
-                is_directory: response.is_directory,
-                is_file: response.is_file,
-                is_symlink: response.is_symlink,
-                created_at_ms: response.created_at_ms,
-                modified_at_ms: response.modified_at_ms,
-            })
+            Ok(response)
         })
     }
 
@@ -144,15 +138,7 @@ impl ExecutorFileSystem for RemoteFileSystem {
                 })
                 .await
                 .map_err(map_remote_error)?;
-            Ok(response
-                .entries
-                .into_iter()
-                .map(|entry| ReadDirectoryEntry {
-                    file_name: entry.file_name,
-                    is_directory: entry.is_directory,
-                    is_file: entry.is_file,
-                })
-                .collect())
+            Ok(response.entries)
         })
     }
 
