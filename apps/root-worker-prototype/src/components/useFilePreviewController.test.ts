@@ -162,7 +162,7 @@ test("LSP polling and symbol history retain cleanup and ordering contracts", () 
 test("save reconciliation and load errors remain root and path scoped", () => {
   assert.match(
     controllerSource,
-    /currentRootId !== saveRootId \|\|[\s\S]*currentPreview\?\.path !== savedPreview\.path[\s\S]*rememberSavedProjectFilePreview\(/,
+    /currentRootId !== saveRootId \|\|[\s\S]*currentPreview\?\.path !== savedPreview\.path[\s\S]*rememberProjectFilePreview\(current, currentRootId, savedPreview\)/,
   );
   assert.match(
     controllerSource,
