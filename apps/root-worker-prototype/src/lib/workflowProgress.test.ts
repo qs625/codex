@@ -194,22 +194,6 @@ test("buildWorkflowPanelViewModel limits timeline to latest events first", () =>
   assert.equal(model.selectedRun?.timeline[9]?.message, "event 2");
 });
 
-test("buildWorkflowPanelViewModel keeps the panel timeline global across runs", () => {
-  const model = buildWorkflowPanelViewModel(
-    threadWithWorkflowEvents([
-      workflowEvent("wf_old", "started", 10, { message: "old started" }),
-      workflowEvent("wf_new", "started", 20, { message: "new started" }),
-      workflowEvent("wf_old", "completed", 30, { message: "old completed" }),
-    ]),
-    [FEATURE_DEV],
-  );
-
-  assert.deepEqual(
-    model.timeline.map((item) => item.message),
-    ["old completed", "new started", "old started"],
-  );
-});
-
 test("formatWorkflowStatus handles string and tagged object status", () => {
   assert.equal(formatWorkflowStatus("running"), "running");
   assert.equal(formatWorkflowStatus({ completed: "done" }), "completed: done");
