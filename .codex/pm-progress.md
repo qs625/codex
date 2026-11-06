@@ -29,17 +29,19 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `unused-global-histogram-helper`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: owner dedicated cleanup branch
+  branch: `refactor/remove-unused-global-histogram`
   task_type: behavior_preserving_code_health
   depends_on: none
   files: metrics-api/src/lib.rs
   base_commit: `a7094d45e`
-  status: implementing_review
-  next_action: delete six-line unused record_global_histogram; fixed review then
-    exact symbol/diff, runtime_summary1 and debug app-server
+  status: pending_capsule_delivery
+  next_action: batch with code-mode worker cleanup; then installed verification
   validation: preserve actual MetricsSink histogram/global counter/duration/timer;
     no schema/sampling/privacy/trace ordering changes
-  commit: none
+  commit: `3e7725f8d` (merged main)
+  pending_capsule_delivery: true
+  validation_result: fixed reviewer PASS; exact runtime_summary test 1/1,
+    debug app-server build, hidden symbol rg and diff check PASS; Bazel not run
 
 - id: `code-mode-worker-return-contract`
   owner: `owner_dev_3`
