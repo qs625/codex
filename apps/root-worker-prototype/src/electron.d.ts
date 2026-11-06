@@ -666,7 +666,6 @@ declare global {
         status?: string | null;
       }) => Promise<{ state: TerminalPanelState; tabId: string }>;
       closeTerminalTab: (tabId: string) => Promise<TerminalPanelState>;
-      reattachTerminalTabs: () => Promise<TerminalPanelState>;
       writeTerminal: (payload: {
         tabId: string;
         deltaBase64: string;

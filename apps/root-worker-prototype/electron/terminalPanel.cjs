@@ -341,12 +341,6 @@ function earlierTerminalTabIndexEntry(left, right) {
   return right.order < left.order ? right : left;
 }
 
-function reattachTerminalSessions(state) {
-  const detachedCount = state.detachedSessionKeys.size;
-  state.detachedSessionKeys.clear();
-  return detachedCount;
-}
-
 function addUserTerminal(state, descriptor) {
   const tab = createTerminalTab(descriptor, {
     status: "starting",
@@ -675,7 +669,6 @@ module.exports = {
   markTerminalExited,
   mergeTerminalSessions,
   liveCommandSessionForTerminalFocus,
-  reattachTerminalSessions,
   replayBufferFromDescriptor,
   setTerminalTabSize,
   isTerminalSessionDetached,

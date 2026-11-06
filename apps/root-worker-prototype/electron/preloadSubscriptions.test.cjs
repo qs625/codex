@@ -183,7 +183,7 @@ test("Main scopes Runtime-fatal exits to the main renderer recovery path", () =>
   );
 });
 
-test("packaged preload only exposes the used batch config write bridge", async () => {
+test("packaged preload keeps batch config write and omits removed IPC bridges", async () => {
   const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
   const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
   const invocations = [];
@@ -219,10 +219,12 @@ test("packaged preload only exposes the used batch config write bridge", async (
     ],
   };
   assert.equal(exposedApi.writeConfigValue, undefined);
+  assert.equal(exposedApi.reattachTerminalTabs, undefined);
   await exposedApi.batchWriteConfig(payload);
 
   assert.deepEqual(invocations, [
     { channel: "codex:batchWriteConfig", args: [payload] },
   ]);
   assert.doesNotMatch(mainSource, /["']codex:writeConfigValue["']/);
+  assert.doesNotMatch(mainSource, /["']codex:terminal:reattach["']/);
 });

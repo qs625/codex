@@ -214,7 +214,6 @@ const {
   markRunningTerminalsLost,
   markTerminalExited,
   mergeTerminalSessions,
-  reattachTerminalSessions,
   isTerminalSessionDetached,
   isTerminalRelevantNotification,
   setTerminalTabSize,
@@ -1636,13 +1635,6 @@ ipcMain.handle("codex:terminal:close", async (event, tabId) => {
     throw new Error("Terminal tab not found");
   }
   sendTerminalPanelState(panel);
-  return terminalPanelState(panel);
-});
-
-ipcMain.handle("codex:terminal:reattach", async (event) => {
-  const panel = terminalPanelForEvent(event);
-  reattachTerminalSessions(panel.state);
-  await refreshTerminalPanelSessions(panel);
   return terminalPanelState(panel);
 });
 
