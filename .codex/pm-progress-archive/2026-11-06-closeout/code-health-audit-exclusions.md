@@ -222,3 +222,21 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
   Session纯同步adapter去async暂不晋升，不为微小机械变化进入replay调度区域。
 
 仅晋升未消费settings sections快照、guardian无caller旧启动入口与rollout旧Config别名链。
+
+第十一轮 send/hooks/permissions（04b7c86fa）：
+
+- sendMessagePayload/Flow均有真实caller；renderer draft到IPC DTO负责剥离本地
+  image属性、annotation目标绑定、provider-null和serviceTier absent/null。
+  Electron turnInput对外部IPC输入的验证不能因内部caller正常而删除。
+  submission的pendingAttempt、acceptedDrafts和accepted分别保护in-flight互斥、
+  已接收草稿防重及post-accept本地失败不重发；catch/rethrow只清理仍拥有的
+  pre-accept attempt。普通composer/annotation入口及各自consumeDraft语义不同。
+  无完整旧职责可删除，保留全部gate，不机械内联别名/单层wrapper。
+- hooks声明/key source、固定八事件投影、list全部字段及warnings有真实消费者；
+  runtime preview/run/disabled/factory均实际接线，boxed future是dyn边界。
+  config entry默认folder与显式adapter输入不同；parse/path warnings有真实来源。
+- permissions amendment accessor和EmptyExecPolicyLoader有consumer；append具有
+  磁盘/JoinError/空前缀与host等真实失败。用户批准host与amendment host是不同来源，
+  不删除比对；Starlark loader read/parse/path诊断保持。
+
+仅晋升hooks无人消费逆序选项与重复ExecPolicyApprovalRequest定义/逐字段转换。

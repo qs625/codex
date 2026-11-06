@@ -26,42 +26,31 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `send-message-conversion-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current, read-only
-  task_type: code_health_audit
-  depends_on: none
-  files: renderer lib sendMessagePayload/sendMessageFlow and direct callers
-  base_commit: `04b7c86fa`
-  status: auditing
-  next_action: inventory repeated conversions and old output contracts; proposal first
-  validation: preserve submission/queue/recovery, attachments, transparency and provider-null
-  commit: none
-
-- id: `hooks-api-boundary-audit`
+- id: `hooks-fixed-layer-order-contract`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
   files: hooks-api declarations/config_layers/list/runtime and direct adapters
   base_commit: `04b7c86fa`
-  status: auditing
-  next_action: inventory unused facades/repeated projection; proposal first
+  status: implementing_review
+  next_action: remove unused hook ordering enum/parameter/reverse;
+    fixed review then config_rules/discovery tests and debug app-server
   validation: preserve hook execution/approval/event ordering and config diagnostics
   commit: none
 
-- id: `permissions-service-boundary-audit`
+- id: `exec-policy-request-single-authority`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: permissions-service/permissions-service-api and direct callers
+  files: permissions-service/src/lib.rs, permissions-service/src/exec_policy.rs
   base_commit: `04b7c86fa`
-  status: auditing
-  next_action: inventory obsolete API/repeated validation and true failure sources
+  status: implementing_review
+  next_action: reexport API request type, delete duplicate DTO/conversion;
+    fixed review then crate/manager focused tests and debug app-server
   validation: preserve real security/execpolicy/network boundary checks and diagnostics
   commit: none
 
