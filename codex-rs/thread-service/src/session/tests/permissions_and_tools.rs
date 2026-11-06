@@ -183,6 +183,7 @@ async fn agent_role_load_config_uses_current_session_overlays_as_base() {
         CodexAuth::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config.model_reasoning_effort = Some(protocol::openai_models::ReasoningEffort::Medium);
             config.service_tier = Some("flex".to_string());
@@ -324,6 +325,7 @@ Reload developer instructions v1.
         CodexAuth::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |_| {},
     )
     .await;
@@ -432,6 +434,7 @@ Reload developer instructions v1.
         CodexAuth::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |_| {},
     )
     .await;
@@ -1676,15 +1679,17 @@ where
         auth,
         dynamic_tools,
         codex_home.path(),
+        None,
         configure_config,
     )
     .await
 }
 
-async fn make_session_and_context_with_auth_config_home_and_rx<F>(
+pub(crate) async fn make_session_and_context_with_auth_config_home_and_rx<F>(
     auth: CodexAuth,
     dynamic_tools: Vec<DynamicToolSpec>,
     codex_home: &Path,
+    agent_control: Option<AgentControl>,
     configure_config: F,
 ) -> (
     Arc<Session>,
@@ -1716,7 +1721,7 @@ where
         auth_manager.clone(),
         config.model_provider.clone(),
     );
-    let agent_control = AgentControl::default();
+    let agent_control = agent_control.unwrap_or_default();
     let exec_policy = Arc::new(ExecPolicyManager::default());
     let (agent_status_tx, _agent_status_rx) = watch::channel(AgentStatus::PendingInit);
     let model = get_model_offline_for_tests(config.model.as_deref());
@@ -2056,6 +2061,7 @@ async fn make_goal_session_and_context_with_rx() -> (
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config
                 .features
@@ -3138,6 +3144,7 @@ async fn build_initial_context_loads_skills_from_current_cwd_local_roots() {
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config.cwd = child_cwd.abs();
         },
@@ -3203,6 +3210,7 @@ Use this workflow when feature work needs a structured process.
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config.cwd = repo_cwd.abs();
         },
@@ -3270,6 +3278,7 @@ Use this workflow when feature work needs a structured process.
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config.cwd = active_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
@@ -3350,6 +3359,7 @@ Use this workflow when feature work needs a structured process.
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config.cwd = active_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
@@ -3427,6 +3437,7 @@ Use this workflow when feature work needs a structured process.
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config.cwd = active_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
@@ -3502,6 +3513,7 @@ Use this workflow when feature work needs a structured process.
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config.cwd = active_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
@@ -3581,6 +3593,7 @@ Use this workflow when feature work needs a structured process.
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
+        None,
         |config| {
             config.cwd = repo_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(

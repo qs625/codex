@@ -1418,7 +1418,7 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
     let server = start_mock_server().await;
     let error_message =
         "Item 'rs_test' of type 'reasoning' was provided without its required following item.";
-    let _request_log = mount_response_once(
+    let request_log = mount_response_once(
         &server,
         wiremock::ResponseTemplate::new(400).set_body_json(serde_json::json!({
             "error": {
@@ -1430,31 +1430,43 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
     )
     .await;
 
-    let (mut session, mut turn, rx) =
-        crate::session::tests::make_session_and_context_with_rx().await;
-    let mut config = (*turn.config).clone();
-    config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
-    config.model_providers.insert(
-        config.model_provider_id.clone(),
-        config.model_provider.clone(),
+    let codex_home = TempDir::new()?;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        codex_login::CodexAuth::from_api_key("Test API Key"),
+        ModelProviderInfo::create_openai_provider(Some(format!("{}/v1", server.uri()))),
+        crate::test_support::model_provider_factory_for_tests(),
+        codex_home.path().to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
     );
-    config.user_instructions = None;
-    let config = Arc::new(config);
-    Arc::get_mut(&mut session)
-        .expect("session should be uniquely owned")
+    let (session, turn, rx) =
+        crate::session::tests::make_session_and_context_with_auth_config_home_and_rx(
+            codex_login::CodexAuth::from_api_key("Test API Key"),
+            Vec::new(),
+            codex_home.path(),
+            Some(manager.agent_control()),
+            |config| {
+                config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+                config.model_provider.supports_websockets = false;
+                config.model_providers.insert(
+                    config.model_provider_id.clone(),
+                    config.model_provider.clone(),
+                );
+                config.user_instructions = None;
+            },
+        )
+        .await;
+    assert!(turn.config.codex_home.is_dir());
+    assert!(turn.config.cwd.is_dir());
+    turn.self_weak
+        .set(Arc::downgrade(&turn))
+        .expect("turn self reference should be initialized once");
+    let permit = session
         .services
-        .model_service = crate::session::tests::build_test_model_service_for_config(
-        config.as_ref(),
-        turn.provider.auth_manager(),
-        Arc::clone(&session.services.model_provider_factory),
-    );
-    let turn_mut = Arc::get_mut(&mut turn).expect("turn should be uniquely owned");
-    turn_mut.config = Arc::clone(&config);
-    turn_mut.provider = create_model_provider_for_tests_with_provider_auth(
-        config.model_provider.clone(),
-        turn_mut.provider.auth_manager(),
-    );
-    turn_mut.user_instructions = None;
+        .agent_control
+        .acquire_runtime_restart_permit()
+        .await
+        .expect("guardian fixture must retain a live thread manager");
+    drop(permit);
 
     seed_guardian_parent_history(&session, &turn).await;
 
@@ -1475,6 +1487,8 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
     .await;
 
     assert_eq!(decision, ReviewDecision::Denied);
+    let request = request_log.single_request();
+    eprintln!("guardian matched HTTP request path: {}", request.path());
 
     let mut warnings = Vec::new();
     let mut denial_rationales = Vec::new();
