@@ -39,16 +39,17 @@ separately below. Full evidence, migration history and isolated test limitations
   validation: no DB schema/migration/transaction/query/durability state changes
   commit: none
 
-- id: `sandboxing-api-boundary-audit`
+- id: `exec-environment-identity-bridge`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: sandboxing-api and direct host adapters/callers
+  files: thread-service/src/turn_runtime_capability.rs
   base_commit: `14a18ca7e`
-  status: auditing
-  next_action: historical exclusion check and obsolete API/pure conversion inventory
+  status: implementing_review
+  next_action: delete same-trait bridge and same-DTO Result/Option projection;
+    fixed review then dispatch/environment/API tests and debug app-server
   validation: preserve real platform launch/security/environment/diagnostic boundaries
   commit: none
 
