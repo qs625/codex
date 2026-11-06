@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-filesystem输出authority清理已安装；JSON/analytics/telemetry三项已merge待Capsule。
+JSON/analytics/telemetry三项已安装，无待交付产品代码。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -16,57 +16,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 58ee0a6d, source a11e627c3.
+remain included in complete signed Capsule 071353ec, source 55896a4ff.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548534, Launcher 22263,
-payload 26480, app-server 26535, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/filesystem-output-authority.md`.
+counts exactly. Active /self resumes. Control 548537, Launcher 22263,
+payload 30823, app-server 30834, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/json-analytics-telemetry-cleanup.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `conversation-json-authority`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/conversation-json-authority
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: conversationFormatting.ts
-  base_commit: `4e3c7d4d5`
-  status: pending_capsule_delivery
-  next_action: batch complete Capsule with backend cleanups
-  validation: fixed review/130 tests/tsc/Vite/diff/zero old symbol PASS
-  commit: `0e942b94f`
-
-- id: `analytics-facts-authority`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/analytics-facts-authority
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: analytics facts.rs/api_sink.rs; necessary existing bridge test location
-  base_commit: `4e3c7d4d5`
-  status: pending_capsule_delivery
-  next_action: batch complete Capsule
-  validation: fixed review/71 owning tests incl real subagent API bridge/debug PASS;
-    bridge representative coverage only; external nominal identity unknown
-  commit: `2b0db1cc5`
-
-- id: `telemetry-identity-clones`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/telemetry-identity-clones
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: model-service client/mod.rs and telemetry.rs; adapter contract if needed
-  base_commit: `4e3c7d4d5`
-  status: pending_capsule_delivery
-  next_action: batch complete Capsule
-  validation: fixed review/20 focused tests/debug PASS; no direct adapter recorded
-    sink test; structural equivalence evidence, no provider integration claim
-  commit: `6524c4142`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

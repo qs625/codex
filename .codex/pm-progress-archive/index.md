@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [JSON/analytics/telemetry cleanup](2026-11-06-closeout/json-analytics-telemetry-cleanup.md): 346 net lines removed,221 tests, full Capsule and six Done unchanged; explicit bridge coverage limits.
+
 - [Filesystem output authority](2026-11-06-closeout/filesystem-output-authority.md): two DTO definitions/four conversion paths unified;64 tests, ENOSPC recovery and complete installed Capsule evidence.
 
 - [Log/environment authority cleanup](2026-11-06-closeout/log-environment-authority-cleanup.md): 59 net lines removed,102 tests and full Capsule delivery; six Done snapshots unchanged.
