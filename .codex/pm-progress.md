@@ -25,6 +25,32 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `extension-hook-boundary-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: extension-service/extension-api and direct callers
+  base_commit: `1d96352f3`
+  status: auditing
+  next_action: inventory dead transitional API or repeated conversion; proposal before implementation
+  validation: preserve hook semantics, typed diagnostics and external boundaries; no Cargo yet
+  commit: none
+
+- id: `desktop-ipc-followup-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current, read-only
+  task_type: code_health_audit
+  depends_on: none
+  files: preload/electron.d.ts/main and direct renderer callers
+  base_commit: `1d96352f3`
+  status: auditing
+  next_action: identify unused internal capability with complete caller inventory; proposal first
+  validation: exclude deleted reattach and prior workspace/UI NO-GO; preserve external contracts
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
