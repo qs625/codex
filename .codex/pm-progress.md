@@ -40,16 +40,18 @@ separately below. Full evidence, migration history and isolated test limitations
   validation: preserve typed display/model-context distinction, transparency, redaction/order
   commit: none
 
-- id: `connectors-boundary-audit`
+- id: `connector-policy-single-authority`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: connectors-api/connectors-types/connectors and direct host adapters
+  files: connectors-api filter, optional metadata tests, mcp-service codex_apps,
+    plugin-service-api old module/lib/Cargo.toml, minimal Cargo.lock
   base_commit: `c76dd793d`
-  status: auditing
-  next_action: inventory duplicate DTO/obsolete facade/real failure sources
+  status: implementing_review
+  next_action: delete duplicate plugin connector module, reuse canonical policy/
+    sanitizer; fixed review then policy/slug/MCP focused tests and debug build
   validation: preserve OAuth/network errors, request authority, availability/provider contract
   commit: none
 

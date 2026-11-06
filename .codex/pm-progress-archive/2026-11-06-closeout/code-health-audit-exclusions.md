@@ -252,3 +252,8 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
   证据，不重开旧结论。cfg(test)表面整理与微型内联不单立项。
 
 本轮晋升ThreadAnalysis未消费lifetimeSeconds输出，保留实际label与时间guards。
+- connectors AppInfo等定义唯一；DirectoryApp是HTTP输入含分页/visibility/aliases，
+  与输出不同。完整目录/accessible MCP/plugin声明及cached/unexpired策略各有
+  authority；磁盘read/parse警告、OAuth/network与best-effort workspace错误策略
+  保留。request-scoped Apps/ready/cache gate不动；connectors-types孤立Bazel
+  target不与功能清理捆绑。只另晋升plugin API复制的connector policy/sanitizer。
