@@ -85,6 +85,9 @@ function normalizeThreadLifecycleFinalStatus(result) {
       ...(typeof result.message === "string" ? { message: result.message } : {}),
     };
   }
+  if (result.type === "runtimeRestartInterrupted") {
+    return { type: "runtimeRestartInterrupted" };
+  }
   if (result.type === "interrupted" || result.type === "shutdown") {
     return { type: result.type };
   }

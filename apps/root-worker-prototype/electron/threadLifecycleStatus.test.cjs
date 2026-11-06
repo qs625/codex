@@ -25,6 +25,16 @@ test("normalizeThreadLifecycleStatus preserves new waiting and final payloads", 
     }),
     { type: "systemError", message: "manager unavailable" },
   );
+  assert.deepEqual(
+    normalizeThreadLifecycleStatus({
+      type: "final",
+      result: { type: "runtimeRestartInterrupted" },
+    }),
+    {
+      type: "final",
+      result: { type: "runtimeRestartInterrupted" },
+    },
+  );
 });
 
 test("normalizeThreadLifecycleStatus maps legacy thread status shapes", () => {
@@ -66,6 +76,13 @@ test("Done mapping covers every typed thread lifecycle variant", () => {
     [{ type: "systemError", message: "runtime failed" }, false],
     [{ type: "final", result: { type: "completed" } }, true],
     [{ type: "final", result: { type: "interrupted" } }, true],
+    [
+      {
+        type: "final",
+        result: { type: "runtimeRestartInterrupted" },
+      },
+      true,
+    ],
     [{ type: "final", result: { type: "shutdown" } }, true],
     [
       {
