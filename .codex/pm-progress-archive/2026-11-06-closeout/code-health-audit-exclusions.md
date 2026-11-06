@@ -279,3 +279,12 @@ files仅只读NO-GO无测试；只晋升两个无caller telemetry closure便利�
   caller-complete NO-GO；stored strict fallback与interactive clamp输入域不同，
   unknown/storage/JSON失败真实存在，tree identity/latest-time/order/512 pruning
   各有职责，不抽跨schema通用helper。全三个模块本轮NO-GO。
+- state metadata/builder/page types已API reexport，ThreadRow承担真实SQLite
+  decode/诊断；canonicalize/title/identity/git字段有真实consumer。aggregate
+  runtime trait的Result有真实SQL/I/O来源，不从facade/Disabled推断无错。
+  agent-job/memory/goal状态机不进入本轮。
+- sandboxing内部沿用Round15 NO-GO；normalize permissions/intersection/tag/
+  compat与typed platform transform错误均保留。CoreApplyPatchEnvironment
+  真实持有TurnEnvironment，跨apply-patch trait adapter仍是真实边界。
+
+仅晋升重复LogEntry DTO/复制batch与同trait exec环境identity桥/同DTO投影。

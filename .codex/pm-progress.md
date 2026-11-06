@@ -26,16 +26,17 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `state-api-boundary-audit`
+- id: `log-entry-single-authority`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: state-api DTO/trait with thread_metadata/log/runtime direct adapters
+  files: state/src/model/log.rs, state/src/runtime/api.rs
   base_commit: `14a18ca7e`
-  status: auditing
-  next_action: historical exclusion check and old facade/duplicate DTO/error inventory
+  status: implementing_review
+  next_action: reexport API LogEntry, delete duplicate DTO/converter/temp Vec;
+    fixed review then log_db/logs tests and debug app-server
   validation: no DB schema/migration/transaction/query/durability state changes
   commit: none
 
