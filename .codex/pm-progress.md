@@ -25,18 +25,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `mcp-api-adapter-audit`
+- id: `unused-mcp-refresh-forwarder`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current, read-only
-  task_type: code_health_audit
+  branch: owner dedicated cleanup branch
+  task_type: behavior_preserving_code_health
   depends_on: none (idle incremental recovery completed, free22.84GiB)
-  files: mcp-service-api and direct adapters/callers
+  files: mcp-service-api/src/lib.rs and mcp-service/src/service.rs
   base_commit: `571e9e18b`
-  status: auditing
-  next_action: inventory unused APIs/redundant wrappers, proposal first
+  status: implementing_review
+  next_action: delete unused refresh_servers_now declaration/forwarder; fixed review
+    then queued-refresh focused test/debug app-server/rg/diff
   validation: preserve provider-neutral/approval/external JSON and existing NO-GO;
-    no implementation/Cargo/reviewer yet
+    real Session/dependency immediate refresh and queued paths unchanged; 22 lines pure deletion
   commit: none
 
 - id: `file-preview-save-owner-cleanup`
