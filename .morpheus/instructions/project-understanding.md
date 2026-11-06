@@ -44,6 +44,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- ExecPolicyApprovalRequest 的唯一定义在permissions-service-api；permissions-service保持公开re-export并直接使用该类型，不重建相同DTO和逐字段转接。真正权限决策与async trait边界继续由现有owner持有。
+- HookConfigLayerStack按既有低到高存储顺序提供layers，hooks专属无人使用逆序选项已删除；include_disabled的两种真实读取语义继续保留。其他config/skill/plugin层枚举是独立contract，不据此一并删除。
 - Settings 的全局section由SettingsPanel基于当前editable fields的memo派生；Config read builder只返回已消费facts，不保留无人读取的静态sections快照。真实draft校验、version与错误边界继续保留。
 - Guardian审批走approval-service既有async review入口与共享run_guardian_review；无caller的额外线程/Tokio runtime/oneshot启动入口已删除。rationale文案authority在approval-service-api，不能重新复制包装或弱化真实安全gate。
 - Code-mode bridge 的 turn worker 对所有已暴露 exec 都必需，包括 Disabled CodeMode；直接返回 Box，由生产 turn 的原具名变量作用域持有并执行动态 Drop。不要重新引入虚假的 Option 或用 CodeMode visibility gate 跳过 nested-call consumer。

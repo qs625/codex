@@ -15,47 +15,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 1a4882ad, source b4b17c0cf.
+remain included in complete signed Capsule 61073fe6, source ad45fe1eb.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548519, Launcher 22263,
-payload 93555, app-server 93567, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/settings-guardian-rollout-cleanup.md`.
+counts exactly. Active /self resumes. Control 548522, Launcher 22263,
+payload 98454, app-server 98466, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/hooks-permissions-authority-cleanup.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `hooks-fixed-layer-order-contract`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/hooks-layer-ordering`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: hooks-api declarations/config_layers/list/runtime and direct adapters
-  base_commit: `04b7c86fa`
-  status: pending_capsule_delivery
-  next_action: canonical batch build/restart and installed verification
-  validation: preserve hook execution/approval/event ordering and config diagnostics
-  commit: `7fe6a3c52` (merged main)
-  validation_result: fixed final review PASS; 14 tests including real stack
-    ordering/disabled regression, debug app-server/static/diff PASS
-
-- id: `exec-policy-request-single-authority`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: `refactor/permissions-request-authority`
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: permissions-service/src/lib.rs, permissions-service/src/exec_policy.rs
-  base_commit: `04b7c86fa`
-  status: pending_capsule_delivery
-  next_action: canonical batch build/restart and installed verification
-  validation: preserve real security/execpolicy/network boundary checks and diagnostics
-  commit: `8272f73bb` (merged main)
-  validation_result: fixed review PASS; 82 tests, debug app-server/diff PASS.
-    Focused escalation test fails at context_and_history:6826 before manager
-    call; same test on base04b7c86fa dynamically fails at same assertion.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
