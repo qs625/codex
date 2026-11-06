@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Filesystem output authority](2026-11-06-closeout/filesystem-output-authority.md): two DTO definitions/four conversion paths unified;64 tests, ENOSPC recovery and complete installed Capsule evidence.
+
 - [Log/environment authority cleanup](2026-11-06-closeout/log-environment-authority-cleanup.md): 59 net lines removed,102 tests and full Capsule delivery; six Done snapshots unchanged.
 
 ## Retention Rule

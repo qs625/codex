@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-LogEntry与exec环境identity桥清理已安装；filesystem输出authority已merge待Capsule。
+filesystem输出authority清理已安装，无待交付产品代码。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -15,40 +15,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 8eb51099, source 5dd1261ec.
+remain included in complete signed Capsule 58ee0a6d, source a11e627c3.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548531, Launcher 22263,
-payload 22124, app-server 22135, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/log-environment-authority-cleanup.md`.
+counts exactly. Active /self resumes. Control 548534, Launcher 22263,
+payload 26480, app-server 26535, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/filesystem-output-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `filesystem-output-authority`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/filesystem-output-authority
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: file-system/src/lib.rs, exec-server-protocol/src/lib.rs,
-    exec-server handler/fs_helper/remote_file_system/sandboxed_file_system;
-    necessary existing-location wire contract tests only
-  base_commit: `732cf79d8`
-  status: pending_capsule_delivery
-  next_action: canonical complete producer/restart/installed verification
-  validation: preserve public aliases/camelCase/envelopes/async/errors/sandbox.
-    Wire roundtrip, filesystem focused and debug app-server planned.
-    Capacity gate2.5GiB resolved by PM deleting only idle tracked-clean dev3
-    target/debug/incremental (5.1G apparent); actual free6.1GiB. No other deletion.
-    Protocol2/exec filesystem47 PASS. app-server fs compile hit real ENOSPC,
-    original /tmp/dev2-filesystem-app-fs.log retained (no tests ran).
-    PM then removed only idle tracked-clean dev target/debug/incremental
-    (19G apparent), free215MiB→15GiB; owner retry same fs command/new log then build.
-    Review/64 tests/debug build PASS; sandbox metadata/directory helper动态
-    覆盖未证明，仓外nominal identity兼容未知。
-  commit: `68b9a507c`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
