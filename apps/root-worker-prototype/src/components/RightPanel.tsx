@@ -323,7 +323,9 @@ export function RightPanel({
     tab: Extract<WorkspaceObjectDragPayload, { kind: "terminal" }>,
   ) => void;
   onOpenWorkspaceObject?: (kind: WorkspaceOpenableRightPanelObject) => void;
-  onReturnWorkspaceObject?: (payload: WorkspaceObjectDragPayload) => void;
+  onReturnWorkspaceObject?: (
+    payload: NonNullable<ReturnType<typeof readWorkspaceObjectDragData>>,
+  ) => void;
   browserTabFocusRequest?: { tabId: string; token: number } | null;
   terminalTabFocusRequest?: { tabId: string; token: number } | null;
   detachedBrowserTabIds?: string[];
@@ -454,7 +456,7 @@ export function RightPanel({
   function getReturnableWorkspaceObject(
     event: DragEvent<HTMLElement>,
     view: RightPanelView | null = null,
-  ): WorkspaceObjectDragPayload | null {
+  ): ReturnType<typeof readWorkspaceObjectDragData> {
     const payload = readWorkspaceObjectDragData(event.dataTransfer);
     if (
       !payload ||

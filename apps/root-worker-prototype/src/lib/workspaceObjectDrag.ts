@@ -39,31 +39,25 @@ export function writeWorkspaceObjectDragData(
 }
 
 export function hasWorkspaceObjectDragData(
-  dataTransfer: Pick<DataTransfer, "types">,
+  dataTransfer: {
+    types: DataTransfer["types"] | DOMStringList | ArrayLike<string>;
+  },
 ) {
   const { types } = dataTransfer;
-  if (
-    typeof (types as { includes?: (type: string) => boolean }).includes ===
-    "function"
-  ) {
-    return (types as { includes: (type: string) => boolean }).includes(
-      WORKSPACE_OBJECT_DRAG_TYPE,
-    );
+  if ("includes" in types && typeof types.includes === "function") {
+    return types.includes(WORKSPACE_OBJECT_DRAG_TYPE);
   }
   if (
-    typeof (types as { contains?: (type: string) => boolean }).contains ===
-    "function"
+    "contains" in types && typeof types.contains === "function"
   ) {
-    return (types as { contains: (type: string) => boolean }).contains(
-      WORKSPACE_OBJECT_DRAG_TYPE,
-    );
+    return types.contains(WORKSPACE_OBJECT_DRAG_TYPE);
   }
   return Array.from(types).includes(WORKSPACE_OBJECT_DRAG_TYPE);
 }
 
 export function readWorkspaceObjectDragData(
   dataTransfer: Pick<DataTransfer, "getData">,
-): WorkspaceObjectDragPayload | null {
+): WorkspaceObjectDragPayload | Pick<WorkspaceObjectDragPayload, "kind"> | null {
   const rawPayload = dataTransfer.getData(WORKSPACE_OBJECT_DRAG_TYPE);
   if (!rawPayload) {
     return null;

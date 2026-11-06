@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import React from "react";
+import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type {
@@ -2264,7 +2265,7 @@ test("browser and terminal rail entries are real workspace drag sources", () => 
   assert.equal(
     hasWorkspaceObjectDragData({
       types: [WORKSPACE_OBJECT_DRAG_TYPE],
-    } as Pick<DataTransfer, "types">),
+    }),
     true,
   );
   assert.equal(
@@ -2274,7 +2275,7 @@ test("browser and terminal rail entries are real workspace drag sources", () => 
         item: () => WORKSPACE_OBJECT_DRAG_TYPE,
         contains: () => true,
       },
-    } as unknown as Pick<DataTransfer, "types">),
+    }),
     true,
   );
 });
@@ -2323,6 +2324,109 @@ test("workspace object drag data carries concrete browser and terminal tab ident
     command: "pnpm build",
     status: "running",
   });
+});
+
+// Execute the production handlers with a small closure, not a copied model of
+// their logic. This covers callback behavior, not browser/React drag dispatch.
+function loadWorkspaceDragHandlers(
+  source: string,
+  names: string[],
+  scope: Record<string, unknown>,
+) {
+  const file = ts.createSourceFile("drag.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const declarations = new Map<string, string>();
+  function visit(node: ts.Node) {
+    if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) {
+      declarations.set(node.name.text, node.getText(file));
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  for (const name of names) assert.ok(declarations.has(name), `production handler ${name}`);
+  const compiled = ts.transpileModule([...declarations.values()].join("\n"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+  });
+  return new Function(...Object.keys(scope), `${compiled.outputText}\nreturn {${names.join(",")}};`)(
+    ...Object.values(scope),
+  );
+}
+
+test("raw workspace drag opens an unbound placeholder that still binds to a concrete tab", () => {
+  const { appSource } = readSources(["app"]);
+  const workspaceTabsRef: { current: Array<Record<string, unknown>> } = { current: [] };
+  const handlers = loadWorkspaceDragHandlers(appSource, [
+    "browserWorkspaceTabId", "terminalWorkspaceTabId",
+    "workspaceTabForBrowser", "workspaceTabForTerminal",
+    "openBrowserInWorkspace", "openTerminalInWorkspace", "openRightPanelObjectInWorkspace",
+    "bindWorkspaceBrowserTab", "bindWorkspaceTerminalTab",
+  ], {
+    workspaceTabsRef,
+    selectedThreadIdRef: { current: "thread-1" },
+    selectedThread: null,
+    threads: [],
+    storedWorkspaceTabOrderRef: { current: [] },
+    upsertWorkspaceObjectTab: (tab: Record<string, unknown>) => { workspaceTabsRef.current = [tab]; },
+    commitWorkspaceTabs: (tabs: Array<Record<string, unknown>>) => { workspaceTabsRef.current = tabs; },
+    setActiveWorkspaceTabId: (update: (id: unknown) => unknown) => update(workspaceTabsRef.current[0]?.id),
+    openCurrentFileInWorkspace: () => { workspaceTabsRef.current = [{ kind: "file" }]; },
+  });
+  for (const kind of ["browser", "terminal"]) {
+    const payload = readWorkspaceObjectDragData({ getData: () => kind });
+    handlers.openRightPanelObjectInWorkspace(payload);
+    const placeholder = workspaceTabsRef.current[0];
+    assert.ok(placeholder);
+    const key = kind === "browser" ? "browserTabId" : "terminalTabId";
+    assert.equal(placeholder[key], null, "raw kind must pass null, not an active ID descriptor");
+    const concrete = { kind, [key]: `${kind}-7`, title: "Tab", cwd: "/repo" };
+    if (kind === "browser") handlers.bindWorkspaceBrowserTab(placeholder.id, concrete);
+    else handlers.bindWorkspaceTerminalTab(placeholder.id, concrete);
+    assert.equal(workspaceTabsRef.current[0]?.[key], `${kind}-7`);
+  }
+  handlers.openRightPanelObjectInWorkspace(readWorkspaceObjectDragData({ getData: () => "file" }));
+  assert.deepEqual(workspaceTabsRef.current, [{ kind: "file" }]);
+});
+
+test("return drag expands the target panel but only concrete IDs close and focus a workspace tab", () => {
+  const { appSource, rightPanelSource } = readSources(["app", "rightPanel"]);
+  for (const kind of ["browser", "terminal"]) {
+    const key = kind === "browser" ? "browserTabId" : "terminalTabId";
+    for (const concrete of [false, true]) {
+      const actions: unknown[] = [];
+      const app = loadWorkspaceDragHandlers(appSource, ["handleReturnWorkspaceObjectToRightPanel"], {
+        // The identity-free entry would match the old undefined comparison.
+        workspaceTabsRef: { current: [
+          { kind, id: "unbound" }, { kind, id: "workspace-7", [key]: `${kind}-7` },
+        ] },
+        closeWorkspaceTab: (id: string) => actions.push(["close", id]),
+        setRightPanelView: (view: string) => actions.push(["app-view", view]),
+        setIsRightPanelCollapsed: (value: boolean) => actions.push(["app-collapsed", value]),
+        setRightPanelBrowserTabFocusRequest: (update: (current: null) => unknown) =>
+          actions.push(["focus", update(null)]),
+        setRightPanelTerminalTabFocusRequest: (update: (current: null) => unknown) =>
+          actions.push(["focus", update(null)]),
+      });
+      const panel = loadWorkspaceDragHandlers(rightPanelSource, [
+        "workspaceObjectKindForView", "getReturnableWorkspaceObject", "handleWorkspaceObjectReturnDrop",
+      ], {
+        preview: null,
+        readWorkspaceObjectDragData,
+        onSetActiveView: (view: string) => actions.push(["panel-view", view]),
+        onSetCollapsed: (value: boolean) => actions.push(["panel-collapsed", value]),
+        onReturnWorkspaceObject: app.handleReturnWorkspaceObjectToRightPanel,
+      });
+      panel.handleWorkspaceObjectReturnDrop({
+        dataTransfer: { getData: () => concrete ? JSON.stringify({ kind, [key]: `${kind}-7` }) : kind },
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      }, null);
+      const expected: unknown[] = [["panel-view", kind], ["panel-collapsed", false]];
+      if (concrete) expected.push(
+        ["close", "workspace-7"], ["app-view", kind], ["app-collapsed", false],
+        ["focus", { tabId: `${kind}-7`, token: 1 }],
+      );
+      assert.deepEqual(actions, expected);
+    }
+  }
 });
 
 test("detached workspace objects are hidden from the right panel while workspace-owned", () => {
@@ -3720,7 +3824,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /detachedBrowserTabIds\?: string\[\]/,
     /onBrowserTabIdsChange\?: \(tabIds: string\[\]\) => void/,
     /detachedTerminalTabIds\?: string\[\]/,
-    /onReturnWorkspaceObject\?: \(payload: WorkspaceObjectDragPayload\) => void/,
+    /onReturnWorkspaceObject\?: \([\s\S]*payload: NonNullable<ReturnType<typeof readWorkspaceObjectDragData>>/,
     /browserTabFocusRequest\?: \{ tabId: string; token: number \} \| null/,
     /terminalTabFocusRequest\?: \{ tabId: string; token: number \} \| null/,
     /detachedBrowserTabIds=\{detachedBrowserTabIds\}/,
