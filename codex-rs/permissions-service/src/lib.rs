@@ -6,7 +6,7 @@ mod execpolicy_parser_error;
 mod network_approval;
 mod request_permissions;
 
-pub use exec_policy::ExecPolicyApprovalRequest;
+pub use permissions_service_api::ExecPolicyApprovalRequest;
 pub use exec_policy::ExecPolicyCommandOrigin;
 pub use exec_policy::ExecPolicyCommands;
 pub use exec_policy::InterceptedExecPolicyCommands;
@@ -68,18 +68,7 @@ impl PermissionsServiceApi for PermissionsService {
         request: permissions_service_api::ExecPolicyApprovalRequest<'a>,
     ) -> PermissionsServiceFuture<'a, permissions_service_api::ExecApprovalRequirement> {
         Box::pin(async move {
-            create_exec_approval_requirement_for_command(
-                exec_policy,
-                ExecPolicyApprovalRequest {
-                    command: request.command,
-                    approval_policy: request.approval_policy,
-                    permission_profile: request.permission_profile,
-                    file_system_sandbox_policy: request.file_system_sandbox_policy,
-                    sandbox_cwd: request.sandbox_cwd,
-                    sandbox_permissions: request.sandbox_permissions,
-                    prefix_rule: request.prefix_rule,
-                },
-            )
+            create_exec_approval_requirement_for_command(exec_policy, request)
         })
     }
 }
