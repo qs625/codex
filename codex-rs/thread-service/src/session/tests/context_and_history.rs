@@ -609,6 +609,7 @@ instruction_files = [
         CodexAuth::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.as_path(),
+        None,
         |config| {
             config.cwd = project_root.clone();
             config.workspace_roots = vec![project_root.clone()];
