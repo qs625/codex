@@ -253,7 +253,6 @@ impl ThreadHistoryBuilder {
                 let turn = self.current_turn.as_mut().expect("current turn exists");
                 let previous_turn_id = std::mem::replace(&mut turn.id, turn_id.clone());
                 turn.turn_id_bound = true;
-                turn.rollout_start_index = self.current_rollout_index;
                 previous_turn_id
             };
             self.rebind_compaction_state(&previous_turn_id, turn_id);

@@ -183,7 +183,6 @@ impl ThreadHistoryBuilder {
         {
             turn.id = turn_id.clone();
             turn.turn_id_bound = true;
-            turn.rollout_start_index = self.current_rollout_index;
             return;
         }
 
