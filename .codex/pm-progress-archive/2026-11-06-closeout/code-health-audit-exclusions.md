@@ -870,3 +870,24 @@ idle。本轮实现/验证与交付证据在后续专属归档记录。
 
 仅前两项另获2deleted/3生产文件实现授权，固定review先于串行验证；
 只读三路clean，原素材保留。
+
+第四十三轮（9c49dcb0c）：
+
+- exec/file-system copy helper簇沿第十五轮std/Tokio、spawn JoinError、
+  sandbox Some/restricted及平台职责保留。当前有限module/reexport核实
+  local_file_system真实接线，不是orphan；非新完整库存，NO-GO。
+- 新TUI start/resume/fork response mapper库存：三独立wire nominal有不同
+  experimental标识，公共计算已由permission_profile与session mapper持有。
+  剩余是显式字段读取，进一步共享需trait/macro/虚构DTO，NO-GO。保clone、
+  permission fallback与ID错误先后/history metadata await/turns消费时点。
+  现resume回归不冒称start/fork全部parity或invalid-ID次序覆盖。
+- 新history new_turn局部闭包：两builder与私有PendingTurn不同nominal，
+  两模块均真实接线；共享字段依赖不等于内部型相同。None first-index
+  UUID、后续rollout-current、Some空串bound及初态flags/index时点各归
+  builder。跨crate下移会暴露flags/构造语义，反向依赖成环，抽tuple/trait
+  factory只搬24行无净收益，NO-GO。不扩完整history assembler合并，
+  不凭低生产引用删public builder。tests仅库存，不称UUID分支全覆盖。
+
+本轮一历史门禁停止、两新局部库存NO-GO；三路tracked clean、素材保留。
+无源码/Cargo/fmt/build/cache/reviewer动作，无交付事项。无新稳定架构
+事实或用户偏好，现agent规则足够。
