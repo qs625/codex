@@ -7,8 +7,10 @@ duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
 第三十一轮network pattern已完整Capsule安装；
 TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
-第三十三轮ToolName/plugin collector已完整Capsule安装，无pending交付；
-37项相关tests、两owner debug及canonical完整构建通过。
+第三十四轮network context/ContentItem text已完整Capsule安装，无pending交付；
+35项相关tests、两owner debug及canonical完整构建通过。
+本轮ENOSPC已恢复：仅回收明确完成incoming及空闲dev2可重建debug缓存；
+原失败日志保留，失败阶段0tests不计PASS，余项续跑通过。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -22,42 +24,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule a8cb04df, source ae75991ce.
+remain included in complete signed Capsule 22d1cc66, source f408d4c0f.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548567, Launcher 22263,
-payload 80716, app-server 80726, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/tool-name-plugin-collector-authority.md`.
+counts exactly. Active /self resumes. Control 548570, Launcher 22263,
+payload 89229, app-server 89237, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/network-content-projection-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `network-approval-context-authority`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/network-approval-context-authority
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer Final PASS then PM capacity window
-  files: approval network_policy, command process_manager and direct closure
-  base_commit: `49fbb98b0`
-  status: merged_pending_capsule_delivery
-  next_action: batch complete Capsule with content projection after its verification
-  validation: reviewer Final PASS; API3/approval4, command check and app-server debug PASS; initial ENOSPC and baseline fmt limits retained
-  commit: `1bf8a2b48` merged; pending_capsule_delivery
-
-- id: `content-text-projection-authority`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/content-text-projection-authority
-  task_type: behavior_preserving_code_health
-  depends_on: app iterator equivalence; fixed reviewer Final PASS then PM capacity window
-  files: protocol models, compact_history, arc_monitor, realtime startup_context, app memory wiring
-  base_commit: `49fbb98b0`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule with network projection, installed acceptance
-  validation: reviewer complete/incremental Final PASS; 28 tests, focused fmt and app-server debug PASS
-  commit: `59d51b78d` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -59,4 +59,18 @@ tool-name-plugin-collector-1794019267228，143MiB→606MiB。
 
 ## 交付
 
-两项已merge，待完整Capsule；当前installed仍a8cb04df/sourceae75991ce。
+两项已merge并installed-effective。canonical完整producer PASS，source
+`f408d4c0f1de031475f177bb297eb06a83b452b5`，release
+`sha256:22d1cc669d88b7b9acf95bf11d64cb5798e17d6dc2ae0316c46d1aef7ad9831e`。
+候选与实际artifacts deep strict codesign PASS；manifest entrypoint为完整
+Runtime app，app-server SHA256
+`4823a4ec8edb0f014b037e829e136fc8f66ac43005965b40de4c759a43ebf3c9`
+与候选/实际文件相符。
+
+一次request_runtime_restart返回aborted（交接），重启后/self恢复。
+control548570，Launcher22263 → payload89229 → app-server89237；
+实际进程路径、selected、externalCurrent均22d1cc66，lastDiagnostic null。
+六owner/reviewer完整Completed snapshot及task_started/user_message/
+turn_aborted计数前后严格相等，基线在最后receipt结束后采集。
+证据 `/tmp/morpheus-network-content-projection-{capsule,before,after,control}.json`
+及processes.txt。无需因重启重复此前通过的tests；本轮无pending产品交付。
