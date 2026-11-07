@@ -965,3 +965,10 @@ FunctionCallError两分类均保真实producer/consumer与不同执行/发现/�
 不为薄Display/Error或同形便利层合并；Round51 extension旧闭包仅历史核对。
 此限定NO-GO不包含新的log_payload+caller preview借用性能候选。
 证据见round114-tool-runtime-log-borrow.md；无新职责证据不重开。
+
+# Round116 Git tooling errors
+
+GitToolingError四variant均有真实producer，Io由command.output()?隐式From；
+process状态/stderr、UTF8 source、repo path与transparent Io链各持真实诊断。
+branch选择性None与review Err阻止启动不同，不能将错误折叠None或String。
+限定NO-GO见round116-git-error-boundary.md；无新producer退休证据不重开。
