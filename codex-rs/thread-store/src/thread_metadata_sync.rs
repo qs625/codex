@@ -12,8 +12,8 @@ use protocol::protocol::GitInfo;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::RootThreadMode;
 use protocol::protocol::ThreadMemoryMode;
-use protocol::protocol::USER_MESSAGE_BEGIN;
-use protocol::protocol::UserMessageEvent;
+use state::strip_user_message_prefix;
+use state::user_message_preview;
 
 use crate::CreateThreadParams;
 use crate::GitInfoPatch;
@@ -21,7 +21,6 @@ use crate::ResumeThreadParams;
 use crate::ThreadMetadataPatch;
 use thread_store_api::normalize_chat_thread_title;
 
-const IMAGE_ONLY_USER_MESSAGE_PLACEHOLDER: &str = "[Image]";
 #[cfg(not(test))]
 const THREAD_UPDATED_AT_TOUCH_INTERVAL: Duration = Duration::from_secs(5);
 #[cfg(test)]
@@ -361,29 +360,6 @@ fn parse_session_timestamp(value: &str) -> Option<DateTime<Utc>> {
                 .map(|timestamp| DateTime::from_naive_utc_and_offset(timestamp, Utc))
         })
         .ok()
-}
-
-fn strip_user_message_prefix(text: &str) -> &str {
-    match text.find(USER_MESSAGE_BEGIN) {
-        Some(idx) => text[idx + USER_MESSAGE_BEGIN.len()..].trim(),
-        None => text.trim(),
-    }
-}
-
-fn user_message_preview(user: &UserMessageEvent) -> Option<String> {
-    let message = strip_user_message_prefix(user.message.as_str());
-    if !message.is_empty() {
-        return Some(message.to_string());
-    }
-    if user
-        .images
-        .as_ref()
-        .is_some_and(|images| !images.is_empty())
-        || !user.local_images.is_empty()
-    {
-        return Some(IMAGE_ONLY_USER_MESSAGE_PLACEHOLDER.to_string());
-    }
-    None
 }
 
 fn thread_updated_at_touch() -> ThreadMetadataPatch {
