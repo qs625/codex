@@ -40,6 +40,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round123-capsule-delivery`
+  owner: PM
+  checkout: source_workspace
+  branch: main
+  task_type: installed_delivery
+  depends_on: round122 measured/reviewed/merged; tests22/check/app debug PASS
+  files: complete Capsule and delivery evidence
+  base_commit: `c44017d1e`
+  status: building
+  next_action: canonical producer, fresh Done baseline, candidate checks and one restart.
+  validation: pending actual manifest/signature/hash/process/snapshot acceptance.
+  commit: pending
+
 - id: `round122-skill-render-ownership-audit`
   owner: owner_dev_2
   checkout: source_workspace-dev-2
@@ -49,7 +62,7 @@ Evidence: archive round97-disk-and-candidate.md.
   files: skill-service-api/src/render.rs build_available_skills and model helper/direct callers
   base_commit: `68e7d9616`
   status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule with next low-risk tranche.
+  next_action: complete full canonical Capsule in round123.
   validation: independent actual harness/product PASS,20 full render paths preserve
     output/metrics/INFO; eligible cases alloc/request bytes reduced, empty unchanged.
     Render19/ThreadStart3 tests, skill lib check/app debug PASS. Synthetic only.
