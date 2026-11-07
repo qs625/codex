@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 duplicate-root ID死投影已完成完整Capsule安装。
-Review formatter去重已merge，低风险pending_capsule_delivery，尚未安装。
+Review formatter去重已完成完整Capsule安装，无pending交付。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -18,30 +18,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 73ce843c, source 6670ccece.
+remain included in complete signed Capsule 625c6382, source ff590b7da.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548555, Launcher 22263,
-payload 51019, app-server 51033, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/duplicate-root-ids.md`.
+counts exactly. Active /self resumes. Control 548558, Launcher 22263,
+payload 54857, app-server 54878, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/review-formatter-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `review-formatter-authority`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/review-formatter-authority
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer PASS before validation
-  files: app-server bespoke event handler/helpers, thread-service review_format
-  base_commit: `4cefdea86`
-  status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule/restart and installed verification
-  validation: fixed review PASS; exact-text4/event integration1 PASS;
-    debug retry PASS after ENOSPC; no whole suite/None-event dynamic case
-  commit: `488250cf7`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
