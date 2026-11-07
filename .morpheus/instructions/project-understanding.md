@@ -46,6 +46,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- LoginModelProviderAuthManager及unauthorized recovery adapter由login既有model-provider-auth入口唯一持有；model-service生产依赖须显式开启该feature，不能依赖test-support的feature统一偶然接线。provider-scoped manager/custom bearer选择与auth snapshot仍归model owner；保None、refresh suppression及typed error payload/source，不重建本地adapter。
+- 首次执行SandboxOverride由sandboxing-api唯一持有；Skip bypass优先于denied-read guard，其后仅RequireEscalated可bypass，WithAdditionalPermissions不等同提权。该纯helper不授权执行，Forbidden及审批/managed-network/retry真实gate继续留各caller，不因共享删除。
 - TOML稳定指纹由config-state::version_for_toml唯一持有，config保旧公开re-export，hooks直接复用。canonical JSON键排序、数组顺序、Null/default fallback和sha256小写hex字节保持；hook identity normalization与env替换前hash时点、trust比较各归原owner，不以重新信任掩盖hash变化。
 - NetworkPolicyDecisionPayload到NetworkApprovalContext的纯投影由approval-service-api唯一持有，approval-service保旧公开re-export，command直接复用。Ask/Decider、protocol→host→trim→empty顺序与原host大小写保持；managed-network缺context的拒绝gate、审批时点、真实host校验与持久化仍归原owner。
 - ContentItem的非空Input/Output text按序newline join由protocol::models唯一持有，context-manager保旧公开re-export；忽略image、不trim、无text None。ARC role/phase/contextual、realtime后trim/budget及memory accumulator fallback时点各归原caller；compact专属user_message_text和function-call-output文本是独立contract，不合并。
