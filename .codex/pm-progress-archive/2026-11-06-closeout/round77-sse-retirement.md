@@ -64,3 +64,8 @@ Tracked clean, historical assets retained, Cargo released, other owners idle.
 Stable fact recorded, existing rules sufficient, no new preference.
 Low-risk pending complete Capsule; actual installed a26da400/sourcec77545adc,
 not yet this source change.
+
+Subsequent round78 complete Capsule/restart installed this retirement:
+release45c43ac5/source179dee2fe, exact manifest/signature/hash/entrypoint/
+process chain PASS, six full Done snapshots unchanged. Above pending statement
+is historical, now closed. Complete evidence in round78-transport-retry.md.

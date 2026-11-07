@@ -6,7 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第75/76轮完整Capsule交付与安装态验收完成，无在途restart。
 诊断header共享与无producer错误包装退休各生产净减20行；
 各自review/focused/debug通过，六Done完整快照不变。
-第77轮无caller transport SSE能力已merge，5文件纯删70行，pending_capsule_delivery。
+第77轮无caller transport SSE能力5文件纯删70行，已完整Capsule安装生效。
+第78轮retry限定NO-GO已归档，无待交付源码或在途restart。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -18,34 +19,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule a26da400, source c77545adc.
+remain included in complete signed Capsule 45c43ac5, source 179dee2fe.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548620, Launcher 22263,
-payload 19128, app-server 19139. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548623, Launcher 22263,
+payload 24746, app-server 24757. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round75 diagnostic sharing and round76 wrapper retirement are installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round76-rate-limit-error.md`.
+Round77 SSE capability retirement is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round78-transport-retry.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round77-transport-sse-retirement`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: next complete Capsule batch
-  files: transport-client sse/lib; directly exclusive StreamError/dependencies
-  base_commit: `50297d0b8120d5bbf41d3930aa1acdb827c70420`
-  status: merged_pending_capsule_delivery
-  next_action: PM complete producer after round78 NO-GO, then one restart/audit;
-    installed remainsa26da400/sourcec77545adc.
-  validation: fixed review PASS; locked two-crate all-targets check,1 focused
-    SSE test and app debug PASS. Fmt only baseline alias sorting difference.
-    Five files deletion70,public removal accepted,real parser untouched.
-  commit: `f7a918cfcc0bcf5115ada5b41a396bc8c509acfc`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
