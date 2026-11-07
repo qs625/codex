@@ -192,3 +192,5 @@
 - [2026-11-06-closeout/round164-history-helper-gate.md](2026-11-06-closeout/round164-history-helper-gate.md)：两个public helper/reexport均有真实消费者，guardian沿Round69保留路径，限定NO-GO，无执行验证。
 - [2026-11-06-closeout/round163-model-input-projection.md](2026-11-06-closeout/round163-model-input-projection.md)：输入wrapper有3真实生产消费者，展开仅摊薄投影无职责退休，限定NO-GO，无执行验证。
 - [2026-11-06-closeout/round162-protocol-turn-context.md](2026-11-06-closeout/round162-protocol-turn-context.md)：两个context原回归迁入真实protocol runner，19测试/check/debug通过，纯测试已合并，93孤立attrs保留。
+- [2026-11-06-closeout/round165-compaction-test-overlap.md](2026-11-06-closeout/round165-compaction-test-overlap.md)：同protocol完整items输出已有authority/prefix断言，候选差异未形成独有收益，限定NO-GO；不移不删孤立测试。
+- [2026-11-06-closeout/round166-command-error-constructor.md](2026-11-06-closeout/round166-command-error-constructor.md)：CommandSessionError私有字段构造跨模块真实消费，删除无职责收益，限定NO-GO，无执行验证。
