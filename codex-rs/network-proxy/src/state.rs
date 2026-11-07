@@ -3,10 +3,9 @@ use crate::mitm::MitmState;
 use crate::mitm::MitmUpstreamConfig;
 use crate::policy::compile_allowlist_globset;
 use crate::policy::compile_denylist_globset;
-use crate::policy::is_global_wildcard_domain_pattern;
 use crate::runtime::ConfigState;
-use codex_network_proxy_api::NetworkProxyConstraintError;
 use codex_network_proxy_api::NetworkProxyConstraints;
+use codex_network_proxy_api::validate_non_global_wildcard_domain_patterns;
 use std::sync::Arc;
 
 pub use crate::runtime::BlockedRequest;
@@ -46,23 +45,48 @@ pub fn build_config_state(
     })
 }
 
-fn validate_non_global_wildcard_domain_patterns(
-    field_name: &'static str,
-    patterns: &[String],
-) -> Result<(), NetworkProxyConstraintError> {
-    if let Some(pattern) = patterns
-        .iter()
-        .find(|pattern| is_global_wildcard_domain_pattern(pattern))
-    {
-        return Err(NetworkProxyConstraintError::InvalidValue {
-            field_name,
-            candidate: pattern.trim().to_string(),
-            allowed: "exact hosts or scoped wildcards like *.example.com or **.example.com"
-                .to_string(),
-        });
-    }
-    Ok(())
-}
-
 #[cfg(test)]
-mod tests {}
+mod tests {
+    use super::*;
+    use codex_network_proxy_api::NetworkProxyConstraintError;
+
+    #[test]
+    fn config_validation_keeps_socket_domain_glob_error_order() {
+        let mut config = NetworkProxyConfig::default();
+        config
+            .network
+            .set_allow_unix_sockets(vec!["relative.sock".to_string()]);
+        config
+            .network
+            .set_denied_domains(vec!["*".to_string(), "[".to_string()]);
+        let error = build_config_state(config.clone(), NetworkProxyConstraints::default())
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "invalid network.allow_unix_sockets[0]");
+
+        config.network.set_allow_unix_sockets(Vec::new());
+        let error = build_config_state(config.clone(), NetworkProxyConstraints::default())
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.downcast_ref::<NetworkProxyConstraintError>(),
+            Some(&NetworkProxyConstraintError::InvalidValue {
+                field_name: "network.denied_domains",
+                candidate: "*".to_string(),
+                allowed: "exact hosts or scoped wildcards like *.example.com or **.example.com"
+                    .to_string(),
+            })
+        );
+
+        config.network.set_denied_domains(vec!["[".to_string()]);
+        let error = build_config_state(config, NetworkProxyConstraints::default())
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "invalid glob pattern: [");
+        assert!(
+            error
+                .downcast_ref::<NetworkProxyConstraintError>()
+                .is_none()
+        );
+    }
+}
