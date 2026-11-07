@@ -12,6 +12,29 @@ use protocol::protocol::RealtimeVoice;
 use serde_json::json;
 use std::path::PathBuf;
 
+#[test]
+fn serialized_envelope_method_falls_back_on_serialization_error() {
+    struct FailingEnvelope;
+
+    impl serde::Serialize for FailingEnvelope {
+        fn serialize<S>(&self, _serializer: S) -> std::result::Result<S::Ok, S::Error>
+        where
+            S: serde::Serializer,
+        {
+            Err(serde::ser::Error::custom("envelope serialization failed"))
+        }
+    }
+
+    assert_eq!(serialized_envelope_method(&FailingEnvelope), "<unknown>");
+}
+
+#[test]
+fn serialized_envelope_method_falls_back_on_missing_or_nonstring_tag() {
+    for envelope in [json!({}), json!({"method": null}), json!({"method": 7})] {
+        assert_eq!(serialized_envelope_method(&envelope), "<unknown>");
+    }
+}
+
 fn absolute_path_string(path: &str) -> String {
     let path = format!("/{}", path.trim_start_matches('/'));
     test_path_buf(&path).display().to_string()
