@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-Chat aggregate已安装；duplicate-root ID死投影已merge，正在完整Capsule交付。
+duplicate-root ID死投影已完成完整Capsule安装，无pending交付。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -16,30 +16,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 7e30a397, source 14fb26cb7.
+remain included in complete signed Capsule 73ce843c, source 6670ccece.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548552, Launcher 22263,
-payload 47440, app-server 47538, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/chat-sidebar-aggregate.md`.
+counts exactly. Active /self resumes. Control 548555, Launcher 22263,
+payload 51019, app-server 51033, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/duplicate-root-ids.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `retire-duplicate-root-ids`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/retire-duplicate-root-ids
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer PASS before validation
-  files: thread.ts/types.ts/thread.test.ts/Panels.test.tsx
-  base_commit: `866463306`
-  status: pending_capsule_delivery
-  next_action: full canonical Capsule/restart and installed verification
-  validation: fixed review PASS; thread46/AgentTree11/Panels19/routing1,
-    tsc/Vite/diff PASS; no full suite or real App clicks, negative max limit retained
-  commit: `4295d59cd`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -158,8 +144,8 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-Chat清理已安装；107项相关聚焦测试、tsc/Vite及完整安装验收通过。
-完整suite12个基线一致失败与覆盖限制见本批归档，不称全套绿。
+duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整安装验收通过。
+完整suite未重跑、negative max和真实App点击覆盖限制见本批归档。
 历史交付详见 archive index，各批次原始证据保留在对应归档。
 
 ## Checkout and Asset Safety

@@ -1,6 +1,6 @@
 # PM Progress Archive Index
 
-- [Duplicate-root ID retirement](2026-11-06-closeout/duplicate-root-ids.md): dead internal field and complete exclusive map/parameter chain, nine deletions and 77 tests; Capsule delivery in progress.
+- [Duplicate-root ID retirement](2026-11-06-closeout/duplicate-root-ids.md): dead internal field and complete exclusive map/parameter chain, nine deletions/77 tests; complete signed Capsule installed, six Done unchanged.
 
 - [Chat sidebar aggregate retirement](2026-11-06-closeout/chat-sidebar-aggregate.md): 173 pure deletions, focused coverage green and 12 baseline-matched full-suite failures; complete signed Capsule installed, six Done unchanged.
 
