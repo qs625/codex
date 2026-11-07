@@ -44,6 +44,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Network domain pattern的normalize/global wildcard/expand及非global typed验证由network-proxy-api唯一持有，concrete复用；DomainPattern仍API私有，约束包含关系、glob编译/Reject guard、state校验顺序及typed→anyhow位置保持，不重建平行算法。
+- TUI linked mention严格名称parser由mention_codec共享；API injection允许冒号的名称语法独立，不因函数体同文而合一。plain/encode scanner各自predicate与env/path过滤保留。resume transcript从wire构造core UserMessageItem时原样携带已有model_input_provenance，不补造None。
 - Review完整文本格式化由thread-service::review_format::render_review_output_text唯一持有，app-server ExitedReviewMode复用该实现；None缺输出fallback仍在原事件分支，history仅explanation的独立回放contract不合并。
 - SidebarProjectNode不携带无人消费的duplicateRootThreadIds副本；duplicate-root身份由既有最终tree表达。原duplicates排序/slice/构树、canonical选择、项目summary和导航继续由原owner负责，不因字段退休重写prepass。
 - Chat sidebar只返回id/conversations；无人消费的组级statusClass/updatedAt及专用forest汇总链已退休。项目summary的active/waiting/failed/maxUpdatedAt、canonical-root状态、节点状态/树identity/Chat排序/导航保持，不为恢复旧aggregate测试重建平行authority。

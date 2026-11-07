@@ -4,12 +4,14 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 duplicate-root ID死投影已完成完整Capsule安装。
-Review formatter去重已完成完整Capsule安装，无pending交付。
+Review formatter去重已完成完整Capsule安装。
+第三十一轮TUI strict parser/network pattern去重及独立resume编译修复已merge，
+pending_capsule_delivery，当前installed尚未包含这些提交。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
 第三十轮voiceInput新完整库存NO-GO，其余四线索历史门禁停止；
-未改产品、未运行验证，无待交付项。
+该历史审计阶段未改产品/运行验证；当前待交付差距见第三十一轮队列。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
@@ -37,11 +39,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer PASS before validation
   files: tui mention_codec.rs and chatwidget/skills.rs plus inline tests
   base_commit: `865e683b9`
-  status: implementing
-  next_action: retire duplicate strict TUI parser; API colon grammar unchanged
-  validation: review PASS; codec first ENOSPC, retry E0063 before tests;
-    depends on separate resume-transcript provenance compile fix below
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch full canonical Capsule and installed verification
+  validation: review PASS; codec5/skills1/plugin1/API6/CLI build PASS;
+    ENOSPC and E0063 recovery logged, no full TUI suite
+  commit: `4e425819a`
 
 - id: `tui-resume-provenance-compile-fix`
   owner: `owner_dev`
@@ -51,10 +53,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer PASS
   files: tui/resume_picker/transcript.rs
   base_commit: `865e683b9`
-  status: implementing
-  next_action: bind and forward existing wire provenance into core initializer
-  validation: pending review and original TUI/CLI matrix; never invent None
-  commit: none
+  status: pending_capsule_delivery
+  next_action: deliver with parser/network batch
+  validation: independent review PASS; transcript5/CLI build PASS;
+    no new Some-provenance dynamic assertion, original Option cloned
+  commit: `a2467dc39`
 
 - id: `network-pattern-authority`
   owner: `owner_dev_3`
@@ -64,11 +67,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer PASS before validation
   files: network-proxy-api lib.rs and network-proxy state.rs/policy.rs
   base_commit: `865e683b9`
-  status: implementing
-  next_action: retire concrete pattern algorithm cluster; share existing API
-  validation: review PASS; API13/proxy57 and checks PASS;
-    app-server debug build pending, no network E2E claim
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch full canonical Capsule and installed verification
+  validation: review PASS; API13/proxy57/checks/debug app-server PASS;
+    exact outputs/typed first error/order covered, no network E2E claim
+  commit: `4617913b1`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

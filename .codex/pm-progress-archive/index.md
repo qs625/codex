@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Network/TUI authority cleanup](2026-11-06-closeout/network-tui-authority.md): two complete duplicate clusters and separate TUI compile repair;88 tests, debug builds and exact ENOSPC recovery; pending Capsule.
+
 - [Review formatter authority](2026-11-06-closeout/review-formatter-authority.md): full duplicate retired, four text tests and existing event smoke, debug ENOSPC recovery; complete Capsule installed, six Done unchanged.
 
 - [Duplicate-root ID retirement](2026-11-06-closeout/duplicate-root-ids.md): dead internal field and complete exclusive map/parameter chain, nine deletions/77 tests; complete signed Capsule installed, six Done unchanged.
