@@ -23,3 +23,22 @@ startup token/取消/刷新/错误/approval/host-owned Apps等真实路径全部
 次选B为API/concrete McpToolCallOutcome双DTO与service identity mapping，
 约10行收益、三文件，旧公开路径可API reexport。未授权实施、不捆绑A；
 ApprovedMcpToolCallOutcome是独立阶段类型，不能类推删除。
+
+## 实施与验证收口
+
+commit16dbeb2b6312f8dc1e080c7666414cfbf45ba623已Git merge。
+严格lib.rs纯删除73行，无tests/deps/schema/新桥；B未实施。
+完整review PASS后初fmt/符号零命中PASS，首次app debug FAIL E0432：
+connection_manager.rs:15通过crate::McpAuthStatusEntry消费root import，
+owner/reviewer/PM此前独占imports判断漏判，原结论撤回。仅恢复原import，
+不改child路径/可见性；固定reviewer增量Final PASS并复核其余13项
+crate/super直接/分组/alias/glob及path tests消费后，fmt-fixed及
+CARGO_INCREMENTAL=0 app-server debug build-fixed PASS25.12s。
+测试实际0，未扩network/CLI；原失败不计PASS、不覆盖日志。
+日志/tmp/retire-mcp-start-wrapper-
+{fmt,symbols,build,fmt-fixed,build-fixed,df}.log。df始终58GiB，无cache。
+stable rustfmt配置warning与既有linker/依赖兼容提示保留。
+
+真实生产路径不变，无consumer入口退休无需Capsule，无pending交付；
+当前桌面仍4c595aec。公开API收窄不承诺repo外兼容，未声称运行测试/
+安装态覆盖。稳定owner规则已更新，无新偏好，agent规则无需更改。

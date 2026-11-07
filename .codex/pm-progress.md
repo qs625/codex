@@ -46,23 +46,6 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round48-authority-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: current branches; read-only
-  task_type: code_health_audit
-  depends_on: round47 merged and synchronized; no delivery in flight
-  files: dev1 utility/API crates; dev2 memory/context non-recovery projections;
-    dev3 MCP/connector boundaries excluding completed authorities
-  base_commit: `9c092c69d`
-  status: dev3_implementation_authorized
-  next_action: dev1/dev2 idle NO-GO; dev3 ff8d2642bc3 and branch
-    refactor/retire-mcp-start-wrapper, delete unused startup wrapper/params
-    in mcp-service/src/lib.rs only; independent review before PM validation window.
-  validation: caller inventory verified, public API narrowing accepted;
-    no real startup/auth/environment/cancel/error path changes.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
