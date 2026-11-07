@@ -42,16 +42,17 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round104-invocation-metadata-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: fixed dev2; read-only
+  branch: round104 branch in fixed dev2
   task_type: bounded_unused_contract_audit
   depends_on: round103 installed
   files: ToolInvocationMetadata definition and two public reexports
   base_commit: `9864e3644`
-  status: auditing
-  next_action: independent full consumer inventory and history gate, then fixed
-    reviewer GO/NO-GO; no inference solely from round102 method retirement.
-  validation: no edits/Rust/cache; preserve real ToolCallSource and dispatch,
-    response conversion, diagnostics and recovery.
+  status: implementing
+  next_action: delete DTO and two reexports; actual diff Final PASS before
+    tool-types/tool-service-api lib checks and app debug locked build.
+  validation: independent full inventory and fixed reviewer audit GO; PM accepts
+    both public type paths' external source-breaking cost independently of102.
+    Preserve ToolCallSource/dispatch, response conversion/diagnostics/recovery.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
