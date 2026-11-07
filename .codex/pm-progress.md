@@ -35,10 +35,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: runConfig.ts/test.ts only
   base_commit: `06fc5a876`
-  status: implementing_review
-  next_action: delete unconsumed summary provenance/5 writes/4 expected fields
-  validation: fixed review then owning/consumer tests/tsc/Vite; fallback preserved
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete Capsule with MCP cleanup
+  validation: fixed review/49 tests/tsc/Vite/diff PASS; fallback preserved
+  commit: `04def0f61`
 
 - id: `mcp-exposure-authority`
   owner: `owner_dev_3`
