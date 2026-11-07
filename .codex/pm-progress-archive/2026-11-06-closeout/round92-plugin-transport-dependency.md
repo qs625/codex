@@ -36,3 +36,8 @@ Stable rule recorded,no new preference/agent-rule change.
 
 Low-risk pending_capsule_delivery; installed1f3dd2ed/source57c989954 predates
 this graph. No installed-content-equivalence claim before complete producer.
+
+Round93 full Capsule build/restart/verification closes gap:release0f7cadf2,
+actual source16ed31dfc includes graph. Manifest/signature/hash/process PASS,
+six full Done snapshots unchanged. Installed-effective,pending cleared; see
+round93-capsule-delivery.md.

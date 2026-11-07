@@ -3,9 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第90轮skill-service两条冗余直接依赖退休，第91轮完整Capsule已安装生效。
-第92轮plugin concrete transport依赖已merge，pending_capsule_delivery。
-无在途restart；第91轮六Done完整快照逐字不变。
+第92轮plugin concrete transport依赖退休，第93轮完整Capsule已安装生效。
+无待交付源码或在途restart；六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -17,33 +16,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 1f3dd2ed, source 57c989954.
+remain included in complete signed Capsule 0f7cadf2, source 16ed31dfc.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548635, Launcher 22263,
-payload 45258, app-server 45276. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548638, Launcher 22263,
+payload 49467, app-server 49495. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round90 skill dependency graph cleanup is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round91-capsule-delivery.md`.
+Round92 plugin dependency graph cleanup is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round93-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round92-plugin-transport-dependency`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: round93 complete Capsule build and installed verification
-  files: plugin-service transport-client manifest/lock edge and exact targets/features
-  base_commit: `3409f5106`
-  status: merged_pending_capsule_delivery
-  next_action: build and activate round93 complete Capsule with direct-edge retirement;
-    installed remains1f3dd2ed/source57c989954.
-  validation: actual-diff Final PASS before Rust; lib/all-target locked checks and
-    app debug PASS. No test/HTTP TLS/recovery or feature equality claim.
-  commit: `373c163269a72bc2c3632f57a433f3a0a19dd37e`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
