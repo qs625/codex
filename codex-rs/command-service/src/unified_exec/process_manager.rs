@@ -1,3 +1,5 @@
+use codex_sandboxing_api::SandboxOverride;
+use codex_sandboxing_api::sandbox_override_for_first_attempt;
 use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicBool;
@@ -12,10 +14,8 @@ use crate::exec_env::create_env;
 use crate::exec_request::ExecRequest;
 use crate::runtime_support::SandboxAttempt;
 use crate::runtime_support::SandboxAttemptExt;
-use crate::runtime_support::SandboxOverride;
 use crate::runtime_support::ToolError;
 use crate::runtime_support::managed_network_for_sandbox_permissions;
-use crate::runtime_support::sandbox_override_for_first_attempt;
 use crate::runtime_support::wants_no_sandbox_approval;
 use crate::shell_support::build_sandbox_command;
 use crate::shell_support::disable_powershell_profile_for_elevated_windows_sandbox;

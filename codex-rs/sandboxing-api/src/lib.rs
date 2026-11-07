@@ -56,13 +56,134 @@ pub use windows_filesystem_overrides::unsupported_windows_restricted_token_sandb
 pub use windows_filesystem_overrides::windows_sandbox_uses_elevated_backend;
 
 use exec_server_api::ExecEnvironment;
+use permissions_service_api::ExecApprovalRequirement;
 use codex_file_system::ExecutorFileSystem;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::PermissionProfile;
+use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::NetworkSandboxPolicy;
 use session_telemetry_api::SharedSessionTelemetry;
 use codex_utils_absolute_path::AbsolutePathBuf;
+
+/// Overrides sandbox selection for the first execution attempt only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SandboxOverride {
+    NoOverride,
+    BypassSandboxFirstAttempt,
+}
+
+/// Selects a first-attempt override after the caller's approval gates.
+///
+/// An explicit exec-policy bypass takes precedence over denied-read restrictions.
+/// Otherwise denied reads prevent escalation from bypassing the sandbox.
+pub fn sandbox_override_for_first_attempt(
+    sandbox_permissions: SandboxPermissions,
+    exec_approval_requirement: &ExecApprovalRequirement,
+    file_system_sandbox_policy: &FileSystemSandboxPolicy,
+) -> SandboxOverride {
+    if matches!(
+        exec_approval_requirement,
+        ExecApprovalRequirement::Skip {
+            bypass_sandbox: true,
+            ..
+        }
+    ) {
+        return SandboxOverride::BypassSandboxFirstAttempt;
+    }
+    if file_system_sandbox_policy.has_denied_read_restrictions() {
+        return SandboxOverride::NoOverride;
+    }
+    if sandbox_permissions.requires_escalated_permissions() {
+        SandboxOverride::BypassSandboxFirstAttempt
+    } else {
+        SandboxOverride::NoOverride
+    }
+}
+
+#[cfg(test)]
+mod first_attempt_tests {
+    use super::SandboxOverride::BypassSandboxFirstAttempt as Bypass;
+    use super::SandboxOverride::NoOverride as Keep;
+    use super::sandbox_override_for_first_attempt;
+    use permissions_service_api::ExecApprovalRequirement;
+    use protocol::models::SandboxPermissions;
+    use protocol::permissions::FileSystemAccessMode;
+    use protocol::permissions::FileSystemPath;
+    use protocol::permissions::FileSystemSandboxEntry;
+    use protocol::permissions::FileSystemSandboxPolicy;
+    use protocol::permissions::FileSystemSpecialPath;
+
+    #[test]
+    fn first_attempt_override_literal_matrix() {
+        // Columns: default, escalated, additional permissions.
+        // Rows: no denied reads, denied reads. Explicit bypass wins even
+        // with denied reads; additional permissions alone never bypass.
+        let cases = [
+            (
+                ExecApprovalRequirement::Skip {
+                    bypass_sandbox: true,
+                    proposed_execpolicy_amendment: None,
+                },
+                [[Bypass, Bypass, Bypass], [Bypass, Bypass, Bypass]],
+            ),
+            (
+                ExecApprovalRequirement::Skip {
+                    bypass_sandbox: false,
+                    proposed_execpolicy_amendment: None,
+                },
+                [[Keep, Bypass, Keep], [Keep, Keep, Keep]],
+            ),
+            (
+                ExecApprovalRequirement::NeedsApproval {
+                    reason: None,
+                    proposed_execpolicy_amendment: None,
+                },
+                [[Keep, Bypass, Keep], [Keep, Keep, Keep]],
+            ),
+            (
+                // The pure helper does not authorize execution. Callers
+                // reject Forbidden before reaching sandbox selection.
+                ExecApprovalRequirement::Forbidden {
+                    reason: "forbidden".to_owned(),
+                },
+                [[Keep, Bypass, Keep], [Keep, Keep, Keep]],
+            ),
+        ];
+        let policies = [
+            FileSystemSandboxPolicy::restricted(vec![FileSystemSandboxEntry {
+                path: FileSystemPath::Special {
+                    value: FileSystemSpecialPath::Root,
+                },
+                access: FileSystemAccessMode::Read,
+            }]),
+            FileSystemSandboxPolicy::restricted(vec![FileSystemSandboxEntry {
+                path: FileSystemPath::Special {
+                    value: FileSystemSpecialPath::Root,
+                },
+                access: FileSystemAccessMode::None,
+            }]),
+        ];
+        assert!(!policies[0].has_denied_read_restrictions());
+        assert!(policies[1].has_denied_read_restrictions());
+        let permissions = [
+            SandboxPermissions::UseDefault,
+            SandboxPermissions::RequireEscalated,
+            SandboxPermissions::WithAdditionalPermissions,
+        ];
+        for (requirement, expected) in cases {
+            for (policy_index, policy) in policies.iter().enumerate() {
+                for (permission_index, permission) in permissions.iter().enumerate() {
+                    assert_eq!(
+                        sandbox_override_for_first_attempt(*permission, &requirement, policy),
+                        expected[policy_index][permission_index],
+                        "{requirement:?}, {policy:?}, {permission:?}"
+                    );
+                }
+            }
+        }
+    }
+}
 
 /// Filesystem/environment boundary needed by apply-patch and exec-style tools.
 pub trait ApplyPatchEnvironment: Send + Sync {

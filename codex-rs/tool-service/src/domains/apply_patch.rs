@@ -23,6 +23,7 @@ use codex_approval_service_api::ApprovalSessionCapability;
 use codex_approval_service_api::PermissionRequestPayload;
 use codex_sandboxing_api::ApplyPatchEnvironment;
 use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
+use codex_sandboxing_api::SandboxOverride;
 use codex_sandboxing_api::SandboxType;
 use codex_sandboxing_api::SandboxablePreference;
 use codex_sandboxing_api::ToolSandboxContext;
@@ -30,6 +31,7 @@ use codex_sandboxing_api::policy_transforms::effective_file_system_sandbox_polic
 use codex_sandboxing_api::policy_transforms::effective_permission_profile;
 use codex_sandboxing_api::policy_transforms::merge_permission_profiles;
 use codex_sandboxing_api::policy_transforms::normalize_additional_permissions;
+use codex_sandboxing_api::sandbox_override_for_first_attempt;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use command_service_api::is_likely_sandbox_denied;
 use protocol::error::CodexErr;
@@ -71,7 +73,6 @@ use crate::support::ApplyPatchRequest;
 use crate::support::ToolError;
 use crate::support::convert_apply_patch_to_protocol;
 use crate::support::plan_apply_patch;
-use crate::support::sandbox_override_for_first_attempt;
 use crate::support::should_bypass_approval;
 use crate::support::wants_no_sandbox_approval;
 
@@ -573,8 +574,8 @@ async fn run_apply_patch_request(
         &req.exec_approval_requirement,
         &file_system_sandbox_policy,
     ) {
-        crate::support::SandboxOverride::BypassSandboxFirstAttempt => SandboxType::None,
-        crate::support::SandboxOverride::NoOverride => session.sandbox_runtime().select_initial(
+        SandboxOverride::BypassSandboxFirstAttempt => SandboxType::None,
+        SandboxOverride::NoOverride => session.sandbox_runtime().select_initial(
             &file_system_sandbox_policy,
             tool_sandbox_context.network_sandbox_policy,
             SandboxablePreference::Auto,
