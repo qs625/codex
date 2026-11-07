@@ -157,3 +157,4 @@
 - [2026-11-06-closeout/round126-capsule-delivery.md](2026-11-06-closeout/round126-capsule-delivery.md)：第125轮完整桌面Capsule安装生效，实际身份及六Done快照验收。
 - [2026-11-06-closeout/round127-plugin-summary-eligibility.md](2026-11-06-closeout/round127-plugin-summary-eligibility.md)：无能力summary构造前拒绝，13路径实测及7测试通过，已由128轮安装生效。
 - [2026-11-06-closeout/round128-capsule-delivery.md](2026-11-06-closeout/round128-capsule-delivery.md)：第127轮完整桌面Capsule安装生效，manifest、签名、进程链及六Done完整快照验收通过。
+- [2026-11-06-closeout/round129-api-history-gate.md](2026-11-06-closeout/round129-api-history-gate.md)：PluginRuntime与SkillsLoadInput命中既有真实职责保留门禁，无新退休事实，停止重审，限定NO-GO。
