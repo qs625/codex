@@ -5,7 +5,7 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第98轮memory未消费features直接依赖已由第100轮完整Capsule安装生效。
 第99轮两marketplace错误投影限定NO-GO，保留真实诊断与聚合职责。
-当前release fe27b083，实际/候选source c34013c9c；无待交付源码或在途restart。
+当前release fe27b083，实际/候选source c34013c9c；第101轮API退休已merge待批量交付。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -43,19 +43,20 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round101-tool-config-api-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: round101 branch in fixed dev2
+  branch: refactor/round101-retire-unused-tool-config-apis
   task_type: bounded_api_retirement_audit
   depends_on: round100 installed and closed
   files: tool-config/src/{image_detail.rs,lib.rs,tool_config.rs}
   base_commit: `c8a52e305`
-  status: implementing
-  next_action: delete unused normalize_output_image_detail and reexport plus
-    for_code_mode_nested_tools; actual diff Final PASS before serial lib checks
-    for tool-config/tool-service and app debug locked build.
-  validation: owner/fixed reviewer audit GO; PM accepts external Rust source
-    breaking API retirement. Strict3 files/19 deletions; no cache hydration.
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule with next low-risk tranche.
+  validation: owner/fixed reviewer audit GO and actual diff Final PASS before
+    two lib locked checks and app debug locked build, all exit0; no tests.
+    PM accepts external Rust source breaking API retirement. Strict3 files/21
+    deletions including adjacent empty lines; no cache hydration.
     Retain capability/request/output distinctions, flags, Clone and real gates.
-  commit: none
+  commit: `d3a8bcb92c9f189028292865bf555f50cdef16d6` (Git merged)
+  pending_capsule_delivery: true; installed source remains `c34013c9c`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
