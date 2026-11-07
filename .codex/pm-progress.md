@@ -43,10 +43,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed review PASS then PM Cargo window
   files: model-service-api provider_info/provider_transport
   base_commit: `d990b6303`
-  status: validation_in_progress
-  next_action: second Cargo window; transport/info tests, model check and app debug
-  validation: fixed Final PASS; retain exact substring/name rules
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk cleanup in complete Capsule
+  validation: fixed Final PASS; 5tests, model check/app debug PASS; fmt baseline retained
+  commit: `485a6bc3e` merged; pending_capsule_delivery
 
 - id: `common-env-predicate`
   owner: `owner_dev_2`
@@ -56,8 +56,8 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed review PASS then PM Cargo window
   files: skill API injection/tests, TUI mention_codec/chatwidget skills
   base_commit: `d990b6303`
-  status: reviewed_waiting_validation
-  next_action: third Cargo window after dev1; keep parser contracts
+  status: validation_in_progress
+  next_action: third Cargo window; injection/mention/composer tests and CLI debug
   validation: fixed Final PASS; one public pure helper cost accepted, zero new deps
   commit: none
 
