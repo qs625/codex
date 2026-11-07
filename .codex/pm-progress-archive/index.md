@@ -128,3 +128,4 @@
 - [2026-11-06-closeout/round97-disk-and-candidate.md](2026-11-06-closeout/round97-disk-and-candidate.md)：回收三个dev构建缓存，完整Capsule已激活并完成安装验收。
 - [2026-11-06-closeout/round98-memory-features-dependency.md](2026-11-06-closeout/round98-memory-features-dependency.md)：memory未消费features直接依赖退休，冷debug验证及待交付差距。
 - [2026-11-06-closeout/round99-marketplace-errors.md](2026-11-06-closeout/round99-marketplace-errors.md)：两marketplace错误投影承担真实诊断与聚合职责，限定NO-GO。
+- [2026-11-06-closeout/round100-capsule-delivery.md](2026-11-06-closeout/round100-capsule-delivery.md)：第98轮完整Capsule安装生效、实际manifest及六Done快照验收。

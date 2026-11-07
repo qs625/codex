@@ -3,10 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第96轮tool-types未消费string直接依赖退休，第97轮完整Capsule已安装生效。
-第97轮按用户先清磁盘要求清空三个idle dev可再生Cargo target，约11→144GiB。
-第97轮release7dfb5866已激活，实际source7f70a4f8b，候选sourceba0a07e86仅metadata不同。
-第98轮memory未消费features直接依赖已merge，pending_capsule_delivery；无在途restart。
+第98轮memory未消费features直接依赖已由第100轮完整Capsule安装生效。
+第99轮两marketplace错误投影限定NO-GO，保留真实诊断与聚合职责。
+当前release fe27b083，实际/候选source c34013c9c；无待交付源码或在途restart。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -18,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 7dfb5866, actual source 7f70a4f8b.
+remain included in complete signed Capsule fe27b083, actual source c34013c9c.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548644, Launcher 22263,
-payload 59238, app-server 59246. New-release switch has no lastDiagnostic.
-Candidate/actual manifest differ only source metadata; content/launch equal.
-Signature,entrypoint and binary hash PASS. Round96 cleanup is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round97-disk-and-candidate.md`.
+counts exactly. Active /self resumes. Control 548647, Launcher 22263,
+payload 68414, app-server 68423. New-release switch has no lastDiagnostic.
+Candidate/actual manifest equal including source.
+Signature,entrypoint and binary hash PASS. Round98 cleanup is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round100-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -34,46 +33,12 @@ separately below. Full evidence, migration history and isolated test limitations
 Round97 user-prioritized disk cleanup completed,available about144GiB.
 All three idle dev Cargo targets cleaned with explicit target-dir; source and
 historical assets preserved,canonical target and installed/rollback/candidate
-Capsules untouched. Dev2 is rebuilding debug cold for round98; dev1/dev3 remain
+Capsules untouched. Dev2 rebuilt debug cold for round98; dev1/dev3 remain
 empty. Git ff does not restore caches.
 Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round100-capsule-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: round98 merged and validated; round99 limited NO-GO archived
-  files: canonical frontend/release producer; no source edits
-  base_commit: `2c485e67c`
-  status: building
-  next_action: full Capsule build, fresh Done baseline after all followups,
-    one exact /self restart and actual installation verification.
-  validation: manifest/content/source distinction, signature/hash/process/control
-    and complete six Done snapshots; no recovery E2E claim.
-  commit: includes `d12b9ecd3`
-
-- id: `round98-memory-features-dependency`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current fixed dev2 branch
-  task_type: bounded_dependency_cleanup
-  depends_on: none
-  files: memory-service codex-features manifest/lock edge and exact targets
-  base_commit: `70ffbb5e5`
-  status: pending_capsule_delivery
-  next_action: batch with next low-risk tranche for complete canonical Capsule.
-  validation: exact two-line actual diff Final PASS before Rust; cargo-cow has
-    no profile selector and clones whole target, so PM selected cold debug build.
-    Owner/reviewer audit GO; mandatory API paths retain features supply.
-    No memory startup/feature sampling/lease/retry/recovery source changes.
-    Cold lib locked check and app debug locked build exit0; no tests run.
-    Evidence: archive/2026-11-06-closeout/round98-memory-features-dependency.md.
-  commit: `d12b9ecd3987ed814bdc0bb150a63d28100b6cc1` (Git merged)
-  pending_capsule_delivery: true; installed source remains `7f70a4f8b`.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -197,8 +162,8 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 第98轮后dev1/dev2已同步`b2a222d02`；dev3在`c1adb85b1`执行第99轮只读审计，
-  不强制中途同步。无未归档产品改动。
+- 第100轮安装前全部dev已同步`c34013c9c`并idle；
+  收尾纯文档提交后仅Git快进，无未归档产品改动。
 - dev1 debug cache已清；后续构建前独立评估hydrate，Git同步不恢复缓存。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;

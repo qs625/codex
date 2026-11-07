@@ -48,3 +48,9 @@ Low-risk cleanup is pending_capsule_delivery. Current installed release remains
 `7dfb5866253acc1fc3d1bed0cf779c0e11435b8541085f6aa650295d270c8879`,
 actual manifest source `7f70a4f8b13f3b6062751f1f0c55721078a327f3`.
 This round has no installed-state claim or runtime performance claim.
+
+## Delivery closeout
+
+Round100 complete Capsule installed source c34013c9c, release fe27b083.
+Actual manifest/signature/hash/process/control and six Done snapshots PASS.
+Round98 is now installed-effective; pending cleared. See round100-capsule-delivery.md.
