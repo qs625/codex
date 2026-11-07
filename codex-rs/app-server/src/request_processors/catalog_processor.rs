@@ -255,22 +255,10 @@ fn skills_to_info(
                 description: skill.description.clone(),
                 short_description: skill.short_description.clone(),
                 interface: skill.interface.clone(),
-                dependencies: skill.dependencies.clone().map(|dependencies| {
-                    app_server_protocol::SkillDependencies {
-                        tools: dependencies
-                            .tools
-                            .into_iter()
-                            .map(|tool| app_server_protocol::SkillToolDependency {
-                                r#type: tool.r#type,
-                                value: tool.value,
-                                description: tool.description,
-                                transport: tool.transport,
-                                command: tool.command,
-                                url: tool.url,
-                            })
-                            .collect(),
-                    }
-                }),
+                dependencies: skill
+                    .dependencies
+                    .clone()
+                    .map(app_server_protocol::SkillDependencies::from),
                 path: skill.path_to_skills_md.clone(),
                 scope: skill.scope.into(),
                 enabled,
@@ -845,6 +833,70 @@ impl CatalogRequestProcessor {
 mod tests {
     use super::*;
     use thread_service::config::ConfigBuilder;
+
+    #[test]
+    fn skills_to_info_preserves_dependency_presence_fields_and_order() {
+        let full = skill_service_api::model::SkillToolDependency {
+            r#type: "mcp".to_string(),
+            value: "first".to_string(),
+            description: Some("description".to_string()),
+            transport: Some("stdio".to_string()),
+            command: Some("server".to_string()),
+            url: Some("https://example.com".to_string()),
+        };
+        let sparse = skill_service_api::model::SkillToolDependency {
+            r#type: "env_var".to_string(),
+            value: "second".to_string(),
+            description: None,
+            transport: Some(String::new()),
+            command: None,
+            url: Some(String::new()),
+        };
+        let cases = [
+            (None, None),
+            (
+                Some(skill_service_api::model::SkillDependencies { tools: vec![] }),
+                Some(serde_json::json!({"tools": []})),
+            ),
+            (
+                Some(skill_service_api::model::SkillDependencies {
+                    tools: vec![full.clone(), sparse, full],
+                }),
+                Some(serde_json::json!({"tools": [
+                    {
+                        "type": "mcp", "value": "first", "description": "description",
+                        "transport": "stdio", "command": "server", "url": "https://example.com"
+                    },
+                    {"type": "env_var", "value": "second", "transport": "", "url": ""},
+                    {
+                        "type": "mcp", "value": "first", "description": "description",
+                        "transport": "stdio", "command": "server", "url": "https://example.com"
+                    }
+                ]})),
+            ),
+        ];
+        for (dependencies, expected) in cases {
+            let skill = SkillMetadata {
+                name: "skill".to_string(),
+                description: "description".to_string(),
+                short_description: None,
+                interface: None,
+                dependencies,
+                policy: None,
+                path_to_skills_md: AbsolutePathBuf::try_from(std::env::temp_dir().join("SKILL.md"))
+                    .unwrap(),
+                scope: protocol::protocol::SkillScope::User,
+                plugin_id: None,
+            };
+            let projected = skills_to_info(&[skill], &HashSet::new());
+            assert_eq!(projected.len(), 1);
+            let actual = projected[0]
+                .dependencies
+                .as_ref()
+                .map(|dependencies| serde_json::to_value(dependencies).unwrap());
+            assert_eq!(actual, expected);
+        }
+    }
 
     #[test]
     fn skills_to_info_preserves_interface_presence_and_fields() {
