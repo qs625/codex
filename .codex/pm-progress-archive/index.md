@@ -104,3 +104,4 @@
 - [2026-11-06-closeout/round73-telemetry-audit.md](2026-11-06-closeout/round73-telemetry-audit.md)：metrics历史门禁、SSE完成/失败与analytics真实consumer限定NO-GO。
 - [2026-11-06-closeout/round74-utility-audit.md](2026-11-06-closeout/round74-utility-audit.md)：readiness/fuzzy历史门禁、backoff唯一算法与caller策略限定NO-GO。
 - [2026-11-06-closeout/round75-model-wire-audit.md](2026-11-06-closeout/round75-model-wire-audit.md)：诊断header算法收敛、限流parser边界及独立未授权typed error线索。
+- [2026-11-06-closeout/round76-rate-limit-error.md](2026-11-06-closeout/round76-rate-limit-error.md)：无producer RateLimitError整链退休与75/76完整Capsule交付。
