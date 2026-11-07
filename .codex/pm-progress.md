@@ -52,10 +52,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer PASS and PM Cargo capacity window
   files: app-server external config and migration lib
   base_commit: `410f991b0`
-  status: implementing
-  next_action: retire complete duplicate algorithm, preserve caller boundaries
-  validation: pending exact domain rewrite/app import tests/migration suite/app-server build
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch full canonical Capsule and installed verification
+  validation: fixed review PASS; migration24/app44/debug PASS;
+    rustfmt check exit1 only baseline differences, no I/O fault injection
+  commit: `701a8f375`
 
 - id: `user-message-preview-authority`
   owner: `owner_dev_3`
@@ -65,10 +66,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer PASS and PM Cargo capacity window
   files: state extract/lib and thread-store metadata sync
   base_commit: `410f991b0`
-  status: implementing
-  next_action: retire complete duplicate algorithm, preserve caller boundaries
-  validation: pending exact preview matrix/state+store tests/checks/app-server build
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch full canonical Capsule and installed verification
+  validation: fixed review PASS; state15/store15/check/debug PASS;
+    no actual SQLite/restart E2E or whole-crate suites
+  commit: `a43934ec2`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

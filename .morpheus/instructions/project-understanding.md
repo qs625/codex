@@ -45,6 +45,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- External agent术语重写由external-agent-migration::rewrite_external_agent_terms唯一持有，app-server导入复用；原CLAUDE.md→AGENTS.md、五词顺序与Codex输出保持，不把通用search helper公开或改变文件skip/read/write边界。
+- UserMessageEvent的preview/prefix-strip由state纯helper唯一持有，thread-store复用；文本优先、首USER_MESSAGE_BEGIN截取和Image占位保持。两边标题eligibility/normalization、first-preview条件及patch/SQLite/恢复仍各归原owner，不因纯helper合并移动时点。
 - Network domain pattern的normalize/global wildcard/expand及非global typed验证由network-proxy-api唯一持有，concrete复用；DomainPattern仍API私有，约束包含关系、glob编译/Reject guard、state校验顺序及typed→anyhow位置保持，不重建平行算法。
 - TUI linked mention严格名称parser由mention_codec共享；API injection允许冒号的名称语法独立，不因函数体同文而合一。plain/encode scanner各自predicate与env/path过滤保留。resume transcript从wire构造core UserMessageItem时原样携带已有model_input_provenance，不补造None。
 - Review完整文本格式化由thread-service::review_format::render_review_output_text唯一持有，app-server ExitedReviewMode复用该实现；None缺输出fallback仍在原事件分支，history仅explanation的独立回放contract不合并。

@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Shell/preview/migration authority](2026-11-06-closeout/shell-preview-migration-authority.md): round32 delivery evidence and capacity handling; closeout in progress.
+
 - [Network/TUI authority cleanup](2026-11-06-closeout/network-tui-authority.md):88 tests, two duplicate clusters and separate compile repair; network desktop Capsule installed/six Done unchanged, TUI source/debug CLI validated; exact ENOSPC recovery retained.
 
 - [Review formatter authority](2026-11-06-closeout/review-formatter-authority.md): full duplicate retired, four text tests and existing event smoke, debug ENOSPC recovery; complete Capsule installed, six Done unchanged.
