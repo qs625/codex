@@ -55,8 +55,8 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent Final PASS then PM Cargo window
   files: TUI hook cell/browser, analytics event labels and type owner
   base_commit: `ff12d264d`
-  status: reviewed_waiting_cargo_window
-  next_action: wait dev3; second Cargo window for protocol/analytics/TUI and CLI/app debug
+  status: validating_exclusive_cargo_window
+  next_action: protocol/analytics/TUI focused then CLI/app debug, owner commit
   validation: eight literal names and snake serde, analytics/TUI focused, CLI+app debug after review
   commit: none
 
@@ -68,10 +68,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent Final PASS then PM Cargo window
   files: app-server-protocol thread, protocol dynamic_tools direct closure
   base_commit: `ff12d264d`
-  status: validating_exclusive_cargo_window
-  next_action: input matrix/schema feature/consumer tests/debug, then owner commit
-  validation: literal legacy16/errors and serialization differences, targeted consumer/schema feature/debug after review
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule after remaining two owner validations
+  validation: Final PASS; 22 independent tests+schema feature6 rerun, focused fmt/debug PASS; schema artifacts no diff
+  commit: `7427a7ee9` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

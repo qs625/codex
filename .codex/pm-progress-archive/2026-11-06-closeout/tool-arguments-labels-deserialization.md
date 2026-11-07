@@ -27,6 +27,12 @@ tests。app委托core Deserialize后move五字段，删private De/legacy算法�
 converter时点不动。16兼容组合、namespace/unknown、exact errors与
 独立输出literal矩阵。固定review Final PASS，第一独占验证窗口。
 schema-export重复同测试只作feature路径验证，不重复计独立tests。
+全部CARGO_INCREMENTAL=0串行：protocol2、app protocol6、consumer
+validate_dynamic_tools14，共22独立tests PASS；schema-export同6复跑PASS。
+debug app-server40.00s PASS，focused fmt PASS，schema/TypeScript产物无diff，
+未再生成。提交`7427a7ee93be975f250633d7b35038eded4608cf`已Git merge。
+日志`/tmp/dynamic-tool-spec-validation/{protocol,app-protocol,schema-export,
+consumer,debug}.log`。df43→40GiB，无cache清理或失败；非provider/recovery E2E。
 
 ## 交付
 
