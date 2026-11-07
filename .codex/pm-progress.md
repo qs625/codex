@@ -3,8 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第138/139轮两条冗余直接依赖已由第140轮完整桌面Capsule安装生效。
-当前releaseb72900bb，实际/候选sourcef4b9f19a5；Round142已合并待批量交付。
+第142轮ID投影唯一化已由第145轮完整桌面Capsule安装生效；
+第143/144轮独有测试接线与fixture修复已集成并验证。
+当前release3cd56520，实际/候选sourcedb7d50308；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +18,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsuleb72900bb, actual sourcef4b9f19a5.
+remain included in complete signed Capsule3cd56520, actual sourcedb7d50308.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548688, Launcher22263,
-payload54245, app-server54253. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548691, Launcher22263,
+payload72793, app-server72806. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round138/139 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round140-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round142 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round145-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -34,7 +35,7 @@ Round97 user-prioritized disk cleanup completed,available about144GiB.
 All three idle dev Cargo targets cleaned with explicit target-dir; source and
 historical assets preserved,canonical target and installed/rollback/candidate
 Capsules untouched. Dev2 rebuilt debug cold for round98; dev3 rebuilt native
-debug0 check/app target in round139 (~4.65GiB), now grows for round142 tests.
+debug0 check/app target in round139, grew to ~7.17GiB for round142 tests.
 Dev1 rebuilt native debug0/testdebug0 in round143 (~5.71GiB);
 round135 temporary measurement target/evidence retained separately.
 Git ff does not restore caches.
@@ -42,23 +43,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round142-backend-projection-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: chore/round142-observed-item-id
-  task_type: bounded_behavior_preserving_refactor
-  depends_on: round140 installed
-  files: thread-service session/events_history.rs, session/mod.rs,
-    session_capability.rs, session/tests/context_and_history.rs
-  base_commit: `182d59bea`
-  status: pending_capsule_delivery
-  next_action: batch low-risk pure getter sharing in next complete Capsule.
-  validation: fixed reviewer final PASS; PM full diff and reports inspected.
-    Direct/pending/Unknown each pass and app debug exit0.
-    Deferred/leftover each fail on exact base and changed, not counted PASS;
-    independent Round144 owns diagnosis. Complete evidence archived.
-  commit: `983ea5e94137bd06bd5c191a406af05a97d29f80`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

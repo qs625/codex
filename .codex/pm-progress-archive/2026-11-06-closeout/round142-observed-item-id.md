@@ -47,6 +47,7 @@ Native dev3 target, incremental0/devdebug0/testdebug0/j4, no hydrate/fmt.
 Target 4879828→7513908KiB (~4.65→7.17GiB), free
 118548250624→110372048896 bytes. Disk/identity guards passed.
 
-Low-risk source refactor is pending_capsule_delivery; not installed-effective.
+Source refactor is desktop installed-effective through Round145 complete Capsule.
+See round145-capsule-delivery.md for actual installation identities.
 Three changed test passes and debug build do not establish all eight asynchronous
 lifecycles, network/provider or recovery E2E coverage.
