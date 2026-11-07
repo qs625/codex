@@ -46,6 +46,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- 未接线的unified_exec_process_tests与memory startup旧harness已退休：exec四断言由真实process inline tests持有（early exit需running-read→wake握手，非首read即退出）；memory前三由真实start/DB/phase2测试持有，第四由真实app-server adapter snapshot测试持有。保租约/ownership重验/reset/succeed职责，不复活旧model harness或以局部prune单测替代startup链。
+- Memory startup的service tier来自caller在启动时采样并传入的ThreadConfigSnapshot，真实adapter持该snapshot；不能以旧测试fake每次重读thread的行为推定构造后实时读取contract。测试应验证真实adapter消费snapshot，turn override到memory采样全链须另有集成证据。
 - Shell environment算法及测试由protocol::shell_environment持有，thread-service未接线exec_env_tests已退休；独有历史断言迁回真实owner，Windows测试保cfg不重复已有PATHEXT缺省断言。删除orphan不能把未执行测试算作通过，也不能丢独有覆盖意图。
 - Stage1Output/Stage1JobClaim由state-api唯一定义，state model/root保公开reexport，runtime trait桥直接传原Vec/借原slice；不重建同型DTO或clone payload。Row SQL解码与错误仍归state，Stage1StartupClaimParams借用/拥有边界及租约、选集、水位、事务和恢复职责不随类型共享改变。
 - McpToolCallOutcome由mcp-service-api唯一定义，mcp-service保旧公开reexport，flow直接返回该型、service不重建两字段DTO；ApprovedMcpToolCallOutcome仍是独立执行阶段，真实错误/approval/event/auth与async时点保持。

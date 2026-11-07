@@ -46,24 +46,6 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `orphan-test-coverage-assessment`
-  owner: owner_dev (exec), owner_dev_2 (memory), owner_dev_3 (adapter)
-  checkout: three fixed dev checkouts
-  branch: test/restore-unified-exec-process-coverage;
-    test/restore-memory-startup-coverage; test/memory-startup-tier-snapshot
-  task_type: test_coverage_audit
-  depends_on: bounded contract and owning API assessment before implementation
-  files: command-service/unified_exec/unified_exec_process_tests.rs;
-    memory-service/write/startup_tests.rs
-  base_commit: `08386b7f9`
-  status: round56_test_only_implementation
-  next_action: exec4 inline owner+orphan retirement; memory3 real startup tests;
-    adapter tier snapshot test. Keep memory orphan until all4 assertions
-    have executable owning coverage. Fixed review before serial Cargo windows.
-  validation: static assessment complete; old fake live-tier contract replaced
-    by real startup snapshot contract, no product changes authorized.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
