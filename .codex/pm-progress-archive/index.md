@@ -1,6 +1,6 @@
 # PM Progress Archive Index
 
-- [Shell/preview/migration authority](2026-11-06-closeout/shell-preview-migration-authority.md): three algorithm clusters unified,240 tests and debug builds; capacity handling/coverage limits retained, pending Capsule.
+- [Shell/preview/migration authority](2026-11-06-closeout/shell-preview-migration-authority.md): three algorithm clusters unified,240 tests and debug builds; complete Capsule installed/six Done unchanged, capacity and coverage limits retained.
 
 - [Network/TUI authority cleanup](2026-11-06-closeout/network-tui-authority.md):88 tests, two duplicate clusters and separate compile repair; network desktop Capsule installed/six Done unchanged, TUI source/debug CLI validated; exact ENOSPC recovery retained.
 

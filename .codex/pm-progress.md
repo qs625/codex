@@ -7,8 +7,8 @@ duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
 第三十一轮network pattern已完整Capsule安装；
 TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
-第三十二轮shell/preview/migration去重均已merge，pending_capsule_delivery；
-240项相关tests和三owner debug构建通过，当前installed尚未包含本批。
+第三十二轮shell/preview/migration已完整Capsule安装，无pending交付；
+240项相关tests、三owner debug及canonical完整构建通过。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -22,58 +22,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 7e9a9f0a, source 0c1803911.
+remain included in complete signed Capsule 27a532d5, source 52be719bc.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548561, Launcher 22263,
-payload 66323, app-server 66331, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/network-tui-authority.md`.
+counts exactly. Active /self resumes. Control 548564, Launcher 22263,
+payload 74136, app-server 74144, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/shell-preview-migration-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `shared-shell-detection`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/shared-shell-detection
-  task_type: behavior_preserving_code_health
-  depends_on: complete canonical Capsule delivery
-  files: shell-utils detector/lib and thread-service runtime_shell_detect
-  base_commit: `410f991b0`
-  status: pending_capsule_delivery
-  next_action: batch full canonical Capsule and installed verification
-  validation: fixed review PASS; shell-utils140/runtime2/debug PASS;
-    Windows cfg cases not executed, no full thread-service suite
-  commit: `00450d508`
-
-- id: `external-agent-rewrite-authority`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/external-agent-rewrite-authority
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer PASS and PM Cargo capacity window
-  files: app-server external config and migration lib
-  base_commit: `410f991b0`
-  status: pending_capsule_delivery
-  next_action: batch full canonical Capsule and installed verification
-  validation: fixed review PASS; migration24/app44/debug PASS;
-    rustfmt check exit1 only baseline differences, no I/O fault injection
-  commit: `701a8f375`
-
-- id: `user-message-preview-authority`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/user-message-preview-authority
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer PASS and PM Cargo capacity window
-  files: state extract/lib and thread-store metadata sync
-  base_commit: `410f991b0`
-  status: pending_capsule_delivery
-  next_action: batch full canonical Capsule and installed verification
-  validation: fixed review PASS; state15/store15/check/debug PASS;
-    no actual SQLite/restart E2E or whole-crate suites
-  commit: `a43934ec2`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

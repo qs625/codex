@@ -1,7 +1,6 @@
 # Shell, preview and migration authority cleanup
 
-2026-11-07 all three merged, pending_capsule_delivery. Installed7e9a9f0a
-precedes this batch. Continuous goal active.
+2026-11-07 all three merged and installed-effective. Continuous goal active.
 Base410f991b0 for all owners. Independent fixed reviews preceded Cargo.
 
 ## External rewrite
@@ -74,5 +73,36 @@ All three:240 tests PASS (68+30+142); test counts are actual cases, table rows
 not added again. All owners committed and PM merged via Git. No ENOSPC this
 batch, owner cache cleanup or release/restart. Final free908MiB; Cargo windows
 released. No additional build should start without checking capacity. Stable
-rules persisted for all three. Installation pending; no installed-effective
-claim made from debug builds.
+rules persisted for all three. Installed-effective proof follows; debug builds
+alone were not delivery proof.
+
+## Installed-effective closeout
+
+Canonical full producer PASS from source
+`52be719bc47cd7106b93edfb0ea7ca0d98c4aa55`, release
+`sha256:27a532d56c7fdab73a6713c543badd085099e47e7d0ce708307ccfdbb0e3137d`.
+Candidate and installed deep/strict codesign PASS. Actual app-server SHA256
+matches manifest `68b24ee3e94e3811d8071ce8f5801d894977c1b73fe1f7740c77112bf9e909fe`.
+
+One complete restart: control548564 current/selected/directChild all match,
+lastDiagnostic absent. Observed chain Launcher22263 → payload74136 →
+app-server74144. Active /self resumed. Restart tool aborted at handoff; subsequent
+independent evidence proves delivery. Six full owner/reviewer snapshots and
+task_started/user_message/turn_aborted counts JSON-identical. Baseline followed
+all final receipts; none awakened during delivery. No test repetition needed.
+
+Before production, free899MiB required capacity recovery: PM removed exactly
+nine own completed, control-unreferenced incoming staging copies, names retained
+in `/tmp/morpheus-shell-preview-migration-cleanup.json`; free restored4.9GiB.
+These were code-health-batch-1793988076664, connector-analysis-1794003672642,
+code-health-type-boundaries-1793990766523, hooks-permissions-1794000167338,
+filesystem-authority-1794006877881, json-analytics-telemetry-1794008054580,
+settings-guardian-rollout-1793999256620,
+code-health-routing-core-op-1793989349290,
+search-compact-network-1794004657541. Current/previous/Seed, source, targets and
+logs untouched. No production ENOSPC or further cleanup.
+
+Evidence `/tmp/morpheus-shell-preview-migration-{capsule,before,after,control}.json`
+and `/tmp/morpheus-shell-preview-migration-processes.txt`.
+Earlier test limits, Windows nonexecution, I/O fault-injection and real
+SQLite/recovery E2E gaps remain; installation does not replace those tests.
