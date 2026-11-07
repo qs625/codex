@@ -183,12 +183,12 @@ fn content_items_to_code_mode_result(items: &[FunctionCallOutputContentItem]) ->
             .iter()
             .filter_map(|item| match item {
                 FunctionCallOutputContentItem::InputText { text } if !text.trim().is_empty() => {
-                    Some(text.clone())
+                    Some(text.as_str())
                 }
                 FunctionCallOutputContentItem::InputImage { image_url, .. }
                     if !image_url.trim().is_empty() =>
                 {
-                    Some(image_url.clone())
+                    Some(image_url.as_str())
                 }
                 FunctionCallOutputContentItem::InputText { .. }
                 | FunctionCallOutputContentItem::InputImage { .. } => None,
@@ -204,6 +204,93 @@ mod tests {
     use crate::JsonSchema;
     use crate::ResponsesApiTool;
     use protocol::models::SearchToolCallParams;
+
+    #[test]
+    fn content_items_preserve_code_mode_string_contract() {
+        let text = |text: &str| FunctionCallOutputContentItem::InputText {
+            text: text.to_owned(),
+        };
+        let image = |url: &str| FunctionCallOutputContentItem::InputImage {
+            image_url: url.to_owned(),
+            detail: None,
+        };
+        let cases = [
+            (vec![], ""),
+            (vec![text(""), text("\u{2003}\u{00a0}"), image(" \t\n")], ""),
+            (vec![image(" image ")], " image "),
+            (
+                vec![
+                    text(" first \n"),
+                    text("\u{2003}"),
+                    image(" image "),
+                    text("last\nline"),
+                    image(""),
+                    text(" first \n"),
+                ],
+                " first \n\n image \nlast\nline\n first \n",
+            ),
+        ];
+        for (items, expected) in cases {
+            assert_eq!(
+                content_items_to_code_mode_result(&items),
+                JsonValue::String(expected.to_owned())
+            );
+        }
+    }
+
+    #[test]
+    fn default_code_mode_result_preserves_content_response_contract() {
+        struct ContentResponse(ResponseInputItem);
+
+        impl ToolOutput for ContentResponse {
+            fn success_for_logging(&self) -> bool {
+                true
+            }
+
+            fn to_response_item(&self, _call_id: &str, _payload: &ToolPayload) -> ResponseInputItem {
+                self.0.clone()
+            }
+        }
+
+        let items = vec![
+            FunctionCallOutputContentItem::InputText {
+                text: " first \n".to_owned(),
+            },
+            FunctionCallOutputContentItem::InputImage {
+                image_url: " image ".to_owned(),
+                detail: None,
+            },
+            FunctionCallOutputContentItem::InputText {
+                text: "\u{2003}".to_owned(),
+            },
+        ];
+        let output = FunctionCallOutputPayload {
+            body: FunctionCallOutputBody::ContentItems(items),
+            success: Some(true),
+        };
+        let responses = [
+            ResponseInputItem::FunctionCallOutput {
+                call_id: "function-call".to_owned(),
+                output: output.clone(),
+            },
+            ResponseInputItem::CustomToolCallOutput {
+                call_id: "custom-call".to_owned(),
+                name: None,
+                output,
+            },
+        ];
+        let payload = ToolPayload::Function {
+            arguments: "{}".to_owned(),
+        };
+        for response in responses {
+            let fixture = ContentResponse(response);
+            let result: &dyn ToolOutput = &fixture;
+            assert_eq!(
+                result.code_mode_result(&payload),
+                JsonValue::String(" first \n\n image ".to_owned())
+            );
+        }
+    }
 
     #[test]
     fn json_tool_output_preserves_response_and_hook_contracts() {
