@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- EffectiveSessionConfigOverlay外model最终覆盖per-turn内model（含空String），typed approval_policy另作最终覆盖；当前caller同源不使公开冲突输入contract变identity。保model/provider与约束WARN来源，无明确迁移收益不为一field/setter收窄公共行为；限定NO-GO非恢复E2E。
 - 依赖spawn_task/append重启permit的测试fixture须持真实ThreadService并注入其AgentControl直到abort清理结束；Default的空Weak不具此前提。deferred/leftover两回归已在test-only修复，不能因其旧失败绕过生产permit或把空Weak误称manager先构造后drop。
 - model-observed display登记/消费的response_item_id八variant选择由thread-service events_history唯一持有，经session crate内reexport供capability复用。Some空ID与Unknown operation取ID、其它variant排除保持；不与四operation显示classifier或ID生成match融合。锁/消费时点不变，局部表测试不证明异步恢复E2E。
 - Config显式Web Search来源回归已从未接线旧config_tests.rs原样迁入live workspace_and_profiles；真实loader默认false/base显式Live true及effective Live断言现执行。不据此接整旧monolith或删其它独有测试；不扩大为profile/override/constraint/provider恢复覆盖。

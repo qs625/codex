@@ -44,20 +44,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round146-config-local-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current branch, read-only
-  task_type: bounded_code_health_audit
-  depends_on: round145 installed
-  files: config runtime local projection or test wiring, to be selected
-  base_commit: `7880499c0`
-  status: auditing
-  next_action: prove one ownership or unique regression candidate against
-    complete historical gates, then fixed reviewer candidate challenge.
-  validation: read-only; no source/Cargo/cache operations authorized.
-  commit: none
-
 - id: `round147-manager-fixture-discovery`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

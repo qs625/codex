@@ -995,3 +995,10 @@ TurnMetadataBag私有化不删任何重复authority/转换，只有公共
 Default/Serialize/Clone/Debug能力损失，限定NO-GO。header merge与MCP
 解析输入/时点/fallback不同，不抽薄helper；Round131 workspace退休不重开。
 见round141-turn-metadata-visibility.md，无新职责或contract退休证据不重开。
+
+# Round146 session overlay model priority
+
+EffectiveSessionConfigOverlay外model最终覆盖内model（含空String），
+approval_policy是独立typed最终覆盖。当前caller同源不使public冲突输入
+contract成为identity；一field/setter收益不足以接受行为迁移，局部NO-GO。
+见round146-session-overlay.md；无新职责退休或明确迁移证据不重开。
