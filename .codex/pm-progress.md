@@ -34,6 +34,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `tool-call-json-arguments-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: audit/tool-call-json-arguments
+  task_type: readonly_code_health_audit
+  depends_on: type/error/parser and complete caller evidence
+  files: memory extension_tools, file-subscription tools and tool API direct closure
+  base_commit: `ff12d264d`
+  status: auditing
+  next_action: GO/NO-GO; preserve empty object and two-stage JSON errors
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
+- id: `hook-event-label-authority-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: audit/hook-event-label-authority
+  task_type: readonly_code_health_audit
+  depends_on: type/name contract and full direct caller proof
+  files: TUI hook cell/browser, analytics event labels and type owner
+  base_commit: `ff12d264d`
+  status: auditing
+  next_action: GO/NO-GO for three identical PascalCase projections
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
+- id: `dynamic-tool-spec-deserialization-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: audit/dynamic-tool-spec-deserialization
+  task_type: readonly_code_health_audit
+  depends_on: nominal/wire/schema/converter proof
+  files: app-server-protocol thread, protocol dynamic_tools direct closure
+  base_commit: `ff12d264d`
+  status: auditing
+  next_action: GO/NO-GO without weakening schema or legacy precedence
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
