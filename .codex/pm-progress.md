@@ -29,30 +29,16 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round68-boundary-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev1/dev2/dev3
-  branch: existing owner branches
-  task_type: code_health_audit
-  depends_on: none
-  files: agent/client identity; hooks API adapters; goal service API
-  base_commit: `c13ce4d6d`
-  status: parallel_read_only_audit
-  next_action: identify complete duplicate/unused closures before implementation;
-    preserve identity, hook execution and durable goal/recovery authority.
-  validation: real caller/reexport/test wiring evidence; no runtime checks in audit
-  commit: none
-
-- id: `round67-extension-spawner-delivery`
+- id: `round68-extension-spawner-delivery`
   owner: PM
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
+  depends_on: round67 merge/validation complete; round68 audit closed NO-GO
   files: extension-api retired capabilities/agent/mod and root wiring
   base_commit: `dae9ee587`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk unused API retirement into next complete Capsule;
+  status: preparing_complete_capsule
+  next_action: full producer/candidate check, Done baseline/restart/installed checks;
     current installed7e6abe0c/source18707674a.
   validation: complete fixed review/fmt/all-targets check/app debug PASS;
     no runtime tests/example execution; two public API removals accepted.
