@@ -31,4 +31,21 @@ Update原diff与Some move（含空path）的双newline/Moved to suffix。
 不迁移call/item/turn identity、status、late merge、权限、持久化或恢复。
 新增唯一owner边界测试验证排序/kind/diff，与history真实begin/approval/end
 focused测试共同验证；旧Add为主测试不能冒充全算法边界覆盖。
-实施/review/运行证据待收。
+实现commit `d85261929aac4289ea01885f6d5b6a7546b72e08` 已Git merge。
+严格3文件+85/-45，总净+40，其中生产净-43、测试+83。
+原protocol产品helper完整内容逐字不变；固定reviewer完整Final PASS，
+格式后增量Final PASS均先于Cargo。rustfmt指定三文件skip_children，
+误移baseline guardian reexport已恢复原位置，最终无既有排序churn。
+格式log `/tmp/round64-dev3-format.log`，前diff同前缀
+`before-format.diff`保留，git diff --check PASS。
+
+四项精确测试各1PASS：protocol helper新边界测试（254filtered），
+history turn_state begin、approval及late_turn_items
+reconstructs_declined_exec_and_patch_items（各138filtered）。
+late为历史重建PatchEnd/Exec断言，非实际exec运行覆盖。
+app-server debug PASS1m27s；Cargo全CARGO_INCREMENTAL=0。
+日志 `/tmp/round64-dev3-{helper,begin,approval,late,app-debug}.log`。
+磁盘37→34GiB，无cache/release/CLI/schema或全lib扩测。
+稳定规则已写project-understanding，无新偏好，agent规则无需改动。
+低风险pending_capsule_delivery；当前installed289a3401/source8a894f964，
+不称安装artifact已含本轮共享。无数据迁移/新增监控需求。

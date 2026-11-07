@@ -3,9 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第63轮完整Capsule交付已收口，当前无待交付源码或在途restart。
-第61/62轮connector包装与plugin discovery重复型合计净减76行，
-19tests及两app debug通过，完整安装289a3401。
+第63轮完整Capsule交付已收口，无在途restart。
+第64轮patch-change投影已merge，生产净减43行并补83行边界测试；
+4项精确tests及app debug通过，低风险pending_capsule_delivery。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -29,20 +29,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round64-boundary-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev1/dev2/dev3
-  branch: existing owner branches
-  task_type: code_health_audit
-  depends_on: none
-  files: frontend inspector projections; memory service; thread store/history
-  base_commit: `c810bc1aa`
-  status: dev1_dev2_no_go_dev3_implementation
-  next_action: share existing protocol patch-change helper, retire history copy;
-    fixed review before tests/build, preserve event/durability/recovery boundaries.
-  validation: PM verified identical closure; one new public helper path accepted;
-    frontend/memory limited NO-GO, no running tests yet.
-  commit: none
+- id: `round64-patch-projection-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
+  files: app-server-protocol item_builders/mod, thread-history compat_items
+  base_commit: `4db1c2c68`
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk projection sharing into next complete Capsule;
+    installed289a3401/source8a894f964 remains current.
+  validation: fixed complete/incremental reviews PASS; 4 exact tests and app debug PASS;
+    production-43/tests+83, new public helper accepted, no deps/schema changes.
+  commit: `d85261929aac4289ea01885f6d5b6a7546b72e08`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
