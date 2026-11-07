@@ -11434,16 +11434,12 @@ name = "rollout-trace"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-code-mode-api",
- "http 1.4.0",
  "pretty_assertions",
  "protocol",
  "rollout-trace-api",
  "serde",
  "serde_json",
  "tempfile",
- "tracing",
- "uuid",
 ]
 
 [[package]]
