@@ -574,3 +574,27 @@ clean，历史untracked素材保留，无源码/测试/build/cache/reviewer动�
 
 四新职责组全NO-GO；三路tracked clean、旧素材保留，无源码/测试/build/
 cache/reviewer动作。不新增稳定规则或用户偏好，无安装交付需要。
+
+第二十九轮 skill/plugin展示与render结果（5157880c6）：
+
+- 新审RightPanel skills/plugins CollectionItem叶投影，非整个RightPanel/
+  context parser重审。五字段key/title/summary/meta/detail均渲染，footer
+  counts/rootAliases/描述截断统计有consumer；collapsed摘要与expanded
+  detail是不同展示职责，已共用CollectionRenderer，无平行authority。
+  plugin availability Unknown不能推断enabled。NO-GO；相关静态markup
+  tests仅读，不声称真实click/keyboard覆盖。PM抽查字段渲染闭包。
+- 新审skill-service-api AvailableSkills/AvailableSkillFact/SkillRenderReport：
+  内部预算后结果→protocol fact含typed SkillScope到String真实投影，
+  context-manager instructions只移动两组文本行，非同形DTO。report/
+  warning/structured有startup消费者，API/concrete已经reexport；空skills
+  None、预算/aliases/marker/role/警告时点保持。NO-GO，tests仅静态库存。
+  ToolSuggestDiscoverablePlugin只筛选到marketplace/connector边界即停止，
+  不冒称第二个新模块caller-complete。历史skills发现/缓存/解析不重扫。
+- dev3仅历史筛选：turn_plugin_injection在code-health历史已退休BTreeSet→
+  Vec冗余链（3af55b2bf/canonical2662be873）；当前两个BTreeSet直入renderer，
+  两域输出/顺序/去重/empty仍真实。无新退休证据，不重开，不把有限源码
+  确认说成新完整consumer库存。受保护执行/恢复/诊断域未扩审。
+
+本轮两个新窄边界NO-GO加一路历史筛选停止；三路tracked clean、历史素材
+保留，无源码/测试/build/cache/reviewer动作。无新稳定事实或偏好规则，
+无merge/Capsule事项。后续格式方向需具体新线索，避免重复扫已交付链。

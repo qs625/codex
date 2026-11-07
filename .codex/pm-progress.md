@@ -8,7 +8,7 @@ Review formatter去重已完成完整Capsule安装，无pending交付。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
-第二十八轮四个新窄模块/边界均NO-GO，完整consumer证据已归档；
+第二十九轮两个新窄边界均NO-GO，另一路历史已交付链筛选后停止；
 未改产品、未运行验证，无待交付项。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
@@ -28,45 +28,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round29-renderer-metadata-audit`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/retire-duplicate-root-ids (read-only)
-  task_type: code_health_audit
-  depends_on: historical exclusion screening
-  files: new extension/plugin/skill display view inventory
-  base_commit: `5157880c6`
-  status: auditing
-  next_action: report caller-complete GO/NO-GO
-  validation: source/whole-shape/export/tests inventory only
-  commit: none
-
-- id: `round29-api-metadata-audit`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/network-amendment-authority (read-only)
-  task_type: code_health_audit
-  depends_on: historical exclusion screening
-  files: new skill/plugin adjacent read-only metadata boundary
-  base_commit: `5157880c6`
-  status: auditing
-  next_action: complete duplicate authority or NO-GO evidence
-  validation: source/export/tests inventory only
-  commit: none
-
-- id: `round29-formatting-audit`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/review-formatter-authority (read-only)
-  task_type: code_health_audit
-  depends_on: historical exclusion screening
-  files: new app-server/thread-service formatting helper inventory
-  base_commit: `5157880c6`
-  status: auditing
-  next_action: report caller-complete GO/NO-GO
-  validation: source/export/tests inventory only
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
