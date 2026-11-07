@@ -46,4 +46,5 @@ Minimum sampled free space127727173632 bytes (118.955GiB), all guards passed.
 Fixed reviewer final closeout PASS before owner commit, no source drift.
 Owner commit5bbd87d243b3dc460ace82d03e2ff8312554c65b, two files only, clean.
 PM inspected committed product diff, accepted connected tests and merged by Git.
-Desktop installation pending Round132 complete Capsule delivery.
+Desktop installed-effective through Round132 complete Capsule delivery;
+actual identity and bounded restart evidence in round132-capsule-delivery.md.
