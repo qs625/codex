@@ -35,3 +35,8 @@ tests, external compatibility or dispatch/provider/recovery E2E.
 
 Low-risk pending_capsule_delivery; installed3b1869fd/source327f7b570 does not yet
 include this retirement.
+
+Delivery closeout: round105 full build candidate686743db0 has same content release
+3b1869fd as actual manifest327f7b570; only source metadata differs. Verified
+installed-content-equivalent,pending cleared. Known same-release supervisor_retry
+repeated and recovered; six Done snapshots equal. See round105-capsule-delivery.md.

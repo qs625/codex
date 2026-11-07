@@ -3,8 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第101/102轮三项未消费工具便利API已由第103轮完整Capsule安装生效。
-当前release3b1869fd，实际/候选source327f7b570；第104轮DTO退休已merge待批量交付。
+第104轮DTO退休已由第105轮完整构建验收installed-content-equivalent。
+当前release3b1869fd，实际source327f7b570，候选686743db0仅source metadata不同。
+无待交付源码或在途restart；已知同release supervisor_retry重复并自动恢复。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -18,11 +19,11 @@ Design review PASS never substitutes for explicit user design approval.
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
 remain included in complete signed Capsule3b1869fd, actual source327f7b570.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548650, Launcher22263,
-payload74550, app-server74566. New-release switch has no lastDiagnostic.
-Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round101/102 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round103-capsule-delivery.md`.
+counts exactly. Active /self resumes. Control548655, Launcher22263,
+payload78796, app-server78804. Same-release supervisor_retry/exit0 repeated and recovered.
+Candidate/actual manifest differ only source metadata; all content/launch equal.
+Signature,entrypoint and binary hash PASS. Round104 installed-content-equivalent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round105-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,38 +40,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round105-capsule-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: round104 merged and independently validated
-  files: canonical complete frontend/release producer; no source edits
-  base_commit: `88c47bdb4`
-  status: building
-  next_action: full build, fresh six Done baseline, one /self restart and
-    actual manifest/source/signature/hash/process/control/snapshot verification.
-  validation: round104 two lib checks and app debug passed after actual review;
-    no tests or recovery E2E claim.
-  commit: includes `056184581`
-
-- id: `round104-invocation-metadata-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: refactor/round104-retire-unused-invocation-metadata
-  task_type: bounded_unused_contract_audit
-  depends_on: round103 installed
-  files: ToolInvocationMetadata definition and two public reexports
-  base_commit: `9864e3644`
-  status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule with next low-risk tranche.
-  validation: independent inventory/audit GO, actual Final PASS before two lib
-    locked checks and app debug locked build, all exit0; no tests.
-    PM accepts both public type paths' external source-breaking cost.
-    Preserve ToolCallSource/dispatch, response conversion/diagnostics/recovery.
-  commit: `0561845819990f989d53ceec026af4ab10a9657c` (Git merged)
-  pending_capsule_delivery: true; installed source remains `327f7b570`
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -86,8 +55,8 @@ Evidence: archive round97-disk-and-candidate.md.
     cannot update running Launcher. Defer implementation until coordinated shell
     install/session exit is in scope; no unsigned binary overwrite or half-migration.
   validation: latest same-release full rebuild/restart repeats at
-    2026-11-07T10:28:31.103Z, supervisor_retry/exit-status-0.
-    Control548611/payload2541/app-server2549; six full Done snapshots unchanged,
+    2026-11-07T15:57:41.277Z, supervisor_retry/exit-status-0.
+    Control548655/payload78796/app-server78804; six Done snapshots unchanged,
     active /self automatically resumed. Evidence round67 API archive;
     original root-cause/repeats remain in fixed-writer-verification archive.
   commit: none
@@ -193,7 +162,7 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 第103轮安装前全部dev已同步`327f7b570`并idle；
+- 第105轮安装前全部dev已同步`686743db0`并idle；
   收尾纯文档提交后仅Git快进，无未归档产品改动。
 - dev1 debug cache已清；后续构建前独立评估hydrate，Git同步不恢复缓存。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
