@@ -44,6 +44,48 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round162-protocol-context-test-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: unique_regression_wiring_audit
+  depends_on: round161 installed
+  files: orphan protocol late_turn_items two context tests and live runner
+  base_commit: `a15c1d398`
+  status: auditing
+  next_action: prove two original protocol-specific assertions can move without
+    changing expectations or connecting whole orphan directory.
+  validation: read-only, fixed reviewer challenge; no source/Cargo/cache changes.
+  commit: none
+
+- id: `round163-model-input-api-discovery`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: bounded_api_ownership_audit
+  depends_on: round161 installed
+  files: model-input-api local convenience boundary
+  base_commit: `a15c1d398`
+  status: auditing
+  next_action: prove complete retirement closure against historical image/input
+    gates; preserve diagnostics and provider-neutral input contract.
+  validation: read-only, fixed reviewer challenge; no source/Cargo/cache changes.
+  commit: none
+
+- id: `round164-history-helper-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only
+  task_type: bounded_api_ownership_audit
+  depends_on: round161 installed
+  files: thread-history pure public helper/reexport closure, excluding getters
+  base_commit: `a15c1d398`
+  status: auditing
+  next_action: prove unused capability retirement; preserve builders/reducer and
+    do not reopen completed query inventory or historical NO-GO.
+  validation: read-only, fixed reviewer challenge; no source/Cargo/cache changes.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
