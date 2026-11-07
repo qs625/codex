@@ -454,3 +454,23 @@ panel-global timeline死投影。后端raw breakdown→categories及每run timel
 - MCP曝光算法阈值/Apps排除/Computer Use direct/去重及Option缺省保留；
   仅晋升McpToolExposure重复DTO和完整两字段move投影。McpAppUsageMetadata
   已API唯一，ToolInfo→usage选不同名称并有missing Option语义，非副本。
+
+第二十四轮 sidebar/plugin metadata/template leaf（731559766）：
+
+- plugin config_layers由plugin-service-api唯一持有，service仅reexport；
+  config投影保name/folder/disabled/TOML及precedence，非重复DTO。marketplace
+  add metadata为Git增加实际sparse_paths、Local路径格式转换，并提供时间/
+  revision落盘参数；source/name lookup有不同输入和错误时点。两模块新
+  caller库存均NO-GO，真实read/parse/write错误保留。PM抽查转换与reexport。
+- collaboration-mode-templates四公开const及Bazel exports保持；DEFAULT/PLAN
+  有model-service/TUI消费，EXECUTE/PAIR_PROGRAMMING虽仓内零引用，但无
+  公开API退休证据。模板文本不同，不能合并authority或改provider提示。
+  PM抽查四const及public exports；无测试/build，不能推断仓外consumer。
+- AgentTree label helper有真实leaf显示、title/aria和测试contract，节点字段
+  有consumer，NO-GO。workspace/tree prepass及selection历史结论不重开。
+  仅晋升Chat组无人消费statusClass/updatedAt及专用forest aggregate链；
+  项目summary/count/max、canonical root状态、Chat顺序与导航均保持。
+
+三路始末tracked clean（前端历史untracked素材保留）；上述只读阶段无源码/
+测试/build/cache/reviewer动作。唯一Chat候选另授权实施，不扩大到附带发现
+duplicateRootThreadIds；后者未完成本轮退休验收，不列GO。
