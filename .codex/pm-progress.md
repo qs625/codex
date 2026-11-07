@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第125轮owned单文本移出已由第126轮完整桌面Capsule安装生效。
-当前release30467259，实际/候选source8993c2f5b；无待交付产品提交。
+第127轮无能力插件summary前置筛选已由第128轮完整桌面Capsule安装生效。
+当前releasec7de7b0e，实际/候选sourcebbf57b8ec；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule30467259, actual source8993c2f5b.
+remain included in complete signed Capsulec7de7b0e, actual sourcebbf57b8ec.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548676, Launcher22263,
-payload17535, app-server17543. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548679, Launcher22263,
+payload23274, app-server23285. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round125 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round126-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round127 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round128-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,21 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round127-plugin-summary-eligibility`
-  owner: owner_dev_2
-  checkout: source_workspace-dev-2
-  branch: perf/round127-plugin-summary-eligibility
-  task_type: bounded_allocation_audit
-  depends_on: round126 installed
-  files: plugin-service-api/src/load_outcome.rs::plugin_capability_summary_from_loaded
-  base_commit: `ebaa14bb1`
-  status: pending_capsule_delivery
-  next_action: canonical complete Capsule build, restart and installed verification.
-  validation: fixed reviewer Final PASS; PM accepted actual commit diff.
-    Before/after 13 fixtures passed, API 4 and manager 3 tests passed;
-    app-server debug build passed with linker/future-incompat warnings.
-  commit: `6902097c4`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -80,4 +80,5 @@ Fixed reviewer final closeout PASS before owner commit, no source drift.
 Owner commit 6902097c4c159cac7f0cc191e0d052145de80139; PM inspected committed diff
 and merged using Git. Harness moved unchanged to /tmp/round127-dev2-evidence,
 with full comparison.md, logs, hashes, toolchain and disk samples; not committed.
-Desktop installation pending complete Round128 Capsule delivery.
+Desktop installed-effective through complete Round128 Capsule delivery;
+see round128-capsule-delivery.md for actual identity and verification.
