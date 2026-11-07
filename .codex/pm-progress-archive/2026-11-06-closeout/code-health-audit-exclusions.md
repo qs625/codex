@@ -413,6 +413,8 @@ build/cache改动。PM抽查voice stop字段及terminal environment/header边界
 
 - string/elapsed沿历史Round18/19保留结论停止，仅定位文件/声明；public
   contracts/function-item consumers无新退休证据，不声称本轮caller-complete。
+  Round124补符号索引：utils/string::find_uuids及is_uuid_bytes/is_hex_range
+  候选亦先遵守此public-contract门禁；exact无caller不是新退休事实。
   stream-parser沿Round22/136完整NO-GO停止，不进入parser状态机。
 - template沿Round10保留结论；有限入口核对确认parsed复用与one-shot均
   documented，parse四错/byte offset、render missing/extra/duplicate和
