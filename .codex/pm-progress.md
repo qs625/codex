@@ -35,11 +35,11 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
+  depends_on: round93 complete Capsule build and installed verification
   files: plugin-service transport-client manifest/lock edge and exact targets/features
   base_commit: `3409f5106`
   status: merged_pending_capsule_delivery
-  next_action: include one direct-edge retirement in complete Capsule;
+  next_action: build and activate round93 complete Capsule with direct-edge retirement;
     installed remains1f3dd2ed/source57c989954.
   validation: actual-diff Final PASS before Rust; lib/all-target locked checks and
     app debug PASS. No test/HTTP TLS/recovery or feature equality claim.
