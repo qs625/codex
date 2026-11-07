@@ -466,3 +466,204 @@ impl Drop for UnifiedExecProcess {
         self.terminate();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::UnifiedExecError;
+    use super::UnifiedExecProcess;
+    use codex_exec_server_protocol::ProcessId;
+    use codex_exec_server_protocol::ReadResponse;
+    use codex_exec_server_protocol::WriteResponse;
+    use codex_exec_server_protocol::WriteStatus;
+    use codex_sandboxing_api::SandboxType;
+    use exec_server_api::ExecProcess;
+    use exec_server_api::ExecProcessEventReceiver;
+    use exec_server_api::ExecRuntimeError;
+    use exec_server_api::StartedExecProcess;
+    use futures::FutureExt;
+    use futures::future::BoxFuture;
+    use pretty_assertions::assert_eq;
+    use std::collections::VecDeque;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use tokio::sync::Mutex;
+    use tokio::sync::Notify;
+    use tokio::sync::watch;
+    use tokio::time::Duration;
+
+    struct MockExecProcess {
+        process_id: ProcessId,
+        write_response: WriteResponse,
+        read_responses: Mutex<VecDeque<ReadResponse>>,
+        read_count: AtomicUsize,
+        first_running_read: Notify,
+        wake_tx: watch::Sender<u64>,
+    }
+
+    impl MockExecProcess {
+        fn new(write_status: WriteStatus) -> Self {
+            let (wake_tx, _) = watch::channel(0);
+            Self {
+                process_id: "test-process".to_string().into(),
+                write_response: WriteResponse {
+                    status: write_status,
+                },
+                read_responses: Mutex::new(VecDeque::new()),
+                read_count: AtomicUsize::new(0),
+                first_running_read: Notify::new(),
+                wake_tx,
+            }
+        }
+    }
+
+    impl ExecProcess for MockExecProcess {
+        fn process_id(&self) -> &ProcessId {
+            &self.process_id
+        }
+
+        fn subscribe_wake(&self) -> watch::Receiver<u64> {
+            self.wake_tx.subscribe()
+        }
+
+        fn subscribe_events(&self) -> ExecProcessEventReceiver {
+            ExecProcessEventReceiver::empty()
+        }
+
+        fn read(
+            &self,
+            _after_seq: Option<u64>,
+            _max_bytes: Option<usize>,
+            _wait_ms: Option<u64>,
+        ) -> BoxFuture<'_, Result<ReadResponse, ExecRuntimeError>> {
+            async move {
+                let response =
+                    self.read_responses
+                        .lock()
+                        .await
+                        .pop_front()
+                        .unwrap_or(ReadResponse {
+                            chunks: Vec::new(),
+                            next_seq: 1,
+                            exited: false,
+                            exit_code: None,
+                            closed: false,
+                            failure: None,
+                        });
+                let first = self.read_count.fetch_add(1, Ordering::SeqCst) == 0;
+                if first && !response.exited && !response.closed {
+                    // notify_one retains a permit if the test has not started waiting yet.
+                    self.first_running_read.notify_one();
+                }
+                Ok(response)
+            }
+            .boxed()
+        }
+
+        fn write(&self, _chunk: Vec<u8>) -> BoxFuture<'_, Result<WriteResponse, ExecRuntimeError>> {
+            async move { Ok(self.write_response.clone()) }.boxed()
+        }
+
+        fn terminate(&self) -> BoxFuture<'_, Result<(), ExecRuntimeError>> {
+            async move { Ok(()) }.boxed()
+        }
+    }
+
+    async fn remote_process(write_status: WriteStatus) -> UnifiedExecProcess {
+        UnifiedExecProcess::from_exec_server_started(
+            StartedExecProcess {
+                process: Arc::new(MockExecProcess::new(write_status)),
+            },
+            SandboxType::None,
+        )
+        .await
+        .expect("remote process should start")
+    }
+
+    #[tokio::test]
+    async fn remote_write_unknown_process_marks_process_exited() {
+        let process = remote_process(WriteStatus::UnknownProcess).await;
+        let err = process
+            .write(b"hello")
+            .await
+            .expect_err("expected write failure");
+
+        assert!(matches!(err, UnifiedExecError::WriteToStdin));
+        assert!(process.has_exited());
+        assert!(process.cancellation_token().is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn remote_write_closed_stdin_marks_process_exited() {
+        let process = remote_process(WriteStatus::StdinClosed).await;
+        let err = process
+            .write(b"hello")
+            .await
+            .expect_err("expected write failure");
+
+        assert!(matches!(err, UnifiedExecError::WriteToStdin));
+        assert!(process.has_exited());
+        assert!(process.cancellation_token().is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn fail_and_terminate_preserves_failure_message() {
+        let process = remote_process(WriteStatus::Accepted).await;
+        process.fail_and_terminate("network denied".to_string());
+        process.fail_and_terminate("second failure".to_string());
+
+        assert!(process.has_exited());
+        assert_eq!(
+            process.failure_message(),
+            Some("network denied".to_string())
+        );
+        assert!(process.cancellation_token().is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn remote_process_waits_for_early_exit_event() {
+        // Keep the mock (and therefore its wake sender) alive through process cleanup.
+        let mock = Arc::new(MockExecProcess::new(WriteStatus::Accepted));
+        let started = StartedExecProcess {
+            process: mock.clone(),
+        };
+        let mut constructor = Box::pin(UnifiedExecProcess::from_exec_server_started(
+            started,
+            SandboxType::None,
+        ));
+        let process = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                biased;
+                result = &mut constructor => {
+                    panic!("constructor returned before the running-read handshake: {result:?}");
+                }
+                () = mock.first_running_read.notified() => {}
+            }
+            assert_eq!(mock.read_count.load(Ordering::SeqCst), 1);
+            mock.read_responses.lock().await.push_back(ReadResponse {
+                chunks: Vec::new(),
+                next_seq: 2,
+                exited: true,
+                exit_code: Some(17),
+                closed: true,
+                failure: None,
+            });
+            mock.wake_tx
+                .send(1)
+                .expect("output task still watches wake");
+            constructor
+                .await
+                .expect("remote process should observe early exit")
+        })
+        .await
+        .expect("early-exit handshake and constructor should finish");
+
+        assert!(process.has_exited());
+        assert_eq!(process.exit_code(), Some(17));
+        assert_eq!(mock.read_count.load(Ordering::SeqCst), 2);
+        assert!(process.cancellation_token().is_cancelled());
+        assert_eq!(process.failure_message(), None);
+        drop(process);
+        drop(mock);
+    }
+}
