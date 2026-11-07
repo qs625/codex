@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use codex_config_state::version_for_toml;
 use codex_config_types::ConfigLayerSource;
 use codex_config_types::HookEventsToml;
 use codex_config_types::HookHandlerConfig;
@@ -14,9 +15,6 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginHookSource;
 use serde::Deserialize;
 use serde::Serialize;
-use serde_json::Value as JsonValue;
-use sha2::Digest;
-use sha2::Sha256;
 use toml::Value as TomlValue;
 
 use super::ConfiguredHandler;
@@ -551,38 +549,6 @@ fn command_hook_hash(
     version_for_toml(&value)
 }
 
-fn version_for_toml(value: &TomlValue) -> String {
-    let json = serde_json::to_value(value).unwrap_or(JsonValue::Null);
-    let canonical = canonical_json(&json);
-    let serialized = serde_json::to_vec(&canonical).unwrap_or_default();
-    let mut hasher = Sha256::new();
-    hasher.update(serialized);
-    let hash = hasher.finalize();
-    let hex = hash
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    format!("sha256:{hex}")
-}
-
-fn canonical_json(value: &JsonValue) -> JsonValue {
-    match value {
-        JsonValue::Object(map) => {
-            let mut sorted = serde_json::Map::new();
-            let mut keys = map.keys().cloned().collect::<Vec<_>>();
-            keys.sort();
-            for key in keys {
-                if let Some(val) = map.get(&key) {
-                    sorted.insert(key, canonical_json(val));
-                }
-            }
-            JsonValue::Object(sorted)
-        }
-        JsonValue::Array(items) => JsonValue::Array(items.iter().map(canonical_json).collect()),
-        other => other.clone(),
-    }
-}
-
 fn hook_trust_status(
     is_managed: bool,
     current_hash: &str,
@@ -711,6 +677,22 @@ mod tests {
                 status_message: None,
             }],
         }
+    }
+
+    #[test]
+    fn normalized_command_hook_has_literal_fingerprint() {
+        let group = command_group(Some("original matcher"));
+        // Independent Python sorted compact JSON + SHA256 golden. Optional
+        // None fields are omitted by TOML serialization before JSON conversion.
+        assert_eq!(
+            super::command_hook_hash(
+                HookEventName::PreToolUse,
+                Some("Bash"),
+                &group,
+                group.hooks[0].clone(),
+            ),
+            "sha256:1b0aad5a4c9cbbd6842906f8cb19e89a92f65ff684c9e7ad48abe838ef22c2d6"
+        );
     }
 
     #[test]
