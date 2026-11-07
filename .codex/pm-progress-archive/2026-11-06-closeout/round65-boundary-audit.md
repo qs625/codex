@@ -26,3 +26,23 @@ guardian Execve program替换/补argv仍属原builder，Command原文透传。
 map_notify_on及两边item builder、身份/status/通知/恢复不合并。
 唯一owner补表驱动边界测试，真实history begin/end/guardian重建路径
 focused回归；不称重建覆盖实际exec。实施/review/验证证据待收。
+
+实现 `ce41dbc8db68493923641581a69b0f6b1119cd00` 已Git merge。
+严格3文件+34/-22总净+12，生产净-19/测试+31；原quote/join body及
+private escape逐字一致，仅formatter pub可见性加法。
+固定reviewer完整及格式后增量Final PASS先于Cargo。
+指定三文件rustfmt skip_children；baseline guardian reexport误移已恢复，
+最终无旧排序churn。原log `/tmp/round65-dev3-format.log`与
+`before-format.diff`保留；git diff --check PASS。
+
+Cargo全CARGO_INCREMENTAL=0，四项exact各1PASS：
+protocol quoting（255filtered）、history command_events、
+completion replay、guardian execve重建（各138filtered）。
+新test覆盖空argv/arg、安全ASCII名单、space/tab/Unicode/newline/
+backslash/$/double quote/apostrophe与ordered join精确文本。
+app-server debug PASS32.39s；日志
+`/tmp/round65-dev3-{quoting,command-events,completion,guardian,app-debug}.log`。
+df起止34GiB，无全suite/cache/schema/CLI/release。
+history仅重建展示，非真实exec运行覆盖。
+稳定规则写project-understanding，无新偏好，agent规则无需变动。
+与round64共同进入第66轮完整Capsule交付，安装证据待收。

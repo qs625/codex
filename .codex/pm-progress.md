@@ -4,8 +4,8 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第63轮完整Capsule交付已收口，无在途restart。
-第64轮patch-change投影已merge，生产净减43行并补83行边界测试；
-4项精确tests及app debug通过，低风险pending_capsule_delivery。
+第64/65轮patch-change与command展示投影已merge，生产净减62行，
+补114行边界测试；8项精确tests及两app debug通过，第66轮完整交付中。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -29,35 +29,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round65-boundary-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev1/dev2/dev3
-  branch: existing owner branches
-  task_type: code_health_audit
-  depends_on: none
-  files: frontend event formatting; permission/approval API; history/protocol projections
-  base_commit: `3849a4e8d`
-  status: dev1_dev2_limited_no_go_dev3_implementation
-  next_action: share protocol argv display formatter, retire history quote/join copy;
-    fixed review before validation; preserve security/identity/recovery semantics.
-  validation: caller/test closure inventoried; root helper API addition accepted;
-    other two directions limited NO-GO, no tests yet
-  commit: none
-
-- id: `round64-patch-projection-delivery`
+- id: `round66-projection-capsule-delivery`
   owner: PM
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
+  depends_on: round64/65 merged and validated
   files: app-server-protocol item_builders/mod, thread-history compat_items
   base_commit: `4db1c2c68`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk projection sharing into next complete Capsule;
+  status: preparing_complete_capsule
+  next_action: full producer, candidate validation, Done baseline/restart/installed checks;
     installed289a3401/source8a894f964 remains current.
-  validation: fixed complete/incremental reviews PASS; 4 exact tests and app debug PASS;
-    production-43/tests+83, new public helper accepted, no deps/schema changes.
-  commit: `d85261929aac4289ea01885f6d5b6a7546b72e08`; pending_capsule_delivery
+  validation: fixed complete/incremental reviews PASS; 8 exact tests/two app debug PASS;
+    production-62/tests+114, new public helpers accepted, no deps/schema changes.
+  commit: `d85261929aac4289ea01885f6d5b6a7546b72e08`,
+    `ce41dbc8db68493923641581a69b0f6b1119cd00`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
