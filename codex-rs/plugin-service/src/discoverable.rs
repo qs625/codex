@@ -22,19 +22,6 @@ pub async fn list_tool_suggest_discoverable_plugins(
             disabled_plugin_ids,
         )
         .await
-        .map(|plugins| {
-            plugins
-                .into_iter()
-                .map(|plugin| DiscoverablePluginInfo {
-                    id: plugin.id,
-                    name: plugin.name,
-                    description: plugin.description,
-                    has_skills: plugin.has_skills,
-                    mcp_server_names: plugin.mcp_server_names,
-                    app_connector_ids: plugin.app_connector_ids,
-                })
-                .collect()
-        })
         .map_err(anyhow::Error::msg)
 }
 
