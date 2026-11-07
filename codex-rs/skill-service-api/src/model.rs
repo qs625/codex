@@ -117,19 +117,36 @@ mod skill_interface_tests {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillDependencies {
-    pub tools: Vec<SkillToolDependency>,
-}
+pub use protocol::protocol::SkillDependencies;
+pub use protocol::protocol::SkillToolDependency;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillToolDependency {
-    pub r#type: String,
-    pub value: String,
-    pub description: Option<String>,
-    pub transport: Option<String>,
-    pub command: Option<String>,
-    pub url: Option<String>,
+#[cfg(test)]
+mod skill_dependencies_tests {
+    use super::SkillDependencies;
+    use super::SkillToolDependency;
+
+    #[test]
+    fn skill_dependencies_old_paths_preserve_core_identity_and_eq() {
+        fn require_eq<T: Eq>(value: T) -> T {
+            value
+        }
+        let old_tool = SkillToolDependency {
+            r#type: "env_var".to_string(),
+            value: "TOKEN".to_string(),
+            description: None,
+            transport: None,
+            command: None,
+            url: None,
+        };
+        let core_tool: protocol::protocol::SkillToolDependency = require_eq(old_tool);
+        let old_dependencies = SkillDependencies {
+            tools: vec![core_tool],
+        };
+        let core_dependencies: protocol::protocol::SkillDependencies = require_eq(old_dependencies);
+        let old_again: SkillDependencies = core_dependencies;
+        let old_tool_again: SkillToolDependency = old_again.tools.into_iter().next().unwrap();
+        assert_eq!(old_tool_again.value, "TOKEN");
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
