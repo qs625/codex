@@ -40,6 +40,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round124-unused-uuid-scanner`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: refactor/round124-retire-uuid-scanner
+  task_type: bounded_api_retirement_audit
+  depends_on: round123 installed
+  files: utils/string/src/lib.rs find_uuids and private scanner helpers/tests
+  base_commit: `0884aa1bb`
+  status: auditing
+  next_action: full history/consumer inventory and fixed reviewer; no edits yet.
+  validation: pending; preserve real UUID parsing, sanitizing, markdown and truncation.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
