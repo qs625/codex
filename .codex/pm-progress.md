@@ -46,19 +46,33 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round54-machine-assisted-inventory`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: current branches; read-only
-  task_type: code_health_audit
-  depends_on: prior audits closed; no delivery in flight
-  files: dev1 small-crate module inventory; dev2 large-crate module inventory;
-    dev3 cross-crate duplicate DTO definitions
+- id: `stage1-state-models`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/share-stage1-state-models
+  task_type: behavior_preserving_code_health
+  depends_on: complete canonical Capsule batch
+  files: state model/memories.rs and runtime/api.rs
+  base_commit: `703b267d9`
+  status: merged_pending_capsule_delivery
+  next_action: deliver low-risk shared types in next complete Capsule;
+    installed remains4b1b1c5c/source dc52a6f05.
+  validation: complete+format reviews PASS; state5/storage4 tests and app debug PASS
+  commit: `5acce455e` merged; pending_capsule_delivery
+
+- id: `orphan-test-coverage-assessment`
+  owner: PM queue
+  checkout: none until assigned
+  branch: none
+  task_type: test_coverage_audit
+  depends_on: bounded contract and owning API assessment before implementation
+  files: command-service/unified_exec/unified_exec_process_tests.rs;
+    memory-service/write/startup_tests.rs
   base_commit: `8cc120327`
-  status: audit_in_progress
-  next_action: use read-only inventory to locate new candidates, then prove
-    module/caller/test/contract facts; no Cargo/cache/reviewer during audit.
-  validation: pending; search matches alone do not prove dead or equivalent code
+  status: queued_evidence
+  next_action: assess historical exec4/memory4 assertions and live alternatives;
+    no direct deletion authorized. Full machine inventory limits archived.
+  validation: no runtime validation yet; unconnected file facts statically checked
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

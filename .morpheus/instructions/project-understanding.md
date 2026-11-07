@@ -46,6 +46,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Shell environment算法及测试由protocol::shell_environment持有，thread-service未接线exec_env_tests已退休；独有历史断言迁回真实owner，Windows测试保cfg不重复已有PATHEXT缺省断言。删除orphan不能把未执行测试算作通过，也不能丢独有覆盖意图。
+- Stage1Output/Stage1JobClaim由state-api唯一定义，state model/root保公开reexport，runtime trait桥直接传原Vec/借原slice；不重建同型DTO或clone payload。Row SQL解码与错误仍归state，Stage1StartupClaimParams借用/拥有边界及租约、选集、水位、事务和恢复职责不随类型共享改变。
 - McpToolCallOutcome由mcp-service-api唯一定义，mcp-service保旧公开reexport，flow直接返回该型、service不重建两字段DTO；ApprovedMcpToolCallOutcome仍是独立执行阶段，真实错误/approval/event/auth与async时点保持。
 - MCP启动输入由mcp-service-api::McpConnectionRuntimeStartRequest持有，真实factory/service与session bootstrap/refresh直接使用；无consumer的concrete McpConnectionStartParams及start_mcp_connection_runtime便利入口已退休，不重建参数镜像。根模块private imports可能被child经crate路径消费，删除前须核显式/分组/alias及测试接线；McpAuthStatusEntry仍保原root import。
 - PluginLoadOutcome的有效skill roots由既有effective_plugin_skill_roots唯一投影，保active过滤、共享path首plugin_id获胜与path排序；无consumer的EffectiveSkillRoots trait及仅测试使用的path-only方法已退休，不重建兼容镜像。测试直接断言真实PluginSkillRoot，真实for_config与load/cache职责保持。
