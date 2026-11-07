@@ -705,3 +705,27 @@ reviewer动作。两GO另授权实施，config owner idle；本轮为新具体�
 只读阶段三路tracked clean、旧素材保持，无Cargo/fmt/test/cache/reviewer；
 两GO已明确授权实现，review先于验证，容量窗口由PM串行调度。PM未把
 静态同文或编译当作安全/恢复E2E。无新增用户偏好；稳定规则待最终验收写入。
+
+第三十五轮fingerprint/quoted scalar/token percentage（d9acfabbc）：
+
+- hooks与config-state的version_for_toml+canonical_json同nominal TOML/
+  JSON及workspace sha2依赖，完整同体。晋升hooks复用config-state既有pub
+  authority，删完整双函数簇/独占imports与hooks sha2依赖，接受一个
+  hooks→config-state生产边并核实实际传递闭包增量；不引heavy config-service。
+  原to_value→Null/canonical sorted keys/array order/to_vec→default/sha256
+  小写hex前缀保持。command_hook_hash normalization及env替换前时点不动；
+  trust hash字节需独立literal golden，不能用重信任掩盖变化。
+- frontmatter六private quote helpers确同std算法与line错误，但无适当既有
+  shared primitive owner；选domain新增两域依赖，放config-types则扩大
+  schema crate解析职责，另建crate/框架成本不足。NO-GO。各caller
+  starts_with前提、JSON解码前trailing验证、list separator及workflow独立
+  错误保持。直接tests缺unterminated/UTF8完整证明，本轮未运行。
+- token percentage两方法同12000 baseline/raw total/f64 round，但TUI与
+  protocol不同nominal。owner建议只构造临时protocol TokenUsage填total、
+  其余Default再调用；PM拒绝该GO：为约10行算术新增wire完整型读取范围
+  的隐含耦合，缺自然scalar入口；不为微型共享新增公共helper。最终NO-GO。
+  三TUI直接caller及view/wire/Display、unknown-window行为保持，未改预算/
+  auto compact；原极端i64算术不借机改饱和分支。
+
+三路只读阶段tracked clean、历史素材保持，无Cargo/fmt/test/cache/reviewer；
+仅fingerprint另行明确授权四文件实现，review先于验证。两NO-GO owner idle。
