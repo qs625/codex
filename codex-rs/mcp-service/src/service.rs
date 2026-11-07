@@ -678,7 +678,7 @@ impl McpServiceApi for McpService {
         };
         Box::pin(async move {
             let thread_id = host.session.conversation_id().to_string();
-            let outcome = handle_mcp_tool_call(
+            handle_mcp_tool_call(
                 &host,
                 McpToolCallContext {
                     thread_id,
@@ -695,11 +695,7 @@ impl McpServiceApi for McpService {
                     approval_policy: host.turn_view().approval_policy(),
                 },
             )
-            .await;
-            McpToolCallOutcome {
-                result: outcome.result,
-                tool_input: outcome.tool_input,
-            }
+            .await
         })
     }
 
