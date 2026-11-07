@@ -142,10 +142,112 @@ fn provider_account_from_auth(
 
 #[cfg(test)]
 mod tests {
+    use base64::Engine;
     use codex_auth_types::AuthMode;
     use pretty_assertions::assert_eq;
 
     use super::*;
+
+    #[tokio::test]
+    async fn account_projection_uses_stored_chatgpt_metadata() {
+        for mode in ["chatgpt", "chatgptAuthTokens"] {
+            for (email, plan) in [
+                (Some("person@example.com"), Some("plus")),
+                (Some("person@example.com"), None),
+                (None, Some("plus")),
+            ] {
+                let home = tempfile::tempdir().expect("auth home");
+                let claims = serde_json::json!({
+                    "email": email,
+                    "https://api.openai.com/auth": { "chatgpt_plan_type": plan }
+                });
+                let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .encode(serde_json::to_vec(&claims).expect("claims"));
+                std::fs::write(
+                    home.path().join("auth.json"),
+                    serde_json::to_vec(&serde_json::json!({
+                        "auth_mode": mode,
+                        "tokens": {
+                            "id_token": format!("header.{payload}.signature"),
+                            "access_token": "access",
+                            "refresh_token": "refresh",
+                            "account_id": "account"
+                        }
+                    }))
+                    .expect("auth json"),
+                )
+                .expect("write auth");
+                let auth = CodexAuth::from_auth_storage(
+                    home.path(),
+                    crate::AuthCredentialsStoreMode::File,
+                    None,
+                )
+                .await
+                .expect("read auth")
+                .expect("stored auth");
+                assert_eq!(
+                    auth.is_external_chatgpt_tokens(),
+                    mode == "chatgptAuthTokens"
+                );
+                let expected = match email {
+                    Some(email) => Ok(Some(ProviderAccount::Chatgpt {
+                        email: email.to_string(),
+                        plan_type: if plan.is_some() {
+                            protocol::account::PlanType::Plus
+                        } else {
+                            protocol::account::PlanType::Unknown
+                        },
+                    })),
+                    None => Err(ProviderAccountError::MissingChatgptAccountDetails),
+                };
+                let manager =
+                    model_provider_auth_manager(Some(AuthManager::from_auth_for_testing(auth)))
+                        .expect("adapter");
+                assert_eq!(manager.account(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn model_provider_auth_manager_preserves_absence_and_missing_account_details() {
+        assert!(model_provider_auth_manager(None).is_none());
+        let auth = CodexAuth::create_dummy_chatgpt_auth_for_testing();
+        assert_eq!(
+            provider_account_from_auth(&auth),
+            Err(ProviderAccountError::MissingChatgptAccountDetails)
+        );
+        let manager = model_provider_auth_manager(Some(AuthManager::from_auth_for_testing(auth)))
+            .expect("auth manager should adapt");
+        assert_eq!(
+            manager.account(),
+            Err(ProviderAccountError::MissingChatgptAccountDetails)
+        );
+        assert!(manager.current_auth_uses_codex_backend());
+        let recovery = manager.unauthorized_recovery().expect("recovery adapter");
+        assert!(!recovery.mode_name().is_empty());
+    }
+
+    #[test]
+    fn recovery_error_projection_preserves_classification_and_payload() {
+        let permanent = crate::auth::RefreshTokenFailedError::new(
+            crate::auth::RefreshTokenFailedReason::Revoked,
+            "revoked detail",
+        );
+        match map_recovery_error(RefreshTokenError::Permanent(permanent.clone())) {
+            ModelProviderAuthRecoveryError::Permanent(actual) => assert_eq!(actual, permanent),
+            other => panic!("unexpected classification: {other:?}"),
+        }
+        match map_recovery_error(RefreshTokenError::Transient(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "temporary detail",
+        ))) {
+            ModelProviderAuthRecoveryError::Transient(actual) => {
+                assert_eq!(actual.kind(), std::io::ErrorKind::TimedOut);
+                assert_eq!(actual.to_string(), "temporary detail");
+            }
+            other => panic!("unexpected classification: {other:?}"),
+        }
+    }
 
     #[test]
     fn model_provider_auth_manager_adapts_api_key_auth() {

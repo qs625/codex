@@ -24,7 +24,7 @@ transport-client = { workspace = true }
 transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
 codex-feedback-api = { workspace = true }
-codex-login = { workspace = true }
+codex-login = { workspace = true, features = ["model-provider-auth"] }
 codex-realtime = { workspace = true }
 codex-collaboration-mode-templates = { workspace = true }
 codex-otel = { workspace = true }
