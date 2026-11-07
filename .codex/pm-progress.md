@@ -33,6 +33,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round33-tool-name-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/shared-shell-detection (read-only)
+  task_type: code_health_audit
+  depends_on: current exact-body and historical screening
+  files: thread-service tool_output_utils and tool-service output
+  base_commit: `7c9312069`
+  status: auditing
+  next_action: verify complete caller and type/helper parity
+  validation: source/export/tests inventory only
+  commit: none
+
+- id: `round33-plugin-mentions-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/external-agent-rewrite-authority (read-only)
+  task_type: code_health_audit
+  depends_on: current exact-body and historical screening
+  files: thread-service turn_plugin_mentions and plugin-service mentions
+  base_commit: `7c9312069`
+  status: auditing
+  next_action: verify reuse without discovery/loading changes
+  validation: source/export/tests inventory only
+  commit: none
+
+- id: `round33-mcp-schema-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/user-message-preview-authority (read-only)
+  task_type: code_health_audit
+  depends_on: current exact-body and historical screening
+  files: tool-service mcp_tool and code-mode-api result schema
+  base_commit: `7c9312069`
+  status: auditing
+  next_action: verify full schema equivalence and authority boundary
+  validation: source/export/tests inventory only
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
