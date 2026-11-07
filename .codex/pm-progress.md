@@ -51,10 +51,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed Final PASS then PM Cargo window
   files: plugin-service manager/loader; inline tests
   base_commit: `916751170`
-  status: implementation_in_progress
-  next_action: loader owns map parsing, remove manager helper; retain public stack wrapper
-  validation: warning target/source relocation accepted and must be archived; zero public API/deps
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule after environment adapter validation
+  validation: Final PASS; 5tests/plugin check/app debug PASS; warning target relocation archived
+  commit: `075e9a6aa` merged; pending_capsule_delivery
 
 - id: `environment-request-adapter`
   owner: `owner_dev_2`
@@ -64,9 +64,9 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed Final PASS then PM Cargo window
   files: request_processors parent, turn processor, thread ops/start
   base_commit: `916751170`
-  status: implementation_in_progress
-  next_action: parent private helper holds full conversion+runtime validation; delete two methods
-  validation: None/Some empty/field order and typed error gates must remain; 12GiB free
+  status: validation_in_progress
+  next_action: second Cargo window; inline+three integration tests and app debug
+  validation: complete review PASS; None/Some empty/typed errors preserved; dev1 debug cache reclaimed, 64GiB free
   commit: none
 
 - id: `workspace-plugin-gate-wrapper`

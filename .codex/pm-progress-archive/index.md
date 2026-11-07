@@ -79,3 +79,4 @@
 - [2026-11-06-closeout/azure-env-popup-authorities.md](2026-11-06-closeout/azure-env-popup-authorities.md)：第四十一轮Azure/env/popup重复authority退休、验证与交付状态。
 - [2026-11-06-closeout/config-orphans-plugin-description.md](2026-11-06-closeout/config-orphans-plugin-description.md)：第四十二轮config未接线副本与plugin description重复投影退休。
 - [2026-11-06-closeout/config-test-ownership.md](2026-11-06-closeout/config-test-ownership.md)：第四十四轮state测试副本退休与三项merge typed断言执行恢复。
+- [2026-11-06-closeout/plugin-config-environment-adapters.md](2026-11-06-closeout/plugin-config-environment-adapters.md)：第四十五轮plugin配置解析与environment请求校验编排去重，诊断归属与验证证据。
