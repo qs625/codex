@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- model-observed display登记/消费的response_item_id八variant选择由thread-service events_history唯一持有，经session crate内reexport供capability复用。Some空ID与Unknown operation取ID、其它variant排除保持；不与四operation显示classifier或ID生成match融合。锁/消费时点不变，局部表测试不证明异步恢复E2E。
 - Config显式Web Search来源回归已从未接线旧config_tests.rs原样迁入live workspace_and_profiles；真实loader默认false/base显式Live true及effective Live断言现执行。不据此接整旧monolith或删其它独有测试；不扩大为profile/override/constraint/provider恢复覆盖。
 - network-proxy无consumer的thiserror直接依赖边已退休；API约束/HostPort手写Display/Error、concrete Rama BoxError/OpaqueError→anyhow与io source诊断保持，真实derive owner仍保thiserror。仅直接edge收窄，不推导最终features等价、包不再构建或网络/TLS/恢复覆盖。
 - connectors concrete无consumer的tracing直接依赖已退休；真实directory_cache read/parse WARN及default tracing请求继续归必选connectors-api，不恢复冗余edge。目录/HTTP/auth/visibility/cache/ready与slug职责保持；不推导日志消失、少编译包、最终统一features等价或运行时收益。

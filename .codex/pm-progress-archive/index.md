@@ -170,3 +170,4 @@
 - [2026-11-06-closeout/round140-capsule-delivery.md](2026-11-06-closeout/round140-capsule-delivery.md)：两项完整Capsule批量安装生效，实际manifest/签名/进程链及六Done快照通过。
 - [2026-11-06-closeout/round141-turn-metadata-visibility.md](2026-11-06-closeout/round141-turn-metadata-visibility.md)：局部visibility与解析职责NO-GO，无净职责收益，不接受公共能力损失；无实现或测试执行。
 - [2026-11-06-closeout/round143-config-test-wiring.md](2026-11-06-closeout/round143-config-test-wiring.md)：原样恢复独有Web Search loader测试接线，1+7测试及app debug通过，已Git合并，纯测试无需重启。
+- [2026-11-06-closeout/round142-observed-item-id.md](2026-11-06-closeout/round142-observed-item-id.md)：登记/消费共享唯一八variant借用ID选择，3测试/app debug通过，2既有失败经base复现，已合并待Capsule。

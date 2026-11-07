@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第138/139轮两条冗余直接依赖已由第140轮完整桌面Capsule安装生效。
-当前releaseb72900bb，实际/候选sourcef4b9f19a5；无待交付产品提交。
+当前releaseb72900bb，实际/候选sourcef4b9f19a5；Round142已合并待批量交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -67,20 +67,13 @@ Evidence: archive round97-disk-and-candidate.md.
   files: thread-service session/events_history.rs, session/mod.rs,
     session_capability.rs, session/tests/context_and_history.rs
   base_commit: `182d59bea`
-  status: baseline_failure_investigation
-  next_action: preserve full four-file diff and hashes, temporarily restore exact
-    base files for one failed regression rerun, then restore and reviewer-verify.
-  validation: owner/reviewer candidate GO and PM source inspection.
-    Preserve eight variants, optional/empty IDs, Unknown operation, other
-    variants excluded, registration/consumption ordering and locks.
-    Direct table and three consumed-time regressions plus locked app debug.
-    Actual review PASS; initial test compile E0599 fixed with incremental review.
-    Retry direct table 1 passed; deferred-command test 1 failed with
-    thread manager dropped. Remaining tests/build not yet run.
-    Deferred and leftover baseline reruns reproduce their respective errors;
-    baseline pending-event/Unknown each pass. Changed final validation pending.
-    dev3 pending_sync_from_main while this isolated task is active.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch low-risk pure getter sharing in next complete Capsule.
+  validation: fixed reviewer final PASS; PM full diff and reports inspected.
+    Direct/pending/Unknown each pass and app debug exit0.
+    Deferred/leftover each fail on exact base and changed, not counted PASS;
+    independent Round144 owns diagnosis. Complete evidence archived.
+  commit: `983ea5e94137bd06bd5c191a406af05a97d29f80`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
