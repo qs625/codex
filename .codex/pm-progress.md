@@ -43,16 +43,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round101-tool-config-api-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: fixed dev2; read-only audit
+  branch: round101 branch in fixed dev2
   task_type: bounded_api_retirement_audit
   depends_on: round100 installed and closed
-  files: tool-config public convenience API; exact closure pending evidence
+  files: tool-config/src/{image_detail.rs,lib.rs,tool_config.rs}
   base_commit: `c8a52e305`
-  status: auditing
-  next_action: gate exact candidates against full archive/exclusions, inventory
-    at most two local closures and obtain fixed independent review.
-  validation: no edits/Rust/cache; retain capability/request/output distinctions,
-    real validation, feature gates and provider-neutral contracts.
+  status: implementing
+  next_action: delete unused normalize_output_image_detail and reexport plus
+    for_code_mode_nested_tools; actual diff Final PASS before serial lib checks
+    for tool-config/tool-service and app debug locked build.
+  validation: owner/fixed reviewer audit GO; PM accepts external Rust source
+    breaking API retirement. Strict3 files/19 deletions; no cache hydration.
+    Retain capability/request/output distinctions, flags, Clone and real gates.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
