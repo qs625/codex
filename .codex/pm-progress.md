@@ -5,13 +5,13 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
-第三十一轮TUI strict parser/network pattern去重及独立resume编译修复已merge，
-pending_capsule_delivery，当前installed尚未包含这些提交。
+第三十一轮network pattern已完整Capsule安装，无桌面pending交付；
+TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
 第三十轮voiceInput新完整库存NO-GO，其余四线索历史门禁停止；
-该历史审计阶段未改产品/运行验证；当前待交付差距见第三十一轮队列。
+该历史审计阶段未改产品/运行验证；第三十一轮交付证据另行归档。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
@@ -20,58 +20,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 625c6382, source ff590b7da.
+remain included in complete signed Capsule 7e9a9f0a, source 0c1803911.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548558, Launcher 22263,
-payload 54857, app-server 54878, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/review-formatter-authority.md`.
+counts exactly. Active /self resumes. Control 548561, Launcher 22263,
+payload 66323, app-server 66331, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/network-tui-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `tui-linked-mention-parser`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/tui-linked-mention-parser
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer PASS before validation
-  files: tui mention_codec.rs and chatwidget/skills.rs plus inline tests
-  base_commit: `865e683b9`
-  status: pending_capsule_delivery
-  next_action: batch full canonical Capsule and installed verification
-  validation: review PASS; codec5/skills1/plugin1/API6/CLI build PASS;
-    ENOSPC and E0063 recovery logged, no full TUI suite
-  commit: `4e425819a`
-
-- id: `tui-resume-provenance-compile-fix`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/tui-linked-mention-parser (separate commit)
-  task_type: compile_fix
-  depends_on: fixed reviewer PASS
-  files: tui/resume_picker/transcript.rs
-  base_commit: `865e683b9`
-  status: pending_capsule_delivery
-  next_action: deliver with parser/network batch
-  validation: independent review PASS; transcript5/CLI build PASS;
-    no new Some-provenance dynamic assertion, original Option cloned
-  commit: `a2467dc39`
-
-- id: `network-pattern-authority`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/network-pattern-authority
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer PASS before validation
-  files: network-proxy-api lib.rs and network-proxy state.rs/policy.rs
-  base_commit: `865e683b9`
-  status: pending_capsule_delivery
-  next_action: batch full canonical Capsule and installed verification
-  validation: review PASS; API13/proxy57/checks/debug app-server PASS;
-    exact outputs/typed first error/order covered, no network E2E claim
-  commit: `4617913b1`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

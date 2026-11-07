@@ -1,7 +1,8 @@
 # Network/TUI authority cleanup
 
-2026-11-07 merged, pending_capsule_delivery. Installed625c6382 precedes this
-batch. Continuous goal active. Both owners based on865e683b9; independent fixed
+2026-11-07 network desktop installed-effective; TUI source merged/CLI debug
+validated, no independent CLI installation claimed. Continuous goal active.
+Both owners based on865e683b9; independent fixed
 reviewers Final PASS before validation. PM integrated using Git merge.
 
 ## Network
@@ -68,3 +69,28 @@ Stable rules persisted. Config helpers rejected despite exact-body match:
 alias-aware config-state merge is not raw overlay; adding cross-domain helper
 surface alone did not justify sharing. Full round31 evidence in exclusions.
 Untracked user/design assets preserved; no owner release/restart.
+
+## Desktop installed-effective closeout
+
+Canonical complete producer PASS from source
+`0c18039118206695cd585165a8219433fc354d65`, release
+`sha256:7e9a9f0a63b124f12e93042b67a922d4a266f421d78e6fb27eab968a2c8c78a4`.
+Candidate/installed deep-strict codesign PASS. Manifest app-server hash equals
+actual `58ce996275bd00e13a042da124c6f07358eae8d050f56ad3e0d862762b943f9b`.
+No extra cleanup/ENOSPC during canonical production.
+
+One complete restart: control548561 current/selected/directChild same release,
+no lastDiagnostic; Launcher22263 → payload66323 → app-server66331.
+Active /self resumed. Restart tool aborted at process handoff; subsequent checks
+establish successful delivery. Six owner/reviewer complete snapshots and
+task_started/user_message/turn_aborted counts JSON-identical. Baseline followed
+final receipts; no owner/reviewer followup during delivery. No test repetition.
+
+Evidence `/tmp/morpheus-network-tui-{capsule,before,after,control}.json` and
+`/tmp/morpheus-network-tui-processes.txt`.
+Manifest has no file entry ending /codex: desktop Capsule delivers app-server
+network changes, not an independently installed CLI/TUI executable. TUI changes
+remain source-integrated and debug CLI validated; no CLI release installation
+was requested or claimed. Capsule source commit includes those source changes,
+which alone is not proof of TUI executable delivery. Existing coverage limits
+above remain; installed verification is not live network socket E2E.

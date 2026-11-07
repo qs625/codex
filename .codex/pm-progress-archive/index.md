@@ -1,6 +1,6 @@
 # PM Progress Archive Index
 
-- [Network/TUI authority cleanup](2026-11-06-closeout/network-tui-authority.md): two complete duplicate clusters and separate TUI compile repair;88 tests, debug builds and exact ENOSPC recovery; pending Capsule.
+- [Network/TUI authority cleanup](2026-11-06-closeout/network-tui-authority.md):88 tests, two duplicate clusters and separate compile repair; network desktop Capsule installed/six Done unchanged, TUI source/debug CLI validated; exact ENOSPC recovery retained.
 
 - [Review formatter authority](2026-11-06-closeout/review-formatter-authority.md): full duplicate retired, four text tests and existing event smoke, debug ENOSPC recovery; complete Capsule installed, six Done unchanged.
 
