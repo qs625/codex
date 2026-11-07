@@ -45,6 +45,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- ToolName的flat文本投影由protocol类型的to_flat_name唯一持有：无namespace借用name，有namespace（含空串）返回Owned并直接拼接，不补分隔符。Display保留直接formatter；临时tool_name结果跨后续执行前立即into_owned，不重建两份helper。
+- Explicit plugin mention collector由skill-service-api既有injection边界唯一持有，plugin-service保旧公开re-export，thread直接复用。保持原sigil/path/case规则、输入capability顺序、重复capability和whole-value clone；不为共享新增thread到plugin-service生产依赖或skill/plugin API循环。
 - Shell路径分类算法由shell-utils唯一持有，thread-service仅保五分支nominal类型转换；runtime ShellType的serde/inherent方法和执行/fallback职责不移入utility。精确名称/file_stem递归、大小写和非UTF8语义保持。
 - External agent术语重写由external-agent-migration::rewrite_external_agent_terms唯一持有，app-server导入复用；原CLAUDE.md→AGENTS.md、五词顺序与Codex输出保持，不把通用search helper公开或改变文件skip/read/write边界。
 - UserMessageEvent的preview/prefix-strip由state纯helper唯一持有，thread-store复用；文本优先、首USER_MESSAGE_BEGIN截取和Image占位保持。两边标题eligibility/normalization、first-preview条件及patch/SQLite/恢复仍各归原owner，不因纯helper合并移动时点。
