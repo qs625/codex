@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Sandbox/login authority](2026-11-06-closeout/sandbox-login-authority.md): round36 selection and adapter ownership, review and focused validation evidence.
+
 - [TOML fingerprint authority](2026-11-06-closeout/toml-fingerprint-authority.md): round35 algorithm ownership, dependency cost and literal/trust validation evidence.
 
 - [Network/ContentItem projection authority](2026-11-06-closeout/network-content-projection-authority.md): round34 bounded scope, review, capacity recovery and validation evidence.

@@ -50,13 +50,15 @@ build. Target hydration must not overlay an existing target:
    cargo clean --manifest-path codex-rs/Cargo.toml
    ```
 
-2. From the destination checkout root, run:
+2. Run with both Cargo workspace paths explicit:
 
    ```bash
-   cargo cow hydrate --source /Users/bytedance/.morpheus/source_workspace/codex-rs
+   cargo cow hydrate \
+     --source /Users/bytedance/.morpheus/source_workspace/codex-rs \
+     --destination <dev-checkout>/codex-rs
    ```
 
-The source and destination must be the `codex-rs` Cargo workspaces, not their outer Git roots. When specifying the destination explicitly, use:
+The source and destination must be the `codex-rs` Cargo workspaces, not their outer Git roots. Omitting `--destination` while running from the outer checkout root makes cargo-cow look for a nonexistent root Cargo.toml. For example:
 
 ```bash
 cargo cow hydrate \
