@@ -55,14 +55,66 @@ pub struct SkillPolicy {
     pub products: Vec<Product>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillInterface {
-    pub display_name: Option<String>,
-    pub short_description: Option<String>,
-    pub icon_small: Option<AbsolutePathBuf>,
-    pub icon_large: Option<AbsolutePathBuf>,
-    pub brand_color: Option<String>,
-    pub default_prompt: Option<String>,
+pub use plugin_service_api::SkillInterface;
+
+#[cfg(test)]
+mod skill_interface_tests {
+    use super::SkillInterface;
+    use codex_utils_absolute_path::AbsolutePathBuf;
+    use serde_json::json;
+
+    #[test]
+    fn skill_interface_old_path_preserves_shared_identity_and_eq() {
+        fn require_eq<T: Eq>(value: T) -> T {
+            value
+        }
+        let shared = plugin_service_api::SkillInterface {
+            display_name: Some("Display".to_string()),
+            short_description: Some("Short".to_string()),
+            icon_small: None,
+            icon_large: None,
+            brand_color: None,
+            default_prompt: None,
+        };
+        let old_path: SkillInterface = require_eq(shared.clone());
+        let shared_again: plugin_service_api::SkillInterface = old_path;
+        assert_eq!(shared_again, shared);
+    }
+
+    #[test]
+    fn skill_interface_preserves_literal_camel_case_contract() {
+        let small = AbsolutePathBuf::try_from(std::env::temp_dir().join("small.png")).unwrap();
+        let large = AbsolutePathBuf::try_from(std::env::temp_dir().join("large.png")).unwrap();
+        let literal = json!({
+            "displayName": "Display",
+            "shortDescription": "Short",
+            "iconSmall": small,
+            "iconLarge": large,
+            "brandColor": "#123456",
+            "defaultPrompt": "Prompt",
+        });
+        let value: SkillInterface = serde_json::from_value(literal.clone()).unwrap();
+        assert_eq!(value.display_name.as_deref(), Some("Display"));
+        assert_eq!(value.short_description.as_deref(), Some("Short"));
+        assert_eq!(value.icon_small, Some(small));
+        assert_eq!(value.icon_large, Some(large));
+        assert_eq!(value.brand_color.as_deref(), Some("#123456"));
+        assert_eq!(value.default_prompt.as_deref(), Some("Prompt"));
+        assert_eq!(serde_json::to_value(value).unwrap(), literal);
+
+        let nulls = json!({
+            "displayName": null,
+            "shortDescription": null,
+            "iconSmall": null,
+            "iconLarge": null,
+            "brandColor": null,
+            "defaultPrompt": null,
+        });
+        for input in [json!({}), nulls.clone()] {
+            let value: SkillInterface = serde_json::from_value(input).unwrap();
+            assert_eq!(serde_json::to_value(value).unwrap(), nulls);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

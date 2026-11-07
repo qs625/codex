@@ -254,16 +254,7 @@ fn skills_to_info(
                 name: skill.name.clone(),
                 description: skill.description.clone(),
                 short_description: skill.short_description.clone(),
-                interface: skill.interface.clone().map(|interface| {
-                    app_server_protocol::SkillInterface {
-                        display_name: interface.display_name,
-                        short_description: interface.short_description,
-                        icon_small: interface.icon_small,
-                        icon_large: interface.icon_large,
-                        brand_color: interface.brand_color,
-                        default_prompt: interface.default_prompt,
-                    }
-                }),
+                interface: skill.interface.clone(),
                 dependencies: skill.dependencies.clone().map(|dependencies| {
                     app_server_protocol::SkillDependencies {
                         tools: dependencies
@@ -854,6 +845,43 @@ impl CatalogRequestProcessor {
 mod tests {
     use super::*;
     use thread_service::config::ConfigBuilder;
+
+    #[test]
+    fn skills_to_info_preserves_interface_presence_and_fields() {
+        let path = AbsolutePathBuf::try_from(std::env::temp_dir().join("SKILL.md")).unwrap();
+        let full = app_server_protocol::SkillInterface {
+            display_name: Some("Display".to_string()),
+            short_description: Some("Short".to_string()),
+            icon_small: Some(path.clone()),
+            icon_large: Some(path.clone()),
+            brand_color: Some("#123456".to_string()),
+            default_prompt: Some("Prompt".to_string()),
+        };
+        let empty = app_server_protocol::SkillInterface {
+            display_name: None,
+            short_description: None,
+            icon_small: None,
+            icon_large: None,
+            brand_color: None,
+            default_prompt: None,
+        };
+        for interface in [None, Some(empty), Some(full)] {
+            let skill = SkillMetadata {
+                name: "skill".to_string(),
+                description: "description".to_string(),
+                short_description: None,
+                interface: interface.clone(),
+                dependencies: None,
+                policy: None,
+                path_to_skills_md: path.clone(),
+                scope: protocol::protocol::SkillScope::User,
+                plugin_id: None,
+            };
+            let projected = skills_to_info(&[skill], &HashSet::new());
+            assert_eq!(projected.len(), 1);
+            assert_eq!(projected[0].interface, interface);
+        }
+    }
 
     fn runtime_capabilities() -> thread_service_api::ThreadProviderRuntimeCapabilities {
         thread_service_api::ThreadProviderRuntimeCapabilities {

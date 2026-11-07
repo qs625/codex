@@ -20,7 +20,6 @@ use codex_features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::mention_syntax::TOOL_MENTION_SIGIL;
 use skill_service::model::SkillDependencies;
-use skill_service::model::SkillInterface;
 use skill_service::model::SkillMetadata;
 use skill_service::model::SkillToolDependency;
 
@@ -216,14 +215,7 @@ fn protocol_skill_to_core(skill: &ProtocolSkillMetadata) -> Option<SkillMetadata
         name: skill.name.clone(),
         description: skill.description.clone(),
         short_description: skill.short_description.clone(),
-        interface: skill.interface.clone().map(|interface| SkillInterface {
-            display_name: interface.display_name,
-            short_description: interface.short_description,
-            icon_small: interface.icon_small,
-            icon_large: interface.icon_large,
-            brand_color: interface.brand_color,
-            default_prompt: interface.default_prompt,
-        }),
+        interface: skill.interface.clone(),
         dependencies: skill
             .dependencies
             .clone()
