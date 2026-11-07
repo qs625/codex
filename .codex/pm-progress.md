@@ -43,17 +43,43 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round45-specific-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: synchronized current branches, read-only
-  task_type: code_health_audit
-  depends_on: current semantic and history evidence
-  files: plugin configured-map reader, app environment conversion/plugin config gate
+- id: `plugin-config-reader`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/plugin-config-reader
+  task_type: behavior_preserving_code_health
+  depends_on: fixed Final PASS then PM Cargo window
+  files: plugin-service manager/loader; inline tests
+  base_commit: `916751170`
+  status: implementation_in_progress
+  next_action: loader owns map parsing, remove manager helper; retain public stack wrapper
+  validation: warning target/source relocation accepted and must be archived; zero public API/deps
+  commit: none
+
+- id: `environment-request-adapter`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/environment-request-adapter
+  task_type: behavior_preserving_code_health
+  depends_on: fixed Final PASS then PM Cargo window
+  files: request_processors parent, turn processor, thread ops/start
+  base_commit: `916751170`
+  status: implementation_in_progress
+  next_action: parent private helper holds full conversion+runtime validation; delete two methods
+  validation: None/Some empty/field order and typed error gates must remain; 12GiB free
+  commit: none
+
+- id: `workspace-plugin-gate-wrapper`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: none, read-only
+  task_type: code_health_candidate
+  depends_on: environment-request-adapter merge and refreshed baseline
+  files: request_processors parent, catalog/apps/plugins
   base_commit: `746d7a1a7`
-  status: audit_in_progress
-  next_action: prove natural authority and net retirement for each specific cluster
-  validation: no Cargo/fmt/build/cache/reviewer actions; 12GiB free
+  status: queued_not_authorized
+  next_action: after shared parent is free, PM issues implementation brief
+  validation: audit GO; async query/cache/fail-open preserved; warning target merge cost explicit
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
