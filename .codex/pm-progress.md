@@ -48,10 +48,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round111 installed
   files: tool-types/src/tool_output.rs::content_items_to_code_mode_result
   base_commit: `c6bc8a547`
-  status: preparing_measurement
-  next_action: temporary harness using actual helper source, fixed actual review
-    before separately authorized baseline; no product edits yet.
-  validation: owner/reviewer audit GO; real dynamic multi-content/single-image
+  status: implementing
+  next_action: two clone-to-borrow changes and helper/default-trait contract tests;
+    actual Final PASS before same-harness after, focused tests/API check/app debug.
+  validation: harness actual Final PASS before baseline exit0; System/dev/100
+    calls, retained allocation counts300/500/400, empty/filtered0. Same SHA/
+    toolchain/profile for after. Owner/reviewer audit GO; dynamic multi-content/single-image
     default-trait path, single text bypasses helper. Synthetic helper allocation
     only; preserve filtering/order/newline/JSON, upstream clone and final owned join.
   commit: none
