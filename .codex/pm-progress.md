@@ -29,6 +29,22 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round71-error-adapter-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
+  checkout: three fixed dev checkouts
+  branch: current idle clean branches; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: transport outgoing_message; thread-store local/live_writer;
+    model-service amazon_bedrock adapter and direct caller/helper closures
+  base_commit: `bd2f4d349fc562bb286dcdd9e0446e715ee19313`
+  status: auditing
+  next_action: prove deletion/ownership benefit against caller/test wiring and
+    prior exclusions; no implementation or Rust operations before PM GO.
+  validation: pending source evidence; retain typed diagnostics, provider-neutral
+    contracts and persistence/flush/shutdown recovery barriers.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
