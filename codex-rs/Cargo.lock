@@ -13966,7 +13966,6 @@ name = "tool-types"
 version = "0.0.0"
 dependencies = [
  "codex-connectors-api",
- "codex-utils-string",
  "pretty_assertions",
  "protocol",
  "serde",
