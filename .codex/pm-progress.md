@@ -3,9 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第142轮ID投影唯一化已由第145轮完整桌面Capsule安装生效；
-第143/144轮独有测试接线与fixture修复已集成并验证。
-当前release3cd56520，实际/候选sourcedb7d50308；Round151已合并待Capsule交付。
+第151轮两未用position-only API已由第152轮完整桌面Capsule安装生效。
+当前releasef2698625，实际/候选source502b54d33；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -18,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule3cd56520, actual sourcedb7d50308.
+remain included in complete signed Capsulef2698625, actual source502b54d33.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548691, Launcher22263,
-payload72793, app-server72806. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548694, Launcher22263,
+payload79165, app-server79176. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round142 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round145-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round151 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round152-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -35,7 +34,7 @@ Round97 user-prioritized disk cleanup completed,available about144GiB.
 All three idle dev Cargo targets cleaned with explicit target-dir; source and
 historical assets preserved,canonical target and installed/rollback/candidate
 Capsules untouched. Dev2 rebuilt debug cold for round98; dev3 rebuilt native
-debug0 check/app target in round139, grew to ~7.17GiB for round142 tests.
+debug0 check/app target in round139, grew to ~7.47GiB after round151.
 Dev1 rebuilt native debug0/testdebug0 in round143 (~5.71GiB);
 round135 temporary measurement target/evidence retained separately.
 Git ff does not restore caches.
@@ -43,21 +42,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round151-protocol-history-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round151-retire-turn-position
-  task_type: unused_public_convenience_api_retirement
-  depends_on: round145 installed, round147 test-only merged
-  files: thread-history/src/lib.rs and app-server-protocol/protocol/thread_history.rs
-  base_commit: `20bcb7584`
-  status: pending_capsule_delivery
-  next_action: complete canonical Capsule build and installed identity verification.
-  validation: fixed actual/final review PASS; exact identity1PASS,
-    protocol all-target check/app debug exit0. Public Rust source cost accepted.
-    Two files22 deletions only; full diff/report inspected by PM.
-  commit: `30212f81c1cb0552271d5bbe98ae6120206856ef`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

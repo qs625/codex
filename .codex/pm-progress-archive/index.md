@@ -178,4 +178,5 @@
 - [2026-11-06-closeout/round147-non-run-task-fixture.md](2026-11-06-closeout/round147-non-run-task-fixture.md)：真实manager/task注册恢复previous-settings独有回归有效性，exact1项/app debug通过，纯测试已合并。
 - [2026-11-06-closeout/round150-live-writer-gate.md](2026-11-06-closeout/round150-live-writer-gate.md)：精确命中Round71 writer完整门禁，诊断/flush/shutdown职责保持；非新全caller审计，无实现。
 - [2026-11-06-closeout/round149-plugin-root-domains.md](2026-11-06-closeout/round149-plugin-root-domains.md)：skill/agent root来源与冲突winner不同，两个DTO真实消费；限定NO-GO，无验证。
-- [2026-11-06-closeout/round151-turn-position-retirement.md](2026-11-06-closeout/round151-turn-position-retirement.md)：两未用position-only公开方法退休，22行删除，identity1测试/protocol check/app debug通过，待Capsule。
+- [2026-11-06-closeout/round151-turn-position-retirement.md](2026-11-06-closeout/round151-turn-position-retirement.md)：两未用position-only公开方法退休，22行删除，identity1测试/protocol check/app debug通过，已由152安装生效。
+- [2026-11-06-closeout/round152-capsule-delivery.md](2026-11-06-closeout/round152-capsule-delivery.md)：新完整Capsule安装生效，manifest/source/签名/hash/进程链及六Done完整快照通过。

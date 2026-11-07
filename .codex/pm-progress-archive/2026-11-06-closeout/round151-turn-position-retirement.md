@@ -31,6 +31,7 @@ Evidence /tmp/round151-dev3-report.json and
 round151-dev3-{identity,protocol-check,app-debug}.{stdout,stderr}.log/.guard.jsonl.
 2s disk/identity guards passed, free107802644480→107455381504 bytes,
 target7513256→7833324KiB. No fmt/hydrate/cache/release/CLI build.
-Owner checkout clean. Low-risk source merge pending complete Capsule delivery.
+Owner checkout clean. Desktop installed-effective through Round152 complete
+Capsule delivery; actual identities in round152-capsule-delivery.md.
 All-target check is compilation, not protocol tests execution or replay/provider/
 recovery E2E. Candidate and actual source must remain distinct if payload unchanged.
