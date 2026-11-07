@@ -30,7 +30,6 @@ use mcp_types::tool_plugin_provenance;
 use mcp_types::with_codex_apps_mcp;
 use plugin_service_api::PluginRuntime;
 use protocol::models::PermissionProfile;
-use tool_service_api::DiscoverablePluginInfo;
 use tool_service_api::DiscoverableTool;
 use tracing::warn;
 
@@ -131,16 +130,7 @@ pub async fn list_tool_suggest_discoverable_tools_with_auth(
         .await
         .map_err(anyhow::Error::msg)?
         .into_iter()
-        .map(|plugin| {
-            DiscoverableTool::from(DiscoverablePluginInfo {
-                id: plugin.id,
-                name: plugin.name,
-                description: plugin.description,
-                has_skills: plugin.has_skills,
-                mcp_server_names: plugin.mcp_server_names,
-                app_connector_ids: plugin.app_connector_ids,
-            })
-        });
+        .map(DiscoverableTool::from);
     Ok(discoverable_connectors
         .chain(discoverable_plugins)
         .collect())

@@ -16,15 +16,7 @@ pub type PluginLoadOutcome = crate::load_outcome::PluginLoadOutcome<McpServerCon
 
 pub type PluginRuntimeFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolSuggestDiscoverablePlugin {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-    pub has_skills: bool,
-    pub mcp_server_names: Vec<String>,
-    pub app_connector_ids: Vec<String>,
-}
+pub use tool_types::DiscoverablePluginInfo as ToolSuggestDiscoverablePlugin;
 
 /// Host-provided plugin runtime used by core/session code that needs loaded plugin capabilities.
 ///
