@@ -15,7 +15,6 @@ type RunConfigDisplaySummary = {
   reasoningLabel: string;
   speedLabel: string | null;
   selection: RunConfigSelection | null;
-  provenance: "explicit" | "inherited" | "unresolved";
 };
 
 export function normalizeModelListResponse(
@@ -144,7 +143,6 @@ export function resolveRunConfigDisplaySummary(
       reasoningLabel: "unresolved reasoning",
       speedLabel: null,
       selection: null,
-      provenance: "unresolved",
     };
   }
 
@@ -165,7 +163,6 @@ export function resolveRunConfigDisplaySummary(
         thread.reasoningEffort,
         thread.serviceTier ?? null,
       ),
-      provenance: thread.model ? "explicit" : "inherited",
     };
   }
 
@@ -175,7 +172,6 @@ export function resolveRunConfigDisplaySummary(
       reasoningLabel: thread.reasoningEffort ?? "default",
       speedLabel: thread.serviceTier ?? null,
       selection: null,
-      provenance: "inherited",
     };
   }
 
@@ -187,7 +183,6 @@ export function resolveRunConfigDisplaySummary(
       reasoningLabel: thread.reasoningEffort ?? "unresolved reasoning",
       speedLabel: thread.serviceTier ?? null,
       selection: null,
-      provenance: "explicit",
     };
   }
 
@@ -196,7 +191,6 @@ export function resolveRunConfigDisplaySummary(
     reasoningLabel: "default",
     speedLabel: thread.serviceTier ?? null,
     selection: null,
-    provenance: "unresolved",
   };
 }
 

@@ -313,7 +313,6 @@ test("resolveRunConfigDisplaySummary resolves inherited provider default from ca
         maxContextWindow: null,
         autoCompactTokenLimit: null,
       },
-      provenance: "inherited",
     },
   );
 });
@@ -443,7 +442,6 @@ test("resolveRunConfigDisplaySummary keeps explicit current-only model concrete"
       reasoningLabel: "unresolved reasoning",
       speedLabel: null,
       selection: null,
-      provenance: "explicit",
     },
   );
 });
@@ -454,7 +452,6 @@ test("resolveRunConfigDisplaySummary reports inherited provider default", () => 
     reasoningLabel: "default",
     speedLabel: null,
     selection: null,
-    provenance: "inherited",
   });
 });
 
@@ -473,7 +470,6 @@ test("resolveRunConfigDisplaySummary does not use another provider default", () 
       reasoningLabel: "default",
       speedLabel: null,
       selection: null,
-      provenance: "inherited",
     },
   );
 });
