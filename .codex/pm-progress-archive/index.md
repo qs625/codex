@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Tool arguments/labels/deserialization](2026-11-06-closeout/tool-arguments-labels-deserialization.md): round37 three bounded ownership cleanups, distinct wire contracts and verification evidence.
+
 - [Sandbox/login authority](2026-11-06-closeout/sandbox-login-authority.md): round36 selection and adapter ownership, review and focused validation evidence.
 
 - [TOML fingerprint authority](2026-11-06-closeout/toml-fingerprint-authority.md): round35 algorithm ownership, dependency cost and literal/trust validation evidence.

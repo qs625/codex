@@ -42,8 +42,8 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent Final PASS then PM Cargo window
   files: tool_call, memory extension, file tools mod and5 callsites (3 unlinked)
   base_commit: `ff12d264d`
-  status: implementing
-  next_action: sole type method, retire two parsers; no module rewiring
+  status: reviewed_waiting_cargo_window
+  next_action: wait dev3 then dev2; third window for exact errors/schedule checks/debug
   validation: exact error/payload/JSON matrix, schedule parser and consumer checks/debug after review
   commit: none
 
@@ -55,8 +55,8 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent Final PASS then PM Cargo window
   files: TUI hook cell/browser, analytics event labels and type owner
   base_commit: `ff12d264d`
-  status: implementing
-  next_action: one explicit PascalCase type method, retire three private matches
+  status: reviewed_waiting_cargo_window
+  next_action: wait dev3; second Cargo window for protocol/analytics/TUI and CLI/app debug
   validation: eight literal names and snake serde, analytics/TUI focused, CLI+app debug after review
   commit: none
 
@@ -68,8 +68,8 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent Final PASS then PM Cargo window
   files: app-server-protocol thread, protocol dynamic_tools direct closure
   base_commit: `ff12d264d`
-  status: implementing
-  next_action: app delegates core Deserialize, keeps independent Serialize/schema and five-field adapter
+  status: validating_exclusive_cargo_window
+  next_action: input matrix/schema feature/consumer tests/debug, then owner commit
   validation: literal legacy16/errors and serialization differences, targeted consumer/schema feature/debug after review
   commit: none
 

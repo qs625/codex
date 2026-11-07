@@ -46,6 +46,9 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- ToolCall的通用JSON参数解析由tool-types::ToolCall::parse_json_arguments唯一持有：先function_arguments的Fatal payload校验，全空白视{}，非空原串先Value再typed DTO并保原RespondToModel错误。domain-specific前缀/宽容投影独立；未接线event-command源码迁移不代表恢复执行接线。
+- HookEventName的PascalCase展示/analytics名由类型as_pascal_case唯一持有，snake_case serde和持久化不变；不以Debug/Display代替稳定字面表，也不合并UI description文案。
+- 两DynamicToolSpec只共享core Deserialize输入兼容算法，app仍持独立Serialize/schema/TS及父experimental gate。app namespace None输出null/defer false省略，core相反；defer显式值优先legacy反义exposeToContext，但非法legacy仍报错。validate及真实五字段转换时点保持，不alias两wire DTO。
 - LoginModelProviderAuthManager及unauthorized recovery adapter由login既有model-provider-auth入口唯一持有；model-service生产依赖须显式开启该feature，不能依赖test-support的feature统一偶然接线。provider-scoped manager/custom bearer选择与auth snapshot仍归model owner；保None、refresh suppression及typed error payload/source，不重建本地adapter。
 - 首次执行SandboxOverride由sandboxing-api唯一持有；Skip bypass优先于denied-read guard，其后仅RequireEscalated可bypass，WithAdditionalPermissions不等同提权。该纯helper不授权执行，Forbidden及审批/managed-network/retry真实gate继续留各caller，不因共享删除。
 - TOML稳定指纹由config-state::version_for_toml唯一持有，config保旧公开re-export，hooks直接复用。canonical JSON键排序、数组顺序、Null/default fallback和sha256小写hex字节保持；hook identity normalization与env替换前hash时点、trust比较各归原owner，不以重新信任掩盖hash变化。
