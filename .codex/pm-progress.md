@@ -33,17 +33,18 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `round72-consumer-inventory`
   owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
   checkout: three fixed dev checkouts
-  branch: current idle branches; read-only
+  branch: dev2 implementation branch; dev1/dev3 idle
   task_type: bounded_code_health_audit
   depends_on: none
   files: openai-files-api and direct consumers; session-telemetry API/concrete;
     frontend lib pure projections, at most eight files excluding prior closures
   base_commit: `981550278d4633ddb8c67ba02739e33e37cf0fee`
-  status: auditing
-  next_action: up to two candidates per owner; prove complete deletion or
-    ownership benefit before implementation authorization.
-  validation: pending caller/test wiring and archive exclusions; no Rust/cache
-    operations or reviewer wake during inventory.
+  status: implementing_tool_decision_retirement
+  next_action: dev2 deletes four-layer uncalled tool_decision closure in three
+    files; fixed review before Rust, then focused telemetry tests/app debug.
+    PM accepts public method retirement; preserve ToolDecisionSource reexport.
+  validation: dev1 historical exclusion stop; dev3 bounded NO-GO, not full
+    six-file audit. Dev2 sole Cargo window after review.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
