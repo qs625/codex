@@ -6029,7 +6029,23 @@ async fn poll_event_wakes_for_command_exit_notification() {
 
 #[tokio::test]
 async fn deferred_command_exit_display_waits_for_request_construction_consumption() {
-    let (sess, tc, rx) = make_session_and_context_with_rx().await;
+    let codex_home = tempfile::tempdir().expect("create temp dir");
+    let config = build_test_config(codex_home.path()).await;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("Test API Key"),
+        config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        codex_home.path().to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    let (sess, tc, rx) = make_session_and_context_with_auth_config_home_and_rx(
+        CodexAuth::from_api_key("Test API Key"),
+        Vec::new(),
+        codex_home.path(),
+        Some(manager.agent_control()),
+        |_config| {},
+    )
+    .await;
     sess.spawn_task(
         Arc::clone(&tc),
         Vec::new(),
@@ -6039,6 +6055,10 @@ async fn deferred_command_exit_display_waits_for_request_construction_consumptio
         },
     )
     .await;
+    assert_eq!(
+        sess.active_turn_id().await.as_deref(),
+        Some(tc.sub_id.as_str())
+    );
 
     let command = vec!["sh".to_string(), "-c".to_string(), "echo done".to_string()];
     let notification = ResponseItem::CommandExecutionNotification {
@@ -6162,6 +6182,7 @@ async fn deferred_command_exit_display_waits_for_request_construction_consumptio
     .expect("notification display should be emitted");
 
     sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+    drop(manager);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -6176,14 +6197,28 @@ async fn leftover_command_exit_display_does_not_enter_provider_request_history()
         ])],
     )
     .await;
-    let (sess, rx) = make_session_with_config_and_rx(|config| {
-        config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
-        config.model_provider.supports_websockets = false;
-        config.model_providers.insert(
-            config.model_provider_id.clone(),
-            config.model_provider.clone(),
-        );
-    })
+    let codex_home = tempfile::tempdir().expect("create temp dir");
+    let mut manager_config = build_test_config(codex_home.path()).await;
+    manager_config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("Test API Key"),
+        manager_config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        codex_home.path().to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    let (sess, rx) = make_session_with_config_home_and_agent_control_and_rx(
+        codex_home.path(),
+        manager.agent_control(),
+        |config| {
+            config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+            config.model_provider.supports_websockets = false;
+            config.model_providers.insert(
+                config.model_provider_id.clone(),
+                config.model_provider.clone(),
+            );
+        },
+    )
     .await?;
     let tc = sess.new_default_turn().await;
 
@@ -6300,6 +6335,8 @@ async fn leftover_command_exit_display_does_not_enter_provider_request_history()
         "notify_on=exit command output should remain model-visible through the bounded async exit fact: {body}"
     );
 
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+    drop(manager);
     Ok(())
 }
 
