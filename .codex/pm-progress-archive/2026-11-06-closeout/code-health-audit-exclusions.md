@@ -495,3 +495,31 @@ duplicateRootThreadIds；后者未完成本轮退休验收，不列GO。
 
 只读阶段三路tracked clean，无源码/测试/build/cache/reviewer动作；前端
 历史素材保持。唯一字段闭包另授权实现，其他两路idle。
+
+第二十六轮 controllers/goal-context metadata/role spec（92466a394）：
+
+- 新审useGitDiffPreviewController：五hook输出、六lifecycle方法、全部state
+  字段均有消费者。App持whole state用于workspace tab/preview，不是dead
+  透传。manager/workspace迟到发布、不同diff请求与错误fallback真实，保留。
+- 新审usePanelResizeController：四hook输出live，Browser使用resizing；
+  factory finishResize仅返回属性无外部调用，但函数仍供pointerup/cancel/
+  blur/cleanup真实释放capture和样式。无完整计算链退休，不为一行返回属性
+  开实施。PM抽查listener对称清理；既有panelSizing算法不重扫。
+- 新审goal只读metadata边界：API/concrete直接共享protocol ThreadGoal，
+  state-api持persisted facts、state公开reexport。state→protocol删除内部
+  goal_id、DateTime转秒/status转wire，SQL Row解码毫秒/ID/枚举会失败，
+  不是同形DTO；DB absent/error和tool whole-output语义保留。不扩大到
+  goal mutation/accounting/recovery。生产get两消费者与共享投影caller已库存。
+- 新审ContextUsageSkillDetection唯一借用型持skills/cwd/total_count；
+  构造count saturation和Some/None detection有意义，shell/function检测/
+  loaded count均消费。public convenience低引用不是删除授权，散字段仅搬
+  API。既有usage锁/Include三态和已交付reverse-pass历史结论不重开。
+- 新审agent-roles/spawn_tool_spec：唯一build输出完整String进入spawn schema；
+  用户优先/去重、32角色/1024字符预算、omitted计数、显式锁设置优先与
+  文件/TOML best-effort降级均有职责。8现有tests仅阅读，model-only/坏文件
+  未见独立case，不冒称全分支覆盖。PM抽查预算与锁设置fallback；不改
+  provider-visible文字、不重开既有role loader。
+
+五个具体新模块/边界全NO-GO，历史筛选与本轮新库存分开；三路始末tracked
+clean，历史untracked素材保留，无源码/测试/build/cache/reviewer动作。
+无新的稳定架构规则或用户偏好需要补写；不运行无关测试或重启。
