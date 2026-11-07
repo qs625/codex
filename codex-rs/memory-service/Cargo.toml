@@ -18,7 +18,6 @@ chrono = { workspace = true }
 openai-backend-client = { workspace = true }
 codex-config-types = { workspace = true }
 codex-extension-api = { workspace = true }
-codex-features = { workspace = true }
 codex-git-baseline = { workspace = true }
 codex-login = { workspace = true, features = ["model-provider-auth"] }
 codex-otel = { workspace = true }
