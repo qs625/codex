@@ -242,10 +242,60 @@ mod tests {
             "https://foo.aoai.azure.com/openai",
             "https://foo.openai.azure-api.net/openai",
             "https://foo.z01.azurefd.net/",
+            "https://example.windows.net/openai",
         ];
 
         for base_url in positive_cases {
             assert!(is_azure_responses_provider("custom", Some(base_url)));
+        }
+    }
+
+    #[test]
+    fn azure_provider_predicate_preserves_literal_compatibility_rules() {
+        for (name, base_url, expected) in [
+            ("azure", None, true),
+            ("AzUrE", Some("https://example.test/v1"), true),
+            ("AZURE", Some(""), true),
+            (" azure ", None, false),
+            ("azure\u{00a0}", None, false),
+            ("Ａzure", None, false),
+            ("custom", None, false),
+            ("custom", Some(""), false),
+            ("OpenAI", Some("https://example.test/v1"), false),
+            ("custom", Some("https://EXAMPLE.OPENAI.AZURE.COM/v1"), true),
+            (
+                "custom",
+                Some("https://x.cognitiveservices.azure.test"),
+                true,
+            ),
+            ("custom", Some("https://x.aoai.azure.test"), true),
+            ("custom", Some("https://x.azure-api.test"), true),
+            ("custom", Some("https://x.azurefd.test"), true),
+            ("custom", Some("https://x.windows.net/openai"), true),
+            (
+                "custom",
+                Some("https://example.test/?next=azurefd.test"),
+                true,
+            ),
+            (
+                "custom",
+                Some("https://example.test/path/aoai.azure.test"),
+                true,
+            ),
+            ("custom", Some(" https://x.azurefd.test "), true),
+            ("custom", Some("https://example.openai.azurｅ.test"), false),
+            ("custom", Some("https://example.windows.net/OpenAI"), true),
+            (
+                "custom",
+                Some("https://example.windows.net/openai-other"),
+                true,
+            ),
+        ] {
+            assert_eq!(
+                is_azure_responses_provider(name, base_url),
+                expected,
+                "{name:?}, {base_url:?}"
+            );
         }
     }
 }
