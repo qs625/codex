@@ -680,3 +680,28 @@ reviewer动作。两GO另授权实施，config owner idle；本轮为新具体�
 
 三路只读阶段clean、旧素材保持，无源码/test/build/cache/reviewer动作；
 两GO另授权实施，schema owner idle。词法扫描含test与同名依赖的限制保留。
+
+第三十四轮三个具体投影（49fbb98b0）：
+
+- network_approval_context_from_payload 两生产定义同nominal输入/输出及同
+  is_ask_from_decider依赖；晋升approval-service-api纯转换，旧public路径
+  reexport，command删完整副本。三个文件、零deps；保protocol→host→trim
+  次序、Ask/Decider gate、managed-network调用时点及missing context deny。
+  不合并历史amendment真实host来源或安全验证。
+- thread_config_snapshot_sandbox_policy NO-GO：两处只是同13行字段适配，
+  真正算法已由sandboxing-api唯一持有；snapshot type明文仅copied facts，
+  需service helper留consumer。移到type需新增public API且违既有职责，
+  移到sandboxing-api反向耦合。direct caller分别goal metadata及resume
+  mismatch；现有service-tier测试sandbox=None，不能称sandbox parity覆盖。
+- ContentItem text四生产投影：原三处同body，app memory wiring另有同义
+  iterator（实施前复核）。接受protocol::models一个pub纯函数作type-domain
+  owner，context-manager保公开reexport；五生产文件收口，不加model API
+  到上层context-manager依赖。相比只删realtime一份，完整退休三份算法。
+  原Input/Output非空text按序newline join、不trim、忽略image、无text None
+  保持；role/phase/contextual、realtime后trim/budget及app fallback时点不动。
+  compact user_message_text和function-call-output投影是不同contract；
+  memory startup测试helper仅fixture，不为此新增跨层接线。
+
+只读阶段三路tracked clean、旧素材保持，无Cargo/fmt/test/cache/reviewer；
+两GO已明确授权实现，review先于验证，容量窗口由PM串行调度。PM未把
+静态同文或编译当作安全/恢复E2E。无新增用户偏好；稳定规则待最终验收写入。
