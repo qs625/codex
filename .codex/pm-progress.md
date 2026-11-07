@@ -39,6 +39,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round104-invocation-metadata-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: fixed dev2; read-only
+  task_type: bounded_unused_contract_audit
+  depends_on: round103 installed
+  files: ToolInvocationMetadata definition and two public reexports
+  base_commit: `9864e3644`
+  status: auditing
+  next_action: independent full consumer inventory and history gate, then fixed
+    reviewer GO/NO-GO; no inference solely from round102 method retirement.
+  validation: no edits/Rust/cache; preserve real ToolCallSource and dispatch,
+    response conversion, diagnostics and recovery.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
