@@ -49,6 +49,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- config_load_error保io内首个typed CloudRequirementsLoadError投影，reason/errorCode/detail、可选statusCode与Auth-only relogin归既有RPC边界。桌面appServerClient当前不保data，不能宣称驱动桌面重登录，也不据此删已测试wire contract；不因source遍历同形合并session mapper，限定NO-GO非恢复E2E。
+- MetricsError11variant与公开Result均真实消费；name/negative/tags失败顺序、ExporterDisabled与缺reader、SDK build/flush/shutdown/collect source各属不同contract。上层局部best-effort或Display日志不使typed/source冗余，不为map_err同形抽helper；限定NO-GO不代表全错误或恢复E2E覆盖。
 - connector_mention_slug直接借AppInfo.name，不经owned display_label临时clone；display_label公开owned API及真实四消费者保留。ASCII映射/逐字符分隔/两端trim/app fallback和最终owned slug不变；actual-method分配实测仅证明非空每次少一份name clone，不推导线上频率、TUI安装、延迟或恢复E2E。
 - GitToolingError四variant保command/status/stderr、UTF8 source、repo path与transparent Io诊断；Io由command.output()?隐式From真实生产。branch选择性None与review Err阻止启动不同，不折叠错误或为derive/薄投影造helper；限定NO-GO不代表错误链或恢复E2E测试覆盖。
 - permissions API Error→parser Error是增加location/Starlark来源的真实适配；with_location仅补缺省位置、span投影保持1-based行列。Round23/85已有同职责排除，无新证据不重开，不为variant同形合并依赖或移走source/span诊断。

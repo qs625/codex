@@ -40,32 +40,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round120-metrics-error-audit`
-  owner: owner_dev_2
-  checkout: source_workspace-dev-2
-  branch: audit/round120-metrics-errors
-  task_type: bounded_code_health_audit
-  depends_on: round119 installed
-  files: otel/src/metrics/error.rs and direct producer/consumer chain
-  base_commit: `fc263fcc6`
-  status: auditing
-  next_action: history gate, full typed-error inventory and fixed reviewer.
-  validation: pending; no edits or Rust execution authorized.
-  commit: none
-
-- id: `round121-config-error-projection-audit`
-  owner: owner_dev_3
-  checkout: source_workspace-dev-3
-  branch: audit/round121-config-errors
-  task_type: bounded_code_health_audit
-  depends_on: round119 installed
-  files: app-server/src/request_processors/config_errors.rs and direct chain
-  base_commit: `fc263fcc6`
-  status: auditing
-  next_action: history gate, source-chain and typed wire projection inventory, fixed reviewer.
-  validation: pending; preserve diagnostic fields/relogin/first typed source and failure timing.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
