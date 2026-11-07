@@ -622,3 +622,25 @@ cache/reviewer动作。不新增稳定规则或用户偏好，无安装交付需
 无源码/测试/build/cache/reviewer动作，无新稳定事实或偏好，无安装事项。
 当前这些筛选方向已高度覆盖；后续先给出具体新差异/重复/不可达证据，
 不能将相邻模块名称轮换当作持续代码优化进展。
+
+第三十一轮当前source exact-body线索（865e683b9）：
+
+- 词法粗扫仅是候选生成，不证明等价。mention三函数同body但API predicate
+  接受冒号、TUI不接受；三方合一NO-GO。仅两TUI strict parser及其依赖
+  判定相同，晋升crate内现有mention_codec复用；API语法、两plain/encode
+  predicate、env/path过滤与history adapter不变。
+- config两份merge/三份default-folder确实同body，但config-state既有merge
+  有alias normalization，不等价；跨域另挂public helper仅搬职责，NO-GO。
+  raw TOML overlay/default与显式folder来源保持。公开new低仓内引用不是
+  退休授权；tests只库存未跑，不冒称merge parity证明。
+- network新确认API/concrete pattern验证/normalize/global predicate/expand
+  及DomainPattern parse依赖相同，normalize_host已共享API；仅晋升完整
+  concrete重复簇退休。API约束parse_for_constraints/allows保持，glob编译/
+  Reject guard、unix socket→domain→deny compile和typed→anyhow位置不变。
+  接受四个doc-hidden pub纯函数为必要跨crate可见性成本，不公开enum。
+  要求exact输出、typed字段/首错与glob/ordering回归，不能仅以词法相同
+  或API单测冒充网络安全动态E2E。
+
+三路只读阶段tracked clean、历史素材保留，无源码/测试/build/cache/
+reviewer动作。两GO另授权实施，config owner idle；本轮为新具体线索，
+不把历史network输入域/skills加载保留结论扩成这些算法已审。

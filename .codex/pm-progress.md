@@ -29,43 +29,31 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round31-mention-duplicate-audit`
+- id: `tui-linked-mention-parser`
   owner: `owner_dev`
   checkout: source_workspace-dev
-  branch: refactor/retire-duplicate-root-ids (read-only)
-  task_type: code_health_audit
-  depends_on: exact-body lead and historical screening
-  files: skill-service-api injection and two TUI mention parsers
+  branch: refactor/tui-linked-mention-parser
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS before validation
+  files: tui mention_codec.rs and chatwidget/skills.rs plus inline tests
   base_commit: `865e683b9`
-  status: auditing
-  next_action: verify semantic equivalence and existing reuse boundary
-  validation: source/caller/export/tests only
+  status: implementing
+  next_action: retire duplicate strict TUI parser; API colon grammar unchanged
+  validation: pending exact tuples/codec/skills/API cases and CLI build
   commit: none
 
-- id: `round31-config-duplicate-audit`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/network-amendment-authority (read-only)
-  task_type: code_health_audit
-  depends_on: exact-body lead and historical screening
-  files: skill/plugin/hooks API config-layer helpers
-  base_commit: `865e683b9`
-  status: auditing
-  next_action: verify ownership and dependency cost before sharing
-  validation: source/caller/export/tests only
-  commit: none
-
-- id: `round31-network-duplicate-audit`
+- id: `network-pattern-authority`
   owner: `owner_dev_3`
   checkout: source_workspace-dev-3
-  branch: refactor/review-formatter-authority (read-only)
-  task_type: code_health_audit
-  depends_on: exact-body lead and historical screening
-  files: network-proxy-api lib and network-proxy state/policy algorithms
+  branch: refactor/network-pattern-authority
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS before validation
+  files: network-proxy-api lib.rs and network-proxy state.rs/policy.rs
   base_commit: `865e683b9`
-  status: auditing
-  next_action: prove complete equivalence without security behavior change
-  validation: source/caller/error/export/tests only
+  status: implementing
+  next_action: retire concrete pattern algorithm cluster; share existing API
+  validation: pending exact outputs/typed errors/first-invalid and glob/order
+    regression, API/proxy checks and app-server debug build
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
