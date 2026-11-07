@@ -145,8 +145,6 @@ function makeChatSidebar(
 ): ProjectAgentSidebar["chat"] {
   return {
     id: "chat",
-    statusClass: "todo",
-    updatedAt: 0,
     conversations: [],
     ...overrides,
   };
@@ -1381,7 +1379,6 @@ test("SidebarPanel renders Chat group conversations separately", () => {
     lifecycleStatus: { type: "waiting", reason: "eventSubscription" },
   } satisfies Thread;
   const sidebar = makeSidebar([], {
-    updatedAt: 2,
     conversations: [makeNode(activeChat), makeNode(waitingChat)],
   });
 

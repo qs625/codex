@@ -266,15 +266,8 @@ function buildSidebarChatSection(
     .map((thread) =>
       buildSidebarRootTree(treeIndex, thread, withChatConversationLabel),
     );
-  const summary = emptySidebarTreeSummary();
-  for (const conversation of chatConversations) {
-    summarizeSidebarTree(conversation, summary);
-  }
-
   return {
     id: "chat",
-    statusClass: aggregateSidebarStatusFromSummary(summary),
-    updatedAt: summary.maxUpdatedAt ?? 0,
     conversations: chatConversations,
   };
 }
@@ -3955,24 +3948,18 @@ function descendantCountFromChildren(children: readonly TreeNode[]) {
 }
 
 type SidebarTreeSummary = {
-  threadCount: number;
   activeCount: number;
   waitingCount: number;
   failedCount: number;
   maxUpdatedAt: number | null;
-  dominantStatusClass: TreeThreadLifecycleStatusClass;
-  allDone: boolean;
 };
 
 function emptySidebarTreeSummary(): SidebarTreeSummary {
   return {
-    threadCount: 0,
     activeCount: 0,
     waitingCount: 0,
     failedCount: 0,
     maxUpdatedAt: null,
-    dominantStatusClass: "todo",
-    allDone: true,
   };
 }
 
@@ -3982,12 +3969,10 @@ function summarizeSidebarTree(
 ): SidebarTreeSummary {
   if (node.thread) {
     const statusClass = selfTreeThreadLifecycleStatusClass(node.thread);
-    summary.threadCount += 1;
     summary.maxUpdatedAt =
       summary.maxUpdatedAt === null
         ? node.thread.updatedAt
         : Math.max(summary.maxUpdatedAt, node.thread.updatedAt);
-    summary.allDone &&= statusClass === "done";
     if (statusClass === "doing") {
       summary.activeCount += 1;
     } else if (statusClass === "blocked") {
@@ -3995,50 +3980,11 @@ function summarizeSidebarTree(
     } else if (statusClass.startsWith("waiting-")) {
       summary.waitingCount += 1;
     }
-    if (
-      sidebarAggregateStatusPriority(statusClass) >
-      sidebarAggregateStatusPriority(summary.dominantStatusClass)
-    ) {
-      summary.dominantStatusClass = statusClass;
-    }
   }
   for (const child of node.children) {
     summarizeSidebarTree(child, summary);
   }
   return summary;
-}
-
-function aggregateSidebarStatusFromSummary(
-  summary: SidebarTreeSummary,
-): TreeThreadLifecycleStatusClass {
-  if (summary.dominantStatusClass !== "todo") {
-    return summary.dominantStatusClass;
-  }
-  return summary.threadCount > 0 && summary.allDone ? "done" : "todo";
-}
-
-function sidebarAggregateStatusPriority(
-  statusClass: TreeThreadLifecycleStatusClass,
-) {
-  switch (statusClass) {
-    case "blocked":
-      return 7;
-    case "doing":
-      return 6;
-    case "waiting-approval":
-      return 5;
-    case "waiting-input":
-      return 4;
-    case "waiting-subagent":
-      return 3;
-    case "waiting-eventtool":
-      return 2;
-    case "waiting-subscription":
-      return 1;
-    case "done":
-    case "todo":
-      return 0;
-  }
 }
 
 export function formatClockTime(unixSeconds: number) {
