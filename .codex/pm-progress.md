@@ -29,6 +29,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round85-image-byte-boundary`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current fixed dev2 branch
+  task_type: bounded_read_only_audit
+  depends_on: none; round84 installed delivery complete
+  files: utils/image byte/dataURL APIs and exact callers/tests
+  base_commit: `f84531d9a`
+  status: auditing
+  next_action: verify historical gates and complete candidate ownership;
+    fixed reviewer independently checks GO/limited NO-GO evidence.
+  validation: read-only, no Rust/fmt/Cargo; preserve dataURL eligibility,
+    base64/dimension checks, caller diagnostics/cache and recovery.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
