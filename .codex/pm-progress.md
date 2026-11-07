@@ -27,6 +27,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round26-controller-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/retire-duplicate-root-ids (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: new non-thread controller output/projection selected by inventory
+  base_commit: `92466a394`
+  status: auditing
+  next_action: report caller-complete GO/NO-GO before implementation
+  validation: source/whole-shape/export/test inventory only
+  commit: none
+
+- id: `round26-service-boundary-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/network-amendment-authority (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: new context/goal non-execution metadata boundary
+  base_commit: `92466a394`
+  status: auditing
+  next_action: report complete authority duplicate or NO-GO
+  validation: read-only inventory; preserve runtime recovery
+  commit: none
+
+- id: `round26-auxiliary-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/mcp-exposure-authority (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: new auxiliary crate or non-execution tool metadata
+  base_commit: `92466a394`
+  status: auditing
+  next_action: report caller-complete GO/NO-GO before implementation
+  validation: source/export/tests inventory only
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
