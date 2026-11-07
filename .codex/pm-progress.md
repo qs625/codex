@@ -35,31 +35,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 4c595aec, source d4ada65b6.
+remain included in complete signed Capsule 4b1b1c5c, source dc52a6f05.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548588, Launcher 22263,
-payload 51656, app-server 51736, diagnostic field absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/workspace-plugin-gate.md`.
+counts exactly. Active /self resumes. Control 548591, Launcher 22263,
+payload 60676, app-server 60709, diagnostic field absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/mcp-call-outcome.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round49-mcp-call-outcome`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/share-mcp-call-outcome
-  task_type: behavior_preserving_code_health
-  depends_on: round48 closed; precise caller inventory and fixed review
-  files: mcp-service tool_call_flow.rs, lib.rs, service.rs
-  base_commit: `8f61cbbbd`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk production type consolidation into next complete
-    Capsule; current installed remains4c595aec/source d4ada65b6.
-  validation: complete and format-incremental review PASS; flow3tests,
-    fmt-fixed/app debug PASS; initial fmt failure retained in mcp-call-outcome archive.
-  commit: `4012fadf5` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
