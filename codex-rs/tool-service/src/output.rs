@@ -11,10 +11,8 @@ use protocol::models::ResponseInputItem;
 use protocol::models::function_call_output_content_items_to_text;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
-use std::borrow::Cow;
 use std::time::Duration;
 use tool_config::sanitize_original_image_detail;
-use tool_service_api::ToolName;
 use tool_service_api::ToolOutput;
 use tool_service_api::ToolPayload;
 
@@ -243,18 +241,6 @@ impl ExecCommandToolOutput {
         sections.push("Output:".to_string());
         sections.push(self.truncated_output());
         sections.join("\n")
-    }
-}
-
-pub(crate) fn flat_tool_name(tool_name: &ToolName) -> Cow<'_, str> {
-    match tool_name.namespace.as_deref() {
-        Some(namespace) => {
-            let mut name = String::with_capacity(namespace.len() + tool_name.name.len());
-            name.push_str(namespace);
-            name.push_str(&tool_name.name);
-            Cow::Owned(name)
-        }
-        None => Cow::Borrowed(tool_name.name.as_str()),
     }
 }
 
