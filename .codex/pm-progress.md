@@ -45,16 +45,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round143-test-wiring-discovery`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current branch, read-only discovery
-  task_type: bounded_test_wiring_audit
+  branch: test/round143-explicit-web-search-wiring
+  task_type: restore_unique_regression_wiring
   depends_on: round140 installed
-  files: backend test module closure, to be selected
-  base_commit: `55de4a971`
-  status: auditing
-  next_action: prove module wiring and unique assertions before proposing
-    restoration or duplicate deletion; check full historical gates.
-  validation: read-only, no Cargo/cache/source changes; Round135 remains closed.
-    Preserve historical assets and real regression coverage.
+  files: config/src/runtime/config_tests.rs and
+    config_tests/workspace_and_profiles.rs
+  base_commit: `a89e855bd`
+  status: implementing
+  next_action: move original explicit-web-search loader test unchanged into
+    live module, fixed actual review before exact/focused tests and app debug.
+  validation: independent candidate GO; live cfg/path graph and unique
+    default false/explicit true/effective Live assertions inventoried.
+    No other monolith tests removed or connected; Round135 remains closed.
   commit: none
 
 - id: `round142-backend-projection-discovery`
