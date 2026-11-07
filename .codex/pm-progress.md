@@ -27,18 +27,31 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `code-health-round23-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev/dev-2/dev-3
-  branch: synced current owner branches; read-only
-  task_type: code_health_audit
+- id: `retire-run-config-provenance`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/retire-run-config-provenance
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: frontend git/run-config projections, permissions non-policy DTOs,
-    MCP non-connection metadata; max2–3 modules and historical coverage first
+  files: runConfig.ts/test.ts only
   base_commit: `06fc5a876`
-  status: auditing
-  next_action: caller/whole-shape/error inventory, GO/NO-GO
-  validation: read-only, no build/cache/security-policy/state-machine changes
+  status: implementing_review
+  next_action: delete unconsumed summary provenance/5 writes/4 expected fields
+  validation: fixed review then owning/consumer tests/tsc/Vite; fallback preserved
+  commit: none
+
+- id: `mcp-exposure-authority`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/mcp-exposure-authority
+  task_type: behavior_preserving_code_health
+  depends_on: none
+  files: mcp-service tool_exposure.rs/lib.rs/service.rs
+  base_commit: `06fc5a876`
+  status: implementing_review
+  next_action: API unique DTO, preserve service paths and delete identity projection
+  validation: fixed review then exposure/identity tests/API check/debug app-server;
+    no exposure/filter/connection strategy changes; disk check before Cargo
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

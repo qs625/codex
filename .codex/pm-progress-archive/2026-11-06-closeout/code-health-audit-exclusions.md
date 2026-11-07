@@ -441,3 +441,16 @@ panel-global timeline死投影。后端raw breakdown→categories及每run timel
   ChangedFileSummary.updateCount累加。单monitor、RightPanel显示域事件数
   与global原aggregate不同，不能替换；eventsByTool/totalCount/sections/
   changed path/kind/lastSeenOrder/compact/schedule/runtime时间guards保持。
+
+第二十三轮 run config/permissions/MCP（06fc5a876）：
+
+- gitPanelView五输出均由RightPanel消费，staged+unstaged可同时归类、null
+  snapshot fallback计数是真实来源；controller I/O不动。runConfigUpdate历史
+  状态/持久化门禁停止，仅晋升display summary无人读provenance字段。
+  provider-null/远端availability/current-only fallback/selection/label不变。
+- permissions共享请求/规则已API唯一；loader policy+warning为真实whole
+  contract，append/Empty loader历史保留。API Error到parser Error增加
+  location和Starlark来源，非同形identity，不合并依赖或移走source/span诊断。
+- MCP曝光算法阈值/Apps排除/Computer Use direct/去重及Option缺省保留；
+  仅晋升McpToolExposure重复DTO和完整两字段move投影。McpAppUsageMetadata
+  已API唯一，ToolInfo→usage选不同名称并有missing Option语义，非副本。
