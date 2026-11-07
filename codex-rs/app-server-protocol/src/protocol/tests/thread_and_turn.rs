@@ -1,5 +1,107 @@
 use super::*;
 
+fn turn_context_item_with_id(turn_id: &str) -> protocol::protocol::TurnContextItem {
+    use protocol::protocol::AskForApproval;
+    use protocol::protocol::SandboxPolicy;
+    use protocol::protocol::TurnContextItem;
+
+    TurnContextItem {
+        turn_id: Some(turn_id.to_string()),
+        trace_id: None,
+        cwd: PathBuf::from("/tmp"),
+        current_date: None,
+        timezone: None,
+        approval_policy: AskForApproval::Never,
+        sandbox_policy: SandboxPolicy::DangerFullAccess,
+        permission_profile: None,
+        network: None,
+        file_system_sandbox_policy: None,
+        model: "test-model".into(),
+        personality: None,
+        collaboration_mode: None,
+        realtime_active: None,
+        effort: None,
+        summary: protocol::config_types::ReasoningSummary::Auto,
+        user_instructions: None,
+        developer_instructions: None,
+        init_context_snapshot: None,
+        final_output_json_schema: None,
+        truncation_policy: None,
+    }
+}
+
+#[test]
+fn rollout_turn_context_restores_following_implicit_user_turn_id() {
+    use crate::protocol::thread_history::build_turns_from_rollout_items;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::RolloutItem;
+    use protocol::protocol::UserMessageEvent;
+
+    let items = vec![
+        RolloutItem::TurnContext(turn_context_item_with_id("turn-from-context")),
+        RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: "hello".into(),
+            images: None,
+            text_elements: Vec::new(),
+            local_images: Vec::new(),
+            skills: Vec::new(),
+        })),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].id, "turn-from-context");
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::UserMessage {
+            id: "item-1".into(),
+            content: vec![UserInput::Text {
+                text: "hello".into(),
+                text_elements: Vec::new(),
+            }],
+            model_input_provenance: None,
+        }]
+    );
+}
+
+#[test]
+fn rollout_turn_context_ignores_initial_response_item_context() {
+    use crate::protocol::thread_history::build_turns_from_rollout_items;
+    use protocol::models::ContentItem;
+    use protocol::models::ResponseItem;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::RolloutItem;
+    use protocol::protocol::UserMessageEvent;
+
+    let items = vec![
+        RolloutItem::ResponseItem(ResponseItem::Message {
+            id: Some("developer-context".into()),
+            role: "developer".into(),
+            content: vec![ContentItem::InputText {
+                text: "<permissions instructions>\nSandbox: workspace-write\n</permissions instructions>"
+                    .into(),
+            }],
+            phase: None,
+        }),
+        RolloutItem::TurnContext(turn_context_item_with_id("turn-from-context")),
+        RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: "hello".into(),
+            images: None,
+            text_elements: Vec::new(),
+            local_images: Vec::new(),
+            skills: Vec::new(),
+        })),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].id, "turn-from-context");
+    assert_eq!(turns[0].items.len(), 1);
+    assert!(matches!(turns[0].items[0], ThreadItem::UserMessage { .. }));
+}
+
 #[test]
 fn patch_apply_begin_updates_active_turn_snapshot_with_file_change() {
     use crate::protocol::thread_history::ThreadHistoryBuilder;
