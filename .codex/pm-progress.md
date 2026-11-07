@@ -43,9 +43,9 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed review PASS then PM Cargo window
   files: model-service-api provider_info/provider_transport
   base_commit: `d990b6303`
-  status: implementation_in_progress
-  next_action: retire info duplicate wrapper/marker chain, reuse existing transport public function
-  validation: audit complete; no Cargo/fmt/build yet
+  status: validation_in_progress
+  next_action: second Cargo window; transport/info tests, model check and app debug
+  validation: fixed Final PASS; retain exact substring/name rules
   commit: none
 
 - id: `common-env-predicate`
@@ -56,9 +56,9 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed review PASS then PM Cargo window
   files: skill API injection/tests, TUI mention_codec/chatwidget skills
   base_commit: `d990b6303`
-  status: implementation_in_progress
-  next_action: one API predicate via existing reexport, retire two TUI lists; keep parser contracts
-  validation: audit complete; one public pure helper cost accepted, zero new deps
+  status: reviewed_waiting_validation
+  next_action: third Cargo window after dev1; keep parser contracts
+  validation: fixed Final PASS; one public pure helper cost accepted, zero new deps
   commit: none
 
 - id: `owned-popup-line`
@@ -69,10 +69,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed review PASS then PM Cargo window
   files: TUI selection_popup_common and request_user_input/render
   base_commit: `d990b6303`
-  status: implementation_in_progress
-  next_action: pub(super) common function and retire consumer copy/Cow import
-  validation: audit complete; zero crate-public API/deps; 18GiB free
-  commit: none
+  status: merged_cli_source_only
+  next_action: archive and sync after remaining validations; Capsule does not install independent CLI
+  validation: Final PASS, focused fmt, 4tests/TUI check PASS; no snapshot diff; 14GiB free
+  commit: `c79ffb929` merged
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

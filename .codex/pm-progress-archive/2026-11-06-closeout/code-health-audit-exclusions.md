@@ -834,3 +834,21 @@ idle。本轮实现/验证与交付证据在后续专属归档记录。
 无merge或安装事项。五条历史门禁与一条新具体快速NO-GO明确区分。
 后续候选先从当前重复簇或caller变更事实生成，减少重复命中旧域；
 无新稳定架构事实或用户偏好，现PM/owner规则无需修改。
+
+第四十一轮当前source exact-body线索（7c203c115）：
+
+- provider_info与provider_transport的Azure wrapper/六marker算法同型同序，
+  复用transport既有pub wrapper可完整退休info两函数，零API/deps，GO。
+  保name ASCII等价先于Option、substring非host parser、不trim；OpenAI
+  case-sensitive短路不变。public compaction能力低生产引用不据此删除。
+- 三is_common_env_var同11项ASCII名单及六真实调用点，GO共享injection
+  既有helper，经skill-service既有reexport给TUI；接受一个doc-hidden pub
+  函数成本，删两TUI名单。第三十一轮不同mention语法NO-GO继续保持，
+  parser/name-char/path/短路位置不合并，无新依赖。
+- 两TUI line_to_owned同nominal ratatui Line/Span，GO由既有common owner
+  pub(super)持有，删render副本及独占Cow import。保style/alignment、
+  span顺序/空内容、Borrowed复制与Owned移动及wrap/height时点，零crate
+  对外public/deps。
+
+三项各有当前caller闭包，不以词法同体代替等价证明；已另行授权2/4/2
+文件实现，固定review先于Cargo，验证由PM串行安排。
