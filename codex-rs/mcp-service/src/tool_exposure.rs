@@ -3,17 +3,13 @@ use std::collections::HashSet;
 use codex_connectors_api::AppInfo;
 use codex_features::Feature;
 use config_service::Config;
+use mcp_service_api::McpToolExposure;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::COMPUTER_USE_MCP_SERVER_NAME;
 use mcp_types::ToolInfo as McpToolInfo;
 use tool_config::ToolsConfig;
 
 pub const DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD: usize = 100;
-
-pub struct McpToolExposure {
-    pub direct_tools: Vec<McpToolInfo>,
-    pub deferred_tools: Option<Vec<McpToolInfo>>,
-}
 
 pub fn build_mcp_tool_exposure(
     all_mcp_tools: &[McpToolInfo],
@@ -81,6 +77,21 @@ mod tests {
     use std::collections::HashSet;
     use tempfile::tempdir;
     use tool_config::ToolsConfigParams;
+
+    #[test]
+    fn exposure_public_paths_share_type_identity() {
+        fn through_service(exposure: crate::McpToolExposure) -> mcp_service_api::McpToolExposure {
+            exposure
+        }
+
+        let exposure: crate::McpToolExposure = mcp_service_api::McpToolExposure {
+            direct_tools: Vec::new(),
+            deferred_tools: Some(Vec::new()),
+        };
+        let exposure = through_service(exposure);
+        assert!(exposure.direct_tools.is_empty());
+        assert_eq!(exposure.deferred_tools.map(|tools| tools.len()), Some(0));
+    }
 
     fn make_connector(id: &str, name: &str) -> AppInfo {
         AppInfo {

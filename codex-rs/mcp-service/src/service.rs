@@ -262,17 +262,13 @@ impl McpServiceApi for McpService {
         config: &config_service::Config,
         tools_config: &tool_config::ToolsConfig,
     ) -> McpToolExposure {
-        let exposure = crate::build_mcp_tool_exposure(
+        crate::build_mcp_tool_exposure(
             all_mcp_tools,
             connectors,
             explicitly_enabled_connectors,
             config,
             tools_config,
-        );
-        McpToolExposure {
-            direct_tools: exposure.direct_tools,
-            deferred_tools: exposure.deferred_tools,
-        }
+        )
     }
 
     fn maybe_prompt_and_install_mcp_dependencies<'a>(

@@ -85,6 +85,7 @@ pub use mcp::read_mcp_resource;
 pub use mcp::resolve_oauth_scopes;
 pub use mcp::should_retry_without_scopes;
 pub use mcp_service_api::McpAppUsageMetadata;
+pub use mcp_service_api::McpToolExposure;
 pub use openai_file::OpenAiFilePathResolver;
 pub use openai_file::rewrite_mcp_tool_arguments_for_openai_files;
 pub use runtime::SandboxState;
@@ -145,7 +146,6 @@ pub use tool_call_metadata::find_mcp_tool_info;
 pub use tool_call_metadata::lookup_mcp_app_usage_metadata;
 pub use tool_call_metadata::lookup_mcp_tool_metadata;
 pub use tool_exposure::DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD;
-pub use tool_exposure::McpToolExposure;
 pub use tool_exposure::build_mcp_tool_exposure;
 
 pub struct McpConnectionStartParams {
