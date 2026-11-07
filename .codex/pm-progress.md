@@ -46,6 +46,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round57-type-entry-inventory`
+  owner: owner_dev, owner_dev_2, owner_dev_3
+  checkout: three fixed dev checkouts
+  branch: current branches; read-only
+  task_type: code_health_audit
+  depends_on: round56 closed; no delivery in flight
+  files: dev1 enum inventory; dev2 state/thread-store public entries;
+    dev3 remaining API/concrete struct inventory
+  base_commit: `3b6b4eaf6`
+  status: audit_in_progress
+  next_action: confirm true duplicate/zero-consumer candidates beyond machine
+    signatures; no edits/Cargo/cache/reviewer during audit.
+  validation: pending; preserve wire/diagnostic/platform and lifecycle boundaries
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
