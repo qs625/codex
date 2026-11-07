@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use codex_config_types::AppToolApproval;
+use mcp_service_api::McpToolCallOutcome;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::McpToolApprovalDecision;
 use mcp_types::McpToolApprovalMetadata;
@@ -87,12 +88,6 @@ pub struct McpToolCallContext {
     pub supports_image_input: bool,
     pub auth_elicitation_enabled: bool,
     pub approval_policy: AskForApproval,
-}
-
-#[derive(Debug, Clone)]
-pub struct McpToolCallOutcome {
-    pub result: CallToolResult,
-    pub tool_input: JsonValue,
 }
 
 pub async fn handle_mcp_tool_call(
@@ -336,6 +331,17 @@ mod tests {
 
     use super::*;
     use crate::McpToolExecutionHost;
+
+    #[test]
+    fn call_outcome_public_paths_share_type_identity() {
+        fn through_service(
+            outcome: crate::McpToolCallOutcome,
+        ) -> mcp_service_api::McpToolCallOutcome {
+            outcome
+        }
+
+        let _ = through_service;
+    }
 
     #[derive(Default)]
     struct FakeTopLevelHost {
