@@ -46,6 +46,22 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round48-authority-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: current branches; read-only
+  task_type: code_health_audit
+  depends_on: round47 merged and synchronized; no delivery in flight
+  files: dev1 utility/API crates; dev2 memory/context non-recovery projections;
+    dev3 MCP/connector boundaries excluding completed authorities
+  base_commit: `9c092c69d`
+  status: audit_in_progress
+  next_action: choose only concrete full-path retirement candidates;
+    no edits/Cargo/cache/reviewer in audit phase.
+  validation: pending caller/module/test evidence; preserve real error,
+    I/O, provider and recovery boundaries; historical exclusions apply.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
