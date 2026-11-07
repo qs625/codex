@@ -56,4 +56,25 @@ confirmed exact Rust occurrences. Do not expand classification or alias errors.
 
 ## Current status
 
-Dev1 implementation/review/validation pending; dev2 idle. No new user preference.
+Implemented5a214f7d09f02c9a0f0b92d23350df69c9801216, Git merged to main.
+Production bridge+3/-30 and debug+28/-21, net-20; tests+101/-2 net+99,
+total+132/-53 net+79, strictly three files. Complete fixed review PASS before
+fmt; only target three files skip_children formatting, new test wraps only,
+baseline import order restored; incremental review PASS before Cargo.
+No public API/dependency or unrelated changes, diff check PASS.
+
+CARGO_INCREMENTAL=0 sequential model-service-api --lib filters:
+diagnostic_2PASS/68filtered (5 ID cases across both paths/429;9 code cases
+across both paths), response_debug_context3/67, identity1/69,
+telemetry_error_messages_2/68, active-limit1/69 and no-limit-fallback1/69.
+10 executions,8 distinct tests because telemetry filters overlap.
+App-server debug PASS1m29s. Existing linker unwind and proc-macro future
+compat warnings only. No full-lib/HTTP/auth recovery/real log E2E/provider
+matrix/CLI/schema/cache/release claims.
+
+Logs /tmp/round75-dev1-{diagnostic,debug,identity,telemetry,active-limit,
+no-limit-fallback,app-debug,fmt}.log; before-fmt.diff retained. Final disk29.01GiB,
+no10GiB stop. Owner tracked clean, historical assets retained; Cargo released.
+No new user preference; stable ownership recorded, existing agent rules suffice.
+Low-risk pending next complete Capsule, installed c55b2bae/source5def8498f
+does not yet contain this source change.

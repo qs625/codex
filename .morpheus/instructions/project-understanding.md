@@ -48,6 +48,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- 模型响应诊断的header读取、request-id优先级和x-error-json解码由wire私有response_debug_context模块唯一定义，api_bridge复用pub(super) helper；空主ID遮secondary、非法UTF8才fallback及base64/JSON/type失败None保持。429 tracking的cf-ray fallback、active-limit采样、HTTP分类/source/脱敏仍归bridge，不提前提取整context或借共享合并auth恢复。
 - Session telemetry无人消费的tool_decision trait/disabled/OTEL adapter/concrete事件生成链已完整退休；ToolDecisionSource根公共reexport与metrics型保留，不复建无caller能力或兼容wrapper。真实tool_result、runtime summary、routing、SSE/WS与计时语义保持；仓内零consumer不等于证明外部Rust API兼容。
 - Thread-store live_writer的五个I/O调用复用既有私有错误适配；resume/metadata操作诊断、WARN-only path同步及append flush-before-metadata、shutdown ack→sync→remove各有真实职责，不因map_err同形推广公共From或合并barrier。Bedrock runtime_base_url的Result<String>→provider-neutral Result<Option<String>>同样是真实适配，不为map(Some)换写法立项或合并credential采样。
 - ClientRequest/ClientResponse/ServerResponse::method的serde投影由common内私有serialized_envelope_method唯一定义；完整payload序列化、method字符串读取及unknown fallback保持，公开String签名不变。不用variant match或静态wire表绕过序列化失败语义，也不声称此共享减少运行时分配或单态化。

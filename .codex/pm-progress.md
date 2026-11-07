@@ -9,6 +9,7 @@ guardian生产净减64行、envelope生产净减12行；各自focused/debug及re
 第72轮无人消费tool_decision四层API净删48行，已完整Capsule安装生效。
 第73轮metrics历史门禁与SSE/analytics限定NO-GO已归档，无待交付源码。
 第74轮readiness/fuzzy历史门禁与backoff限定NO-GO已归档，无源码/验证动作。
+第75轮诊断header算法共享已merge，生产净减20行，pending_capsule_delivery。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -34,20 +35,20 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round75-model-wire-audit`
-  owner: `owner_dev`, `owner_dev_2`; PM adjudication
-  checkout: dev1/dev2; dev3 idle
-  branch: dev1 implementation branch; dev2/dev3 idle
-  task_type: bounded_code_health_audit
-  depends_on: none
-  files: model-service-api/wire/response_debug_context.rs, rate_limits.rs;
-    direct consumer/test closures
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
+  files: model-service-api/wire/response_debug_context.rs, api_bridge.rs,
+    api_bridge_tests.rs
   base_commit: `50c79320a704ea72ed0de09cc0d856e5425f4fd1`
-  status: implementing_diagnostic_header_sharing
-  next_action: dev1 shares three private header algorithms, preserves bridge
-    classification/lazy sampling; fixed review then focused tests/app debug.
-  validation: limits parser limited NO-GO; RateLimitError retirement is separate
-    unauthorized future lead. Dev1 holds sole Cargo window after review.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch pure projection sharing into next complete Capsule;
+    installed remainsc55b2bae/source5def8498f; all owners idle.
+  validation: complete/incremental review PASS,8 distinct focused tests
+    (10 executions),app debug PASS; production-20/tests+99. No public API/deps.
+  commit: `5a214f7d09f02c9a0f0b92d23350df69c9801216`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
