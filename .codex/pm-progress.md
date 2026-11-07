@@ -37,10 +37,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: config API/state; plugin/skill API; app-server request adapters
   base_commit: `83b182bf7`
-  status: parallel_read_only_audit
-  next_action: select complete deletion/deduplication closures from real callers;
-    no product edits or Cargo before candidate approval and independent review.
-  validation: actual callers/reexports/test wiring inventory; preserve true gates
+  status: dev1_dev3_limited_no_go_dev2_implementation
+  next_action: dev2 unify discovery DTO with existing tool-types owner, retain old
+    names and delete two identity bridges; fixed review before Cargo.
+  validation: real callers/reexports/test wiring inventoried; explicit dependency
+    and nominal API costs accepted; config/workflow true boundaries retained.
   commit: none
 
 - id: `round61-connector-wrapper-delivery`

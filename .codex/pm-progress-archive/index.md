@@ -92,3 +92,4 @@
 - [2026-11-06-closeout/round57-type-authorities.md](2026-11-06-closeout/round57-type-authorities.md)：Phase2结果与hook三型authority收敛、secrets便利入口退休；11测试及API成本。
 - [2026-11-06-closeout/round59-unused-boundaries.md](2026-11-06-closeout/round59-unused-boundaries.md)：空Stage1 API、旧spawn-path查询及隐式layer入口退休；93测试、公开面成本与覆盖边界。
 - [2026-11-06-closeout/round61-connector-wrappers.md](2026-11-06-closeout/round61-connector-wrappers.md)：connector discovery旧包装闭包与model/hook限定NO-GO证据。
+- [2026-11-06-closeout/round62-boundary-audit.md](2026-11-06-closeout/round62-boundary-audit.md)：plugin discovery同型桥审计与config/app-server限定NO-GO证据。
