@@ -35,11 +35,11 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
+  depends_on: round95 complete Capsule build and installed verification
   files: thread-store thiserror manifest/lock edge and exact target/macro closure
   base_commit: `4601a9440`
   status: merged_pending_capsule_delivery
-  next_action: include one direct-edge retirement in complete Capsule;
+  next_action: build and activate round95 complete Capsule with direct-edge retirement;
     installed remains0f7cadf2/source16ed31dfc.
   validation: actual-diff Final PASS before Rust; all-target locked check and app
     debug PASS. Zero tests executed; true store errors/barriers/recovery unchanged.
