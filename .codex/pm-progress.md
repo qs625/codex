@@ -29,6 +29,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round62-boundary-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: fixed dev1/dev2/dev3
+  branch: existing owner branches
+  task_type: code_health_audit
+  depends_on: none
+  files: config API/state; plugin/skill API; app-server request adapters
+  base_commit: `83b182bf7`
+  status: parallel_read_only_audit
+  next_action: select complete deletion/deduplication closures from real callers;
+    no product edits or Cargo before candidate approval and independent review.
+  validation: actual callers/reexports/test wiring inventory; preserve true gates
+  commit: none
+
 - id: `round61-connector-wrapper-delivery`
   owner: PM
   checkout: canonical main
