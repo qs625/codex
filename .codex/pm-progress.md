@@ -43,6 +43,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round45-specific-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: synchronized current branches, read-only
+  task_type: code_health_audit
+  depends_on: current semantic and history evidence
+  files: plugin configured-map reader, app environment conversion/plugin config gate
+  base_commit: `746d7a1a7`
+  status: audit_in_progress
+  next_action: prove natural authority and net retirement for each specific cluster
+  validation: no Cargo/fmt/build/cache/reviewer actions; 12GiB free
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
