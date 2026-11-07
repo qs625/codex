@@ -51,6 +51,7 @@ pub use hook::*;
 pub use initialize::*;
 pub use item::*;
 pub use item_builders::convert_patch_changes;
+pub use item_builders::format_shell_command;
 pub use mcp::*;
 pub use model::*;
 pub use notification::*;

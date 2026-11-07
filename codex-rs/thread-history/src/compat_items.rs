@@ -5,6 +5,7 @@ use app_server_protocol::CommandExecutionStatus;
 use app_server_protocol::PatchApplyStatus;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::convert_patch_changes;
+use app_server_protocol::format_shell_command;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::ExecCommandBeginEvent;
 use protocol::protocol::ExecCommandEndEvent;
@@ -158,30 +159,9 @@ pub fn build_item_from_guardian_event(
     }
 }
 
-fn format_shell_command(argv: &[String]) -> String {
-    argv.iter()
-        .map(|arg| shell_escape(arg))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn map_notify_on(value: CoreExecCommandNotifyOn) -> CommandExecutionNotifyOn {
     match value {
         CoreExecCommandNotifyOn::Output => CommandExecutionNotifyOn::Output,
         CoreExecCommandNotifyOn::Exit => CommandExecutionNotifyOn::Exit,
     }
-}
-
-fn shell_escape(arg: &str) -> String {
-    if arg.is_empty() {
-        return "''".to_string();
-    }
-    if arg
-        .bytes()
-        .all(|byte| matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-' | b'.' | b'/' | b':' | b'@' | b'%' | b'+' | b',' | b'=')) {
-        return arg.to_string();
-    }
-
-    let escaped = arg.replace('\'', "'\"'\"'");
-    format!("'{escaped}'")
 }
