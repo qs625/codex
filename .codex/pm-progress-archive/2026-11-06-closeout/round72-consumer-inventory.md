@@ -59,3 +59,25 @@ ToolDecisionSource imports. Fixed review must precede Rust; then smallest
 telemetry compile/tests and app-server debug, CARGO_INCREMENTAL=0, dev2 exclusive
 Cargo window with10GiB low-water stop. No schema/CLI/cache/release. No new
 mirror tests for a nonexistent implementation.
+
+## Implementation and validation closeout
+
+Dev2 commit162c9243062541d2ce7185ae79e85521718c731a, Git merged to main.
+Strictly three files,48 deletions/0 additions. PM read complete diff and
+post-merge exact Rust symbol/event search has zero hits (rg exit1 expected).
+Fixed reviewer Final PASS preceded all Rust/Cargo. No source changes after
+review; pure deletion, no fmt run to avoid baseline churn. Diff check passed.
+
+CARGO_INCREMENTAL=0 serial checks: session-telemetry-api/codex-otel two-lib
+check PASS; codex-otel --test tests suite::runtime_summary::1PASS/28filtered;
+suite::otel_export_routing_policy::6PASS/23filtered; app-server debug PASS.
+Seven existing tests prove summary and routing incl real tool-result log/trace,
+not removed event execution, external API compatibility or full OTEL coverage.
+Logs `/tmp/round72-dev2-{check,runtime-summary,export-routing,app-server}.log`.
+Only existing linker unwind/proc-macro future-compat warnings. Final disk29.7GiB,
+no10GiB low-water stop, no cache work/release/CLI/schema or full OTEL suite.
+Owner clean/idle and Cargo window released.
+
+Low-risk source change pending next complete Capsule. Installed runtime still
+release4c72a606/source9cb7c65c7; source merge is not installed-effective.
+No new user preference; stable fact recorded, agent rules sufficient.

@@ -3,9 +3,10 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第69/70轮已完成完整Capsule交付和安装态验收，无在途restart或待交付源码。
+第69/70轮已完成完整Capsule交付和安装态验收，无在途restart。
 guardian生产净减64行、envelope生产净减12行；各自focused/debug及review通过。
 第71轮transport/writer/Bedrock三项限定NO-GO已归档，无源码改动或交付事项。
+第72轮无人消费tool_decision四层API已merge，净删48行，pending_capsule_delivery。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -31,21 +32,20 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round72-consumer-inventory`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
-  checkout: three fixed dev checkouts
-  branch: dev2 implementation branch; dev1/dev3 idle
-  task_type: bounded_code_health_audit
-  depends_on: none
-  files: openai-files-api and direct consumers; session-telemetry API/concrete;
-    frontend lib pure projections, at most eight files excluding prior closures
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
+  files: session-telemetry-api/lib, otel/lib, otel/events/session_telemetry
   base_commit: `981550278d4633ddb8c67ba02739e33e37cf0fee`
-  status: implementing_tool_decision_retirement
-  next_action: dev2 deletes four-layer uncalled tool_decision closure in three
-    files; fixed review before Rust, then focused telemetry tests/app debug.
-    PM accepts public method retirement; preserve ToolDecisionSource reexport.
-  validation: dev1 historical exclusion stop; dev3 bounded NO-GO, not full
-    six-file audit. Dev2 sole Cargo window after review.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk unused API retirement into next complete Capsule;
+    installed remains4c72a606/source9cb7c65c7; owners idle.
+  validation: fixed review before Rust; two-lib check,7 focused tests,app debug
+    PASS; pure deletion48; root ToolDecisionSource reexport retained.
+    Dev1 history stop/dev3 limited NO-GO archived.
+  commit: `162c9243062541d2ce7185ae79e85521718c731a`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
