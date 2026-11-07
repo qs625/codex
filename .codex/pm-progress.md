@@ -55,11 +55,12 @@ separately below. Full evidence, migration history and isolated test limitations
   files: dev1 frontend internal projections; dev2 tool/command/exec adapters;
     dev3 skill/plugin/catalog API boundaries excluding retired authorities
   base_commit: `de551a2f4`
-  status: audit_in_progress
-  next_action: compare concrete caller/ownership evidence and bounded deletion
-    candidates before implementation authorization; no Cargo or edits in audit.
-  validation: pending evidence; preserve real gates, error diagnostics and
-    end-to-end liveness; archived NO-GO and completed authorities excluded.
+  status: audit_complete_dev3_implementation_authorized
+  next_action: dev1/dev2 idle NO-GO; dev3 ff73ad01dc5 then branch
+    refactor/retire-effective-skill-roots, delete unused trait/path-only API
+    in four files; fixed reviewer PASS before PM validation window.
+  validation: candidate caller inventory verified; API narrowing accepted,
+    preserve active/first-wins/sort semantics. Full audit in round47-authority-audit.md.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
