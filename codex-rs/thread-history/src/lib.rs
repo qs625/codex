@@ -146,14 +146,6 @@ impl ThreadHistoryBuilder {
         }
     }
 
-    /// Returns the index of the active turn snapshot within the finished turn list.
-    ///
-    /// When a turn is still open, this is the index it will occupy after
-    /// `finish`. When no turn is open, it is the index of the last finished turn.
-    pub fn active_turn_position(&self) -> Option<usize> {
-        self.active_turn_identity().map(|(_, position)| position)
-    }
-
     pub fn has_active_turn(&self) -> bool {
         self.current_turn.is_some()
     }
