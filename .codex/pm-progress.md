@@ -65,7 +65,7 @@ Evidence: archive round97-disk-and-candidate.md.
   task_type: test_wiring_evidence_audit
   depends_on: round159 source merge
   files: protocol/thread_history/tests and actual protocol root wiring
-  base_commit: round159 integrated main
+  base_commit: `2f20fcd691d1414a5af4d7c9ba8606d38a2d00c3`
   status: queued
   next_action: distinguish duplicate test copies from unique protocol assertions;
     require complete actual root reachability before proposing restore/delete.
