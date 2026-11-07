@@ -28,6 +28,28 @@ caller，status/turn/upsert/通知阶段仍归原caller。
 保target_item_id而非assessment id、Command原文clone、Execve空argv
 补program/非空替换argv0、四非command action None及各空字段。
 原产品body逐字不动；唯一owner增边界测试与两个history回归。
-dev2无实施，protocol mod冲突解除。实现/review/运行证据待收。
+dev2无实施，protocol mod冲突解除。
+
+实现commit `3c02bbde604a115c25dc08948be5840daf122b98` 已Git merge。
+最终三文件+82/-67净+15；生产净-64、测试+79（以提交numstat为准，
+排版中曾估-65/+80，最终分类修正）。原产品body逐字不变；
+history compat pub use保root路径与原caller，新增protocol公开路径成本接受。
+固定reviewer完整及格式后增量Final PASS均先于Cargo。
+定点三文件fmt skip_children，误移baseline guardian notification reexport
+已恢复，mod最终仅一条新增，无旧排序churn。原log
+`/tmp/round69-dev3-format.log`、`before-format.diff`保留，
+git diff --check PASS。
+
+Cargo全CARGO_INCREMENTAL=0，三项exact各1PASS：
+protocol guardian_item_projection_preserves_target_status_and_action_boundaries
+（256filtered）；history reconstructs_declined_guardian_command_item与
+reconstructs_in_progress_guardian_execve_item（各138filtered）。
+app-server debug PASS33.25s；日志
+`/tmp/round69-dev3-{projection,command,execve,app-debug}.log`。
+df起止33GiB，无全lib/cache/release/schema/CLI。
+测试覆盖纯投影/历史重建，不是guardian审批/执行E2E。
+稳定规则写project-understanding，无新用户偏好，agent规则无需改动。
+低风险pending_capsule_delivery；当前installed7e6abe0c，实际manifest
+source18707674a；round67另已完整构建内容等价验证，不冒称新源码来源安装。
 
 dev1/2均无编辑/Rust验证/reviewer唤醒，素材保持。非全workspace审计。

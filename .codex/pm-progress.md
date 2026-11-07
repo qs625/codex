@@ -3,10 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第68轮完整producer及重启验收已收口，无待交付或在途restart。
-第67轮extension契约纯删45行，check/debug通过、无运行测试；
-新source7eff83458产物与安装7e6abe0c内容等价，实际manifest source仍18707674a。
-第68轮identity/hooks/goal限定NO-GO，未改源码。
+第68轮完整producer及重启验收已收口，无在途restart。
+第69轮guardian纯展示投影已merge，生产净减64行/测试新增79行；
+3项exact及app debug通过，低风险pending_capsule_delivery。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -33,20 +32,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round69-clone-inventory`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev1/dev2/dev3
-  branch: existing owner branches
-  task_type: code_health_audit
-  depends_on: none
-  files: plugin/skill merge helper; protocol history subtree; guardian item projection
-  base_commit: `8e6de46b1`
-  status: dev1_dev2_limited_no_go_dev3_implementation
-  next_action: share guardian pure item projection via existing protocol owner;
-    retain history old public path; fixed review before Rust validation.
-  validation: PM verified body/caller stages; new protocol root API accepted;
-    history subtree live, raw TOML historical NO-GO. No implementation conflict.
-  commit: none
+- id: `round69-guardian-projection-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
+  files: protocol item_builders/mod, history compat_items
+  base_commit: `1616b5773`
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk pure projection sharing into next full Capsule;
+    current installed7e6abe0c/actual source18707674a.
+  validation: complete/incremental fixed reviews,3 exact tests,app debug PASS;
+    production-64/tests+79; old history API path retained, no deps/schema changes.
+  commit: `3c02bbde604a115c25dc08948be5840daf122b98`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

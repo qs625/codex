@@ -47,6 +47,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- GuardianAssessmentEvent→展示ThreadItem的build_item_from_guardian_event由app-server-protocol唯一定义，thread-history compat/root保旧公开reexport；只投影target ID、caller传入status、Command原文与Execve program/argv。阶段status选择、turn/upsert/通知及真实审批执行仍属原caller，不因纯helper共享合并guardian状态语义。
 - Extension API未接入host的AgentSpawner/AgentSpawnFuture及Fn blanket adapter已完整退休；真实subagent spawning仍归thread-service/agent runtime与工具owner，不复建无consumer泛型注入契约。registry/contributors/code-mode与approval真实边界保持；extension-api无lib测试，all-targets check只证明lib/example编译。
 - Command argv展示quote/join由app-server-protocol::format_shell_command唯一持有，thread-history复用；保空argv/arg、原ASCII安全名单与单引号转义，不作为shell执行或权限安全保证。guardian program→argv归一化、Command原文透传及各builder身份/status/恢复职责仍独立。
 - FileChange→FileUpdateChange投影由app-server-protocol既有convert_patch_changes唯一持有并root公开；thread-history复用，不重建排序/kind/diff三helper。保lossy路径排序、原Add/Delete内容与Update move双newline后缀（含空path）；call/item/turn身份、status、审批/late merge/持久化恢复仍属原owner。
