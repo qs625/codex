@@ -58,6 +58,7 @@ use crate::unified_exec::exec_env_policy_from_shell_policy;
 use crate::unified_exec::exec_server_spawn_params;
 use crate::unified_exec::generate_chunk_id;
 use codex_approval_service_api::ApprovalSessionCapability;
+use codex_approval_service_api::network_approval_context_from_payload;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_output_truncation::approx_token_count;
 use codex_utils_pty::TerminalSize;
@@ -79,7 +80,6 @@ use protocol::ThreadId;
 use protocol::approvals::NetworkApprovalContext;
 use protocol::error::CodexErr;
 use protocol::error::SandboxErr;
-use protocol::network_policy::NetworkPolicyDecisionPayload;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::ExecCommandSource;
 use protocol::protocol::NetworkPolicyRuleAction;
@@ -390,25 +390,6 @@ fn unified_exec_network_trigger(
         justification: request.justification.clone(),
         tty: Some(request.tty),
     }
-}
-
-fn network_approval_context_from_payload(
-    payload: &NetworkPolicyDecisionPayload,
-) -> Option<NetworkApprovalContext> {
-    if !payload.is_ask_from_decider() {
-        return None;
-    }
-
-    let protocol = payload.protocol?;
-    let host = payload.host.as_deref()?.trim();
-    if host.is_empty() {
-        return None;
-    }
-
-    Some(NetworkApprovalContext {
-        host: host.to_string(),
-        protocol,
-    })
 }
 
 fn sandbox_denial_reason(_output: &protocol::exec_output::ExecToolCallOutput) -> String {
