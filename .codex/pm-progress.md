@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第151轮两未用position-only API已由第152轮完整桌面Capsule安装生效。
-当前releasef2698625，实际source502b54d33；Round155源码已合并待批量Capsule。
+第155轮两未用explicit-only API已由第156轮完整桌面Capsule安装生效。
+当前release0d9a6d5b，实际/候选source0f3ea83bd；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulef2698625, actual source502b54d33.
+remain included in complete signed Capsule0d9a6d5b, actual source0f3ea83bd.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548694, Launcher22263,
-payload79165, app-server79176. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548697, Launcher22263,
+payload82761, app-server82771. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round151 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round152-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round155 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round156-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -42,21 +42,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round155-history-api-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round155-retire-explicit-id
-  task_type: unused_public_convenience_api_retirement
-  depends_on: round152 installed
-  files: thread-history/src/lib.rs and app-server-protocol/protocol/thread_history.rs
-  base_commit: `e88c26e6a`
-  status: pending_capsule_delivery
-  next_action: include low-risk getter retirement in subsequent complete Capsule.
-  validation: fixed actual/final PASS, identity exact1PASS, protocol all-target
-    check/app debug exit0; two files14 deletions, real state machine preserved.
-    Source merged, not installed-effective; evidence archived.
-  commit: `45f66c8f767c9c7b97fa4b8eb4b605dccb91aa88`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

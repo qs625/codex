@@ -35,5 +35,5 @@ target7833324→7832060KiB. No fmt/hydrate/cache/CLI/release/restart.
 Owner checkout clean. Protocol check is compilation, not tests execution;
 local identity/build evidence not full explicit-state/replay/provider/recovery E2E.
 
-Low-risk source merge pending_capsule_delivery for subsequent complete batch.
-Actual installed release remains f2698625/source502b54d33; not installed-effective.
+Desktop installed-effective through Round156 complete Capsule delivery.
+Actual identities and bounded restart proof in round156-capsule-delivery.md.
