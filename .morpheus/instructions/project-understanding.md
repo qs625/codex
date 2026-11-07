@@ -49,6 +49,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- SkillLoadOutcome公开owned eligibility列表为manager构建三类隐式索引所需，不能因render只读而全局改成借用。渲染SideEffects::None只禁histogram，不禁selected截断INFO；absolute/alias试算不应各记录事件，保持最终selected一次指标/日志职责。
 - config_load_error保io内首个typed CloudRequirementsLoadError投影，reason/errorCode/detail、可选statusCode与Auth-only relogin归既有RPC边界。桌面appServerClient当前不保data，不能宣称驱动桌面重登录，也不据此删已测试wire contract；不因source遍历同形合并session mapper，限定NO-GO非恢复E2E。
 - MetricsError11variant与公开Result均真实消费；name/negative/tags失败顺序、ExporterDisabled与缺reader、SDK build/flush/shutdown/collect source各属不同contract。上层局部best-effort或Display日志不使typed/source冗余，不为map_err同形抽helper；限定NO-GO不代表全错误或恢复E2E覆盖。
 - connector_mention_slug直接借AppInfo.name，不经owned display_label临时clone；display_label公开owned API及真实四消费者保留。ASCII映射/逐字符分隔/两端trim/app fallback和最终owned slug不变；actual-method分配实测仅证明非空每次少一份name clone，不推导线上频率、TUI安装、延迟或恢复E2E。

@@ -150,3 +150,4 @@
 - [2026-11-06-closeout/round119-capsule-delivery.md](2026-11-06-closeout/round119-capsule-delivery.md)：第118轮完整桌面Capsule安装生效，实际身份与六Done快照验收。
 - [2026-11-06-closeout/round120-metrics-errors.md](2026-11-06-closeout/round120-metrics-errors.md)：11类metrics错误真实生产及诊断/source/时点职责，限定NO-GO。
 - [2026-11-06-closeout/round121-config-error-projection.md](2026-11-06-closeout/round121-config-error-projection.md)：云配置source识别与RPC诊断字段真实职责，限定NO-GO，保桌面data消费限制。
+- [2026-11-06-closeout/round122-skill-render-ownership.md](2026-11-06-closeout/round122-skill-render-ownership.md)：渲染借用metadata限定候选，保owned索引入口，完整渲染测量待完成。
