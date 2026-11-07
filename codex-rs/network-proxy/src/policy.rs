@@ -4,7 +4,10 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use anyhow::ensure;
+use codex_network_proxy_api::expand_domain_pattern;
+use codex_network_proxy_api::is_global_wildcard_domain_pattern;
 pub use codex_network_proxy_api::normalize_host;
+use codex_network_proxy_api::normalize_pattern;
 use globset::GlobBuilder;
 use globset::GlobSet;
 use globset::GlobSetBuilder;
@@ -103,35 +106,6 @@ pub(crate) fn unscoped_ip_literal(host: &str) -> Option<&str> {
     Some(ip)
 }
 
-fn normalize_pattern(pattern: &str) -> String {
-    let pattern = pattern.trim();
-    if pattern == "*" {
-        return "*".to_string();
-    }
-
-    let (prefix, remainder) = if let Some(domain) = pattern.strip_prefix("**.") {
-        ("**.", domain)
-    } else if let Some(domain) = pattern.strip_prefix("*.") {
-        ("*.", domain)
-    } else {
-        ("", pattern)
-    };
-
-    let remainder = normalize_host(remainder);
-    if prefix.is_empty() {
-        remainder
-    } else {
-        format!("{prefix}{remainder}")
-    }
-}
-
-pub(crate) fn is_global_wildcard_domain_pattern(pattern: &str) -> bool {
-    let normalized = normalize_pattern(pattern);
-    expand_domain_pattern(&normalized)
-        .iter()
-        .any(|candidate| candidate == "*")
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GlobalWildcard {
     Allow,
@@ -176,53 +150,6 @@ fn compile_globset_with_policy(
         }
     }
     Ok(builder.build()?)
-}
-
-#[derive(Debug, Clone)]
-pub(crate) enum DomainPattern {
-    ApexAndSubdomains(String),
-    SubdomainsOnly(String),
-    Exact(String),
-}
-
-impl DomainPattern {
-    /// Parse a policy pattern for constraint comparisons.
-    ///
-    /// Validation of glob syntax happens when building the globset; here we only
-    /// decode the wildcard prefixes to keep constraint checks lightweight.
-    pub(crate) fn parse(input: &str) -> Self {
-        let input = input.trim();
-        if input.is_empty() {
-            return Self::Exact(String::new());
-        }
-        if let Some(domain) = input.strip_prefix("**.") {
-            Self::parse_domain(domain, Self::ApexAndSubdomains)
-        } else if let Some(domain) = input.strip_prefix("*.") {
-            Self::parse_domain(domain, Self::SubdomainsOnly)
-        } else {
-            Self::Exact(input.to_string())
-        }
-    }
-
-    fn parse_domain(domain: &str, build: impl FnOnce(String) -> Self) -> Self {
-        let domain = domain.trim();
-        if domain.is_empty() {
-            return Self::Exact(String::new());
-        }
-        build(domain.to_string())
-    }
-}
-
-fn expand_domain_pattern(pattern: &str) -> Vec<String> {
-    match DomainPattern::parse(pattern) {
-        DomainPattern::Exact(domain) => vec![domain],
-        DomainPattern::SubdomainsOnly(domain) => {
-            vec![format!("?*.{domain}")]
-        }
-        DomainPattern::ApexAndSubdomains(domain) => {
-            vec![domain.clone(), format!("?*.{domain}")]
-        }
-    }
 }
 
 #[cfg(test)]

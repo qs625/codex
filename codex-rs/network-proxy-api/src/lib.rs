@@ -616,7 +616,8 @@ pub fn validate_policy_against_constraints(
     Ok(())
 }
 
-fn validate_non_global_wildcard_domain_patterns(
+#[doc(hidden)]
+pub fn validate_non_global_wildcard_domain_patterns(
     field_name: &'static str,
     patterns: &[String],
 ) -> Result<(), NetworkProxyConstraintError> {
@@ -634,14 +635,16 @@ fn validate_non_global_wildcard_domain_patterns(
     Ok(())
 }
 
-fn is_global_wildcard_domain_pattern(pattern: &str) -> bool {
+#[doc(hidden)]
+pub fn is_global_wildcard_domain_pattern(pattern: &str) -> bool {
     let normalized = normalize_pattern(pattern);
     expand_domain_pattern(&normalized)
         .iter()
         .any(|candidate| candidate == "*")
 }
 
-fn normalize_pattern(pattern: &str) -> String {
+#[doc(hidden)]
+pub fn normalize_pattern(pattern: &str) -> String {
     let pattern = pattern.trim();
     if pattern == "*" {
         return "*".to_string();
@@ -751,7 +754,8 @@ fn parse_domain_for_constraints(domain: &str) -> String {
     normalize_host(host)
 }
 
-fn expand_domain_pattern(pattern: &str) -> Vec<String> {
+#[doc(hidden)]
+pub fn expand_domain_pattern(pattern: &str) -> Vec<String> {
     match DomainPattern::parse(pattern) {
         DomainPattern::Exact(domain) => vec![domain],
         DomainPattern::SubdomainsOnly(domain) => {
@@ -1572,6 +1576,84 @@ fn normalize_ip_literal(host: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shared_pattern_normalization_and_expansion_are_exact() {
+        for (input, normalized, expanded, global) in [
+            ("", "", vec![""], false),
+            (
+                "  Example.COM.:443 ",
+                "example.com",
+                vec!["example.com"],
+                false,
+            ),
+            (" * ", "*", vec!["*"], true),
+            (
+                " *.Example.COM. ",
+                "*.example.com",
+                vec!["?*.example.com"],
+                false,
+            ),
+            (
+                "**.Example.COM.",
+                "**.example.com",
+                vec!["example.com", "?*.example.com"],
+                false,
+            ),
+            ("*.", "*.", vec![""], false),
+            ("**.", "**.", vec![""], false),
+            ("[::1]:443", "::1", vec!["::1"], false),
+            ("[fe80::1%25lo0]", "fe80::1%lo0", vec!["fe80::1%lo0"], false),
+            ("[*]", "*", vec!["*"], true),
+            ("**.[*]", "**.*", vec!["*", "?*.*"], true),
+            ("[", "[", vec!["["], false),
+        ] {
+            assert_eq!(super::normalize_pattern(input), normalized, "{input:?}");
+            assert_eq!(
+                super::expand_domain_pattern(normalized),
+                expanded,
+                "{input:?}"
+            );
+            assert_eq!(
+                super::is_global_wildcard_domain_pattern(input),
+                global,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn shared_pattern_validation_preserves_typed_first_error() {
+        let patterns = vec![
+            "example.com".to_string(),
+            " [*] ".to_string(),
+            "*".to_string(),
+        ];
+        let error = super::validate_non_global_wildcard_domain_patterns(
+            "network.denied_domains",
+            &patterns,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            super::NetworkProxyConstraintError::InvalidValue {
+                field_name: "network.denied_domains",
+                candidate: "[*]".to_string(),
+                allowed: "exact hosts or scoped wildcards like *.example.com or **.example.com"
+                    .to_string(),
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            "invalid value for network.denied_domains: [*] (allowed exact hosts or scoped wildcards like *.example.com or **.example.com)"
+        );
+        assert!(
+            super::validate_non_global_wildcard_domain_patterns(
+                "network.allowed_domains",
+                &["*.example.com".to_string(), "**.example.com".to_string()],
+            )
+            .is_ok()
+        );
+    }
     use super::*;
 
     #[test]
