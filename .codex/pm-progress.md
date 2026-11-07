@@ -40,6 +40,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round119-capsule-delivery`
+  owner: PM
+  checkout: source_workspace
+  branch: main
+  task_type: installed_delivery
+  depends_on: round118 merged; measurement/review/tests22/app debug PASS
+  files: complete Capsule and delivery evidence
+  base_commit: `459465825`
+  status: building
+  next_action: canonical producer, fresh six-thread baseline, candidate check and one restart.
+  validation: pending installed identity/signature/hash/process/snapshot acceptance.
+  commit: pending
+
 - id: `round118-connector-slug-allocation`
   owner: owner_dev_2
   checkout: source_workspace-dev-2
@@ -49,7 +62,7 @@ Evidence: archive round97-disk-and-candidate.md.
   files: connectors-api/src/metadata.rs::connector_mention_slug and direct callers
   base_commit: `80799d070`
   status: pending_capsule_delivery
-  next_action: batch full canonical Capsule with next low-risk tranche.
+  next_action: complete full canonical Capsule in round119.
   validation: independent harness/product Final PASS; seven actual-method cases
     output identical; nonempty allocations3→2, empty1; metadata3/merge2/mentions17
     tests and app debug PASS. No latency/TUI install/recovery E2E claim.
