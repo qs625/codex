@@ -33,6 +33,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round80-http-client-audit`
+  owner: `owner_dev`; PM adjudication
+  checkout: dev1
+  branch: current idle branch; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: transport-client/default_client.rs and root alias direct consumers
+  base_commit: `9ac04ade26c3442b2506e0e403ba4486114cb610`
+  status: auditing
+  next_action: prove full unused capability benefit; preserve CA/cookie/header/
+    auth/body/send boundaries. No edit/Rust/reviewer before GO.
+  validation: full archive exact public name preflight no matching closure;
+    exclude prior transport/SSE/retry/body work.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
