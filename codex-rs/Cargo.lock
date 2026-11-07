@@ -2818,7 +2818,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "codex-feedback-api",
- "codex-login",
  "pretty_assertions",
  "protocol",
  "sentry",
@@ -3981,7 +3980,6 @@ dependencies = [
 name = "codex-workflow"
 version = "0.0.0"
 dependencies = [
- "codex-tool-service-api",
  "codex-utils-absolute-path",
  "codex-workflow-api",
  "once_cell",
@@ -3989,7 +3987,6 @@ dependencies = [
  "protocol",
  "serde",
  "serde_json",
- "session-telemetry-api",
  "tempfile",
  "thread-service-api",
  "tokio",
