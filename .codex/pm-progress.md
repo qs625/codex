@@ -48,11 +48,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round111 installed
   files: tool-types/src/tool_output.rs::content_items_to_code_mode_result
   base_commit: `c6bc8a547`
-  status: auditing
-  next_action: history gate, real default-trait/consumer reachability and
-    before/after allocation ownership proof, fixed independent review.
-  validation: no edits/Rust/cache; keep filtering/order/newline/JSON contract;
-    no Message conversion expansion, caches or performance claim before proof.
+  status: preparing_measurement
+  next_action: temporary harness using actual helper source, fixed actual review
+    before separately authorized baseline; no product edits yet.
+  validation: owner/reviewer audit GO; real dynamic multi-content/single-image
+    default-trait path, single text bypasses helper. Synthetic helper allocation
+    only; preserve filtering/order/newline/JSON, upstream clone and final owned join.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
