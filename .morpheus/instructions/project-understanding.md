@@ -49,6 +49,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- JsonToolOutput只存真实JSON value；独立完整库存证明原success字段恒为Some(true)，已删恒定状态/fallback，logging固定true且response payload内部metadata仍Some(true)。保Function/Custom、hook/code-mode及其它MCP实现；派生Debug少success文本与布局变化已接受，不声称metadata必序列化到provider wire或局部contract测试覆盖产品hook/恢复E2E。
 - UnifiedExecError八variant与三构造均有真实producer；tool侧SandboxDenied输出投影、其它错误Debug→RespondToModel和command侧Display诊断是不同contract。保payload、默认source None及stdin/pty/startup/运行失败时点，不为薄构造同形合并；限定NO-GO不代表全生命周期/恢复E2E覆盖。
 - Session初始化错误映射的first-mappable anyhow cause选择与7种I/O/5组session路径诊断各归既有mapper；caller整链日志、fallback整链及mapped选中I/O文本是不同职责。保Fatal分类和session-loop启动前失败时点，不为语法同形或join微优化合并；限定NO-GO不代表mapper测试/恢复E2E覆盖。
 - JsonSchema无consumer的null便利constructor已退休，Null primitive/union/serde、typed helper、singleton-null拒绝与类型名双向映射仍有真实职责；不从constructor退休推导Null可删，不重建wrapper。公共Rust源码成本已接受；lib/app编译不是解析测试或schema/provider/恢复E2E。

@@ -138,3 +138,4 @@
 - [2026-11-06-closeout/round107-session-init-errors.md](2026-11-06-closeout/round107-session-init-errors.md)：session初始化错误链选择与路径诊断均有真实职责，限定NO-GO。
 - [2026-11-06-closeout/round108-capsule-delivery.md](2026-11-06-closeout/round108-capsule-delivery.md)：第106轮完整Capsule安装生效，实际manifest与六Done快照验收。
 - [2026-11-06-closeout/round109-unified-exec-errors.md](2026-11-06-closeout/round109-unified-exec-errors.md)：八类进程错误与三构造真实消费，保Debug/Display/payload职责。
+- [2026-11-06-closeout/round110-json-output-success.md](2026-11-06-closeout/round110-json-output-success.md)：删除JSON输出恒定success状态及fallback，补真实输出contract回归。

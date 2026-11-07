@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第106轮constructor退休已由第108轮完整Capsule安装生效。
-当前releasebba8ab97，实际/候选source59a29da5b，无待交付源码或在途restart。
+当前releasebba8ab97，实际/候选source59a29da5b；第110轮已merge待批量交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -43,18 +43,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round110-json-output-success-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: round110 branch in fixed dev2
+  branch: refactor/round110-remove-constant-json-output-success
   task_type: bounded_constant_state_audit
   depends_on: prior with_success retirement; independent of round109
   files: tool-types/src/tool_output.rs::JsonToolOutput private success state
   base_commit: `60a0b933c`
-  status: implementing
-  next_action: remove constant success field/fallback, add output contract test;
-    actual Final PASS before focused test/API lib check/app debug.
-  validation: independent inventory/audit GO; PM accepts derived Debug text and
-    layout implementation changes. Preserve wire Some(true), logging true,
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule with next low-risk tranche.
+  validation: independent audit GO and actual Final PASS before contract test1/1,
+    API lib check and app debug all exit0. PM accepts derived Debug text/layout
+    implementation changes. Preserve payload metadata Some(true), logging true,
     hook/code-mode/value and legitimate PartialEq/Clone behavior.
-  commit: none
+  commit: `f25ee8474c2be8eddb4dedfe3f72c57b0bfbebdf` (Git merged)
+  pending_capsule_delivery: true; installed source remains `59a29da5b`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
