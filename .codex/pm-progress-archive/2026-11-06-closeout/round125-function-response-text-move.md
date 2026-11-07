@@ -82,3 +82,7 @@ comparison/rustc/hash/disk same prefix. Harness moved unchanged to
 fb840a7d9c92edb5ef2d7dd37924aae713a314b8d687e44b7f1ea69cd64e7de4.
 Owner checkout clean. Low-risk pending_capsule_delivery; actual installed
 3151ded4/source4fecdce4c predates this change; no restart requested.
+
+Delivery closeout: round126 complete desktop Capsule30467259/source8993c2f5b
+installed-effective. Actual full manifest, signature/hash/process chain and fresh
+six Done snapshot equality PASS; see round126-capsule-delivery.md.

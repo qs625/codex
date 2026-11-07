@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第122轮skill render借用已由第123轮完整桌面Capsule安装生效。
-当前release3151ded4，实际/候选source4fecdce4c；第125轮已merge待批量交付。
+第125轮owned单文本移出已由第126轮完整桌面Capsule安装生效。
+当前release30467259，实际/候选source8993c2f5b；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule3151ded4, actual source4fecdce4c.
+remain included in complete signed Capsule30467259, actual source8993c2f5b.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548673, Launcher22263,
-payload11979, app-server11987. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548676, Launcher22263,
+payload17535, app-server17543. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round122 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round123-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round125 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round126-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,35 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round126-capsule-delivery`
-  owner: PM
-  checkout: source_workspace
-  branch: main
-  task_type: installed_delivery
-  depends_on: round125 measured/reviewed/merged; tests2/app debug PASS
-  files: complete Capsule and delivery evidence
-  base_commit: `d7990c768`
-  status: building
-  next_action: canonical producer, fresh Done baseline, candidate check and one restart.
-  validation: pending manifest/signature/hash/process/snapshot installed acceptance.
-  commit: pending
-
-- id: `round125-function-response-text-move`
-  owner: owner_dev_2
-  checkout: source_workspace-dev-2
-  branch: perf/round125-function-response-text-move
-  task_type: bounded_allocation_audit
-  depends_on: round123 installed; round124 archived
-  files: tool-service/src/output.rs::function_tool_response and direct producer
-  base_commit: `edd264e49`
-  status: pending_capsule_delivery
-  next_action: complete full canonical Capsule in round126.
-  validation: independent actual harness/product PASS;90 paths output/metadata/
-    source/hook identical, nonempty single saves1alloc, empty/non-single unchanged.
-    Focused2 tests and app debug PASS; synthetic only.
-  commit: `b5d09c83e96e1083ce2c55b00c1bf958f1f939bb` (Git merged)
-  pending_capsule_delivery: true; installed source `4fecdce4c` predates change
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
