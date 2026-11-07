@@ -3,9 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第98轮memory未消费features直接依赖已由第100轮完整Capsule安装生效。
-第99轮两marketplace错误投影限定NO-GO，保留真实诊断与聚合职责。
-当前release fe27b083，实际/候选source c34013c9c；第101轮API退休已merge待批量交付。
+第101/102轮三项未消费工具便利API已由第103轮完整Capsule安装生效。
+当前release3b1869fd，实际/候选source327f7b570；无待交付源码或在途restart。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -17,13 +16,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule fe27b083, actual source c34013c9c.
+remain included in complete signed Capsule3b1869fd, actual source327f7b570.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548647, Launcher 22263,
-payload 68414, app-server 68423. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control548650, Launcher22263,
+payload74550, app-server74566. New-release switch has no lastDiagnostic.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round98 cleanup is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round100-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round101/102 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round103-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,39 +38,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round103-capsule-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: round101/102 Git merged and validated
-  files: canonical frontend/release producer; no source edits
-  base_commit: includes `20946729c` and `d3a8bcb92`
-  status: building
-  next_action: complete build, fresh Done baseline, one /self restart and
-    manifest/signature/hash/process/control/snapshot verification.
-  validation: round102 actual Final PASS before lib/app debug exit0;
-    full evidence archived. No tests or recovery E2E claim.
-  commit: `20946729c0d0a34c6ef04b8eb03ec140f874313f`
-
-- id: `round101-tool-config-api-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: refactor/round101-retire-unused-tool-config-apis
-  task_type: bounded_api_retirement_audit
-  depends_on: round100 installed and closed
-  files: tool-config/src/{image_detail.rs,lib.rs,tool_config.rs}
-  base_commit: `c8a52e305`
-  status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule with next low-risk tranche.
-  validation: owner/fixed reviewer audit GO and actual diff Final PASS before
-    two lib locked checks and app debug locked build, all exit0; no tests.
-    PM accepts external Rust source breaking API retirement. Strict3 files/21
-    deletions including adjacent empty lines; no cache hydration.
-    Retain capability/request/output distinctions, flags, Clone and real gates.
-  commit: `d3a8bcb92c9f189028292865bf555f50cdef16d6` (Git merged)
-  pending_capsule_delivery: true; installed source remains `c34013c9c`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -195,7 +161,7 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 第100轮安装前全部dev已同步`c34013c9c`并idle；
+- 第103轮安装前全部dev已同步`327f7b570`并idle；
   收尾纯文档提交后仅Git快进，无未归档产品改动。
 - dev1 debug cache已清；后续构建前独立评估hydrate，Git同步不恢复缓存。
 - dev retains unique untracked `annotation-input-inspect` historical proposal

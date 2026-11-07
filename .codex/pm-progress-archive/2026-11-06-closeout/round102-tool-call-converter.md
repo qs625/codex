@@ -32,3 +32,7 @@ Compilation is not tests or dispatch/provider/recovery E2E.
 
 Pending full Capsule with round101; installed fe27b083/sourcec34013c9c
 does not yet include these changes.
+
+Delivery closeout: round103 complete Capsule3b1869fd/source327f7b570 installed,
+manifest/signature/hash/process/control and six Done snapshot checks passed.
+Installed-effective, pending cleared; see round103-capsule-delivery.md.

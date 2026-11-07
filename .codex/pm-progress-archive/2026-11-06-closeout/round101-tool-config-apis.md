@@ -38,3 +38,7 @@ Compilation is not tests or nested/provider/output/recovery E2E.
 
 Low-risk pending_capsule_delivery; current installed fe27b083 source c34013c9c
 does not yet include this retirement. No runtime performance claim.
+
+Delivery closeout: round103 complete Capsule3b1869fd/source327f7b570 installed,
+manifest/signature/hash/process/control and six Done snapshot checks passed.
+Installed-effective, pending cleared; see round103-capsule-delivery.md.
