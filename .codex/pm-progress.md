@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第83轮无producer图像Read错误能力净删6行，第84轮完整Capsule已安装生效。
-无待交付源码或在途restart；六Done完整快照逐字不变。
+第88轮三条未消费直接依赖已merge，pending_capsule_delivery；无在途restart。
 第85轮图像bytes/dataURL验证边界限定NO-GO，固定reviewer复核已归档。
 第86轮模板one-shot命中第10/21轮历史门禁停止，未新增完整审计或源码改动。
 第87轮file tree load tracker完整窄审计NO-GO，四类状态各有职责。
@@ -33,19 +33,20 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round88-feedback-workflow-deps`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current fixed dev2 branch
-  task_type: bounded_dependency_audit
-  depends_on: none
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
   files: feedback/workflow manifests, exact targets/features/Bazel and lock edges
   base_commit: `31145b54b`
-  status: auditing
-  next_action: independently classify feedback→login and workflow→telemetry/tool
-    direct edges; fixed reviewer recommendation before PM implementation decision.
-  validation: read-only, no Cargo/fmt/metadata; prove aliases, targets and feature
-    unification/link behavior before deletion. Preserve auth/workflow/recovery.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: include dependency graph cleanup in next complete Capsule;
+    installed remains4155012e/source da4b78f6f, not this build graph.
+  validation: actual-diff Final PASS before Rust; two locked all-target checks and
+    app debug PASS. feedback deps7→6/workflow11→9, no source/API/Bazel changes.
+    Compile is not inline tests/Sentry TLS/workflow recovery E2E or feature equality.
+  commit: `ca521519e94d08041b31ef11a901d555ba31cd95`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
