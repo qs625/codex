@@ -40,11 +40,11 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
+  depends_on: round82 complete Capsule build and verification
   files: tool-service-api/extension_data and exact host/extension/test consumers
   base_commit: `beebc7be03ef5207d2d9a12091e3ef066085397c`
   status: merged_pending_capsule_delivery
-  next_action: batch unused eviction API retirement into next complete Capsule;
+  next_action: build and activate complete Capsule in round82;
     installed remains45c43ac5/source179dee2fe; owners idle.
   validation: fixed review PASS before Rust; target fmt,two locked compile checks
     and app debug PASS. No test execution/attachment concurrency claim.
