@@ -1,9 +1,6 @@
-mod capabilities;
 mod contributors;
 mod registry;
 
-pub use capabilities::AgentSpawnFuture;
-pub use capabilities::AgentSpawner;
 pub use contributors::ApprovalReviewContributor;
 pub use contributors::ApprovalReviewFuture;
 pub use contributors::ConfigContributor;
