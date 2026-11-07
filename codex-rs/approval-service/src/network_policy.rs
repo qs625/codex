@@ -1,17 +1,7 @@
-use permissions_service_api::Decision as ExecPolicyDecision;
-use permissions_service_api::NetworkRuleProtocol as ExecPolicyNetworkRuleProtocol;
+pub use codex_approval_service_api::ExecPolicyNetworkRuleAmendment;
+pub use codex_approval_service_api::execpolicy_network_rule_amendment;
 use protocol::approvals::NetworkApprovalContext;
-use protocol::approvals::NetworkApprovalProtocol;
-use protocol::approvals::NetworkPolicyAmendment;
-use protocol::approvals::NetworkPolicyRuleAction;
 use protocol::network_policy::NetworkPolicyDecisionPayload;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExecPolicyNetworkRuleAmendment {
-    pub protocol: ExecPolicyNetworkRuleProtocol,
-    pub decision: ExecPolicyDecision,
-    pub justification: String,
-}
 
 pub fn network_approval_context_from_payload(
     payload: &NetworkPolicyDecisionPayload,
@@ -32,42 +22,17 @@ pub fn network_approval_context_from_payload(
     })
 }
 
-pub fn execpolicy_network_rule_amendment(
-    amendment: &NetworkPolicyAmendment,
-    network_approval_context: &NetworkApprovalContext,
-    host: &str,
-) -> ExecPolicyNetworkRuleAmendment {
-    let protocol = match network_approval_context.protocol {
-        NetworkApprovalProtocol::Http => ExecPolicyNetworkRuleProtocol::Http,
-        NetworkApprovalProtocol::Https => ExecPolicyNetworkRuleProtocol::Https,
-        NetworkApprovalProtocol::Socks5Tcp => ExecPolicyNetworkRuleProtocol::Socks5Tcp,
-        NetworkApprovalProtocol::Socks5Udp => ExecPolicyNetworkRuleProtocol::Socks5Udp,
-    };
-    let (decision, action_verb) = match amendment.action {
-        NetworkPolicyRuleAction::Allow => (ExecPolicyDecision::Allow, "Allow"),
-        NetworkPolicyRuleAction::Deny => (ExecPolicyDecision::Forbidden, "Deny"),
-    };
-    let protocol_label = match network_approval_context.protocol {
-        NetworkApprovalProtocol::Http => "http",
-        NetworkApprovalProtocol::Https => "https_connect",
-        NetworkApprovalProtocol::Socks5Tcp => "socks5_tcp",
-        NetworkApprovalProtocol::Socks5Udp => "socks5_udp",
-    };
-    let justification = format!("{action_verb} {protocol_label} access to {host}");
-
-    ExecPolicyNetworkRuleAmendment {
-        protocol,
-        decision,
-        justification,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use codex_network_proxy_api::NetworkDecisionSource;
     use codex_network_proxy_api::NetworkPolicyDecision;
+    use permissions_service_api::Decision as ExecPolicyDecision;
+    use permissions_service_api::NetworkRuleProtocol as ExecPolicyNetworkRuleProtocol;
     use pretty_assertions::assert_eq;
+    use protocol::approvals::NetworkApprovalProtocol;
+    use protocol::approvals::NetworkPolicyAmendment;
+    use protocol::approvals::NetworkPolicyRuleAction;
 
     #[test]
     fn network_approval_context_requires_ask_from_decider() {
@@ -126,22 +91,33 @@ mod tests {
 
     #[test]
     fn execpolicy_network_rule_amendment_maps_protocol_action_and_justification() {
-        let amendment = NetworkPolicyAmendment {
-            action: NetworkPolicyRuleAction::Deny,
-            host: "example.com".to_string(),
-        };
-        let context = NetworkApprovalContext {
-            host: "example.com".to_string(),
-            protocol: NetworkApprovalProtocol::Socks5Udp,
-        };
-
-        assert_eq!(
-            execpolicy_network_rule_amendment(&amendment, &context, "example.com"),
-            ExecPolicyNetworkRuleAmendment {
-                protocol: ExecPolicyNetworkRuleProtocol::Socks5Udp,
-                decision: ExecPolicyDecision::Forbidden,
-                justification: "Deny socks5_udp access to example.com".to_string(),
+        for (protocol, expected_protocol, label) in [
+            (NetworkApprovalProtocol::Http, ExecPolicyNetworkRuleProtocol::Http, "http"),
+            (NetworkApprovalProtocol::Https, ExecPolicyNetworkRuleProtocol::Https, "https_connect"),
+            (NetworkApprovalProtocol::Socks5Tcp, ExecPolicyNetworkRuleProtocol::Socks5Tcp, "socks5_tcp"),
+            (NetworkApprovalProtocol::Socks5Udp, ExecPolicyNetworkRuleProtocol::Socks5Udp, "socks5_udp"),
+        ] {
+            for (action, expected_decision, verb) in [
+                (NetworkPolicyRuleAction::Allow, ExecPolicyDecision::Allow, "Allow"),
+                (NetworkPolicyRuleAction::Deny, ExecPolicyDecision::Forbidden, "Deny"),
+            ] {
+                let amendment = NetworkPolicyAmendment {
+                    action,
+                    host: "amendment.example".to_string(),
+                };
+                let context = NetworkApprovalContext {
+                    host: "context.example".to_string(),
+                    protocol,
+                };
+                assert_eq!(
+                    execpolicy_network_rule_amendment(&amendment, &context, "explicit.example"),
+                    ExecPolicyNetworkRuleAmendment {
+                        protocol: expected_protocol,
+                        decision: expected_decision,
+                        justification: format!("{verb} {label} access to explicit.example"),
+                    }
+                );
             }
-        );
+        }
     }
 }
