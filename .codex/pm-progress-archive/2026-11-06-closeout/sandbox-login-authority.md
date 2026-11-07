@@ -58,5 +58,17 @@ fmt-final,login,provider,standalone,provider-retry,runtime,prepared,build}.log`�
 
 ## 交付
 
-两项已merge，31 tests及两debug通过；待完整Capsule。
-当前installed3aa4e711/source26b8169d2。
+两项已merge并installed-effective，31tests及两debug通过。完整canonical
+producer source `3dd00467552dd0b7afc0bf3fcff4c4e50a83f2ad`，release
+`sha256:e054475345abd02b3bd63614839ef3e0feffab34b213011aede7e72f90fe5f23`。
+候选及实际artifacts deep strict codesign PASS，完整Runtime entrypoint；
+manifest/实际app-server SHA256均
+`f4373b03ec81c284d8a9e1c7d6c91c481071b651ac23dfbf1a852444fb6287bd`。
+
+一次request_runtime_restart返回aborted（交接），重启后/self恢复。
+control548576，Launcher22263 → payload2750 → app-server2761；
+actual路径、selected/externalCurrent均e0544753，lastDiagnostic null。
+六owner/reviewer完整Completed snapshot及task/input/abort counts严格相等，
+基线在最后owner receipt结束后采集，无后续owner回合。
+证据 `/tmp/morpheus-sandbox-login-{capsule,before,after,control}.json`
+及processes.txt。无pending产品交付；无需因重启重跑已通过检查。

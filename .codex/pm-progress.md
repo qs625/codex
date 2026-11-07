@@ -7,8 +7,8 @@ duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
 第三十一轮network pattern已完整Capsule安装；
 TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
-第三十五轮TOML fingerprint已完整Capsule安装，无pending交付；
-14项tests含真实loaded-session trust、owner debug及canonical完整构建通过。
+第三十六轮sandbox首次选择/login adapter已完整Capsule安装，无pending交付；
+31项tests、standalone/consumer checks、两owner debug及canonical完整构建通过。
 第三十四轮ENOSPC已恢复，容量与原失败日志归档；源码和用户素材保持。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
@@ -23,42 +23,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 3aa4e711, source 26b8169d2.
+remain included in complete signed Capsule e0544753, source 3dd004675.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548573, Launcher 22263,
-payload 93060, app-server 93069, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/toml-fingerprint-authority.md`.
+counts exactly. Active /self resumes. Control 548576, Launcher 22263,
+payload 2750, app-server 2761, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/sandbox-login-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `sandbox-first-attempt-authority`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/sandbox-first-attempt-authority
-  task_type: behavior_preserving_code_health
-  depends_on: independent reviewer Final PASS then PM Cargo window
-  files: sandboxing API, tool/command support and direct callers
-  base_commit: `b0b262f13`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule with login cleanup
-  validation: fixed reviewer complete/incremental Final PASS; 1test/24 inputs, two consumer checks and app-server debug PASS; baseline fmt limits retained
-  commit: `8e9906500` merged; pending_capsule_delivery
-
-- id: `login-provider-auth-authority`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/login-provider-auth-authority
-  task_type: behavior_preserving_code_health
-  depends_on: independent reviewer Final PASS then PM capacity window
-  files: three model auth consumers, login inline tests, model manifest feature
-  base_commit: `b0b262f13`
-  status: merged_pending_capsule_delivery
-  next_action: batch complete Capsule after sandbox validation
-  validation: final five-file review PASS; 30tests/standalone/debug/focused fmt PASS; original compile/cache failures and dynamic limits archived
-  commit: `fe0d2ffb6` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
