@@ -44,21 +44,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round147-manager-fixture-discovery`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: test/round147-non-run-task-coverage
-  task_type: restore_unique_regression_validity
-  depends_on: round144 merged, round145 installed
-  files: thread-service/session/tests/permissions_and_tools.rs target test only
-  base_commit: `1b10ec963`
-  status: implementing
-  next_action: retain real manager via existing injection and assert task
-    registration; preserve original previous-settings assertion and input.
-  validation: owner/reviewer candidate GO, actual review before exact test and
-    locked app debug. No helper/production changes or extra synchronization.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
