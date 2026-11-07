@@ -44,6 +44,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- SidebarProjectNode不携带无人消费的duplicateRootThreadIds副本；duplicate-root身份由既有最终tree表达。原duplicates排序/slice/构树、canonical选择、项目summary和导航继续由原owner负责，不因字段退休重写prepass。
 - Chat sidebar只返回id/conversations；无人消费的组级statusClass/updatedAt及专用forest汇总链已退休。项目summary的active/waiting/failed/maxUpdatedAt、canonical-root状态、节点状态/树identity/Chat排序/导航保持，不为恢复旧aggregate测试重建平行authority。
 - McpToolExposure由mcp-service-api唯一定义，mcp-service保旧公开re-export并由builder直接返回该型；阈值、Apps/Computer Use、去重与deferred Option语义仍在原曝光owner，不重建同形DTO/逐字段转接。
 - RunConfigDisplaySummary只返回实际消费的labels和selection；未读provenance已退休。provider-null、远端availability/current-only fallback、selection同步与Apply gate不据此改变。

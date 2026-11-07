@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-Chat aggregate退休已完整Capsule安装，无pending交付。
+Chat aggregate已安装；duplicate-root ID死投影已merge，正在完整Capsule交付。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -35,10 +35,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer PASS before validation
   files: thread.ts/types.ts/thread.test.ts/Panels.test.tsx
   base_commit: `866463306`
-  status: implementing
-  next_action: retire dead field/map/parameter chain; preserve grouping/prepass
-  validation: pending focused thread/AgentTree/Panels/routing, tsc/Vite
-  commit: none
+  status: pending_capsule_delivery
+  next_action: full canonical Capsule/restart and installed verification
+  validation: fixed review PASS; thread46/AgentTree11/Panels19/routing1,
+    tsc/Vite/diff PASS; no full suite or real App clicks, negative max limit retained
+  commit: `4295d59cd`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
