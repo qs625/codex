@@ -34,9 +34,23 @@ duplicate-symbol/__eh_frame warning但exit0，不称全宽度/交互覆盖。
 
 ## Common env predicate
 
-owner_dev_2四文件完整review PASS，等待第三窗口结果及commit补录。
+owner_dev_2 commita07fe3492571d12a9a95ff7adb2cdd3cadf5c727，已Git merge。
+四文件59+/37-，其中生产净减33行，测试字面输入数不按独立test计。
 injection原helper doc-hidden pub，经既有skill-service reexport供TUI，
 删两完整名单副本，接受一个public纯函数成本，零deps。仅共享11项
 ASCII名单，不合并不同mention语法/parser/path过滤，不改短路位置。
 
-交付状态待补录；当前installed仍225f5ddb/source24564f034。
+完整review及fmt后再次完整Final PASS，focused fmt PASS；injection25、
+mention_codec6、composer selected-path1，共32tests PASS，CLI debug43.92s
+PASS。日志/tmp/morpheus-round41-dev2-{injection,mention-codec,composer,
+cli}.log。链接duplicate-symbol警告保留但exit0；df14→13GiB，无cache动作。
+CLI仅env分支构建验证，不含dev3 common merge，不称整体CLI安装。
+
+## 收口
+
+三项合计41独立tests（5+4+32），生产净减70行；相关model check、
+app debug、TUI check及CLI debug通过，无已批准必需矩阵遗留。
+低风险Azure backend去重pending_capsule_delivery；TUI两项source integrated/
+各自build或check验证，桌面Capsule不安装独立CLI。当前installed仍
+225f5ddb/source24564f034，没有本批安装或重启声明。归档与三个idle
+checkout同步由PM直接完成。无新用户偏好，agent规则无需变更。

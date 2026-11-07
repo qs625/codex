@@ -3,6 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
+第四十一轮Azure/env/popup已merge，41独立tests及相关checks/debug通过；
+Azure低风险backend去重待下一批完整Capsule，installed仍225f5ddb。
+TUI两项仅source/build或check验证，全文证据见azure-env-popup-authorities归档。
 duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
 第三十一轮network pattern已完整Capsule安装；
@@ -47,32 +50,6 @@ separately below. Full evidence, migration history and isolated test limitations
   next_action: batch low-risk cleanup in complete Capsule
   validation: fixed Final PASS; 5tests, model check/app debug PASS; fmt baseline retained
   commit: `485a6bc3e` merged; pending_capsule_delivery
-
-- id: `common-env-predicate`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/common-env-predicate
-  task_type: behavior_preserving_code_health
-  depends_on: fixed review PASS then PM Cargo window
-  files: skill API injection/tests, TUI mention_codec/chatwidget skills
-  base_commit: `d990b6303`
-  status: validation_in_progress
-  next_action: third Cargo window; injection/mention/composer tests and CLI debug
-  validation: fixed Final PASS; one public pure helper cost accepted, zero new deps
-  commit: none
-
-- id: `owned-popup-line`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/owned-popup-line
-  task_type: behavior_preserving_code_health
-  depends_on: fixed review PASS then PM Cargo window
-  files: TUI selection_popup_common and request_user_input/render
-  base_commit: `d990b6303`
-  status: merged_cli_source_only
-  next_action: archive and sync after remaining validations; Capsule does not install independent CLI
-  validation: Final PASS, focused fmt, 4tests/TUI check PASS; no snapshot diff; 14GiB free
-  commit: `c79ffb929` merged
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
