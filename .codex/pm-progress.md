@@ -34,43 +34,30 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `sandbox-first-attempt-authority-audit`
+- id: `sandbox-first-attempt-authority`
   owner: `owner_dev`
   checkout: source_workspace-dev
-  branch: audit/sandbox-first-attempt-authority
-  task_type: readonly_code_health_audit
-  depends_on: nominal type and safety gate/caller inventory
-  files: tool support, command runtime_support direct closure
+  branch: refactor/sandbox-first-attempt-authority
+  task_type: behavior_preserving_code_health
+  depends_on: independent reviewer Final PASS then PM Cargo window
+  files: sandboxing API, tool/command support and direct callers
   base_commit: `b0b262f13`
-  status: auditing
-  next_action: GO/NO-GO with preserved Skip/denied-read/escalation order
-  validation: static only; no Cargo/fmt/cache
+  status: implementing
+  next_action: retire both enum/helper copies; preserve all caller gates
+  validation: literal cross matrix, consumer checks and app-server debug after review
   commit: none
 
-- id: `provider-account-projection-audit`
+- id: `login-provider-auth-authority`
   owner: `owner_dev_2`
   checkout: source_workspace-dev-2
-  branch: audit/provider-account-projection
-  task_type: readonly_code_health_audit
-  depends_on: auth/error nominal and dependency proof
-  files: model provider_auth_support, login model_provider_auth
+  branch: refactor/login-provider-auth-authority
+  task_type: behavior_preserving_code_health
+  depends_on: independent reviewer Final PASS then PM capacity window
+  files: three model auth consumers, login inline tests
   base_commit: `b0b262f13`
-  status: auditing
-  next_action: GO/NO-GO for complete duplicate mapping; provider neutrality preserved
-  validation: static only; no Cargo/fmt/cache
-  commit: none
-
-- id: `windows-sandbox-mode-projection-audit`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: audit/windows-sandbox-mode-projection
-  task_type: readonly_code_health_audit
-  depends_on: platform cfg/input/caller proof
-  files: config runtime, sandboxing windows_sandbox direct closure
-  base_commit: `b0b262f13`
-  status: auditing
-  next_action: GO/NO-GO without moving real platform/security gates
-  validation: static only; no Cargo/fmt/cache
+  status: implementing
+  next_action: use existing login Option entry, retire complete local manager/recovery adapter
+  validation: typed account/error/provider matrix and focused consumer/debug after review
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

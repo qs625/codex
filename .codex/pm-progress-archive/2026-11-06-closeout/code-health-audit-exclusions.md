@@ -729,3 +729,27 @@ reviewer动作。两GO另授权实施，config owner idle；本轮为新具体�
 
 三路只读阶段tracked clean、历史素材保持，无Cargo/fmt/test/cache/reviewer；
 仅fingerprint另行明确授权四文件实现，review先于验证。两NO-GO owner idle。
+
+第三十六轮sandbox first-attempt/auth adapter/Windows resolver（b0b262f13）：
+
+- 两私有SandboxOverride及first-attempt算法同源，ExecApprovalRequirement
+  经不同reexport实际唯一定义permissions-service-api。晋升sandboxing-api
+  既有selection边界，接受enum+fn两个public item，零依赖变更；完整删
+  两consumer enum/helper、caller直接导入。保Skip true→denied-read→
+  RequireEscalated顺序；WithAdditional不bypass。上游Forbidden/审批及
+  下游真实sandbox/managed-network/retry gate均不动，不扩邻近wants helper。
+- auth两个小mapping背后是完整重复manager/recovery adapter。login已公开
+  model_provider_auth_manager Option入口，model已有login依赖；晋升删除
+  model本地整簇约120行并重接三消费者，零新API/依赖。provider-scoped
+  选择/custom external bearer/auth snapshot仍原owner，保None、refresh
+  suppression、MissingChatgptAccountDetails和typed transient/permanent
+  payload/source、has_next/next时点；不改AuthManager状态机。
+- Windows resolver NO-GO：同体但仅config有production consumer，
+  sandboxing旧public只test消费；为此新config public API不足。保profile
+  legacy true优先、任一legacy key存在即使false也阻断top配置等原优先级。
+  TUI/exec permission→SandboxMode另型且有filesystem/cwd/network语义，
+  只新库存，不与Windows resolver合一，也不默认晋升另一实施brief。
+
+三路只读阶段clean、素材保持，无Cargo/fmt/test/cache/reviewer；两GO已明确
+授权五/四文件实现，固定review先于验证。dev3 idle；dev2 debug cache已回收
+为容量历史，不是源码故障，验证前需精确规划，不自行清cache/hydrate。
