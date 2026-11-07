@@ -34,4 +34,16 @@ focused fmt仅既有test imports排序，HEAD原文件同配置复现baseline，
 hooks-check,app-server-build,app-trust}.log`。
 
 提交 `3db3f85e8d7f7aa3118136a617917b3a1dda9f38` 已Git merge。
-尚待完整Capsule；当前installed22d1cc66/sourcef408d4c0f。
+已完整Capsule安装，source `26b8169d298d12564c3f00d6b053341ac699affd`，
+release `sha256:3aa4e711c33e4fdb728cf5591d6179ff89351f6fa4eaa2cd0c9e244054b8462f`。
+候选与实际artifacts deep strict codesign PASS；完整Runtime app entrypoint，
+manifest与实际app-server SHA256均
+`10fde37740a344b5464e0e11494dfeb79bdff1718ecbb8c9f7337e0504c0a731`。
+
+一次request_runtime_restart返回aborted（交接），重启后/self恢复。
+control548573，Launcher22263 → payload93060 → app-server93069；
+实际进程路径、selected、externalCurrent均3aa4e711，lastDiagnostic null。
+六owner/reviewer完整Completed snapshot及task/input/abort计数前后严格相等。
+基线在最后receipt结束后采集，无新增owner回合。
+证据 `/tmp/morpheus-toml-fingerprint-{capsule,before,after,control}.json`
+及processes.txt。无pending产品交付；重启不需重复已通过检查。

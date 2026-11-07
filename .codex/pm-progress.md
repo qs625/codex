@@ -7,10 +7,9 @@ duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
 第三十一轮network pattern已完整Capsule安装；
 TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
-第三十四轮network context/ContentItem text已完整Capsule安装，无pending交付；
-35项相关tests、两owner debug及canonical完整构建通过。
-本轮ENOSPC已恢复：仅回收明确完成incoming及空闲dev2可重建debug缓存；
-原失败日志保留，失败阶段0tests不计PASS，余项续跑通过。
+第三十五轮TOML fingerprint已完整Capsule安装，无pending交付；
+14项tests含真实loaded-session trust、owner debug及canonical完整构建通过。
+第三十四轮ENOSPC已恢复，容量与原失败日志归档；源码和用户素材保持。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -24,29 +23,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 22d1cc66, source f408d4c0f.
+remain included in complete signed Capsule 3aa4e711, source 26b8169d2.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548570, Launcher 22263,
-payload 89229, app-server 89237, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/network-content-projection-authority.md`.
+counts exactly. Active /self resumes. Control 548573, Launcher 22263,
+payload 93060, app-server 93069, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/toml-fingerprint-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `toml-fingerprint-authority`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/toml-fingerprint-authority
-  task_type: behavior_preserving_code_health
-  depends_on: dependency closure confirmation, independent Final PASS
-  files: config-state fingerprint, hooks discovery/manifest, Cargo.lock
-  base_commit: `d9acfabbc`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule and installed acceptance
-  validation: fixed reviewer Final PASS; 14 tests including loaded-session trust, hooks check and app-server debug PASS; fixture failure/baseline fmt archived
-  commit: `3db3f85e8` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
