@@ -30,6 +30,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round86-template-convenience`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current fixed dev3 branch
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: utils/template one-shot render and dedicated error chain, exact callers/tests
+  base_commit: `65a809eb0`
+  status: auditing
+  next_action: inventory complete public caller closure and unique test assertions;
+    fixed reviewer audit recommendation before PM implementation decision.
+  validation: no edits/Rust/Cargo/fmt; preserve two-stage parser/render errors,
+    algorithm, variable validation, diagnostics and production caller timing.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
