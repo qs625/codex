@@ -34,3 +34,25 @@ Disk28.9GiB,10GiB threshold not hit. Diff check/clean pass, Cargo released.
 No external API compatibility or dead-wrapper migration-test claim.
 PM will batch complete Capsule with pending round75. Stable fact recorded;
 existing rules sufficient, no new user preference.
+
+## Complete installed delivery, round75/76
+
+Full canonical frontend/release backend producer source
+c77545adccbeb388f1940e2d19455b41fb4a3d2d, release
+sha256:a26da40047445e0724b72e559fe4b87243a4c109a2b98866b9ea66ef01a7304e.
+Candidate and actual manifest fully equal including source. Pre/post deep
+strict signature, entrypoint and app-server SHA256 pass:
+6d848e9c546f3a58d03266f34218bc8119654c66ac08c0c0735d86b9a12917cc.
+One restart request interrupted its tool return; persisted state proves switch.
+Control548620 selected==externalCurrent==directChild release.
+MorpheusLauncher22263 → payload19128 → app-server19139; exact artifact paths.
+No lastDiagnostic. This new-release success does not fix separately blocked
+same-release Launcher classification.
+
+Fresh six full Done snapshots strictly equal; baseline after owner final
+followups and clean direct ff: task_started158/44/184/71/166/62,
+user1/1/1/1/3/1, abort all0. /self resumed. No source-test rerun needed.
+Evidence /tmp/morpheus-round76-{build.log,capsule.json,before.json,after.json,
+control.json,processes.txt,verification.json}. No hydrate/cache work.
+Three devs tracked clean, historical untracked retained. Installed closeout
+compacts both completed active queue items; round69–74 history remains indexed.

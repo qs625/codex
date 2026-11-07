@@ -78,3 +78,8 @@ no10GiB stop. Owner tracked clean, historical assets retained; Cargo released.
 No new user preference; stable ownership recorded, existing agent rules suffice.
 Low-risk pending next complete Capsule, installed c55b2bae/source5def8498f
 does not yet contain this source change.
+
+Subsequent round76 complete Capsule/restart installed this sharing:
+releasea26da400/sourcec77545adc; exact manifest, signature/hash/entrypoint/
+process chain PASS, six full Done snapshots unchanged. Above pending state is
+historical, now closed. Complete evidence in round76-rate-limit-error.md.

@@ -3,13 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第69/70轮已完成完整Capsule交付和安装态验收，无在途restart。
-guardian生产净减64行、envelope生产净减12行；各自focused/debug及review通过。
-第71轮transport/writer/Bedrock三项限定NO-GO已归档，无源码改动或交付事项。
-第72轮无人消费tool_decision四层API净删48行，已完整Capsule安装生效。
-第73轮metrics历史门禁与SSE/analytics限定NO-GO已归档，无待交付源码。
-第74轮readiness/fuzzy历史门禁与backoff限定NO-GO已归档，无源码/验证动作。
-第75轮诊断header算法共享已merge，生产净减20行，pending_capsule_delivery。
+第75/76轮完整Capsule交付与安装态验收完成，无在途restart或待交付源码。
+诊断header共享与无producer错误包装退休各生产净减20行；
+各自review/focused/debug通过，六Done完整快照不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -21,48 +17,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule c55b2bae, source 5def8498f.
+remain included in complete signed Capsule a26da400, source c77545adc.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548617, Launcher 22263,
-payload 14034, app-server 14045. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548620, Launcher 22263,
+payload 19128, app-server 19139. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round72 telemetry API retirement is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round73-telemetry-audit.md`.
+Round75 diagnostic sharing and round76 wrapper retirement are installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round76-rate-limit-error.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round76-unused-rate-limit-error`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: complete Capsule batch with round75
-  files: model-service-api/wire rate_limits/error/mod; exact symbol consumers
-  base_commit: `a06636701c099088869fe9a5c0c8ce88451a4757`
-  status: merged_pending_capsule_delivery
-  next_action: PM complete canonical producer then one restart and installed audit.
-  validation: fixed review before Rust; lib check,15 focused tests,app debug PASS;
-    three files pure deletion20. Real error variant/parser unchanged.
-  commit: `4e08b518d8fae37ebe841c19b5a6153d110141ab`; pending_capsule_delivery
-
-- id: `round75-model-wire-audit`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: next complete Capsule batch
-  files: model-service-api/wire/response_debug_context.rs, api_bridge.rs,
-    api_bridge_tests.rs
-  base_commit: `50c79320a704ea72ed0de09cc0d856e5425f4fd1`
-  status: merged_pending_capsule_delivery
-  next_action: batch pure projection sharing into next complete Capsule;
-    installed remainsc55b2bae/source5def8498f; all owners idle.
-  validation: complete/incremental review PASS,8 distinct focused tests
-    (10 executions),app debug PASS; production-20/tests+99. No public API/deps.
-  commit: `5a214f7d09f02c9a0f0b92d23350df69c9801216`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
