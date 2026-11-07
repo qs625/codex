@@ -30,6 +30,22 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round72-consumer-inventory`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
+  checkout: three fixed dev checkouts
+  branch: current idle branches; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: openai-files-api and direct consumers; session-telemetry API/concrete;
+    frontend lib pure projections, at most eight files excluding prior closures
+  base_commit: `981550278d4633ddb8c67ba02739e33e37cf0fee`
+  status: auditing
+  next_action: up to two candidates per owner; prove complete deletion or
+    ownership benefit before implementation authorization.
+  validation: pending caller/test wiring and archive exclusions; no Rust/cache
+    operations or reviewer wake during inventory.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
