@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第110轮JSON输出恒定状态清理已由第111轮完整Capsule安装生效。
-当前releasec0f028ad，实际/候选source5867ba2fb；第112轮已merge待批量交付。
+第112轮code-mode内容借用已由第113轮完整Capsule安装生效。
+当前release3db468ae，实际/候选source93a31f238；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulec0f028ad, actual source5867ba2fb.
+remain included in complete signed Capsule3db468ae, actual source93a31f238.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548661, Launcher22263,
-payload86181, app-server86197. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548664, Launcher22263,
+payload90939, app-server90951. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round110 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round111-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round112 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round113-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,38 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round113-capsule-delivery`
-  owner: PM
-  checkout: source_workspace
-  branch: main
-  task_type: installed_delivery
-  depends_on: round112 merged; measured helper, tests4/API check/app debug PASS
-  files: complete Runtime Capsule and delivery evidence
-  base_commit: `b058f2cbf`
-  status: building
-  next_action: canonical producer, candidate verification, one restart and actual acceptance.
-  validation: pending fresh six-thread baseline, manifest/signature/hash/process checks.
-  commit: pending delivery documentation
-
-- id: `round112-code-mode-text-copy-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: perf/round112-borrow-code-mode-content
-  task_type: bounded_allocation_audit
-  depends_on: round111 installed
-  files: tool-types/src/tool_output.rs::content_items_to_code_mode_result
-  base_commit: `c6bc8a547`
-  status: pending_capsule_delivery
-  next_action: complete canonical Capsule in round113.
-  validation: harness review before baseline, actual product review before after;
-    same System/dev/100 calls retained alloc300/500/400→200/200/200,
-    empty/filtered0, output hashes equal. Tests4/4/API check/app debug PASS.
-    Owner/reviewer audit GO; dynamic multi-content/single-image
-    default-trait path, single text bypasses helper. Synthetic helper allocation
-    only; preserve filtering/order/newline/JSON, upstream clone and final owned join.
-  commit: `641379e8d164e2d151a0cbb93d3423cfd55c3999` (Git merged)
-  pending_capsule_delivery: true; installed source remains `5867ba2fb`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

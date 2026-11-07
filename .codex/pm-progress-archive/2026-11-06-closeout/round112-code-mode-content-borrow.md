@@ -68,3 +68,7 @@ diff check passed, lock unchanged, two-second10GiB/lock/harness/diff guards pass
 No release/cache/fmt/metadata/all-target operations. No real nested product
 hook/provider/persistence/recovery E2E claim.
 Low-risk pending_capsule_delivery; installedc0f028ad/source5867ba2fb predates change.
+
+Delivery closeout: round113 complete Capsule3db468ae/source93a31f238 installed
+effective. Full manifest, signature, binary hash/process chain and fresh six
+persisted Done snapshots PASS. See round113-capsule-delivery.md for exact evidence.
