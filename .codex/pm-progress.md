@@ -3,9 +3,10 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第66轮完整Capsule交付已收口，无在途restart。
-第67轮extension未接线spawn契约已merge，纯删45行；
-all-targets check与app debug通过，无运行测试，低风险pending_capsule_delivery。
+第68轮完整producer及重启验收已收口，无待交付或在途restart。
+第67轮extension契约纯删45行，check/debug通过、无运行测试；
+新source7eff83458产物与安装7e6abe0c内容等价，实际manifest source仍18707674a。
+第68轮identity/hooks/goal限定NO-GO，未改源码。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -19,30 +20,18 @@ Design review PASS never substitutes for explicit user design approval.
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
 remain included in complete signed Capsule 7e6abe0c, source 18707674a.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548606, Launcher 22263,
-payload 97487, app-server 97498, diagnostic field absent.
+counts exactly. Active /self resumes. Control 548611, Launcher 22263,
+payload 2541, app-server 2549. Same-release supervisor_retry/exit0 recurred,
+then automatically recovered; diagnostic is present.
 Round64/65 patch and command display sharing are installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round65-boundary-audit.md`.
+Round67 full rebuild is installed-content-equivalent; only source metadata differs,
+actual source remains18707674a, candidate source7eff83458.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round67-api-boundary-audit.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round68-extension-spawner-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: round67 merge/validation complete; round68 audit closed NO-GO
-  files: extension-api retired capabilities/agent/mod and root wiring
-  base_commit: `dae9ee587`
-  status: preparing_complete_capsule
-  next_action: full producer/candidate check, Done baseline/restart/installed checks;
-    current installed7e6abe0c/source18707674a.
-  validation: complete fixed review/fmt/all-targets check/app debug PASS;
-    no runtime tests/example execution; two public API removals accepted.
-  commit: `88b40f689345bb521dee40880b7c27009495bce7`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -58,12 +47,11 @@ separately below. Full evidence, migration history and isolated test limitations
     Existing App/DMG producer supports whole-shell replacement; Capsule producer
     cannot update running Launcher. Defer implementation until coordinated shell
     install/session exit is in scope; no unsigned binary overwrite or half-migration.
-  validation: user-requested repeat reproduces supervisor_retry/exit-status-0
-    at 17:48:58.706Z. Control 548478, payload 47838, app-server 47846.
-    Four Done statuses and event counts again unchanged; active /self resumed.
-    Evidence in fixed-writer-verification archive and repeat before/after captures.
-    Latest unchanged-payload restart repeats at 2026-11-06T19:54:22.690Z,
-    control548501/payload76284/app-server76292; sixDone unchanged, automatic recovery.
+  validation: latest same-release full rebuild/restart repeats at
+    2026-11-07T10:28:31.103Z, supervisor_retry/exit-status-0.
+    Control548611/payload2541/app-server2549; six full Done snapshots unchanged,
+    active /self automatically resumed. Evidence round67 API archive;
+    original root-cause/repeats remain in fixed-writer-verification archive.
   commit: none
 
 - id: `inter-agent-directionality-annotation-design`

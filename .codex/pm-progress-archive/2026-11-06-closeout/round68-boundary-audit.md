@@ -25,5 +25,7 @@ state-api持唯一persistent goal→protocol转换，真实ID/DateTime/status
 tool contract tests存在不等于持久化/恢复或全Arc消费者覆盖。
 
 本轮无完整可删closure，零API/deps/源码变化，不虚构运行矩阵。
-无新稳定架构事实/用户偏好，现有规则与agent定义无需修改。
-转交付第67轮已验证的45行删除，完整Capsule安装证据见round67归档。
+审计阶段无新稳定架构事实/用户偏好，agent定义无需修改。
+第67轮45行删除经完整producer及重启收口为运行内容等价；
+安装阶段source metadata差异与已知Launcher诊断、稳定规则更新
+见round67归档，不称生成了新release或更新了实际artifact来源。

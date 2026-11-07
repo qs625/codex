@@ -46,3 +46,35 @@ app-server debug PASS27.58s；git diff --check PASS，df起止34GiB。
 无新用户偏好，agent规则无需修改。
 低风险pending_capsule_delivery，当前installed7e6abe0c/source18707674a，
 不称安装artifact已含本次删除。无数据迁移/新增监控必要。
+
+## 第68轮完整构建与同内容安装验收（2026-11-07）
+
+上述pending已收口为source-validated / installed-content-equivalent。
+完整producer source `7eff83458cbe98342192c7efcbb5f3901a390684`
+成功，但内容release仍为
+`sha256:7e6abe0cb38511f634db3456c1890900576755798072471a50061784374a3685`，
+与当前完全一致；未实例化API删除未改变运行内容。
+候选签名/入口/hash PASS。一次完整restart后实际与候选manifest
+严格全对象比较首先失败，保留该差异；后续逐key核唯一不同为metadata，
+actual source仍`18707674aaf09383e223f716296c10f40283b80e`，
+candidate source为7eff83458；entries/launch/target/processSupervision一致。
+不声称逐字manifest相等、实际artifact来源更新或新payload identity。
+
+实际deep/strict codesign、entrypoint、app-server SHA256均PASS：
+`cadbe90f6784faf3aa236911c4c328e4e6397f1d30cb9b66c69657e96f1bbea9`。
+selected.capsule==externalCurrent，directChild release一致。
+control548611，Launcher22263→payload2541→app-server2549，
+进程路径来自selected artifact。稳定Launcher已知same-release分类问题
+再次发生：lastDiagnostic supervisor_retry，exit status0，
+2026-11-07T10:28:31.103Z；随后自动恢复，active /self续行。
+该诊断未修复，仍独立blocked_stable_shell_delivery，不覆盖signed外壳。
+
+全部收尾后采六Done基线，重启前后完整snapshot严格相等，含final、
+model及typed计数。task_started144/41/167/69/151/60，
+user_message1/1/1/1/3/1，turn_aborted全0。基线后未唤醒六线程，
+未重跑check/debug，未虚构runtime tests。
+证据`/tmp/morpheus-round68-`前缀：build.log、capsule.json、before.json、
+after.json、control.json、processes.txt、verification.json。
+df约34GiB，无cache/hydrate；Capsule不含独立CLI。
+稳定content/source区分规则写入project-understanding，无新偏好或
+agent规则变更。progress移除本项pending，历史Launcher问题保留。

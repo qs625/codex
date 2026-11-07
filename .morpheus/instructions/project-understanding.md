@@ -1,6 +1,7 @@
 # Project Understanding
 
 ## Stable Working Rules
+- 未实例化API退休可使完整新构建与当前Capsule具有相同内容release；此时必须分别记录新候选source与实际manifest旧source。若manifest唯一差异经核为metadata，entries/launch/target及实际签名/hash一致，可收口为installed-content-equivalent，不能宣称manifest逐字相等、旧artifact来源已更新或产生了新payload。
 - 从外层Git checkout恢复Cargo缓存时，cargo cow hydrate必须显式给source与destination的codex-rs路径；省略destination会在外层根查找不存在的Cargo.toml。先清所属目标，禁止overlay；Git同步和cache恢复是独立操作。
 - 桌面Runtime Capsule manifest不含独立codex CLI时，Capsule source commit包含TUI源码不代表TUI可执行文件安装；分别记录桌面app-server安装生效与TUI源码集成/CLI构建验证，不把前者冒充后者。
 - 重启验收的Done基线应在owner/reviewer所有收尾followup完成后采集；基线后若又发生真实回合，必须用typed事件时间与状态归因，保留原始基线并明确差异，不能把预期内容变化算重启回归或宣称逐字不变。
