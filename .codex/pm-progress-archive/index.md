@@ -135,3 +135,4 @@
 - [2026-11-06-closeout/round104-invocation-metadata.md](2026-11-06-closeout/round104-invocation-metadata.md)：独立库存后退休未实例化metadata DTO及两公开入口。
 - [2026-11-06-closeout/round105-capsule-delivery.md](2026-11-06-closeout/round105-capsule-delivery.md)：第104轮完整构建内容等价验收，保留真实source差异及已知同release诊断。
 - [2026-11-06-closeout/round106-null-constructor.md](2026-11-06-closeout/round106-null-constructor.md)：无消费null便利constructor退休，真实Null schema contract保留。
+- [2026-11-06-closeout/round107-session-init-errors.md](2026-11-06-closeout/round107-session-init-errors.md)：session初始化错误链选择与路径诊断均有真实职责，限定NO-GO。

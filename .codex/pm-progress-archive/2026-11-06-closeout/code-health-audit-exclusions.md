@@ -943,3 +943,10 @@ MarketplaceListError保path/message与partial-load诊断；ConfiguredMarketplace
 保marketplace_name/message与upgrade/cache-refresh聚合、public aliases和CLI/WARN职责。
 仅这两错误投影限定NO-GO，不合并两contract或抽薄helper，不扩大marketplace全域。
 证据见round99-marketplace-errors.md；无新职责证据不重开。
+
+# Round107 session init error mapping
+
+session_rollout_init_error两mapper分别持first-mappable source chain选择和
+7 kind/5组路径诊断，caller整链日志与fallback整链/Fatal时点不同且均保留。
+准确可删闭包为空；不为map_err/字符串美化或join延迟立项，不顺改重试分类。
+仅live init诊断限定NO-GO，见round107-session-init-errors.md；无新职责证据不重开。
