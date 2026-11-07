@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第136轮rollout-trace冗余直接依赖退休已由第137轮完整桌面Capsule安装生效。
-当前release3f434901，实际sourceb73bad476；round138/139已合并待完整批量交付。
+第138/139轮两条冗余直接依赖已由第140轮完整桌面Capsule安装生效。
+当前releaseb72900bb，实际/候选sourcef4b9f19a5；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule3f434901, actual sourceb73bad476.
+remain included in complete signed Capsuleb72900bb, actual sourcef4b9f19a5.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548685, Launcher22263,
-payload42180, app-server42200. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548688, Launcher22263,
+payload54245, app-server54253. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round136 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round137-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round138/139 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round140-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -41,34 +41,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round138-connectors-tracing-edge`
-  owner: owner_dev_2
-  checkout: source_workspace-dev-2
-  branch: chore/round138-connectors-tracing
-  task_type: bounded_dependency_audit
-  depends_on: round137 installed
-  files: connectors/Cargo.toml tracing declaration
-  base_commit: `6d76c77ee`
-  status: pending_capsule_delivery
-  next_action: batch with independently validated round139 for complete Capsule.
-  validation: owner/reviewer candidate GO; API real WARN/default tracing retained.
-  commit: `c22157ce0`
-
-- id: `round139-network-proxy-thiserror-edge`
-  owner: owner_dev_3
-  checkout: source_workspace-dev-3
-  branch: chore/round139-network-proxy-thiserror
-  task_type: bounded_dependency_audit
-  depends_on: round137 installed
-  files: network-proxy/Cargo.toml thiserror declaration
-  base_commit: `6d76c77ee`
-  status: pending_capsule_delivery
-  next_action: synchronize idle checkout, batch round138+139 complete Capsule.
-  validation: owner/reviewer candidate GO; real typed/anyhow/Rama errors kept.
-    Independent manifest/lock package from round138, no source/schema edits.
-    all-target check/app debug passed, fixed reviewer final closeout PASS.
-  commit: `b984f60b2`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

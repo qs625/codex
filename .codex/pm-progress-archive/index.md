@@ -166,4 +166,5 @@
 - [2026-11-06-closeout/round135-mcp-status-owned-page.md](2026-11-06-closeout/round135-mcp-status-owned-page.md)：A基线72行通过，B两次locked失败；测量方法阻塞终止，未验证修改精确撤回，非性能NO-GO，完整证据保留。
 - [2026-11-06-closeout/round136-rollout-trace-dependencies.md](2026-11-06-closeout/round136-rollout-trace-dependencies.md)：旧306延期四条未用directedge退休，精确8行删除，all-target检查/36测试/app debug通过，已由137安装生效。
 - [2026-11-06-closeout/round137-capsule-delivery.md](2026-11-06-closeout/round137-capsule-delivery.md)：第136轮完整Capsule安装生效，实际manifest/签名/进程链及六Done完整快照通过。
-- [2026-11-06-closeout/round138-139-dependency-ownership.md](2026-11-06-closeout/round138-139-dependency-ownership.md)：connectors tracing与network-proxy thiserror未用直接edge退休；6测试、两owner检查/app debug通过，已合并待140批量交付。
+- [2026-11-06-closeout/round138-139-dependency-ownership.md](2026-11-06-closeout/round138-139-dependency-ownership.md)：connectors tracing与network-proxy thiserror未用直接edge退休；6测试、两owner检查/app debug通过，已由140安装生效。
+- [2026-11-06-closeout/round140-capsule-delivery.md](2026-11-06-closeout/round140-capsule-delivery.md)：两项完整Capsule批量安装生效，实际manifest/签名/进程链及六Done快照通过。

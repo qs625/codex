@@ -70,3 +70,6 @@ Logs /tmp/round139-dev3-{check,build}.{stdout,stderr}.log/.guard.jsonl and
 report.json. Reviewer actual diff PASS before Cargo and final closeout PASS
 before commit. PM accepted exact commit and Git merged; combined canonical
 manifest/lock diff verified exactly four approved deletions, no package changes.
+
+Both desktop installed-effective through complete Round140 Capsule delivery.
+See round140-capsule-delivery.md for actual identities and bounded restart proof.
