@@ -852,3 +852,21 @@ idle。本轮实现/验证与交付证据在后续专属归档记录。
 
 三项各有当前caller闭包，不以词法同体代替等价证明；已另行授权2/4/2
 文件实现，固定review先于Cargo，验证由PM串行安排。
+
+第四十二轮具体簇（dfcddb04a）：
+
+- config alias/origins旧Round115保留真实遍历/诊断，不重开优化。新证据是
+  config/src/key_aliases.rs与fingerprint.rs已无Rust mod/path/include或
+  资源接线，真实merge/state已reexport config-state；GO仅删84行两个
+  dead源码文件。Bazel glob列srcs不等于Rust模块接线；README文字引用
+  由PM修正，不当执行依赖。live config-state/旧state_tests不扩改。
+- 两PluginSummary description同nominal同or-before-trim算法，GO保
+  chatwidget原owner，crate内可见性+父reexport供app，删完整app副本。
+  空short遮挡long、Unicode trim、eligibility/PluginId/status/padding保持，
+  别型PluginCapabilitySummary/PluginDetail算法不合并。
+- memory SearchArgs into_request命中第六/十八轮schema/default/clamp
+  与surface不同门禁；有限当前复核不同nominal与原装配位置，非新完整
+  memory库存，无可退休链，NO-GO。不加common DTO搬15行包装。
+
+仅前两项另获2deleted/3生产文件实现授权，固定review先于串行验证；
+只读三路clean，原素材保留。
