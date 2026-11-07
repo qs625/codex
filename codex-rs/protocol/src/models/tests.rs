@@ -6,6 +6,39 @@ use std::path::PathBuf;
 use tempfile::tempdir;
 
 #[test]
+fn content_items_to_text_preserves_literal_projection() {
+    let input = |text: &str| ContentItem::InputText {
+        text: text.to_string(),
+    };
+    let output = |text: &str| ContentItem::OutputText {
+        text: text.to_string(),
+    };
+    let image = || ContentItem::InputImage {
+        image_url: "file://image.png".to_string(),
+        detail: None,
+    };
+    let cases = [
+        (vec![], None),
+        (vec![input(""), output("")], None),
+        (vec![image()], None),
+        (vec![input(""), image(), output("")], None),
+        (
+            vec![input("first"), image(), output("second"), input("")],
+            Some("first\nsecond"),
+        ),
+        (vec![input(" \t"), output("  ")], Some(" \t\n  ")),
+        (vec![input("a\nb"), output("\nc\n")], Some("a\nb\n\nc\n")),
+        (
+            vec![output("third"), input("first"), output("second")],
+            Some("third\nfirst\nsecond"),
+        ),
+    ];
+    for (content, expected) in cases {
+        assert_eq!(content_items_to_text(&content).as_deref(), expected);
+    }
+}
+
+#[test]
 fn response_input_message_conversion_preserves_phase() {
     let item = ResponseItem::from(ResponseInputItem::Message {
         role: "assistant".to_string(),

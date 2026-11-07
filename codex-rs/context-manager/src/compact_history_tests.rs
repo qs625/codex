@@ -6,6 +6,17 @@ use protocol::models::DEFAULT_IMAGE_DETAIL;
 
 const SUMMARY_PREFIX: &str = "<summary>";
 
+#[test]
+fn content_items_to_text_remains_available_at_public_path() {
+    let project: fn(&[ContentItem]) -> Option<String> = crate::content_items_to_text;
+    assert_eq!(
+        project(&[ContentItem::OutputText {
+            text: " \n".to_string(),
+        }]),
+        Some(" \n".to_string()),
+    );
+}
+
 fn user_message(text: &str) -> ResponseItem {
     ResponseItem::Message {
         id: None,

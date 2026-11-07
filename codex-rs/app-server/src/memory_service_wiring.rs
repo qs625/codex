@@ -29,7 +29,7 @@ use model_service_api::SharedModelServiceApi;
 use protocol::SessionId;
 use protocol::ThreadId;
 use protocol::config_types::ServiceTier;
-use protocol::models::ContentItem;
+use protocol::models::content_items_to_text;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::AskForApproval;
@@ -555,22 +555,10 @@ async fn shutdown_consolidation_thread(
     Ok(())
 }
 
-fn content_items_to_text(content: &[ContentItem]) -> Option<String> {
-    let pieces = content
-        .iter()
-        .filter_map(|item| match item {
-            ContentItem::InputText { text } | ContentItem::OutputText { text } => {
-                (!text.is_empty()).then_some(text.as_str())
-            }
-            ContentItem::InputImage { .. } => None,
-        })
-        .collect::<Vec<_>>();
-    (!pieces.is_empty()).then(|| pieces.join("\n"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::models::ContentItem;
     use protocol::models::ResponseItem;
 
     #[test]
