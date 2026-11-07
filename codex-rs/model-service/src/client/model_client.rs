@@ -862,9 +862,9 @@ mod tests {
         assert_eq!(external_auth.resolve_calls.load(Ordering::Relaxed), 1);
 
         let model_provider_auth_manager =
-            crate::provider_auth_support::login_auth_manager(auth_manager.clone());
+            codex_login::model_provider_auth_manager(Some(auth_manager.clone()));
         let client = ModelClient::new(
-            Some(model_provider_auth_manager),
+            model_provider_auth_manager,
             SessionId::new(),
             ThreadId::new(),
             "test-installation".to_string(),

@@ -6,6 +6,7 @@ use crate::manager::OpenAiModelsManager;
 use crate::manager::StaticModelsManager;
 use codex_auth_types::AuthMode;
 use codex_login::AuthManager;
+use codex_login::model_provider_auth_manager;
 use model_service_api::DEEPSEEK_PROVIDER_ID;
 use model_service_api::HostedWebSearchCapability;
 use model_service_api::ModelProvider;
@@ -30,7 +31,6 @@ use protocol::openai_models::ReasoningEffortPreset;
 
 use crate::amazon_bedrock::AmazonBedrockModelProvider;
 use crate::provider_auth_support::auth_manager_for_provider;
-use crate::provider_auth_support::login_auth_manager;
 use crate::provider_models_endpoint::OpenAiModelsEndpoint;
 use crate::provider_models_endpoint::SparseModelDefaults;
 
@@ -52,7 +52,7 @@ pub fn create_model_provider(
     create_model_provider_with_auth_manager(
         /*provider_id*/ None,
         provider_info,
-        auth_manager.map(login_auth_manager),
+        model_provider_auth_manager(auth_manager),
     )
 }
 
@@ -65,7 +65,7 @@ pub fn create_model_provider_for_id(
     create_model_provider_with_auth_manager(
         Some(provider_id),
         provider_info,
-        auth_manager.map(login_auth_manager),
+        model_provider_auth_manager(auth_manager),
     )
 }
 
