@@ -195,7 +195,11 @@ pub fn build_available_skills(
     budget: SkillMetadataBudget,
     side_effects: SkillRenderSideEffects<'_>,
 ) -> Option<AvailableSkills> {
-    let skills = outcome.allowed_skills_for_implicit_invocation();
+    let skills = outcome
+        .skills
+        .iter()
+        .filter(|skill| outcome.is_skill_allowed_for_implicit_invocation(skill))
+        .collect::<Vec<_>>();
     if skills.is_empty() {
         record_skill_render_side_effects(
             side_effects,
@@ -695,7 +699,7 @@ fn render_lines_with_description_budget(
 
 fn build_aliased_available_skills(
     outcome: &SkillLoadOutcome,
-    skills: &[SkillMetadata],
+    skills: &[&SkillMetadata],
     budget: SkillMetadataBudget,
 ) -> Option<AvailableSkills> {
     let plan = build_alias_plan(outcome, skills, budget)?;
@@ -730,7 +734,7 @@ struct AliasPlan {
 
 fn build_alias_plan(
     outcome: &SkillLoadOutcome,
-    skills: &[SkillMetadata],
+    skills: &[&SkillMetadata],
     budget: SkillMetadataBudget,
 ) -> Option<AliasPlan> {
     let skill_paths = skills
@@ -933,15 +937,15 @@ fn available_skills_cost(budget: SkillMetadataBudget, available: &AvailableSkill
     metadata_cost.saturating_add(lines_cost(budget, &available.skill_lines))
 }
 
-fn ordered_absolute_skill_lines(skills: &[SkillMetadata]) -> Vec<SkillLine<'_>> {
+fn ordered_absolute_skill_lines<'a>(skills: &[&'a SkillMetadata]) -> Vec<SkillLine<'a>> {
     ordered_skills_for_budget(skills)
         .into_iter()
         .map(SkillLine::new)
         .collect()
 }
 
-fn ordered_skills_for_budget(skills: &[SkillMetadata]) -> Vec<&SkillMetadata> {
-    let mut ordered = skills.iter().collect::<Vec<_>>();
+fn ordered_skills_for_budget<'a>(skills: &[&'a SkillMetadata]) -> Vec<&'a SkillMetadata> {
+    let mut ordered = skills.to_vec();
     ordered.sort_by(|a, b| {
         prompt_scope_rank(a.scope)
             .cmp(&prompt_scope_rank(b.scope))
@@ -1033,11 +1037,80 @@ mod tests {
         budget: SkillMetadataBudget,
     ) -> Option<AvailableSkills> {
         build_available_skills_from_lines(
-            ordered_absolute_skill_lines(skills),
+            ordered_absolute_skill_lines(&skills.iter().collect::<Vec<_>>()),
             skills.len(),
             budget,
             SkillPathAliases::default(),
         )
+    }
+
+    #[test]
+    fn outcome_rendering_filters_eligibility_without_changing_metadata() {
+        let mut blocked = make_skill("blocked", SkillScope::Admin);
+        blocked.policy = Some(crate::model::SkillPolicy {
+            allow_implicit_invocation: Some(false),
+            products: Vec::new(),
+        });
+        let disabled = make_skill("disabled", SkillScope::System);
+        let mut alpha = make_skill_with_description("alpha", SkillScope::Repo, "é💡");
+        alpha.plugin_id = Some("plugin-id".to_string());
+        let mut beta = make_skill_with_description("beta", SkillScope::User, "beta description");
+        beta.short_description = Some("unused short description".to_string());
+        let outcome = SkillLoadOutcome {
+            skills: vec![beta, blocked, disabled.clone(), alpha],
+            disabled_paths: HashSet::from([disabled.path_to_skills_md]),
+            ..Default::default()
+        };
+        let original_skills = outcome.skills.clone();
+        let original_disabled = outcome.disabled_paths.clone();
+        let (alpha_path, beta_path) = if cfg!(windows) {
+            ("C:/tmp/alpha/SKILL.md", "C:/tmp/beta/SKILL.md")
+        } else {
+            ("/tmp/alpha/SKILL.md", "/tmp/beta/SKILL.md")
+        };
+
+        let rendered = build_available_skills(
+            &outcome,
+            SkillMetadataBudget::Characters(1_000),
+            SkillRenderSideEffects::None,
+        );
+
+        assert_eq!(
+            rendered,
+            Some(AvailableSkills {
+                skill_root_lines: Vec::new(),
+                skill_lines: vec![
+                    format!("- alpha: é💡 (file: {alpha_path})"),
+                    format!("- beta: beta description (file: {beta_path})"),
+                ],
+                structured_skills: vec![
+                    AvailableSkillFact {
+                        name: "alpha".to_string(),
+                        description: "é💡".to_string(),
+                        path: alpha_path.to_string(),
+                        scope: SkillScope::Repo,
+                        plugin_id: Some("plugin-id".to_string()),
+                    },
+                    AvailableSkillFact {
+                        name: "beta".to_string(),
+                        description: "beta description".to_string(),
+                        path: beta_path.to_string(),
+                        scope: SkillScope::User,
+                        plugin_id: None,
+                    },
+                ],
+                report: SkillRenderReport {
+                    total_count: 2,
+                    included_count: 2,
+                    omitted_count: 0,
+                    truncated_description_chars: 0,
+                    truncated_description_count: 0,
+                },
+                warning_message: None,
+            })
+        );
+        assert_eq!(outcome.skills, original_skills);
+        assert_eq!(outcome.disabled_paths, original_disabled);
     }
 
     #[test]
@@ -1281,7 +1354,7 @@ mod tests {
         });
         let plan = build_alias_plan(
             &outcome,
-            &skills,
+            &skills.iter().collect::<Vec<_>>(),
             SkillMetadataBudget::Characters(usize::MAX),
         )
         .expect("alias plan should build");
@@ -1332,7 +1405,7 @@ mod tests {
         let outcome = outcome_with_roots(vec![github.clone()], vec![github_root.clone()]);
         let plan = build_alias_plan(
             &outcome,
-            &[github],
+            &[&github],
             SkillMetadataBudget::Characters(usize::MAX),
         )
         .expect("alias plan should build");
@@ -1363,7 +1436,7 @@ mod tests {
         );
         let plan = build_alias_plan(
             &outcome,
-            &[fix_ci, yeet],
+            &[&fix_ci, &yeet],
             SkillMetadataBudget::Characters(usize::MAX),
         )
         .expect("alias plan should build");
@@ -1399,7 +1472,7 @@ mod tests {
         let outcome = outcome_with_roots(vec![alpha.clone(), beta.clone()], vec![root.clone()]);
         let plan = build_alias_plan(
             &outcome,
-            &[alpha.clone(), beta.clone()],
+            &[&alpha, &beta],
             SkillMetadataBudget::Characters(usize::MAX),
         )
         .expect("alias plan should build");
@@ -1410,7 +1483,7 @@ mod tests {
         ));
         let rendered = build_aliased_available_skills(
             &outcome,
-            &[alpha, beta],
+            &[&alpha, &beta],
             SkillMetadataBudget::Characters(plan.table_cost + alpha_cost),
         )
         .expect("skills should render");
@@ -1443,7 +1516,7 @@ mod tests {
         );
         let plan = build_alias_plan(
             &outcome,
-            &[fix_ci, yeet],
+            &[&fix_ci, &yeet],
             SkillMetadataBudget::Characters(usize::MAX),
         )
         .expect("alias plan should build");
@@ -1491,7 +1564,7 @@ mod tests {
         );
         let plan = build_alias_plan(
             &outcome,
-            &[github, slack],
+            &[&github, &slack],
             SkillMetadataBudget::Characters(usize::MAX),
         )
         .expect("alias plan should build");
@@ -1537,7 +1610,7 @@ mod tests {
         );
         let plan = build_alias_plan(
             &outcome,
-            &[fix_ci, yeet],
+            &[&fix_ci, &yeet],
             SkillMetadataBudget::Characters(usize::MAX),
         )
         .expect("alias plan should build");
