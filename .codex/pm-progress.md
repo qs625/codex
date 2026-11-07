@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第118轮connector slug借用已由第119轮完整桌面Capsule安装生效。
-当前releasefcf0ecee，实际/候选source628435791；第122轮已merge待批量交付。
+第122轮skill render借用已由第123轮完整桌面Capsule安装生效。
+当前release3151ded4，实际/候选source4fecdce4c；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulefcf0ecee, actual source628435791.
+remain included in complete signed Capsule3151ded4, actual source4fecdce4c.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548670, Launcher22263,
-payload4474, app-server4482. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548673, Launcher22263,
+payload11979, app-server11987. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round118 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round119-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round122 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round123-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,35 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round123-capsule-delivery`
-  owner: PM
-  checkout: source_workspace
-  branch: main
-  task_type: installed_delivery
-  depends_on: round122 measured/reviewed/merged; tests22/check/app debug PASS
-  files: complete Capsule and delivery evidence
-  base_commit: `c44017d1e`
-  status: building
-  next_action: canonical producer, fresh Done baseline, candidate checks and one restart.
-  validation: pending actual manifest/signature/hash/process/snapshot acceptance.
-  commit: pending
-
-- id: `round122-skill-render-ownership-audit`
-  owner: owner_dev_2
-  checkout: source_workspace-dev-2
-  branch: audit/round122-skill-render-ownership
-  task_type: bounded_ownership_allocation_audit
-  depends_on: round119 installed; round120/121 archived
-  files: skill-service-api/src/render.rs build_available_skills and model helper/direct callers
-  base_commit: `68e7d9616`
-  status: pending_capsule_delivery
-  next_action: complete full canonical Capsule in round123.
-  validation: independent actual harness/product PASS,20 full render paths preserve
-    output/metrics/INFO; eligible cases alloc/request bytes reduced, empty unchanged.
-    Render19/ThreadStart3 tests, skill lib check/app debug PASS. Synthetic only.
-  commit: `59175d3bba05bd641a7c7c3d11290ffd4b58acba` (Git merged)
-  pending_capsule_delivery: true; actual installed source `628435791` predates change
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

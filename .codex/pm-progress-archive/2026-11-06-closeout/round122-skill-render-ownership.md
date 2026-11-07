@@ -99,3 +99,7 @@ Harness moved unchanged to /tmp/round122-dev2-evidence/round122_alloc.rs,
 not committed; owner checkout clean.
 Low-risk pending_capsule_delivery; actual installed fcf0ecee/source628435791
 predates change. No restart requested. No recovery E2E claim.
+
+Delivery closeout: round123 full desktop Capsule3151ded4/source4fecdce4c
+installed-effective. Actual full manifest, signature/hash/process chain and fresh
+six Done snapshot equality PASS; see round123-capsule-delivery.md for evidence.
