@@ -41,10 +41,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: plugin/skill merge helper; protocol history subtree; guardian item projection
   base_commit: `8e6de46b1`
-  status: read_only_candidate_validation
-  next_action: validate heuristic duplicate inventory against actual modules/callers;
-    dev2/dev3 protocol overlap is audit-only, PM resolves before implementation.
-  validation: heuristic scanner is not parser/reachability proof; real inventories required
+  status: dev1_dev2_limited_no_go_dev3_implementation
+  next_action: share guardian pure item projection via existing protocol owner;
+    retain history old public path; fixed review before Rust validation.
+  validation: PM verified body/caller stages; new protocol root API accepted;
+    history subtree live, raw TOML historical NO-GO. No implementation conflict.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
