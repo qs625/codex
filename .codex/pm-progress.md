@@ -47,29 +47,16 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round162-protocol-context-test-audit`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current branch, read-only
-  task_type: unique_regression_wiring_audit
+  branch: test/round162-protocol-turn-context
+  task_type: restore_unique_protocol_regression_wiring
   depends_on: round161 installed
-  files: orphan protocol late_turn_items two context tests and live runner
-  base_commit: `a15c1d398`
-  status: auditing
-  next_action: prove two original protocol-specific assertions can move without
-    changing expectations or connecting whole orphan directory.
-  validation: read-only, fixed reviewer challenge; no source/Cargo/cache changes.
-  commit: none
-
-- id: `round163-model-input-api-discovery`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: bounded_api_ownership_audit
-  depends_on: round161 installed
-  files: model-input-api local convenience boundary
-  base_commit: `a15c1d398`
-  status: auditing
-  next_action: prove complete retirement closure against historical image/input
-    gates; preserve diagnostics and provider-neutral input contract.
-  validation: read-only, fixed reviewer challenge; no source/Cargo/cache changes.
+  files: protocol orphan late_turn_items.rs and live tests/thread_and_turn.rs
+  base_commit: `cf3412224`
+  status: implementing
+  next_action: move two original context tests with necessary private fixture,
+    retain original assertions/values and other93 orphan attributes.
+  validation: candidate GO, fixed actual review before two exact/context tests,
+    history15 and snapshot2, protocol all-target check/app debug.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

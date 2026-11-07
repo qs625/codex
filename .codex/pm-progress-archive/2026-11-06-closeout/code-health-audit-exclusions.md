@@ -1016,3 +1016,9 @@ SkillConfigRules持normalized exclusive selector/Hash cache身份与来源排序
 raw serde配置和loaded metadata resolve是不同阶段；WARN/canonicalize fallback/
 last-position precedence不能靠raw替换或合阶段保留。限定NO-GO，见
 round153-skill-config-rules.md；无新职责退休证据不重开。
+
+# Round163 model input convenience projection
+
+response_input_item_from_user_input真实供token估算/prompt debug/compact消费，
+project_user_input唯一持content+provenance。展开薄投影无authority退休收益，
+保LocalImage时点/占位诊断，限定NO-GO；见round163-model-input-projection.md。

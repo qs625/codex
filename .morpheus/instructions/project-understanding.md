@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- model-input::response_input_item_from_user_input供token估算/prompt debug/compact真实消费，project_user_input唯一持content+provenance；展开薄投影不退休authority。保LocalImage读取时点/IDs/detail与占位诊断，不据wrapper短小删除或提前复用输入；限定NO-GO非输入全域审计。
 - 两history builder未用active_turn_start_index及protocol has_active_turn已退休；专属PendingTurn.rollout_start_index无余读字段/4写入同步退休。保真实current/next indices、flags/rebind/checkpoint及rollout-api SnapshotTurnState fork事实；接受公开Rust方法与builder布局成本，不推导sizeof/性能收益。
 - app-server-protocol的protocol/thread_history/tests目录当前未由root mod/path/include接线，不能当实际覆盖；两个active snapshot原测试已迁入真实protocol::tests::thread_and_turn并执行，剩95孤立attrs保留。其它恢复/删除须逐项证明独有断言/重复性，不盲接整目录或以另一crate同名测试推导protocol覆盖；active current覆盖不等于last fallback/恢复E2E。
 - 两ThreadHistoryBuilder无consumer的active_turn_id_if_explicit便利方法已退休；opened_explicitly真实状态机、identity/snapshot/其它getter与usage explicit-id/position fallback保持。不从getter退休推导旗标可删，不复建wrapper；公开Rust源码成本已接受，局部编译测试非完整explicit/replay恢复覆盖。
