@@ -48,6 +48,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- plugin-service无consumer的transport-client直接依赖已退休；真实HTTP由注入model-service-api契约执行，transport-client-types与DiscoverablePluginInfo真实依赖保留。接受standalone未用body-compression/TLS传递feature请求收窄；lib/all-target编译不证明潜在公共压缩行为、仓外组合或最终feature集合等价，也不是HTTP/TLS/恢复E2E。
 - skill-service无消费的metrics-api/shlex直接依赖已退休；真实MetricsSink/计数与命令解析及两必选依赖由skill-service-api持有，concrete转发API不要求重复依赖。default/remote-http与源码不变；all-target default/all-features编译不是52测试执行、remote HTTP或metrics/恢复E2E。
 - feedback→login与workflow→session-telemetry-api/tool-service-api无消费直接依赖已退休；真实feedback auth/env tags归feedback-api/auth-types，Sentry自持transport/TLS；workflow继续经thread-service-api及tool-types消费真实边界，不搬依赖或恢复冗余edge。standalone未用传递feature可收窄，不声称最终feature集合相等，all-target编译不等于测试或上传/TLS/恢复E2E。
 - 字节图像处理API无producer的ImageProcessingError::Read variant及唯一不可达匹配alternative已退休；真实文件读取错误仍由model-input/sandbox工具外层持有并直接报告。Decode/DecodeMemory/Encode/Unsupported及source、占位和cache锁语义保持；公开enum收窄不声称仓外兼容，7处理测试与3占位测试不是格式/并发/provider恢复全链覆盖。

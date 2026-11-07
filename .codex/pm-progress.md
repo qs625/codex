@@ -4,7 +4,8 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第90轮skill-service两条冗余直接依赖退休，第91轮完整Capsule已安装生效。
-无待交付源码或在途restart；六Done完整快照逐字不变。
+第92轮plugin concrete transport依赖已merge，pending_capsule_delivery。
+无在途restart；第91轮六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -30,19 +31,19 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round92-plugin-transport-dependency`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current fixed dev2 branch
-  task_type: bounded_dependency_audit
-  depends_on: none; round91 installed delivery complete
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
   files: plugin-service transport-client manifest/lock edge and exact targets/features
   base_commit: `3409f5106`
-  status: auditing
-  next_action: verify implicit/feature/target consumers and fixed reviewer advice;
-    no implementation before PM decision.
-  validation: read-only, no Cargo/metadata/fmt/cache; retain transport-client-types
-    and actual HTTP/auth/cache/retry/provider boundaries.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: include one direct-edge retirement in complete Capsule;
+    installed remains1f3dd2ed/source57c989954.
+  validation: actual-diff Final PASS before Rust; lib/all-target locked checks and
+    app debug PASS. No test/HTTP TLS/recovery or feature equality claim.
+  commit: `373c163269a72bc2c3632f57a433f3a0a19dd37e`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
