@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round111-capsule-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: round110 merged, contract test/API check/app debug passed
+  files: canonical complete frontend/release producer; no source edits
+  base_commit: `e3736ace6`
+  status: building
+  next_action: full build, fresh Done baseline, one /self restart and actual
+    manifest/source/signature/hash/process/control/snapshot verification.
+  validation: actual reviewer PASS before all owner validation; distinguish
+    local contract test from product hook/provider/recovery E2E.
+  commit: includes `f25ee8474`
+
 - id: `round110-json-output-success-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
