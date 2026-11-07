@@ -3,6 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
+第四十二轮config未接线副本与TUI plugin description已merge，生产净减97行；
+5独立tests及相关check/debug通过。未编译文件删除无需安装，TUI仅CLI构建验证。
+证据见config-orphans-plugin-description归档，无pending桌面交付。
 第四十一轮Azure/env/popup已merge，41独立tests及相关checks/debug通过；
 Azure backend去重已完整Capsule安装ceb19d1d，无pending桌面交付。
 TUI两项仅source/build或check验证，全文证据见azure-env-popup-authorities归档。
@@ -37,32 +40,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `config-orphan-sources`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/config-orphan-sources
-  task_type: behavior_preserving_code_health
-  depends_on: independent unreachable-source review, then PM Cargo window
-  files: config/src/key_aliases.rs, config/src/fingerprint.rs deleted
-  base_commit: `97aadbaca`
-  status: implementation_in_progress
-  next_action: retire two unlinked source copies, keep live config-state and all public reexports
-  validation: no Cargo/fmt/build yet; PM owns stale loader README correction
-  commit: none
-
-- id: `plugin-summary-description`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/plugin-summary-description
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer Final PASS, then PM Cargo window
-  files: app/plugin_mentions, chatwidget/plugins, chatwidget root
-  base_commit: `97aadbaca`
-  status: implementation_in_progress
-  next_action: share existing chatwidget pure projection, retire app duplicate; keep or-before-trim order
-  validation: no Cargo/fmt/build yet; crate-only visibility/reexport accepted, 13GiB free
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

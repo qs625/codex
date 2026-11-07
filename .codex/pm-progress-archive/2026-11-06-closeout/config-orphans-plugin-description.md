@@ -21,11 +21,22 @@ Runtime Capsule；不存在新增live代码待安装。
 
 ## Plugin description
 
-owner_dev_2三生产文件实现，完整review PASS后等待串行验证。
+owner_dev_2 commit152dba0eac051137e6a6ccff198654c5dff4cf8d，已Git merge。
+三文件58+/17-，生产净减13，tests54行；不称总体净减行数。
 chatwidget既有纯helper pub(crate)+父reexport，app删完整副本；
 同nominal PluginSummary、or-before-trim、Some空short遮挡long、
 Unicode trim及外部eligibility/status时点保持。零crate-public API/deps。
 首轮测试fixture可见性review阻塞已改inline literal DTO并复审PASS，
 未通过Cargo失败来掩盖或验证该问题。
 
-提交/测试结果及收尾待补录；当前installed仍ceb19d1d/source48e1869b8。
+格式新reexport排序后再次完整Final PASS，focused fmt PASS。
+新literal1（9案例）+popup marketplace/sort、truncation、curated各1，
+共4tests PASS；CLI debug44.25s PASS，snapshot未更新。日志
+/tmp/morpheus-round42-dev2-{literal,三个完整popup函数名,cli,fmt}.log。
+链接duplicate-symbol warning保留但exit0，df约13.2GiB，无cache动作。
+app import/reexport仅编译证明，不冒称fetch I/O/eligibility动态覆盖。
+
+两项合计5独立tests、check/app与CLI debug通过，生产净减97行。
+config删除未编译源无需安装；TUI仅source integrated/CLI debug验证，
+无独立CLI安装请求，无pending桌面Capsule。当前installed仍
+ceb19d1d/source48e1869b8。稳定规则已写，无新用户偏好，agent规则无需变更。
