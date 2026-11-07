@@ -1,4 +1,5 @@
 use super::*;
+use plugin_service_api::PluginSkillRoot;
 
 #[tokio::test]
 async fn load_plugins_loads_default_skills_and_mcp_servers() {
@@ -109,8 +110,11 @@ async fn load_plugins_loads_default_skills_and_mcp_servers() {
         }]
     );
     assert_eq!(
-        outcome.effective_skill_roots(),
-        vec![plugin_root.join("skills").abs()]
+        outcome.effective_plugin_skill_roots(),
+        vec![PluginSkillRoot {
+            path: plugin_root.join("skills").abs(),
+            plugin_id: "sample@test".to_string(),
+        }]
     );
     assert_eq!(outcome.effective_mcp_servers().len(), 1);
     assert_eq!(
@@ -212,8 +216,11 @@ plugins = true
 
     let outcome = manager.plugins_for_config(&config).await;
     assert_eq!(
-        outcome.effective_skill_roots(),
-        vec![AbsolutePathBuf::try_from(plugin_base.join("local/skills")).unwrap()]
+        outcome.effective_plugin_skill_roots(),
+        vec![PluginSkillRoot {
+            path: AbsolutePathBuf::try_from(plugin_base.join("local/skills")).unwrap(),
+            plugin_id: "linear@chatgpt-global".to_string(),
+        }]
     );
     assert_eq!(outcome.plugins().len(), 1);
     assert_eq!(outcome.plugins()[0].config_name, "linear@chatgpt-global");
@@ -725,7 +732,7 @@ async fn load_plugins_preserves_disabled_plugins_without_effective_contributions
             error: None,
         }]
     );
-    assert!(outcome.effective_skill_roots().is_empty());
+    assert!(outcome.effective_plugin_skill_roots().is_empty());
     assert!(outcome.effective_mcp_servers().is_empty());
 }
 
@@ -903,4 +910,3 @@ fn capability_index_filters_inactive_and_zero_capability_plugins() {
         ]
     );
 }
-

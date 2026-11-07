@@ -108,18 +108,6 @@ impl<M: Clone> PluginLoadOutcome<M> {
         }
     }
 
-    pub fn effective_skill_roots(&self) -> Vec<AbsolutePathBuf> {
-        let mut skill_roots: Vec<AbsolutePathBuf> = self
-            .plugins
-            .iter()
-            .filter(|plugin| plugin.is_active())
-            .flat_map(|plugin| plugin.skill_roots.iter().cloned())
-            .collect();
-        skill_roots.sort_unstable();
-        skill_roots.dedup();
-        skill_roots
-    }
-
     pub fn effective_plugin_skill_roots(&self) -> Vec<PluginSkillRoot> {
         let mut skill_roots = Vec::new();
         let mut seen_paths = HashSet::new();
@@ -209,23 +197,6 @@ impl<M: Clone> PluginLoadOutcome<M> {
     }
 }
 
-/// Exposes the effective skill roots resolved from a loaded plugin set.
-pub trait EffectiveSkillRoots {
-    fn effective_skill_roots(&self) -> Vec<AbsolutePathBuf>;
-
-    fn effective_plugin_skill_roots(&self) -> Vec<PluginSkillRoot>;
-}
-
-impl<M: Clone> EffectiveSkillRoots for PluginLoadOutcome<M> {
-    fn effective_skill_roots(&self) -> Vec<AbsolutePathBuf> {
-        PluginLoadOutcome::effective_skill_roots(self)
-    }
-
-    fn effective_plugin_skill_roots(&self) -> Vec<PluginSkillRoot> {
-        PluginLoadOutcome::effective_plugin_skill_roots(self)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +222,35 @@ mod tests {
             hook_load_warnings: Vec::new(),
             error: None,
         }
+    }
+
+    #[test]
+    fn effective_plugin_skill_roots_filters_inactive_plugins_and_sorts_paths() {
+        let alpha_root = test_path("alpha-skills");
+        let zeta_root = test_path("zeta-skills");
+        let mut disabled = loaded_plugin("disabled@test", vec![alpha_root.clone()]);
+        disabled.enabled = false;
+        let mut failed = loaded_plugin("failed@test", vec![zeta_root.clone()]);
+        failed.error = Some("manifest load failed".to_string());
+        let outcome = PluginLoadOutcome::from_plugins(vec![
+            disabled,
+            failed,
+            loaded_plugin("zeta@test", vec![zeta_root.clone(), alpha_root.clone()]),
+        ]);
+
+        assert_eq!(
+            outcome.effective_plugin_skill_roots(),
+            vec![
+                PluginSkillRoot {
+                    path: alpha_root,
+                    plugin_id: "zeta@test".to_string(),
+                },
+                PluginSkillRoot {
+                    path: zeta_root,
+                    plugin_id: "zeta@test".to_string(),
+                },
+            ]
+        );
     }
 
     #[test]

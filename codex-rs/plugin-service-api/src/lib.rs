@@ -29,7 +29,6 @@ pub const TOOL_SUGGEST_DISCOVERABLE_PLUGIN_ALLOWLIST: &[&str] = &[
 
 pub use config_layers::PluginConfigLayerEntry;
 pub use config_layers::PluginConfigLayerStack;
-pub use load_outcome::EffectiveSkillRoots;
 pub use load_outcome::LoadedPlugin;
 pub use load_outcome::PluginAgentDir;
 pub use load_outcome::prompt_safe_plugin_description;

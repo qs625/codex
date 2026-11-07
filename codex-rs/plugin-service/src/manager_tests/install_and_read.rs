@@ -122,7 +122,7 @@ async fn load_plugins_rejects_invalid_plugin_keys() {
         outcome.plugins()[0].error.as_deref(),
         Some("invalid plugin key `sample`; expected <plugin>@<marketplace>")
     );
-    assert!(outcome.effective_skill_roots().is_empty());
+    assert!(outcome.effective_plugin_skill_roots().is_empty());
     assert!(outcome.effective_mcp_servers().is_empty());
 }
 
@@ -996,4 +996,3 @@ enabled = false
             .exists()
     );
 }
-
