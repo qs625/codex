@@ -1408,7 +1408,6 @@ test("buildProjectAgentSidebar keeps duplicate parentless roots visible in the s
   );
   assert.equal(sidebar.projects[0]?.tree.children[0]?.label, "project");
   assert.equal(sidebar.projects[0]?.tree.children[0]?.path, "research-owner");
-  assert.deepEqual(sidebar.projects[0]?.duplicateRootThreadIds, ["older-root"]);
   assert.equal(sidebar.projects[0]?.descendantCount, 1);
 });
 
@@ -1461,7 +1460,6 @@ test("buildProjectAgentSidebar aggregates canonical and duplicate root subtrees 
     project?.tree.children.map((child) => child.threadId),
     [canonicalChild.id, duplicateRoot.id],
   );
-  assert.deepEqual(project?.duplicateRootThreadIds, [duplicateRoot.id]);
   assert.equal(project?.activeCount, 1);
   assert.equal(project?.waitingCount, 1);
   assert.equal(project?.failedCount, 1);
@@ -1892,7 +1890,6 @@ test("buildProjectAgentSidebar keeps same-cwd same-project-path roots together",
     sidebar.projects[0]?.tree.children.map((child) => child.threadId),
     ["older-root"],
   );
-  assert.deepEqual(sidebar.projects[0]?.duplicateRootThreadIds, ["older-root"]);
 });
 
 test("pickInitialProjectThread follows sidebar canonical project root selection", () => {

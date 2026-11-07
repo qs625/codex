@@ -135,7 +135,6 @@ function makeProject(
     activeCount: 0,
     waitingCount: 0,
     failedCount: 0,
-    duplicateRootThreadIds: [],
     ...overrides,
   };
 }
