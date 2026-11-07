@@ -129,7 +129,7 @@ fn parse_history_linked_mention<'a>(
     None
 }
 
-fn parse_linked_tool_mention<'a>(
+pub(crate) fn parse_linked_tool_mention<'a>(
     text: &'a str,
     text_bytes: &[u8],
     start: usize,
@@ -223,6 +223,36 @@ fn is_tool_path(path: &str) -> bool {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn linked_tool_mention_parser_preserves_strict_tuple_contract() {
+        for (text, sigil, expected) in [
+            ("[$a_Z-09](path)", '$', Some(("a_Z-09", "path", 15))),
+            ("[@tool](plugin://x)", '@', Some(("tool", "plugin://x", 19))),
+            ("[$ns:tool](path)", '$', None),
+            ("[$](path)", '$', None),
+            ("[$tool]()", '$', None),
+            ("[$tool](   )", '$', None),
+            ("[$tool(path)", '$', None),
+            ("[$tool]path)", '$', None),
+            ("[$tool](path", '$', None),
+            ("[@tool](path)", '$', None),
+            ("[$tool] \t( 路径 )tail", '$', Some(("tool", "路径", 19))),
+            ("[$tool](a)b)", '$', Some(("tool", "a", 10))),
+        ] {
+            assert_eq!(
+                parse_linked_tool_mention(text, text.as_bytes(), 0, sigil),
+                expected,
+                "{text}"
+            );
+        }
+        let text = "前 [$tool](路径) tail";
+        let start = text.find('[').unwrap();
+        assert_eq!(
+            parse_linked_tool_mention(text, text.as_bytes(), start, '$'),
+            Some(("tool", "路径", text.find(')').unwrap() + 1))
+        );
+    }
 
     #[test]
     fn decode_history_mentions_restores_visible_tokens() {
