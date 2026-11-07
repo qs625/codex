@@ -6,8 +6,8 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_home_dir::home_dir;
 use codex_utils_output_truncation::TruncationPolicy;
 use codex_utils_output_truncation::truncate_text;
-use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
+use protocol::models::content_items_to_text;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -260,25 +260,6 @@ fn build_current_thread_section(items: &[ResponseItem]) -> Option<String> {
     }
 
     (retained_turn_count > 0).then(|| lines.join("\n"))
-}
-
-fn content_items_to_text(content: &[ContentItem]) -> Option<String> {
-    let mut pieces = Vec::new();
-    for item in content {
-        match item {
-            ContentItem::InputText { text } | ContentItem::OutputText { text } => {
-                if !text.is_empty() {
-                    pieces.push(text.as_str());
-                }
-            }
-            ContentItem::InputImage { .. } => {}
-        }
-    }
-    if pieces.is_empty() {
-        None
-    } else {
-        Some(pieces.join("\n"))
-    }
 }
 
 pub fn truncate_realtime_text_to_token_budget(text: &str, budget_tokens: usize) -> String {

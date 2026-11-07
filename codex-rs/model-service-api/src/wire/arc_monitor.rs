@@ -1,6 +1,7 @@
 use protocol::models::ContentItem;
 use protocol::models::MessagePhase;
 use protocol::models::ResponseItem;
+use protocol::models::content_items_to_text;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Map;
@@ -262,25 +263,6 @@ fn build_arc_monitor_message_item(
     }
 }
 
-fn content_items_to_text(content: &[ContentItem]) -> Option<String> {
-    let mut pieces = Vec::new();
-    for item in content {
-        match item {
-            ContentItem::InputText { text } | ContentItem::OutputText { text } => {
-                if !text.is_empty() {
-                    pieces.push(text.as_str());
-                }
-            }
-            ContentItem::InputImage { .. } => {}
-        }
-    }
-    if pieces.is_empty() {
-        None
-    } else {
-        Some(pieces.join("\n"))
-    }
-}
-
 fn build_arc_monitor_text_message(
     role: &str,
     part_type: &str,
@@ -299,5 +281,104 @@ fn build_arc_monitor_message(role: &str, content: Value) -> ArcMonitorChatMessag
     ArcMonitorChatMessage {
         role: role.to_string(),
         content,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(role: &str, phase: Option<MessagePhase>, content: Vec<ContentItem>) -> ResponseItem {
+        ResponseItem::Message {
+            id: None,
+            role: role.to_string(),
+            content,
+            phase,
+        }
+    }
+
+    fn text(text: &str) -> ContentItem {
+        ContentItem::InputText {
+            text: text.to_string(),
+        }
+    }
+
+    #[test]
+    fn message_projection_preserves_role_phase_and_contextual_gates() {
+        let items = [
+            message("user", None, vec![text("user")]),
+            message("user", None, vec![text("contextual")]),
+            message("assistant", None, vec![text("unknown phase")]),
+            message(
+                "assistant",
+                Some(MessagePhase::Commentary),
+                vec![text("commentary")],
+            ),
+            message(
+                "assistant",
+                Some(MessagePhase::FinalAnswer),
+                vec![ContentItem::OutputText {
+                    text: "final".to_string(),
+                }],
+            ),
+            message("developer", None, vec![text("developer")]),
+            message("system", None, vec![text("system")]),
+        ];
+        let messages =
+            build_arc_monitor_messages(&items, |content| content == [text("contextual")]);
+        assert_eq!(
+            messages,
+            vec![
+                ArcMonitorChatMessage {
+                    role: "user".to_string(),
+                    content: serde_json::json!([{"type": "input_text", "text": "user"}]),
+                },
+                ArcMonitorChatMessage {
+                    role: "assistant".to_string(),
+                    content: serde_json::json!([{"type": "output_text", "text": "final"}]),
+                },
+            ],
+        );
+    }
+
+    #[test]
+    fn empty_projection_uses_request_fallback_but_whitespace_remains_a_message() {
+        let items = [
+            message("user", None, vec![]),
+            message("user", None, vec![text("")]),
+            message(
+                "assistant",
+                Some(MessagePhase::FinalAnswer),
+                vec![ContentItem::InputImage {
+                    image_url: "file://image.png".to_string(),
+                    detail: None,
+                }],
+            ),
+        ];
+        let request = build_arc_monitor_request(
+            "thread".to_string(),
+            "turn".to_string(),
+            None,
+            &items,
+            Map::new(),
+            |_| false,
+        );
+        assert_eq!(
+            request.messages,
+            Some(vec![ArcMonitorChatMessage {
+                role: "user".to_string(),
+                content: Value::String(
+                    "No prior conversation history is available for this ARC evaluation."
+                        .to_string(),
+                ),
+            }]),
+        );
+        assert_eq!(
+            build_arc_monitor_messages(&[message("user", None, vec![text(" \n")])], |_| false),
+            vec![ArcMonitorChatMessage {
+                role: "user".to_string(),
+                content: serde_json::json!([{"type": "input_text", "text": " \n"}]),
+            }],
+        );
     }
 }
