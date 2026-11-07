@@ -10,7 +10,6 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 codex-feedback-api = { workspace = true }
-codex-login = { workspace = true }
 protocol = { workspace = true }
 sentry = { version = "0.46" }
 tracing = { workspace = true }

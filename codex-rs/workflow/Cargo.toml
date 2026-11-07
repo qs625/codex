@@ -9,8 +9,6 @@ workspace = true
 
 [dependencies]
 protocol = { workspace = true }
-session-telemetry-api = { workspace = true }
-codex-tool-service-api = { workspace = true }
 tool-types = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 thread-service-api = { workspace = true }
