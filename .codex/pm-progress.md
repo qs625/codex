@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round106-null-constructor-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: fixed dev2; read-only
+  task_type: bounded_api_retirement_audit
+  depends_on: round105 delivery closed
+  files: tool-types/src/json_schema.rs::JsonSchema::null only
+  base_commit: `05b465f1b`
+  status: auditing
+  next_action: full archive/exclusions gate, indirect caller/test inventory and
+    fixed independent review; no edits/Rust/cache.
+  validation: preserve Null primitive/union, serde, parsing and real constructors;
+    assess whether complete convenience retirement warrants public API cost.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
