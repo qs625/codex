@@ -60,3 +60,26 @@ was not run and is not ten-sink/guardian complete coverage.
 No round73 source delta. Round72 remains pending complete canonical Capsule;
 its two-lib check,7 focused tests and app debug already passed. No repeat needed.
 No new preference; existing stable rules sufficient. Audit entry compacted.
+
+## Complete installed delivery of round72
+
+Canonical producer built frontend and release backend from
+5def8498fe6f1e46de0f1dc4aed1b00c48196702. Candidate and actual manifest
+fully equal, including source; release
+sha256:c55b2bae8afb35589554f116871927722ac6bc3b1b867fbde5296f06e304bff0.
+Pre/post deep strict signature, entrypoint and app-server hash pass:
+2b54bbb7b2636b14a0f8b24d72cf778ab150925baa425602294d6348818d3bea.
+
+One restart request was interrupted by actual restart; persisted state proves
+activation. Control548617 selected==externalCurrent==directChild release.
+MorpheusLauncher22263 → payload14034 → app-server14045, selected artifact paths.
+No lastDiagnostic after new-release switch; same-release stable-shell issue
+remains separately blocked, not fixed by this delivery.
+
+Fresh six full Done snapshots strictly equal: task_started154/42/178/70/164/62,
+user1/1/1/1/3/1, abort all0. Baseline followed all owner followups and direct
+checkout ff; no wake after baseline. /self resumed. Existing source tests not
+rerun. Evidence /tmp/morpheus-round73-{build.log,capsule.json,before.json,
+after.json,control.json,processes.txt,verification.json}. No cache hydration.
+All three devs tracked clean, historical untracked retained. Completed delivery
+entry compacted from active queue.

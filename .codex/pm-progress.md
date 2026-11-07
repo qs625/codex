@@ -6,7 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第69/70轮已完成完整Capsule交付和安装态验收，无在途restart。
 guardian生产净减64行、envelope生产净减12行；各自focused/debug及review通过。
 第71轮transport/writer/Bedrock三项限定NO-GO已归档，无源码改动或交付事项。
-第72轮无人消费tool_decision四层API已merge，净删48行，pending_capsule_delivery。
+第72轮无人消费tool_decision四层API净删48行，已完整Capsule安装生效。
+第73轮metrics历史门禁与SSE/analytics限定NO-GO已归档，无待交付源码。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -18,34 +19,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 4c72a606, source 9cb7c65c7.
+remain included in complete signed Capsule c55b2bae, source 5def8498f.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548614, Launcher 22263,
-payload 8289, app-server 8297. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548617, Launcher 22263,
+payload 14034, app-server 14045. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round69 guardian and round70 envelope sharing are installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round70-projection-audit.md`.
+Round72 telemetry API retirement is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round73-telemetry-audit.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round72-consumer-inventory`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: next complete Capsule batch
-  files: session-telemetry-api/lib, otel/lib, otel/events/session_telemetry
-  base_commit: `981550278d4633ddb8c67ba02739e33e37cf0fee`
-  status: merged_pending_capsule_delivery
-  next_action: PM producing complete Capsule after round73 NO-GO audit;
-    installed remains4c72a606/source9cb7c65c7; owners idle.
-  validation: fixed review before Rust; two-lib check,7 focused tests,app debug
-    PASS; pure deletion48; root ToolDecisionSource reexport retained.
-    Dev1 history stop/dev3 limited NO-GO archived.
-  commit: `162c9243062541d2ce7185ae79e85521718c731a`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

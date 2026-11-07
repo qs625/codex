@@ -81,3 +81,8 @@ Owner clean/idle and Cargo window released.
 Low-risk source change pending next complete Capsule. Installed runtime still
 release4c72a606/source9cb7c65c7; source merge is not installed-effective.
 No new user preference; stable fact recorded, agent rules sufficient.
+
+Subsequent round73 complete producer/restart made this retirement
+installed-effective: releasec55b2bae/source5def8498f, manifest/signature/hash/
+process chain PASS and six full Done snapshots unchanged. See round73 archive
+for complete evidence. Above pending statement is historical and now closed.
