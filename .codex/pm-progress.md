@@ -46,6 +46,22 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round47-authority-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: existing refactor branches; read-only
+  task_type: behavior_preserving_code_health_audit
+  depends_on: prior batch installed-effective; all checkouts synced
+  files: dev1 frontend internal projections; dev2 tool/command/exec adapters;
+    dev3 skill/plugin/catalog API boundaries excluding retired authorities
+  base_commit: `de551a2f4`
+  status: audit_in_progress
+  next_action: compare concrete caller/ownership evidence and bounded deletion
+    candidates before implementation authorization; no Cargo or edits in audit.
+  validation: pending evidence; preserve real gates, error diagnostics and
+    end-to-end liveness; archived NO-GO and completed authorities excluded.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -169,8 +185,9 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 第三十八/三十九轮已merge并完整Capsule安装；三个dev在本轮收尾同步canonical；
+- 第四十五/四十六轮已merge并完整Capsule安装；三个dev已同步de551a2f4；
   没有新的未归档产品改动。unique untracked assets 全部保留。
+- dev1 debug cache已清；后续构建前独立评估hydrate，Git同步不恢复缓存。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
   wider chronology/DTO/drawer proposal is historical, not approved scope.
