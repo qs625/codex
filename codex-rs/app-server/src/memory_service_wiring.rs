@@ -561,6 +561,95 @@ mod tests {
     use protocol::models::ContentItem;
     use protocol::models::ResponseItem;
 
+    struct UnusedMemoryServiceHost;
+
+    impl MemoryServiceHost for UnusedMemoryServiceHost {
+        fn start_consolidation_thread<'a>(
+            &'a self,
+            _config: Config,
+        ) -> MemoryRuntimeFuture<'a, anyhow::Result<MemoryConsolidationThread>> {
+            panic!("stage-one context must not start consolidation")
+        }
+
+        fn remove_consolidation_thread<'a>(
+            &'a self,
+            _thread_id: ThreadId,
+        ) -> MemoryRuntimeFuture<'a, Option<Arc<dyn AppServerMemoryConsolidationThreadHandle>>>
+        {
+            panic!("stage-one context must not remove consolidation")
+        }
+    }
+
+    #[tokio::test]
+    async fn startup_request_context_uses_supplied_tier_snapshot() -> anyhow::Result<()> {
+        let home = tempfile::TempDir::new()?;
+        let mut config = crate::config_builder()
+            .codex_home(home.path().to_path_buf())
+            .fallback_cwd(Some(home.path().to_path_buf()))
+            .build()
+            .await?;
+        config.service_tier = None;
+        assert_eq!(config.service_tier, None);
+        let model = config
+            .model
+            .clone()
+            .unwrap_or_else(|| "gpt-5.4-mini".to_string());
+        let snapshot = ThreadConfigSnapshot {
+            model: model.clone(),
+            model_provider_id: config.model_provider_id.clone(),
+            service_tier: Some(ServiceTier::Fast.request_value().to_string()),
+            approval_policy: AskForApproval::OnRequest,
+            approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+            permission_profile: protocol::models::PermissionProfile::Disabled,
+            active_permission_profile: None,
+            cwd: config.cwd.clone(),
+            workspace_roots: Vec::new(),
+            ephemeral: false,
+            reasoning_effort: None,
+            personality: None,
+            session_source: SessionSource::Cli,
+            root_agent_path: None,
+            root_agent_role: None,
+            thread_source: Some(ThreadSource::User),
+        };
+        let model_service = Arc::new(model_service::ModelService::from_runtime_deps(
+            model_service::ModelServiceRuntimeDeps {
+                codex_home: config.codex_home.to_path_buf(),
+                config_model_catalog: config.model_catalog.clone(),
+                api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+                provider_auth_manager: None,
+                model_provider_factory: Arc::new(model_service::DefaultModelProviderFactory),
+                default_provider_id: Some(config.model_provider_id.clone()),
+                default_provider: Some(config.model_provider.clone()),
+                providers_by_id: config.model_providers.clone(),
+                model_metadata_overrides: config
+                    .to_models_manager_config()
+                    .model_metadata_overrides,
+                attestation_provider: None,
+            },
+        ));
+        let adapter = AppServerMemoryStartupAdapter::new(
+            Arc::new(UnusedMemoryServiceHost),
+            model_service,
+            AuthManager::from_auth_for_testing(CodexAuth::from_api_key("test-api-key")),
+            ThreadId::new(),
+            snapshot,
+            Arc::new(config),
+            None,
+        );
+
+        let context = adapter
+            .stage_one_request_context(&model, ReasoningEffort::Low)
+            .await;
+
+        assert_eq!(
+            context.service_tier,
+            Some(ServiceTier::Fast.request_value().to_string())
+        );
+        assert_eq!(context.reasoning_effort, Some(ReasoningEffort::Low));
+        Ok(())
+    }
+
     #[test]
     fn service_tier_from_string_accepts_current_request_values() {
         assert_eq!(
