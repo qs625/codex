@@ -44,21 +44,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round162-protocol-context-test-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: test/round162-protocol-turn-context
-  task_type: restore_unique_protocol_regression_wiring
-  depends_on: round161 installed
-  files: protocol orphan late_turn_items.rs and live tests/thread_and_turn.rs
-  base_commit: `cf3412224`
-  status: implementing
-  next_action: move two original context tests with necessary private fixture,
-    retain original assertions/values and other93 orphan attributes.
-  validation: candidate GO, fixed actual review before two exact/context tests,
-    history15 and snapshot2, protocol all-target check/app debug.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

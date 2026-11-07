@@ -191,3 +191,4 @@
 - [2026-11-06-closeout/round161-capsule-delivery.md](2026-11-06-closeout/round161-capsule-delivery.md)：完整Capsule安装生效，实际manifest/source/签名/hash/进程链及六Done完整快照通过。
 - [2026-11-06-closeout/round164-history-helper-gate.md](2026-11-06-closeout/round164-history-helper-gate.md)：两个public helper/reexport均有真实消费者，guardian沿Round69保留路径，限定NO-GO，无执行验证。
 - [2026-11-06-closeout/round163-model-input-projection.md](2026-11-06-closeout/round163-model-input-projection.md)：输入wrapper有3真实生产消费者，展开仅摊薄投影无职责退休，限定NO-GO，无执行验证。
+- [2026-11-06-closeout/round162-protocol-turn-context.md](2026-11-06-closeout/round162-protocol-turn-context.md)：两个context原回归迁入真实protocol runner，19测试/check/debug通过，纯测试已合并，93孤立attrs保留。

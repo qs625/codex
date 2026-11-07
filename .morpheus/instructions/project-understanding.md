@@ -52,7 +52,7 @@
 ## Stable Architecture Rules
 - model-input::response_input_item_from_user_input供token估算/prompt debug/compact真实消费，project_user_input唯一持content+provenance；展开薄投影不退休authority。保LocalImage读取时点/IDs/detail与占位诊断，不据wrapper短小删除或提前复用输入；限定NO-GO非输入全域审计。
 - 两history builder未用active_turn_start_index及protocol has_active_turn已退休；专属PendingTurn.rollout_start_index无余读字段/4写入同步退休。保真实current/next indices、flags/rebind/checkpoint及rollout-api SnapshotTurnState fork事实；接受公开Rust方法与builder布局成本，不推导sizeof/性能收益。
-- app-server-protocol的protocol/thread_history/tests目录当前未由root mod/path/include接线，不能当实际覆盖；两个active snapshot原测试已迁入真实protocol::tests::thread_and_turn并执行，剩95孤立attrs保留。其它恢复/删除须逐项证明独有断言/重复性，不盲接整目录或以另一crate同名测试推导protocol覆盖；active current覆盖不等于last fallback/恢复E2E。
+- app-server-protocol的protocol/thread_history/tests目录当前未由root mod/path/include接线，不能当实际覆盖；两个active snapshot和两个TurnContext身份/初始response排除原测试已迁入真实protocol::tests::thread_and_turn并执行，剩93孤立attrs保留。其它恢复/删除须逐项证明独有断言/重复性，不盲接整目录或以另一crate同名测试推导protocol覆盖；局部覆盖不等于fallback/恢复E2E。
 - 两ThreadHistoryBuilder无consumer的active_turn_id_if_explicit便利方法已退休；opened_explicitly真实状态机、identity/snapshot/其它getter与usage explicit-id/position fallback保持。不从getter退休推导旗标可删，不复建wrapper；公开Rust源码成本已接受，局部编译测试非完整explicit/replay恢复覆盖。
 - SkillConfigRules是raw配置到normalized selector/Hash cache身份的真实边界，保User/SessionFlags来源、low→high/last位置、invalid WARN与canonicalize fallback；resolve另依赖loaded metadata，不为同形DTO去wrapper或合阶段。限定NO-GO非全部规则/恢复E2E覆盖。
 - 两ThreadHistoryBuilder无consumer的active_turn_position便利方法已退休；真实identity、snapshot、finish、其它getter和两nominal builder保留，usage position fallback/marker-before-mutation不动。不重建wrapper，接受公开Rust源码成本但不声称仓外兼容；局部identity测试/编译非replay恢复E2E。
