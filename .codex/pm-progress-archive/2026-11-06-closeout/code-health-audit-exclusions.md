@@ -988,3 +988,10 @@ config_errors首个typed cloud source识别与reason/errorCode/detail/status/act
 投影均有真实职责及RPC测试断言，不为source遍历同形合并session mapper。
 桌面丢data不证明wire可删，也不宣称relogin已在桌面接线。
 限定证据round121-config-error-projection.md；无新职责证据不重开。
+
+# Round141 turn metadata visibility
+
+TurnMetadataBag私有化不删任何重复authority/转换，只有公共
+Default/Serialize/Clone/Debug能力损失，限定NO-GO。header merge与MCP
+解析输入/时点/fallback不同，不抽薄helper；Round131 workspace退休不重开。
+见round141-turn-metadata-visibility.md，无新职责或contract退休证据不重开。

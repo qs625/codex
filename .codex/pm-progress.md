@@ -42,19 +42,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round141-backend-boundary-discovery`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
+- id: `round143-test-wiring-discovery`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
   branch: current branch, read-only discovery
-  task_type: bounded_code_health_audit
+  task_type: bounded_test_wiring_audit
   depends_on: round140 installed
-  files: backend local caller/producer closure, to be selected
+  files: backend test module closure, to be selected
   base_commit: `55de4a971`
   status: auditing
-  next_action: identify one evidence-backed API/error/validation candidate;
-    check exclusion index and full archive before reopening any old decision.
-  validation: no implementation or Cargo authorized; fixed reviewer may
-    challenge candidate. Preserve diagnostics, recovery and provider contract.
+  next_action: prove module wiring and unique assertions before proposing
+    restoration or duplicate deletion; check full historical gates.
+  validation: read-only, no Cargo/cache/source changes; Round135 remains closed.
+    Preserve historical assets and real regression coverage.
   commit: none
 
 - id: `round142-backend-projection-discovery`
