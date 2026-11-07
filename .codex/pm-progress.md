@@ -46,20 +46,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round59-bounded-entry-audit`
-  owner: owner_dev, owner_dev_2, owner_dev_3
-  checkout: three fixed dev checkouts
-  branch: current branches; read-only
-  task_type: code_health_audit
-  depends_on: round58 installed-effective; no delivery in flight
-  files: dev1 Stage1 outcome direct consumers; dev2 unused spawn path query
-    API closure; dev3 tool/plugin/skill alias and convenience entry roots
-  base_commit: `1b30ea242`
-  status: audit_in_progress
-  next_action: prove entire retirement boundary/real consumers before edits;
-    SQL algorithms may be assessed for deletion, never rewritten in this audit.
-  validation: pending; no Cargo/cache/reviewer; preserve real lifecycle gates
-  commit: none
+- id: `round59-api-retirement-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
+  files: unused state API outcome, spawn path query closure,
+    plugin/skill implicit layer constructors
+  base_commit: `f320eba8f`
+  status: merged_pending_capsule_delivery
+  next_action: include low-risk unused-source retirements in next full Capsule;
+    current installed151d55e1/source7a416d510; real runtime paths unchanged.
+  validation: complete fixed reviews,93tests,all focused fmt and3app debug PASS
+  commit: `f27f5eed5`, `bcaef6bb0`, `2a7767616` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -46,6 +46,9 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Plugin/SkillConfigLayerEntry仅保显式new_with_config_folder入口；无consumer的隐式new/default_config_folder已退休。folder/disabled事实继续由真实ConfigLayerStack owner提供，不在API便利函数重建推导或将plugin/skill不同stack contract合一。
+- StateRuntime无产品consumer的child/descendant-by-path查询及专用SQL解码helper/cycle测试已退休；真实agent路径解析仍由thread-service目录持有，绝对全局/relative Open过滤、visibility与typed ambiguity保持。不可重建all-status SQL平行路径authority，也不把退休cycle测试声称为产品恢复覆盖。
+- Stage1JobClaimOutcome真实owner仍为state concrete，state-api无consumer镜像及reexport已退休；其MemoryStateRuntime只返回启动批次Stage1JobClaim，不为同名型机械建立共享authority或恢复空公开契约。
 - HookToolName与Pre/PostToolUsePayload由thread-service-api session contract唯一定义，tool-service-api保旧public reexport；保Pre Eq、thread原Serialize/Hash与字段形态，tool Hook获得加法trait能力属于已接受API成本。Bash字面、apply_patch aliases Write→Edit及JSON/Option事实不变，不因同型共享合并真实hook执行/审批/extension采样边界。
 - SecretsManager生产backend选择只由new持有；旧仅测试使用的new_with_keyring_store已退休，内部测试直接用既有LocalSecretsBackend构造，不新增public测试注入便利API或重复backend match。
 - Phase2JobClaimOutcome由state-api唯一定义并保完整lease/watermark文档，state model/root保公开reexport，runtime trait桥直接返回原Result；不得重建逐variant identity转换，SQL/ownership/retry/cooldown/事务与恢复仍归原state owner。
