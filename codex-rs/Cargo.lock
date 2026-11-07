@@ -13587,7 +13587,6 @@ dependencies = [
  "serde_json",
  "state",
  "tempfile",
- "thiserror 2.0.18",
  "thread-store-api",
  "tokio",
  "tracing",
