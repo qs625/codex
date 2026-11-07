@@ -414,7 +414,7 @@ fn is_full_git_sha(value: &str) -> bool {
     value.len() == 40 && value.chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
-fn configured_plugins_from_user_config_value(
+pub(crate) fn configured_plugins_from_user_config_value(
     user_config: &toml::Value,
 ) -> HashMap<String, PluginConfig> {
     let Some(plugins_value) = user_config.get("plugins") else {
@@ -1244,3 +1244,106 @@ fn run_git(args: &[&str], cwd: Option<&Path>) -> Result<(), String> {
 #[cfg(test)]
 #[path = "loader_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod configured_plugin_value_tests {
+    use super::configured_plugins_from_user_config_value;
+    use codex_config_types::PluginConfig;
+    use codex_config_types::PluginMcpServerConfig;
+    use std::collections::HashMap;
+
+    #[test]
+    fn absent_and_empty_plugins_are_empty() {
+        for source in ["", "[plugins]"] {
+            let value = toml::from_str(source).expect("valid TOML");
+            assert!(configured_plugins_from_user_config_value(&value).is_empty());
+        }
+    }
+
+    #[test]
+    fn plugin_defaults_disabled_and_mcp_overlay_are_preserved() {
+        let value = toml::from_str(
+            r#"
+[plugins.default]
+[plugins.disabled]
+enabled = false
+[plugins.overlay.mcp_servers.server]
+enabled = false
+enabled_tools = ["read"]
+"#,
+        )
+        .expect("valid TOML");
+        assert_eq!(
+            configured_plugins_from_user_config_value(&value),
+            HashMap::from([
+                (
+                    "default".to_owned(),
+                    PluginConfig {
+                        enabled: true,
+                        mcp_servers: HashMap::new(),
+                    },
+                ),
+                (
+                    "disabled".to_owned(),
+                    PluginConfig {
+                        enabled: false,
+                        mcp_servers: HashMap::new(),
+                    },
+                ),
+                (
+                    "overlay".to_owned(),
+                    PluginConfig {
+                        enabled: true,
+                        mcp_servers: HashMap::from([(
+                            "server".to_owned(),
+                            PluginMcpServerConfig {
+                                enabled: false,
+                                enabled_tools: Some(vec!["read".to_owned()]),
+                                ..Default::default()
+                            },
+                        )]),
+                    },
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn invalid_plugins_discard_the_entire_map() {
+        for source in [
+            "plugins = 1",
+            "[plugins]\nbad = true",
+            "[plugins.good]\nenabled = true\n[plugins.bad]\nenabled = 'invalid'",
+        ] {
+            let value = toml::from_str(source).expect("valid TOML");
+            assert!(configured_plugins_from_user_config_value(&value).is_empty());
+        }
+    }
+
+    #[test]
+    fn schema_unknown_field_restrictions_do_not_change_serde_acceptance() {
+        // The types have schemars(deny_unknown_fields), not serde's equivalent.
+        let value = toml::from_str(
+            r#"
+[plugins.example]
+unknown = "ignored"
+[plugins.example.mcp_servers.server]
+unknown = "also ignored"
+"#,
+        )
+        .expect("valid TOML");
+        assert_eq!(
+            configured_plugins_from_user_config_value(&value),
+            HashMap::from([(
+                "example".to_owned(),
+                PluginConfig {
+                    enabled: true,
+                    mcp_servers: HashMap::from([(
+                        "server".to_owned(),
+                        PluginMcpServerConfig::default(),
+                    )]),
+                },
+            )])
+        );
+    }
+}

@@ -4,6 +4,7 @@ use crate::OPENAI_CURATED_MARKETPLACE_NAME;
 use crate::TOOL_SUGGEST_DISCOVERABLE_PLUGIN_ALLOWLIST;
 use crate::config_layers::PluginConfigLayerStack;
 use crate::installed_marketplaces::installed_marketplace_roots_from_layer_stack;
+use crate::loader::configured_plugins_from_user_config_value;
 use crate::loader::curated_plugin_cache_version;
 use crate::loader::installed_plugin_telemetry_metadata;
 use crate::loader::load_plugin_apps;
@@ -1297,21 +1298,6 @@ pub fn configured_plugins_from_stack(
         return HashMap::new();
     };
     configured_plugins_from_user_config_value(&user_config)
-}
-
-fn configured_plugins_from_user_config_value(
-    user_config: &toml::Value,
-) -> HashMap<String, PluginConfig> {
-    let Some(plugins_value) = user_config.get("plugins") else {
-        return HashMap::new();
-    };
-    match plugins_value.clone().try_into() {
-        Ok(plugins) => plugins,
-        Err(err) => {
-            warn!("invalid plugins config: {err}");
-            HashMap::new()
-        }
-    }
 }
 
 #[cfg(test)]
