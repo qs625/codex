@@ -5,7 +5,7 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第142轮ID投影唯一化已由第145轮完整桌面Capsule安装生效；
 第143/144轮独有测试接线与fixture修复已集成并验证。
-当前release3cd56520，实际/候选sourcedb7d50308；无待交付产品提交。
+当前release3cd56520，实际/候选sourcedb7d50308；Round151已合并待Capsule交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -52,12 +52,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round145 installed, round147 test-only merged
   files: thread-history/src/lib.rs and app-server-protocol/protocol/thread_history.rs
   base_commit: `20bcb7584`
-  status: implementing
-  next_action: delete only two unused active_turn_position methods/docs;
-    preserve identity, snapshot, builders and usage position fallback.
-  validation: owner/reviewer candidate GO, PM accepts public Rust source cost.
-    Actual review before exact identity test, protocol all-target check/app debug.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: complete canonical Capsule build and installed identity verification.
+  validation: fixed actual/final review PASS; exact identity1PASS,
+    protocol all-target check/app debug exit0. Public Rust source cost accepted.
+    Two files22 deletions only; full diff/report inspected by PM.
+  commit: `30212f81c1cb0552271d5bbe98ae6120206856ef`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
