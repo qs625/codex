@@ -35,6 +35,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `toml-fingerprint-authority-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: audit/toml-fingerprint-authority
+  task_type: readonly_code_health_audit
+  depends_on: current algorithm/caller/dependency proof
+  files: config-state fingerprint, hooks discovery and direct closure
+  base_commit: `d9acfabbc`
+  status: auditing
+  next_action: prove same serialized bytes and viable existing owner; GO/NO-GO
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
+- id: `frontmatter-quoted-scalars-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: audit/frontmatter-quoted-scalars
+  task_type: readonly_code_health_audit
+  depends_on: current grammar/dependency/caller proof
+  files: skill loader, agent roles, workflow API quote helpers
+  base_commit: `d9acfabbc`
+  status: auditing
+  next_action: GO/NO-GO for pure quote algorithm; preserve each validation boundary
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
+- id: `token-window-percentage-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: audit/token-window-percentage
+  task_type: readonly_code_health_audit
+  depends_on: current type/baseline/caller proof
+  files: TUI token_usage, protocol response_and_messages
+  base_commit: `d9acfabbc`
+  status: auditing
+  next_action: GO/NO-GO without merging view/wire or changing token contract
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
