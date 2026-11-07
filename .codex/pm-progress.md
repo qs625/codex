@@ -32,6 +32,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round74-utility-boundary-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
+  checkout: three fixed dev checkouts
+  branch: current idle branches; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: utils/readiness, utils/backoff, utils/fuzzy-match and direct consumers
+  base_commit: `9275947046b910024bab03524fb430109a6b13fd`
+  status: auditing
+  next_action: prove full retirement/ownership benefit; preserve token race
+    gates, retry liveness/jitter and scoring/index contracts. No implementation
+    or Rust/cache/reviewer before GO.
+  validation: pending static caller/test wiring and historical exclusions
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
