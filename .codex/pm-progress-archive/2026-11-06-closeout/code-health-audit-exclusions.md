@@ -905,3 +905,21 @@ idle。本轮实现/验证与交付证据在后续专属归档记录。
 
 已授权三文件（state删除、merge接线/import），完整review先于验证；
 shared前缀/模块资源及全部旧断言由固定reviewer独立复核。
+
+第四十五轮（746d7a1a7）：
+
+- 两plugin configured Value reader同nominal同body，GO保loader唯一解析，
+  manager public stack wrapper不动，零public API/deps。接受manager坏配置
+  warning target/source迁至loader；消息/等级/次数/fallback及时点保持，
+  不伪称日志metadata完全相同，不加origin参数框架。
+- 两environment parser不仅字段转换，还调用真实runtime validate并映射
+  JSONRPC错误；GO父private helper完整持编排，原caller位置直调，保None
+  零校验/Some empty一次、完整转换后validate、顺序重复/错误code/message/
+  data，不删gate或改变runtime owner。
+- 三workspace plugin wrapper包含async query/cache与Err→true，非纯
+  config投影。结构GO及warning归并成本明确，但父文件与environment
+  冲突，登记queued_not_authorized，先合并前项再更新baseline发brief。
+  不提前查询/共享cache结果，不合并6caller独立短路。
+
+前两项另获2/4文件实施授权，固定review先于验证。第三项仅候选，
+不将调查GO当实施授权。
