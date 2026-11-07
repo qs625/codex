@@ -1,6 +1,153 @@
 use super::*;
 
 #[test]
+fn patch_apply_begin_updates_active_turn_snapshot_with_file_change() {
+    use crate::protocol::thread_history::ThreadHistoryBuilder;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::PatchApplyBeginEvent;
+    use protocol::protocol::TurnStartedEvent;
+    use protocol::protocol::UserMessageEvent;
+
+    let turn_id = "turn-1";
+    let mut builder = ThreadHistoryBuilder::new();
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: turn_id.to_string(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::UserMessage(UserMessageEvent {
+            message: "apply patch".into(),
+            images: None,
+            text_elements: Vec::new(),
+            local_images: Vec::new(),
+            skills: Vec::new(),
+        }),
+        EventMsg::PatchApplyBegin(PatchApplyBeginEvent {
+            call_id: "patch-call".into(),
+            turn_id: turn_id.to_string(),
+            auto_approved: false,
+            changes: [(
+                PathBuf::from("README.md"),
+                protocol::protocol::FileChange::Add {
+                    content: "hello\n".into(),
+                },
+            )]
+            .into_iter()
+            .collect(),
+        }),
+    ];
+
+    for event in &events {
+        builder.handle_event(event);
+    }
+
+    let snapshot = builder
+        .active_turn_snapshot()
+        .expect("active turn snapshot");
+    assert_eq!(snapshot.id, turn_id);
+    assert_eq!(snapshot.status, TurnStatus::InProgress);
+    assert_eq!(
+        snapshot.items,
+        vec![
+            ThreadItem::UserMessage {
+                id: "item-1".into(),
+                content: vec![UserInput::Text {
+                    text: "apply patch".into(),
+                    text_elements: Vec::new(),
+                }],
+                model_input_provenance: None,
+            },
+            ThreadItem::FileChange {
+                id: "patch-call".into(),
+                changes: vec![FileUpdateChange {
+                    path: "README.md".into(),
+                    kind: PatchChangeKind::Add,
+                    diff: "hello\n".into(),
+                }],
+                status: PatchApplyStatus::InProgress,
+            },
+        ]
+    );
+}
+
+#[test]
+fn apply_patch_approval_request_updates_active_turn_snapshot_with_file_change() {
+    use crate::protocol::thread_history::ThreadHistoryBuilder;
+    use protocol::protocol::ApplyPatchApprovalRequestEvent;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::TurnStartedEvent;
+    use protocol::protocol::UserMessageEvent;
+
+    let turn_id = "turn-1";
+    let mut builder = ThreadHistoryBuilder::new();
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: turn_id.to_string(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::UserMessage(UserMessageEvent {
+            message: "apply patch".into(),
+            images: None,
+            text_elements: Vec::new(),
+            local_images: Vec::new(),
+            skills: Vec::new(),
+        }),
+        EventMsg::ApplyPatchApprovalRequest(ApplyPatchApprovalRequestEvent {
+            call_id: "patch-call".into(),
+            display_item_id: "patch-call-attempt-1".into(),
+            turn_id: turn_id.to_string(),
+            started_at_ms: 0,
+            changes: [(
+                PathBuf::from("README.md"),
+                protocol::protocol::FileChange::Add {
+                    content: "hello\n".into(),
+                },
+            )]
+            .into_iter()
+            .collect(),
+            reason: None,
+            grant_root: None,
+        }),
+    ];
+
+    for event in &events {
+        builder.handle_event(event);
+    }
+
+    let snapshot = builder
+        .active_turn_snapshot()
+        .expect("active turn snapshot");
+    assert_eq!(snapshot.id, turn_id);
+    assert_eq!(snapshot.status, TurnStatus::InProgress);
+    assert_eq!(
+        snapshot.items,
+        vec![
+            ThreadItem::UserMessage {
+                id: "item-1".into(),
+                content: vec![UserInput::Text {
+                    text: "apply patch".into(),
+                    text_elements: Vec::new(),
+                }],
+                model_input_provenance: None,
+            },
+            ThreadItem::FileChange {
+                id: "patch-call-attempt-1".into(),
+                changes: vec![FileUpdateChange {
+                    path: "README.md".into(),
+                    kind: PatchChangeKind::Add,
+                    diff: "hello\n".into(),
+                }],
+                status: PatchApplyStatus::InProgress,
+            },
+        ]
+    );
+}
+
+#[test]
 fn approvals_reviewer_serializes_auto_review_and_accepts_legacy_guardian_subagent() {
     assert_eq!(
         serde_json::to_string(&ApprovalsReviewer::User).expect("serialize reviewer"),
