@@ -43,6 +43,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round144-observed-display-regression-diagnosis`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only diagnosis
+  task_type: regression_failure_investigation
+  depends_on: round142 baseline evidence
+  files: thread-service two command display fixtures and manager/session lifetime
+  base_commit: `72d1f7cbf`
+  status: auditing
+  next_action: independently prove each baseline failure's owner/drop chain,
+    fixture versus product defect and minimal correct repair layer.
+  validation: read-only, no Cargo or source changes authorized; fixed reviewer
+    challenges diagnosis. No sleeps, weakened assertions or ignored errors.
+  commit: none
+
 - id: `round142-backend-projection-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
@@ -62,6 +77,9 @@ Evidence: archive round97-disk-and-candidate.md.
     Actual review PASS; initial test compile E0599 fixed with incremental review.
     Retry direct table 1 passed; deferred-command test 1 failed with
     thread manager dropped. Remaining tests/build not yet run.
+    Deferred and leftover baseline reruns reproduce their respective errors;
+    baseline pending-event/Unknown each pass. Changed final validation pending.
+    dev3 pending_sync_from_main while this isolated task is active.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
