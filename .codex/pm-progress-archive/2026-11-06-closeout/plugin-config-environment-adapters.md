@@ -51,7 +51,9 @@ sticky-baseline-916751170,sticky-isolated}.log保留。无golden/expected放宽�
 turn_start_rejects_unknown_environment_before_starting_turn,app-debug,
 sticky-isolated-home}.log。不是跨case持久化共存/恢复E2E。
 
-两项合计10独立tests，相关checks/debug通过。后端低风险共享已merge，
-pending_capsule_delivery，当前installed仍ceb19d1d/source48e1869b8。
-workspace gate候选等新baseline再另授权，不能视作已实施。稳定规则更新，
-无新用户偏好，agent规则无需变更。
+两项合计10独立tests，相关checks/debug通过。随后workspace gate在新baseline
+另获授权并完成review/验证/merge，三项共12独立tests，已一起installed-effective。
+完整Capsule release4c595aec/source d4ada65b6、签名/hash/进程链与六Done
+严格不变证据见同目录workspace-plugin-gate.md，无pending桌面交付。
+稳定规则已更新，无新用户偏好，agent规则无需变更。dev1 debug cache已清理，
+Git同步不恢复该cache，未来构建前须独立评估hydrate。

@@ -3,8 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第四十五轮plugin map/environment adapter已merge，10独立tests及相关
-checks/debug通过，待完整Capsule；sticky原基线冲突与fixture恢复证据归档。
+第四十五/四十六轮plugin map/environment adapter/workspace plugin gate
+已完整Capsule安装4c595aec；12独立tests及相关checks/debug通过，
+生产净减76行。sticky三次失败与fixture恢复、诊断归属迁移成本已归档。
 第四十四轮config测试ownership已merge：副本退休并恢复3项merge执行，
 8tests首次PASS、config check/app debug通过，净减136行；纯测试无需Capsule。
 第四十二轮config未接线副本与TUI plugin description已merge，生产净减97行；
@@ -34,55 +35,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule ceb19d1d, source 48e1869b8.
+remain included in complete signed Capsule 4c595aec, source d4ada65b6.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548585, Launcher 22263,
-payload 37605, app-server 37633, diagnostic field absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/azure-env-popup-authorities.md`.
+counts exactly. Active /self resumes. Control 548588, Launcher 22263,
+payload 51656, app-server 51736, diagnostic field absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/workspace-plugin-gate.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `plugin-config-reader`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/plugin-config-reader
-  task_type: behavior_preserving_code_health
-  depends_on: fixed Final PASS then PM Cargo window
-  files: plugin-service manager/loader; inline tests
-  base_commit: `916751170`
-  status: merged_pending_capsule_delivery
-  next_action: batch complete Capsule after environment adapter validation
-  validation: Final PASS; 5tests/plugin check/app debug PASS; warning target relocation archived
-  commit: `075e9a6aa` merged; pending_capsule_delivery
-
-- id: `environment-request-adapter`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/environment-request-adapter
-  task_type: behavior_preserving_code_health
-  depends_on: fixed Final PASS then PM Cargo window
-  files: request_processors parent, turn processor, thread ops/start; separate sticky fixture
-  base_commit: `916751170`
-  status: merged_pending_capsule_delivery
-  next_action: full Capsule batch with plugin config reader
-  validation: complete review; final5tests/app debug PASS; 3fail logs retained and baseline confirmed, fixture home isolated
-  commit: `816253ec0` + `25badb092` merged; pending_capsule_delivery
-
-- id: `workspace-plugin-gate-wrapper`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/workspace-plugin-gate
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer Final PASS then PM validation window
-  files: request_processors parent, catalog/apps/plugins
-  base_commit: `29d997e30`
-  status: merged_pending_capsule_delivery
-  next_action: complete canonical Capsule with preceding two backend cleanups
-  validation: Final+format review PASS; 2tests/app debug PASS; baseline fmt and coverage limits archived
-  commit: `3c3ba57b3` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

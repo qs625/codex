@@ -26,5 +26,23 @@ PASS。CARGO_INCREMENTAL=0串行、df60GiB，无缓存动作。
 future-incompat warnings原样保留，未新增Rust源码warning/error。
 共2独立tests，HTTP case数不累计。上一批10tests及
 sticky基线失败/fixture恢复证据保留于plugin-config-environment-adapters.md。
-本批12独立tests通过；完整Capsule证据待补录。
-当前installed仍ceb19d1d/source48e1869b8。
+本批12独立tests通过，生产合计净减76行（14+18+44）。
+
+## 完整安装交付
+
+canonical installedArtifactUpdate完整frontend+release app-server producer PASS，
+source d4ada65b6c00993a47f44d9ff9f5fdbbd538fb47；
+release sha256:4c595aec4ba874ba75839d6d839a318a135ad4ec1de9d78a14729d64d9b9d11a。
+候选与实际artifact的deep strict codesign、entrypoint、manifest hash均PASS。
+app-server SHA256 f4ed2be5d16e2b68fff210887839d60e17205f8c9ae204e981c0d1032a526be0。
+一次完整restart后control revision548588，Launcher22263→payload51656→
+app-server51736，selected/externalCurrent/实际进程路径一致，无lastDiagnostic字段，
+active /self已恢复。工具返回aborted为交接，不是交付失败。
+
+收尾followup后采集的六个Done完整snapshot与task_started/user_message/
+turn_aborted计数重启前后严格相等：dev1 112/1/0、reviewer36/1/0；
+dev2 125/1/0、reviewer59/1/0；dev3 114/3/0、reviewer42/1/0。
+原始证据/tmp/morpheus-round46-{capsule,before,after,control}.json、
+/tmp/morpheus-round46-processes.txt、/tmp/morpheus-round46-build.log。
+三项均installed-effective，无pending桌面交付；不含独立CLI安装，
+既有稳定外壳问题不由本次payload更新解决。
