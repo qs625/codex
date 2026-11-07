@@ -8,6 +8,7 @@ guardian生产净减64行、envelope生产净减12行；各自focused/debug及re
 第71轮transport/writer/Bedrock三项限定NO-GO已归档，无源码改动或交付事项。
 第72轮无人消费tool_decision四层API净删48行，已完整Capsule安装生效。
 第73轮metrics历史门禁与SSE/analytics限定NO-GO已归档，无待交付源码。
+第74轮readiness/fuzzy历史门禁与backoff限定NO-GO已归档，无源码/验证动作。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -31,21 +32,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round74-utility-boundary-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
-  checkout: three fixed dev checkouts
-  branch: current idle branches; read-only
-  task_type: bounded_code_health_audit
-  depends_on: none
-  files: utils/readiness, utils/backoff, utils/fuzzy-match and direct consumers
-  base_commit: `9275947046b910024bab03524fb430109a6b13fd`
-  status: auditing
-  next_action: prove full retirement/ownership benefit; preserve token race
-    gates, retry liveness/jitter and scoring/index contracts. No implementation
-    or Rust/cache/reviewer before GO.
-  validation: pending static caller/test wiring and historical exclusions
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
