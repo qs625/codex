@@ -41,6 +41,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `config-old-test-source-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: current synchronized branch, read-only
+  task_type: code_health_audit
+  depends_on: module/resource reachability plus test-value comparison
+  files: config/src/{state_tests,merge_tests,hooks_tests,types_tests}.rs
+  base_commit: `048cb2254`
+  status: audit_in_progress
+  next_action: compare each old file with live tests; preserve or recover unique valuable assertions
+  validation: no Cargo/fmt/build/cache/reviewer actions; 13GiB free
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
