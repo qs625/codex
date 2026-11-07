@@ -116,7 +116,7 @@ pub(crate) fn build_command_execution_end_item(payload: &ExecCommandEndEvent) ->
     }
 }
 
-pub(crate) fn build_item_from_guardian_event(
+pub fn build_item_from_guardian_event(
     assessment: &GuardianAssessmentEvent,
     status: CommandExecutionStatus,
 ) -> Option<ThreadItem> {
@@ -316,6 +316,85 @@ fn shell_escape(arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guardian_item_projection_preserves_target_status_and_action_boundaries() {
+        use protocol::protocol::GuardianAssessmentStatus;
+        use serde_json::json;
+
+        let cwd = std::env::current_dir().expect("test cwd");
+        let actions = [
+            (
+                json!({"type":"command","source":"shell","command":" raw '$HOME' \n","cwd":cwd}),
+                Some(" raw '$HOME' \n"),
+            ),
+            (
+                json!({"type":"execve","source":"shell","program":"program","argv":[],"cwd":cwd}),
+                Some("program"),
+            ),
+            (
+                json!({"type":"execve","source":"shell","program":"program","argv":["discarded","two words"],"cwd":cwd}),
+                Some("program 'two words'"),
+            ),
+            (json!({"type":"apply_patch","cwd":cwd,"files":[]}), None),
+            (
+                json!({"type":"network_access","target":"example.com:443","host":"example.com","protocol":"https","port":443}),
+                None,
+            ),
+            (
+                json!({"type":"mcp_tool_call","server":"server","tool_name":"tool"}),
+                None,
+            ),
+            (
+                json!({"type":"request_permissions","reason":null,"permissions":{}}),
+                None,
+            ),
+        ];
+        for (action, expected_command) in actions {
+            let mut assessment = GuardianAssessmentEvent {
+                id: "review-id".into(),
+                target_item_id: Some("target-id".into()),
+                turn_id: "turn-id".into(),
+                started_at_ms: 0,
+                completed_at_ms: None,
+                status: GuardianAssessmentStatus::Approved,
+                risk_level: None,
+                user_authorization: None,
+                rationale: None,
+                decision_source: None,
+                action: serde_json::from_value(action).expect("guardian action"),
+            };
+            let item =
+                build_item_from_guardian_event(&assessment, CommandExecutionStatus::Declined);
+            match expected_command {
+                Some(command) => assert_eq!(
+                    item,
+                    Some(ThreadItem::CommandExecution {
+                        id: "target-id".into(),
+                        command: command.into(),
+                        cwd: cwd.clone().try_into().expect("absolute cwd"),
+                        process_id: None,
+                        source: CommandExecutionSource::Agent,
+                        status: CommandExecutionStatus::Declined,
+                        initial_wait_ms: None,
+                        notify_on: None,
+                        command_actions: vec![CommandAction::Unknown {
+                            command: command.into()
+                        }],
+                        aggregated_output: None,
+                        exit_code: None,
+                        duration_ms: None,
+                    })
+                ),
+                None => assert_eq!(item, None),
+            }
+            assessment.target_item_id = None;
+            assert_eq!(
+                build_item_from_guardian_event(&assessment, CommandExecutionStatus::InProgress),
+                None
+            );
+        }
+    }
 
     #[test]
     fn command_display_preserves_quoting_and_argument_order() {
