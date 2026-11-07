@@ -29,6 +29,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round92-plugin-transport-dependency`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current fixed dev2 branch
+  task_type: bounded_dependency_audit
+  depends_on: none; round91 installed delivery complete
+  files: plugin-service transport-client manifest/lock edge and exact targets/features
+  base_commit: `3409f5106`
+  status: auditing
+  next_action: verify implicit/feature/target consumers and fixed reviewer advice;
+    no implementation before PM decision.
+  validation: read-only, no Cargo/metadata/fmt/cache; retain transport-client-types
+    and actual HTTP/auth/cache/retry/provider boundaries.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
