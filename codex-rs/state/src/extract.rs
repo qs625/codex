@@ -139,14 +139,14 @@ fn set_preview_if_empty(metadata: &mut ThreadMetadata, preview: Option<String>) 
     }
 }
 
-fn strip_user_message_prefix(text: &str) -> &str {
+pub fn strip_user_message_prefix(text: &str) -> &str {
     match text.find(USER_MESSAGE_BEGIN) {
         Some(idx) => text[idx + USER_MESSAGE_BEGIN.len()..].trim(),
         None => text.trim(),
     }
 }
 
-fn user_message_preview(user: &UserMessageEvent) -> Option<String> {
+pub fn user_message_preview(user: &UserMessageEvent) -> Option<String> {
     let message = strip_user_message_prefix(user.message.as_str());
     if !message.is_empty() {
         return Some(message.to_string());
@@ -172,6 +172,60 @@ pub(crate) fn enum_to_string<T: Serialize>(value: &T) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shared_preview_strips_first_marker_and_preserves_text() {
+        let prefixed = format!("prefix{} \t你好 🌍 ", super::USER_MESSAGE_BEGIN);
+        for (input, expected) in [
+            (" \n你好 🌍\t ", "你好 🌍".to_string()),
+            (" \t\n ", String::new()),
+            (prefixed.as_str(), "你好 🌍".to_string()),
+        ] {
+            assert_eq!(super::strip_user_message_prefix(input), expected);
+            let user = UserMessageEvent {
+                message: input.to_string(),
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            };
+            assert_eq!(
+                super::user_message_preview(&user),
+                (!expected.is_empty()).then_some(expected),
+            );
+        }
+        let input = format!(
+            "prefix{} first {} second ",
+            super::USER_MESSAGE_BEGIN,
+            super::USER_MESSAGE_BEGIN
+        );
+        let expected = format!("first {} second", super::USER_MESSAGE_BEGIN);
+        assert_eq!(super::strip_user_message_prefix(&input), expected);
+    }
+
+    #[test]
+    fn shared_preview_covers_image_combinations_and_text_priority() {
+        for images in [None, Some(Vec::new()), Some(vec!["remote".to_string()])] {
+            for local_images in [Vec::new(), vec!["local.png".into()]] {
+                let has_images = images.as_ref().is_some_and(|images| !images.is_empty())
+                    || !local_images.is_empty();
+                for message in [" \t\n ", " Text wins 🌍 "] {
+                    let user = UserMessageEvent {
+                        message: message.to_string(),
+                        images: images.clone(),
+                        local_images: local_images.clone(),
+                        skills: Vec::new(),
+                        text_elements: Vec::new(),
+                    };
+                    let expected = match (message, has_images) {
+                        (" Text wins 🌍 ", _) => Some("Text wins 🌍"),
+                        (_, true) => Some("[Image]"),
+                        (_, false) => None,
+                    };
+                    assert_eq!(super::user_message_preview(&user).as_deref(), expected);
+                }
+            }
+        }
+    }
     use super::apply_rollout_item;
     use crate::model::ThreadMetadata;
     use chrono::DateTime;
