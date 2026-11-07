@@ -37,10 +37,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: feedback/metrics API; rollout/trace API; code-mode/extension API adapters
   base_commit: `044817f7e`
-  status: parallel_read_only_audit
-  next_action: inventory complete duplicate/unused closures before candidate approval;
-    preserve upload, persistence/recovery, extension execution and permission gates.
-  validation: actual caller/reexport/test wiring evidence; no runtime checks in audit
+  status: dev1_dev2_limited_no_go_dev3_implementation
+  next_action: retire unused extension AgentSpawner/future/blanket adapter closure;
+    fixed review before validation; preserve actual extension and spawning owners.
+  validation: PM verified closure, two public Rust API removals accepted;
+    all-targets check/app debug planned, no lib tests in this crate.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

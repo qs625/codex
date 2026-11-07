@@ -95,3 +95,4 @@
 - [2026-11-06-closeout/round62-boundary-audit.md](2026-11-06-closeout/round62-boundary-audit.md)：plugin discovery同型桥审计与config/app-server限定NO-GO证据。
 - [2026-11-06-closeout/round64-boundary-audit.md](2026-11-06-closeout/round64-boundary-audit.md)：patch-change投影重复闭包与frontend/memory限定NO-GO证据。
 - [2026-11-06-closeout/round65-boundary-audit.md](2026-11-06-closeout/round65-boundary-audit.md)：command展示quote/join重复闭包与frontend/approval限定NO-GO证据。
+- [2026-11-06-closeout/round67-api-boundary-audit.md](2026-11-06-closeout/round67-api-boundary-audit.md)：extension未接线spawn契约闭包与feedback/rollout限定NO-GO证据。
