@@ -88,16 +88,6 @@ impl ThreadHistoryBuilder {
             .or_else(|| self.turns.last().cloned())
     }
 
-    pub fn has_active_turn(&self) -> bool {
-        self.current_turn.is_some()
-    }
-
-    pub fn active_turn_start_index(&self) -> Option<usize> {
-        self.current_turn
-            .as_ref()
-            .map(|turn| turn.rollout_start_index)
-    }
-
     /// Shared reducer for persisted rollout replay and in-memory current-turn
     /// tracking used by running thread resume/rejoin.
     ///

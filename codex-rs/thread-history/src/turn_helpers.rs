@@ -145,7 +145,6 @@ impl ThreadHistoryBuilder {
             turn_id_bound,
             saw_compaction: false,
             saw_context_compacted_event: false,
-            rollout_start_index: self.current_rollout_index,
         }
     }
 
