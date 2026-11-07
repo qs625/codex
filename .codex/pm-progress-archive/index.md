@@ -110,3 +110,4 @@
 - [2026-11-06-closeout/round79-request-convenience.md](2026-11-06-closeout/round79-request-convenience.md)：请求体便利API真实function-item/签名/HTTP消费者与薄setter限定NO-GO。
 - [2026-11-06-closeout/round80-http-client.md](2026-11-06-closeout/round80-http-client.md)：HTTP client真实配置/发送/诊断及公开迁移aliases限定NO-GO。
 - [2026-11-06-closeout/round81-extension-data.md](2026-11-06-closeout/round81-extension-data.md)：ExtensionData未消费按类型驱逐能力收窄。
+- [2026-11-06-closeout/round82-capsule-delivery.md](2026-11-06-closeout/round82-capsule-delivery.md)：extension工具历史门禁及第81轮完整Capsule安装验收。

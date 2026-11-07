@@ -37,3 +37,7 @@ Logs /tmp/round81-dev3-{fmt,api-check,examples-check,build}.log.
 Disk25.64→24.06GiB, no10GiB stop, no cache. Cargo released, owner idle.
 Stable fact recorded, no new preference/role change. Low-risk pending next
 complete Capsule; installed45c43ac5/source179dee2fe not yet this source.
+
+Round82 completed full Capsule delivery: e51c18a8/source27f4de721 includes this
+commit, manifest/signature/hash/process checks PASS and six full Done snapshots
+unchanged. Pending delivery cleared; see round82-capsule-delivery.md.

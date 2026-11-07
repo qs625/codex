@@ -3,14 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第75/76轮完整Capsule交付与安装态验收完成，无在途restart。
-诊断header共享与无producer错误包装退休各生产净减20行；
-各自review/focused/debug通过，六Done完整快照不变。
-第77轮无caller transport SSE能力5文件纯删70行，已完整Capsule安装生效。
-第78轮retry限定NO-GO已归档，无待交付源码或在途restart。
-第79轮请求体便利API限定NO-GO已归档；保真实签名/HTTP/function-item消费者。
-第80轮HTTP client限定NO-GO已归档，无源码改动/验证/交付事项。
-第81轮ExtensionData未消费remove能力已merge，单文件净删8行，pending_capsule_delivery。
+第81轮ExtensionData未消费remove能力单文件净删8行，完整Capsule已安装生效。
+第82轮核对extension工具marker历史门禁后停止重审，完成81交付。
+无待交付源码或在途restart；六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -22,34 +17,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 45c43ac5, source 179dee2fe.
+remain included in complete signed Capsule e51c18a8, source 27f4de721.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548623, Launcher 22263,
-payload 24746, app-server 24757. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548626, Launcher 22263,
+payload 30141, app-server 30152. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round77 SSE capability retirement is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round78-transport-retry.md`.
+Round81 ExtensionData capability retirement is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round82-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round81-extension-data-audit`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: round82 complete Capsule build and verification
-  files: tool-service-api/extension_data and exact host/extension/test consumers
-  base_commit: `beebc7be03ef5207d2d9a12091e3ef066085397c`
-  status: merged_pending_capsule_delivery
-  next_action: build and activate complete Capsule in round82;
-    installed remains45c43ac5/source179dee2fe; owners idle.
-  validation: fixed review PASS before Rust; target fmt,two locked compile checks
-    and app debug PASS. No test execution/attachment concurrency claim.
-    Single-file deletion8,other five methods/lock invariant unchanged.
-  commit: `fe59b39a0edc3c83d278d9f81e25b197e3fce83e`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
