@@ -41,10 +41,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer Final PASS then PM capacity window
   files: approval network_policy, command process_manager and direct closure
   base_commit: `49fbb98b0`
-  status: validating_exclusive_cargo_window
-  next_action: complete consumer check and app-server debug, then owner commit
-  validation: reviewer Final PASS; API3/approval4 tests PASS; initial approval ENOSPC log preserved; no safety E2E claim
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule with content projection after its verification
+  validation: reviewer Final PASS; API3/approval4, command check and app-server debug PASS; initial ENOSPC and baseline fmt limits retained
+  commit: `1bf8a2b48` merged; pending_capsule_delivery
 
 - id: `content-text-projection-authority`
   owner: `owner_dev_3`
@@ -54,8 +54,8 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: app iterator equivalence; fixed reviewer Final PASS then PM capacity window
   files: protocol models, compact_history, arc_monitor, realtime startup_context, app memory wiring
   base_commit: `49fbb98b0`
-  status: reviewed_waiting_cargo_window
-  next_action: wait dev1 validation completion; no Cargo/fmt/cache actions
+  status: validating_exclusive_cargo_window
+  next_action: focused matrix then debug build; changed-line fmt correction requires re-review first
   validation: reviewer Final PASS; literal ContentItem matrix, arc role/phase/contextual boundaries, compact/realtime and two accumulator tests, app-server debug pending
   commit: none
 

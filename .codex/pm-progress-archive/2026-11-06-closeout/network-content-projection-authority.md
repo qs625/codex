@@ -16,6 +16,13 @@ API3/3 PASS，日志 `/tmp/network-context-api.log`。
 approval首跑 `/tmp/network-context-approval.log` exit101，在依赖metadata/
 archive编译阶段ENOSPC，未运行tests，不计PASS。consumer check及debug当时
 未启动。owner停下后无Cargo在途；PM保留日志，恢复容量后只续跑未完成项。
+续跑approval4/4 PASS，`/tmp/network-context-approval-retry.log`；
+command-service check PASS（51.67s），app-server debug PASS（41.61s）。
+API未重复运行，本项合计7 tests。focused fmt exit1仅旧amendment tuple
+数组换行，API/command无差异；待owner最终提交及基线归因。
+该旧换行已用base文件及相同rustfmt.toml复现
+(`/tmp/network-context-baseline-rustfmt.log`)，不称整体fmt绿。
+owner提交 `1bf8a2b489cc87f54ed316e0481c8f9d4db37f2c`，PM已Git merge。
 
 ## Content text
 
@@ -42,6 +49,7 @@ tool-name-plugin-collector-1794019267228，143MiB→606MiB。
 （逻辑65GiB）。源文件、logs、current/previous、Seed均不动。记录
 `/tmp/morpheus-round34-cache-cleanup.json`。free恢复到21GiB时恢复dev1
 独占窗口，dev3继续等待；删除与dev1不同cache，无源代码并发修改。
+清理最终exit0，free63GiB。dev1验证完成释放窗口后授权dev3串行验证。
 
 ## 交付
 
