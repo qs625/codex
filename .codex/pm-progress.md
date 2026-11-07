@@ -3,6 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
+第四十四轮config测试ownership已merge：副本退休并恢复3项merge执行，
+8tests首次PASS、config check/app debug通过，净减136行；纯测试无需Capsule。
 第四十二轮config未接线副本与TUI plugin description已merge，生产净减97行；
 5独立tests及相关check/debug通过。未编译文件删除无需安装，TUI仅CLI构建验证。
 证据见config-orphans-plugin-description归档，无pending桌面交付。
@@ -40,19 +42,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `config-test-ownership`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/config-test-ownership
-  task_type: code_health_test_recovery
-  depends_on: fixed review PASS then PM Cargo window
-  files: config/src/state_tests.rs deleted; merge.rs/merge_tests.rs reconnect
-  base_commit: `7c6361f95`
-  status: implementation_in_progress
-  next_action: retire duplicate state test file and recover merge typed decoding assertions unchanged
-  validation: hooks/types are live and untouched; no Cargo/fmt/build yet; 13GiB free
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

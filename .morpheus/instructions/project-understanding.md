@@ -46,6 +46,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Config state测试仅由config-state已接线文件持有，config旧orphan state_tests已退休；config merge_tests则保真实cfg接线，承担shared算法之外的ConfigToml/MemoriesToml typed decode断言。不能因同文或reexport删除独有断言，也不向底层config-state引入typed config依赖。
 - TUI同nominal PluginSummary的short/long description投影由chatwidget既有plugin_description唯一持有，app经crate内reexport复用。先or再trim，Some空short遮挡long及Unicode trim保持；eligibility/PluginId/status/padding和别型description职责不合并。
 - Config alias归一化与origins真实实现仍在config-state，config保持公开merge/state reexport；config侧未接线key_aliases/fingerprint旧源码已删除，不重建副本。Bazel srcs glob包含文件不代表Rust模块可达，README文字引用也不是执行接线。
 - 常见env名称predicate由skill-service-api::injection唯一持有，TUI经skill-service既有reexport复用；11项名单仅ASCII大小写等价、不trim。mention parser语法、name-char/path过滤及各自短路时点继续独立，不能借名单共享合并API与TUI不同语法。
