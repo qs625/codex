@@ -3,9 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第92轮plugin concrete transport依赖退休，第93轮完整Capsule已安装生效。
-第94轮thread-store未消费thiserror直接依赖已merge，pending_capsule_delivery。
-无在途restart；第93轮六Done完整快照逐字不变。
+第94轮thread-store未消费thiserror依赖退休，第95轮完整Capsule已安装生效。
+无待交付源码或在途restart；六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -17,33 +16,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 0f7cadf2, source 16ed31dfc.
+remain included in complete signed Capsule 28cccef4, source f233683c1.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548638, Launcher 22263,
-payload 49467, app-server 49495. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548641, Launcher 22263,
+payload 53214, app-server 53227. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round92 plugin dependency graph cleanup is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round93-capsule-delivery.md`.
+Round94 thread-store dependency cleanup is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round95-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round94-thread-store-thiserror`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: round95 complete Capsule build and installed verification
-  files: thread-store thiserror manifest/lock edge and exact target/macro closure
-  base_commit: `4601a9440`
-  status: merged_pending_capsule_delivery
-  next_action: build and activate round95 complete Capsule with direct-edge retirement;
-    installed remains0f7cadf2/source16ed31dfc.
-  validation: actual-diff Final PASS before Rust; all-target locked check and app
-    debug PASS. Zero tests executed; true store errors/barriers/recovery unchanged.
-  commit: `e56de818169fc5498ce251d713723bafe9cb59e2`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

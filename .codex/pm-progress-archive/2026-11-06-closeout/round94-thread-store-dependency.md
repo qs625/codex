@@ -30,3 +30,8 @@ Stable fact recorded,no preference/agent-rule change.
 
 Low-risk pending_capsule_delivery; installed0f7cadf2/source16ed31dfc predates
 this dependency graph. No installed-content-equivalence claim.
+
+Round95 full Capsule build/restart/verification closes gap:release28cccef4,
+actual sourcef233683c1 includes graph. Manifest/signature/hash/process PASS,
+six full Done snapshots unchanged. Installed-effective,pending cleared; see
+round95-capsule-delivery.md.
