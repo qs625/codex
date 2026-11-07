@@ -43,20 +43,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round157-frontend-projection-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current branch, read-only
-  task_type: bounded_data_ownership_audit
-  depends_on: round156 installed
-  files: frontend pure projection local closure, to be selected
-  base_commit: `1523ae2b6`
-  status: auditing
-  next_action: prove duplicate authority deletion against full historical gates;
-    preserve UI behavior and actual normalization boundaries.
-  validation: read-only, fixed reviewer challenge; no source/build/cache changes.
-  commit: none
-
 - id: `round158-tool-api-discovery`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

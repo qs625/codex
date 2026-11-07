@@ -184,3 +184,4 @@
 - [2026-11-06-closeout/round153-skill-config-rules.md](2026-11-06-closeout/round153-skill-config-rules.md)：raw配置/规范化规则/cache身份及metadata resolve各有真实职责，限定NO-GO，无验证。
 - [2026-11-06-closeout/round155-explicit-id-retirement.md](2026-11-06-closeout/round155-explicit-id-retirement.md)：两未用explicit-only getter退休，14行删除；identity1测试/protocol check/app debug通过，已由156安装生效。
 - [2026-11-06-closeout/round156-capsule-delivery.md](2026-11-06-closeout/round156-capsule-delivery.md)：完整新Capsule安装生效，实际source/manifest/签名/hash/进程链和六Done快照通过。
+- [2026-11-06-closeout/round157-frontend-projection-gates.md](2026-11-06-closeout/round157-frontend-projection-gates.md)：focus及展示偏好命中完整历史门禁，无新退休证据，限定NO-GO，无执行验证。
