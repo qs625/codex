@@ -54,10 +54,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: app iterator equivalence; fixed reviewer Final PASS then PM capacity window
   files: protocol models, compact_history, arc_monitor, realtime startup_context, app memory wiring
   base_commit: `49fbb98b0`
-  status: validating_exclusive_cargo_window
-  next_action: focused matrix then debug build; changed-line fmt correction requires re-review first
-  validation: reviewer Final PASS; literal ContentItem matrix, arc role/phase/contextual boundaries, compact/realtime and two accumulator tests, app-server debug pending
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule with network projection, installed acceptance
+  validation: reviewer complete/incremental Final PASS; 28 tests, focused fmt and app-server debug PASS
+  commit: `59d51b78d` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

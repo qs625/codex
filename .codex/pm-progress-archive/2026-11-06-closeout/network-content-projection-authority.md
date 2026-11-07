@@ -33,7 +33,13 @@ manifest/dependency/schema变化。测试fixture保留，不扩大跨层接线�
 literal matrix、公开path、ARC角色/phase/contextual/空投影/空白边界及原
 compact/realtime/两accumulator测试为最小矩阵；不触恢复状态机。
 
-固定review Final PASS；等待network窗口完成后验证，当前不宣称动态通过。
+固定review Final PASS；focused fmt仅本轮ARC测试闭包换行，定点修正并经
+同reviewer重新Final PASS后验证。protocol1、compact14（含旧public path）、
+ARC2、realtime9、app accumulator2均PASS，共28 tests。日志
+`/tmp/content-text-projection-validation/{protocol,compact,arc,realtime,accumulator}.log`。
+最终debug构建PASS（41.16s，debug.log），focused fmt最终PASS。
+提交 `59d51b78d2630e4e155a793a7416b0a95a87aec8` 已Git merge。
+本轮总测试35，不将表输入重复计数。
 
 ## 容量与中断
 
@@ -53,4 +59,4 @@ tool-name-plugin-collector-1794019267228，143MiB→606MiB。
 
 ## 交付
 
-待验证/owner提交/merge；当前installed仍a8cb04df/sourceae75991ce。
+两项已merge，待完整Capsule；当前installed仍a8cb04df/sourceae75991ce。
