@@ -933,8 +933,6 @@ export type SidebarProjectNode = {
 
 type SidebarChatGroup = {
   id: "chat";
-  statusClass: SidebarStatusClass;
-  updatedAt: number;
   conversations: TreeNode[];
 };
 

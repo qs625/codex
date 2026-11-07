@@ -71,10 +71,8 @@ import {
 } from "./thread";
 import { CHAT_COMPAT_CWD_BASENAME } from "./chatCompat";
 import type {
-  ProjectAgentSidebar,
   Thread,
   ThreadItem,
-  ThreadLifecycleStatus,
   TreeNode,
   Turn,
 } from "../types";
@@ -905,118 +903,6 @@ test("buildProjectAgentSidebar keeps Chat conversation subagents visible", () =>
     sidebar.chat.conversations[0]?.children[0]?.threadId,
     "chat-helper",
   );
-});
-
-test("buildProjectAgentSidebar preserves Chat aggregate precedence", () => {
-  const completed = {
-    type: "final" as const,
-    result: { type: "completed" as const },
-  };
-  const precedenceCases: Array<{
-    expected: ProjectAgentSidebar["chat"]["statusClass"];
-    higher: ThreadLifecycleStatus;
-    lower: ThreadLifecycleStatus;
-  }> = [
-    {
-      expected: "blocked",
-      higher: { type: "systemError" },
-      lower: { type: "active", activeFlags: ["running"] },
-    },
-    {
-      expected: "doing",
-      higher: { type: "active", activeFlags: ["running"] },
-      lower: { type: "active", activeFlags: ["waitingOnApproval"] },
-    },
-    {
-      expected: "waiting-approval",
-      higher: { type: "active", activeFlags: ["waitingOnApproval"] },
-      lower: { type: "active", activeFlags: ["waitingOnUserInput"] },
-    },
-    {
-      expected: "waiting-input",
-      higher: { type: "active", activeFlags: ["waitingOnUserInput"] },
-      lower: { type: "waiting", reason: "child" },
-    },
-    {
-      expected: "waiting-subagent",
-      higher: { type: "waiting", reason: "child" },
-      lower: { type: "waiting", reason: "command" },
-    },
-    {
-      expected: "waiting-eventtool",
-      higher: { type: "waiting", reason: "command" },
-      lower: { type: "waiting", reason: "eventSubscription" },
-    },
-    {
-      expected: "waiting-subscription",
-      higher: { type: "waiting", reason: "eventSubscription" },
-      lower: completed,
-    },
-  ];
-
-  for (const { expected, higher, lower } of precedenceCases) {
-    const sidebar = buildProjectAgentSidebar([
-      makeSidebarThread({
-        id: `${expected}-higher`,
-        cwd: "",
-        lifecycleStatus: higher,
-      }),
-      makeSidebarThread({
-        id: `${expected}-lower`,
-        cwd: "",
-        lifecycleStatus: lower,
-      }),
-    ]);
-    assert.equal(sidebar.chat.statusClass, expected);
-  }
-
-  const allDone = buildProjectAgentSidebar([
-    makeSidebarThread({
-      id: "done-root",
-      cwd: "",
-      lifecycleStatus: completed,
-      updatedAt: 1,
-    }),
-    makeSubagentThread("done-child", "done-root", "/root/done-child", {
-      lifecycleStatus: completed,
-      updatedAt: 99,
-    }),
-  ]);
-  assert.equal(allDone.chat.statusClass, "done");
-  assert.equal(allDone.chat.updatedAt, 99);
-
-  const singleton = buildProjectAgentSidebar([
-    makeSidebarThread({
-      id: "singleton",
-      cwd: "",
-      lifecycleStatus: { type: "active", activeFlags: ["running"] },
-      updatedAt: -1,
-    }),
-  ]);
-  assert.equal(singleton.chat.statusClass, "doing");
-  assert.equal(singleton.chat.updatedAt, -1);
-
-  const futureTodoStatus = {
-    type: "waiting",
-    reason: "future-wait-reason",
-  } as unknown as ThreadLifecycleStatus;
-  const doneAndTodo = buildProjectAgentSidebar([
-    makeSidebarThread({
-      id: "done",
-      cwd: "",
-      lifecycleStatus: completed,
-    }),
-    makeSidebarThread({
-      id: "todo",
-      cwd: "",
-      lifecycleStatus: futureTodoStatus,
-    }),
-  ]);
-  assert.equal(doneAndTodo.chat.statusClass, "todo");
-
-  const empty = buildProjectAgentSidebar([]);
-  assert.equal(empty.chat.statusClass, "todo");
-  assert.equal(empty.chat.updatedAt, 0);
 });
 
 test("root thread labels distinguish project roots from no-project chats", () => {
