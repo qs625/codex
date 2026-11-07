@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第112轮code-mode内容借用已由第113轮完整Capsule安装生效。
-当前release3db468ae，实际/候选source93a31f238；无待交付产品提交。
+当前release3db468ae，实际/候选source93a31f238；第114轮已merge待115完整交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -48,12 +48,26 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round113 installed
   files: tool-types tool_executor.rs, tool_payload.rs, function_call_error.rs and direct consumers
   base_commit: `fcf85d353`
-  status: harness_preparation
-  next_action: independent harness review, then PM baseline authorization; no product edit/build yet.
-  validation: owner/fixed reviewer audit GO only for full log_payload+preview
-    two-line borrowing closure. Other runtime contracts retained; round51 history
-    not reopened. PM accepts public Cow variant cost; no measured benefit yet.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: round115 full canonical Capsule, one restart and installed acceptance.
+  validation: independent harness/product actual PASS before baseline/after;
+    18cases output/gate identical, nonempty100→0 allocations, empty0;
+    payload1/ToolCall12 tests and app debug PASS. Synthetic log fragment only.
+  commit: `160e53c993f7b8026339a3d7ac10398c2bf18096` (Git merged)
+  pending_capsule_delivery: true
+
+- id: `round115-capsule-delivery`
+  owner: PM
+  checkout: source_workspace
+  branch: main
+  task_type: installed_delivery
+  depends_on: round114 merged and validated
+  files: complete Capsule and delivery evidence
+  base_commit: round114 merge
+  status: building
+  next_action: canonical producer, fresh Done baseline, candidate check and restart.
+  validation: pending
+  commit: pending
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
