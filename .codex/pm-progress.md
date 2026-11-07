@@ -44,6 +44,48 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round165-protocol-compaction-test-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: unique_regression_wiring_audit
+  depends_on: round162 test-only merged
+  files: orphan protocol turn_state compaction rebind test and live history group
+  base_commit: `7496cfefc`
+  status: auditing
+  next_action: prove unique assertions versus connected history coverage before
+    proposing one minimal restoration, preserving original expectations.
+  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
+  commit: none
+
+- id: `round166-command-api-discovery`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: bounded_api_ownership_audit
+  depends_on: round161 installed
+  files: command-service-api local convenience/DTO closure
+  base_commit: `7496cfefc`
+  status: auditing
+  next_action: prove complete retirement evidence against full archive; preserve
+    actual stdin/pty/process/error boundaries.
+  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
+  commit: none
+
+- id: `round167-protocol-helper-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only
+  task_type: bounded_api_ownership_audit
+  depends_on: round161 installed
+  files: app-server-protocol local convenience conversion/helper closure
+  base_commit: `7496cfefc`
+  status: auditing
+  next_action: establish unused capability or independent authority deletion,
+    preserving nominal wire/From boundaries and retired helpers.
+  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
