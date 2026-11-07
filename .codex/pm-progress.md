@@ -142,94 +142,10 @@ separately below. Full evidence, migration history and isolated test limitations
   fix is NOT merged. Previously merged full-history/provider binding work remains
   in main; final actual DeepSeek resume smoke is deliberately deferred.
 
-## Historical Installed-Effective Delivery
+## Installed-Effective Delivery
 
-以下仅保留历史索引；当前安装版本以 Installed Runtime Verification 为准。
-
-- 历史 release `bcd6dce9…` / source `3d5675033`，两个无caller telemetry
-  closure wrapper已删除安装，无pending Capsule。review/7tests/debug/full
-  build/签名/hash/进程PASS。六Done保留，dev2基线后重启前确认回合的差异
-  已按事件时间归因，不宣称六个逐字不变；无新增abort/input。
-  `pm-progress-archive/2026-11-06-closeout/telemetry-wrapper-removal.md`。
-- 前一 release `3f8f8349…` / source `8811fbe8c`，preview重复save policy与
-  无consumer MCP refresh转发已删除安装，无pending Capsule。
-  独立review、150tests/tsc0/Vite/debug/full build/签名/hash/进程/六Done PASS；
-  实际scratch编辑保存/顺序root切换通过，scratch与临时tabs清理、面板还原、
-  reload console0。Monaco自动化输入失败及覆盖边界均单列。
-  `pm-progress-archive/2026-11-06-closeout/preview-mcp-owner-cleanup.md`。
-- 前一 release `a743b8e2…` / source `3fd002290`，plugin旧projections和memory
-  transport便利入口已删除安装，无pending Capsule。五文件95纯删，
-  独立review、47项focused tests/debug/full build/签名/hash/进程/六Done PASS。
-  memory测试非stdio E2E，Bazel未跑；空间不足只清理四个own completed staging。
-  `pm-progress-archive/2026-11-06-closeout/plugin-memory-dead-api-removal.md`。
-- 前一 release `b0a23c87…` / source `2c52f5ee9`，workflow旧构造器及
-  infallible Result accessor收口已安装，无pending Capsule。review/service7/
-  Node runner+FakeBridge1/debug/full build/签名/hash/进程/六Done均PASS；
-  Node用例非live-agent E2E。证据：
-  `pm-progress-archive/2026-11-06-closeout/workflow-service-construction.md`。
-- 孤立extension副本 `a9467788c` / merge `2fa5e752f` 已完成：两文件101行删除，
-  review/examples check/debug build PASS。完整producer证明manifest entries与
-  当前d1ad5c10逐项相同，无运行产物差距、无新installed source metadata。
-  重启/签名/hash/进程链/六Done验收通过；已知same-release误诊断单列。
-  `pm-progress-archive/2026-11-06-closeout/orphan-extension-source-removal.md`。
-- 前一 release `d1ad5c10…` / source `ad18d4aa1`，旧tool typed adapter/构造器、
-  manual Terminal Reattach IPC已删除并安装，无pending Capsule。
-  独立review、103项focused tests、tsc0/Vite/debug/full build及签名/版本/
-  进程/hash/六Done保持均PASS。真实Electron临时两空shell创建/选择/终止/
-  关闭与reload不复活PASS；tabs0、正常tombstones2、面板还原、console0。
-  streaming consumer行为测试未覆盖限制明确，见
-  `pm-progress-archive/2026-11-06-closeout/tool-terminal-dead-api-removal.md`。
-- 前一 release `c16b3c10…` / source `0b58fe3e3`，未使用ToolOutput preview API
-  已删除并安装，无pending Capsule；四文件150行纯删除，review/21项测试/
-  debug/full build/签名/hash/进程链及六Done保持PASS。trace fixture限制单列，
-  不计绿。证据：`pm-progress-archive/2026-11-06-closeout/tool-output-preview-removal.md`。
-- 前一 release `2853d18a…` / source `617bac47d`，shutdown pending-work修复已安装；
-  独立review、8项精确回归、debug/full build、签名/hash/进程链PASS，
-  六Done完整status与三事件计数不变。证据：
-  `pm-progress-archive/2026-11-06-closeout/shutdown-pending-work-delivery.md`。
-- 前一 release `34932d7e…` / source `02b58345a`，第三批类型/边界修复已安装，
-  无pending Capsule。canonical tsc零诊断、396/396、独立review/full build/签名/
-  manifest/进程均PASS。真实Electron DOM拖放：raw保留占位/返回不移除tab，
-  concrete返回同Browser ID；临时资源已清理、面板还原，reload provider不变、
-  console0、active goal恢复、六Done不变。细节/限制/两次错误标题假设超时：
-  `pm-progress-archive/2026-11-06-closeout/code-health-batch-three.md`。
-- 前一 release `b9a6a444…` / source `617e5c9bb`，第二批 `29be42a07`、
-  `a7c1995da` 已安装，无 pending Capsule。review、routing实际进程三出口、
-  core-op四个精确用例、debug/full build、签名/manifest hash/进程、安装态
-  workflow与普通工具、console0、active goal以及六Done不变均通过：
-  `pm-progress-archive/2026-11-06-closeout/code-health-batch-two.md`。
-- 首批清理（前一 release `f0064725…` / source `24552f33a`），前端 `1e92ffe5a`
-  与后端 `cb193f991` 均已生效，无 pending Capsule。独立 review、前端
-  204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
-  renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
-  `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据。
-
-- historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
-- historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`
-- Earlier exec/annotation/catalog installation evidence below is retained from
-  the preceding 0614e82f release; all remain included in current34932d7e.
-- canonical full producer and deep/strict signature verification passed.
-- restart tool returned aborted across process handoff; post-restart control
-  revision `548462`, selected/current/directChild agree, PID `22509`,
-  lastDiagnostic null; CDP renderer loads exact new artifact.
-- exec owner `2f569c9a5`, merge `1107e5a09`: worker availability, typed exec/wait
-  start/end, cell cancellation and queued-call isolation. Reviewer PASS; V8 22,
-  bridge/tool-service focused tests, debug app-server and real live/loaded/cold
-  integration passed. Installed nested exec and async yield→wait complete;
-  exec/wait Completed cards remain visible after renderer reload; console zero.
-- Annotation owner `6543987c6`, helper cleanup `a79ba8808` merged and installed:
-  Inspect structured input preserves original input. Frontend 263, protocol 2,
-  debug backend/production frontend and reviewer PASS. No user annotation was
-  sent merely to create a smoke test.
-- catalog `eab73cc2e` / merge `1a3782e909`: fresh reviewer PASS, manager 33,
-  model-list focused tests and debug build PASS. Installed listModels returns
-  GPT-6.1 Sol/Terra with default low; availability remains remote-owned.
-- command notification `b63c0159c` / `bf5cd44f0` and restart cleanup `4b1bd4b631` /
-  `6fae9921a` were already in previous `970fa7b1`; retained in new release.
-  Real async command exit remains visible, inline command remains a tool item.
-- 旧submission-loop缺TurnAborted记录经当前源码复核已陈旧，未实施修复；
-  独立pending-work teardown问题已修复交付，见shutdown-pending-work-delivery.md。
+本轮已安装，无待交付产品差距。55项focused tests及完整安装验收通过。
+历史交付详见 archive index，各批次原始证据保留在对应归档。
 
 ## Checkout and Asset Safety
 
