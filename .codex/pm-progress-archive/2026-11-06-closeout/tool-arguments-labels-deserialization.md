@@ -19,6 +19,13 @@ owner_dev_2，四文件：protocol event_types、TUI两个consumer、analytics�
 trust不动。固定review Final PASS。等待第二验证窗口，CLI仅debug验证，
 不能把桌面Capsule含源码称为独立CLI安装。
 
+初审错误地将TUI类型当core同nominal；实际两TUI文件import app-server
+wire HookEventName，camelCase serde。protocol1/analytics2 PASS后TUI
+编译E0599/0tests，原日志`/tmp/dev2-hook-label-tui-cell.log`保留。PM授权
+仅五TUI调用用既有to_core().as_pascal_case()，不改宏/API/serde，重新完整
+review后续跑。PM初条说双向From也经源码纠正：宏仅core→wire From，
+wire→core是pub to_core。core snake/wire camel/Pascal label三contract独立。
+
 ## DynamicToolSpec
 
 owner_dev_3，两文件：app protocol thread.rs及既有plugin_and_dynamic_tools

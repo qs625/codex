@@ -47,7 +47,7 @@
 
 ## Stable Architecture Rules
 - ToolCall的通用JSON参数解析由tool-types::ToolCall::parse_json_arguments唯一持有：先function_arguments的Fatal payload校验，全空白视{}，非空原串先Value再typed DTO并保原RespondToModel错误。domain-specific前缀/宽容投影独立；未接线event-command源码迁移不代表恢复执行接线。
-- HookEventName的PascalCase展示/analytics名由类型as_pascal_case唯一持有，snake_case serde和持久化不变；不以Debug/Display代替稳定字面表，也不合并UI description文案。
+- Core HookEventName的PascalCase展示/analytics名由类型as_pascal_case唯一持有，core snake_case serde和持久化不变；TUI持独立app-server camelCase wire enum，通过其既有to_core复用该投影（宏仅有core→wire From，反向不是From）。不以Debug/Display代替字面表，也不合并UI description文案。
 - 两DynamicToolSpec只共享core Deserialize输入兼容算法，app仍持独立Serialize/schema/TS及父experimental gate。app namespace None输出null/defer false省略，core相反；defer显式值优先legacy反义exposeToContext，但非法legacy仍报错。validate及真实五字段转换时点保持，不alias两wire DTO。
 - LoginModelProviderAuthManager及unauthorized recovery adapter由login既有model-provider-auth入口唯一持有；model-service生产依赖须显式开启该feature，不能依赖test-support的feature统一偶然接线。provider-scoped manager/custom bearer选择与auth snapshot仍归model owner；保None、refresh suppression及typed error payload/source，不重建本地adapter。
 - 首次执行SandboxOverride由sandboxing-api唯一持有；Skip bypass优先于denied-read guard，其后仅RequireEscalated可bypass，WithAdditionalPermissions不等同提权。该纯helper不授权执行，Forbidden及审批/managed-network/retry真实gate继续留各caller，不因共享删除。
