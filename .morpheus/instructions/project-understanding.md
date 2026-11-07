@@ -45,6 +45,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- TOML稳定指纹由config-state::version_for_toml唯一持有，config保旧公开re-export，hooks直接复用。canonical JSON键排序、数组顺序、Null/default fallback和sha256小写hex字节保持；hook identity normalization与env替换前hash时点、trust比较各归原owner，不以重新信任掩盖hash变化。
 - NetworkPolicyDecisionPayload到NetworkApprovalContext的纯投影由approval-service-api唯一持有，approval-service保旧公开re-export，command直接复用。Ask/Decider、protocol→host→trim→empty顺序与原host大小写保持；managed-network缺context的拒绝gate、审批时点、真实host校验与持久化仍归原owner。
 - ContentItem的非空Input/Output text按序newline join由protocol::models唯一持有，context-manager保旧公开re-export；忽略image、不trim、无text None。ARC role/phase/contextual、realtime后trim/budget及memory accumulator fallback时点各归原caller；compact专属user_message_text和function-call-output文本是独立contract，不合并。
 - ToolName的flat文本投影由protocol类型的to_flat_name唯一持有：无namespace借用name，有namespace（含空串）返回Owned并直接拼接，不补分隔符。Display保留直接formatter；临时tool_name结果跨后续执行前立即into_owned，不重建两份helper。

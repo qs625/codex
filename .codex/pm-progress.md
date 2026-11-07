@@ -43,9 +43,9 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: dependency closure confirmation, independent Final PASS
   files: config-state fingerprint, hooks discovery/manifest, Cargo.lock
   base_commit: `d9acfabbc`
-  status: implementing
-  next_action: retire hooks complete hash/canonical duplicate; preserve byte/trust contract
-  validation: literal golden matrix, hooks discovery, consumer check and app-server debug after review
+  status: validating_exclusive_cargo_window
+  next_action: focused golden/discovery tests, consumer/debug and exact loaded-session trust test
+  validation: fixed reviewer complete and final normalized golden Final PASS; dynamic checks pending
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
