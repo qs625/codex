@@ -299,12 +299,12 @@ fn build_content_with_timeout(exec_output: &ExecToolCallOutput) -> String {
 fn function_tool_response(
     call_id: &str,
     payload: &ToolPayload,
-    body: Vec<FunctionCallOutputContentItem>,
+    mut body: Vec<FunctionCallOutputContentItem>,
     success: Option<bool>,
 ) -> ResponseInputItem {
-    let body = match body.as_slice() {
+    let body = match body.as_mut_slice() {
         [FunctionCallOutputContentItem::InputText { text }] => {
-            FunctionCallOutputBody::Text(text.clone())
+            FunctionCallOutputBody::Text(std::mem::take(text))
         }
         _ => FunctionCallOutputBody::ContentItems(body),
     };
@@ -320,5 +320,140 @@ fn function_tool_response(
     ResponseInputItem::FunctionCallOutput {
         call_id: call_id.to_string(),
         output: FunctionCallOutputPayload { body, success },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::models::ImageDetail;
+    use protocol::models::SearchToolCallParams;
+
+    fn payloads() -> [ToolPayload; 3] {
+        [
+            ToolPayload::Function {
+                arguments: "{}".to_string(),
+            },
+            ToolPayload::Custom {
+                input: "input".to_string(),
+            },
+            ToolPayload::ToolSearch {
+                arguments: SearchToolCallParams {
+                    query: "query".to_string(),
+                    limit: Some(3),
+                },
+            },
+        ]
+    }
+
+    fn text(value: &str) -> FunctionCallOutputContentItem {
+        FunctionCallOutputContentItem::InputText {
+            text: value.to_string(),
+        }
+    }
+
+    fn image() -> FunctionCallOutputContentItem {
+        FunctionCallOutputContentItem::InputImage {
+            image_url: "https://example.test/image".to_string(),
+            detail: Some(ImageDetail::Original),
+        }
+    }
+
+    #[test]
+    fn function_response_preserves_content_routing_and_success() {
+        let cases = [
+            (vec![], FunctionCallOutputBody::ContentItems(vec![])),
+            (vec![text("")], FunctionCallOutputBody::Text(String::new())),
+            (
+                vec![text(" \n\t\u{2003}")],
+                FunctionCallOutputBody::Text(" \n\t\u{2003}".to_string()),
+            ),
+            (
+                vec![text(" λ💡\n")],
+                FunctionCallOutputBody::Text(" λ💡\n".to_string()),
+            ),
+            (
+                vec![text(&"A".repeat(65_536))],
+                FunctionCallOutputBody::Text("A".repeat(65_536)),
+            ),
+            (
+                vec![text("one"), text("one")],
+                FunctionCallOutputBody::ContentItems(vec![text("one"), text("one")]),
+            ),
+            (
+                vec![image()],
+                FunctionCallOutputBody::ContentItems(vec![image()]),
+            ),
+            (
+                vec![text("one"), image(), text("one")],
+                FunctionCallOutputBody::ContentItems(vec![text("one"), image(), text("one")]),
+            ),
+        ];
+        for (input, expected_body) in cases {
+            for (route, payload) in payloads().iter().enumerate() {
+                for success in [None, Some(false), Some(true)] {
+                    let expected_output = FunctionCallOutputPayload {
+                        body: expected_body.clone(),
+                        success,
+                    };
+                    let expected = match route {
+                        0 | 2 => ResponseInputItem::FunctionCallOutput {
+                            call_id: "call-λ".to_string(),
+                            output: expected_output,
+                        },
+                        1 => ResponseInputItem::CustomToolCallOutput {
+                            call_id: "call-λ".to_string(),
+                            name: None,
+                            output: expected_output,
+                        },
+                        _ => unreachable!(),
+                    };
+                    assert_eq!(
+                        function_tool_response("call-λ", payload, input.clone(), success),
+                        expected
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn function_output_repeated_reads_preserve_source_hook_and_code_mode() {
+        let mut source = FunctionToolOutput::from_content(vec![text(" λ💡\n")], Some(false));
+        source.post_tool_use_response = Some(serde_json::json!({"hook": "original"}));
+        let original_body = source.body.clone();
+        for (route, payload) in payloads().iter().enumerate() {
+            let expected_output = FunctionCallOutputPayload {
+                body: FunctionCallOutputBody::Text(" λ💡\n".to_string()),
+                success: Some(false),
+            };
+            let expected = match route {
+                0 | 2 => ResponseInputItem::FunctionCallOutput {
+                    call_id: "call-λ".to_string(),
+                    output: expected_output,
+                },
+                1 => ResponseInputItem::CustomToolCallOutput {
+                    call_id: "call-λ".to_string(),
+                    name: None,
+                    output: expected_output,
+                },
+                _ => unreachable!(),
+            };
+            let output: &dyn ToolOutput = &source;
+            assert_eq!(output.to_response_item("call-λ", payload), expected);
+            assert_eq!(output.to_response_item("call-λ", payload), expected);
+            assert!(!output.success_for_logging());
+            assert_eq!(
+                output.post_tool_use_response("call-λ", payload),
+                Some(serde_json::json!({"hook": "original"}))
+            );
+            assert_eq!(output.code_mode_result(payload), serde_json::json!(" λ💡\n"));
+            assert_eq!(source.body, original_body);
+            assert_eq!(source.success, Some(false));
+            assert_eq!(
+                source.post_tool_use_response,
+                Some(serde_json::json!({"hook": "original"}))
+            );
+        }
     }
 }
