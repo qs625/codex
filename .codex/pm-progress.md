@@ -44,6 +44,48 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round146-config-local-discovery`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: bounded_code_health_audit
+  depends_on: round145 installed
+  files: config runtime local projection or test wiring, to be selected
+  base_commit: `7880499c0`
+  status: auditing
+  next_action: prove one ownership or unique regression candidate against
+    complete historical gates, then fixed reviewer candidate challenge.
+  validation: read-only; no source/Cargo/cache operations authorized.
+  commit: none
+
+- id: `round147-manager-fixture-discovery`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: bounded_fixture_ownership_audit
+  depends_on: round144 merged, round145 installed
+  files: thread-service local test helper/manager prerequisite closure
+  base_commit: `7880499c0`
+  status: auditing
+  next_action: prove concrete repeated construction or regression gate defect;
+    preserve production permit and avoid blanket lifecycle changes.
+  validation: read-only; fixed reviewer candidate challenge before authorization.
+  commit: none
+
+- id: `round148-tool-service-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only
+  task_type: bounded_code_health_audit
+  depends_on: round145 installed
+  files: tool/service projection or convenience API, excluding config/session tests
+  base_commit: `7880499c0`
+  status: auditing
+  next_action: establish duplicate authority or complete retirement evidence
+    with full archive gates and fixed reviewer challenge.
+  validation: read-only; no source/Cargo/cache operations authorized.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
