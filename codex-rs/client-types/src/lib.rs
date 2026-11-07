@@ -55,23 +55,6 @@ pub trait RequestTelemetry: Send + Sync {
     fn on_request_serialize(&self, _duration: Duration, _succeeded: bool) {}
 }
 
-#[derive(Debug)]
-pub enum StreamError {
-    Stream(String),
-    Timeout,
-}
-
-impl fmt::Display for StreamError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Stream(message) => write!(f, "stream failed: {message}"),
-            Self::Timeout => f.write_str("timeout"),
-        }
-    }
-}
-
-impl std::error::Error for StreamError {}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RequestCompression {
     #[default]

@@ -9,7 +9,6 @@ async-trait = { workspace = true }
 bytes = { workspace = true }
 transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true, features = ["body-compression"] }
-eventsource-stream = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 opentelemetry = { workspace = true }
