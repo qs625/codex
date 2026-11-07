@@ -34,43 +34,43 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `tool-call-json-arguments-audit`
+- id: `tool-call-json-arguments`
   owner: `owner_dev`
   checkout: source_workspace-dev
-  branch: audit/tool-call-json-arguments
-  task_type: readonly_code_health_audit
-  depends_on: type/error/parser and complete caller evidence
-  files: memory extension_tools, file-subscription tools and tool API direct closure
+  branch: refactor/tool-call-json-arguments
+  task_type: behavior_preserving_code_health
+  depends_on: independent Final PASS then PM Cargo window
+  files: tool_call, memory extension, file tools mod and5 callsites (3 unlinked)
   base_commit: `ff12d264d`
-  status: auditing
-  next_action: GO/NO-GO; preserve empty object and two-stage JSON errors
-  validation: static only; no Cargo/fmt/cache
+  status: implementing
+  next_action: sole type method, retire two parsers; no module rewiring
+  validation: exact error/payload/JSON matrix, schedule parser and consumer checks/debug after review
   commit: none
 
-- id: `hook-event-label-authority-audit`
+- id: `hook-event-label-authority`
   owner: `owner_dev_2`
   checkout: source_workspace-dev-2
-  branch: audit/hook-event-label-authority
-  task_type: readonly_code_health_audit
-  depends_on: type/name contract and full direct caller proof
+  branch: refactor/hook-event-label-authority
+  task_type: behavior_preserving_code_health
+  depends_on: independent Final PASS then PM Cargo window
   files: TUI hook cell/browser, analytics event labels and type owner
   base_commit: `ff12d264d`
-  status: auditing
-  next_action: GO/NO-GO for three identical PascalCase projections
-  validation: static only; no Cargo/fmt/cache
+  status: implementing
+  next_action: one explicit PascalCase type method, retire three private matches
+  validation: eight literal names and snake serde, analytics/TUI focused, CLI+app debug after review
   commit: none
 
-- id: `dynamic-tool-spec-deserialization-audit`
+- id: `dynamic-tool-spec-deserialization`
   owner: `owner_dev_3`
   checkout: source_workspace-dev-3
-  branch: audit/dynamic-tool-spec-deserialization
-  task_type: readonly_code_health_audit
-  depends_on: nominal/wire/schema/converter proof
+  branch: refactor/dynamic-tool-spec-deserialization
+  task_type: behavior_preserving_code_health
+  depends_on: independent Final PASS then PM Cargo window
   files: app-server-protocol thread, protocol dynamic_tools direct closure
   base_commit: `ff12d264d`
-  status: auditing
-  next_action: GO/NO-GO without weakening schema or legacy precedence
-  validation: static only; no Cargo/fmt/cache
+  status: implementing
+  next_action: app delegates core Deserialize, keeps independent Serialize/schema and five-field adapter
+  validation: literal legacy16/errors and serialization differences, targeted consumer/schema feature/debug after review
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

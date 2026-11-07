@@ -753,3 +753,23 @@ reviewer动作。两GO另授权实施，config owner idle；本轮为新具体�
 三路只读阶段clean、素材保持，无Cargo/fmt/test/cache/reviewer；两GO已明确
 授权五/四文件实现，固定review先于验证。dev3 idle；dev2 debug cache已回收
 为容量历史，不是源码故障，验证前需精确规划，不自行清cache/hydrate。
+
+第三十七轮tool JSON/hook labels/dynamic spec（ff12d264d）：
+
+- memory extension与file-subscription同ToolCall/Error两阶段parser，晋升
+  tool-types一个pub inherent方法；保function_arguments Fatal先于JSON、
+  全空白含Unicode→{}、非空原串→Value→DTO、原serde error文本/分类。
+  不合并domain前缀parser或直接from_str<T>。接受8文件闭包：5活跃+3
+  未接线event-command源码仅迁移import/call，不复活module，不算执行覆盖。
+- 三HookEventName PascalCase完整表晋升类型owner唯一as_pascal_case方法，
+  删TUI两/analytics一private helper，零依赖。snake_case serde/persistence/
+  schema及UI描述不同contract保持，不以Debug输出代替字面表。
+- DynamicToolSpec完整DTO合一NO-GO：app namespace None→null、defer false
+  省略，core相反；schema/TS optional也不同。仅Deserialize authority GO：
+  app委托core反序列化后move五字段，删private De/legacy算法，零新API/
+  deps。保defer显式值优先legacy反义字段、非法legacy即使新值有效仍报错、
+  duplicate/required/unknown语义，父experimental与生产validate/转换不动。
+
+三路只读阶段clean、素材保持，无Cargo/fmt/test/cache/reviewer；三项已另行
+授权有界实现，固定review先于验证，Cargo由PM串行安排。词法相同不是
+wire/type等价；真实边界和未编译源码明确区分。
