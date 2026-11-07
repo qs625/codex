@@ -49,3 +49,7 @@ app-server debug PASS1m27s；Cargo全CARGO_INCREMENTAL=0。
 稳定规则已写project-understanding，无新偏好，agent规则无需改动。
 低风险pending_capsule_delivery；当前installed289a3401/source8a894f964，
 不称安装artifact已含本轮共享。无数据迁移/新增监控需求。
+
+第66轮已随round65完成完整Capsule安装7e6abe0c/source18707674a；
+本项pending_capsule_delivery解除。完整签名/hash/manifest/进程链及
+六Done严格不变证据见同目录round65-boundary-audit.md第66轮交付段。

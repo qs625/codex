@@ -46,3 +46,27 @@ df起止34GiB，无全suite/cache/schema/CLI/release。
 history仅重建展示，非真实exec运行覆盖。
 稳定规则写project-understanding，无新偏好，agent规则无需变动。
 与round64共同进入第66轮完整Capsule交付，安装证据待收。
+
+## 第66轮完整安装交付（2026-11-07）
+
+上述待交付状态已收口。canonical source
+`18707674aaf09383e223f716296c10f40283b80e`完整producer成功，
+release `sha256:7e6abe0cb38511f634db3456c1890900576755798072471a50061784374a3685`
+已installed-effective，包含round64/65，生产净减62/测试新增114行。
+候选及实际artifact deep/strict codesign、manifest与entrypoint均PASS，
+actual capsule.json严格等候选manifest，app-server SHA256匹配：
+`cadbe90f6784faf3aa236911c4c328e4e6397f1d30cb9b66c69657e96f1bbea9`。
+
+一次完整restart后control548606，selected.capsule==externalCurrent，
+directChild release一致；Launcher22263→payload97487→app-server97498，
+实际进程路径来自所选artifact，lastDiagnostic字段缺席，active /self恢复。
+全部收尾回合后采六Done基线，前后完整snapshot严格相等，包括final、
+model与typed事件计数。task_started依次140/41/163/69/145/59，
+user_message1/1/1/1/3/1，turn_aborted全0；基线后未唤醒六线程。
+未重跑既有8tests，无恢复中断遗留工作。
+
+证据均为`/tmp/morpheus-round66-`前缀：build.log、capsule.json、
+before.json、after.json、control.json、processes.txt。
+构建期间df约34GiB，无cache清理/hydrate，signed outer bundle未改。
+progress已移除两批待交付项；稳定Launcher历史诊断仍独立阻塞，
+不称此次解决；Capsule无独立CLI，不把展示重建测试称exec运行覆盖。
