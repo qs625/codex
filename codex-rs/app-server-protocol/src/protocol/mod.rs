@@ -50,6 +50,7 @@ pub use fs::*;
 pub use hook::*;
 pub use initialize::*;
 pub use item::*;
+pub use item_builders::build_item_from_guardian_event;
 pub use item_builders::convert_patch_changes;
 pub use item_builders::format_shell_command;
 pub use mcp::*;

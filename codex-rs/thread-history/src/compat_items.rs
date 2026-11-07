@@ -1,17 +1,15 @@
 use app_server_protocol::CommandAction;
 use app_server_protocol::CommandExecutionNotifyOn;
-use app_server_protocol::CommandExecutionSource;
 use app_server_protocol::CommandExecutionStatus;
 use app_server_protocol::PatchApplyStatus;
 use app_server_protocol::ThreadItem;
+pub use app_server_protocol::build_item_from_guardian_event;
 use app_server_protocol::convert_patch_changes;
 use app_server_protocol::format_shell_command;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::ExecCommandBeginEvent;
 use protocol::protocol::ExecCommandEndEvent;
 use protocol::protocol::ExecCommandNotifyOn as CoreExecCommandNotifyOn;
-use protocol::protocol::GuardianAssessmentAction;
-use protocol::protocol::GuardianAssessmentEvent;
 use protocol::protocol::PatchApplyBeginEvent;
 use protocol::protocol::PatchApplyEndEvent;
 
@@ -93,69 +91,6 @@ pub(crate) fn build_command_execution_end_item(payload: &ExecCommandEndEvent) ->
         aggregated_output,
         exit_code: Some(payload.exit_code),
         duration_ms: Some(duration_ms),
-    }
-}
-
-pub fn build_item_from_guardian_event(
-    assessment: &GuardianAssessmentEvent,
-    status: CommandExecutionStatus,
-) -> Option<ThreadItem> {
-    match &assessment.action {
-        GuardianAssessmentAction::Command { command, cwd, .. } => {
-            let id = assessment.target_item_id.as_ref()?;
-            let command = command.clone();
-            let command_actions = vec![CommandAction::Unknown {
-                command: command.clone(),
-            }];
-            Some(ThreadItem::CommandExecution {
-                id: id.clone(),
-                command,
-                cwd: cwd.clone(),
-                process_id: None,
-                source: CommandExecutionSource::Agent,
-                status,
-                initial_wait_ms: None,
-                notify_on: None,
-                command_actions,
-                aggregated_output: None,
-                exit_code: None,
-                duration_ms: None,
-            })
-        }
-        GuardianAssessmentAction::Execve {
-            program, argv, cwd, ..
-        } => {
-            let id = assessment.target_item_id.as_ref()?;
-            let argv = if argv.is_empty() {
-                vec![program.clone()]
-            } else {
-                std::iter::once(program.clone())
-                    .chain(argv.iter().skip(1).cloned())
-                    .collect::<Vec<_>>()
-            };
-            let command = format_shell_command(&argv);
-            let command_actions = vec![CommandAction::Unknown {
-                command: command.clone(),
-            }];
-            Some(ThreadItem::CommandExecution {
-                id: id.clone(),
-                command,
-                cwd: cwd.clone(),
-                process_id: None,
-                source: CommandExecutionSource::Agent,
-                status,
-                initial_wait_ms: None,
-                notify_on: None,
-                command_actions,
-                aggregated_output: None,
-                exit_code: None,
-                duration_ms: None,
-            })
-        }
-        GuardianAssessmentAction::ApplyPatch { .. }
-        | GuardianAssessmentAction::NetworkAccess { .. }
-        | GuardianAssessmentAction::McpToolCall { .. }
-        | GuardianAssessmentAction::RequestPermissions { .. } => None,
     }
 }
 
