@@ -33,6 +33,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round69-clone-inventory`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: fixed dev1/dev2/dev3
+  branch: existing owner branches
+  task_type: code_health_audit
+  depends_on: none
+  files: plugin/skill merge helper; protocol history subtree; guardian item projection
+  base_commit: `8e6de46b1`
+  status: read_only_candidate_validation
+  next_action: validate heuristic duplicate inventory against actual modules/callers;
+    dev2/dev3 protocol overlap is audit-only, PM resolves before implementation.
+  validation: heuristic scanner is not parser/reachability proof; real inventories required
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
