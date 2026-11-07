@@ -27,43 +27,17 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round25-project-metadata-audit`
+- id: `retire-duplicate-root-ids`
   owner: `owner_dev`
   checkout: source_workspace-dev
-  branch: refactor/retire-chat-sidebar-aggregate (read-only)
-  task_type: code_health_audit
-  depends_on: caller-complete retirement evidence
-  files: duplicateRootThreadIds projection and exclusive computation
+  branch: refactor/retire-duplicate-root-ids
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS before validation
+  files: thread.ts/types.ts/thread.test.ts/Panels.test.tsx
   base_commit: `866463306`
-  status: auditing
-  next_action: GO/NO-GO, preserve tree grouping and project canonical selection
-  validation: source/caller/tests inventory only
-  commit: none
-
-- id: `round25-service-boundary-audit`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/network-amendment-authority (read-only)
-  task_type: code_health_audit
-  depends_on: historical exclusion screening
-  files: new narrow service-api/concrete boundary selected by inventory
-  base_commit: `866463306`
-  status: auditing
-  next_action: report complete duplicate authority or retirement candidate
-  validation: source/caller/tests inventory only
-  commit: none
-
-- id: `round25-helper-boundary-audit`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/mcp-exposure-authority (read-only)
-  task_type: code_health_audit
-  depends_on: historical exclusion screening
-  files: new controller helper or auxiliary crate outside thread domain
-  base_commit: `866463306`
-  status: auditing
-  next_action: report GO/NO-GO with full consumer inventory
-  validation: source/caller/tests inventory only
+  status: implementing
+  next_action: retire dead field/map/parameter chain; preserve grouping/prepass
+  validation: pending focused thread/AgentTree/Panels/routing, tsc/Vite
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

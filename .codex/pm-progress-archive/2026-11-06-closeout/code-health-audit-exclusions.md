@@ -474,3 +474,24 @@ panel-global timeline死投影。后端raw breakdown→categories及每run timel
 三路始末tracked clean（前端历史untracked素材保留）；上述只读阶段无源码/
 测试/build/cache/reviewer动作。唯一Chat候选另授权实施，不扩大到附带发现
 duplicateRootThreadIds；后者未完成本轮退休验收，不列GO。
+
+第二十五轮 project metadata/workflow/resources（866463306）：
+
+- workflow metadata新caller库存：API唯一持Manifest/Summary/Details，
+  concrete直接reexport；Manifest是输入，Summary增加source/path且skip正文，
+  Details flatten并显式提供正文。不是同形DTO，保持list/describe/prompt
+  独立contract与id/entry/frontmatter错误诊断。历史discovery/Weak构造/
+  rollout trace已审链不重扫。PM抽查serde与details实现，NO-GO。
+- useProjectResourcesController新库存：三个hook输出/四factory方法/全部回调
+  有真实消费者；initial两种请求独立settle/report，background失败保当前
+  skills，不能合并失败策略。generation/identity gate防旧选择迟到发布，
+  React hook与controller各有职责。六既有测试仅阅读未跑；PM抽查gate与
+  两类错误路径。NO-GO，不提predicate/inline微清理。
+- duplicateRootThreadIds完成新whole-shape库存后仅晋升dead字段、专属ID map
+  与私有参数透传链；三条字段断言退休但三测试主体保持。收益小且完整，
+  不称构树优化；duplicateRootThreads/slice及duplicate-root最终树仍真实
+  消费。历史prepass/NaN/canonical/grouping不重开，negative project max
+  独立覆盖缺口继续保留，不冒称动态验证。
+
+只读阶段三路tracked clean，无源码/测试/build/cache/reviewer动作；前端
+历史素材保持。唯一字段闭包另授权实现，其他两路idle。
