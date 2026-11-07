@@ -30,6 +30,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round83-image-read-error`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current fixed dev2 branch
+  task_type: bounded_code_health_audit
+  depends_on: none; round82 delivery complete
+  files: utils/image error API and model-input projection, exact consumers
+  base_commit: `0afaad5a1`
+  status: auditing
+  next_action: inventory Read variant producers, consumers and historical gates;
+    independent reviewer determines complete retirement value before implementation.
+  validation: no Rust/Cargo/fmt before fixed review; preserve actual I/O diagnostics,
+    decode/encode classification, provider contract and recovery.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
