@@ -44,6 +44,48 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round149-plugin-skill-projection-discovery`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: bounded_code_health_audit
+  depends_on: round145 installed, round147 test-only merged
+  files: plugin/skill config results or DTO local closure, to be selected
+  base_commit: `4cb6930ec`
+  status: auditing
+  next_action: prove duplicate authority or complete API retirement against
+    full historical gates; fixed reviewer candidate challenge.
+  validation: no source/Cargo/cache edits authorized; preserve assets.
+  commit: none
+
+- id: `round150-store-rollout-discovery`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: bounded_code_health_audit
+  depends_on: round145 installed, round147 test-only merged
+  files: thread-store/rollout local API or projection, to be selected
+  base_commit: `4cb6930ec`
+  status: auditing
+  next_action: establish real closure without moving I/O/flush/error/barrier
+    responsibilities; historical gates and fixed reviewer challenge.
+  validation: read-only, no Cargo/metadata/cache operations.
+  commit: none
+
+- id: `round151-protocol-history-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only
+  task_type: bounded_code_health_audit
+  depends_on: round145 installed, round147 test-only merged
+  files: app-server-protocol/thread-history local projection or API
+  base_commit: `4cb6930ec`
+  status: auditing
+  next_action: prove net conceptual deletion; preserve distinct wire/display
+    contracts and already retired boundaries; fixed reviewer challenge.
+  validation: read-only, no source/Cargo/cache edits authorized.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
