@@ -2,21 +2,17 @@ use app_server_protocol::CommandAction;
 use app_server_protocol::CommandExecutionNotifyOn;
 use app_server_protocol::CommandExecutionSource;
 use app_server_protocol::CommandExecutionStatus;
-use app_server_protocol::FileUpdateChange;
 use app_server_protocol::PatchApplyStatus;
-use app_server_protocol::PatchChangeKind;
 use app_server_protocol::ThreadItem;
+use app_server_protocol::convert_patch_changes;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::ExecCommandBeginEvent;
 use protocol::protocol::ExecCommandEndEvent;
 use protocol::protocol::ExecCommandNotifyOn as CoreExecCommandNotifyOn;
-use protocol::protocol::FileChange;
 use protocol::protocol::GuardianAssessmentAction;
 use protocol::protocol::GuardianAssessmentEvent;
 use protocol::protocol::PatchApplyBeginEvent;
 use protocol::protocol::PatchApplyEndEvent;
-use std::collections::HashMap;
-use std::path::PathBuf;
 
 pub(crate) fn build_file_change_approval_request_item(
     payload: &ApplyPatchApprovalRequestEvent,
@@ -159,46 +155,6 @@ pub fn build_item_from_guardian_event(
         | GuardianAssessmentAction::NetworkAccess { .. }
         | GuardianAssessmentAction::McpToolCall { .. }
         | GuardianAssessmentAction::RequestPermissions { .. } => None,
-    }
-}
-
-fn convert_patch_changes(changes: &HashMap<PathBuf, FileChange>) -> Vec<FileUpdateChange> {
-    let mut converted: Vec<FileUpdateChange> = changes
-        .iter()
-        .map(|(path, change)| FileUpdateChange {
-            path: path.to_string_lossy().into_owned(),
-            kind: map_patch_change_kind(change),
-            diff: format_file_change_diff(change),
-        })
-        .collect();
-    converted.sort_by(|a, b| a.path.cmp(&b.path));
-    converted
-}
-
-fn map_patch_change_kind(change: &FileChange) -> PatchChangeKind {
-    match change {
-        FileChange::Add { .. } => PatchChangeKind::Add,
-        FileChange::Delete { .. } => PatchChangeKind::Delete,
-        FileChange::Update { move_path, .. } => PatchChangeKind::Update {
-            move_path: move_path.clone(),
-        },
-    }
-}
-
-fn format_file_change_diff(change: &FileChange) -> String {
-    match change {
-        FileChange::Add { content } => content.clone(),
-        FileChange::Delete { content } => content.clone(),
-        FileChange::Update {
-            unified_diff,
-            move_path,
-        } => {
-            if let Some(path) = move_path {
-                format!("{unified_diff}\n\nMoved to: {}", path.display())
-            } else {
-                unified_diff.clone()
-            }
-        }
     }
 }
 

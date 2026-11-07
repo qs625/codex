@@ -50,6 +50,7 @@ pub use fs::*;
 pub use hook::*;
 pub use initialize::*;
 pub use item::*;
+pub use item_builders::convert_patch_changes;
 pub use mcp::*;
 pub use model::*;
 pub use notification::*;
