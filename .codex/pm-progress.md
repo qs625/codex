@@ -6,7 +6,7 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第96轮tool-types未消费string直接依赖退休，第97轮完整Capsule已安装生效。
 第97轮按用户先清磁盘要求清空三个idle dev可再生Cargo target，约11→144GiB。
 第97轮release7dfb5866已激活，实际source7f70a4f8b，候选sourceba0a07e86仅metadata不同。
-无待交付源码或在途restart；六Done完整快照逐字不变，无hydration。
+第98轮memory未消费features直接依赖已merge，pending_capsule_delivery；无在途restart。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -34,7 +34,8 @@ separately below. Full evidence, migration history and isolated test limitations
 Round97 user-prioritized disk cleanup completed,available about144GiB.
 All three idle dev Cargo targets cleaned with explicit target-dir; source and
 historical assets preserved,canonical target and installed/rollback/candidate
-Capsules untouched. Dev caches are empty: Git ff does not restore them.
+Capsules untouched. Dev2 is rebuilding debug cold for round98; dev1/dev3 remain
+empty. Git ff does not restore caches.
 Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
@@ -44,16 +45,20 @@ Evidence: archive round97-disk-and-candidate.md.
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
   branch: current fixed dev2 branch
-  task_type: bounded_dependency_audit
+  task_type: bounded_dependency_cleanup
   depends_on: none
   files: memory-service codex-features manifest/lock edge and exact targets
   base_commit: `70ffbb5e5`
-  status: auditing
-  next_action: prove no macro/target/implicit feature consumer with fixed reviewer;
-    PM implementation and debug cache decision afterwards.
-  validation: read-only,no Rust/Cargo/metadata/fmt/cache; preserve memory startup,
-    feature sampling/lease/retry/recovery and real tool API consumers.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch with next low-risk tranche for complete canonical Capsule.
+  validation: exact two-line actual diff Final PASS before Rust; cargo-cow has
+    no profile selector and clones whole target, so PM selected cold debug build.
+    Owner/reviewer audit GO; mandatory API paths retain features supply.
+    No memory startup/feature sampling/lease/retry/recovery source changes.
+    Cold lib locked check and app debug locked build exit0; no tests run.
+    Evidence: archive/2026-11-06-closeout/round98-memory-features-dependency.md.
+  commit: `d12b9ecd3987ed814bdc0bb150a63d28100b6cc1` (Git merged)
+  pending_capsule_delivery: true; installed source remains `7f70a4f8b`.
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

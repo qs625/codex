@@ -1,6 +1,7 @@
 # Project Understanding
 
 ## Stable Working Rules
+- 当前cargo-cow hydrate仅支持整个target克隆，无profile选择；debug-only任务遇到含release的source时不执行整target hydrate，也不默认用手工复制绕过。可从空target冷构建，工具能力变化后再重新核实。
 - 代码健康选题派发前同时定点检索code-health-audit-exclusions索引及完整pm-progress-archive的路径、crate/符号与旧轮次；索引无命中不代表未审。命中已有完整NO-GO且无新consumer/职责证据时停止，只记历史门禁核对，不再次称caller-complete审计。
 - 未实例化API退休可使完整新构建与当前Capsule具有相同内容release；此时必须分别记录新候选source与实际manifest旧source。若manifest唯一差异经核为metadata，entries/launch/target及实际签名/hash一致，可收口为installed-content-equivalent，不能宣称manifest逐字相等、旧artifact来源已更新或产生了新payload。
 - 从外层Git checkout恢复Cargo缓存时，cargo cow hydrate必须显式给source与destination的codex-rs路径；省略destination会在外层根查找不存在的Cargo.toml。先清所属目标，禁止overlay；Git同步和cache恢复是独立操作。
@@ -48,6 +49,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- memory-service无consumer的codex-features直接依赖已退休；真实feature供给继续经tool-service-api的必选thread-service-api/tool-config路径保留，mcp extension_tools真实API依赖不删。startup snapshot/lease/metrics/retry/恢复职责不动；lib check与app debug编译不是测试或恢复E2E。
 - tool-types无consumer的codex-utils-string直接依赖已退休；protocol仍持真实截断/token换算消费者及string必选依赖，不重建tool-types facade或删真实string契约。ToolCall/schema/API源码不变；all-target编译25测试属性不是测试执行或恢复E2E。
 - thread-store无consumer的thiserror直接依赖已退休；真实ThreadStoreError及手写Display/Error/default source归thread-store-api，protocol等真实derive依赖仍保留。不重建concrete错误wrapper，不因依赖退休改写I/O/flush/metadata/shutdown barrier；all-target编译不是测试或恢复E2E。
 - plugin-service无consumer的transport-client直接依赖已退休；真实HTTP由注入model-service-api契约执行，transport-client-types与DiscoverablePluginInfo真实依赖保留。接受standalone未用body-compression/TLS传递feature请求收窄；lib/all-target编译不证明潜在公共压缩行为、仓外组合或最终feature集合等价，也不是HTTP/TLS/恢复E2E。
