@@ -3,9 +3,10 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第75/76轮完整Capsule交付与安装态验收完成，无在途restart或待交付源码。
+第75/76轮完整Capsule交付与安装态验收完成，无在途restart。
 诊断header共享与无producer错误包装退休各生产净减20行；
 各自review/focused/debug通过，六Done完整快照不变。
+第77轮无caller transport SSE能力已merge，5文件纯删70行，pending_capsule_delivery。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -31,19 +32,20 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round77-transport-sse-retirement`
-  owner: `owner_dev`; PM adjudication
-  checkout: dev1
-  branch: dev1 retirement branch
-  task_type: bounded_code_health_refactor
-  depends_on: none
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
   files: transport-client sse/lib; directly exclusive StreamError/dependencies
   base_commit: `50297d0b8120d5bbf41d3930aa1acdb827c70420`
-  status: implementing
-  next_action: delete uncalled helper/exclusive error/direct dependency edge;
-    fixed review before Rust, then locked all-targets checks/SSE focused/app debug.
-  validation: complete exact consumer inventory; PM accepts public helper/error
-    and indirect login export retirement. Real model SSE/rmcp/parser unchanged.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch unused API retirement into next complete Capsule;
+    installed remainsa26da400/sourcec77545adc.
+  validation: fixed review PASS; locked two-crate all-targets check,1 focused
+    SSE test and app debug PASS. Fmt only baseline alias sorting difference.
+    Five files deletion70,public removal accepted,real parser untouched.
+  commit: `f7a918cfcc0bcf5115ada5b41a396bc8c509acfc`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
