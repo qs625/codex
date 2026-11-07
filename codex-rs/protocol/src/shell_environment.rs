@@ -148,6 +148,188 @@ pub const WINDOWS_CORE_ENV_VARS: &[&str] = &[
     "PWSH",
 ];
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ThreadId;
+    use pretty_assertions::assert_eq;
+
+    fn make_vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn test_core_inherit_defaults_keep_sensitive_vars() {
+        let vars = make_vars(&[
+            ("PATH", "/usr/bin"),
+            ("HOME", "/home/user"),
+            ("API_KEY", "secret"),
+            ("SECRET_TOKEN", "t"),
+        ]);
+        let policy = ShellEnvironmentPolicy::default();
+        let thread_id = ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> = make_vars(&[
+            ("PATH", "/usr/bin"),
+            ("HOME", "/home/user"),
+            ("API_KEY", "secret"),
+            ("SECRET_TOKEN", "t"),
+        ])
+        .into_iter()
+        .collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+
+    #[test]
+    fn test_core_inherit_with_default_excludes_enabled() {
+        let vars = make_vars(&[
+            ("PATH", "/usr/bin"),
+            ("HOME", "/home/user"),
+            ("API_KEY", "secret"),
+            ("SECRET_TOKEN", "t"),
+        ]);
+        let policy = ShellEnvironmentPolicy {
+            ignore_default_excludes: false,
+            ..Default::default()
+        };
+        let thread_id = ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> =
+            make_vars(&[("PATH", "/usr/bin"), ("HOME", "/home/user")])
+                .into_iter()
+                .collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+
+    #[test]
+    fn test_include_only() {
+        let vars = make_vars(&[("PATH", "/usr/bin"), ("FOO", "bar")]);
+        let policy = ShellEnvironmentPolicy {
+            ignore_default_excludes: true,
+            include_only: vec![EnvironmentVariablePattern::new_case_insensitive("*PATH")],
+            ..Default::default()
+        };
+        let thread_id = ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> =
+            make_vars(&[("PATH", "/usr/bin")]).into_iter().collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+
+    #[test]
+    fn test_set_overrides() {
+        let vars = make_vars(&[("PATH", "/usr/bin")]);
+        let mut policy = ShellEnvironmentPolicy {
+            ignore_default_excludes: true,
+            ..Default::default()
+        };
+        policy.r#set.insert("NEW_VAR".to_string(), "42".to_string());
+        let thread_id = ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> =
+            make_vars(&[("PATH", "/usr/bin"), ("NEW_VAR", "42")])
+                .into_iter()
+                .collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+
+    #[test]
+    fn populate_env_inserts_thread_id() {
+        let vars = make_vars(&[("PATH", "/usr/bin")]);
+        let policy = ShellEnvironmentPolicy::default();
+        let thread_id = ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> =
+            make_vars(&[("PATH", "/usr/bin")]).into_iter().collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+
+    #[test]
+    fn populate_env_omits_thread_id_when_missing() {
+        let vars = make_vars(&[("PATH", "/usr/bin")]);
+        let expected: HashMap<String, String> =
+            make_vars(&[("PATH", "/usr/bin")]).into_iter().collect();
+        assert_eq!(
+            populate_env(vars, &ShellEnvironmentPolicy::default(), None),
+            expected
+        );
+    }
+
+    #[test]
+    fn test_inherit_all() {
+        let vars = make_vars(&[("PATH", "/usr/bin"), ("FOO", "bar")]);
+        let policy = ShellEnvironmentPolicy {
+            inherit: ShellEnvironmentPolicyInherit::All,
+            ignore_default_excludes: true,
+            ..Default::default()
+        };
+        let thread_id = ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> = vars.clone().into_iter().collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+
+    #[test]
+    fn test_inherit_all_with_default_excludes() {
+        let vars = make_vars(&[("PATH", "/usr/bin"), ("API_KEY", "secret")]);
+        let policy = ShellEnvironmentPolicy {
+            inherit: ShellEnvironmentPolicyInherit::All,
+            ignore_default_excludes: false,
+            ..Default::default()
+        };
+        let thread_id = ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> =
+            make_vars(&[("PATH", "/usr/bin")]).into_iter().collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+
+    #[test]
+    fn test_inherit_none() {
+        let vars = make_vars(&[("PATH", "/usr/bin"), ("HOME", "/home")]);
+        let mut policy = ShellEnvironmentPolicy {
+            inherit: ShellEnvironmentPolicyInherit::None,
+            ignore_default_excludes: true,
+            ..Default::default()
+        };
+        policy
+            .r#set
+            .insert("ONLY_VAR".to_string(), "yes".to_string());
+        let thread_id = ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> =
+            make_vars(&[("ONLY_VAR", "yes")]).into_iter().collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+}
+
 #[cfg(all(test, target_os = "windows"))]
 mod windows_tests {
     use super::*;
@@ -208,6 +390,51 @@ mod windows_tests {
         let expected = HashMap::from([("PATHEXT".to_string(), ".COM;.EXE;.BAT;.CMD".to_string())]);
 
         assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn test_core_inherit_respects_case_insensitive_names_on_windows() {
+        let vars = make_vars(&[
+            ("Path", "C:\\Windows\\System32"),
+            ("PathExt", ".COM;.EXE;.BAT;.CMD"),
+            ("TEMP", "C:\\Temp"),
+            ("FOO", "bar"),
+        ]);
+        let policy = ShellEnvironmentPolicy {
+            inherit: ShellEnvironmentPolicyInherit::Core,
+            ignore_default_excludes: true,
+            ..Default::default()
+        };
+        let thread_id = crate::ThreadId::new().to_string();
+        let mut expected: HashMap<String, String> = make_vars(&[
+            ("Path", "C:\\Windows\\System32"),
+            ("PathExt", ".COM;.EXE;.BAT;.CMD"),
+            ("TEMP", "C:\\Temp"),
+        ])
+        .into_iter()
+        .collect();
+        expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.clone());
+        assert_eq!(
+            populate_env(vars, &policy, Some(thread_id.as_str())),
+            expected
+        );
+    }
+
+    #[test]
+    fn create_env_preserves_existing_pathext_case_insensitively_on_windows() {
+        let vars = make_vars(&[("PathExt", ".COM;.EXE;.BAT;.CMD;.PS1")]);
+        let policy = ShellEnvironmentPolicy {
+            inherit: ShellEnvironmentPolicyInherit::Core,
+            ignore_default_excludes: true,
+            ..Default::default()
+        };
+        let result = create_env_from_vars(vars, &policy, None);
+        let pathext_vars = result
+            .iter()
+            .filter(|(key, _)| key.eq_ignore_ascii_case("PATHEXT"))
+            .collect::<Vec<_>>();
+        assert_eq!(pathext_vars.len(), 1);
+        assert_eq!(pathext_vars[0].1, ".COM;.EXE;.BAT;.CMD;.PS1");
     }
 }
 
