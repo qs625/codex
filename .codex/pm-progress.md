@@ -30,6 +30,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round77-transport-sse-retirement`
+  owner: `owner_dev`; PM adjudication
+  checkout: dev1
+  branch: current idle branch; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: transport-client sse/lib; directly exclusive StreamError/dependencies
+  base_commit: `50297d0b8120d5bbf41d3930aa1acdb827c70420`
+  status: auditing
+  next_action: prove exact zero-consumer helper and exclusive dependency closure;
+    external rmcp sse_stream crate is distinct. No edits/Rust/reviewer before GO.
+  validation: exact archive preflight found no prior helper closure; exclude
+    completed transport dispatch/aggregation/retry/CA/auth work.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
