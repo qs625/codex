@@ -75,17 +75,6 @@ fn memory_function_tool<I: JsonSchema, O: JsonSchema>(name: &str, description: &
     })
 }
 
-fn parse_args<T: for<'de> Deserialize<'de>>(call: &ToolCall) -> Result<T, FunctionCallError> {
-    let arguments = call.function_arguments()?;
-    let value = if arguments.trim().is_empty() {
-        Value::Object(serde_json::Map::new())
-    } else {
-        serde_json::from_str(arguments)
-            .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?
-    };
-    serde_json::from_value(value).map_err(|err| FunctionCallError::RespondToModel(err.to_string()))
-}
-
 fn clamp_max_results(requested: Option<usize>, default: usize, max: usize) -> usize {
     requested.unwrap_or(default).clamp(1, max)
 }
@@ -146,7 +135,7 @@ where
         Self: 'a,
     {
         Box::pin(async move {
-            let args: ListArgs = parse_args(&call)?;
+            let args: ListArgs = call.parse_json_arguments()?;
             let response = self
                 .backend
                 .clone()
@@ -206,7 +195,7 @@ where
         Self: 'a,
     {
         Box::pin(async move {
-            let args: ReadArgs = parse_args(&call)?;
+            let args: ReadArgs = call.parse_json_arguments()?;
             let response = self
                 .backend
                 .clone()
@@ -291,7 +280,7 @@ where
             let response = self
                 .backend
                 .clone()
-                .search(parse_args::<SearchArgs>(&call)?.into_request())
+                .search(call.parse_json_arguments::<SearchArgs>()?.into_request())
                 .await
                 .map_err(backend_error_to_function_call)?;
             Ok(JsonToolOutput::new(json!(response)))

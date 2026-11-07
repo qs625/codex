@@ -16,7 +16,6 @@ use uuid::Uuid;
 
 use crate::registry::FsSubscriptionRegistry;
 
-use super::parse_args;
 use super::subscription_function_tool;
 
 const TOOL_NAME: &str = "event_command_subscribe";
@@ -128,7 +127,7 @@ impl ToolExecutor<ToolCall> for EventCommandSubscribeTool {
         Self: 'a,
     {
         Box::pin(async move {
-                    let args: EventCommandSubscribeArgs = parse_args(&call)?;
+                    let args: EventCommandSubscribeArgs = call.parse_json_arguments()?;
                     if args.command.trim().is_empty() {
                         return Err(FunctionCallError::RespondToModel(
                             "command must not be empty".to_string(),
