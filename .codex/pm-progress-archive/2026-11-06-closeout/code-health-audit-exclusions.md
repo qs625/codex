@@ -598,3 +598,27 @@ cache/reviewer动作。不新增稳定规则或用户偏好，无安装交付需
 本轮两个新窄边界NO-GO加一路历史筛选停止；三路tracked clean、历史素材
 保留，无源码/测试/build/cache/reviewer动作。无新稳定事实或偏好规则，
 无merge/Capsule事项。后续格式方向需具体新线索，避免重复扫已交付链。
+
+第三十轮模块接线/类型定义线索（4df2b909b）：
+
+- 唯一新完整库存voiceInput.ts：三个export和buildVoiceTranscript私有helper
+  被实时controller实际调用；baseDraft/committedSegments/liveSegment全读，
+  immutable state保存后用于真实draft。trim/filter、base尾空白分隔及final
+  清live buffer有用户文本语义，无dead链。2纯helper测试与controller source
+  assertions仅阅读，空final/各分隔分支无完整独立覆盖声明，NO-GO。PM抽查
+  纯合成与直接caller；未进入controller session/recovery。shared/images
+  仅定位声明，触及错误分类/Blob副作用停止，不当新完整库存。
+- dev2两个定义名线索提前停止：RunningCommandSnapshot沿第十九轮API
+  唯一facts/thread过滤/真实process输出边界；AutoCompactPolicy/Trigger沿
+  第十三轮已交付死DTO清理及保留contract。仅新定义/符号对照，不冒称
+  当前caller-complete，不重跑历史tests，不进入compact恢复。
+- dev3两个module接线线索提前停止：config-state命中历史115完整源图/
+  fingerprint/alias/origin/diagnostics保留；agent-runtime命中历史150的15
+  文件sole-lib/module/cfg/path test/resource/Cargo/Bazel完整库存。前者仅
+  新文件/manifest声明对照，后者仅读历史，不声称任何文件新证明不可达。
+  不凭root未直接mod或测试文件名删除；未来需实际新orphan线索。
+
+本轮一新模块NO-GO、四线索历史停止，三路tracked clean、历史素材保留。
+无源码/测试/build/cache/reviewer动作，无新稳定事实或偏好，无安装事项。
+当前这些筛选方向已高度覆盖；后续先给出具体新差异/重复/不可达证据，
+不能将相邻模块名称轮换当作持续代码优化进展。
