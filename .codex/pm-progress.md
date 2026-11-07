@@ -29,6 +29,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round68-boundary-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: fixed dev1/dev2/dev3
+  branch: existing owner branches
+  task_type: code_health_audit
+  depends_on: none
+  files: agent/client identity; hooks API adapters; goal service API
+  base_commit: `c13ce4d6d`
+  status: parallel_read_only_audit
+  next_action: identify complete duplicate/unused closures before implementation;
+    preserve identity, hook execution and durable goal/recovery authority.
+  validation: real caller/reexport/test wiring evidence; no runtime checks in audit
+  commit: none
+
 - id: `round67-extension-spawner-delivery`
   owner: PM
   checkout: canonical main
