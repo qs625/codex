@@ -18,16 +18,6 @@ pub struct Stage1Output {
     pub generated_at: DateTime<Utc>,
 }
 
-/// Result of trying to claim a stage-1 memory extraction job.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stage1JobClaimOutcome {
-    Claimed { ownership_token: String },
-    SkippedUpToDate,
-    SkippedRunning,
-    SkippedRetryBackoff,
-    SkippedRetryExhausted,
-}
-
 /// Claimed stage-1 job with thread metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stage1JobClaim {

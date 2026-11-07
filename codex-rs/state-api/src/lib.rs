@@ -38,7 +38,6 @@ pub use agent_job::render_agent_job_instruction_template;
 pub use log::LogEntry;
 pub use memory::Phase2JobClaimOutcome;
 pub use memory::Stage1JobClaim;
-pub use memory::Stage1JobClaimOutcome;
 pub use memory::Stage1Output;
 pub use memory::Stage1StartupClaimParams;
 pub use remote_control::RemoteControlEnrollmentRecord;
