@@ -46,21 +46,6 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round53-public-entry-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: current branches; read-only
-  task_type: code_health_audit
-  depends_on: round52 closed; tracked clean and synchronized
-  files: dev1 network API roots; dev2 hooks/approval/permissions roots;
-    dev3 command/sandboxing roots, excluding completed authorities
-  base_commit: `f7e125883`
-  status: audit_in_progress
-  next_action: verify zero-consumer or same-type bridge evidence, full module
-    visibility and tests before implementation; no Cargo/cache/reviewer.
-  validation: pending; preserve real validation/error/side-effect/recovery gates
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
