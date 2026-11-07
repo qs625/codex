@@ -19,6 +19,7 @@ use app_server_protocol::SkillsListResponse;
 use codex_features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::mention_syntax::TOOL_MENTION_SIGIL;
+use skill_service::injection::is_common_env_var;
 use skill_service::model::SkillDependencies;
 use skill_service::model::SkillMetadata;
 use skill_service::model::SkillToolDependency;
@@ -397,24 +398,6 @@ fn extract_tool_mentions_from_text_with_sigil(text: &str, sigil: char) -> ToolMe
         names,
         linked_paths,
     }
-}
-
-fn is_common_env_var(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    matches!(
-        upper.as_str(),
-        "PATH"
-            | "HOME"
-            | "USER"
-            | "SHELL"
-            | "PWD"
-            | "TMPDIR"
-            | "TEMP"
-            | "TMP"
-            | "LANG"
-            | "TERM"
-            | "XDG_CONFIG_HOME"
-    )
 }
 
 fn is_mention_name_char(byte: u8) -> bool {

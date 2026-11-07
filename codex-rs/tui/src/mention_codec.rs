@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 
 use plugin_service_api::mention_syntax::PLUGIN_TEXT_MENTION_SIGIL;
 use plugin_service_api::mention_syntax::TOOL_MENTION_SIGIL;
+use skill_service::injection::is_common_env_var;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LinkedMention {
@@ -190,24 +191,6 @@ fn is_mention_name_char(byte: u8) -> bool {
     matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-')
 }
 
-fn is_common_env_var(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    matches!(
-        upper.as_str(),
-        "PATH"
-            | "HOME"
-            | "USER"
-            | "SHELL"
-            | "PWD"
-            | "TMPDIR"
-            | "TEMP"
-            | "TMP"
-            | "LANG"
-            | "TERM"
-            | "XDG_CONFIG_HOME"
-    )
-}
-
 fn is_tool_path(path: &str) -> bool {
     path.starts_with("app://")
         || path.starts_with("mcp://")
@@ -306,6 +289,24 @@ mod tests {
 
         assert_eq!(decoded.text, "Use [@figma](app://figma-1).");
         assert_eq!(decoded.mentions, Vec::<LinkedMention>::new());
+    }
+
+    #[test]
+    fn decode_history_mentions_preserves_env_links() {
+        let decoded = decode_history_mentions(
+            "[$home](skill://env) [@PaTh](plugin://env) [$sample](skill://sample)",
+        );
+        assert_eq!(
+            decoded.text,
+            "[$home](skill://env) [@PaTh](plugin://env) $sample"
+        );
+        assert_eq!(
+            decoded.mentions,
+            vec![LinkedMention {
+                mention: "sample".to_string(),
+                path: "skill://sample".to_string(),
+            }]
+        );
     }
 
     #[test]
