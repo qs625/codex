@@ -48,6 +48,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- ExtensionData无consumer的remove<T>按类型驱逐API已退休；new/level_id/get/get_or_init/insert均保留真实host/extension/example职责，尤其insert仍能替换状态，不能声称所有mutation已退。TypeId/Arc、锁内初始化、Poison恢复及downcast invariant保持；all-targets/example check不等于attachment或并发测试执行。
 - transport-client无人调用的sse_stream转发能力及client-types专属StreamError、公开reexport和eventsource直接依赖边已完整退休；login glob间接路径随之消失，不重建wrapper。真实model-service SSE/Eventsource依赖和rmcp外部同名crate、TransportError及恢复诊断仍各归原owner；all-targets check不是CA测试执行，单SSE分类测试不是网络/timeout/恢复E2E。
 - 无producer的RateLimitError包装型及Display/From/reexport已完整退休，不重建兼容alias或错误包装；真实ApiError::RateLimit(String)及Display/source/telemetry/bridge分类继续保留，不能因包装退休或仓内缺显式构造推导真实错误variant可删。公开Rust型退休不声称仓外兼容。
 - 模型响应诊断的header读取、request-id优先级和x-error-json解码由wire私有response_debug_context模块唯一定义，api_bridge复用pub(super) helper；空主ID遮secondary、非法UTF8才fallback及base64/JSON/type失败None保持。429 tracking的cf-ray fallback、active-limit采样、HTTP分类/source/脱敏仍归bridge，不提前提取整context或借共享合并auth恢复。

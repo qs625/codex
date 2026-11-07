@@ -23,4 +23,17 @@ not executed at audit. Preserve tests and example. Independent full review
 before Rust, then single target fmt check, locked tool API all-targets and
 extension examples compilation, app debug; CARGO_INCREMENTAL=0/dev3 exclusive.
 No mirror test/hook-test-as-attachment-proof/full runtime/CLI/schema/cache/release.
-10GiB low-water stop. Implementation pending; no new preference/role change.
+10GiB low-water stop.
+
+Implemented fe59b39a0edc3c83d278d9f81e25b197e3fce83e and Git merged:
+one file0+/8- including separator. Other five public methods/private invariants
+unchanged. Complete fixed reviewer Final PASS before all Rust; no blocking
+findings. Single-file rustfmt check PASS, no formatting changes.
+CARGO_INCREMENTAL=0 locked sequential tool API all-targets check46.38s,
+extension examples check4.05s,app debug74.64s all PASS. Diff check/clean PASS.
+No tests executed; extension-api lib test=false. Checks are compilation,
+not hook/attachment/lock semantics E2E. Existing linker/proc-macro warnings.
+Logs /tmp/round81-dev3-{fmt,api-check,examples-check,build}.log.
+Disk25.64→24.06GiB, no10GiB stop, no cache. Cargo released, owner idle.
+Stable fact recorded, no new preference/role change. Low-risk pending next
+complete Capsule; installed45c43ac5/source179dee2fe not yet this source.

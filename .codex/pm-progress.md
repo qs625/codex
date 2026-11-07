@@ -10,6 +10,7 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第78轮retry限定NO-GO已归档，无待交付源码或在途restart。
 第79轮请求体便利API限定NO-GO已归档；保真实签名/HTTP/function-item消费者。
 第80轮HTTP client限定NO-GO已归档，无源码改动/验证/交付事项。
+第81轮ExtensionData未消费remove能力已merge，单文件净删8行，pending_capsule_delivery。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -35,19 +36,20 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round81-extension-data-audit`
-  owner: `owner_dev_3`; PM adjudication
-  checkout: dev3
-  branch: dev3 retirement branch
-  task_type: bounded_code_health_refactor
-  depends_on: none
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
   files: tool-service-api/extension_data and exact host/extension/test consumers
   base_commit: `beebc7be03ef5207d2d9a12091e3ef066085397c`
-  status: implementing
-  next_action: delete only unused remove capability; fixed review before Rust,
-    then all-targets/example checks and app debug, dev3 exclusive Cargo.
-  validation:38 reference files audited, no producer/test/example remove caller;
-    other methods live. PM accepts public source break, locks/invariants unchanged.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch unused eviction API retirement into next complete Capsule;
+    installed remains45c43ac5/source179dee2fe; owners idle.
+  validation: fixed review PASS before Rust; target fmt,two locked compile checks
+    and app debug PASS. No test execution/attachment concurrency claim.
+    Single-file deletion8,other five methods/lock invariant unchanged.
+  commit: `fe59b39a0edc3c83d278d9f81e25b197e3fce83e`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
