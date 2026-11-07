@@ -27,18 +27,32 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `code-health-round22-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev/dev-2/dev-3
-  branch: synced current owner branches; read-only
-  task_type: code_health_audit
+- id: `retire-analysis-dead-counters`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/retire-analysis-dead-counters
+  task_type: behavior_preserving_code_health
   depends_on: none
-  files: threadAnalysis unused projections, approval read-only facts,
-    tool metadata identity adapters; max 2–3 modules and historical coverage first
+  files: threadAnalysis.ts/test.ts, gitPanelView.test.ts
   base_commit: `eabe4e066`
-  status: auditing
-  next_action: caller/whole-shape/failure inventory and GO/NO-GO
-  validation: read-only; no build/cache/policy/state-machine changes
+  status: implementing_review
+  next_action: retire aggregate monitor eventCount and file updateCount
+  validation: fixed review then owning/RightPanel focused/tsc/Vite;
+    per-monitor/displayed counts and changed-file ordering unchanged
+  commit: none
+
+- id: `network-amendment-authority`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/network-amendment-authority
+  task_type: behavior_preserving_code_health
+  depends_on: none
+  files: approval-service/src/network_policy.rs only
+  base_commit: `eabe4e066`
+  status: implementing_review
+  next_action: reexport API type/function and delete exact service copies
+  validation: fixed review then8 protocol/action cases+host consumer/debug;
+    API/caller/context validation unchanged; check disk before Cargo
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
