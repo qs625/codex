@@ -43,23 +43,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round144-observed-display-regression-diagnosis`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: test/round144-observed-display-manager
-  task_type: regression_fixture_repair
-  depends_on: round142 baseline evidence
-  files: thread-service two command display fixtures and manager/session lifetime
-  base_commit: `04732009e`
-  status: implementing
-  next_action: inject and retain real manager in two fixtures, preserve original
-    assertions/timeouts and production permit semantics; actual review first.
-  validation: owner/reviewer prove both default empty Weak fixtures never start
-    tasks; deferred then append permit error, leftover waits without task run.
-    Two exact regressions, related pending/poll tests and app debug authorized.
-    No sleeps, weakened assertions, ignored errors or product lifecycle edits.
-  commit: none
-
 - id: `round142-backend-projection-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
