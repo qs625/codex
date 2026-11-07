@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- SkillConfigRules是raw配置到normalized selector/Hash cache身份的真实边界，保User/SessionFlags来源、low→high/last位置、invalid WARN与canonicalize fallback；resolve另依赖loaded metadata，不为同形DTO去wrapper或合阶段。限定NO-GO非全部规则/恢复E2E覆盖。
 - 两ThreadHistoryBuilder无consumer的active_turn_position便利方法已退休；真实identity、snapshot、finish、其它getter和两nominal builder保留，usage position fallback/marker-before-mutation不动。不重建wrapper，接受公开Rust源码成本但不声称仓外兼容；局部identity测试/编译非replay恢复E2E。
 - PluginSkillRoot消费manifest/default技能roots并保输入first-path winner；PluginAgentDir派生root/agents后先按(path,plugin_id)排序再去重，冲突winner可不同。两个DTO及skill/role provenance真实消费，不因字段同形合domain或用summary capability替代agent-only active gate；限定NO-GO非全域审计。
 - EffectiveSessionConfigOverlay外model最终覆盖per-turn内model（含空String），typed approval_policy另作最终覆盖；当前caller同源不使公开冲突输入contract变identity。保model/provider与约束WARN来源，无明确迁移收益不为一field/setter收窄公共行为；限定NO-GO非恢复E2E。

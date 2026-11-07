@@ -43,32 +43,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round153-skill-api-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current branch, read-only
-  task_type: bounded_api_ownership_audit
-  depends_on: round152 installed
-  files: skill-service-api metadata/config DTO local closure
-  base_commit: `72d5729ea`
-  status: auditing
-  next_action: prove net concept retirement against complete history, avoiding
-    retained eligibility/render and plugin-root responsibilities.
-  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
-  commit: none
-
 - id: `round155-history-api-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: bounded_api_ownership_audit
+  branch: refactor/round155-retire-explicit-id
+  task_type: unused_public_convenience_api_retirement
   depends_on: round152 installed
-  files: thread-history other convenience API or local projection
-  base_commit: `72d5729ea`
-  status: auditing
-  next_action: identify distinct evidence-backed retirement, preserving two
-    builders and history/replay ownership; do not reopen Round151.
-  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
+  files: thread-history/src/lib.rs and app-server-protocol/protocol/thread_history.rs
+  base_commit: `e88c26e6a`
+  status: implementing
+  next_action: retire two active_turn_id_if_explicit methods only; preserve
+    opened_explicitly state machine and all real identity/fallback consumers.
+  validation: candidate GO; PM accepted public Rust source cost for this round.
+    Fixed actual review before exact identity/protocol check/app debug.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

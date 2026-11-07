@@ -1009,3 +1009,10 @@ PluginSkillRoot按输入first-path wins再排序，PluginAgentDir由root/agents
 派生后按(path,plugin_id)排序再去重，来源/冲突winner/消费者不同。
 共同字段不证明共同authority；合DTO/generic不退休policy，限定NO-GO。
 见round149-plugin-root-domains.md；无新职责退休证据不重开。
+
+# Round153 normalized skill rules
+
+SkillConfigRules持normalized exclusive selector/Hash cache身份与来源排序，
+raw serde配置和loaded metadata resolve是不同阶段；WARN/canonicalize fallback/
+last-position precedence不能靠raw替换或合阶段保留。限定NO-GO，见
+round153-skill-config-rules.md；无新职责退休证据不重开。
