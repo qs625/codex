@@ -25,6 +25,12 @@ wire HookEventName，camelCase serde。protocol1/analytics2 PASS后TUI
 仅五TUI调用用既有to_core().as_pascal_case()，不改宏/API/serde，重新完整
 review后续跑。PM初条说双向From也经源码纠正：宏仅core→wire From，
 wire→core是pub to_core。core snake/wire camel/Pascal label三contract独立。
+重新完整Final PASS后，TUI cell重跑5/browser24，加原protocol1/analytics2，
+共32实际tests PASS；snapshot不更新。CLI debug1m07s与app debug52.68s
+PASS，四文件focused fmt/diff check PASS。提交`78cbf01ef`已Git merge。
+日志`/tmp/dev2-hook-label-{fmt,fmt-final,protocol,analytics-shape,
+analytics-reducer,tui-cell,tui-cell-retry,tui-browser,cli,app}.log`。
+df41→27GiB，无cache清理或ENOSPC。CLI未安装；桌面交付不能补此声明。
 
 ## DynamicToolSpec
 

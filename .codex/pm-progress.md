@@ -42,8 +42,8 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent Final PASS then PM Cargo window
   files: tool_call, memory extension, file tools mod and5 callsites (3 unlinked)
   base_commit: `ff12d264d`
-  status: reviewed_waiting_cargo_window
-  next_action: wait dev3 then dev2; third window for exact errors/schedule checks/debug
+  status: validating_exclusive_cargo_window
+  next_action: exact errors/schedule parser tests, consumer checks/debug, owner commit
   validation: exact error/payload/JSON matrix, schedule parser and consumer checks/debug after review
   commit: none
 
@@ -55,10 +55,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent Final PASS then PM Cargo window
   files: TUI hook cell/browser, analytics event labels and type owner
   base_commit: `ff12d264d`
-  status: validating_exclusive_cargo_window
-  next_action: protocol/analytics/TUI focused then CLI/app debug, owner commit
-  validation: eight literal names and snake serde, analytics/TUI focused, CLI+app debug after review
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch Capsule after parser; CLI remains source/build-only
+  validation: final full review PASS;32tests, focused fmt and CLI/app debug PASS; original nominal compile failure retained
+  commit: `78cbf01ef` merged; pending_capsule_delivery
 
 - id: `dynamic-tool-spec-deserialization`
   owner: `owner_dev_3`
