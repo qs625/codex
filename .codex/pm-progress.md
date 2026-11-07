@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第136轮rollout-trace冗余直接依赖退休已由第137轮完整桌面Capsule安装生效。
-当前release3f434901，实际/候选sourceb73bad476；无待交付产品提交。
+当前release3f434901，实际sourceb73bad476；round138已合并待与round139批量交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -39,6 +39,36 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
+
+- id: `round138-connectors-tracing-edge`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: chore/round138-connectors-tracing
+  task_type: bounded_dependency_audit
+  depends_on: round137 installed
+  files: connectors/Cargo.toml tracing declaration
+  base_commit: `6d76c77ee`
+  status: pending_capsule_delivery
+  next_action: batch with independently validated round139 for complete Capsule.
+  validation: owner/reviewer candidate GO; API real WARN/default tracing retained.
+  commit: `c22157ce0`
+
+- id: `round139-network-proxy-thiserror-edge`
+  owner: owner_dev_3
+  checkout: source_workspace-dev-3
+  branch: chore/round139-network-proxy-thiserror
+  task_type: bounded_dependency_audit
+  depends_on: round137 installed
+  files: network-proxy/Cargo.toml thiserror declaration
+  base_commit: `6d76c77ee`
+  pending_sync_from_main: round138 merged while registered dev3 cold build active;
+    synchronize after commit/acceptance or termination.
+  status: final_validation
+  next_action: authorized cold all-target check then app-server debug;
+    own explicit target, dev/test debug0/incremental0/jobs4/locked.
+  validation: owner/reviewer candidate GO; real typed/anyhow/Rama errors kept.
+    Independent manifest/lock package from round138, no source/schema edits.
+  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

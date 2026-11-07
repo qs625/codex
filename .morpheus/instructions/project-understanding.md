@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- connectors concrete无consumer的tracing直接依赖已退休；真实directory_cache read/parse WARN及default tracing请求继续归必选connectors-api，不恢复冗余edge。目录/HTTP/auth/visibility/cache/ready与slug职责保持；不推导日志消失、少编译包、最终统一features等价或运行时收益。
 - rollout-trace concrete无consumer的code-mode-api/http/tracing/uuid直接依赖边已退休；真实code-cell/tool-dispatch、HeaderMap、Uuid v4与日志职责仍由必选rollout-trace-api持有，兼容reexport保持。不迁移真实owner或恢复冗余edge；不从删边推导包不再编译/下载、最终统一features完全等价或运行时收益。
 - turn-metadata同模块采样后的workspace三字段由既有私有TurnMetadataWorkspace唯一定义，重复WorkspaceGitMetadata/identity From已退休；保serde顺序/Option省略及Some(false/空map/空hash)有效值、root与ASCII输出。git-info不同字段/采样时点与GitInfo→ApiGitInfo真实投影不合并；锁/task/cancel/merge不变，局部测试不代表并发/provider恢复E2E。
 - Plugin capability summary先按source三事实拒绝无能力active插件，再构造summary；直接保has_enabled_skills含loader had_errors的保守语义，不按roots重算，不过滤原plugins Vec。description/name fallback、MCP排序、apps顺序重复保持；此路径原本不clone泛型M，实测仅证明synthetic actual-helper/public-path构造分配缩减，不推导线上频率/延迟/恢复E2E。
