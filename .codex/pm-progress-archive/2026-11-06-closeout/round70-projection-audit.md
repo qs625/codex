@@ -82,4 +82,16 @@ Real product caller is app_server_tracing::typed_request_span for
 ClientRequest. Three wired support_types tests exercise the method API.
 Response methods have no production consumer found but remain public APIs;
 their retirement is outside scope. Dev1 starts clean at base with the two
-historical untracked assets preserved. Implementation/review/validation pending.
+historical untracked assets preserved.
+
+Implemented in `311dc5079d43a60d527be12c23eba78d7c43b964`, Git merged to main.
+Production +15/-27 (net -12), tests +23 (total net +11). Fixed reviewer
+Final PASS preceded all Rust operations. Target rustfmt check made no changes;
+diff check passed. CARGO_INCREMENTAL=0 sequential focused protocol filters:
+serialize_server_response, serialize_get_account_rate_limits and
+serialize_client_response each 1 PASS/258 filtered; fallback filter 2 PASS/257.
+App-server debug build passed. No full-lib execution, CLI/schema/release/cache.
+Existing linker compact-unwind and proc-macro future-compat warnings remain.
+Logs `/tmp/round70-dev1-{fmt,server-response,rate-limits,client-response,fallback,app-server-build}.log`.
+Tracked clean, historical untracked retained; final disk about30.8GiB.
+Canonical Capsule delivery pending for round69/70.

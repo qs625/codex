@@ -41,13 +41,12 @@ separately below. Full evidence, migration history and isolated test limitations
   files: protocol envelopes/remote_control/item builders/thread_item;
     history basic_events/compat_items
   base_commit: `39acb5da427a8332014816252e970be4ff114cf8`
-  status: implementing_envelope_private_helper
-  next_action: dev1 implements same-file private serde projection helper;
-    fixed review before Rust, focused protocol tests then app debug.
-    Three other groups limited NO-GO; preserve independent wire nominals.
-  validation: audit accepted; no public API/schema/dependency changes.
-    No raw TOML or old history subtree rescan. Dev1 holds sole Cargo window.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: PM complete canonical Capsule with round69; owners idle.
+  validation: fixed review Final PASS before Rust; target fmt check unchanged;
+    5 focused tests and app debug PASS. Production-12/tests+23.
+    Three other groups limited NO-GO; no API/schema/dependency changes.
+  commit: `311dc5079d43a60d527be12c23eba78d7c43b964`; pending_capsule_delivery
 
 - id: `round69-guardian-projection-delivery`
   owner: PM
