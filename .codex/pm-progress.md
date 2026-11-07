@@ -29,6 +29,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round65-boundary-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: fixed dev1/dev2/dev3
+  branch: existing owner branches
+  task_type: code_health_audit
+  depends_on: none
+  files: frontend event formatting; permission/approval API; history/protocol projections
+  base_commit: `3849a4e8d`
+  status: parallel_read_only_audit
+  next_action: prove bounded duplicate closures before implementation; preserve
+    UI contract, security gates, identity and recovery semantics.
+  validation: real caller/reexport/test inventory; no running validation in audit
+  commit: none
+
 - id: `round64-patch-projection-delivery`
   owner: PM
   checkout: canonical main
