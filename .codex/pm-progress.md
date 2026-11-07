@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round102-tool-call-convenience-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: fixed dev2; read-only
+  task_type: bounded_api_retirement_audit
+  depends_on: round101 merged
+  files: tool-types/src/tool_call.rs::into_invocation_metadata closure only
+  base_commit: `9649185e4`
+  status: auditing
+  next_action: complete history gate and caller/macro/test inventory, fixed
+    independent reviewer GO/NO-GO before any implementation decision.
+  validation: no edits/Rust/cache; preserve real metadata/source types,
+    response conversion, argument validation, dispatch and recovery semantics.
+  commit: none
+
 - id: `round101-tool-config-api-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
