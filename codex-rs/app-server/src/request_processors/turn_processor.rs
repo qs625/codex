@@ -330,27 +330,6 @@ impl TurnRequestProcessor {
         Ok((review_request, hint))
     }
 
-    fn parse_environment_selections(
-        &self,
-        environments: Option<Vec<TurnEnvironmentParams>>,
-    ) -> Result<Option<Vec<TurnEnvironmentSelection>>, JSONRPCErrorError> {
-        let environment_selections = environments.map(|environments| {
-            environments
-                .into_iter()
-                .map(|environment| TurnEnvironmentSelection {
-                    environment_id: environment.environment_id,
-                    cwd: environment.cwd,
-                })
-                .collect::<Vec<_>>()
-        });
-        if let Some(environment_selections) = environment_selections.as_ref() {
-            self.environment_runtime
-                .validate_environment_selections(environment_selections)
-                .map_err(|err| invalid_request(environment_selection_error_message(err)))?;
-        }
-        Ok(environment_selections)
-    }
-
     async fn request_trace_context(
         &self,
         request_id: &ConnectionRequestId,
@@ -711,7 +690,8 @@ impl TurnRequestProcessor {
         let collaboration_mode = params
             .collaboration_mode
             .map(|mode| self.normalize_turn_start_collaboration_mode(mode));
-        let environment_selections = self.parse_environment_selections(params.environments)?;
+        let environment_selections =
+            parse_environment_selections(params.environments, self.environment_runtime.as_ref())?;
 
         // Map protocol input items to core input items.
         let mapped_items: Vec<CoreInputItem> = params
