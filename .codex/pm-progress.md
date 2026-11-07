@@ -36,18 +36,17 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `round75-model-wire-audit`
   owner: `owner_dev`, `owner_dev_2`; PM adjudication
   checkout: dev1/dev2; dev3 idle
-  branch: current idle branches; read-only
+  branch: dev1 implementation branch; dev2/dev3 idle
   task_type: bounded_code_health_audit
   depends_on: none
   files: model-service-api/wire/response_debug_context.rs, rate_limits.rs;
     direct consumer/test closures
   base_commit: `50c79320a704ea72ed0de09cc0d856e5425f4fd1`
-  status: auditing
-  next_action: verify complete retirement/duplication benefit; preserve
-    diagnostic classification, headers/fallback, optional facts and provider
-    neutrality. No implementation/Rust/cache/reviewer before GO.
-  validation: full archive exact helper preflight had no prior matching closure;
-    older account-backend rate-limit work remains separate.
+  status: implementing_diagnostic_header_sharing
+  next_action: dev1 shares three private header algorithms, preserves bridge
+    classification/lazy sampling; fixed review then focused tests/app debug.
+  validation: limits parser limited NO-GO; RateLimitError retirement is separate
+    unauthorized future lead. Dev1 holds sole Cargo window after review.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
