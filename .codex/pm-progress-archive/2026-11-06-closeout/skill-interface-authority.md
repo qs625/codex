@@ -27,6 +27,6 @@ focused fmt只报catalog两处原有格式差异，均不在本轮diff，源码�
 属性核对，未生成、不声称动态导出一致。
 
 owner提交9ea0d76c21fbe43ab128269dedd74dfd5f88db8c，PM已Git merge。
-低风险行为保持收敛，pending_capsule_delivery，等待后续完整Capsule批量
-交付。当前installed仍2daacd71/source505430271；本轮没有重启或新安装
-声明。CLI debug不等于独立CLI安装。
+本项与第三十九轮一起完成完整Capsule安装225f5ddb/source24564f034，
+签名/哈希/进程链及六Done完整基线严格一致。完整交付证据见
+skill-dependencies-authority.md。CLI debug不等于独立CLI安装。

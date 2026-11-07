@@ -7,9 +7,9 @@ duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
 第三十一轮network pattern已完整Capsule安装；
 TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
-第三十七轮tool args/hook labels/DynamicToolSpec input已完整Capsule安装；
-63独立tests、schema feature、consumer checks及debug/完整构建通过。
-hook labels TUI仅源码集成/CLI debug验证，Capsule不含独立CLI安装。
+第三十八/三十九轮skill interface/dependencies已完整Capsule安装；
+11独立tests、app/CLI debug及TUI check通过，生产净减55行。
+TUI仅源码集成/CLI debug及check验证，Capsule不含独立CLI安装。
 第三十四轮ENOSPC已恢复，容量与原失败日志归档；源码和用户素材保持。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
@@ -24,42 +24,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 2daacd71, source 505430271.
+remain included in complete signed Capsule 225f5ddb, source 24564f034.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548579, Launcher 22263,
-payload 13558, app-server 13572, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/tool-arguments-labels-deserialization.md`.
+counts exactly. Active /self resumes. Control 548582, Launcher 22263,
+payload 30615, app-server 30625, diagnostic field absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/skill-dependencies-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `skill-dependencies-authority`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/skill-dependencies-authority
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer Final PASS then PM capacity window
-  files: skill API model, app catalog processor; inline tests
-  base_commit: `33022f582`
-  status: merged_pending_capsule_delivery
-  next_action: complete canonical Capsule together with SkillInterface
-  validation: fixed complete+fmt review PASS; 3tests, TUI check/app debug PASS; baseline fmt/static schema limits archived
-  commit: `df1199903` merged; pending_capsule_delivery
-
-- id: `skill-interface-authority`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/skill-interface-authority
-  task_type: behavior_preserving_code_health
-  depends_on: fixed independent reviewer Final PASS, then PM Cargo window
-  files: plugin API types, skill API model, app plugins/catalog processors, TUI skills; bounded adjacent tests
-  base_commit: `a56b0f7a4`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk change into next complete Capsule; CLI remains source/build-only
-  validation: fixed Final PASS; 8tests, app/CLI debug PASS; fmt baseline and static schema limits archived; 12GiB free
-  commit: `9ea0d76c2` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -184,7 +158,7 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 第三十八轮已merge待批量Capsule；三个dev在本轮收尾同步canonical；
+- 第三十八/三十九轮已merge并完整Capsule安装；三个dev在本轮收尾同步canonical；
   没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;

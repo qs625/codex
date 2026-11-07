@@ -23,7 +23,18 @@ app debug PASS42.28s。df12→10.102→15.789GiB，未触10GiB停止线，
 CARGO_INCREMENTAL=0串行，无dev缓存动作。
 
 owner提交df11999039e331460b9fa6ceea29afaa814d5105，PM已Git merge。
-完整Capsule与第三十八轮一起交付，当前installed仍2daacd71。
+完整Capsule与第三十八轮一起交付，安装验收如下。
 PM核control无pendingActivation且current/previous/Seed均在其他路径后，
 仅回收13个>7天且未被control引用的incoming暂存，恢复约5GiB；
 清单/tmp/skill-cleanup-staging-reclaimed.json，开发缓存及用户素材未动。
+
+完整canonical producer PASS，source24564f034b4861bcfb257fc45faa6ac46c1521e4，
+release sha256:225f5ddbe768eb6bc2351d346d4eb18427a53d1ca6ae36e215414a811c01b08e。
+候选及实际deep strict codesign、entrypoint、manifest/app-server哈希PASS：
+5690d77b14ca826f26c25dd55e069924f4cc6287f711e5dc0ceacb97560eaec0。
+一次request_runtime_restart交接返回aborted，/self已恢复；control548582，
+Launcher22263→payload30615→app-server30625，selected/externalCurrent/实际
+进程路径均225f5ddb。control无诊断字段；六Done完整snapshot及task/input/
+abort counts严格相等。证据/tmp/morpheus-skill-authorities-{capsule,before,
+after,control}.json与processes.txt。两项installed-effective，合计11独立tests；
+TUI源码集成/CLI debug及check验证，manifest不含独立CLI，不称CLI安装。
