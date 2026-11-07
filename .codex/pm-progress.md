@@ -48,9 +48,10 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round123 installed; round124 archived
   files: tool-service/src/output.rs::function_tool_response and direct producer
   base_commit: `edd264e49`
-  status: auditing
-  next_action: history/caller/ownership inventory and fixed review; baseline proposal.
-  validation: pending; preserve text/content routing, payload classification and metadata.
+  status: harness_preparation
+  next_action: actual source helper/concrete harness review before baseline authorization.
+  validation: owner/fixed reviewer limited GO; private owned single-text move only.
+    Upstream clones, metadata/routing and non-single Vec ownership retained.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
