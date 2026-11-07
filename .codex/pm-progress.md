@@ -46,16 +46,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round144-observed-display-regression-diagnosis`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current branch, read-only diagnosis
-  task_type: regression_failure_investigation
+  branch: test/round144-observed-display-manager
+  task_type: regression_fixture_repair
   depends_on: round142 baseline evidence
   files: thread-service two command display fixtures and manager/session lifetime
-  base_commit: `72d1f7cbf`
-  status: auditing
-  next_action: independently prove each baseline failure's owner/drop chain,
-    fixture versus product defect and minimal correct repair layer.
-  validation: read-only, no Cargo or source changes authorized; fixed reviewer
-    challenges diagnosis. No sleeps, weakened assertions or ignored errors.
+  base_commit: `04732009e`
+  status: implementing
+  next_action: inject and retain real manager in two fixtures, preserve original
+    assertions/timeouts and production permit semantics; actual review first.
+  validation: owner/reviewer prove both default empty Weak fixtures never start
+    tasks; deferred then append permit error, leftover waits without task run.
+    Two exact regressions, related pending/poll tests and app debug authorized.
+    No sleeps, weakened assertions, ignored errors or product lifecycle edits.
   commit: none
 
 - id: `round142-backend-projection-discovery`
