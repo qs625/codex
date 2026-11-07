@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第131轮workspace私有metadata类型合一已由第132轮完整桌面Capsule安装生效。
-当前release75725b08，实际/候选source8e5d2ceae；无待交付产品提交。
+第136轮rollout-trace冗余直接依赖退休已由第137轮完整桌面Capsule安装生效。
+当前release3f434901，实际/候选sourceb73bad476；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule75725b08, actual source8e5d2ceae.
+remain included in complete signed Capsule3f434901, actual sourceb73bad476.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548682, Launcher22263,
-payload28078, app-server28094. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548685, Launcher22263,
+payload42180, app-server42200. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round131 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round132-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round136 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round137-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,22 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round136-rollout-trace-dependencies`
-  owner: owner_dev_2
-  checkout: source_workspace-dev-2
-  branch: chore/round136-rollout-trace-dependencies
-  task_type: bounded_dependency_retirement
-  depends_on: round135 terminated clean
-  files: rollout-trace/Cargo.toml four historically deferred direct edges
-  base_commit: `7f10da566`
-  status: pending_capsule_delivery
-  next_action: canonical complete Capsule build, restart and actual verification.
-  validation: owner/fixed reviewer limited GO, deferred306 distinct from old
-    reducer NO-GO. Actual four dependencies retained by mandatory API path;
-    exact two-file eight-line actual diff Final PASS and PM read complete diff.
-    all-targets check/36 tests/app debug passed, fixed reviewer closeout PASS.
-  commit: `5126555fa`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

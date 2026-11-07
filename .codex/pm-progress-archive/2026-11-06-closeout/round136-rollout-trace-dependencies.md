@@ -38,5 +38,6 @@ Reviewed manifest SHA2567aa40dea353895fdf106adfc90e7a0ec03d3a76d89f249d962404774
 lock ef0da5b206f5c43d4e2406f93297dafa2ac16ab38e62eebb3446652be5276fc0.
 Fixed reviewer validation closeout Final PASS before owner commit; no open issue.
 Owner commit5126555fa2a1cbd101b28840b14216e9864d4408, two-file clean checkout.
-PM accepted and Git fast-forward merged; desktop delivery pending Round137.
+PM accepted and Git fast-forward merged; desktop installed-effective through
+Round137 complete Capsule, see round137-capsule-delivery.md.
 No trace persistence/provider/recovery E2E assertion.
