@@ -24,8 +24,8 @@ function gitSnapshot(overrides: Partial<GitSnapshot> = {}): GitSnapshot {
 
 test("buildGitPanelViewModel falls back to thread analysis changes before Git snapshot loads", () => {
   const model = buildGitPanelViewModel(null, [
-    { path: "/repo/a.ts", displayPath: "a.ts", kind: "modified", updateCount: 1 },
-    { path: "/repo/b.ts", displayPath: "b.ts", kind: "added", updateCount: 1 },
+    { path: "/repo/a.ts", displayPath: "a.ts", kind: "modified" },
+    { path: "/repo/b.ts", displayPath: "b.ts", kind: "added" },
   ]);
 
   assert.equal(model.changeCount, 2);
