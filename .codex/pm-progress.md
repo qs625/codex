@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第136轮rollout-trace冗余直接依赖退休已由第137轮完整桌面Capsule安装生效。
-当前release3f434901，实际sourceb73bad476；round138已合并待与round139批量交付。
+当前release3f434901，实际sourceb73bad476；round138/139已合并待完整批量交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -33,8 +33,10 @@ separately below. Full evidence, migration history and isolated test limitations
 Round97 user-prioritized disk cleanup completed,available about144GiB.
 All three idle dev Cargo targets cleaned with explicit target-dir; source and
 historical assets preserved,canonical target and installed/rollback/candidate
-Capsules untouched. Dev2 rebuilt debug cold for round98; dev1/dev3 remain
-empty. Git ff does not restore caches.
+Capsules untouched. Dev2 rebuilt debug cold for round98; dev3 rebuilt native
+debug0 check/app target in round139 (~4.65GiB). Dev1 ordinary target remains
+empty; round135 temporary measurement target/evidence retained separately.
+Git ff does not restore caches.
 Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
@@ -61,14 +63,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round137 installed
   files: network-proxy/Cargo.toml thiserror declaration
   base_commit: `6d76c77ee`
-  pending_sync_from_main: round138 merged while registered dev3 cold build active;
-    synchronize after commit/acceptance or termination.
-  status: final_validation
-  next_action: authorized cold all-target check then app-server debug;
-    own explicit target, dev/test debug0/incremental0/jobs4/locked.
+  status: pending_capsule_delivery
+  next_action: synchronize idle checkout, batch round138+139 complete Capsule.
   validation: owner/reviewer candidate GO; real typed/anyhow/Rama errors kept.
     Independent manifest/lock package from round138, no source/schema edits.
-  commit: none
+    all-target check/app debug passed, fixed reviewer final closeout PASS.
+  commit: `b984f60b2`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
