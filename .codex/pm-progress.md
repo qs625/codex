@@ -42,6 +42,36 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round141-backend-boundary-discovery`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only discovery
+  task_type: bounded_code_health_audit
+  depends_on: round140 installed
+  files: backend local caller/producer closure, to be selected
+  base_commit: `55de4a971`
+  status: auditing
+  next_action: identify one evidence-backed API/error/validation candidate;
+    check exclusion index and full archive before reopening any old decision.
+  validation: no implementation or Cargo authorized; fixed reviewer may
+    challenge candidate. Preserve diagnostics, recovery and provider contract.
+  commit: none
+
+- id: `round142-backend-projection-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only discovery
+  task_type: bounded_code_health_audit
+  depends_on: round140 installed
+  files: network/tool/service local closure, excluding connectors round141
+  base_commit: `55de4a971`
+  status: auditing
+  next_action: prove a distinct ownership simplification and complete caller,
+    producer and test inventory against full historical gates.
+  validation: no implementation or Cargo authorized; fixed reviewer may
+    challenge candidate. No new state authority or wrapper framework.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
