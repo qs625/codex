@@ -43,10 +43,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: dependency closure confirmation, independent Final PASS
   files: config-state fingerprint, hooks discovery/manifest, Cargo.lock
   base_commit: `d9acfabbc`
-  status: validating_exclusive_cargo_window
-  next_action: focused golden/discovery tests, consumer/debug and exact loaded-session trust test
-  validation: fixed reviewer complete and final normalized golden Final PASS; dynamic checks pending
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule and installed acceptance
+  validation: fixed reviewer Final PASS; 14 tests including loaded-session trust, hooks check and app-server debug PASS; fixture failure/baseline fmt archived
+  commit: `3db3f85e8` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -18,7 +18,20 @@ JSON/SHA256核对，日期按真实TOML serde marker对象，hook event按真实
 pre_tool_use、matcher覆盖和None省略；不使用共享helper生成expected。
 serde failure fallback保持静态原样，不造注入框架，不声称动态触发。
 
-最小验证：config-state fingerprint、hooks discovery tests、hooks check、
-app-server debug，以及精确loaded-session trust集成
-config_batch_write_updates_hook_trust_for_loaded_session。验证中，尚未提交/
-合并/安装；当前installed22d1cc66/sourcef408d4c0f。free约58GiB。
+验证全部CARGO_INCREMENTAL=0串行：config-state fingerprint3、hooks
+discovery10、精确app-server all target
+suite::hooks_list::config_batch_write_updates_hook_trust_for_loaded_session
+1 test（--exact，629filtered，12.35s），合计14 tests PASS。真实loaded
+session Untrusted→Trusted→Modified，未改原fixture/断言。hooks check及
+app-server debug PASS。free58→52GiB，无cache清理。
+
+首轮fingerprint 2pass/1fail，nested-key fixture误用单value FromStr，失败
+发生在hash断言前。仅改toml::from_str文档入口，literal expected不变，
+固定reviewer增量Final PASS后重跑3/3，不重复计数。原失败日志保留。
+focused fmt仅既有test imports排序，HEAD原文件同配置复现baseline，
+不称整体fmt绿。git diff --check PASS。
+日志 `/tmp/toml-fingerprint-{config-state,config-state-rerun,hooks-discovery,
+hooks-check,app-server-build,app-trust}.log`。
+
+提交 `3db3f85e8d7f7aa3118136a617917b3a1dda9f38` 已Git merge。
+尚待完整Capsule；当前installed22d1cc66/sourcef408d4c0f。
