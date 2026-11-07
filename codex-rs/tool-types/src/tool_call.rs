@@ -13,19 +13,6 @@ pub struct ToolCall {
     pub payload: ToolPayload,
 }
 
-/// Host-neutral metadata for one concrete tool invocation.
-///
-/// This is the portion of a runtime invocation that can be shared by tool
-/// routers, nested runtimes, tracing, hooks, and future handler crates without
-/// depending on `codex-core` session or turn state.
-#[derive(Clone, Debug)]
-pub struct ToolInvocationMetadata {
-    pub call_id: String,
-    pub tool_name: ToolName,
-    pub source: ToolCallSource,
-    pub payload: ToolPayload,
-}
-
 /// Identifies the runtime source that requested a tool invocation.
 ///
 /// This stays in `tool-types` so tool dispatchers and nested runtimes can

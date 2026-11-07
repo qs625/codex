@@ -45,7 +45,6 @@ pub use responses_api::coalesce_loadable_tool_specs;
 pub use responses_api::default_namespace_description;
 pub use tool_call::ToolCall;
 pub use tool_call::ToolCallSource;
-pub use tool_call::ToolInvocationMetadata;
 pub use tool_discovery::DiscoverablePluginInfo;
 pub use tool_discovery::DiscoverableTool;
 pub use tool_discovery::DiscoverableToolAction;
