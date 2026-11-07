@@ -37,11 +37,11 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
+  depends_on: round89 complete Capsule build and installed verification
   files: feedback/workflow manifests, exact targets/features/Bazel and lock edges
   base_commit: `31145b54b`
   status: merged_pending_capsule_delivery
-  next_action: include dependency graph cleanup in next complete Capsule;
+  next_action: build and activate round89 complete Capsule with dependency cleanup;
     installed remains4155012e/source da4b78f6f, not this build graph.
   validation: actual-diff Final PASS before Rust; two locked all-target checks and
     app debug PASS. feedback deps7→6/workflow11→9, no source/API/Bazel changes.
