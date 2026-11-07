@@ -34,3 +34,8 @@ user preference or agent rule needed.
 
 Low-risk pending_capsule_delivery. Installed remains e51c18a8/source27f4de721,
 which predates this source; do not claim installed-effective.
+
+Round84 completed full build/restart/installed verification: release4155012e,
+source da4b78f6f includes this commit; manifest/signature/hash/process checks
+PASS and six full Done snapshots unchanged. Pending cleared, installed-effective.
+See round84-capsule-delivery.md for complete delivery evidence.

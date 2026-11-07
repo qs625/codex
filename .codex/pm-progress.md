@@ -3,10 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第81轮ExtensionData未消费remove能力单文件净删8行，完整Capsule已安装生效。
-第82轮核对extension工具marker历史门禁后停止重审，完成81交付。
-第83轮无producer图像Read错误能力已merge，净删6行，pending_capsule_delivery。
-无在途restart；第82轮六Done完整快照逐字不变。
+第83轮无producer图像Read错误能力净删6行，第84轮完整Capsule已安装生效。
+无待交付源码或在途restart；六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -18,34 +16,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule e51c18a8, source 27f4de721.
+remain included in complete signed Capsule 4155012e, source da4b78f6f.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548626, Launcher 22263,
-payload 30141, app-server 30152. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548629, Launcher 22263,
+payload 34409, app-server 34419. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round81 ExtensionData capability retirement is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round82-capsule-delivery.md`.
+Round83 image Read error capability retirement is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round84-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round83-image-read-error`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: round84 complete Capsule build and installed verification
-  files: utils/image error API and model-input projection, exact consumers
-  base_commit: `0afaad5a1`
-  status: merged_pending_capsule_delivery
-  next_action: build and activate two-file Read retirement in round84 complete Capsule;
-    installed remains e51c18a8/source27f4de721.
-  validation: fixed actual-diff Final PASS before Rust; utils-image7 tests,
-    model-input3 local-image tests and app debug PASS. PM accepts public API break.
-    No performance/external compatibility or full recovery E2E claim.
-  commit: `98fa737d65518174cc9fc6e028ff589b1942671b`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
