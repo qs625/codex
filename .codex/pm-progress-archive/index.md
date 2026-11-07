@@ -77,3 +77,4 @@
 - [2026-11-06-closeout/skill-interface-authority.md](2026-11-06-closeout/skill-interface-authority.md)：第三十八轮SkillInterface shared型与三处字段桥收敛，验证及交付状态。
 - [2026-11-06-closeout/skill-dependencies-authority.md](2026-11-06-closeout/skill-dependencies-authority.md)：第三十九轮skill依赖内部类型与catalog既有转换复用，验证及交付证据。
 - [2026-11-06-closeout/azure-env-popup-authorities.md](2026-11-06-closeout/azure-env-popup-authorities.md)：第四十一轮Azure/env/popup重复authority退休、验证与交付状态。
+- [2026-11-06-closeout/config-orphans-plugin-description.md](2026-11-06-closeout/config-orphans-plugin-description.md)：第四十二轮config未接线副本与plugin description重复投影退休。
