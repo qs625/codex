@@ -31,6 +31,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round78-transport-retry-audit`
+  owner: `owner_dev`; PM adjudication
+  checkout: dev1
+  branch: current idle branch; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: transport-client/retry, client-types RetryPolicy/RetryOn direct closure
+  base_commit: `df02b3db3fb9434472df7e7874fd9e0b77d2c9f9`
+  status: auditing
+  next_action: prove unused capability/duplicate responsibility, preserve real
+    attempts/error/jitter/cancellation. No Rust/edit/reviewer before GO.
+  validation: exact full archive preflight had no matching retry helper closure
+  commit: none
+
 - id: `round77-transport-sse-retirement`
   owner: PM
   checkout: canonical main
