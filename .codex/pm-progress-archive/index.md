@@ -85,3 +85,4 @@
 - [2026-11-06-closeout/round48-authority-audit.md](2026-11-06-closeout/round48-authority-audit.md)：第四十八轮MCP无caller启动入口退休、import漏判修复与构建证据。
 - [2026-11-06-closeout/mcp-call-outcome.md](2026-11-06-closeout/mcp-call-outcome.md)：第四十九轮outcome类型收敛与第五十轮完整Capsule安装验收。
 - [2026-11-06-closeout/round51-authority-audit.md](2026-11-06-closeout/round51-authority-audit.md)：第五十一轮Electron/telemetry/extension限定NO-GO，真实边界保留。
+- [2026-11-06-closeout/round52-authority-audit.md](2026-11-06-closeout/round52-authority-audit.md)：第五十二轮account settings/model refresh/file-subscription限定NO-GO及覆盖限制。

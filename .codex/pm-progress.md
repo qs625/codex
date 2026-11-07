@@ -46,21 +46,6 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round52-authority-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: current branches; read-only
-  task_type: code_health_audit
-  depends_on: prior audit closed; all dev tracked clean and synchronized
-  files: dev1 frontend data services; dev2 model API/non-transport projections;
-    dev3 file-subscription service/API boundaries
-  base_commit: `ec63367b2`
-  status: audit_in_progress
-  next_action: select concrete retirement candidates only after caller/module/
-    test inventory; no edits/Cargo/cache/reviewer during audit.
-  validation: pending; preserve real I/O, errors, provider and lifecycle contracts
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
