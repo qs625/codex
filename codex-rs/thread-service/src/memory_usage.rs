@@ -1,6 +1,5 @@
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
-use crate::tool_output_utils::flat_tool_name;
 use codex_shell_utils::is_safe_command::is_known_safe_command;
 use codex_shell_utils::parse_command::parse_command;
 use command_service_api::ExecCommandArgs;
@@ -47,7 +46,7 @@ pub(crate) async fn emit_metric_for_tool_read_parts(
     }
 
     let success = if success { "true" } else { "false" };
-    let tool_name = flat_tool_name(tool_name);
+    let tool_name = tool_name.to_flat_name();
     for kind in kinds {
         turn.emit_memories_usage_metric(kind.as_tag(), tool_name.as_ref(), success);
     }

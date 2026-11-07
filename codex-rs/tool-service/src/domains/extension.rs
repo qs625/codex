@@ -21,7 +21,6 @@ use tool_service_api::ToolPayload;
 use tool_service_api::ToolSpec;
 
 use crate::context::TypedToolSpecRequest;
-use crate::output::flat_tool_name;
 
 pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     let Some(extension_tools) = request.params.extension_tools else {
@@ -90,7 +89,7 @@ pub(crate) async fn dispatch(
     executor: Arc<dyn ExtensionToolExecutor>,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let tool = flat_tool_name(&executor.tool_name()).into_owned();
+    let tool = executor.tool_name().to_flat_name().into_owned();
     if !is_schedule_display_tool(&tool) {
         let result = executor.handle(call.clone()).await?;
         let post_tool_use_payload = post_tool_use_payload(executor.as_ref(), &call, &result);
@@ -175,7 +174,7 @@ fn post_tool_use_payload(
 ) -> Option<PostToolUsePayload> {
     let arguments = arguments_from_payload(&call.payload)?;
     Some(PostToolUsePayload {
-        tool_name: HookToolName::new(flat_tool_name(&executor.tool_name()).into_owned()),
+        tool_name: HookToolName::new(executor.tool_name().to_flat_name().into_owned()),
         tool_use_id: call.call_id.clone(),
         tool_input: extension_tool_hook_input(arguments),
         tool_response: result.post_tool_use_response(&call.call_id, &call.payload)?,
