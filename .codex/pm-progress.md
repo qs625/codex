@@ -48,9 +48,10 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round126 installed
   files: plugin-service-api/src/load_outcome.rs::plugin_capability_summary_from_loaded
   base_commit: `ebaa14bb1`
-  status: auditing
-  next_action: history/producer/consumer inventory and fixed review; baseline proposal.
-  validation: pending; preserve active/capability semantics, sorting and exact description output.
+  status: harness_preparation
+  next_action: actual private helper/root public alias harness review before baseline authorization.
+  validation: owner/fixed reviewer limited GO; same source capability facts,
+    original plugin Vec retained, generic M not cloned in this path. Unmeasured.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

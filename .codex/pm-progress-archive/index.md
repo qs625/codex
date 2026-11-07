@@ -155,3 +155,4 @@
 - [2026-11-06-closeout/round124-uuid-scanner-history-gate.md](2026-11-06-closeout/round124-uuid-scanner-history-gate.md)：find_uuids命中string-utils旧公共契约门禁，停止重审，无源码改动。
 - [2026-11-06-closeout/round125-function-response-text-move.md](2026-11-06-closeout/round125-function-response-text-move.md)：移出owned单文本，90路径实测及输出回归通过，已由126轮安装生效。
 - [2026-11-06-closeout/round126-capsule-delivery.md](2026-11-06-closeout/round126-capsule-delivery.md)：第125轮完整桌面Capsule安装生效，实际身份及六Done快照验收。
+- [2026-11-06-closeout/round127-plugin-summary-eligibility.md](2026-11-06-closeout/round127-plugin-summary-eligibility.md)：无能力summary构造前拒绝候选，保原插件与真实能力事实，测量待完成。
