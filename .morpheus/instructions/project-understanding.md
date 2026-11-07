@@ -49,6 +49,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- ToolExecutor/Future、三种ToolExposure/ToolPayload及FunctionCallError两分类保真实执行/发现/模型响应与Fatal职责；不为薄转发或Display同形合并。log_payload优化必须连同唯一日志caller的owned转换完整归因，仅借用helper会把clone移到caller；Cow变体变化是公开Rust可观察成本，不声称仓外完全兼容。
 - code-mode内容拼接helper借用retained文本/图片URL到同步join结束，保持Unicode空白过滤但原文/顺序/重复/newline/JSON String不变；单InputText绕过helper，上游body clone、Vec与最终owned String仍在。synthetic actual-helper分配实测支持去第二层clone，不推导线上频率/端到端延迟或nested恢复E2E。
 - JsonToolOutput只存真实JSON value；独立完整库存证明原success字段恒为Some(true)，已删恒定状态/fallback，logging固定true且response payload内部metadata仍Some(true)。保Function/Custom、hook/code-mode及其它MCP实现；派生Debug少success文本与布局变化已接受，不声称metadata必序列化到provider wire或局部contract测试覆盖产品hook/恢复E2E。
 - UnifiedExecError八variant与三构造均有真实producer；tool侧SandboxDenied输出投影、其它错误Debug→RespondToModel和command侧Display诊断是不同contract。保payload、默认source None及stdin/pty/startup/运行失败时点，不为薄构造同形合并；限定NO-GO不代表全生命周期/恢复E2E覆盖。

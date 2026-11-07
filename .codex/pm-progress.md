@@ -44,14 +44,15 @@ Evidence: archive round97-disk-and-candidate.md.
   owner: owner_dev_2
   checkout: source_workspace-dev-2
   branch: audit/round114-tool-runtime-contract
-  task_type: bounded_code_health_audit
+  task_type: bounded_allocation_optimization
   depends_on: round113 installed
   files: tool-types tool_executor.rs, tool_payload.rs, function_call_error.rs and direct consumers
   base_commit: `fcf85d353`
-  status: auditing
-  next_action: complete caller/producer inventory and fixed reviewer; no edit/build yet.
-  validation: historical exact/path/responsibility gate; distinguish actual ownership reduction
-    from cosmetic forwarding and clone merely moved into caller.
+  status: harness_preparation
+  next_action: independent harness review, then PM baseline authorization; no product edit/build yet.
+  validation: owner/fixed reviewer audit GO only for full log_payload+preview
+    two-line borrowing closure. Other runtime contracts retained; round51 history
+    not reopened. PM accepts public Cow variant cost; no measured benefit yet.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
