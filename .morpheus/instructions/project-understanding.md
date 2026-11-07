@@ -1,6 +1,7 @@
 # Project Understanding
 
 ## Stable Working Rules
+- 临时Rust测量crate沿用source Cargo.lock时，generate-lockfile会重算兼容版本，不能视为保留seed；先恢复seed再offline metadata调和临时root，并审exact name/version/source/checksum子集及归一化依赖边。成功锁与实际toolchain固定供前后测量；JSON审计报告用原生list而非tuple，避免读回比较误报。
 - 当前cargo-cow hydrate仅支持整个target克隆，无profile选择；debug-only任务遇到含release的source时不执行整target hydrate，也不默认用手工复制绕过。可从空target冷构建，工具能力变化后再重新核实。
 - 代码健康选题派发前同时定点检索code-health-audit-exclusions索引及完整pm-progress-archive的路径、crate/符号与旧轮次；索引无命中不代表未审。命中已有完整NO-GO且无新consumer/职责证据时停止，只记历史门禁核对，不再次称caller-complete审计。
 - 未实例化API退休可使完整新构建与当前Capsule具有相同内容release；此时必须分别记录新候选source与实际manifest旧source。若manifest唯一差异经核为metadata，entries/launch/target及实际签名/hash一致，可收口为installed-content-equivalent，不能宣称manifest逐字相等、旧artifact来源已更新或产生了新payload。
