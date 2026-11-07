@@ -372,7 +372,7 @@ pub struct ThreadAgentRoleLoadResult {
     pub reasoning_effort: Option<ReasoningEffort>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreToolUsePayload {
     pub tool_name: HookToolName,
     pub tool_input: serde_json::Value,

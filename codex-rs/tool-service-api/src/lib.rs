@@ -13,6 +13,9 @@ use mcp_types::ToolInfo;
 use protocol::dynamic_tools::DynamicToolSpec;
 use protocol::models::ResponseInputItem;
 use protocol::protocol::EventMsg;
+pub use thread_service_api::HookToolName;
+pub use thread_service_api::PostToolUsePayload;
+pub use thread_service_api::PreToolUsePayload;
 use thread_service_api::SessionAgentJobCaller;
 use thread_service_api::SharedToolTurnDiffTracker;
 use thread_service_api::ThreadContextCapability;
@@ -111,41 +114,6 @@ pub struct ToolServiceParams<'a> {
     pub default_agent_type_description: &'a str,
 }
 
-/// Hook-facing tool names and matcher aliases.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HookToolName {
-    name: String,
-    matcher_aliases: Vec<String>,
-}
-
-impl HookToolName {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            matcher_aliases: Vec::new(),
-        }
-    }
-
-    pub fn apply_patch() -> Self {
-        Self {
-            name: "apply_patch".to_string(),
-            matcher_aliases: vec!["Write".to_string(), "Edit".to_string()],
-        }
-    }
-
-    pub fn bash() -> Self {
-        Self::new("Bash")
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn matcher_aliases(&self) -> &[String] {
-        &self.matcher_aliases
-    }
-}
-
 pub type ToolTelemetryTags = Vec<(&'static str, String)>;
 
 pub trait ErasedToolArgumentDiffConsumer: Send {
@@ -159,20 +127,6 @@ pub trait ErasedToolArgumentDiffConsumer: Send {
     fn finish(&mut self) -> Result<Option<EventMsg>, FunctionCallError> {
         Ok(None)
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PreToolUsePayload {
-    pub tool_name: HookToolName,
-    pub tool_input: serde_json::Value,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct PostToolUsePayload {
-    pub tool_name: HookToolName,
-    pub tool_use_id: String,
-    pub tool_input: serde_json::Value,
-    pub tool_response: serde_json::Value,
 }
 
 pub struct AnyToolResult {
@@ -262,4 +216,37 @@ pub trait ToolServiceApi: Send + Sync + 'static {
         &self,
         request: ToolDispatchRequest<'_>,
     ) -> ToolServiceFuture<'_, Result<ToolCallOutcome, FunctionCallError>>;
+}
+
+#[cfg(test)]
+mod hook_payload_tests {
+    use super::*;
+
+    #[test]
+    fn hook_payload_public_paths_share_type_identity_and_eq() {
+        let _: fn(HookToolName) -> thread_service_api::HookToolName = |value| value;
+        let _: fn(thread_service_api::HookToolName) -> HookToolName = |value| value;
+        let _: fn(PreToolUsePayload) -> thread_service_api::PreToolUsePayload = |value| value;
+        let _: fn(thread_service_api::PreToolUsePayload) -> PreToolUsePayload = |value| value;
+        let _: fn(PostToolUsePayload) -> thread_service_api::PostToolUsePayload = |value| value;
+        let _: fn(thread_service_api::PostToolUsePayload) -> PostToolUsePayload = |value| value;
+        fn assert_eq_trait<T: Eq>() {}
+        assert_eq_trait::<PreToolUsePayload>();
+        assert_eq_trait::<thread_service_api::PreToolUsePayload>();
+    }
+
+    #[test]
+    fn hook_tool_names_preserve_names_and_matcher_alias_order() {
+        for name in ["", " custom/tool "] {
+            let tool = HookToolName::new(name);
+            assert_eq!(tool.name(), name);
+            assert!(tool.matcher_aliases().is_empty());
+        }
+        let bash = HookToolName::bash();
+        assert_eq!(bash.name(), "Bash");
+        assert!(bash.matcher_aliases().is_empty());
+        let apply_patch = HookToolName::apply_patch();
+        assert_eq!(apply_patch.name(), "apply_patch");
+        assert_eq!(apply_patch.matcher_aliases(), &["Write", "Edit"]);
+    }
 }
