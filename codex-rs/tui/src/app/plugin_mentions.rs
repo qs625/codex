@@ -6,6 +6,7 @@
 
 use super::background_requests::request_plugin_list;
 use super::*;
+use crate::chatwidget::plugin_description;
 use app_server_protocol::PluginListResponse;
 use app_server_protocol::PluginMarketplaceEntry;
 use app_server_protocol::PluginSummary;
@@ -98,7 +99,7 @@ fn plugin_mention_entry(
     Some(PluginMentionEntry {
         config_name,
         display_name: plugin_mention_display_name(&plugin),
-        description: plugin_mention_description(&plugin),
+        description: plugin_description(&plugin),
     })
 }
 
@@ -129,19 +130,4 @@ fn plugin_mention_display_name(plugin: &PluginSummary) -> String {
         .filter(|display_name| !display_name.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| plugin.name.clone())
-}
-
-fn plugin_mention_description(plugin: &PluginSummary) -> Option<String> {
-    plugin
-        .interface
-        .as_ref()
-        .and_then(|interface| {
-            interface
-                .short_description
-                .as_deref()
-                .or(interface.long_description.as_deref())
-        })
-        .map(str::trim)
-        .filter(|description| !description.is_empty())
-        .map(str::to_string)
 }
