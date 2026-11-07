@@ -46,6 +46,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round51-authority-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: current branches; read-only
+  task_type: code_health_audit
+  depends_on: round50 installed-effective; no delivery in flight
+  files: dev1 Electron utilities; dev2 logging/telemetry adapters;
+    dev3 tool-service extension boundaries, excluding retired authorities
+  base_commit: `17f92cf78`
+  status: audit_in_progress
+  next_action: compare bounded caller/module/test evidence before authorizing
+    edits; no Cargo/cache/reviewer during audit.
+  validation: pending; real gates, diagnostics, queue/I/O and recovery retained
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
