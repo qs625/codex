@@ -48,6 +48,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- tool-types无consumer的codex-utils-string直接依赖已退休；protocol仍持真实截断/token换算消费者及string必选依赖，不重建tool-types facade或删真实string契约。ToolCall/schema/API源码不变；all-target编译25测试属性不是测试执行或恢复E2E。
 - thread-store无consumer的thiserror直接依赖已退休；真实ThreadStoreError及手写Display/Error/default source归thread-store-api，protocol等真实derive依赖仍保留。不重建concrete错误wrapper，不因依赖退休改写I/O/flush/metadata/shutdown barrier；all-target编译不是测试或恢复E2E。
 - plugin-service无consumer的transport-client直接依赖已退休；真实HTTP由注入model-service-api契约执行，transport-client-types与DiscoverablePluginInfo真实依赖保留。接受standalone未用body-compression/TLS传递feature请求收窄；lib/all-target编译不证明潜在公共压缩行为、仓外组合或最终feature集合等价，也不是HTTP/TLS/恢复E2E。
 - skill-service无消费的metrics-api/shlex直接依赖已退休；真实MetricsSink/计数与命令解析及两必选依赖由skill-service-api持有，concrete转发API不要求重复依赖。default/remote-http与源码不变；all-target default/all-features编译不是52测试执行、remote HTTP或metrics/恢复E2E。

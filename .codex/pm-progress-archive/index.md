@@ -124,3 +124,4 @@
 - [2026-11-06-closeout/round93-capsule-delivery.md](2026-11-06-closeout/round93-capsule-delivery.md)：第92轮完整Capsule安装交付与线程快照验收。
 - [2026-11-06-closeout/round94-thread-store-dependency.md](2026-11-06-closeout/round94-thread-store-dependency.md)：thread-store未消费thiserror直接依赖退休与真实错误owner保留。
 - [2026-11-06-closeout/round95-capsule-delivery.md](2026-11-06-closeout/round95-capsule-delivery.md)：第94轮完整Capsule交付及六Done线程快照验收。
+- [2026-11-06-closeout/round96-tool-types-string-dependency.md](2026-11-06-closeout/round96-tool-types-string-dependency.md)：tool-types未消费string直接依赖退休与磁盘交付前置项。

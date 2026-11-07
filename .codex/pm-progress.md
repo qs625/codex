@@ -4,7 +4,9 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第94轮thread-store未消费thiserror依赖退休，第95轮完整Capsule已安装生效。
-无待交付源码或在途restart；六Done完整快照逐字不变。
+第96轮tool-types未消费string直接依赖已merge，pending_capsule_delivery。
+磁盘10.46GiB接近10GiB停线；交付前先核容量及可再生构建产物回收，勿直接新Cargo。
+无在途restart；第95轮六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -30,19 +32,19 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round96-tool-types-string-dependency`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: current fixed dev3 branch
-  task_type: bounded_dependency_audit
-  depends_on: none
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: disk headroom recovery before complete Capsule
   files: tool-types codex-utils-string manifest/lock edge and exact target closure
   base_commit: `6c9e9650f`
-  status: auditing
-  next_action: verify actual lib/alias/macro/features and fixed reviewer advice;
-    no implementation before PM decision.
-  validation: read-only, no Cargo/metadata/fmt/cache; preserve ToolCall parsing,
-    tool schema/connector/recovery and real string utility owner.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: inventory regenerable artifacts to restore safe disk headroom,
+    then complete Capsule; installed remains28cccef4/sourcef233683c1.
+  validation: actual-diff Final PASS before Rust; all-target locked check and app
+    debug PASS. Zero tests executed; real protocol/string boundary unchanged.
+  commit: `de6f245bb97c2f6b083e63f547d70ac9c978136b`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
