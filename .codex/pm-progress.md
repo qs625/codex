@@ -54,8 +54,12 @@ Evidence: archive round97-disk-and-candidate.md.
   status: implementing
   next_action: retire 3 unused queries and sole-read private rollout_start_index
     fields/4 writes; preserve real indices, flags, rebind/checkpoint and fork facts.
-  validation: candidate GO, PM accepts public Rust and private layout costs.
-    Actual review before 8 exact tests, protocol all-target check/app debug.
+  validation: candidate GO, PM accepts public Rust method/private layout and
+    public builder size/alignment/layout observable costs; no size benefit claim.
+    Actual review before thread-history identity/2late/compaction exact tests,
+    connected protocol thread_and_turn::thread_history_ group, all-target check/app debug.
+    Protocol split history tests found unconnected before Cargo; original
+    candidate wiring claim corrected, no zero-match tests counted.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
