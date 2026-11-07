@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第151轮两未用position-only API已由第152轮完整桌面Capsule安装生效。
-当前releasef2698625，实际/候选source502b54d33；无待交付产品提交。
+当前releasef2698625，实际source502b54d33；Round155源码已合并待批量Capsule。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -51,12 +51,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round152 installed
   files: thread-history/src/lib.rs and app-server-protocol/protocol/thread_history.rs
   base_commit: `e88c26e6a`
-  status: implementing
-  next_action: retire two active_turn_id_if_explicit methods only; preserve
-    opened_explicitly state machine and all real identity/fallback consumers.
-  validation: candidate GO; PM accepted public Rust source cost for this round.
-    Fixed actual review before exact identity/protocol check/app debug.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: include low-risk getter retirement in subsequent complete Capsule.
+  validation: fixed actual/final PASS, identity exact1PASS, protocol all-target
+    check/app debug exit0; two files14 deletions, real state machine preserved.
+    Source merged, not installed-effective; evidence archived.
+  commit: `45f66c8f767c9c7b97fa4b8eb4b605dccb91aa88`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

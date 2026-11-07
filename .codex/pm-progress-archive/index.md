@@ -182,3 +182,4 @@
 - [2026-11-06-closeout/round152-capsule-delivery.md](2026-11-06-closeout/round152-capsule-delivery.md)：新完整Capsule安装生效，manifest/source/签名/hash/进程链及六Done完整快照通过。
 - [2026-11-06-closeout/round154-trace-writer-gate.md](2026-11-06-closeout/round154-trace-writer-gate.md)：writer append/context/manifest命中9/17轮真实I/O门禁，限定NO-GO，无实现验证。
 - [2026-11-06-closeout/round153-skill-config-rules.md](2026-11-06-closeout/round153-skill-config-rules.md)：raw配置/规范化规则/cache身份及metadata resolve各有真实职责，限定NO-GO，无验证。
+- [2026-11-06-closeout/round155-explicit-id-retirement.md](2026-11-06-closeout/round155-explicit-id-retirement.md)：两未用explicit-only getter退休，14行删除；identity1测试/protocol check/app debug通过，已合并待批量Capsule。
