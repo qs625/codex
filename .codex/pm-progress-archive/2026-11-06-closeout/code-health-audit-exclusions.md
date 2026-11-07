@@ -923,3 +923,10 @@ shared前缀/模块资源及全部旧断言由固定reviewer独立复核。
 
 前两项另获2/4文件实施授权，固定review先于验证。第三项仅候选，
 不将调查GO当实施授权。
+# Round85 image byte/dataURL boundary
+
+四公开API均真实消费：URL资格、标准base64、typed内存尺寸、cached Original估计
+各有唯一owner。history轻量len与Original缓存计算时点、image_ref分层拒绝、
+raw provider payload与dataURL contract不同；不为薄wrapper/三match新增组合helper。
+None缓存/锁/poison与TRACE保留。完整限定证据见round85-image-byte-boundary.md；
+无新consumer或完整能力退休证据不重开。

@@ -5,6 +5,7 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第83轮无producer图像Read错误能力净删6行，第84轮完整Capsule已安装生效。
 无待交付源码或在途restart；六Done完整快照逐字不变。
+第85轮图像bytes/dataURL验证边界限定NO-GO，固定reviewer复核已归档。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -28,21 +29,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round85-image-byte-boundary`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current fixed dev2 branch
-  task_type: bounded_read_only_audit
-  depends_on: none; round84 installed delivery complete
-  files: utils/image byte/dataURL APIs and exact callers/tests
-  base_commit: `f84531d9a`
-  status: auditing
-  next_action: verify historical gates and complete candidate ownership;
-    fixed reviewer independently checks GO/limited NO-GO evidence.
-  validation: read-only, no Rust/fmt/Cargo; preserve dataURL eligibility,
-    base64/dimension checks, caller diagnostics/cache and recovery.
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

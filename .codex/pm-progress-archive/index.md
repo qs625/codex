@@ -113,3 +113,4 @@
 - [2026-11-06-closeout/round82-capsule-delivery.md](2026-11-06-closeout/round82-capsule-delivery.md)：extension工具历史门禁及第81轮完整Capsule安装验收。
 - [2026-11-06-closeout/round83-image-read-error.md](2026-11-06-closeout/round83-image-read-error.md)：无producer图像Read错误能力及不可达匹配退休。
 - [2026-11-06-closeout/round84-capsule-delivery.md](2026-11-06-closeout/round84-capsule-delivery.md)：第83轮完整Capsule安装交付及线程快照验收。
+- [2026-11-06-closeout/round85-image-byte-boundary.md](2026-11-06-closeout/round85-image-byte-boundary.md)：图像URL资格/base64/尺寸与cached估计独立职责限定NO-GO。
