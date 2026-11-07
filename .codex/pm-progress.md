@@ -35,6 +35,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round39-evidence-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: synchronized existing branches, read-only
+  task_type: code_health_audit
+  depends_on: history exclusions and current caller evidence
+  files: new candidate closures; dev3 limited to SkillDependencies bridges
+  base_commit: `318fea934`
+  status: audit_in_progress
+  next_action: select GO only with complete retirement and net ownership benefit
+  validation: no Cargo/fmt/build/cache actions; 12GiB free
+  commit: none
+
 - id: `skill-interface-authority`
   owner: `owner_dev_3`
   checkout: source_workspace-dev-3
