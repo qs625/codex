@@ -547,3 +547,30 @@ clean，历史untracked素材保留，无源码/测试/build/cache/reviewer动�
 
 三路只读阶段tracked clean、旧素材保留，无源码/测试/build/cache/reviewer
 动作。唯一formatter簇另授权实现，其他两路idle。
+
+第二十八轮 annotation/self-command/thread-store config/review hint（721525597）：
+
+- AnnotationInputInspector新完整库存：真实structured input与model input是
+  不同审计事实；原文/null历史缺失展示、entry切换scroll/focus和Escape有
+  consumer。共享tool-inspector样式不等于内容authority重复。两markup测试
+  仅读未跑，不声称交互覆盖，NO-GO。PM抽查modelInput投影。
+- SelfCommandDialog新完整库存：快捷键、trim、缺project/busy/空输入guard
+  都有真实consumer；normalize helper已共享UI判断与提交边界。Dialog项目
+  型的局部未读字段不代表IPC producer dead，不扩大执行域。5直接tests
+  仅阅读，真实focus/键盘无动态验收，NO-GO。旧bundle拆分保留结论不重开。
+- ThreadStoreToml/ThreadStoreConfig新库存：raw serde tagged/schema型的Local{}
+  与默认化runtime的Local unit不同公开Rust形状；None补Local、InMemory
+  schema隐藏、id保持是真contract。仅移动match不减复杂度；合一需明确
+  source API迁移及serde/schema parity证据，不能当identity alias晋升。
+  四factory选择及whole Config消费者真实；unknown/missing/wrong id和已
+  删除endpoint诊断保持。不进入SQL/store I/O，NO-GO。旧未接线config_tests
+  不算覆盖；转换无专项测试，未来矩阵含schema及各backend parity。
+- review_prompts::user_facing_hint新库存：四ReviewTarget分支、Unicode chars
+  短SHA、title Some/None、Custom trim及显式hint优先真实；app-server已经
+  直接复用唯一实现，无重复formatter。仅现有commit事件断言相关，四
+  inline tests针对provider prompt不等于hint全覆盖，NO-GO。PM抽查函数。
+  thread_summary沿历史103完整退休链停止，不重开保留的metadata验证/
+  warn与两类turns通知contract，不称本轮重新caller-complete。
+
+四新职责组全NO-GO；三路tracked clean、旧素材保留，无源码/测试/build/
+cache/reviewer动作。不新增稳定规则或用户偏好，无安装交付需要。
