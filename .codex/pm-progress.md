@@ -29,6 +29,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round94-thread-store-thiserror`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current fixed dev1 branch
+  task_type: bounded_dependency_audit
+  depends_on: none
+  files: thread-store thiserror manifest/lock edge and exact target/macro closure
+  base_commit: `4601a9440`
+  status: auditing
+  next_action: prove no implicit macro/feature/target consumer with fixed reviewer;
+    PM decision before implementation.
+  validation: read-only, no Cargo/metadata/fmt/cache; preserve real store errors,
+    writer/flush/metadata/shutdown/recovery responsibilities.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
