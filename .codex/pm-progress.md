@@ -39,6 +39,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round105-capsule-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: round104 merged and independently validated
+  files: canonical complete frontend/release producer; no source edits
+  base_commit: `88c47bdb4`
+  status: building
+  next_action: full build, fresh six Done baseline, one /self restart and
+    actual manifest/source/signature/hash/process/control/snapshot verification.
+  validation: round104 two lib checks and app debug passed after actual review;
+    no tests or recovery E2E claim.
+  commit: includes `056184581`
+
 - id: `round104-invocation-metadata-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
