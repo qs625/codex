@@ -169,3 +169,4 @@
 - [2026-11-06-closeout/round138-139-dependency-ownership.md](2026-11-06-closeout/round138-139-dependency-ownership.md)：connectors tracing与network-proxy thiserror未用直接edge退休；6测试、两owner检查/app debug通过，已由140安装生效。
 - [2026-11-06-closeout/round140-capsule-delivery.md](2026-11-06-closeout/round140-capsule-delivery.md)：两项完整Capsule批量安装生效，实际manifest/签名/进程链及六Done快照通过。
 - [2026-11-06-closeout/round141-turn-metadata-visibility.md](2026-11-06-closeout/round141-turn-metadata-visibility.md)：局部visibility与解析职责NO-GO，无净职责收益，不接受公共能力损失；无实现或测试执行。
+- [2026-11-06-closeout/round143-config-test-wiring.md](2026-11-06-closeout/round143-config-test-wiring.md)：原样恢复独有Web Search loader测试接线，1+7测试及app debug通过，已Git合并，纯测试无需重启。

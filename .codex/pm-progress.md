@@ -34,30 +34,14 @@ Round97 user-prioritized disk cleanup completed,available about144GiB.
 All three idle dev Cargo targets cleaned with explicit target-dir; source and
 historical assets preserved,canonical target and installed/rollback/candidate
 Capsules untouched. Dev2 rebuilt debug cold for round98; dev3 rebuilt native
-debug0 check/app target in round139 (~4.65GiB). Dev1 ordinary target remains
-empty; round135 temporary measurement target/evidence retained separately.
+debug0 check/app target in round139 (~4.65GiB), now grows for round142 tests.
+Dev1 rebuilt native debug0/testdebug0 in round143 (~5.71GiB);
+round135 temporary measurement target/evidence retained separately.
 Git ff does not restore caches.
 Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round143-test-wiring-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: test/round143-explicit-web-search-wiring
-  task_type: restore_unique_regression_wiring
-  depends_on: round140 installed
-  files: config/src/runtime/config_tests.rs and
-    config_tests/workspace_and_profiles.rs
-  base_commit: `a89e855bd`
-  status: implementing
-  next_action: move original explicit-web-search loader test unchanged into
-    live module, fixed actual review before exact/focused tests and app debug.
-  validation: independent candidate GO; live cfg/path graph and unique
-    default false/explicit true/effective Live assertions inventoried.
-    No other monolith tests removed or connected; Round135 remains closed.
-  commit: none
 
 - id: `round142-backend-projection-discovery`
   owner: `owner_dev_3`
@@ -204,7 +188,7 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 - 第111轮安装前全部dev已同步`5867ba2fb`并idle；
   收尾纯文档提交后仅Git快进，无未归档产品改动。
-- dev1 debug cache已清；后续构建前独立评估hydrate，Git同步不恢复缓存。
+- dev1 round143 native debug0 cache约5.71GiB；Git同步不恢复或复制缓存。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
   wider chronology/DTO/drawer proposal is historical, not approved scope.
