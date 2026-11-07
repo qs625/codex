@@ -31,6 +31,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round32-shell-authority-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/tui-linked-mention-parser (read-only)
+  task_type: code_health_audit
+  depends_on: exact-body evidence and historical screening
+  files: thread-service runtime_shell_detect and shell-utils shell_detect
+  base_commit: `410f991b0`
+  status: auditing
+  next_action: verify helper dependencies and reuse boundary
+  validation: source/caller/export/tests inventory only
+  commit: none
+
+- id: `round32-migration-text-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/network-amendment-authority (read-only)
+  task_type: code_health_audit
+  depends_on: exact-body evidence and historical screening
+  files: app-server external config and external-agent-migration text helper
+  base_commit: `410f991b0`
+  status: auditing
+  next_action: verify complete equivalence without migration behavior changes
+  validation: source/caller/export/tests inventory only
+  commit: none
+
+- id: `round32-message-preview-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/network-pattern-authority (read-only)
+  task_type: code_health_audit
+  depends_on: exact-body evidence and historical screening
+  files: state extract and thread-store metadata-sync preview helper
+  base_commit: `410f991b0`
+  status: auditing
+  next_action: prove type/helper parity, preserve persistence/recovery
+  validation: source/caller/export/tests inventory only
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
