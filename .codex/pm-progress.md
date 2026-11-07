@@ -68,13 +68,16 @@ Evidence: archive round97-disk-and-candidate.md.
   files: thread-service session/events_history.rs, session/mod.rs,
     session_capability.rs, session/tests/context_and_history.rs
   base_commit: `182d59bea`
-  status: implementing
-  next_action: share response_item_id under history owner, delete capability
-    duplicate; fixed actual review before focused tests and app debug.
+  status: baseline_failure_investigation
+  next_action: preserve full four-file diff and hashes, temporarily restore exact
+    base files for one failed regression rerun, then restore and reviewer-verify.
   validation: owner/reviewer candidate GO and PM source inspection.
     Preserve eight variants, optional/empty IDs, Unknown operation, other
     variants excluded, registration/consumption ordering and locks.
     Direct table and three consumed-time regressions plus locked app debug.
+    Actual review PASS; initial test compile E0599 fixed with incremental review.
+    Retry direct table 1 passed; deferred-command test 1 failed with
+    thread manager dropped. Remaining tests/build not yet run.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
