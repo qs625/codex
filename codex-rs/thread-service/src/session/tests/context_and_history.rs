@@ -1,3 +1,137 @@
+#[test]
+fn observed_response_item_id_preserves_variant_and_borrowed_id_semantics() {
+    use protocol::models::CommandExecutionNotificationKind;
+    use protocol::models::CommandWaitStatus;
+    use protocol::models::ThreadGoalUpdateEventAction;
+    use protocol::models::ThreadGoalUpdateEventSource;
+    use protocol::models::ThreadGoalUpdateGoal;
+    use protocol::models::ThreadGoalUpdateGoalStatus;
+    use protocol::models::WorkflowRunProgressEvent;
+    use protocol::models::WorkflowRunProgressKind;
+
+    let constructors: [fn(Option<String>) -> ResponseItem; 9] = [
+        |id| ResponseItem::CommandWait {
+            id,
+            command_id: "cmd".into(),
+            status: CommandWaitStatus::Completed,
+            notification: None,
+            exit_code: None,
+            wall_time_seconds: 0.0,
+            wait_timeout_ms: 0,
+            created_at_ms: 0,
+        },
+        |id| ResponseItem::CommandWriteStdin {
+            id,
+            command_id: "cmd".into(),
+            bytes_written: 0,
+            contains_newline: false,
+            created_at_ms: 0,
+        },
+        |id| ResponseItem::CommandExecutionNotification {
+            id,
+            command_item_id: "cmd".into(),
+            kind: CommandExecutionNotificationKind::Exit,
+            message: String::new(),
+            output: None,
+            exit_code: None,
+            created_at_ms: 0,
+        },
+        |id| ResponseItem::WorkflowRunProgress {
+            id,
+            event: WorkflowRunProgressEvent {
+                run_id: "run".into(),
+                workflow_id: "workflow".into(),
+                status: serde_json::Value::Null,
+                runner_status: String::new(),
+                kind: WorkflowRunProgressKind::Started,
+                message: String::new(),
+                updated_at: 0,
+            },
+        },
+        |id| ResponseItem::EventCommandEvent {
+            id,
+            event: EventCommandEvent {
+                subscription_id: "sub".into(),
+                kind: EventCommandEventKind::Output,
+                label: None,
+                command: String::new(),
+                cwd: None,
+                line: None,
+                sequence: None,
+                exit_code: None,
+                signal: None,
+                message: None,
+                truncated: false,
+                created_at: 0,
+            },
+        },
+        |id| ResponseItem::EventDrivenTool {
+            id,
+            trigger: EventDrivenToolTrigger {
+                tool: "fs_subscribe".into(),
+                title: String::new(),
+                text: String::new(),
+            },
+        },
+        |id| ResponseItem::ThreadGoalUpdate {
+            id,
+            goal: ThreadGoalUpdateGoal {
+                thread_id: ThreadId::new(),
+                objective: String::new(),
+                status: ThreadGoalUpdateGoalStatus::Active,
+                token_budget: None,
+                tokens_used: 0,
+                time_used_seconds: 0,
+                created_at: 0,
+                updated_at: 0,
+            },
+            action: ThreadGoalUpdateEventAction::Created,
+            source: ThreadGoalUpdateEventSource::System,
+            previous_status: None,
+        },
+        |id| ResponseItem::InterAgentCommunication {
+            id,
+            communication: InterAgentCommunication::new(
+                AgentPath::root(),
+                AgentPath::root(),
+                Vec::new(),
+                String::new(),
+                InterAgentOperation::SendMessage,
+            ),
+        },
+        // ID selection deliberately includes operations excluded by display classification.
+        |id| ResponseItem::InterAgentCommunication {
+            id,
+            communication: InterAgentCommunication::new(
+                AgentPath::root(),
+                AgentPath::root(),
+                Vec::new(),
+                String::new(),
+                InterAgentOperation::Unknown,
+            ),
+        },
+    ];
+    for (variant, construct) in constructors.into_iter().enumerate() {
+        for expected in [Some("item-id"), Some(""), None] {
+            let id = expected.map(str::to_owned);
+            let pointer = id.as_deref().map(str::as_ptr);
+            let item = construct(id);
+            let actual = crate::session::response_item_id(&item);
+            assert_eq!(actual, expected, "variant {variant}");
+            assert_eq!(actual.map(str::as_ptr), pointer, "variant {variant}");
+        }
+    }
+    for id in [Some("message-id"), Some(""), None] {
+        let item = ResponseItem::Message {
+            id: id.map(str::to_owned),
+            role: "assistant".into(),
+            content: Vec::new(),
+            phase: None,
+        };
+        assert_eq!(crate::session::response_item_id(&item), None);
+    }
+}
+
 fn file_system_policy_with_unreadable_glob(turn_context: &TurnContext) -> FileSystemSandboxPolicy {
     #[allow(deprecated)]
     let mut policy = FileSystemSandboxPolicy::from_legacy_sandbox_policy_for_cwd(

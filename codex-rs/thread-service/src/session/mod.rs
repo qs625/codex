@@ -232,6 +232,7 @@ use tool_service_api::UPDATE_GOAL_TOOL_NAME;
 mod codex_runtime;
 mod config_lock;
 mod events_history;
+pub(crate) use events_history::response_item_id;
 pub(crate) use events_history::tool_facts;
 mod handlers;
 #[cfg(test)]
