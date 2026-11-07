@@ -54,28 +54,23 @@ where
 #[derive(Clone, Debug, PartialEq)]
 pub struct JsonToolOutput {
     value: JsonValue,
-    success: Option<bool>,
 }
 
 impl JsonToolOutput {
     pub fn new(value: JsonValue) -> Self {
-        Self {
-            value,
-            success: Some(true),
-        }
+        Self { value }
     }
-
 }
 
 impl ToolOutput for JsonToolOutput {
     fn success_for_logging(&self) -> bool {
-        self.success.unwrap_or(true)
+        true
     }
 
     fn to_response_item(&self, call_id: &str, payload: &ToolPayload) -> ResponseInputItem {
         let output = FunctionCallOutputPayload {
             body: FunctionCallOutputBody::Text(self.value.to_string()),
-            success: self.success,
+            success: Some(true),
         };
 
         if matches!(payload, ToolPayload::Custom { .. }) {
@@ -209,6 +204,55 @@ mod tests {
     use crate::JsonSchema;
     use crate::ResponsesApiTool;
     use protocol::models::SearchToolCallParams;
+
+    #[test]
+    fn json_tool_output_preserves_response_and_hook_contracts() {
+        let value = serde_json::json!({
+            "count": 3,
+            "items": [null, false, {"message": "nested output"}]
+        });
+        let output = JsonToolOutput::new(value.clone());
+        let output: &dyn ToolOutput = &output;
+        let expected_body = r#"{"count":3,"items":[null,false,{"message":"nested output"}]}"#;
+        let function_payload = ToolPayload::Function {
+            arguments: "{}".to_string(),
+        };
+        let custom_payload = ToolPayload::Custom {
+            input: "custom input".to_string(),
+        };
+
+        for _ in 0..2 {
+            assert!(output.success_for_logging());
+            assert_eq!(
+                output.to_response_item("function-call", &function_payload),
+                ResponseInputItem::FunctionCallOutput {
+                    call_id: "function-call".to_string(),
+                    output: FunctionCallOutputPayload {
+                        body: FunctionCallOutputBody::Text(expected_body.to_string()),
+                        success: Some(true),
+                    },
+                }
+            );
+            assert_eq!(
+                output.to_response_item("custom-call", &custom_payload),
+                ResponseInputItem::CustomToolCallOutput {
+                    call_id: "custom-call".to_string(),
+                    name: None,
+                    output: FunctionCallOutputPayload {
+                        body: FunctionCallOutputBody::Text(expected_body.to_string()),
+                        success: Some(true),
+                    },
+                }
+            );
+            for payload in [&function_payload, &custom_payload] {
+                assert_eq!(
+                    output.post_tool_use_response("hook-call", payload),
+                    Some(value.clone())
+                );
+                assert_eq!(output.code_mode_result(payload), value);
+            }
+        }
+    }
 
     #[test]
     fn tool_search_payloads_roundtrip_as_tool_search_outputs() {
