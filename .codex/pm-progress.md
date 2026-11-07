@@ -61,12 +61,12 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round160-protocol-history-orphan-test-audit`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: none, queued read-only
+  branch: current branch, read-only audit
   task_type: test_wiring_evidence_audit
   depends_on: round159 source merge
   files: protocol/thread_history/tests and actual protocol root wiring
-  base_commit: `2f20fcd691d1414a5af4d7c9ba8606d38a2d00c3`
-  status: queued
+  base_commit: `0e18805a01c9df9dcf0a420d4109d7fe08002d53`
+  status: auditing
   next_action: distinguish duplicate test copies from unique protocol assertions;
     require complete actual root reachability before proposing restore/delete.
   validation: no implementation or Cargo authorized; do not connect all orphan
