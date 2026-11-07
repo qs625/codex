@@ -2707,7 +2707,20 @@ async fn make_session_with_config_and_rx(
     mutator: impl FnOnce(&mut Config),
 ) -> anyhow::Result<(Arc<Session>, async_channel::Receiver<Event>)> {
     let codex_home = tempfile::tempdir().expect("create temp dir");
-    let mut config = build_test_config(codex_home.path()).await;
+    make_session_with_config_home_and_agent_control_and_rx(
+        codex_home.path(),
+        AgentControl::default(),
+        mutator,
+    )
+    .await
+}
+
+async fn make_session_with_config_home_and_agent_control_and_rx(
+    codex_home: &Path,
+    agent_control: AgentControl,
+    mutator: impl FnOnce(&mut Config),
+) -> anyhow::Result<(Arc<Session>, async_channel::Receiver<Event>)> {
+    let mut config = build_test_config(codex_home).await;
     mutator(&mut config);
     let config = Arc::new(config);
     let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
@@ -2815,7 +2828,7 @@ async fn make_session_with_config_and_rx(
         Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
         command_service,
         Arc::new(codex_extension_api::ExtensionRegistryBuilder::new().build()),
-        AgentControl::default(),
+        agent_control,
         Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
         /*analytics_events_client*/ None,
         Arc::new(thread_store::LocalThreadStore::new(
