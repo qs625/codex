@@ -40,6 +40,32 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round116-git-error-boundary-audit`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: audit/round116-git-errors
+  task_type: bounded_code_health_audit
+  depends_on: round115 installed
+  files: git-info/src/errors.rs and direct producers/consumers
+  base_commit: `794423c8d`
+  status: auditing
+  next_action: full history gate and caller inventory; fixed review before any edit.
+  validation: pending; preserve status/stderr/source and repository diagnostics.
+  commit: none
+
+- id: `round117-policy-parser-error-audit`
+  owner: owner_dev_3
+  checkout: source_workspace-dev-3
+  branch: audit/round117-policy-errors
+  task_type: bounded_code_health_audit
+  depends_on: round115 installed
+  files: permissions-service/src/execpolicy_parser_error.rs and direct API/parser consumers
+  base_commit: `794423c8d`
+  status: auditing
+  next_action: full history gate and conversion/location ownership inventory; fixed review.
+  validation: pending; preserve policy decisions and exact diagnostic spans/source.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
