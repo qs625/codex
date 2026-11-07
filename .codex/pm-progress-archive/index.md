@@ -107,3 +107,4 @@
 - [2026-11-06-closeout/round76-rate-limit-error.md](2026-11-06-closeout/round76-rate-limit-error.md)：无producer RateLimitError整链退休与75/76完整Capsule交付。
 - [2026-11-06-closeout/round77-sse-retirement.md](2026-11-06-closeout/round77-sse-retirement.md)：无人调用transport SSE helper、专用错误型和直接依赖退休。
 - [2026-11-06-closeout/round78-transport-retry.md](2026-11-06-closeout/round78-transport-retry.md)：真实retry API限定NO-GO与第77轮安装交付证据。
+- [2026-11-06-closeout/round79-request-convenience.md](2026-11-06-closeout/round79-request-convenience.md)：请求体便利API真实function-item/签名/HTTP消费者与薄setter限定NO-GO。
