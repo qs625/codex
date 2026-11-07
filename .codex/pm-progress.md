@@ -33,6 +33,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `network-approval-context-authority-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: audit/network-approval-context-authority
+  task_type: readonly_code_health_audit
+  depends_on: current caller/type/dependency evidence
+  files: approval network_policy, command process_manager and direct closure
+  base_commit: `49fbb98b0`
+  status: auditing
+  next_action: GO/NO-GO for duplicate projection; no implementation before authorization
+  validation: static inventory only; no Cargo/fmt/cache
+  commit: none
+
+- id: `thread-sandbox-snapshot-authority-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: audit/thread-sandbox-snapshot-authority
+  task_type: readonly_code_health_audit
+  depends_on: current caller/type/dependency evidence
+  files: thread codex, app-server thread_processor and direct closure
+  base_commit: `49fbb98b0`
+  status: auditing
+  next_action: GO/NO-GO with public API cost and authority evidence
+  validation: static inventory only; no Cargo/fmt/cache
+  commit: none
+
+- id: `content-text-projection-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: audit/content-text-projection
+  task_type: readonly_code_health_audit
+  depends_on: current caller/type/dependency evidence
+  files: compact_history, arc_monitor, realtime startup_context direct closure
+  base_commit: `49fbb98b0`
+  status: auditing
+  next_action: GO/NO-GO; preserve each text projection and recovery timing
+  validation: static inventory only; no Cargo/fmt/cache
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
