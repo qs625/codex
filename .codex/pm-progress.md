@@ -31,6 +31,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round73-telemetry-consumer-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
+  checkout: three fixed dev checkouts
+  branch: current idle branches; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: metrics-api, analytics-api, remaining session-telemetry-api methods;
+    direct impl/caller closures only
+  base_commit: `238a802e807a29bf08747ca4be5badd4175635ec`
+  status: auditing
+  next_action: prove complete retirement benefit; historical exclusions stop
+    expansion. No edits/Rust/cache/reviewer until PM GO.
+  validation: pending static evidence; preserve metrics/tags/diagnostics/timing.
+  commit: none
+
 - id: `round72-consumer-inventory`
   owner: PM
   checkout: canonical main
