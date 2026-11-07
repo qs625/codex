@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-analysis死计数/网络amendment去重已安装；runConfig/MCP两项已merge待Capsule。
+runConfig死provenance/MCP exposure authority两项已安装，无pending Capsule。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -16,43 +16,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 5ec167a6, source 310924771.
+remain included in complete signed Capsule bcb328b9, source 0fd447212.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548546, Launcher 22263,
-payload 39765, app-server 39773, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/analysis-network-authority.md`.
+counts exactly. Active /self resumes. Control 548549, Launcher 22263,
+payload 44525, app-server 44546, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/runconfig-mcp-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `retire-run-config-provenance`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/retire-run-config-provenance
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: runConfig.ts/test.ts only
-  base_commit: `06fc5a876`
-  status: pending_capsule_delivery
-  next_action: batch complete Capsule with MCP cleanup
-  validation: fixed review/49 tests/tsc/Vite/diff PASS; fallback preserved
-  commit: `04def0f61`
-
-- id: `mcp-exposure-authority`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/mcp-exposure-authority
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: mcp-service tool_exposure.rs/lib.rs/service.rs
-  base_commit: `06fc5a876`
-  status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule
-  validation: fixed review/6 tests/API check/debug PASS; no real connection
-    integration, external nominal/trait capability compatibility unknown
-  commit: `955c4c732`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -169,9 +142,11 @@ separately below. Full evidence, migration history and isolated test limitations
   fix is NOT merged. Previously merged full-history/provider binding work remains
   in main; final actual DeepSeek resume smoke is deliberately deferred.
 
-## Installed-Effective Delivery
+## Historical Installed-Effective Delivery
 
-- 当前 release `bcd6dce9…` / source `3d5675033`，两个无caller telemetry
+以下仅保留历史索引；当前安装版本以 Installed Runtime Verification 为准。
+
+- 历史 release `bcd6dce9…` / source `3d5675033`，两个无caller telemetry
   closure wrapper已删除安装，无pending Capsule。review/7tests/debug/full
   build/签名/hash/进程PASS。六Done保留，dev2基线后重启前确认回合的差异
   已按事件时间归因，不宣称六个逐字不变；无新增abort/input。
@@ -228,7 +203,7 @@ separately below. Full evidence, migration history and isolated test limitations
   204/204、MCP 6+3+2、debug/full build、签名、manifest hash、实际进程、
   renderer reload/console0、active goal 恢复及四 Done 不变均有证据：
   `pm-progress-archive/2026-11-06-closeout/code-health-batch-one.md`。
-  下列旧版本信息仅是历史证据，当前 release 以上述bcd6dce9为准。
+  下列旧版本信息仅是历史证据。
 
 - historical release `sha256:c422957fe5c60738507f8e12e701e4a1f1551272e7ae15e593336f6e764534d7`
 - historical manifest source `c999b2ace13a905118573ab2cfd435e5ef4b2288`

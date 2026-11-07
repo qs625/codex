@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Run-config/MCP authority](2026-11-06-closeout/runconfig-mcp-authority.md): dead provenance and duplicate exposure DTO/projection retired;55 tests, full signed Capsule and six Done unchanged; compatibility limits explicit.
+
 - [Analysis/network authority](2026-11-06-closeout/analysis-network-authority.md): dead counters and exact amendment mapping duplicate retired,47 tests/ENOSPC recovery/full Capsule; persistence coverage limit explicit.
 
 - [Panel projection retirement](2026-11-06-closeout/panel-projection-retirement.md): dead context breakdown/workflow global timeline retired,41 deletions/61 tests/full Capsule and six Done unchanged.
