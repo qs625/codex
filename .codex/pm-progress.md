@@ -3,6 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
+第四十五轮plugin map/environment adapter已merge，10独立tests及相关
+checks/debug通过，待完整Capsule；sticky原基线冲突与fixture恢复证据归档。
 第四十四轮config测试ownership已merge：副本退休并恢复3项merge执行，
 8tests首次PASS、config check/app debug通过，净减136行；纯测试无需Capsule。
 第四十二轮config未接线副本与TUI plugin description已merge，生产净减97行；
@@ -62,12 +64,12 @@ separately below. Full evidence, migration history and isolated test limitations
   branch: refactor/environment-request-adapter
   task_type: behavior_preserving_code_health
   depends_on: fixed Final PASS then PM Cargo window
-  files: request_processors parent, turn processor, thread ops/start; separate sticky test fixture follow-up
+  files: request_processors parent, turn processor, thread ops/start; separate sticky fixture
   base_commit: `916751170`
-  status: validation_in_progress
-  next_action: independent reviewed fixture isolation, rerun only sticky filter; finish app debug
-  validation: 4tests PASS; sticky failed identically on base916751170 (root path collision); original logs retained, 60GiB free
-  commit: `816253ec0` pending PM acceptance; fixture follow-up separate commit
+  status: merged_pending_capsule_delivery
+  next_action: full Capsule batch with plugin config reader
+  validation: complete review; final5tests/app debug PASS; 3fail logs retained and baseline confirmed, fixture home isolated
+  commit: `816253ec0` + `25badb092` merged; pending_capsule_delivery
 
 - id: `workspace-plugin-gate-wrapper`
   owner: `owner_dev_3`
@@ -78,7 +80,7 @@ separately below. Full evidence, migration history and isolated test limitations
   files: request_processors parent, catalog/apps/plugins
   base_commit: `746d7a1a7`
   status: queued_not_authorized
-  next_action: after shared parent is free, PM issues implementation brief
+  next_action: parent now merged/free; next tranche refresh baseline then PM issues brief
   validation: audit GO; async query/cache/fail-open preserved; warning target merge cost explicit
   commit: none
 

@@ -22,14 +22,36 @@ check,debug}.log。无expected调整，不称完整插件加载/缓存/日志E2E
 
 验证后df接近10GiB，PM仅清idle dev1 debug profile重新腾出容量；
 代码已提交合并，原验证日志/用户素材/release/运行Capsule保留。
-原日志/tmp/round45-dev1-debug-cache-clean.log；后续该checkout构建需
+clean报告174326files/56.7GiB，df约10→64GiB，原日志
+/tmp/round45-dev1-debug-cache-clean.log；后续该checkout构建需
 先评估cache恢复，不因Git同步自动hydrate。
 
 ## Environment adapter
 
-owner_dev_2四文件完整review PASS，生产约净减20行，inline tests92行；
-验证结果与提交待补录。父private helper持完整转换+runtime校验，删两
+owner_dev_2 commit816253ec029d64aee22c9c110467236ea2822363与独立fixture
+commit25badb092均已Git merge；四生产文件114+/44-，生产净减18行，
+inline tests88行。第五文件fixture13+/15-。完整及格式增量review PASS。
+父private helper持完整转换+runtime校验，删两
 impl方法，caller原位直调。None/Some empty不同、字段move顺序重复及
 JSONRPC code/message/data保持；不触runtime决策/真实gate和恢复。
 
-当前installed仍ceb19d1d/source48e1869b8；本批后端交付状态待收口。
+inline2、thread unknown-environment1、turn unknown-environment1 PASS。
+sticky原用例第二thread/start撞同/workspace根身份，改动分支与同checkout
+detach916751170基线各实际失败一次，错误code/message/阶段相同；保留
+两日志，不算PASS。回实现分支app debug PASS34.81s。固定review后仅
+每case新进程的首次fixture修复仍失败：共享home persisted thread占根。
+PM纠正此前home可共享判断，再授权每case独立home+进程，保workspace/
+mock server/五case与全部断言；固定reviewer完整复审PASS，最后仅sticky
+重跑1PASS（包含全部5case），compile18.01s/test14.29s。原4PASS/app debug
+未重复。最终必要矩阵5独立tests PASS，不修改产品唯一性gate。
+三份原失败日志/tmp/morpheus-round45-dev2-
+{turn_start_resolves_sticky_thread_local_environment_and_turn_overrides,
+sticky-baseline-916751170,sticky-isolated}.log保留。无golden/expected放宽。
+成功日志/tmp/morpheus-round45-dev2-{inline,thread-start,
+turn_start_rejects_unknown_environment_before_starting_turn,app-debug,
+sticky-isolated-home}.log。不是跨case持久化共存/恢复E2E。
+
+两项合计10独立tests，相关checks/debug通过。后端低风险共享已merge，
+pending_capsule_delivery，当前installed仍ceb19d1d/source48e1869b8。
+workspace gate候选等新baseline再另授权，不能视作已实施。稳定规则更新，
+无新用户偏好，agent规则无需变更。

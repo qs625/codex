@@ -46,6 +46,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Thread/turn environment请求适配由app-server request_processors父private helper持完整转换与NativeThreadEnvironmentRuntime校验编排；None跳过、Some空仍校验一次、顺序重复及JSONRPC错误保持，caller时点不动。sticky环境测试每case隔离runtime home/进程，避免live及persisted根agent身份冲突；不能为测试放宽产品path唯一性gate。
 - 已解析user TOML的plugins map转换由plugin-service::loader唯一持有，manager保public stack wrapper与原采样时点。失败仍整map空、同消息WARN一次；共享后warning target/source归loader，不能称元数据完全不变，也不合并home I/O或逐项容错。
 - Config state测试仅由config-state已接线文件持有，config旧orphan state_tests已退休；config merge_tests则保真实cfg接线，承担shared算法之外的ConfigToml/MemoriesToml typed decode断言。不能因同文或reexport删除独有断言，也不向底层config-state引入typed config依赖。
 - TUI同nominal PluginSummary的short/long description投影由chatwidget既有plugin_description唯一持有，app经crate内reexport复用。先or再trim，Some空short遮挡long及Unicode trim保持；eligibility/PluginId/status/padding和别型description职责不合并。
