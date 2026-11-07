@@ -1,28 +1,15 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use async_channel::Sender;
 use codex_auth_types::RequestAuthSnapshot;
 use exec_server_api::ExecEnvironment;
-use mcp_service_api::McpConnectionRuntimeFactory;
-use mcp_service_api::McpConnectionRuntimeStart;
-use mcp_service_api::McpConnectionRuntimeStartRequest;
 use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::McpRuntimeEnvironmentParams;
 use mcp_service_api::SharedMcpAuthHeaderProvider;
 use mcp_service_api::StaticMcpAuthHeaderProvider;
 use mcp_types::CodexAppsAuthContext;
-use mcp_types::CodexAppsToolsCacheKey;
-use mcp_types::EffectiveMcpServer;
-use mcp_types::ElicitationReviewerHandle;
 use mcp_types::McpAuthStatusEntry;
-use mcp_types::McpClientElicitationSupport;
-use mcp_types::ToolPluginProvenance;
 use model_service_api::auth_provider_from_auth_snapshot;
-use protocol::models::PermissionProfile;
-use protocol::protocol::AskForApproval;
-use protocol::protocol::Event;
 
 mod app_tools;
 mod codex_apps;
@@ -148,24 +135,6 @@ pub use tool_call_metadata::lookup_mcp_tool_metadata;
 pub use tool_exposure::DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD;
 pub use tool_exposure::build_mcp_tool_exposure;
 
-pub struct McpConnectionStartParams {
-    pub mcp_servers: HashMap<String, EffectiveMcpServer>,
-    pub store_mode: codex_config_types::OAuthCredentialsStoreMode,
-    pub auth_entries: HashMap<String, McpAuthStatusEntry>,
-    pub approval_policy: codex_config_types::Constrained<AskForApproval>,
-    pub submit_id: String,
-    pub tx_event: Sender<Event>,
-    pub initial_permission_profile: PermissionProfile,
-    pub runtime_environment: McpRuntimeEnvironment,
-    pub codex_home: PathBuf,
-    pub codex_apps_tools_cache_key: CodexAppsToolsCacheKey,
-    pub host_owned_codex_apps_enabled: bool,
-    pub client_elicitation_support: McpClientElicitationSupport,
-    pub tool_plugin_provenance: ToolPluginProvenance,
-    pub codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
-    pub elicitation_reviewer: Option<ElicitationReviewerHandle>,
-}
-
 pub fn codex_apps_auth_provider(
     auth: Option<&RequestAuthSnapshot>,
 ) -> Option<SharedMcpAuthHeaderProvider> {
@@ -196,46 +165,4 @@ pub fn mcp_runtime_environment(
         remote_http_client: environment.get_http_client(),
         fallback_cwd,
     })
-}
-
-pub async fn start_mcp_connection_runtime(
-    factory: &dyn McpConnectionRuntimeFactory,
-    params: McpConnectionStartParams,
-) -> McpConnectionRuntimeStart {
-    let McpConnectionStartParams {
-        mcp_servers,
-        store_mode,
-        auth_entries,
-        approval_policy,
-        submit_id,
-        tx_event,
-        initial_permission_profile,
-        runtime_environment,
-        codex_home,
-        codex_apps_tools_cache_key,
-        host_owned_codex_apps_enabled,
-        client_elicitation_support,
-        tool_plugin_provenance,
-        codex_apps_auth_provider,
-        elicitation_reviewer,
-    } = params;
-    factory
-        .start(McpConnectionRuntimeStartRequest {
-            mcp_servers,
-            store_mode,
-            auth_entries,
-            approval_policy,
-            submit_id,
-            tx_event,
-            initial_permission_profile,
-            runtime_environment,
-            codex_home,
-            codex_apps_tools_cache_key,
-            host_owned_codex_apps_enabled,
-            client_elicitation_support,
-            tool_plugin_provenance,
-            codex_apps_auth_provider,
-            elicitation_reviewer,
-        })
-        .await
 }
