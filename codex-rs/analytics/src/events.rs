@@ -31,7 +31,6 @@ use protocol::protocol::GuardianAssessmentOutcome;
 use protocol::protocol::GuardianCommandSource;
 use protocol::protocol::GuardianRiskLevel;
 use protocol::protocol::GuardianUserAuthorization;
-use protocol::protocol::HookEventName;
 use protocol::protocol::HookRunStatus;
 use protocol::protocol::HookSource;
 use protocol::protocol::SubAgentSource;
@@ -975,22 +974,9 @@ pub(crate) fn codex_hook_run_metadata(
         thread_id: Some(tracking.thread_id.clone()),
         turn_id: Some(tracking.turn_id.clone()),
         model_slug: Some(tracking.model_slug.clone()),
-        hook_name: Some(analytics_hook_event_name(hook.event_name).to_owned()),
+        hook_name: Some(hook.event_name.as_pascal_case().to_owned()),
         hook_source: Some(analytics_hook_source(hook.hook_source)),
         status: Some(analytics_hook_status(hook.status)),
-    }
-}
-
-fn analytics_hook_event_name(event_name: HookEventName) -> &'static str {
-    match event_name {
-        HookEventName::PreToolUse => "PreToolUse",
-        HookEventName::PermissionRequest => "PermissionRequest",
-        HookEventName::PostToolUse => "PostToolUse",
-        HookEventName::PreCompact => "PreCompact",
-        HookEventName::PostCompact => "PostCompact",
-        HookEventName::SessionStart => "SessionStart",
-        HookEventName::UserPromptSubmit => "UserPromptSubmit",
-        HookEventName::Stop => "Stop",
     }
 }
 

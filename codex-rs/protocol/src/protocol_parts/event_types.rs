@@ -250,6 +250,56 @@ pub enum HookEventName {
     Stop,
 }
 
+impl HookEventName {
+    /// Returns the PascalCase label used in hook displays and analytics.
+    pub const fn as_pascal_case(self) -> &'static str {
+        match self {
+            Self::PreToolUse => "PreToolUse",
+            Self::PermissionRequest => "PermissionRequest",
+            Self::PostToolUse => "PostToolUse",
+            Self::PreCompact => "PreCompact",
+            Self::PostCompact => "PostCompact",
+            Self::SessionStart => "SessionStart",
+            Self::UserPromptSubmit => "UserPromptSubmit",
+            Self::Stop => "Stop",
+        }
+    }
+}
+
+#[cfg(test)]
+mod hook_event_name_label_tests {
+    use super::HookEventName;
+
+    #[test]
+    fn pascal_case_labels_preserve_snake_case_wire_names() {
+        for (event, label, wire_name) in [
+            (HookEventName::PreToolUse, "PreToolUse", "pre_tool_use"),
+            (
+                HookEventName::PermissionRequest,
+                "PermissionRequest",
+                "permission_request",
+            ),
+            (HookEventName::PostToolUse, "PostToolUse", "post_tool_use"),
+            (HookEventName::PreCompact, "PreCompact", "pre_compact"),
+            (HookEventName::PostCompact, "PostCompact", "post_compact"),
+            (HookEventName::SessionStart, "SessionStart", "session_start"),
+            (
+                HookEventName::UserPromptSubmit,
+                "UserPromptSubmit",
+                "user_prompt_submit",
+            ),
+            (HookEventName::Stop, "Stop", "stop"),
+        ] {
+            assert_eq!(event.as_pascal_case(), label);
+            assert_eq!(serde_json::to_value(event).unwrap(), wire_name);
+            assert_eq!(
+                serde_json::from_value::<HookEventName>(serde_json::json!(wire_name)).unwrap(),
+                event,
+            );
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum HookHandlerType {
