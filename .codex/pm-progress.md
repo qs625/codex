@@ -4,7 +4,8 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第60轮完整Capsule交付已收口，当前无在途restart。
-第61轮仅MCP connector旧包装进入实现；model/telemetry与hook/metric
+第61轮MCP connector旧包装已merge，净减47行，6tests及app debug通过，
+低风险pending_capsule_delivery；model/telemetry与hook/metric
 限定NO-GO，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -28,21 +29,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round61-boundary-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev1/dev2/dev3
-  branch: existing clean owner branches
-  task_type: code_health_audit
-  depends_on: none; round60 delivery complete
-  files: model/session telemetry; MCP/connectors; thread/tool API adapters
-  base_commit: `8910dea72`
-  status: dev1_no_go_dev2_implementation_dev3_auditing
-  next_action: dev2 retire two MCP connector options wrappers in connectors.rs/lib.rs;
-    fixed review before validation; dev3 finish independent audit.
-    Preserve real provider/auth/approval/recovery boundaries.
-  validation: dev1 limited telemetry NO-GO; dev2 caller/reexport/test closure
-    reviewed by PM, two public API removals accepted; no Cargo yet.
-  commit: none
+- id: `round61-connector-wrapper-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
+  files: mcp-service/src/connectors.rs, src/lib.rs
+  base_commit: `7cf5a1d77`
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk wrapper retirement into next complete Capsule;
+    currently installed e824211a/source7d1f80a17.
+  validation: fixed review PASS; 6tests/app debug PASS; initial fmt baseline
+    import failure reproduced, reorder_imports=false check PASS without edits.
+  commit: `3c22561122f0ca423c8bb0b471050a5dec04c801`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

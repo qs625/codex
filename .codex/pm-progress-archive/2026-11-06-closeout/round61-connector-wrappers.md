@@ -18,7 +18,27 @@ with_environment_provider，保false/await?/connectors投影。
 不移动其实现。真实app-server/TUI直接环境入口保持。
 接受两个仓外Rust源码API路径删除成本，不承诺future布局或栈帧不变。
 6项inline connector测试不等于OAuth/HTTP/ready故障E2E。
-实现、review与验证证据待收。
+实现commit `3c22561122f0ca423c8bb0b471050a5dec04c801` 已Git merge。
+严格两文件+1/-48净减47；真实environment函数定义至文件末尾与base
+逐字节不变。固定reviewer完整静态Final PASS先于Rust验证，PM复核diff。
+无新测试/抽象/deps/schema；无新用户偏好，agent规则无需修改。
+
+初次fmt check失败，原log `/tmp/round61-dev2-fmt.log` 保留；
+base stdin check同样imports排序Diff，与首轮所有+/-行完全一致。
+stdin exit0仍有Diff，不算baseline PASS。base lib无Diff。
+经PM明确授权reorder_imports=false/skip_children两文件check PASS，
+无格式写入；未改baseline排序，不称首轮fmt通过。
+对应日志`fmt-base-connectors.log`、`fmt-base-lib.log`、
+`fmt-no-import-reorder.log`均使用`/tmp/round61-dev2-`前缀。
+
+Cargo CARGO_INCREMENTAL=0，`mcp-service --lib connectors::tests`实际
+6PASS/0failed/143filtered（compile43.74s/test0.32s），app-server debug
+PASS47.14s；日志同前缀`connectors-tests.log`、`app-debug.log`。
+git diff --check PASS，磁盘43→42GiB；无Cargo失败/重跑/扩suite/cache/CLI。
+stable imports_granularity、既有linker compact unwind与proc-macro-error2
+future-incompat warnings保留。窗口已释放。
+本项低风险待下一完整Capsule；当前installed e824211a/source7d1f80a17，
+不称当前artifact已含本轮删除。稳定ownership规则已写project-understanding。
 
 dev3限定NO-GO，固定reviewer独立判断核验通过，零运行测试。
 ThreadContextCapability两个hook方法/Outcome虽仅声明和Session实现，
