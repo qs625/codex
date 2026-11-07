@@ -7,8 +7,8 @@ duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
 第三十一轮network pattern已完整Capsule安装；
 TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
-第三十二轮shell/preview/migration已完整Capsule安装，无pending交付；
-240项相关tests、三owner debug及canonical完整构建通过。
+第三十三轮ToolName/plugin collector已完整Capsule安装，无pending交付；
+37项相关tests、两owner debug及canonical完整构建通过。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -22,42 +22,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 27a532d5, source 52be719bc.
+remain included in complete signed Capsule a8cb04df, source ae75991ce.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548564, Launcher 22263,
-payload 74136, app-server 74144, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/shell-preview-migration-authority.md`.
+counts exactly. Active /self resumes. Control 548567, Launcher 22263,
+payload 80716, app-server 80726, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/tool-name-plugin-collector-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `tool-name-flat-projection`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/tool-name-flat-projection
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer Final PASS received
-  files: protocol tool_name, thread memory/util, tool output/extension
-  base_commit: `7c9312069`
-  status: merged_pending_capsule_delivery
-  next_action: batch complete Capsule with collector after its validation
-  validation: reviewer Final PASS; 4 tests PASS (contract includes 9 inputs), focused fmt and app-server debug PASS; no event/metric E2E claim
-  commit: `d419d39df8` merged; pending_capsule_delivery
-
-- id: `plugin-mention-collector-authority`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/plugin-mention-collector-authority
-  task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer Final PASS received; dev1 window released
-  files: skill API injection/export, thread mentions/module, plugin mentions
-  base_commit: `7c9312069`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule and installed acceptance with ToolName
-  validation: reviewer Final PASS; API24/plugin9 tests, thread check and app-server debug PASS; baseline fmt differences retained
-  commit: `c534d1c16` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

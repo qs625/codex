@@ -53,4 +53,16 @@ control 未引用的 incoming staging 副本，各约463MiB：
 
 ## 安装
 
-待完整 canonical Capsule；当前 installed 仍 27a532d5/source52be719bc。
+完整 canonical producer PASS，source `ae75991ce487535978d963fcf8cbb2cee9012089`。
+release `sha256:a8cb04dfcde122a9efe872dc71b7fdbe2458e20fad4796444bc19e2e5ffd51d5`。
+候选与安装 artifacts 的 deep strict codesign 均 PASS；manifest app-server
+SHA256 `d31e9a488fa6f5cc29fa229f52470242b59074f83733c805210ee69b15755f8a`
+与实际文件一致，entrypoint 为完整 Runtime app。
+
+一次 request_runtime_restart 返回 aborted（交接），客户端重启后 /self 正常恢复。
+control548567，Launcher22263 → payload80716 → app-server80726，实际路径指向
+a8cb04df，selected/externalCurrent 一致，lastDiagnostic null。
+六 owner/reviewer 完整 snapshot（包括 Completed 内容与 task_started/user_message/
+turn_aborted counts）前后严格相等。基线在所有 owner receipt 结束后采集。
+证据 `/tmp/morpheus-tool-name-plugin-collector-{capsule,before,after,control}.json`
+及 `processes.txt`。本轮 installed-effective，无未交付产品差距。
