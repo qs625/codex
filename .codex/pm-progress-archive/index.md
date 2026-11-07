@@ -1,6 +1,6 @@
 # PM Progress Archive Index
 
-- [Chat sidebar aggregate retirement](2026-11-06-closeout/chat-sidebar-aggregate.md): 173 pure deletions, focused coverage green and 12 baseline-matched full-suite failures; pending Capsule delivery.
+- [Chat sidebar aggregate retirement](2026-11-06-closeout/chat-sidebar-aggregate.md): 173 pure deletions, focused coverage green and 12 baseline-matched full-suite failures; complete signed Capsule installed, six Done unchanged.
 
 - [Run-config/MCP authority](2026-11-06-closeout/runconfig-mcp-authority.md): dead provenance and duplicate exposure DTO/projection retired;55 tests, full signed Capsule and six Done unchanged; compatibility limits explicit.
 

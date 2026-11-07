@@ -3,8 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-runConfig死provenance/MCP exposure authority已安装；Chat aggregate退休已merge，
-低风险清理pending_capsule_delivery，尚未安装。
+Chat aggregate退休已完整Capsule安装，无pending交付。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -17,31 +16,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule bcb328b9, source 0fd447212.
+remain included in complete signed Capsule 7e30a397, source 14fb26cb7.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548549, Launcher 22263,
-payload 44525, app-server 44546, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/runconfig-mcp-authority.md`.
+counts exactly. Active /self resumes. Control 548552, Launcher 22263,
+payload 47440, app-server 47538, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/chat-sidebar-aggregate.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `retire-chat-sidebar-aggregate`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/retire-chat-sidebar-aggregate
-  task_type: behavior_preserving_code_health
-  depends_on: fixed independent reviewer PASS before validation
-  files: thread.ts/types.ts/thread.test.ts/Panels.test.tsx
-  base_commit: `731559766`
-  status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule; owner/dev sync at closeout
-  validation: fixed review PASS; thread focused77/Panels19/AgentTree11 PASS;
-    tsc/Vite PASS. Full suite12 failures match isolated base; negative project
-    max lacks independent test; no actual App click smoke.
-  commit: `bb13de356`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -160,7 +144,8 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-前轮55项focused tests及完整安装验收通过；Chat清理尚待批量Capsule。
+Chat清理已安装；107项相关聚焦测试、tsc/Vite及完整安装验收通过。
+完整suite12个基线一致失败与覆盖限制见本批归档，不称全套绿。
 历史交付详见 archive index，各批次原始证据保留在对应归档。
 
 ## Checkout and Asset Safety
