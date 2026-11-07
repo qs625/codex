@@ -58,20 +58,6 @@ Evidence: archive round97-disk-and-candidate.md.
   validation: no source/Cargo/cache edits authorized; preserve assets.
   commit: none
 
-- id: `round150-store-rollout-discovery`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: bounded_code_health_audit
-  depends_on: round145 installed, round147 test-only merged
-  files: thread-store/rollout local API or projection, to be selected
-  base_commit: `4cb6930ec`
-  status: auditing
-  next_action: establish real closure without moving I/O/flush/error/barrier
-    responsibilities; historical gates and fixed reviewer challenge.
-  validation: read-only, no Cargo/metadata/cache operations.
-  commit: none
-
 - id: `round151-protocol-history-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
