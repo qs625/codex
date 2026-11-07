@@ -31,21 +31,6 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round73-telemetry-consumer-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
-  checkout: three fixed dev checkouts
-  branch: current idle branches; read-only
-  task_type: bounded_code_health_audit
-  depends_on: none
-  files: metrics-api, analytics-api, remaining session-telemetry-api methods;
-    direct impl/caller closures only
-  base_commit: `238a802e807a29bf08747ca4be5badd4175635ec`
-  status: auditing
-  next_action: prove complete retirement benefit; historical exclusions stop
-    expansion. No edits/Rust/cache/reviewer until PM GO.
-  validation: pending static evidence; preserve metrics/tags/diagnostics/timing.
-  commit: none
-
 - id: `round72-consumer-inventory`
   owner: PM
   checkout: canonical main
@@ -55,7 +40,7 @@ separately below. Full evidence, migration history and isolated test limitations
   files: session-telemetry-api/lib, otel/lib, otel/events/session_telemetry
   base_commit: `981550278d4633ddb8c67ba02739e33e37cf0fee`
   status: merged_pending_capsule_delivery
-  next_action: batch low-risk unused API retirement into next complete Capsule;
+  next_action: PM producing complete Capsule after round73 NO-GO audit;
     installed remains4c72a606/source9cb7c65c7; owners idle.
   validation: fixed review before Rust; two-lib check,7 focused tests,app debug
     PASS; pure deletion48; root ToolDecisionSource reexport retained.

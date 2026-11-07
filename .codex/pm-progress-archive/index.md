@@ -101,3 +101,4 @@
 - [2026-11-06-closeout/round70-projection-audit.md](2026-11-06-closeout/round70-projection-audit.md)：三个薄构造/独立wire边界限定NO-GO与envelope私有投影共享。
 - [2026-11-06-closeout/round71-adapter-audit.md](2026-11-06-closeout/round71-adapter-audit.md)：transport queue构造、local writer错误与barrier、Bedrock中立适配三项限定NO-GO。
 - [2026-11-06-closeout/round72-consumer-inventory.md](2026-11-06-closeout/round72-consumer-inventory.md)：files历史门禁、frontend限定库存与无caller tool_decision整链退休。
+- [2026-11-06-closeout/round73-telemetry-audit.md](2026-11-06-closeout/round73-telemetry-audit.md)：metrics历史门禁、SSE完成/失败与analytics真实consumer限定NO-GO。
