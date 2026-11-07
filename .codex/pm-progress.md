@@ -29,6 +29,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round96-tool-types-string-dependency`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current fixed dev3 branch
+  task_type: bounded_dependency_audit
+  depends_on: none
+  files: tool-types codex-utils-string manifest/lock edge and exact target closure
+  base_commit: `6c9e9650f`
+  status: auditing
+  next_action: verify actual lib/alias/macro/features and fixed reviewer advice;
+    no implementation before PM decision.
+  validation: read-only, no Cargo/metadata/fmt/cache; preserve ToolCall parsing,
+    tool schema/connector/recovery and real string utility owner.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
