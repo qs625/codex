@@ -54,12 +54,12 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: round48 closed; precise caller inventory and fixed review
   files: mcp-service tool_call_flow.rs, lib.rs, service.rs
   base_commit: `8f61cbbbd`
-  status: implementation_authorized
-  next_action: reuse API outcome type, retain old public reexport, delete
-    concrete DTO and service field mapping; review before validation window.
-  validation: pending; flow skip tests plus type identity and app debug planned;
-    Approved stage, errors/auth/approval/events/async boundaries unchanged.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk production type consolidation into next complete
+    Capsule; current installed remains4c595aec/source d4ada65b6.
+  validation: complete and format-incremental review PASS; flow3tests,
+    fmt-fixed/app debug PASS; initial fmt failure retained in mcp-call-outcome archive.
+  commit: `4012fadf5` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
