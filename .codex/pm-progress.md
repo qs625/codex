@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round109-unified-exec-error-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: fixed dev3; read-only
+  task_type: bounded_error_contract_audit
+  depends_on: round108 delivery closed
+  files: command-service-api/src/unified_exec_error.rs exact error closure
+  base_commit: `60a0b933c`
+  status: auditing
+  next_action: full history gate and producer/consumer/diagnostic/test inventory;
+    fixed reviewer GO/NO-GO before any implementation decision.
+  validation: no edits/Rust/cache; retain process/stdin/sandbox typed boundaries,
+    output and recovery; no syntax-only constructor substitution.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
