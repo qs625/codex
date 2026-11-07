@@ -11,7 +11,13 @@ owner_dev，五文件，sandboxing-api持唯一SandboxOverride与纯helper；
 保Skip true→denied-read guard→RequireEscalated顺序；测试是1项24组合，
 含Forbidden纯helper输出但真实caller提前拒绝Forbidden，不能把纯选择
 当执行授权。原审批/首次执行/select_initial/managed-network/retry不动。
-等待auth窗口结束后验证API矩阵、两consumer check及app-server debug。
+API矩阵1test/24inputs、codex-tool-service/command-service checks及app-server
+debug全部CARGO_INCREMENTAL=0串行PASS。五文件focused fmt含baseline
+imports/exports排序，HEAD原文件同check复现；本轮两use移位后复审Final
+PASS再Cargo，该文件focused fmt PASS，不称整体fmt绿。日志
+`/tmp/sandbox-first-attempt-{fmt,fmt-corrected,api-test,tool-check,command-check,
+debug-build}.log`及baseline目录。df45→44GiB，无cache清理。
+提交`8e99065004fd4dc7df0283f541e6f4bf9c447227`已Git merge。
 
 ## Login provider auth
 
@@ -52,4 +58,5 @@ fmt-final,login,provider,standalone,provider-retry,runtime,prepared,build}.log`�
 
 ## 交付
 
-尚未验证完成/提交/merge/安装；当前installed3aa4e711/source26b8169d2。
+两项已merge，31 tests及两debug通过；待完整Capsule。
+当前installed3aa4e711/source26b8169d2。

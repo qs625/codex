@@ -42,10 +42,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent reviewer Final PASS then PM Cargo window
   files: sandboxing API, tool/command support and direct callers
   base_commit: `b0b262f13`
-  status: validating_exclusive_cargo_window
-  next_action: literal matrix/consumer checks/debug, then owner commit
-  validation: fixed reviewer Final PASS; 1 test with24 literal combinations pending; no safety E2E claim
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule with login cleanup
+  validation: fixed reviewer complete/incremental Final PASS; 1test/24 inputs, two consumer checks and app-server debug PASS; baseline fmt limits retained
+  commit: `8e9906500` merged; pending_capsule_delivery
 
 - id: `login-provider-auth-authority`
   owner: `owner_dev_2`
