@@ -44,6 +44,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- McpToolExposure由mcp-service-api唯一定义，mcp-service保旧公开re-export并由builder直接返回该型；阈值、Apps/Computer Use、去重与deferred Option语义仍在原曝光owner，不重建同形DTO/逐字段转接。
+- RunConfigDisplaySummary只返回实际消费的labels和selection；未读provenance已退休。provider-null、远端availability/current-only fallback、selection同步与Apply gate不据此改变。
 - ExecPolicyNetworkRuleAmendment及protocol/action/justification映射由approval-service-api唯一定义，service network_policy保公开re-export；显式host来源、真实host校验/锁/网络effect/持久化调用顺序均保持，不重建测试专用规则副本。
 - Thread analysis只保实际消费的单monitor事件计数与changed-file facts；旧无人读取global monitors.eventCount和updateCount累计已退休。RightPanel显示域计数、eventsByTool归因、文件lastSeenOrder/去重不据此改变。
 - Context usage renderer只输出实际消费的categories/budget/skills/trend，旧恒空analysis.toolBreakdown已退休；后端raw toolBreakdown仍驱动categories。Workflow panel消费每run timeline，旧无人读取的panel-global timeline及records副本已删除；per-run排序/10条上限保持。

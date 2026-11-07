@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-analysis死计数/网络amendment去重已安装，无待交付产品代码。
+analysis死计数/网络amendment去重已安装；runConfig/MCP两项已merge待Capsule。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -48,11 +48,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: mcp-service tool_exposure.rs/lib.rs/service.rs
   base_commit: `06fc5a876`
-  status: implementing_review
-  next_action: API unique DTO, preserve service paths and delete identity projection
-  validation: fixed review then exposure/identity tests/API check/debug app-server;
-    no exposure/filter/connection strategy changes; disk check before Cargo
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule
+  validation: fixed review/6 tests/API check/debug PASS; no real connection
+    integration, external nominal/trait capability compatibility unknown
+  commit: `955c4c732`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
