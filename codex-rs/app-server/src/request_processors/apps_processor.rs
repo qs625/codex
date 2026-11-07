@@ -76,8 +76,7 @@ impl AppsRequestProcessor {
             }));
         }
 
-        if !self
-            .workspace_codex_plugins_enabled(&config, auth.as_ref())
+        if !workspace_codex_plugins_enabled(&config, auth.as_ref(), &self.workspace_settings_cache)
             .await
         {
             return Ok(Some(AppsListResponse {
@@ -217,28 +216,6 @@ impl AppsRequestProcessor {
 
             if let Some(response) = load_state.final_response(&config, start, limit)? {
                 return Ok(response);
-            }
-        }
-    }
-
-    async fn workspace_codex_plugins_enabled(
-        &self,
-        config: &Config,
-        auth: Option<&CodexAuth>,
-    ) -> bool {
-        match workspace_settings::codex_plugins_enabled_for_workspace(
-            &chatgpt_config_from_core(config),
-            auth,
-            Some(&self.workspace_settings_cache),
-        )
-        .await
-        {
-            Ok(enabled) => enabled,
-            Err(err) => {
-                warn!(
-                    "failed to fetch workspace Codex plugins setting; allowing Codex plugins: {err:#}"
-                );
-                true
             }
         }
     }

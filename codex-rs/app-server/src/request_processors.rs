@@ -2589,5 +2589,126 @@ mod build_api_turns_from_rollout_items_tests {
         );
     }
 }
+async fn workspace_codex_plugins_enabled(
+    config: &Config,
+    auth: Option<&CodexAuth>,
+    cache: &workspace_settings::WorkspaceSettingsCache,
+) -> bool {
+    match workspace_settings::codex_plugins_enabled_for_workspace(
+        &chatgpt_config_from_core(config),
+        auth,
+        Some(cache),
+    )
+    .await
+    {
+        Ok(enabled) => enabled,
+        Err(err) => {
+            warn!(
+                "failed to fetch workspace Codex plugins setting; allowing Codex plugins: {err:#}"
+            );
+            true
+        }
+    }
+}
+
 #[cfg(test)]
 use protocol::error::Result as CodexResult;
+
+#[cfg(test)]
+mod workspace_plugin_gate_tests {
+    use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use codex_login::AuthCredentialsStoreMode;
+    use codex_login::AuthDotJson;
+    use codex_login::TokenData;
+    use codex_login::token_data::parse_chatgpt_jwt_claims;
+    use thread_service::config::ConfigBuilder;
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
+    use wiremock::matchers::method;
+    use wiremock::matchers::path;
+
+    #[tokio::test]
+    async fn workspace_plugin_gate_preserves_policy_cache_and_fail_open() -> anyhow::Result<()> {
+        for (status, setting, expected) in
+            [(200, true, true), (200, false, false), (500, false, true)]
+        {
+            let server = MockServer::start().await;
+            let home = tempfile::TempDir::new()?;
+            let mut config = ConfigBuilder::default()
+                .codex_home(home.path().to_path_buf())
+                .fallback_cwd(Some(home.path().to_path_buf()))
+                .build()
+                .await?;
+            config.chatgpt_base_url = server.uri();
+            config.cli_auth_credentials_store_mode = AuthCredentialsStoreMode::File;
+            let claims = serde_json::json!({
+                "https://api.openai.com/auth": {
+                    "chatgpt_plan_type": "business",
+                    "chatgpt_account_id": "workspace"
+                }
+            });
+            let jwt = format!(
+                "{}.{}.signature",
+                URL_SAFE_NO_PAD.encode(b"{}"),
+                URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims)?)
+            );
+            codex_login::save_auth(
+                home.path(),
+                &AuthDotJson {
+                    auth_mode: Some(AuthMode::Chatgpt),
+                    openai_api_key: None,
+                    tokens: Some(TokenData {
+                        id_token: parse_chatgpt_jwt_claims(&jwt)?,
+                        access_token: "test-access-token".to_string(),
+                        refresh_token: "test-refresh-token".to_string(),
+                        account_id: Some("workspace".to_string()),
+                    }),
+                    last_refresh: Some(chrono::Utc::now()),
+                    agent_identity: None,
+                },
+                AuthCredentialsStoreMode::File,
+            )?;
+            let auth = CodexAuth::from_auth_storage(
+                home.path(),
+                AuthCredentialsStoreMode::File,
+                Some(&config.chatgpt_base_url),
+            )
+            .await?
+            .expect("stored ChatGPT auth");
+            Mock::given(method("GET"))
+                .and(path("/accounts/workspace/settings"))
+                .respond_with(
+                    ResponseTemplate::new(status).set_body_json(serde_json::json!({
+                        "beta_settings": {"enable_plugins": setting}
+                    })),
+                )
+                .expect(if status == 200 { 1 } else { 2 })
+                .mount(&server)
+                .await;
+            let cache = workspace_settings::WorkspaceSettingsCache::default();
+            // Missing/non-ChatGPT auth must neither query nor populate the cache.
+            assert!(workspace_codex_plugins_enabled(&config, None, &cache).await);
+            assert!(
+                workspace_codex_plugins_enabled(
+                    &config,
+                    Some(&CodexAuth::from_api_key("test-api-key")),
+                    &cache,
+                )
+                .await
+            );
+            assert_eq!(
+                workspace_codex_plugins_enabled(&config, Some(&auth), &cache).await,
+                expected
+            );
+            assert_eq!(
+                workspace_codex_plugins_enabled(&config, Some(&auth), &cache).await,
+                expected
+            );
+            server.verify().await;
+        }
+        Ok(())
+    }
+}
