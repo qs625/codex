@@ -43,18 +43,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round131-workspace-metadata-ownership`
   owner: owner_dev_2
   checkout: source_workspace-dev-2
-  branch: current idle branch (read-only audit)
+  branch: refactor/round131-workspace-metadata
   task_type: bounded_code_health_audit
   depends_on: round128 installed
   files: turn-metadata/src/lib.rs private workspace metadata DTOs
   base_commit: `b24f292b8`
-  status: candidate_audit
-  next_action: inventory concrete same-field private DTO cluster and identity
-    conversion; fixed reviewer candidate decision before implementation.
-  validation: full archive precheck only found old git-info consumer context;
-    preserve serialization, empty workspace, ownership and sampling/locking.
-    No edits, Cargo, formatting or build authorized.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: canonical complete Capsule build, one restart and installed checks.
+  validation: actual two-file diff fixed reviewer Final PASS; PM read full diff.
+    Two connected tests add root/Option/sentinel/ASCII/order coverage.
+    Historical round16 distinct sampling/cross-owner boundary preserved.
+    All 10 lib tests and app-server debug build passed; warnings retained.
+  commit: `5bbd87d24`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
