@@ -27,6 +27,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round24-renderer-projections-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/retire-run-config-provenance (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: new workspace/sidebar/project derived summaries, selected by inventory
+  base_commit: `731559766`
+  status: auditing
+  next_action: report caller-complete GO/NO-GO before implementation
+  validation: source/caller/test inventory only; no builds or reviewer yet
+  commit: none
+
+- id: `round24-backend-metadata-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/network-amendment-authority (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: non-execution plugin/connector/catalog metadata, selected by inventory
+  base_commit: `731559766`
+  status: auditing
+  next_action: report duplicate authority or complete retirement candidate
+  validation: source/caller/test inventory only; preserve real policy boundaries
+  commit: none
+
+- id: `round24-backend-leaf-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/mcp-exposure-authority (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: auxiliary crate narrow domain without prior complete NO-GO
+  base_commit: `731559766`
+  status: auditing
+  next_action: report caller-complete GO/NO-GO before implementation
+  validation: source/caller/test inventory only; no runtime recovery changes
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
