@@ -661,3 +661,22 @@ reviewer动作。两GO另授权实施，config owner idle；本轮为新具体�
 
 三路只读基线clean、旧素材保持，无源码/测试/build/cache/reviewer动作；
 三具体GO另授权实施，Cargo容量窗口由PM协调。
+
+第三十三轮tool名称/plugin collector/MCP schema（7c9312069）：
+
+- 两flat_tool_name同nominal ToolName为protocol唯一型，tool-service-api仅
+  reexport。晋升类型owner唯一Cow投影，删两helper并直接调用；Display
+  保持formatter不委托Cow，None借用/Some含空namespace拥有及无delimiter
+  拼接保持。禁止以to_string替代或移动memory/schedule/hook职责。
+- plugin collectors同输入/whole summary与同parser依赖，晋升skill-service-api
+  mention边界持唯一collector；thread仅有plugin-service dev依赖，不能误当
+  production edge或移到plugin API制造循环。旧plugin public路径保reexport，
+  thread专属模块完整退休；顺序、重复plugins不去重、@/$、case/path/empty
+  和Text/Mention筛选保持，不动发现加载/availability。
+- MCP schema词法命中code-mode-api的cfg(test)fixture helper；生产wrapper
+  唯一在tool-service，NO-GO。为fixture去重新增public API/跨层依赖不成立。
+  三parser tests以生产builder作expected不等于独立literal schema证明，
+  code-mode两description tests仅消费样例，未运行不冒称动态覆盖。
+
+三路只读阶段clean、旧素材保持，无源码/test/build/cache/reviewer动作；
+两GO另授权实施，schema owner idle。词法扫描含test与同名依赖的限制保留。

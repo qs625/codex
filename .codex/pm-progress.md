@@ -33,43 +33,30 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round33-tool-name-audit`
+- id: `tool-name-flat-projection`
   owner: `owner_dev`
   checkout: source_workspace-dev
-  branch: refactor/shared-shell-detection (read-only)
-  task_type: code_health_audit
-  depends_on: current exact-body and historical screening
-  files: thread-service tool_output_utils and tool-service output
+  branch: refactor/tool-name-flat-projection
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS and PM Cargo window
+  files: protocol tool_name, thread memory/util, tool output/extension
   base_commit: `7c9312069`
-  status: auditing
-  next_action: verify complete caller and type/helper parity
-  validation: source/export/tests inventory only
+  status: implementing
+  next_action: retire complete duplicate implementations, preserve caller behavior
+  validation: pending Cow/Display direct tests + caller regression + app-server debug
   commit: none
 
-- id: `round33-plugin-mentions-audit`
+- id: `plugin-mention-collector-authority`
   owner: `owner_dev_2`
   checkout: source_workspace-dev-2
-  branch: refactor/external-agent-rewrite-authority (read-only)
-  task_type: code_health_audit
-  depends_on: current exact-body and historical screening
-  files: thread-service turn_plugin_mentions and plugin-service mentions
+  branch: refactor/plugin-mention-collector-authority
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS and PM Cargo window
+  files: skill API injection/export, thread mentions/module, plugin mentions
   base_commit: `7c9312069`
-  status: auditing
-  next_action: verify reuse without discovery/loading changes
-  validation: source/export/tests inventory only
-  commit: none
-
-- id: `round33-mcp-schema-audit`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/user-message-preview-authority (read-only)
-  task_type: code_health_audit
-  depends_on: current exact-body and historical screening
-  files: tool-service mcp_tool and code-mode-api result schema
-  base_commit: `7c9312069`
-  status: auditing
-  next_action: verify full schema equivalence and authority boundary
-  validation: source/export/tests inventory only
+  status: implementing
+  next_action: retire complete duplicate implementations, preserve caller behavior
+  validation: pending shared/compat collector tests + thread compile + app-server debug
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
