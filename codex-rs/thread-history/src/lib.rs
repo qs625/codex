@@ -150,13 +150,6 @@ impl ThreadHistoryBuilder {
         self.current_turn.is_some()
     }
 
-    pub fn active_turn_id_if_explicit(&self) -> Option<String> {
-        self.current_turn
-            .as_ref()
-            .filter(|turn| turn.opened_explicitly)
-            .map(|turn| turn.id.clone())
-    }
-
     pub fn active_turn_start_index(&self) -> Option<usize> {
         self.current_turn
             .as_ref()
