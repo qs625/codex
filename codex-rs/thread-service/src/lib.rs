@@ -63,9 +63,9 @@ mod prompt_debug;
 #[doc(hidden)]
 pub use prompt_debug::build_prompt_input;
 mod mentions {
-    pub(crate) use crate::turn_plugin_mentions::collect_explicit_plugin_mentions;
     pub(crate) use skill_service_api::build_connector_slug_counts;
     pub(crate) use skill_service_api::build_skill_name_counts;
+    pub(crate) use skill_service_api::injection::collect_explicit_plugin_mentions;
 }
 mod runtime_shell_detect;
 mod session_rollout_init_error;
@@ -122,7 +122,6 @@ mod tool_output_utils;
 mod turn_context_item;
 mod turn_metadata;
 mod turn_plugin_injection;
-mod turn_plugin_mentions;
 mod turn_resolved_config;
 mod turn_state;
 mod turn_timing;

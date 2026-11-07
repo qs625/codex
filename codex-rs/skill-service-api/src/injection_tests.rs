@@ -6,6 +6,95 @@ use pretty_assertions::assert_eq;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+#[test]
+fn plugin_mentions_preserve_capability_order_duplicates_and_whole_values() {
+    let selected = PluginCapabilitySummary {
+        config_name: "chosen@test".to_string(),
+        display_name: "Visible name".to_string(),
+        description: Some("Description".to_string()),
+        has_skills: true,
+        mcp_server_names: vec!["server".to_string()],
+        app_connector_ids: vec![plugin_service_api::AppConnectorId("app".to_string())],
+    };
+    let other = PluginCapabilitySummary {
+        config_name: "other@test".to_string(),
+        ..Default::default()
+    };
+    let input = [
+        UserInput::Text {
+            text: "[@other](plugin://other@test) [@chosen](plugin://chosen@test)".to_string(),
+            text_elements: Vec::new(),
+        },
+        UserInput::Mention {
+            name: "ignored display label".to_string(),
+            path: "plugin://chosen@test".to_string(),
+        },
+    ];
+    assert_eq!(
+        collect_explicit_plugin_mentions(
+            &input,
+            &[selected.clone(), other.clone(), selected.clone()],
+        ),
+        vec![selected.clone(), other, selected],
+    );
+}
+
+#[test]
+fn plugin_mentions_keep_empty_path_case_and_sigil_boundaries() {
+    let plugins = [PluginCapabilitySummary {
+        config_name: "sample@test".to_string(),
+        ..Default::default()
+    }];
+    for text in [
+        "",
+        "sample@test",
+        "[$sample](plugin://sample@test)",
+        "[@sample](plugin://SAMPLE@test)",
+        "[@sample](PLUGIN://sample@test)",
+        "[@sample](plugin://)",
+        "[@sample](skill://sample@test)",
+    ] {
+        assert!(
+            collect_explicit_plugin_mentions(
+                &[UserInput::Text {
+                    text: text.to_string(),
+                    text_elements: Vec::new(),
+                }],
+                &plugins,
+            )
+            .is_empty(),
+            "{text:?}",
+        );
+    }
+    assert!(collect_explicit_plugin_mentions(&[], &plugins).is_empty());
+    assert!(
+        collect_explicit_plugin_mentions(
+            &[
+                UserInput::Image {
+                    image_url: "[@sample](plugin://sample@test)".to_string(),
+                    attachment_id: None,
+                },
+                UserInput::Mention {
+                    name: "sample@test".to_string(),
+                    path: "plugin://".to_string(),
+                },
+            ],
+            &plugins,
+        )
+        .is_empty()
+    );
+    assert!(
+        collect_explicit_plugin_mentions(
+            &[UserInput::Mention {
+                name: "sample".to_string(),
+                path: "plugin://sample@test".to_string(),
+            }],
+            &[],
+        )
+        .is_empty()
+    );
+}
+
 fn make_skill(name: &str, path: &str) -> SkillMetadata {
     SkillMetadata {
         name: name.to_string(),
