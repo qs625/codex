@@ -51,3 +51,23 @@ app-server debug PASS49.03s。Windows静态13项接线保留，未运行。
 本轮合计19独立tests实际PASS（state9+protocol10），两owner app debug均PASS。
 稳定state共享规则与环境测试ownership已写入project-understanding；
 无新用户偏好，agent规则无需改变。
+
+## 第五十五轮完整安装交付
+
+canonical frontend+release app-server完整producer PASS，
+source f3897d4d41a973d1dadaacecd92ac4c55688f5fa；
+release sha256:0b3c918851a2bd102da04a122a4510fdcf3f22b938ac332a62ae2f7bd376802e。
+候选与实际deep strict codesign/entrypoint/app-server hash PASS，实际manifest
+严格等于候选；app-server SHA256
+4645f066cfffcb309244cf084fda3c13069b7bcde1a0752f17947a3000cbafd0。
+一次完整restart后selected/externalCurrent/实际进程路径一致，control548594，
+Launcher22263→payload68092→app-server68100，无lastDiagnostic字段；
+active /self恢复，restart工具aborted是交接不是失败。
+
+收尾followup后六Done完整snapshot及task_started/user_message/turn_aborted
+严格不变：dev1 124/1/0、reviewer36/1/0；dev2 138/1/0、reviewer61/1/0；
+dev3 127/3/0、reviewer49/1/0。基线后无额外唤醒。
+原证据/tmp/morpheus-round55-{capsule,before,after,control}.json，
+/tmp/morpheus-round55-processes.txt与build.log。state改动installed-effective，
+无pending_capsule_delivery；测试迁移随source纳入，不把Windows未跑说成覆盖。
+不含独立CLI安装，不解决稳定外壳更新问题；两条orphan测试评估线索仍排队。

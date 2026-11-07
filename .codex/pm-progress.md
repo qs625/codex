@@ -35,30 +35,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 4b1b1c5c, source dc52a6f05.
+remain included in complete signed Capsule 0b3c9188, source f3897d4d4.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548591, Launcher 22263,
-payload 60676, app-server 60709, diagnostic field absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/mcp-call-outcome.md`.
+counts exactly. Active /self resumes. Control 548594, Launcher 22263,
+payload 68092, app-server 68100, diagnostic field absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round54-inventory.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `stage1-state-models`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/share-stage1-state-models
-  task_type: behavior_preserving_code_health
-  depends_on: complete canonical Capsule batch
-  files: state model/memories.rs and runtime/api.rs
-  base_commit: `703b267d9`
-  status: merged_pending_capsule_delivery
-  next_action: deliver low-risk shared types in next complete Capsule;
-    installed remains4b1b1c5c/source dc52a6f05.
-  validation: complete+format reviews PASS; state5/storage4 tests and app debug PASS
-  commit: `5acce455e` merged; pending_capsule_delivery
 
 - id: `orphan-test-coverage-assessment`
   owner: PM queue
