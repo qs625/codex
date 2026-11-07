@@ -31,43 +31,43 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round32-shell-authority-audit`
+- id: `shared-shell-detection`
   owner: `owner_dev`
   checkout: source_workspace-dev
-  branch: refactor/tui-linked-mention-parser (read-only)
-  task_type: code_health_audit
-  depends_on: exact-body evidence and historical screening
-  files: thread-service runtime_shell_detect and shell-utils shell_detect
+  branch: refactor/shared-shell-detection
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS and PM Cargo capacity window
+  files: shell-utils detector/lib and thread-service runtime_shell_detect
   base_commit: `410f991b0`
-  status: auditing
-  next_action: verify helper dependencies and reuse boundary
-  validation: source/caller/export/tests inventory only
+  status: implementing
+  next_action: retire complete duplicate algorithm, preserve caller boundaries
+  validation: pending shared direct matrix/runtime adapter/shell lib tests/app-server build
   commit: none
 
-- id: `round32-migration-text-audit`
+- id: `external-agent-rewrite-authority`
   owner: `owner_dev_2`
   checkout: source_workspace-dev-2
-  branch: refactor/network-amendment-authority (read-only)
-  task_type: code_health_audit
-  depends_on: exact-body evidence and historical screening
-  files: app-server external config and external-agent-migration text helper
+  branch: refactor/external-agent-rewrite-authority
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS and PM Cargo capacity window
+  files: app-server external config and migration lib
   base_commit: `410f991b0`
-  status: auditing
-  next_action: verify complete equivalence without migration behavior changes
-  validation: source/caller/export/tests inventory only
+  status: implementing
+  next_action: retire complete duplicate algorithm, preserve caller boundaries
+  validation: pending exact domain rewrite/app import tests/migration suite/app-server build
   commit: none
 
-- id: `round32-message-preview-audit`
+- id: `user-message-preview-authority`
   owner: `owner_dev_3`
   checkout: source_workspace-dev-3
-  branch: refactor/network-pattern-authority (read-only)
-  task_type: code_health_audit
-  depends_on: exact-body evidence and historical screening
-  files: state extract and thread-store metadata-sync preview helper
+  branch: refactor/user-message-preview-authority
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS and PM Cargo capacity window
+  files: state extract/lib and thread-store metadata sync
   base_commit: `410f991b0`
-  status: auditing
-  next_action: prove type/helper parity, preserve persistence/recovery
-  validation: source/caller/export/tests inventory only
+  status: implementing
+  next_action: retire complete duplicate algorithm, preserve caller boundaries
+  validation: pending exact preview matrix/state+store tests/checks/app-server build
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

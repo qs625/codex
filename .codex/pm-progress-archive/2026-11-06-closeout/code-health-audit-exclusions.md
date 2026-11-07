@@ -644,3 +644,20 @@ cache/reviewer动作。不新增稳定规则或用户偏好，无安装交付需
 三路只读阶段tracked clean、历史素材保留，无源码/测试/build/cache/
 reviewer动作。两GO另授权实施，config owner idle；本轮为新具体线索，
 不把历史network输入域/skills加载保留结论扩成这些算法已审。
+
+第三十二轮exact-body新线索（410f991b0）：
+
+- shell检测同std Path精确名/file_stem递归算法，两个enum同variant但runtime
+  型有serde/inherent方法，不能直接alias。晋升shell-utils唯一算法+runtime
+  五臂nominal桥，接受两个doc-hidden pub出口；不改变执行/fallback。
+- 外部配置rewrite不仅搜索body和word predicate相同，术语表顺序/CLAUDE.md/
+  AGENTS.md/Codex输出也相同，晋升复用migration既有domain wrapper，删
+  app完整三函数簇；通用replace仍private。明确不借机改Codex文字、Unicode
+  needle/overlap潜在问题、I/O/skip/trim调用语义。
+- state/thread-store preview及prefix-strip、Image常量同型同算法，晋升state
+  唯一纯authority（接受两个doc-hidden root出口）；不合并两side不同标题
+  eligibility/normalization，不搬preview_seen/patch/append/touch/SQLite或
+  恢复。要求literal marker/images优先矩阵，不以单测称持久化E2E。
+
+三路只读基线clean、旧素材保持，无源码/测试/build/cache/reviewer动作；
+三具体GO另授权实施，Cargo容量窗口由PM协调。
