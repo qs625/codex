@@ -40,6 +40,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round131-workspace-metadata-ownership`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: current idle branch (read-only audit)
+  task_type: bounded_code_health_audit
+  depends_on: round128 installed
+  files: turn-metadata/src/lib.rs private workspace metadata DTOs
+  base_commit: `b24f292b8`
+  status: candidate_audit
+  next_action: inventory concrete same-field private DTO cluster and identity
+    conversion; fixed reviewer candidate decision before implementation.
+  validation: full archive precheck only found old git-info consumer context;
+    preserve serialization, empty workspace, ownership and sampling/locking.
+    No edits, Cargo, formatting or build authorized.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
