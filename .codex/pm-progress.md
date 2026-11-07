@@ -57,20 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
   validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
   commit: none
 
-- id: `round154-rollout-trace-api-discovery`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: bounded_api_ownership_audit
-  depends_on: round152 installed
-  files: rollout-trace-api convenience/constructor local closure
-  base_commit: `72d5729ea`
-  status: auditing
-  next_action: prove complete consumer closure and historical gates; preserve
-    real sampling/diagnostics/recovery and retired dependency boundaries.
-  validation: read-only; fixed reviewer challenge; no Cargo/source/cache changes.
-  commit: none
-
 - id: `round155-history-api-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
