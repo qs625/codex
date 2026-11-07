@@ -292,7 +292,7 @@ fn format_file_change_diff(change: &FileChange) -> String {
     }
 }
 
-fn format_shell_command(argv: &[String]) -> String {
+pub fn format_shell_command(argv: &[String]) -> String {
     argv.iter()
         .map(|arg| shell_escape(arg))
         .collect::<Vec<_>>()
@@ -316,6 +316,37 @@ fn shell_escape(arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_display_preserves_quoting_and_argument_order() {
+        let cases: &[(&[&str], &str)] = &[
+            (&[], ""),
+            (&[""], "''"),
+            (
+                &["abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./:@%+,="],
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./:@%+,=",
+            ),
+            (&["two words"], "'two words'"),
+            (&["\t"], "'\t'"),
+            (&["中文"], "'中文'"),
+            (&["line\nbreak"], "'line\nbreak'"),
+            (&[r"a\b"], r"'a\b'"),
+            (&["$HOME"], "'$HOME'"),
+            (&["a\"b"], "'a\"b'"),
+            (&["a'b"], "'a'\"'\"'b'"),
+            (
+                &["second", "", "first arg", "a'b"],
+                "second '' 'first arg' 'a'\"'\"'b'",
+            ),
+        ];
+        for (args, expected) in cases {
+            let argv = args
+                .iter()
+                .map(|arg| (*arg).to_string())
+                .collect::<Vec<_>>();
+            assert_eq!(format_shell_command(&argv), *expected, "argv: {args:?}");
+        }
+    }
 
     #[test]
     fn patch_changes_preserve_sorted_paths_kinds_and_exact_diff_text() {
