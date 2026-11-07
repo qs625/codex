@@ -3,7 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-runConfig死provenance/MCP exposure authority两项已安装，无pending Capsule。
+runConfig死provenance/MCP exposure authority已安装；Chat aggregate退休已merge，
+低风险清理pending_capsule_delivery，尚未安装。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -35,11 +36,12 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed independent reviewer PASS before validation
   files: thread.ts/types.ts/thread.test.ts/Panels.test.tsx
   base_commit: `731559766`
-  status: implementing
-  next_action: retire Chat dead outputs and complete dedicated aggregate chain
-  validation: pending thread/Panel/AgentTree/navigation tests, tsc/Vite;
-    preserve project summary, node status, ordering and tree identity
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule; owner/dev sync at closeout
+  validation: fixed review PASS; thread focused77/Panels19/AgentTree11 PASS;
+    tsc/Vite PASS. Full suite12 failures match isolated base; negative project
+    max lacks independent test; no actual App click smoke.
+  commit: `bb13de356`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -158,7 +160,7 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Installed-Effective Delivery
 
-本轮已安装，无待交付产品差距。55项focused tests及完整安装验收通过。
+前轮55项focused tests及完整安装验收通过；Chat清理尚待批量Capsule。
 历史交付详见 archive index，各批次原始证据保留在对应归档。
 
 ## Checkout and Asset Safety
