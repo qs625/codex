@@ -1295,7 +1295,8 @@ fn is_missing_or_empty_text_file(path: &Path) -> io::Result<bool> {
     Ok(fs::read_to_string(path)?.trim().is_empty())
 }
 
-fn rewrite_external_agent_terms(content: &str) -> String {
+/// Rewrites external-agent names and instruction-file references in imported text.
+pub fn rewrite_external_agent_terms(content: &str) -> String {
     let mut rewritten = replace_case_insensitive_with_boundaries(
         content,
         &external_agent_doc_file_name(),
@@ -1387,6 +1388,28 @@ fn external_agent_term_variants() -> [String; 5] {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn imported_text_rewrites_terms_with_existing_boundaries() {
+        for (input, expected) in [
+            ("", ""),
+            ("Keep original spacing \n", "Keep original spacing \n"),
+            (
+                "CLAUDE CODE claude-code Claude_Code cLaUdEcOdE Claude",
+                "Codex Codex Codex Codex Codex",
+            ),
+            ("CLAUDE.md claude.MD", "AGENTS.md AGENTS.md"),
+            (
+                "preclaude claudes claude_code_extra _claude claude_ claude2",
+                "preclaude claudes claude_code_extra _claude claude_ claude2",
+            ),
+            ("(claude),claude! /claude/", "(Codex),Codex! /Codex/"),
+            ("éclaude中 CLAUDE", "éCodex中 Codex"),
+            ("  claude\nclaude  ", "  Codex\nCodex  "),
+        ] {
+            assert_eq!(rewrite_external_agent_terms(input), expected, "{input:?}");
+        }
+    }
 
     fn source_path(relative_path: &str) -> PathBuf {
         Path::new("/repo")
