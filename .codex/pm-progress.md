@@ -34,6 +34,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `sandbox-first-attempt-authority-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: audit/sandbox-first-attempt-authority
+  task_type: readonly_code_health_audit
+  depends_on: nominal type and safety gate/caller inventory
+  files: tool support, command runtime_support direct closure
+  base_commit: `b0b262f13`
+  status: auditing
+  next_action: GO/NO-GO with preserved Skip/denied-read/escalation order
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
+- id: `provider-account-projection-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: audit/provider-account-projection
+  task_type: readonly_code_health_audit
+  depends_on: auth/error nominal and dependency proof
+  files: model provider_auth_support, login model_provider_auth
+  base_commit: `b0b262f13`
+  status: auditing
+  next_action: GO/NO-GO for complete duplicate mapping; provider neutrality preserved
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
+- id: `windows-sandbox-mode-projection-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: audit/windows-sandbox-mode-projection
+  task_type: readonly_code_health_audit
+  depends_on: platform cfg/input/caller proof
+  files: config runtime, sandboxing windows_sandbox direct closure
+  base_commit: `b0b262f13`
+  status: auditing
+  next_action: GO/NO-GO without moving real platform/security gates
+  validation: static only; no Cargo/fmt/cache
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
