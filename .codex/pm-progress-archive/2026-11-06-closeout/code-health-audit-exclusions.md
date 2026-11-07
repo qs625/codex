@@ -773,3 +773,25 @@ reviewer动作。两GO另授权实施，config owner idle；本轮为新具体�
 三路只读阶段clean、素材保持，无Cargo/fmt/test/cache/reviewer；三项已另行
 授权有界实现，固定review先于验证，Cargo由PM串行安排。词法相同不是
 wire/type等价；真实边界和未编译源码明确区分。
+
+第三十八轮具体线索（eb8627eec）：
+
+- dev1 memory MCP/extension error映射命中第六/十八轮不同surface门禁，
+  未重新库存。storage两个private format-error helper分别保留
+  "format raw memories"与"format rollout summary"诊断前缀，各六处
+  writeln映射；参数化仅搬一行包装，无净职责收益，NO-GO。
+- dev2 filePreviewBrowser命中历史真实发布gate保留；conversationSearch
+  命中第十三轮matchIndex已退休链。有限当前对照确认Panels仍读结果
+  identity/preview/sourceLabel和response limited/queryIssue，无新consumer
+  退休事实。不是新完整搜索审计，不重开Unicode/async取消，NO-GO。
+- dev3新SkillInterface闭包GO：skill/plugin API六字段同型，既有单向
+  skill→plugin API依赖，app wire已reexport plugin型；补plugin Eq，保
+  skill model公开reexport，删内部型与app两/TUI一完整字段桥。接受公开
+  nominal及trait面扩展，不新增symbol/deps。core snake_case协议型、
+  loader校验与remote normalization独立保持，不alias。五生产文件。
+  原测试库存误称icon越界拒绝测试已撤回；实际779为invalid brand color、
+  819为default prompt过长。skills_for_cwd不直接调用converter；enabled
+  skills过滤后才转换。后续只据实际名称验证，不冒称越界覆盖。
+
+只读阶段三路clean、素材保持，无验证；仅dev3另获实现授权，其他两路
+idle。本轮实现/验证与交付证据在后续专属归档记录。
