@@ -312,3 +312,86 @@ fn shell_escape(arg: &str) -> String {
     let escaped = arg.replace('\'', "'\"'\"'");
     format!("'{escaped}'")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patch_changes_preserve_sorted_paths_kinds_and_exact_diff_text() {
+        let changes = HashMap::from([
+            (
+                "e-empty-move",
+                FileChange::Update {
+                    unified_diff: "empty move\n".into(),
+                    move_path: Some(PathBuf::new()),
+                },
+            ),
+            (
+                "c-update",
+                FileChange::Update {
+                    unified_diff: "unchanged diff\n".into(),
+                    move_path: None,
+                },
+            ),
+            (
+                "a-add",
+                FileChange::Add {
+                    content: "added\n".into(),
+                },
+            ),
+            (
+                "d-move",
+                FileChange::Update {
+                    unified_diff: "moved diff\n".into(),
+                    move_path: Some(PathBuf::from("destination")),
+                },
+            ),
+            (
+                "b-delete",
+                FileChange::Delete {
+                    content: "deleted\n".into(),
+                },
+            ),
+        ])
+        .into_iter()
+        .map(|(path, change)| (PathBuf::from(path), change))
+        .collect();
+
+        let projected = convert_patch_changes(&changes);
+        assert_eq!(
+            projected,
+            vec![
+                FileUpdateChange {
+                    path: "a-add".into(),
+                    kind: PatchChangeKind::Add,
+                    diff: "added\n".into()
+                },
+                FileUpdateChange {
+                    path: "b-delete".into(),
+                    kind: PatchChangeKind::Delete,
+                    diff: "deleted\n".into()
+                },
+                FileUpdateChange {
+                    path: "c-update".into(),
+                    kind: PatchChangeKind::Update { move_path: None },
+                    diff: "unchanged diff\n".into()
+                },
+                FileUpdateChange {
+                    path: "d-move".into(),
+                    kind: PatchChangeKind::Update {
+                        move_path: Some(PathBuf::from("destination"))
+                    },
+                    diff: "moved diff\n\n\nMoved to: destination".into()
+                },
+                FileUpdateChange {
+                    path: "e-empty-move".into(),
+                    kind: PatchChangeKind::Update {
+                        move_path: Some(PathBuf::new())
+                    },
+                    diff: "empty move\n\n\nMoved to: ".into()
+                },
+            ]
+        );
+    }
+}
