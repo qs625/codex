@@ -60,16 +60,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round142-backend-projection-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only discovery
-  task_type: bounded_code_health_audit
+  branch: chore/round142-observed-item-id
+  task_type: bounded_behavior_preserving_refactor
   depends_on: round140 installed
-  files: network/tool/service local closure, excluding connectors round141
-  base_commit: `55de4a971`
-  status: auditing
-  next_action: prove a distinct ownership simplification and complete caller,
-    producer and test inventory against full historical gates.
-  validation: no implementation or Cargo authorized; fixed reviewer may
-    challenge candidate. No new state authority or wrapper framework.
+  files: thread-service session/events_history.rs, session/mod.rs,
+    session_capability.rs, session/tests/context_and_history.rs
+  base_commit: `182d59bea`
+  status: implementing
+  next_action: share response_item_id under history owner, delete capability
+    duplicate; fixed actual review before focused tests and app debug.
+  validation: owner/reviewer candidate GO and PM source inspection.
+    Preserve eight variants, optional/empty IDs, Unknown operation, other
+    variants excluded, registration/consumption ordering and locks.
+    Direct table and three consumed-time regressions plus locked app debug.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
