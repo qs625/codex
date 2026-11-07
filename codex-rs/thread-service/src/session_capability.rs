@@ -1,5 +1,6 @@
 use crate::arc_monitor::monitor_action;
 use crate::memory_usage::emit_metric_for_tool_read_parts;
+use crate::session::response_item_id;
 use crate::session::session::Session;
 use crate::session::session::approval_review_runtime_impl;
 use crate::session::session::approval_support_impl::permission_request_hook_payload;
@@ -2113,20 +2114,6 @@ fn turn_context(turn: &dyn ThreadTurnCapability) -> Option<&TurnContext> {
 
 fn session_arc(session: &Session) -> Option<Arc<Session>> {
     session.self_weak.get().and_then(std::sync::Weak::upgrade)
-}
-
-fn response_item_id(item: &ResponseItem) -> Option<&str> {
-    match item {
-        ResponseItem::CommandWait { id, .. }
-        | ResponseItem::CommandWriteStdin { id, .. }
-        | ResponseItem::CommandExecutionNotification { id, .. }
-        | ResponseItem::WorkflowRunProgress { id, .. }
-        | ResponseItem::EventCommandEvent { id, .. }
-        | ResponseItem::EventDrivenTool { id, .. }
-        | ResponseItem::ThreadGoalUpdate { id, .. }
-        | ResponseItem::InterAgentCommunication { id, .. } => id.as_deref(),
-        _ => None,
-    }
 }
 
 fn invalid_turn_message() -> String {

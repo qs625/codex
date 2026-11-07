@@ -4528,7 +4528,7 @@ impl Session {
     }
 }
 
-fn response_item_id(item: &ResponseItem) -> Option<&str> {
+pub(crate) fn response_item_id(item: &ResponseItem) -> Option<&str> {
     match item {
         ResponseItem::CommandWait { id, .. }
         | ResponseItem::CommandWriteStdin { id, .. }
