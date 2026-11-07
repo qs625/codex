@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第114轮日志preview借用已由第115轮完整Capsule安装生效。
-当前releaseeeca21bb，实际/候选source28382c7cd；无待交付产品提交。
+当前releaseeeca21bb，实际/候选source28382c7cd；第118轮已merge待批量交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -48,10 +48,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round115 installed; round116/117 archived
   files: connectors-api/src/metadata.rs::connector_mention_slug and direct callers
   base_commit: `80799d070`
-  status: auditing
-  next_action: full history/caller gate and fixed review; prepare measured baseline proposal.
-  validation: pending; preserve exact slug algorithm and public display-label API.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch full canonical Capsule with next low-risk tranche.
+  validation: independent harness/product Final PASS; seven actual-method cases
+    output identical; nonempty allocations3→2, empty1; metadata3/merge2/mentions17
+    tests and app debug PASS. No latency/TUI install/recovery E2E claim.
+  commit: `54f63bedfc9aa27fa84c469b7e8c9d555f70bf1b` (Git merged)
+  pending_capsule_delivery: true; installed source `28382c7cd` predates change
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
