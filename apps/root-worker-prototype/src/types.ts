@@ -928,7 +928,6 @@ export type SidebarProjectNode = {
   activeCount: number;
   waitingCount: number;
   failedCount: number;
-  duplicateRootThreadIds: string[];
 };
 
 type SidebarChatGroup = {

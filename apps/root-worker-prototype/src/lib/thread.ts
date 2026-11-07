@@ -220,7 +220,6 @@ function buildSidebarProjectNode(
     projectLabel,
     rootThread,
     projectTree: finalProjectTree,
-    duplicateRootThreadIds: duplicateRootThreads.map((thread) => thread.id),
   });
 }
 
@@ -230,14 +229,12 @@ function buildSidebarProjectNodeFromTree({
   projectLabel,
   rootThread,
   projectTree,
-  duplicateRootThreadIds,
 }: {
   cwd: string;
   projectPath: string | null;
   projectLabel: string;
   rootThread: Thread;
   projectTree: TreeNode;
-  duplicateRootThreadIds: string[];
 }): SidebarProjectNode {
   const summary = summarizeSidebarTree(projectTree);
 
@@ -253,7 +250,6 @@ function buildSidebarProjectNodeFromTree({
     activeCount: summary.activeCount,
     waitingCount: summary.waitingCount,
     failedCount: summary.failedCount,
-    duplicateRootThreadIds,
   };
 }
 
