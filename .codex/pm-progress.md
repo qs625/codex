@@ -43,10 +43,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed independent reviewer Final PASS, then PM Cargo window
   files: plugin API types, skill API model, app plugins/catalog processors, TUI skills; bounded adjacent tests
   base_commit: `a56b0f7a4`
-  status: implementation_in_progress
-  next_action: plugin API holds shared type; preserve skill model reexport and Eq, retire three field-copy bridges
-  validation: audit only; no Cargo/fmt/build yet, ~23GiB free. Core snake_case/remote normalization/loader gates excluded
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk change into next complete Capsule; CLI remains source/build-only
+  validation: fixed Final PASS; 8tests, app/CLI debug PASS; fmt baseline and static schema limits archived; 12GiB free
+  commit: `9ea0d76c2` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -171,7 +171,7 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 本批实现均已提交/merge/安装，三个dev在本轮收尾同步canonical；
+- 第三十八轮已merge待批量Capsule；三个dev在本轮收尾同步canonical；
   没有新的未归档产品改动。unique untracked assets 全部保留。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;

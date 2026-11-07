@@ -46,6 +46,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- SkillInterface的内部/shared六字段型由plugin-service-api唯一持有，skill-service-api::model保公开reexport及Eq；app本地plugin/catalog和TUI直接clone原Option，不重建字段桥。core snake_case协议型、loader校验及remote normalization仍独立，不能因字段同形合并这些真实边界。
 - ToolCall的通用JSON参数解析由tool-types::ToolCall::parse_json_arguments唯一持有：先function_arguments的Fatal payload校验，全空白视{}，非空原串先Value再typed DTO并保原RespondToModel错误。domain-specific前缀/宽容投影独立；未接线event-command源码迁移不代表恢复执行接线。
 - Core HookEventName的PascalCase展示/analytics名由类型as_pascal_case唯一持有，core snake_case serde和持久化不变；TUI持独立app-server camelCase wire enum，通过其既有to_core复用该投影（宏仅有core→wire From，反向不是From）。不以Debug/Display代替字面表，也不合并UI description文案。
 - 两DynamicToolSpec只共享core Deserialize输入兼容算法，app仍持独立Serialize/schema/TS及父experimental gate。app namespace None输出null/defer false省略，core相反；defer显式值优先legacy反义exposeToContext，但非法legacy仍报错。validate及真实五字段转换时点保持，不alias两wire DTO。
