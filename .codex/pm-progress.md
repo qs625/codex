@@ -29,6 +29,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round90-skill-dependencies`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current fixed dev3 branch
+  task_type: bounded_dependency_audit
+  depends_on: none; round89 installed delivery complete
+  files: skill-service manifest/targets/features and metrics-api/shlex edges
+  base_commit: `3a3b976ff`
+  status: auditing
+  next_action: classify two edges independently with fixed reviewer evidence;
+    no implementation before PM decision.
+  validation: read-only; preserve remote-http/default features, skill loading,
+    true telemetry/diagnostics and recovery. No Cargo/metadata/fmt/cache.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
