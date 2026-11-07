@@ -3,9 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第68轮完整producer及重启验收已收口，无在途restart。
-第69轮guardian纯展示投影已merge，生产净减64行/测试新增79行；
-3项exact及app debug通过，低风险pending_capsule_delivery。
+第69/70轮已完成完整Capsule交付和安装态验收，无在途restart或待交付源码。
+guardian生产净减64行、envelope生产净减12行；各自focused/debug及review通过。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -17,51 +16,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 7e6abe0c, source 18707674a.
+remain included in complete signed Capsule 4c72a606, source 9cb7c65c7.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548611, Launcher 22263,
-payload 2541, app-server 2549. Same-release supervisor_retry/exit0 recurred,
-then automatically recovered; diagnostic is present.
-Round64/65 patch and command display sharing are installed-effective.
-Round67 full rebuild is installed-content-equivalent; only source metadata differs,
-actual source remains18707674a, candidate source7eff83458.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round67-api-boundary-audit.md`.
+counts exactly. Active /self resumes. Control 548614, Launcher 22263,
+payload 8289, app-server 8297. New-release switch has no lastDiagnostic.
+Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
+Round69 guardian and round70 envelope sharing are installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round70-projection-audit.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round70-projection-boundary-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
-  checkout: three fixed dev checkouts
-  branch: dev1 implementation branch; dev2/dev3 idle
-  task_type: bounded_code_health_audit
-  depends_on: none; implementation requires PM scope decision
-  files: protocol envelopes/remote_control/item builders/thread_item;
-    history basic_events/compat_items
-  base_commit: `39acb5da427a8332014816252e970be4ff114cf8`
-  status: merged_pending_capsule_delivery
-  next_action: PM complete canonical Capsule with round69; owners idle.
-  validation: fixed review Final PASS before Rust; target fmt check unchanged;
-    5 focused tests and app debug PASS. Production-12/tests+23.
-    Three other groups limited NO-GO; no API/schema/dependency changes.
-  commit: `311dc5079d43a60d527be12c23eba78d7c43b964`; pending_capsule_delivery
-
-- id: `round69-guardian-projection-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: next complete Capsule batch
-  files: protocol item_builders/mod, history compat_items
-  base_commit: `1616b5773`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk pure projection sharing into next full Capsule;
-    current installed7e6abe0c/actual source18707674a.
-  validation: complete/incremental fixed reviews,3 exact tests,app debug PASS;
-    production-64/tests+79; old history API path retained, no deps/schema changes.
-  commit: `3c02bbde604a115c25dc08948be5840daf122b98`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

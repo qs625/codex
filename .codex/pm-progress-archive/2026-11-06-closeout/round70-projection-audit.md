@@ -94,4 +94,30 @@ App-server debug build passed. No full-lib execution, CLI/schema/release/cache.
 Existing linker compact-unwind and proc-macro future-compat warnings remain.
 Logs `/tmp/round70-dev1-{fmt,server-response,rate-limits,client-response,fallback,app-server-build}.log`.
 Tracked clean, historical untracked retained; final disk about30.8GiB.
-Canonical Capsule delivery pending for round69/70.
+## Complete Capsule installed delivery — round69/70
+
+Canonical full producer source `9cb7c65c7a1ae521aaad8385f5e033e6dcc47e4f`
+built frontend and release app-server. Release
+`sha256:4c72a606b8370080334b4b16c35bfafb4eb4a0a865f09ac1c5a01b24e1cffbd3`.
+Candidate signature/entrypoint/manifest/hash passed before one restart request.
+The call was interrupted by the actual restart; persisted state proves completion.
+
+Actual installed manifest equals the complete candidate, including source.
+Control revision548614, selected==externalCurrent==directChild release.
+MorpheusLauncher22263 → payload8289 → app-server8297; paths match selected
+artifact and manifest. Deep strict signature passed; app-server SHA256
+`a775d1b0f8baa59810818ccc1d795f2277243140e173fbd3a06d93160cae0254`.
+No lastDiagnostic key after this new-release switch; this does not fix the
+separately blocked same-release stable-Launcher classification issue.
+
+All six full Done snapshots strictly equal before/after. Fresh baseline was
+captured after all owner sync followups; task_started counts149/42/172/69/158/62,
+user counts1/1/1/1/3/1, all abort0. Current /self resumed. No test rerun needed.
+Initial verification harness asserted the wrong Launcher name substring
+`runtime-launcher`; it failed despite correct installed identity. Corrected
+assertion uses actual signed-shell MorpheusLauncher path and passes all checks;
+no second restart or product patch.
+
+Evidence `/tmp/morpheus-round70-{build.log,capsule.json,before.json,after.json,control.json,processes.txt,verification.json}`.
+Three dev checkouts ff to source commit before baseline, tracked clean, historical
+untracked preserved; no cache hydration. Progress completed entries compacted.

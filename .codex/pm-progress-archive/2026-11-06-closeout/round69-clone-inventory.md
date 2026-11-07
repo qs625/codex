@@ -53,3 +53,8 @@ df起止33GiB，无全lib/cache/release/schema/CLI。
 source18707674a；round67另已完整构建内容等价验证，不冒称新源码来源安装。
 
 dev1/2均无编辑/Rust验证/reviewer唤醒，素材保持。非全workspace审计。
+
+后续第70轮完整Capsule批量交付已使本轮guardian共享安装生效：
+release4c72a606/source9cb7c65c7，manifest/签名/hash/进程链通过，
+六Done完整snapshot不变。完整证据见round70-projection-audit.md；
+上述pending记录是交付前历史状态，现已清除。
