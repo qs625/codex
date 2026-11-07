@@ -41,6 +41,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round99-error-boundary-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: fixed dev3 branch; read-only
+  task_type: bounded_read_only_discovery
+  depends_on: none; round98 merged
+  files: concrete service error adapters; exact closure to be proposed
+  base_commit: `c1adb85b1`
+  status: auditing
+  next_action: history gate each candidate, propose at most one new bounded
+    responsibility reduction; no edits/Rust/cache operations.
+  validation: complete history/exclusions check before caller-complete audit;
+    fixed independent reviewer required before implementation decision.
+  commit: none
+
 - id: `round98-memory-features-dependency`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
