@@ -11,16 +11,6 @@ pub struct SkillConfigLayerEntry {
 }
 
 impl SkillConfigLayerEntry {
-    pub fn new(name: ConfigLayerSource, config: TomlValue) -> Self {
-        let config_folder = default_config_folder(&name);
-        Self {
-            name,
-            config,
-            config_folder,
-            disabled: false,
-        }
-    }
-
     pub fn new_with_config_folder(
         name: ConfigLayerSource,
         config: TomlValue,
@@ -99,18 +89,6 @@ impl SkillConfigLayerStack {
             merge_toml_values(&mut merged, &layer.config);
         }
         merged
-    }
-}
-
-fn default_config_folder(source: &ConfigLayerSource) -> Option<AbsolutePathBuf> {
-    match source {
-        ConfigLayerSource::Mdm { .. } => None,
-        ConfigLayerSource::System { file } => file.parent(),
-        ConfigLayerSource::User { file, .. } => file.parent(),
-        ConfigLayerSource::Project { dot_codex_folder } => Some(dot_codex_folder.clone()),
-        ConfigLayerSource::SessionFlags => None,
-        ConfigLayerSource::LegacyManagedConfigTomlFromFile { .. } => None,
-        ConfigLayerSource::LegacyManagedConfigTomlFromMdm => None,
     }
 }
 
