@@ -6,6 +6,7 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 use std::path::PathBuf;
 
+pub use state_api::Phase2JobClaimOutcome;
 pub use state_api::Stage1JobClaim;
 pub use state_api::Stage1Output;
 
@@ -86,23 +87,6 @@ pub struct Stage1StartupClaimParams<'a> {
     pub lease_seconds: i64,
 }
 
-/// Result of trying to claim a phase-2 consolidation job.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Phase2JobClaimOutcome {
-    /// The caller owns the global lock and may inspect the memory workspace.
-    Claimed {
-        ownership_token: String,
-        /// Snapshot of `input_watermark` at claim time.
-        input_watermark: i64,
-    },
-    /// The global job is in retry backoff.
-    SkippedRetryUnavailable,
-    /// The global job completed recently enough that consolidation is cooling down.
-    SkippedCooldown,
-    /// Another worker currently owns a fresh global consolidation lease.
-    SkippedRunning,
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -113,7 +97,10 @@ mod tests {
         fn claim(value: crate::Stage1JobClaim) -> state_api::Stage1JobClaim {
             value
         }
+        fn phase2(value: crate::Phase2JobClaimOutcome) -> state_api::Phase2JobClaimOutcome {
+            value
+        }
 
-        let _ = (output, claim);
+        let _ = (output, claim, phase2);
     }
 }

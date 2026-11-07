@@ -44,25 +44,6 @@ use state_api::ThreadsPage;
 use std::path::Path;
 use std::path::PathBuf;
 
-fn phase2_job_claim_outcome_from_state(
-    value: crate::Phase2JobClaimOutcome,
-) -> Phase2JobClaimOutcome {
-    match value {
-        crate::Phase2JobClaimOutcome::Claimed {
-            ownership_token,
-            input_watermark,
-        } => Phase2JobClaimOutcome::Claimed {
-            ownership_token,
-            input_watermark,
-        },
-        crate::Phase2JobClaimOutcome::SkippedRetryUnavailable => {
-            Phase2JobClaimOutcome::SkippedRetryUnavailable
-        }
-        crate::Phase2JobClaimOutcome::SkippedCooldown => Phase2JobClaimOutcome::SkippedCooldown,
-        crate::Phase2JobClaimOutcome::SkippedRunning => Phase2JobClaimOutcome::SkippedRunning,
-    }
-}
-
 impl ThreadStateRuntime for StateRuntime {
     fn get_thread(&self, thread_id: ThreadId) -> StateApiFuture<'_, Option<ThreadMetadata>> {
         Box::pin(async move { StateRuntime::get_thread(self, thread_id).await })
@@ -644,9 +625,7 @@ impl MemoryStateRuntime for StateRuntime {
         lease_seconds: i64,
     ) -> StateApiFuture<'_, Phase2JobClaimOutcome> {
         Box::pin(async move {
-            StateRuntime::try_claim_global_phase2_job(self, current_thread_id, lease_seconds)
-                .await
-                .map(phase2_job_claim_outcome_from_state)
+            StateRuntime::try_claim_global_phase2_job(self, current_thread_id, lease_seconds).await
         })
     }
 
