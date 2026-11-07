@@ -957,3 +957,11 @@ UnifiedExecError八variant/三constructor均真实生产，SandboxDenied output�
 Debug→RespondToModel、command Display诊断不可互换；Error source None保持。
 无可删闭包，不为薄构造加helper或改写。限定证据见round109-unified-exec-errors.md；
 无新职责证据不重开，不声称生命周期/恢复E2E覆盖。
+
+# Round114 tool runtime contracts
+
+ToolExecutor/Future、ToolExposure三模式、ToolPayload三variant及
+FunctionCallError两分类均保真实producer/consumer与不同执行/发现/错误职责。
+不为薄Display/Error或同形便利层合并；Round51 extension旧闭包仅历史核对。
+此限定NO-GO不包含新的log_payload+caller preview借用性能候选。
+证据见round114-tool-runtime-log-borrow.md；无新职责证据不重开。
