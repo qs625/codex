@@ -40,26 +40,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round135-mcp-status-owned-page`
-  owner: owner_dev
-  checkout: source_workspace-dev
-  branch: current idle branch (read-only candidate)
-  task_type: bounded_allocation_audit
-  depends_on: round132 installed
-  files: app-server/src/request_processors/mcp_processor.rs::into_response
-  base_commit: `562b8daa2`
-  pending_sync_from_main: main docs0f72a6a18; active dev1 baseline preparation,
-    synchronize immediately after tranche commit/acceptance or termination.
-  status: baseline_execution
-  next_action: authorized frozen locked/offline A-run, then exit/72-row semantic
-    and identity/disk gates before any product change.
-  validation: actual A harness fixed reviewer Final PASS; PM read complete
-    main/prepare/audit/README/manifest. 18 cases x4 windows; no product edit/B.
-    Production names unique, typed unordered map equality; R134 NO-GO retained.
-    Metadata recovered legal seed-subset lock77d589bb; one-line audit fix
-    independent Final PASS, repeated gates pass. No product/B authorized.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
