@@ -49,6 +49,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- JsonSchema无consumer的null便利constructor已退休，Null primitive/union/serde、typed helper、singleton-null拒绝与类型名双向映射仍有真实职责；不从constructor退休推导Null可删，不重建wrapper。公共Rust源码成本已接受；lib/app编译不是解析测试或schema/provider/恢复E2E。
 - ToolCall无consumer的into_invocation_metadata便利转换已退休；后续独立完整库存确认ToolInvocationMetadata DTO及tool-types/tool-service-api两公开入口也无producer/consumer，已另行退休并接受公共Rust源码成本。ToolCallSource及真实dispatch/source、response借用分类/参数校验保持，不重建DTO或wrapper；不从方法退休推导其它类型可删，编译不是dispatch/恢复E2E。
 - tool-config无consumer的normalize_output_image_detail及ToolsConfig::for_code_mode_nested_tools已退休，不重建兼容wrapper。真实请求capability/detail dispatch与nested domain planning仍归tool-service；getter/sanitize、Clone/flags/builders保持。公共Rust源码兼容成本已接受；lib/app编译不等于测试或nested/provider/恢复E2E。
 - MarketplaceListError的path/message部分加载诊断与ConfiguredMarketplaceUpgradeError的marketplace_name/message升级及cache-refresh聚合各有真实CLI/WARN消费者；两具体投影不合并、不抽薄helper。限定NO-GO不代表marketplace全域审计或upgrade聚合测试覆盖。

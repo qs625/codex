@@ -5,7 +5,8 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第104轮DTO退休已由第105轮完整构建验收installed-content-equivalent。
 当前release3b1869fd，实际source327f7b570，候选686743db0仅source metadata不同。
-无待交付源码或在途restart；已知同release supervisor_retry重复并自动恢复。
+第106轮constructor退休已merge待批量交付；无在途restart。
+已知同release supervisor_retry重复并自动恢复。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -43,18 +44,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round106-null-constructor-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: round106 branch in fixed dev2
+  branch: refactor/round106-retire-unused-null-constructor
   task_type: bounded_api_retirement_audit
   depends_on: round105 delivery closed
   files: tool-types/src/json_schema.rs::JsonSchema::null only
   base_commit: `05b465f1b`
-  status: implementing
-  next_action: single-method retirement, actual Final PASS before two lib checks
-    and app debug locked build; no all-target expansion.
-  validation: owner/fixed reviewer audit GO; PM accepts external call/UFCS/
-    function-value source-breaking cost. Preserve Null/union/serde/parsing,
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule with next low-risk tranche.
+  validation: owner/fixed reviewer audit GO and actual Final PASS before two lib
+    checks and app debug locked build, all exit0; no tests/all-target.
+    PM accepts external call/UFCS/function-value cost. Preserve Null/union/serde/parsing,
     typed helper, real constructors and tests.
-  commit: none
+  commit: `f5ad8d620a9dd6f4fbf5818271124f0f03fa6e9e` (Git merged)
+  pending_capsule_delivery: true; installed actual source remains `327f7b570`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
