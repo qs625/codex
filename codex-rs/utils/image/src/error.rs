@@ -5,12 +5,6 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ImageProcessingError {
-    #[error("failed to read image at {path}: {source}")]
-    Read {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
     #[error("failed to decode image at {path}: {source}")]
     Decode {
         path: PathBuf,
