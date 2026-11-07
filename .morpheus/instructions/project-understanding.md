@@ -50,6 +50,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- account wire RateLimitReachedType→core 的无consumer反向From已退休，接受公开Rust From及blanket Into/TryFrom/TryInto源码收窄；不重建wrapper。snapshot Option map仍真实消费core→wire正向From，Core alias、两enum/serde/schema及真实限流producer/consumer保留。单snapshot输出测试非五variant/HTTP/auth/恢复E2E。
+- CommandSessionError::new是私有message的真实跨模块构造边界，terminal unavailable、process wait与Display adapter有真实producer；无净authority退休收益不删构造或开放字段。Round109三构造属于UnifiedExecError，不能替代此类型的consumer证据。
 - model-input::response_input_item_from_user_input供token估算/prompt debug/compact真实消费，project_user_input唯一持content+provenance；展开薄投影不退休authority。保LocalImage读取时点/IDs/detail与占位诊断，不据wrapper短小删除或提前复用输入；限定NO-GO非输入全域审计。
 - 两history builder未用active_turn_start_index及protocol has_active_turn已退休；专属PendingTurn.rollout_start_index无余读字段/4写入同步退休。保真实current/next indices、flags/rebind/checkpoint及rollout-api SnapshotTurnState fork事实；接受公开Rust方法与builder布局成本，不推导sizeof/性能收益。
 - app-server-protocol的protocol/thread_history/tests目录当前未由root mod/path/include接线，不能当实际覆盖；两个active snapshot和两个TurnContext身份/初始response排除原测试已迁入真实protocol::tests::thread_and_turn并执行，剩93孤立attrs保留。其它恢复/删除须逐项证明独有断言/重复性，不盲接整目录或以另一crate同名测试推导protocol覆盖；局部覆盖不等于fallback/恢复E2E。

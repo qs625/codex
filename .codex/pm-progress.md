@@ -47,16 +47,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round167-protocol-helper-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: bounded_api_ownership_audit
+  branch: refactor/round167-retire-reverse-rate-limit-from
+  task_type: bounded_dead_api_retirement
   depends_on: round161 installed
-  files: app-server-protocol local convenience conversion/helper closure
-  base_commit: `7496cfefc`
-  status: auditing
-  next_action: establish unused capability or independent authority deletion,
-    preserving nominal wire/From boundaries and retired helpers.
-  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
-  commit: none
+  files: codex-rs/app-server-protocol/src/protocol/account.rs
+  base_commit: `927387f8d`
+  status: merged_pending_capsule_delivery
+  next_action: canonical full Capsule build/restart and installed-state verification.
+  validation: fixed reviewer actual-diff PASS; protocol locked all-target check,
+    exact app-server snapshot regression (actual 1 passed), locked app-server debug build all exit0.
+    Only account.rs -20 lines; accepted public Rust/blanket conversion source narrowing.
+    Logs /tmp/round167-dev3-{protocol-check,rate-limit-test,app-server-build}.log.
+  commit: `4e48bb4ab471d13313dc9c9fcc01bead1b8a1344` (ff merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
