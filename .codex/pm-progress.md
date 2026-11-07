@@ -43,16 +43,17 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round102-tool-call-convenience-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: fixed dev2; read-only
+  branch: round102 branch in fixed dev2
   task_type: bounded_api_retirement_audit
   depends_on: round101 merged
   files: tool-types/src/tool_call.rs::into_invocation_metadata closure only
   base_commit: `9649185e4`
-  status: auditing
-  next_action: complete history gate and caller/macro/test inventory, fixed
-    independent reviewer GO/NO-GO before any implementation decision.
-  validation: no edits/Rust/cache; preserve real metadata/source types,
-    response conversion, argument validation, dispatch and recovery semantics.
+  status: implementing
+  next_action: remove only unused method; actual diff Final PASS before tool-types
+    lib locked check and app debug locked build; batch delivery with round101.
+  validation: owner/fixed reviewer audit GO; PM accepts external Rust API source
+    breaking cost. Preserve metadata/source types/reexports, response conversion,
+    argument validation, dispatch and recovery semantics. No cache hydration.
   commit: none
 
 - id: `round101-tool-config-api-audit`
