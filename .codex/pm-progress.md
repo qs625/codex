@@ -197,19 +197,19 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 第四十五/四十六轮已merge并完整Capsule安装；三个dev已同步de551a2f4；
-  没有新的未归档产品改动。unique untracked assets 全部保留。
+- 第98轮后dev1/dev2已同步`b2a222d02`；dev3在`c1adb85b1`执行第99轮只读审计，
+  不强制中途同步。无未归档产品改动。
 - dev1 debug cache已清；后续构建前独立评估hydrate，Git同步不恢复缓存。
 - dev retains unique untracked `annotation-input-inspect` historical proposal
   plus generated images. Current N–R covers its bounded Inspector contract;
   wider chronology/DTO/drawer proposal is historical, not approved scope.
   Preserve originals; do not delete as duplicates.
+- dev1第98轮收口复核：两exact目录无main tracked替代或Git提交来源，
+  不虚构作者；10文件同步前后SHA256 inventory相等，tracked clean。
 - canonical other untracked design/generated assets remain owned user material;
   invalid CLI reference candidates are not valid official App references.
-- ENOSPC resolved by deleting only own dev2/dev3 incremental caches and 49
-  obsolete incoming capsule staging directories older than seven days and
-  unreferenced by control. Current/previous/Seed artifacts were untouched.
-  Recovered ~55–57 GiB system free, ~48 GiB remained after builds.
+- 历史ENOSPC回收证据见archive；最新容量以Build Cache Capacity与第98轮
+  记录为准，当前/回滚/Seed仍保留。
 
 ## Archive
 
