@@ -40,6 +40,15 @@ PM核该feature=[]只开放模块/reexport，model-service-api已无条件依赖
 明确扩scope到第5文件model-service/Cargo.toml生产依赖开启既有feature，
 不改default、不用临时CLI flag掩盖。须最终复审后重跑失败阶段。原日志
 `/tmp/dev2-login-provider-auth-provider.log`保留，失败不计PASS。
+第五文件修正经固定reviewer全diff Final PASS；standalone model-service
+--lib check不带临时feature参数PASS。失败focused filter重跑1/1、
+runtime24/24、prepared external key1/1，连同login4合计30 tests PASS；
+零匹配附带targets不计数。login测试feature来自devdep core-test-support→
+thread-service test-support→login既有feature，不能替代production显式接线。
+Cargo.lock无变化，最终app-server debug PASS（50.55s），df45GiB。
+四Rust文件focused fmt与diff check PASS。提交`fe0d2ffb6`已Git merge。
+日志 `/tmp/dev2-login-provider-auth-{clean,hydrate,hydrate-explicit,fmt,
+fmt-final,login,provider,standalone,provider-retry,runtime,prepared,build}.log`。
 
 ## 交付
 

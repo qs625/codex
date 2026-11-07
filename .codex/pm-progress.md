@@ -42,8 +42,8 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent reviewer Final PASS then PM Cargo window
   files: sandboxing API, tool/command support and direct callers
   base_commit: `b0b262f13`
-  status: reviewed_waiting_cargo_window
-  next_action: wait auth window, then literal matrix/consumer checks/debug
+  status: validating_exclusive_cargo_window
+  next_action: literal matrix/consumer checks/debug, then owner commit
   validation: fixed reviewer Final PASS; 1 test with24 literal combinations pending; no safety E2E claim
   commit: none
 
@@ -53,12 +53,12 @@ separately below. Full evidence, migration history and isolated test limitations
   branch: refactor/login-provider-auth-authority
   task_type: behavior_preserving_code_health
   depends_on: independent reviewer Final PASS then PM capacity window
-  files: three model auth consumers, login inline tests
+  files: three model auth consumers, login inline tests, model manifest feature
   base_commit: `b0b262f13`
-  status: validating_exclusive_cargo_window
-  next_action: clean owned target and cow hydrate canonical; targeted tests/debug only
-  validation: fixed reviewer Final PASS; account/error/custom provider tests pending; AgentIdentity/refresh/next dynamic limitations retained
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule after sandbox validation
+  validation: final five-file review PASS; 30tests/standalone/debug/focused fmt PASS; original compile/cache failures and dynamic limits archived
+  commit: `fe0d2ffb6` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
