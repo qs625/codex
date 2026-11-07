@@ -41,20 +41,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round99-error-boundary-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: fixed dev3 branch; read-only
-  task_type: bounded_read_only_discovery
-  depends_on: none; round98 merged
-  files: concrete service error adapters; exact closure to be proposed
-  base_commit: `c1adb85b1`
-  status: auditing
-  next_action: history gate each candidate, propose at most one new bounded
-    responsibility reduction; no edits/Rust/cache operations.
-  validation: complete history/exclusions check before caller-complete audit;
-    fixed independent reviewer required before implementation decision.
-  commit: none
+- id: `round100-capsule-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: round98 merged and validated; round99 limited NO-GO archived
+  files: canonical frontend/release producer; no source edits
+  base_commit: `2c485e67c`
+  status: building
+  next_action: full Capsule build, fresh Done baseline after all followups,
+    one exact /self restart and actual installation verification.
+  validation: manifest/content/source distinction, signature/hash/process/control
+    and complete six Done snapshots; no recovery E2E claim.
+  commit: includes `d12b9ecd3`
 
 - id: `round98-memory-features-dependency`
   owner: `owner_dev_2`

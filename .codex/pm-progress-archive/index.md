@@ -127,3 +127,4 @@
 - [2026-11-06-closeout/round96-tool-types-string-dependency.md](2026-11-06-closeout/round96-tool-types-string-dependency.md)：tool-types未消费string直接依赖退休与磁盘交付前置项。
 - [2026-11-06-closeout/round97-disk-and-candidate.md](2026-11-06-closeout/round97-disk-and-candidate.md)：回收三个dev构建缓存，完整Capsule已激活并完成安装验收。
 - [2026-11-06-closeout/round98-memory-features-dependency.md](2026-11-06-closeout/round98-memory-features-dependency.md)：memory未消费features直接依赖退休，冷debug验证及待交付差距。
+- [2026-11-06-closeout/round99-marketplace-errors.md](2026-11-06-closeout/round99-marketplace-errors.md)：两marketplace错误投影承担真实诊断与聚合职责，限定NO-GO。

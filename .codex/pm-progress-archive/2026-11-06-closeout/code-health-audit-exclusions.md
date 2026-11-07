@@ -936,3 +936,10 @@ fileTreeLiveRefresh四字段与六API均真实消费：generation保completed/to
 loading保并发busy，pending合并补刷，counter跨reset单调避免旧请求撞号。
 hook session/root/watch guard有不同身份/时点，不为少Set改Map或删stale fence。
 完整窄审计及测试覆盖限制见round87-file-tree-tracker.md；无新职责证据不重开。
+
+# Round99 marketplace error projections
+
+MarketplaceListError保path/message与partial-load诊断；ConfiguredMarketplaceUpgradeError
+保marketplace_name/message与upgrade/cache-refresh聚合、public aliases和CLI/WARN职责。
+仅这两错误投影限定NO-GO，不合并两contract或抽薄helper，不扩大marketplace全域。
+证据见round99-marketplace-errors.md；无新职责证据不重开。
