@@ -40,6 +40,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round127-plugin-summary-eligibility`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: perf/round127-plugin-summary-eligibility
+  task_type: bounded_allocation_audit
+  depends_on: round126 installed
+  files: plugin-service-api/src/load_outcome.rs::plugin_capability_summary_from_loaded
+  base_commit: `ebaa14bb1`
+  status: auditing
+  next_action: history/producer/consumer inventory and fixed review; baseline proposal.
+  validation: pending; preserve active/capability semantics, sorting and exact description output.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
