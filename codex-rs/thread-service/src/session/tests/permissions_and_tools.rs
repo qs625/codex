@@ -2407,7 +2407,23 @@ async fn refresh_mcp_servers_is_deferred_until_next_turn() {
 
 #[tokio::test]
 async fn spawn_task_does_not_update_previous_turn_settings_for_non_run_turn_tasks() {
-    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    let codex_home = tempfile::tempdir().expect("create temp dir");
+    let config = build_test_config(codex_home.path()).await;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("Test API Key"),
+        config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        codex_home.path().to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    let (sess, tc, _rx) = make_session_and_context_with_auth_config_home_and_rx(
+        CodexAuth::from_api_key("Test API Key"),
+        Vec::new(),
+        codex_home.path(),
+        Some(manager.agent_control()),
+        |_config| {},
+    )
+    .await;
     sess.set_previous_turn_settings(/*previous_turn_settings*/ None)
         .await;
     let input = vec![UserInput::Text {
@@ -2424,9 +2440,14 @@ async fn spawn_task_does_not_update_previous_turn_settings_for_non_run_turn_task
         },
     )
     .await;
+    assert_eq!(
+        sess.active_turn_id().await.as_deref(),
+        Some(tc.sub_id.as_str())
+    );
 
     sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
     assert_eq!(sess.previous_turn_settings().await, None);
+    drop(manager);
 }
 
 #[tokio::test]
