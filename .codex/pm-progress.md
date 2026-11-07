@@ -46,23 +46,6 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round47-authority-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: existing refactor branches; read-only
-  task_type: behavior_preserving_code_health_audit
-  depends_on: prior batch installed-effective; all checkouts synced
-  files: dev1 frontend internal projections; dev2 tool/command/exec adapters;
-    dev3 skill/plugin/catalog API boundaries excluding retired authorities
-  base_commit: `de551a2f4`
-  status: audit_complete_dev3_implementation_authorized
-  next_action: dev1/dev2 idle NO-GO; dev3 ff73ad01dc5 then branch
-    refactor/retire-effective-skill-roots, delete unused trait/path-only API
-    in four files; fixed reviewer PASS before PM validation window.
-  validation: candidate caller inventory verified; API narrowing accepted,
-    preserve active/first-wins/sort semantics. Full audit in round47-authority-audit.md.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

@@ -46,6 +46,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- PluginLoadOutcome的有效skill roots由既有effective_plugin_skill_roots唯一投影，保active过滤、共享path首plugin_id获胜与path排序；无consumer的EffectiveSkillRoots trait及仅测试使用的path-only方法已退休，不重建兼容镜像。测试直接断言真实PluginSkillRoot，真实for_config与load/cache职责保持。
 - Workspace plugin setting查询的app-server包装由request_processors父private helper唯一持有；六caller保原auth/cache/短路时点，真实HTTP/TTL/cache仍属codex-chatgpt。Err仍同WARN完整错误链后true且不缓存；warning target/source归父，不能将其称纯config投影或提前共享查询结果。
 - Thread/turn environment请求适配由app-server request_processors父private helper持完整转换与NativeThreadEnvironmentRuntime校验编排；None跳过、Some空仍校验一次、顺序重复及JSONRPC错误保持，caller时点不动。sticky环境测试每case隔离runtime home/进程，避免live及persisted根agent身份冲突；不能为测试放宽产品path唯一性gate。
 - 已解析user TOML的plugins map转换由plugin-service::loader唯一持有，manager保public stack wrapper与原采样时点。失败仍整map空、同消息WARN一次；共享后warning target/source归loader，不能称元数据完全不变，也不合并home I/O或逐项容错。
