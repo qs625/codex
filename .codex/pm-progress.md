@@ -37,11 +37,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: frontend inspector projections; memory service; thread store/history
   base_commit: `c810bc1aa`
-  status: parallel_read_only_audit
-  next_action: identify complete retirement/deduplication closures with real callers;
-    preserve UI contract, durability, lease and recovery boundaries.
-  validation: caller/reexport/test wiring inventory before implementation;
-    no tests/build/cache during audit.
+  status: dev1_dev2_no_go_dev3_implementation
+  next_action: share existing protocol patch-change helper, retire history copy;
+    fixed review before tests/build, preserve event/durability/recovery boundaries.
+  validation: PM verified identical closure; one new public helper path accepted;
+    frontend/memory limited NO-GO, no running tests yet.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
