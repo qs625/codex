@@ -32,21 +32,6 @@ pub struct McpTurnMetadataContext<'a> {
     pub reasoning_effort: Option<ReasoningEffortConfig>,
 }
 
-#[derive(Clone, Debug, Default)]
-struct WorkspaceGitMetadata {
-    associated_remote_urls: Option<BTreeMap<String, String>>,
-    latest_git_commit_hash: Option<String>,
-    has_changes: Option<bool>,
-}
-
-impl WorkspaceGitMetadata {
-    fn is_empty(&self) -> bool {
-        self.associated_remote_urls.is_none()
-            && self.latest_git_commit_hash.is_none()
-            && self.has_changes.is_none()
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Default)]
 struct TurnMetadataWorkspace {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,13 +42,11 @@ struct TurnMetadataWorkspace {
     has_changes: Option<bool>,
 }
 
-impl From<WorkspaceGitMetadata> for TurnMetadataWorkspace {
-    fn from(value: WorkspaceGitMetadata) -> Self {
-        Self {
-            associated_remote_urls: value.associated_remote_urls,
-            latest_git_commit_hash: value.latest_git_commit_hash,
-            has_changes: value.has_changes,
-        }
+impl TurnMetadataWorkspace {
+    fn is_empty(&self) -> bool {
+        self.associated_remote_urls.is_none()
+            && self.latest_git_commit_hash.is_none()
+            && self.has_changes.is_none()
     }
 }
 
@@ -125,13 +108,13 @@ fn build_turn_metadata_bag(
     turn_id: Option<String>,
     sandbox: Option<String>,
     repo_root: Option<String>,
-    workspace_git_metadata: Option<WorkspaceGitMetadata>,
+    workspace_git_metadata: Option<TurnMetadataWorkspace>,
 ) -> TurnMetadataBag {
     let mut workspaces = BTreeMap::new();
     if let (Some(repo_root), Some(workspace_git_metadata)) = (repo_root, workspace_git_metadata)
         && !workspace_git_metadata.is_empty()
     {
-        workspaces.insert(repo_root, workspace_git_metadata.into());
+        workspaces.insert(repo_root, workspace_git_metadata);
     }
 
     TurnMetadataBag {
@@ -171,7 +154,7 @@ pub async fn build_turn_metadata_header(
         /*turn_id*/ None,
         sandbox.map(ToString::to_string),
         repo_root,
-        Some(WorkspaceGitMetadata {
+        Some(TurnMetadataWorkspace {
             associated_remote_urls,
             latest_git_commit_hash,
             has_changes,
@@ -379,7 +362,7 @@ impl TurnMetadataState {
         }
     }
 
-    async fn fetch_workspace_git_metadata(&self) -> WorkspaceGitMetadata {
+    async fn fetch_workspace_git_metadata(&self) -> TurnMetadataWorkspace {
         let (head_commit_hash, associated_remote_urls, has_changes) = tokio::join!(
             get_head_commit_hash(&self.cwd),
             get_git_remote_urls_assume_git_repo(&self.cwd),
@@ -387,7 +370,7 @@ impl TurnMetadataState {
         );
         let latest_git_commit_hash = head_commit_hash.map(|sha| sha.0);
 
-        WorkspaceGitMetadata {
+        TurnMetadataWorkspace {
             associated_remote_urls,
             latest_git_commit_hash,
             has_changes,
