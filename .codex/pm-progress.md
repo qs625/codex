@@ -40,6 +40,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round114-tool-runtime-contract-audit`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: audit/round114-tool-runtime-contract
+  task_type: bounded_code_health_audit
+  depends_on: round113 installed
+  files: tool-types tool_executor.rs, tool_payload.rs, function_call_error.rs and direct consumers
+  base_commit: `fcf85d353`
+  status: auditing
+  next_action: complete caller/producer inventory and fixed reviewer; no edit/build yet.
+  validation: historical exact/path/responsibility gate; distinguish actual ownership reduction
+    from cosmetic forwarding and clone merely moved into caller.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
