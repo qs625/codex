@@ -49,6 +49,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- tool-service私有function_tool_response已拥有Vec，单InputText用mem::take移出String；非单文本原Vec直接返回，保Custom路由/name None/call id/success Option与上游&self clone。实际helper/concrete测量证明非空single少一次末层clone，保Exec格式/截断与最终owned成本，不推导线上频率/延迟/恢复E2E。
 - utils/string的find_uuids候选受历史Round18公共契约保留及Round21/86延续门禁约束；精确符号无caller不等于新退休事实，需检索string职责旧记录，不能只以接受公共API成本绕过既有保留决策。真实UUID解析/线程身份与扫描候选不混同。
 - build_available_skills借用retained metadata并复用既有eligibility谓词，四私有render helper传引用slice；公开owned helper仍供manager三索引。保排序/Chars-Tokens预算/alias/report/selected副作用和owned输出；actual-render实测支持去深clone及临时Vec存储缩减，不把synthetic大字段收益推导为线上频率/延迟/恢复E2E。
 - SkillLoadOutcome公开owned eligibility列表为manager构建三类隐式索引所需，不能因render只读而全局改成借用。渲染SideEffects::None只禁histogram，不禁selected截断INFO；absolute/alias试算不应各记录事件，保持最终selected一次指标/日志职责。

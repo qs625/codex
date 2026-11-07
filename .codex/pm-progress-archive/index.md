@@ -153,4 +153,4 @@
 - [2026-11-06-closeout/round122-skill-render-ownership.md](2026-11-06-closeout/round122-skill-render-ownership.md)：渲染借用metadata，完整20路径分配/语义测量与22测试通过，已由123轮安装生效。
 - [2026-11-06-closeout/round123-capsule-delivery.md](2026-11-06-closeout/round123-capsule-delivery.md)：第122轮完整桌面Capsule安装生效，实际身份及六Done快照验收。
 - [2026-11-06-closeout/round124-uuid-scanner-history-gate.md](2026-11-06-closeout/round124-uuid-scanner-history-gate.md)：find_uuids命中string-utils旧公共契约门禁，停止重审，无源码改动。
-- [2026-11-06-closeout/round125-function-response-text-move.md](2026-11-06-closeout/round125-function-response-text-move.md)：owned单文本响应移出候选，保上游clone与非单文本分支，测量待完成。
+- [2026-11-06-closeout/round125-function-response-text-move.md](2026-11-06-closeout/round125-function-response-text-move.md)：移出owned单文本，90路径同方法分配实测及输出回归通过，待批量交付。

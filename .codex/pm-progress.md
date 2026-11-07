@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第122轮skill render借用已由第123轮完整桌面Capsule安装生效。
-当前release3151ded4，实际/候选source4fecdce4c；无待交付产品提交。
+当前release3151ded4，实际/候选source4fecdce4c；第125轮已merge待批量交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -48,11 +48,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round123 installed; round124 archived
   files: tool-service/src/output.rs::function_tool_response and direct producer
   base_commit: `edd264e49`
-  status: harness_preparation
-  next_action: actual source helper/concrete harness review before baseline authorization.
-  validation: owner/fixed reviewer limited GO; private owned single-text move only.
-    Upstream clones, metadata/routing and non-single Vec ownership retained.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule with next low-risk tranche.
+  validation: independent actual harness/product PASS;90 paths output/metadata/
+    source/hook identical, nonempty single saves1alloc, empty/non-single unchanged.
+    Focused2 tests and app debug PASS; synthetic only.
+  commit: `b5d09c83e96e1083ce2c55b00c1bf958f1f939bb` (Git merged)
+  pending_capsule_delivery: true; installed source `4fecdce4c` predates change
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
