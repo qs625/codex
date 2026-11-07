@@ -63,3 +63,8 @@ not committed, self-created empty examples directory removed, checkout clean.
 
 Low-risk pending_capsule_delivery, batch with next tranche. Actual installed
 releaseeeca21bb/source28382c7cd predates this change; no restart requested.
+
+Delivery closeout: round119 complete desktop Capsule fcf0ecee/source628435791
+installed-effective. Actual full manifest, signature, entrypoint/hash/process
+chain and fresh six Done snapshot equality PASS. TUI/CLI binary installation
+not included; exact evidence in round119-capsule-delivery.md.

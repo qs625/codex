@@ -146,4 +146,5 @@
 - [2026-11-06-closeout/round115-capsule-delivery.md](2026-11-06-closeout/round115-capsule-delivery.md)：第114轮完整Capsule安装生效，实际身份及六Done快照验收。
 - [2026-11-06-closeout/round116-git-error-boundary.md](2026-11-06-closeout/round116-git-error-boundary.md)：四类Git错误有真实生产及诊断/分型职责，限定NO-GO。
 - [2026-11-06-closeout/round117-policy-error-history-gate.md](2026-11-06-closeout/round117-policy-error-history-gate.md)：命中Round23/85位置与Starlark来源门禁，停止重审，无源码改动。
-- [2026-11-06-closeout/round118-connector-slug-borrow.md](2026-11-06-closeout/round118-connector-slug-borrow.md)：mention slug借用名称，七类分配实测及22项回归通过，待批量安装交付。
+- [2026-11-06-closeout/round118-connector-slug-borrow.md](2026-11-06-closeout/round118-connector-slug-borrow.md)：mention slug借用名称，七类分配实测及22项回归通过，已由119轮桌面安装生效。
+- [2026-11-06-closeout/round119-capsule-delivery.md](2026-11-06-closeout/round119-capsule-delivery.md)：第118轮完整桌面Capsule安装生效，实际身份与六Done快照验收。

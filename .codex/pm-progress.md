@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第114轮日志preview借用已由第115轮完整Capsule安装生效。
-当前releaseeeca21bb，实际/候选source28382c7cd；第118轮已merge待批量交付。
+第118轮connector slug借用已由第119轮完整桌面Capsule安装生效。
+当前releasefcf0ecee，实际/候选source628435791；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsuleeeca21bb, actual source28382c7cd.
+remain included in complete signed Capsulefcf0ecee, actual source628435791.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548667, Launcher22263,
-payload99588, app-server99607. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548670, Launcher22263,
+payload4474, app-server4482. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round114 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round115-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round118 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round119-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,35 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round119-capsule-delivery`
-  owner: PM
-  checkout: source_workspace
-  branch: main
-  task_type: installed_delivery
-  depends_on: round118 merged; measurement/review/tests22/app debug PASS
-  files: complete Capsule and delivery evidence
-  base_commit: `459465825`
-  status: building
-  next_action: canonical producer, fresh six-thread baseline, candidate check and one restart.
-  validation: pending installed identity/signature/hash/process/snapshot acceptance.
-  commit: pending
-
-- id: `round118-connector-slug-allocation`
-  owner: owner_dev_2
-  checkout: source_workspace-dev-2
-  branch: perf/round118-connector-slug-borrow
-  task_type: bounded_allocation_audit
-  depends_on: round115 installed; round116/117 archived
-  files: connectors-api/src/metadata.rs::connector_mention_slug and direct callers
-  base_commit: `80799d070`
-  status: pending_capsule_delivery
-  next_action: complete full canonical Capsule in round119.
-  validation: independent harness/product Final PASS; seven actual-method cases
-    output identical; nonempty allocations3→2, empty1; metadata3/merge2/mentions17
-    tests and app debug PASS. No latency/TUI install/recovery E2E claim.
-  commit: `54f63bedfc9aa27fa84c469b7e8c9d555f70bf1b` (Git merged)
-  pending_capsule_delivery: true; installed source `28382c7cd` predates change
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
