@@ -59,4 +59,18 @@ consumer,debug}.log`。df43→40GiB，无cache清理或失败；非provider/reco
 ## 交付
 
 三项已merge，63独立tests（9+32+22），schema重复6仅计feature路径。
-待完整Capsule；当前installed e0544753/source3dd004675，无本轮安装声明。
+完整canonical producer PASS，source`5054302719071aec4f5894b4a5edfd04b1ae28e7`，
+release`sha256:2daacd718d6e5aa1deb98adf9a746ff8d32c47dacb9424ac5c5fcb77cabd1954`。
+候选与实际artifacts deep strict codesign PASS；完整Runtime entrypoint，
+manifest与实际app-server SHA256均
+`2090289c5af863fca99bbb7ba65c1dc1b7678312926131bea2b427b36b547591`。
+
+一次request_runtime_restart返回aborted（交接），重启后/self恢复。
+control548579，Launcher22263→payload13558→app-server13572，实际路径/
+selected/externalCurrent均2daacd71，lastDiagnostic null。六owner/reviewer
+完整Completed snapshot及task/input/abort counts前后严格相等；基线在
+最后receipt结束后采集，无后续owner回合。
+证据`/tmp/morpheus-arguments-labels-spec-{capsule,before,after,control}.json`
+及processes.txt。桌面相关三项installed-effective；TUI仅source integrated/
+CLI debug validated，manifest不含独立CLI，不能声称CLI安装。无pending
+桌面产品交付，重启无需重跑此前通过的检查。

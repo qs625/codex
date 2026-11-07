@@ -7,8 +7,9 @@ duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
 第三十一轮network pattern已完整Capsule安装；
 TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
-第三十六轮sandbox首次选择/login adapter已完整Capsule安装，无pending交付；
-31项tests、standalone/consumer checks、两owner debug及canonical完整构建通过。
+第三十七轮tool args/hook labels/DynamicToolSpec input已完整Capsule安装；
+63独立tests、schema feature、consumer checks及debug/完整构建通过。
+hook labels TUI仅源码集成/CLI debug验证，Capsule不含独立CLI安装。
 第三十四轮ENOSPC已恢复，容量与原失败日志归档；源码和用户素材保持。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
@@ -23,55 +24,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule e0544753, source 3dd004675.
+remain included in complete signed Capsule 2daacd71, source 505430271.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548576, Launcher 22263,
-payload 2750, app-server 2761, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/sandbox-login-authority.md`.
+counts exactly. Active /self resumes. Control 548579, Launcher 22263,
+payload 13558, app-server 13572, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/tool-arguments-labels-deserialization.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `tool-call-json-arguments`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/tool-call-json-arguments
-  task_type: behavior_preserving_code_health
-  depends_on: independent Final PASS then PM Cargo window
-  files: tool_call, memory extension, file tools mod and5 callsites (3 unlinked)
-  base_commit: `ff12d264d`
-  status: merged_pending_capsule_delivery
-  next_action: canonical full Capsule with labels/deserialization
-  validation: Final PASS;9tests, two consumer checks/debug PASS; baseline fmt and3 unlinked files limitations archived
-  commit: `8b12af82a` merged; pending_capsule_delivery
-
-- id: `hook-event-label-authority`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/hook-event-label-authority
-  task_type: behavior_preserving_code_health
-  depends_on: independent Final PASS then PM Cargo window
-  files: TUI hook cell/browser, analytics event labels and type owner
-  base_commit: `ff12d264d`
-  status: merged_pending_capsule_delivery
-  next_action: batch Capsule after parser; CLI remains source/build-only
-  validation: final full review PASS;32tests, focused fmt and CLI/app debug PASS; original nominal compile failure retained
-  commit: `78cbf01ef` merged; pending_capsule_delivery
-
-- id: `dynamic-tool-spec-deserialization`
-  owner: `owner_dev_3`
-  checkout: source_workspace-dev-3
-  branch: refactor/dynamic-tool-spec-deserialization
-  task_type: behavior_preserving_code_health
-  depends_on: independent Final PASS then PM Cargo window
-  files: app-server-protocol thread, protocol dynamic_tools direct closure
-  base_commit: `ff12d264d`
-  status: merged_pending_capsule_delivery
-  next_action: batch complete Capsule after remaining two owner validations
-  validation: Final PASS; 22 independent tests+schema feature6 rerun, focused fmt/debug PASS; schema artifacts no diff
-  commit: `7427a7ee9` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
