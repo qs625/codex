@@ -34,6 +34,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round81-extension-data-audit`
+  owner: `owner_dev_3`; PM adjudication
+  checkout: dev3
+  branch: current idle branch; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: tool-service-api/extension_data and exact host/extension/test consumers
+  base_commit: `beebc7be03ef5207d2d9a12091e3ef066085397c`
+  status: auditing
+  next_action: verify each capability and complete unused authority closure;
+    preserve locks/TypeId/init/poison invariants. No edit/Rust/reviewer before GO.
+  validation: historical filename preflight found orphan copy retirement only;
+    verify other full archive gates before consumer audit.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
