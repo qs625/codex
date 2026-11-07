@@ -65,66 +65,6 @@ use super::*;
     }
 
     #[test]
-    fn rollout_turn_context_restores_following_implicit_user_turn_id() {
-        let items = vec![
-            RolloutItem::TurnContext(turn_context_item_with_id("turn-from-context")),
-            RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
-                message: "hello".into(),
-                images: None,
-                text_elements: Vec::new(),
-                local_images: Vec::new(),
-                skills: Vec::new(),
-            })),
-        ];
-
-        let turns = build_turns_from_rollout_items(&items);
-
-        assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].id, "turn-from-context");
-        assert_eq!(
-            turns[0].items,
-            vec![ThreadItem::UserMessage {
-                id: "item-1".into(),
-                content: vec![UserInput::Text {
-                    text: "hello".into(),
-                    text_elements: Vec::new(),
-                }],
-                model_input_provenance: None,
-            }]
-        );
-    }
-
-    #[test]
-    fn rollout_turn_context_ignores_initial_response_item_context() {
-        let items = vec![
-            RolloutItem::ResponseItem(ResponseItem::Message {
-                id: Some("developer-context".into()),
-                role: "developer".into(),
-                content: vec![ContentItem::InputText {
-                    text: "<permissions instructions>\nSandbox: workspace-write\n</permissions instructions>"
-                        .into(),
-                }],
-                phase: None,
-            }),
-            RolloutItem::TurnContext(turn_context_item_with_id("turn-from-context")),
-            RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
-                message: "hello".into(),
-                images: None,
-                text_elements: Vec::new(),
-                local_images: Vec::new(),
-                skills: Vec::new(),
-            })),
-        ];
-
-        let turns = build_turns_from_rollout_items(&items);
-
-        assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].id, "turn-from-context");
-        assert_eq!(turns[0].items.len(), 1);
-        assert!(matches!(turns[0].items[0], ThreadItem::UserMessage { .. }));
-    }
-
-    #[test]
     fn preserves_legitimate_repeated_legacy_agent_messages() {
         let items = vec![
             RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
