@@ -35,31 +35,17 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 151d55e1, source 7a416d510.
+remain included in complete signed Capsule e824211a, source 7d1f80a17.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548597, Launcher 22263,
-payload 80264, app-server 80276, diagnostic field absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round57-type-authorities.md`.
+counts exactly. Active /self resumes. Control 548600, Launcher 22263,
+payload 85022, app-server 85035, diagnostic field absent.
+Round59 unused API/path/constructor retirements are installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round59-unused-boundaries.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round59-api-retirement-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: next complete Capsule batch
-  files: unused state API outcome, spawn path query closure,
-    plugin/skill implicit layer constructors
-  base_commit: `f320eba8f`
-  status: merged_pending_capsule_delivery
-  next_action: include low-risk unused-source retirements in next full Capsule;
-    current installed151d55e1/source7a416d510; real runtime paths unchanged.
-  validation: complete fixed reviews,93tests,all focused fmt and3app debug PASS
-  commit: `f27f5eed5`, `bcaef6bb0`, `2a7767616` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -52,3 +52,28 @@ cfg(test)/test_support构造consumer仅静态核，不把API tests称loader I/O�
 project-understanding，无新用户偏好，agent规则无需变动。
 本批源码已merge、现用路径无改，低风险列下一完整Capsule批次，
 当前installed151d55e1/source7a416d510，不称删除已在安装artifact生效。
+
+## 第60轮完整安装交付（2026-11-07）
+
+上述待交付状态已收口：canonical main source
+`7d1f80a173f69a9734dad22f1715ea4f263081ee` 经完整 producer 构建，
+release `sha256:e824211ac1634d20acfac157e0125dbd39004578859e140b1316b4a100d717c3`
+已 installed-effective。未复用零散旧产物、未修改 signed outer bundle。
+候选与实际 artifact 的 deep/strict codesign、entrypoint、capsule.json
+严格一致及 app-server SHA256 均 PASS：
+`a653a3fcd21d85cec5b30340fe91738e4efe319096cd60292d36880c714b9abd`。
+
+一次完整 restart 后 control revision548600，selected.capsule与
+externalCurrent严格相等，directChild release一致；Launcher22263 →
+payload85022 → app-server85035，实际进程路径均来自所选 artifact，
+lastDiagnostic字段缺席，active /self恢复。
+全部owner/reviewer收尾后采六Done基线，重启前后完整snapshot严格相等，
+包括final状态、模型与typed task_started/user_message/turn_aborted计数。
+六thread task counts依次133/41/151/67/133/54，user counts1/1/1/1/3/1，
+abort全0。未唤醒Done线程、未重跑既有93tests。
+
+证据 `/tmp/morpheus-round60-build.log`、`capsule.json`、`before.json`、
+`after.json`、`control.json`、`processes.txt` 均使用
+`/tmp/morpheus-round60-` 前缀。构建期间可用43GiB，无cache清理/hydrate。
+progress已移除本批pending交付项；稳定Launcher诊断仍单独保留，
+Capsule不含独立CLI，不把桌面安装称为CLI安装或恢复E2E覆盖。
