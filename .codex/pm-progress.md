@@ -39,7 +39,21 @@ separately below. Full evidence, migration history and isolated test limitations
   base_commit: `865e683b9`
   status: implementing
   next_action: retire duplicate strict TUI parser; API colon grammar unchanged
-  validation: pending exact tuples/codec/skills/API cases and CLI build
+  validation: review PASS; codec first ENOSPC, retry E0063 before tests;
+    depends on separate resume-transcript provenance compile fix below
+  commit: none
+
+- id: `tui-resume-provenance-compile-fix`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/tui-linked-mention-parser (separate commit)
+  task_type: compile_fix
+  depends_on: fixed reviewer PASS
+  files: tui/resume_picker/transcript.rs
+  base_commit: `865e683b9`
+  status: implementing
+  next_action: bind and forward existing wire provenance into core initializer
+  validation: pending review and original TUI/CLI matrix; never invent None
   commit: none
 
 - id: `network-pattern-authority`
@@ -52,8 +66,8 @@ separately below. Full evidence, migration history and isolated test limitations
   base_commit: `865e683b9`
   status: implementing
   next_action: retire concrete pattern algorithm cluster; share existing API
-  validation: pending exact outputs/typed errors/first-invalid and glob/order
-    regression, API/proxy checks and app-server debug build
+  validation: review PASS; API13/proxy57 and checks PASS;
+    app-server debug build pending, no network E2E claim
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
