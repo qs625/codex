@@ -38,6 +38,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round42-specific-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: synchronized current branches, read-only
+  task_type: code_health_audit
+  depends_on: current-source verification and history screening
+  files: config alias/origins, TUI plugin description, memory request conversion
+  base_commit: `dfcddb04a`
+  status: audit_in_progress
+  next_action: prove net retirement for one concrete cluster per owner, or stop
+  validation: no Cargo/fmt/build/cache/reviewer actions; 13GiB free
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
