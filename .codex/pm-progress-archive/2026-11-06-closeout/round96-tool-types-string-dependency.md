@@ -30,3 +30,9 @@ warnings only. Diff check PASS,owner clean/idle. Stable rule recorded.
 Pending complete Capsule,installed28cccef4/sourcef233683c1 predates graph.
 PM must first inventory regenerable artifacts; preserve source/user assets,
 active/rollback Capsule and live artifacts. No installed-equivalence claim.
+
+Round97 recovered disk11→144GiB and completed full Capsule delivery.
+Release7dfb5866,actual source7f70a4f8b includes this graph; original candidate
+sourceba0a07e86 differs only docs/source metadata. Content/launch/signature/
+hash/process PASS,six fresh Done snapshots equal. Installed-effective,pending
+cleared; see round97-disk-and-candidate.md for exact provenance.

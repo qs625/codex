@@ -3,11 +3,10 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第94轮thread-store未消费thiserror依赖退休，第95轮完整Capsule已安装生效。
-第96轮tool-types未消费string直接依赖已merge，pending_capsule_delivery。
+第96轮tool-types未消费string直接依赖退休，第97轮完整Capsule已安装生效。
 第97轮按用户先清磁盘要求清空三个idle dev可再生Cargo target，约11→144GiB。
-第97轮完整候选7dfb5866/sourceba0a07e86已构建核签，尚未激活；无hydration。
-无在途restart；第95轮六Done完整快照逐字不变。
+第97轮release7dfb5866已激活，实际source7f70a4f8b，候选sourceba0a07e86仅metadata不同。
+无待交付源码或在途restart；六Done完整快照逐字不变，无hydration。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -19,13 +18,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 28cccef4, source f233683c1.
+remain included in complete signed Capsule 7dfb5866, actual source 7f70a4f8b.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548641, Launcher 22263,
-payload 53214, app-server 53227. New-release switch has no lastDiagnostic.
-Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round94 thread-store dependency cleanup is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round95-capsule-delivery.md`.
+counts exactly. Active /self resumes. Control 548644, Launcher 22263,
+payload 59238, app-server 59246. New-release switch has no lastDiagnostic.
+Candidate/actual manifest differ only source metadata; content/launch equal.
+Signature,entrypoint and binary hash PASS. Round96 cleanup is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round97-disk-and-candidate.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -40,21 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round96-tool-types-string-dependency`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: activate verified round97 candidate and installed verification
-  files: tool-types codex-utils-string manifest/lock edge and exact target closure
-  base_commit: `6c9e9650f`
-  status: merged_pending_capsule_delivery
-  next_action: recapture Done baseline after cache-closeout followups,activate
-    verified7dfb5866 candidate; installed remains28cccef4/sourcef233683c1.
-  validation: actual-diff Final PASS before Rust; all-target locked check and app
-    debug PASS. Zero tests executed; real protocol/string boundary unchanged.
-  commit: `de6f245bb97c2f6b083e63f547d70ac9c978136b`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
