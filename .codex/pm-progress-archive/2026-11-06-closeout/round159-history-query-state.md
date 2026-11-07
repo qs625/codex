@@ -45,7 +45,8 @@ Evidence /tmp/round159-dev3-report.json and per-command stdout/stderr/guards.
 target7832060→7879640KiB. Tests/check no warnings; build retains linker
 __eh_frame and proc-macro-error2 future warnings. No fmt/hydrate/cache/release/CLI.
 Tracked/untracked clean after commit; final reviewer verified evidence/bytes.
-Low-risk source merge pending_capsule_delivery, not installed-effective.
+Desktop installed-effective through Round161 complete Capsule delivery.
+Actual identities and bounded restart proof in round161-capsule-delivery.md.
 
 Subsequent Round160 separately restores two protocol active-current snapshot
 tests and executes them; this supplements rather than retroactively changes

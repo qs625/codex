@@ -3,8 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第155轮两未用explicit-only API已由第156轮完整桌面Capsule安装生效。
-当前release0d9a6d5b，实际source0f3ea83bd；Round159源码已合并待批量Capsule。
+第159轮三未用query/私有状态链已由第161轮完整桌面Capsule安装生效；
+第160轮两个protocol snapshot回归已恢复真实接线并执行。
+当前release40165c11，实际/候选source89e5af743；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +18,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule0d9a6d5b, actual source0f3ea83bd.
+remain included in complete signed Capsule40165c11, actual source89e5af743.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548697, Launcher22263,
-payload82761, app-server82771. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548700, Launcher22263,
+payload94039, app-server94052. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round155 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round156-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round159 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round161-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -42,21 +43,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round159-history-query-closure`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round159-retire-history-query-state
-  task_type: unused_query_and_private_state_retirement
-  depends_on: round156 installed
-  files: two history builders lib/pending_turn/turn_helpers/lifecycle (8 files)
-  base_commit: `f1f67495c`
-  status: pending_capsule_delivery
-  next_action: include low-risk three-query/private-state retirement in next Capsule.
-  validation: fixed actual/revised-matrix/final PASS; actual19 tests/check/appdebug
-    pass. Protocol orphan-test claim corrected before Cargo; snapshot direct
-    coverage gap remains. Public Rust/layout costs accepted; full evidence archived.
-  commit: `c8f90e341425488d3a11475151a84548f39298cc`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
