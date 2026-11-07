@@ -46,6 +46,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round54-machine-assisted-inventory`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: current branches; read-only
+  task_type: code_health_audit
+  depends_on: prior audits closed; no delivery in flight
+  files: dev1 small-crate module inventory; dev2 large-crate module inventory;
+    dev3 cross-crate duplicate DTO definitions
+  base_commit: `8cc120327`
+  status: audit_in_progress
+  next_action: use read-only inventory to locate new candidates, then prove
+    module/caller/test/contract facts; no Cargo/cache/reviewer during audit.
+  validation: pending; search matches alone do not prove dead or equivalent code
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
