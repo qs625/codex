@@ -10,6 +10,15 @@ mod及五callsite（其中三event-command文件未接线，只机械迁移，�
 执行consumer，不恢复mod）。新pub inherent parse_json_arguments一个，
 零deps；两完整private parser退休。保Fatal payload gate先于JSON，
 全空白→{}、非空原串→Value→DTO及精确错误；domain-specific parser独立。
+固定review完整及换行增量Final PASS后：tool-types5、schedule parser4
+tests PASS，精确literal初次通过，未用serde oracle或改golden。
+memory-service check PASS（43.55s）、file-subscription check PASS（20.49s）、
+app debug PASS（38.56s）。共9tests。focused8文件含三未接线文件旧缩进/
+签名baseline，HEAD原文件复现；新method换行修正复审后单文件fmt PASS，
+不称整体fmt绿。提交`8b12af82adbd8091094f23f518ec4097d2c6164e`已Git merge。
+日志`/tmp/tool-call-json-{types-test,schedule-test,memory-check,
+subscription-check,debug-build,fmt,fmt-corrected}.log`及baseline目录。
+df27→25GiB，无失败/cache清理；未接线三文件不算执行覆盖。
 
 ## Hook labels
 
@@ -49,4 +58,5 @@ consumer,debug}.log`。df43→40GiB，无cache清理或失败；非provider/reco
 
 ## 交付
 
-尚在review/验证；当前installed e0544753/source3dd004675，无本轮安装声明。
+三项已merge，63独立tests（9+32+22），schema重复6仅计feature路径。
+待完整Capsule；当前installed e0544753/source3dd004675，无本轮安装声明。

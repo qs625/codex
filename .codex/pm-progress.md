@@ -42,10 +42,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: independent Final PASS then PM Cargo window
   files: tool_call, memory extension, file tools mod and5 callsites (3 unlinked)
   base_commit: `ff12d264d`
-  status: validating_exclusive_cargo_window
-  next_action: exact errors/schedule parser tests, consumer checks/debug, owner commit
-  validation: exact error/payload/JSON matrix, schedule parser and consumer checks/debug after review
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: canonical full Capsule with labels/deserialization
+  validation: Final PASS;9tests, two consumer checks/debug PASS; baseline fmt and3 unlinked files limitations archived
+  commit: `8b12af82a` merged; pending_capsule_delivery
 
 - id: `hook-event-label-authority`
   owner: `owner_dev_2`
