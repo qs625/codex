@@ -440,28 +440,6 @@ impl PluginRequestProcessor {
         self.skill_service.clear_cache();
     }
 
-    async fn workspace_codex_plugins_enabled(
-        &self,
-        config: &Config,
-        auth: Option<&CodexAuth>,
-    ) -> bool {
-        match workspace_settings::codex_plugins_enabled_for_workspace(
-            &chatgpt_config_from_core(config),
-            auth,
-            Some(&self.workspace_settings_cache),
-        )
-        .await
-        {
-            Ok(enabled) => enabled,
-            Err(err) => {
-                warn!(
-                    "failed to fetch workspace Codex plugins setting; allowing Codex plugins: {err:#}"
-                );
-                true
-            }
-        }
-    }
-
     async fn plugin_list_response(
         &self,
         params: PluginListParams,
@@ -489,8 +467,7 @@ impl PluginRequestProcessor {
         }
         let auth = self.auth_manager.auth().await;
         let remote_auth = remote_plugin_auth_from_codex_auth(auth.as_ref());
-        if !self
-            .workspace_codex_plugins_enabled(&config, auth.as_ref())
+        if !workspace_codex_plugins_enabled(&config, auth.as_ref(), &self.workspace_settings_cache)
             .await
         {
             return Ok(empty_response());
@@ -1165,8 +1142,7 @@ impl PluginRequestProcessor {
             load_latest_config_for_request(&self.config_manager, config_cwd.clone()).await?;
         let auth = self.auth_manager.auth().await;
 
-        if !self
-            .workspace_codex_plugins_enabled(&config, auth.as_ref())
+        if !workspace_codex_plugins_enabled(&config, auth.as_ref(), &self.workspace_settings_cache)
             .await
         {
             return Err(invalid_request(

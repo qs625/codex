@@ -490,28 +490,6 @@ impl CatalogRequestProcessor {
         Ok((cwd_abs, config_layer_stack))
     }
 
-    async fn workspace_codex_plugins_enabled(
-        &self,
-        config: &Config,
-        auth: Option<&CodexAuth>,
-    ) -> bool {
-        match workspace_settings::codex_plugins_enabled_for_workspace(
-            &chatgpt_config_from_core(config),
-            auth,
-            Some(&self.workspace_settings_cache),
-        )
-        .await
-        {
-            Ok(enabled) => enabled,
-            Err(err) => {
-                warn!(
-                    "failed to fetch workspace Codex plugins setting; allowing Codex plugins: {err:#}"
-                );
-                true
-            }
-        }
-    }
-
     async fn list_models(
         &self,
         params: ModelListParams,
@@ -597,9 +575,9 @@ impl CatalogRequestProcessor {
         let config =
             load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None).await?;
         let auth = self.auth_manager.auth().await;
-        let workspace_codex_plugins_enabled = self
-            .workspace_codex_plugins_enabled(&config, auth.as_ref())
-            .await;
+        let workspace_codex_plugins_enabled =
+            workspace_codex_plugins_enabled(&config, auth.as_ref(), &self.workspace_settings_cache)
+                .await;
 
         let feature_catalog =
             FeatureCatalogSnapshot::from_config(&config, workspace_codex_plugins_enabled);
@@ -629,9 +607,9 @@ impl CatalogRequestProcessor {
         let config =
             load_latest_config_for_request(&self.config_manager, /*fallback_cwd*/ None).await?;
         let auth = self.auth_manager.auth().await;
-        let workspace_codex_plugins_enabled = self
-            .workspace_codex_plugins_enabled(&config, auth.as_ref())
-            .await;
+        let workspace_codex_plugins_enabled =
+            workspace_codex_plugins_enabled(&config, auth.as_ref(), &self.workspace_settings_cache)
+                .await;
         let skill_service = Arc::clone(&self.skill_service);
         let plugins_manager = Arc::clone(&self.plugins_manager);
         let fs = Some(
@@ -746,9 +724,12 @@ impl CatalogRequestProcessor {
                     continue;
                 }
             };
-            let workspace_codex_plugins_enabled = self
-                .workspace_codex_plugins_enabled(&config, auth.as_ref())
-                .await;
+            let workspace_codex_plugins_enabled = workspace_codex_plugins_enabled(
+                &config,
+                auth.as_ref(),
+                &self.workspace_settings_cache,
+            )
+            .await;
             let plugins_enabled =
                 config.features.enabled(Feature::Plugins) && workspace_codex_plugins_enabled;
             let plugin_outcome = if plugins_enabled && config.features.enabled(Feature::PluginHooks)
