@@ -79,10 +79,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer Final PASS then PM validation window
   files: request_processors parent, catalog/apps/plugins
   base_commit: `29d997e30`
-  status: implementation_in_progress
-  next_action: parent private async wrapper, retire three methods; preserve six caller gates/cache identities
-  validation: warning target merge cost accepted; no Cargo/fmt/build yet; 60GiB free
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: complete canonical Capsule with preceding two backend cleanups
+  validation: Final+format review PASS; 2tests/app debug PASS; baseline fmt and coverage limits archived
+  commit: `3c3ba57b3` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
