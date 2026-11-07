@@ -31,20 +31,6 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round78-transport-retry-audit`
-  owner: `owner_dev`; PM adjudication
-  checkout: dev1
-  branch: current idle branch; read-only
-  task_type: bounded_code_health_audit
-  depends_on: none
-  files: transport-client/retry, client-types RetryPolicy/RetryOn direct closure
-  base_commit: `df02b3db3fb9434472df7e7874fd9e0b77d2c9f9`
-  status: auditing
-  next_action: prove unused capability/duplicate responsibility, preserve real
-    attempts/error/jitter/cancellation. No Rust/edit/reviewer before GO.
-  validation: exact full archive preflight had no matching retry helper closure
-  commit: none
-
 - id: `round77-transport-sse-retirement`
   owner: PM
   checkout: canonical main
@@ -54,7 +40,7 @@ separately below. Full evidence, migration history and isolated test limitations
   files: transport-client sse/lib; directly exclusive StreamError/dependencies
   base_commit: `50297d0b8120d5bbf41d3930aa1acdb827c70420`
   status: merged_pending_capsule_delivery
-  next_action: batch unused API retirement into next complete Capsule;
+  next_action: PM complete producer after round78 NO-GO, then one restart/audit;
     installed remainsa26da400/sourcec77545adc.
   validation: fixed review PASS; locked two-crate all-targets check,1 focused
     SSE test and app debug PASS. Fmt only baseline alias sorting difference.
