@@ -32,6 +32,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round88-feedback-workflow-deps`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current fixed dev2 branch
+  task_type: bounded_dependency_audit
+  depends_on: none
+  files: feedback/workflow manifests, exact targets/features/Bazel and lock edges
+  base_commit: `31145b54b`
+  status: auditing
+  next_action: independently classify feedback→login and workflow→telemetry/tool
+    direct edges; fixed reviewer recommendation before PM implementation decision.
+  validation: read-only, no Cargo/fmt/metadata; prove aliases, targets and feature
+    unification/link behavior before deletion. Preserve auth/workflow/recovery.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
