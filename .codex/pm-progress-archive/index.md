@@ -75,3 +75,4 @@
 - [2026-11-06-closeout/connector-analysis-cleanup.md](2026-11-06-closeout/connector-analysis-cleanup.md)：connector规则唯一定义与analysis旧输出删除，184测试/ENOSPC限定恢复与完整Capsule验收，六Done不变。
 - [2026-11-06-closeout/search-compact-network-cleanup.md](2026-11-06-closeout/search-compact-network-cleanup.md)：search重复输出、compact旧DTO簇与network重复Args退休，31 Rust测试/4前端文件及完整Capsule验收，六Done不变。
 - [2026-11-06-closeout/skill-interface-authority.md](2026-11-06-closeout/skill-interface-authority.md)：第三十八轮SkillInterface shared型与三处字段桥收敛，验证及交付状态。
+- [2026-11-06-closeout/skill-dependencies-authority.md](2026-11-06-closeout/skill-dependencies-authority.md)：第三十九轮skill依赖内部类型与catalog既有转换复用，验证及交付证据。

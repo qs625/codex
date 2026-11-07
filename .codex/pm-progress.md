@@ -43,10 +43,10 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer Final PASS then PM capacity window
   files: skill API model, app catalog processor; inline tests
   base_commit: `33022f582`
-  status: implementation_in_progress
-  next_action: reexport existing core types and reuse existing app From; keep app wire and TUI reverse bridge
-  validation: audit complete, no Cargo/fmt/build yet; 12GiB free
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: complete canonical Capsule together with SkillInterface
+  validation: fixed complete+fmt review PASS; 3tests, TUI check/app debug PASS; baseline fmt/static schema limits archived
+  commit: `df1199903` merged; pending_capsule_delivery
 
 - id: `skill-interface-authority`
   owner: `owner_dev_3`
