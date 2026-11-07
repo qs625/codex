@@ -29,4 +29,20 @@ Cargo lib test=false/doctest=false，不能跑lib tests冒称覆盖；
 code-mode WaitOutcome/provenance/UUID/error/async dispatch及真实empty
 registry consumers保留，旧marker/PromptFragment排除不重开。
 批准独立review后all-targets check及app debug，不造镜像测试或运行spawn。
-实施/review/验证证据待收。
+实现 `88b40f689345bb521dee40880b7c27009495bce7` 已Git merge，
+严格三文件纯删45行；无测试/deps/schema增量。
+固定reviewer完整Final PASS先于Rust，独立核例子、Bazel与
+hidden/path/include/alias/group/glob/crate rename消费闭包无悬空接线。
+
+剩余lib.rs定点rustfmt check edition2024/skip_children PASS，无格式写入。
+Cargo均CARGO_INCREMENTAL=0；codex-extension-api --all-targets check
+PASS42.25s，实际覆盖lib codex_extension_api与唯一example target
+enabled_extensions，其#[path] child shared_state_extension随之编译，
+不能计为第二个example target。test=false/doctest=false，无测试target；
+未运行测试、example或spawn，不称运行验证PASS。
+app-server debug PASS27.58s；git diff --check PASS，df起止34GiB。
+日志 `/tmp/round67-dev3-{format,check,app-debug}.log`。
+无cache/release/schema/CLI或广域扩测。稳定规则写project-understanding，
+无新用户偏好，agent规则无需修改。
+低风险pending_capsule_delivery，当前installed7e6abe0c/source18707674a，
+不称安装artifact已含本次删除。无数据迁移/新增监控必要。

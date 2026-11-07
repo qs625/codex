@@ -3,9 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第66轮完整Capsule交付已收口，无待交付源码或在途restart。
-第64/65轮patch-change与command展示投影生产净减62行、补114行测试；
-8项精确tests及两app debug通过，完整安装7e6abe0c。
+第66轮完整Capsule交付已收口，无在途restart。
+第67轮extension未接线spawn契约已merge，纯删45行；
+all-targets check与app debug通过，无运行测试，低风险pending_capsule_delivery。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -29,20 +29,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round67-api-boundary-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev1/dev2/dev3
-  branch: existing owner branches
-  task_type: code_health_audit
-  depends_on: none
-  files: feedback/metrics API; rollout/trace API; code-mode/extension API adapters
-  base_commit: `044817f7e`
-  status: dev1_dev2_limited_no_go_dev3_implementation
-  next_action: retire unused extension AgentSpawner/future/blanket adapter closure;
-    fixed review before validation; preserve actual extension and spawning owners.
-  validation: PM verified closure, two public Rust API removals accepted;
-    all-targets check/app debug planned, no lib tests in this crate.
-  commit: none
+- id: `round67-extension-spawner-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
+  files: extension-api retired capabilities/agent/mod and root wiring
+  base_commit: `dae9ee587`
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk unused API retirement into next complete Capsule;
+    current installed7e6abe0c/source18707674a.
+  validation: complete fixed review/fmt/all-targets check/app debug PASS;
+    no runtime tests/example execution; two public API removals accepted.
+  commit: `88b40f689345bb521dee40880b7c27009495bce7`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
