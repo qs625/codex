@@ -88,10 +88,6 @@ impl JsonSchema {
         Self::typed(JsonSchemaPrimitiveType::Integer, description)
     }
 
-    pub fn null(description: Option<String>) -> Self {
-        Self::typed(JsonSchemaPrimitiveType::Null, description)
-    }
-
     pub fn string_enum(values: Vec<JsonValue>, description: Option<String>) -> Self {
         Self {
             schema_type: Some(JsonSchemaType::Single(JsonSchemaPrimitiveType::String)),
