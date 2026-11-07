@@ -34,6 +34,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round76-unused-rate-limit-error`
+  owner: `owner_dev_2`; PM adjudication
+  checkout: dev2
+  branch: current idle branch; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: model-service-api/wire rate_limits/error/mod; exact symbol consumers
+  base_commit: `a06636701c099088869fe9a5c0c8ce88451a4757`
+  status: auditing
+  next_action: verify complete zero-consumer wrapper retirement independently
+    of real ApiError::RateLimit classification and parser contracts.
+  validation: prior75 lead unapproved, no permanent NO-GO; no Rust before GO/review
+  commit: none
+
 - id: `round75-model-wire-audit`
   owner: PM
   checkout: canonical main
