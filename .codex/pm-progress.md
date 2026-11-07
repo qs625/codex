@@ -40,6 +40,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round125-function-response-text-move`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: perf/round125-function-response-text-move
+  task_type: bounded_allocation_audit
+  depends_on: round123 installed; round124 archived
+  files: tool-service/src/output.rs::function_tool_response and direct producer
+  base_commit: `edd264e49`
+  status: auditing
+  next_action: history/caller/ownership inventory and fixed review; baseline proposal.
+  validation: pending; preserve text/content routing, payload classification and metadata.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
