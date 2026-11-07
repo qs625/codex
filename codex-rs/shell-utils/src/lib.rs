@@ -15,6 +15,10 @@ mod windows_safe_commands;
 use std::path::PathBuf;
 
 pub use approval_canonicalization::canonicalize_command_for_approval;
+#[doc(hidden)]
+pub use shell_detect::ShellType;
+#[doc(hidden)]
+pub use shell_detect::detect_shell_type;
 
 pub fn shlex_join(tokens: &[String]) -> String {
     shlex::try_join(tokens.iter().map(String::as_str))

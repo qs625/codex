@@ -1,24 +1,31 @@
 use crate::runtime_shell_model::ShellType;
-use std::path::Path;
 use std::path::PathBuf;
 
 pub(crate) fn detect_shell_type(shell_path: &PathBuf) -> Option<ShellType> {
-    match shell_path.as_os_str().to_str() {
-        Some("zsh") => Some(ShellType::Zsh),
-        Some("sh") => Some(ShellType::Sh),
-        Some("cmd") => Some(ShellType::Cmd),
-        Some("bash") => Some(ShellType::Bash),
-        Some("pwsh") => Some(ShellType::PowerShell),
-        Some("powershell") => Some(ShellType::PowerShell),
-        _ => {
-            let shell_name = shell_path.file_stem();
-            if let Some(shell_name) = shell_name {
-                let shell_name_path = Path::new(shell_name);
-                if shell_name_path != Path::new(shell_path) {
-                    return detect_shell_type(&shell_name_path.to_path_buf());
-                }
-            }
-            None
+    codex_shell_utils::detect_shell_type(shell_path).map(|shell_type| match shell_type {
+        codex_shell_utils::ShellType::Zsh => ShellType::Zsh,
+        codex_shell_utils::ShellType::Bash => ShellType::Bash,
+        codex_shell_utils::ShellType::PowerShell => ShellType::PowerShell,
+        codex_shell_utils::ShellType::Sh => ShellType::Sh,
+        codex_shell_utils::ShellType::Cmd => ShellType::Cmd,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_detected_shells_to_runtime_types() {
+        for (path, expected) in [
+            ("zsh", Some(ShellType::Zsh)),
+            ("bash", Some(ShellType::Bash)),
+            ("pwsh", Some(ShellType::PowerShell)),
+            ("sh", Some(ShellType::Sh)),
+            ("cmd", Some(ShellType::Cmd)),
+            ("fish", None),
+        ] {
+            assert_eq!(detect_shell_type(&PathBuf::from(path)), expected, "{path}");
         }
     }
 }
