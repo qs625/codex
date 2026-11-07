@@ -8,7 +8,6 @@ mod image_detail;
 mod tool_config;
 
 pub use image_detail::can_request_original_image_detail;
-pub use image_detail::normalize_output_image_detail;
 pub use image_detail::sanitize_original_image_detail;
 pub use tool_config::ShellCommandBackendConfig;
 pub use tool_config::ToolEnvironmentMode;

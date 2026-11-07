@@ -376,13 +376,6 @@ impl ToolsConfig {
         self.web_search_config = web_search_config;
         self
     }
-
-    pub fn for_code_mode_nested_tools(&self) -> Self {
-        let mut nested = self.clone();
-        nested.code_mode_enabled = false;
-        nested.code_mode_only_enabled = false;
-        nested
-    }
 }
 
 fn supports_image_generation(model_info: &ModelInfo) -> bool {
