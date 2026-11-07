@@ -36,11 +36,11 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
+  depends_on: round84 complete Capsule build and installed verification
   files: utils/image error API and model-input projection, exact consumers
   base_commit: `0afaad5a1`
   status: merged_pending_capsule_delivery
-  next_action: batch two-file Read retirement into complete Capsule;
+  next_action: build and activate two-file Read retirement in round84 complete Capsule;
     installed remains e51c18a8/source27f4de721.
   validation: fixed actual-diff Final PASS before Rust; utils-image7 tests,
     model-input3 local-image tests and app debug PASS. PM accepts public API break.
