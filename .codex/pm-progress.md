@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round98-memory-features-dependency`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current fixed dev2 branch
+  task_type: bounded_dependency_audit
+  depends_on: none
+  files: memory-service codex-features manifest/lock edge and exact targets
+  base_commit: `70ffbb5e5`
+  status: auditing
+  next_action: prove no macro/target/implicit feature consumer with fixed reviewer;
+    PM implementation and debug cache decision afterwards.
+  validation: read-only,no Rust/Cargo/metadata/fmt/cache; preserve memory startup,
+    feature sampling/lease/retry/recovery and real tool API consumers.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
