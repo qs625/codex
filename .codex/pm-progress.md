@@ -3,30 +3,11 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第四十五/四十六轮plugin map/environment adapter/workspace plugin gate
-已完整Capsule安装4c595aec；12独立tests及相关checks/debug通过，
-生产净减76行。sticky三次失败与fixture恢复、诊断归属迁移成本已归档。
-第四十四轮config测试ownership已merge：副本退休并恢复3项merge执行，
-8tests首次PASS、config check/app debug通过，净减136行；纯测试无需Capsule。
-第四十二轮config未接线副本与TUI plugin description已merge，生产净减97行；
-5独立tests及相关check/debug通过。未编译文件删除无需安装，TUI仅CLI构建验证。
-证据见config-orphans-plugin-description归档，无pending桌面交付。
-第四十一轮Azure/env/popup已merge，41独立tests及相关checks/debug通过；
-Azure backend去重已完整Capsule安装ceb19d1d，无pending桌面交付。
-TUI两项仅source/build或check验证，全文证据见azure-env-popup-authorities归档。
-duplicate-root ID死投影已完成完整Capsule安装。
-Review formatter去重已完成完整Capsule安装。
-第三十一轮network pattern已完整Capsule安装；
-TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
-第三十八/三十九轮skill interface/dependencies已完整Capsule安装；
-11独立tests、app/CLI debug及TUI check通过，生产净减55行。
-TUI仅源码集成/CLI debug及check验证，Capsule不含独立CLI安装。
-第三十四轮ENOSPC已恢复，容量与原失败日志归档；源码和用户素材保持。
-最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
-原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
-审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
-第三十轮voiceInput新完整库存NO-GO，其余四线索历史门禁停止；
-该历史审计阶段未改产品/运行验证；第三十一轮交付证据另行归档。
+第60轮完整Capsule交付已收口，当前无在途restart。
+第61轮仅MCP connector旧包装进入实现；model/telemetry与hook/metric
+限定NO-GO，保真实解析、阻断、事件与恢复边界。
+既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
+继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
 
 DeepSeek is paused by user request. Preserve its saved branch; dev2 is available
 for other work. Close non-DeepSeek bugs and recover incomplete design work.
@@ -55,11 +36,12 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none; round60 delivery complete
   files: model/session telemetry; MCP/connectors; thread/tool API adapters
   base_commit: `8910dea72`
-  status: parallel_read_only_audit
-  next_action: select evidence-backed bounded candidates before implementation;
-    preserve real provider/auth/approval/recovery boundaries.
-  validation: caller/reexport/test wiring inventory and proposed minimal matrix;
-    no Cargo or product edits authorized during audit.
+  status: dev1_no_go_dev2_implementation_dev3_auditing
+  next_action: dev2 retire two MCP connector options wrappers in connectors.rs/lib.rs;
+    fixed review before validation; dev3 finish independent audit.
+    Preserve real provider/auth/approval/recovery boundaries.
+  validation: dev1 limited telemetry NO-GO; dev2 caller/reexport/test closure
+    reviewed by PM, two public API removals accepted; no Cargo yet.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
