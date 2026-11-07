@@ -891,3 +891,17 @@ idle。本轮实现/验证与交付证据在后续专属归档记录。
 本轮一历史门禁停止、两新局部库存NO-GO；三路tracked clean、素材保留。
 无源码/Cargo/fmt/build/cache/reviewer动作，无交付事项。无新稳定架构
 事实或用户偏好，现agent规则足够。
+
+第四十四轮config四个测试文件（048cb2254）：
+
+- state_tests141行未接线且与shared live文件前缀逐字一致，shared5项
+  测试保留，GO删旧文件。不是按test文件名/低引用删测试。
+- merge_tests未接线但含两个独有ConfigToml反序列化与MemoriesToml
+  Some(true)断言，直接删NO-GO；GO在config façade恢复原3tests接线、
+  显式toml::Value import，原body/expected不改，不给config-state新增
+  typed config依赖。新增执行覆盖与副本删除明确分开。
+- hooks_tests与types_tests均有真实cfg(test)/path接线，保6/4tests，
+  不因shared同文或reexport façade而删除。本轮只这四文件闭包。
+
+已授权三文件（state删除、merge接线/import），完整review先于验证；
+shared前缀/模块资源及全部旧断言由固定reviewer独立复核。
