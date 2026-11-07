@@ -72,20 +72,6 @@ Evidence: archive round97-disk-and-candidate.md.
   validation: read-only; fixed reviewer candidate challenge before authorization.
   commit: none
 
-- id: `round148-tool-service-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: bounded_code_health_audit
-  depends_on: round145 installed
-  files: tool/service projection or convenience API, excluding config/session tests
-  base_commit: `7880499c0`
-  status: auditing
-  next_action: establish duplicate authority or complete retirement evidence
-    with full archive gates and fixed reviewer challenge.
-  validation: read-only; no source/Cargo/cache operations authorized.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

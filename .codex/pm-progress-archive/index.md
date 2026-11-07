@@ -173,3 +173,4 @@
 - [2026-11-06-closeout/round142-observed-item-id.md](2026-11-06-closeout/round142-observed-item-id.md)：登记/消费共享唯一八variant借用ID选择，3测试/app debug通过，2既有失败经base复现，已由145安装生效。
 - [2026-11-06-closeout/round144-observed-display-fixtures.md](2026-11-06-closeout/round144-observed-display-fixtures.md)：两fixture注入保活真实manager，原失败及3邻近测试实际通过，生产门禁不变，已合并。
 - [2026-11-06-closeout/round145-capsule-delivery.md](2026-11-06-closeout/round145-capsule-delivery.md)：完整Capsule安装生效，manifest/签名/hash/进程链及六Done完整快照一致。
+- [2026-11-06-closeout/round148-tool-output-gate.md](2026-11-06-closeout/round148-tool-output-gate.md)：两短输出适配命中既有职责门禁，限定NO-GO；非新完整caller审计，无实现或测试。
