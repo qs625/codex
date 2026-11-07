@@ -472,6 +472,116 @@ mod turn_processor;
 mod windows_sandbox_processor;
 mod workflow_processor;
 
+fn parse_environment_selections(
+    environments: Option<Vec<TurnEnvironmentParams>>,
+    environment_runtime: &dyn NativeThreadEnvironmentRuntime,
+) -> Result<Option<Vec<TurnEnvironmentSelection>>, JSONRPCErrorError> {
+    let environment_selections = environments.map(|environments| {
+        environments
+            .into_iter()
+            .map(|environment| TurnEnvironmentSelection {
+                environment_id: environment.environment_id,
+                cwd: environment.cwd,
+            })
+            .collect::<Vec<_>>()
+    });
+    if let Some(environment_selections) = environment_selections.as_ref() {
+        environment_runtime
+            .validate_environment_selections(environment_selections)
+            .map_err(|err| invalid_request(environment_selection_error_message(err)))?;
+    }
+    Ok(environment_selections)
+}
+
+#[cfg(test)]
+mod environment_selection_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct EnvironmentRuntime {
+        calls: Mutex<Vec<Vec<TurnEnvironmentSelection>>>,
+        error: Mutex<Option<CodexErr>>,
+    }
+
+    impl NativeThreadEnvironmentRuntime for EnvironmentRuntime {
+        fn default_environment_selections(
+            &self,
+            _cwd: &AbsolutePathBuf,
+        ) -> Vec<TurnEnvironmentSelection> {
+            panic!("request adapter must not resolve defaults")
+        }
+
+        fn validate_environment_selections(
+            &self,
+            environments: &[TurnEnvironmentSelection],
+        ) -> protocol::error::Result<()> {
+            self.calls.lock().unwrap().push(environments.to_vec());
+            match self.error.lock().unwrap().take() {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
+        }
+    }
+
+    #[test]
+    fn environment_selection_adapter_preserves_presence_order_and_values() {
+        let runtime = EnvironmentRuntime::default();
+        assert_eq!(parse_environment_selections(None, &runtime).unwrap(), None);
+        assert!(runtime.calls.lock().unwrap().is_empty());
+        assert_eq!(
+            parse_environment_selections(Some(Vec::new()), &runtime).unwrap(),
+            Some(Vec::new())
+        );
+        assert_eq!(*runtime.calls.lock().unwrap(), vec![Vec::new()]);
+
+        let cwd = AbsolutePathBuf::try_from(std::env::temp_dir()).unwrap();
+        let expected: Vec<_> = ["second", " First ", "second"]
+            .into_iter()
+            .map(|environment_id| TurnEnvironmentSelection {
+                environment_id: environment_id.to_string(),
+                cwd: cwd.clone(),
+            })
+            .collect();
+        let input = expected
+            .iter()
+            .map(|selection| TurnEnvironmentParams {
+                environment_id: selection.environment_id.clone(),
+                cwd: selection.cwd.clone(),
+            })
+            .collect();
+        assert_eq!(
+            parse_environment_selections(Some(input), &runtime).unwrap(),
+            Some(expected.clone())
+        );
+        assert_eq!(*runtime.calls.lock().unwrap(), vec![Vec::new(), expected]);
+    }
+
+    #[test]
+    fn environment_selection_adapter_preserves_rpc_errors() {
+        for (error, expected_message) in [
+            (
+                CodexErr::InvalidRequest("literal invalid environment".to_string()),
+                "literal invalid environment",
+            ),
+            (
+                CodexErr::UnsupportedOperation("literal unsupported environment".to_string()),
+                "unsupported operation: literal unsupported environment",
+            ),
+        ] {
+            let runtime = EnvironmentRuntime {
+                error: Mutex::new(Some(error)),
+                ..Default::default()
+            };
+            let error = parse_environment_selections(Some(Vec::new()), &runtime).unwrap_err();
+            assert_eq!(error.code, -32600);
+            assert_eq!(error.message, expected_message);
+            assert_eq!(error.data, None);
+            assert_eq!(*runtime.calls.lock().unwrap(), vec![Vec::new()]);
+        }
+    }
+}
+
 fn is_external_cli_thread_provider_id(id: &str) -> bool {
     thread_service_api::ExternalRootThreadProvider::from_provider_id(id).is_some()
 }

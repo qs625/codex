@@ -546,7 +546,8 @@ impl ThreadRequestProcessor {
             self.send_persist_extended_history_deprecation_notice(request_id.connection_id)
                 .await;
         }
-        let environment_selections = self.parse_environment_selections(environments)?;
+        let environment_selections =
+            parse_environment_selections(environments, self.environment_runtime.as_ref())?;
         let mut thread_start_agent = if is_external_root_start {
             parse_thread_start_agent(
                 agent_path.take(),
