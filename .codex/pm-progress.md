@@ -47,17 +47,17 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `orphan-test-coverage-assessment`
-  owner: PM queue
-  checkout: none until assigned
-  branch: none
+  owner: owner_dev (exec), owner_dev_2 (memory)
+  checkout: source_workspace-dev and source_workspace-dev-2
+  branch: current branches; read-only
   task_type: test_coverage_audit
   depends_on: bounded contract and owning API assessment before implementation
   files: command-service/unified_exec/unified_exec_process_tests.rs;
     memory-service/write/startup_tests.rs
-  base_commit: `8cc120327`
-  status: queued_evidence
-  next_action: assess historical exec4/memory4 assertions and live alternatives;
-    no direct deletion authorized. Full machine inventory limits archived.
+  base_commit: `08386b7f9`
+  status: round56_assessment_in_progress
+  next_action: map each of exec4/memory4 historical assertions to current
+    production/live tests and propose bounded restoration; no edits or Cargo.
   validation: no runtime validation yet; unconnected file facts statically checked
   commit: none
 
