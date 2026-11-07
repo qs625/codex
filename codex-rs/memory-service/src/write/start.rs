@@ -61,3 +61,7 @@ pub fn start_memories_startup_task(
         phase2::run(context, settings).await;
     });
 }
+
+#[cfg(test)]
+#[path = "start_tests.rs"]
+mod tests;
