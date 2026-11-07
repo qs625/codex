@@ -40,6 +40,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round126-capsule-delivery`
+  owner: PM
+  checkout: source_workspace
+  branch: main
+  task_type: installed_delivery
+  depends_on: round125 measured/reviewed/merged; tests2/app debug PASS
+  files: complete Capsule and delivery evidence
+  base_commit: `d7990c768`
+  status: building
+  next_action: canonical producer, fresh Done baseline, candidate check and one restart.
+  validation: pending manifest/signature/hash/process/snapshot installed acceptance.
+  commit: pending
+
 - id: `round125-function-response-text-move`
   owner: owner_dev_2
   checkout: source_workspace-dev-2
@@ -49,7 +62,7 @@ Evidence: archive round97-disk-and-candidate.md.
   files: tool-service/src/output.rs::function_tool_response and direct producer
   base_commit: `edd264e49`
   status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule with next low-risk tranche.
+  next_action: complete full canonical Capsule in round126.
   validation: independent actual harness/product PASS;90 paths output/metadata/
     source/hook identical, nonempty single saves1alloc, empty/non-single unchanged.
     Focused2 tests and app debug PASS; synthetic only.
