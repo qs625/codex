@@ -29,6 +29,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round28-renderer-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/retire-duplicate-root-ids (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: new annotation/voice/self-command display helper inventory
+  base_commit: `721525597`
+  status: auditing
+  next_action: caller-complete GO/NO-GO before implementation
+  validation: source/whole-shape/export/tests inventory only
+  commit: none
+
+- id: `round28-metadata-authority-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/network-amendment-authority (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: new state/config non-execution metadata boundary
+  base_commit: `721525597`
+  status: auditing
+  next_action: complete duplicate authority or NO-GO evidence
+  validation: read-only inventory; preserve SQL/serde errors
+  commit: none
+
+- id: `round28-formatting-authority-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/review-formatter-authority (read-only)
+  task_type: code_health_audit
+  depends_on: historical exclusion screening
+  files: new app-server/thread-service display metadata inventory
+  base_commit: `721525597`
+  status: auditing
+  next_action: caller-complete GO/NO-GO before implementation
+  validation: source/export/tests inventory only
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
