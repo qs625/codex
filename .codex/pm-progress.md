@@ -48,11 +48,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round132 installed
   files: app-server/src/request_processors/mcp_processor.rs::into_response
   base_commit: `562b8daa2`
-  status: candidate_audit
-  next_action: audit consumed inventory page payload clone removal, including
-    unique-name invariant and actual-helper before/after allocation plan.
-  validation: round134 type-boundary merge NO-GO retained; new ownership
-    observation from PM actual source. No edits/Cargo/build authorized.
+  status: harness_preparation
+  next_action: prepare A-only actual-helper baseline harness; fixed reviewer
+    actual review and PM inspection before any Rust execution.
+  validation: owner/fixed reviewer conditional candidate GO; production names
+    unique. R134 type merge NO-GO retained; typed map equality allows iteration
+    order difference. No product/tests or Rust execution authorized.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
