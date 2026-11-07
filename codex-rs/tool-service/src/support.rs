@@ -8,7 +8,6 @@ use protocol::config_types::WindowsSandboxLevel;
 use protocol::error::CodexErr;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::PermissionProfile;
-use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::FileChange;
@@ -49,36 +48,6 @@ enum SafetyCheck {
     AutoApprove { user_explicitly_approved: bool },
     AskUser,
     Reject { reason: String },
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum SandboxOverride {
-    NoOverride,
-    BypassSandboxFirstAttempt,
-}
-
-pub(crate) fn sandbox_override_for_first_attempt(
-    sandbox_permissions: SandboxPermissions,
-    exec_approval_requirement: &ExecApprovalRequirement,
-    file_system_sandbox_policy: &FileSystemSandboxPolicy,
-) -> SandboxOverride {
-    if matches!(
-        exec_approval_requirement,
-        ExecApprovalRequirement::Skip {
-            bypass_sandbox: true,
-            ..
-        }
-    ) {
-        return SandboxOverride::BypassSandboxFirstAttempt;
-    }
-    if file_system_sandbox_policy.has_denied_read_restrictions() {
-        return SandboxOverride::NoOverride;
-    }
-    if sandbox_permissions.requires_escalated_permissions() {
-        SandboxOverride::BypassSandboxFirstAttempt
-    } else {
-        SandboxOverride::NoOverride
-    }
 }
 
 pub(crate) fn should_bypass_approval(policy: AskForApproval, already_approved: bool) -> bool {

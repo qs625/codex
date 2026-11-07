@@ -2,10 +2,8 @@
 
 use crate::exec_request::ExecOptions;
 use codex_network_proxy_api::SharedNetworkProxyRuntime;
-use permissions_service::ExecApprovalRequirement;
 use protocol::models::PermissionProfile;
 use protocol::models::SandboxPermissions;
-use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AskForApproval;
 use codex_sandboxing_api::SandboxCommand;
 use codex_sandboxing_api::SandboxRuntime;
@@ -19,38 +17,6 @@ use tokio_util::sync::CancellationToken;
 pub(crate) enum ToolError {
     Rejected(String),
     Codex(protocol::error::CodexErr),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SandboxOverride {
-    NoOverride,
-    BypassSandboxFirstAttempt,
-}
-
-pub(crate) fn sandbox_override_for_first_attempt(
-    sandbox_permissions: SandboxPermissions,
-    exec_approval_requirement: &ExecApprovalRequirement,
-    file_system_sandbox_policy: &FileSystemSandboxPolicy,
-) -> SandboxOverride {
-    if matches!(
-        exec_approval_requirement,
-        ExecApprovalRequirement::Skip {
-            bypass_sandbox: true,
-            ..
-        }
-    ) {
-        return SandboxOverride::BypassSandboxFirstAttempt;
-    }
-
-    if file_system_sandbox_policy.has_denied_read_restrictions() {
-        return SandboxOverride::NoOverride;
-    }
-
-    if sandbox_permissions.requires_escalated_permissions() {
-        SandboxOverride::BypassSandboxFirstAttempt
-    } else {
-        SandboxOverride::NoOverride
-    }
 }
 
 pub(crate) fn managed_network_for_sandbox_permissions(
