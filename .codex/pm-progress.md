@@ -43,16 +43,17 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round106-null-constructor-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: fixed dev2; read-only
+  branch: round106 branch in fixed dev2
   task_type: bounded_api_retirement_audit
   depends_on: round105 delivery closed
   files: tool-types/src/json_schema.rs::JsonSchema::null only
   base_commit: `05b465f1b`
-  status: auditing
-  next_action: full archive/exclusions gate, indirect caller/test inventory and
-    fixed independent review; no edits/Rust/cache.
-  validation: preserve Null primitive/union, serde, parsing and real constructors;
-    assess whether complete convenience retirement warrants public API cost.
+  status: implementing
+  next_action: single-method retirement, actual Final PASS before two lib checks
+    and app debug locked build; no all-target expansion.
+  validation: owner/fixed reviewer audit GO; PM accepts external call/UFCS/
+    function-value source-breaking cost. Preserve Null/union/serde/parsing,
+    typed helper, real constructors and tests.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
