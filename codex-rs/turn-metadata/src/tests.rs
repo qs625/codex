@@ -20,6 +20,110 @@ fn test_mcp_turn_metadata_context() -> McpTurnMetadataContext<'static> {
     }
 }
 
+#[test]
+fn workspace_metadata_preserves_omission_and_present_empty_values() {
+    let cases = [
+        (None, None, r#"{}"#),
+        (
+            None,
+            Some(TurnMetadataWorkspace {
+                has_changes: Some(false),
+                ..Default::default()
+            }),
+            r#"{}"#,
+        ),
+        (Some("/repo"), None, r#"{}"#),
+        (
+            Some("/repo"),
+            Some(TurnMetadataWorkspace::default()),
+            r#"{}"#,
+        ),
+        (
+            Some("/repo"),
+            Some(TurnMetadataWorkspace {
+                associated_remote_urls: Some(BTreeMap::new()),
+                ..Default::default()
+            }),
+            r#"{"workspaces":{"/repo":{"associated_remote_urls":{}}}}"#,
+        ),
+        (
+            Some("/repo"),
+            Some(TurnMetadataWorkspace {
+                latest_git_commit_hash: Some(String::new()),
+                ..Default::default()
+            }),
+            r#"{"workspaces":{"/repo":{"latest_git_commit_hash":""}}}"#,
+        ),
+        (
+            Some("/repo"),
+            Some(TurnMetadataWorkspace {
+                has_changes: Some(false),
+                ..Default::default()
+            }),
+            r#"{"workspaces":{"/repo":{"has_changes":false}}}"#,
+        ),
+    ];
+
+    for (repo_root, workspace_git_metadata, expected) in cases {
+        let header = build_turn_metadata_bag(
+            None,
+            None,
+            None,
+            None,
+            None,
+            repo_root.map(str::to_string),
+            workspace_git_metadata,
+        )
+        .to_header_value()
+        .expect("header");
+        assert_eq!(header, expected);
+    }
+}
+
+#[test]
+fn workspace_metadata_preserves_ascii_serialization_and_field_order() {
+    let metadata = build_turn_metadata_bag(
+        Some("session-a".to_string()),
+        Some("thread-a".to_string()),
+        Some(ThreadSource::User),
+        Some("turn-a".to_string()),
+        Some("none".to_string()),
+        Some("/東京".to_string()),
+        Some(TurnMetadataWorkspace {
+            associated_remote_urls: Some(BTreeMap::from([
+                ("z".to_string(), "東京".to_string()),
+                ("a".to_string(), "remote".to_string()),
+            ])),
+            latest_git_commit_hash: Some("東京".to_string()),
+            has_changes: Some(true),
+        }),
+    );
+    let header = metadata.to_header_value().expect("header");
+
+    assert!(header.is_ascii());
+    assert_eq!(
+        header,
+        r#"{"session_id":"session-a","thread_id":"thread-a","thread_source":"user","turn_id":"turn-a","workspaces":{"/\u6771\u4eac":{"associated_remote_urls":{"a":"remote","z":"\u6771\u4eac"},"latest_git_commit_hash":"\u6771\u4eac","has_changes":true}},"sandbox":"none"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&header).expect("json"),
+        serde_json::json!({
+            "session_id": "session-a",
+            "thread_id": "thread-a",
+            "thread_source": "user",
+            "turn_id": "turn-a",
+            "workspaces": {
+                "/東京": {
+                    "associated_remote_urls": {"a": "remote", "z": "東京"},
+                    "latest_git_commit_hash": "東京",
+                    "has_changes": true
+                }
+            },
+            "sandbox": "none"
+        })
+    );
+}
+
 #[tokio::test]
 async fn build_turn_metadata_header_includes_has_changes_for_clean_repo() {
     let temp_dir = TempDir::new().expect("temp dir");
