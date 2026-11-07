@@ -1,0 +1,48 @@
+# 第三十四轮：network context 与 ContentItem text
+
+基线49fbb98b0。三个具体候选审计，两项实施、一项sandbox短适配NO-GO，
+完整证据见audit-exclusions。两实施均固定reviewer Final PASS，PM已读最终diff。
+
+## Network context
+
+owner_dev，refactor/network-approval-context-authority，严格三生产文件。
+approval-service-api持唯一纯函数，approval旧公开路径reexport，command
+删完整private副本并直接import。零deps/schema，只有一个新增API函数。
+算法顺序及managed-network/deny/审批控制流不动。API3 tests含50表输入，
+合法decision只有Deny/Ask，没有Allow；四source、host/protocol与reason/port
+矩阵保持大小写/Unicode/trim及Option。不能称安全E2E。
+
+API3/3 PASS，日志 `/tmp/network-context-api.log`。
+approval首跑 `/tmp/network-context-approval.log` exit101，在依赖metadata/
+archive编译阶段ENOSPC，未运行tests，不计PASS。consumer check及debug当时
+未启动。owner停下后无Cargo在途；PM保留日志，恢复容量后只续跑未完成项。
+
+## Content text
+
+owner_dev_3，refactor/content-text-projection-authority，七文件（五生产+两既有
+测试文件）。protocol::models持一个pub free fn，context-manager保公开
+reexport，model API/realtime/app memory直接复用。四生产算法到一份，无
+manifest/dependency/schema变化。测试fixture保留，不扩大跨层接线。
+literal matrix、公开path、ARC角色/phase/contextual/空投影/空白边界及原
+compact/realtime/两accumulator测试为最小矩阵；不触恢复状态机。
+
+固定review Final PASS；等待network窗口完成后验证，当前不宣称动态通过。
+
+## 容量与中断
+
+初始free1.5GiB。PM回收已完成、control未引用incoming：
+exec-display-1793978422041、restart-idle-fix-1793981327229，各463MiB，
+恢复到2.4GiB。approval依赖编译耗尽空间，并使owner/dev3一次工具checkpoint
+持久化失败；该SystemError不代表源码或review失效，也不作测试通过证据。
+PM确认命令日志与无Cargo在途，回收上一轮已完成且control未引用
+tool-name-plugin-collector-1794019267228，143MiB→606MiB。
+
+随后PM仅删除空闲dev2可重建
+`/Users/bytedance/.morpheus/source_workspace-dev-2/codex-rs/target/debug`
+（逻辑65GiB）。源文件、logs、current/previous、Seed均不动。记录
+`/tmp/morpheus-round34-cache-cleanup.json`。free恢复到21GiB时恢复dev1
+独占窗口，dev3继续等待；删除与dev1不同cache，无源代码并发修改。
+
+## 交付
+
+待验证/owner提交/merge；当前installed仍a8cb04df/sourceae75991ce。

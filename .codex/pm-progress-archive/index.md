@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Network/ContentItem projection authority](2026-11-06-closeout/network-content-projection-authority.md): round34 bounded scope, review, capacity recovery and validation evidence.
+
 - [ToolName/plugin collector authority](2026-11-06-closeout/tool-name-plugin-collector-authority.md): two five-file authority cleanups, 37 tests, debug builds, capacity and coverage evidence.
 
 - [Shell/preview/migration authority](2026-11-06-closeout/shell-preview-migration-authority.md): three algorithm clusters unified,240 tests and debug builds; complete Capsule installed/six Done unchanged, capacity and coverage limits retained.

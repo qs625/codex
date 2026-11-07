@@ -41,9 +41,9 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer Final PASS then PM capacity window
   files: approval network_policy, command process_manager and direct closure
   base_commit: `49fbb98b0`
-  status: implementing
-  next_action: API sole pure projection, preserve old reexport and managed-network gates
-  validation: exact decision/source/protocol/host matrix; compatibility tests; app-server debug after review
+  status: validating_exclusive_cargo_window
+  next_action: complete consumer check and app-server debug, then owner commit
+  validation: reviewer Final PASS; API3/approval4 tests PASS; initial approval ENOSPC log preserved; no safety E2E claim
   commit: none
 
 - id: `content-text-projection-authority`
@@ -54,9 +54,9 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: app iterator equivalence; fixed reviewer Final PASS then PM capacity window
   files: protocol models, compact_history, arc_monitor, realtime startup_context, app memory wiring
   base_commit: `49fbb98b0`
-  status: implementing
-  next_action: protocol sole pure projection, preserve context public reexport and all caller gates
-  validation: literal ContentItem matrix, arc role/phase/contextual boundaries, compact/realtime tests and app-server debug after review
+  status: reviewed_waiting_cargo_window
+  next_action: wait dev1 validation completion; no Cargo/fmt/cache actions
+  validation: reviewer Final PASS; literal ContentItem matrix, arc role/phase/contextual boundaries, compact/realtime and two accumulator tests, app-server debug pending
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

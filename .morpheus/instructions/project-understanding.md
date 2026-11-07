@@ -45,6 +45,8 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- NetworkPolicyDecisionPayload到NetworkApprovalContext的纯投影由approval-service-api唯一持有，approval-service保旧公开re-export，command直接复用。Ask/Decider、protocol→host→trim→empty顺序与原host大小写保持；managed-network缺context的拒绝gate、审批时点、真实host校验与持久化仍归原owner。
+- ContentItem的非空Input/Output text按序newline join由protocol::models唯一持有，context-manager保旧公开re-export；忽略image、不trim、无text None。ARC role/phase/contextual、realtime后trim/budget及memory accumulator fallback时点各归原caller；compact专属user_message_text和function-call-output文本是独立contract，不合并。
 - ToolName的flat文本投影由protocol类型的to_flat_name唯一持有：无namespace借用name，有namespace（含空串）返回Owned并直接拼接，不补分隔符。Display保留直接formatter；临时tool_name结果跨后续执行前立即into_owned，不重建两份helper。
 - Explicit plugin mention collector由skill-service-api既有injection边界唯一持有，plugin-service保旧公开re-export，thread直接复用。保持原sigil/path/case规则、输入capability顺序、重复capability和whole-value clone；不为共享新增thread到plugin-service生产依赖或skill/plugin API循环。
 - Shell路径分类算法由shell-utils唯一持有，thread-service仅保五分支nominal类型转换；runtime ShellType的serde/inherent方法和执行/fallback职责不移入utility。精确名称/file_stem递归、大小写和非UTF8语义保持。
