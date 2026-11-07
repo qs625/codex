@@ -35,11 +35,11 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
+  depends_on: round91 complete Capsule build and installed verification
   files: skill-service manifest/targets/features and metrics-api/shlex edges
   base_commit: `3a3b976ff`
   status: merged_pending_capsule_delivery
-  next_action: include two direct-edge retirements in complete Capsule;
+  next_action: build and activate round91 complete Capsule with both retirements;
     installed remains77cafb3a/source d209b09e8.
   validation: actual-diff Final PASS before Rust; default/all-features all-target
     locked checks and app debug PASS. Tests not executed, no remote/recovery E2E.
