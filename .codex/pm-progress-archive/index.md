@@ -125,3 +125,4 @@
 - [2026-11-06-closeout/round94-thread-store-dependency.md](2026-11-06-closeout/round94-thread-store-dependency.md)：thread-store未消费thiserror直接依赖退休与真实错误owner保留。
 - [2026-11-06-closeout/round95-capsule-delivery.md](2026-11-06-closeout/round95-capsule-delivery.md)：第94轮完整Capsule交付及六Done线程快照验收。
 - [2026-11-06-closeout/round96-tool-types-string-dependency.md](2026-11-06-closeout/round96-tool-types-string-dependency.md)：tool-types未消费string直接依赖退休与磁盘交付前置项。
+- [2026-11-06-closeout/round97-disk-and-candidate.md](2026-11-06-closeout/round97-disk-and-candidate.md)：按用户优先级回收三个dev构建缓存，候选已构建待激活。
