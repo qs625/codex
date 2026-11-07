@@ -646,26 +646,6 @@ pub(super) fn request_permissions_response_from_client_result(
 
 pub(super) const REVIEW_FALLBACK_MESSAGE: &str = "Reviewer failed to output a response.";
 
-pub(super) fn render_review_output_text(output: &ReviewOutputEvent) -> String {
-    let mut sections = Vec::new();
-    let explanation = output.overall_explanation.trim();
-    if !explanation.is_empty() {
-        sections.push(explanation.to_string());
-    }
-    if !output.findings.is_empty() {
-        let findings = format_review_findings_block(&output.findings, /*selection*/ None);
-        let trimmed = findings.trim();
-        if !trimmed.is_empty() {
-            sections.push(trimmed.to_string());
-        }
-    }
-    if sections.is_empty() {
-        REVIEW_FALLBACK_MESSAGE.to_string()
-    } else {
-        sections.join("\n\n")
-    }
-}
-
 pub(super) fn map_file_change_approval_decision(
     decision: FileChangeApprovalDecision,
 ) -> ReviewDecision {
