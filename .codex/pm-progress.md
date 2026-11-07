@@ -46,6 +46,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round49-mcp-call-outcome`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/share-mcp-call-outcome
+  task_type: behavior_preserving_code_health
+  depends_on: round48 closed; precise caller inventory and fixed review
+  files: mcp-service tool_call_flow.rs, lib.rs, service.rs
+  base_commit: `8f61cbbbd`
+  status: implementation_authorized
+  next_action: reuse API outcome type, retain old public reexport, delete
+    concrete DTO and service field mapping; review before validation window.
+  validation: pending; flow skip tests plus type identity and app debug planned;
+    Approved stage, errors/auth/approval/events/async boundaries unchanged.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
