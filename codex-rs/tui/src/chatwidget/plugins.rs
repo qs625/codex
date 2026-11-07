@@ -2097,7 +2097,7 @@ fn plugin_status_label(plugin: &PluginSummary) -> &'static str {
     }
 }
 
-fn plugin_description(plugin: &PluginSummary) -> Option<String> {
+pub(crate) fn plugin_description(plugin: &PluginSummary) -> Option<String> {
     plugin
         .interface
         .as_ref()
@@ -2110,6 +2110,60 @@ fn plugin_description(plugin: &PluginSummary) -> Option<String> {
         .map(str::trim)
         .filter(|description| !description.is_empty())
         .map(str::to_string)
+}
+
+#[test]
+fn plugin_description_preserves_selection_before_trim() {
+    for (has_interface, short, long, expected) in [
+        (false, Some("short"), Some("long"), None),
+        (true, None, None, None),
+        (true, Some("short"), Some("long"), Some("short")),
+        (true, None, Some(" long "), Some("long")),
+        (true, Some(""), Some("long"), None),
+        (true, Some(" \t\n"), Some("long"), None),
+        (true, Some("\u{2003}\u{a0}"), Some("long"), None),
+        (true, Some("\u{2003}文案\u{a0}"), Some("long"), Some("文案")),
+        (true, None, Some(" \t"), None),
+    ] {
+        let plugin = PluginSummary {
+            id: "test".to_string(),
+            remote_plugin_id: None,
+            local_version: None,
+            name: "test".to_string(),
+            share_context: None,
+            source: app_server_protocol::PluginSource::Remote,
+            installed: false,
+            enabled: false,
+            install_policy: PluginInstallPolicy::Available,
+            auth_policy: app_server_protocol::PluginAuthPolicy::OnInstall,
+            availability: app_server_protocol::PluginAvailability::Available,
+            interface: has_interface.then(|| app_server_protocol::PluginInterface {
+                display_name: None,
+                short_description: short.map(str::to_string),
+                long_description: long.map(str::to_string),
+                developer_name: None,
+                category: None,
+                capabilities: Vec::new(),
+                website_url: None,
+                privacy_policy_url: None,
+                terms_of_service_url: None,
+                default_prompt: None,
+                brand_color: None,
+                composer_icon: None,
+                composer_icon_url: None,
+                logo: None,
+                logo_url: None,
+                screenshots: Vec::new(),
+                screenshot_urls: Vec::new(),
+            }),
+            keywords: Vec::new(),
+        };
+        assert_eq!(
+            plugin_description(&plugin).as_deref(),
+            expected,
+            "interface={has_interface}, short={short:?}, long={long:?}"
+        );
+    }
 }
 
 fn plugin_detail_description(plugin: &PluginDetail) -> Option<String> {
