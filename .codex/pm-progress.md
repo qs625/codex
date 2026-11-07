@@ -48,11 +48,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round126 installed
   files: plugin-service-api/src/load_outcome.rs::plugin_capability_summary_from_loaded
   base_commit: `ebaa14bb1`
-  status: harness_preparation
-  next_action: actual private helper/root public alias harness review before baseline authorization.
-  validation: owner/fixed reviewer limited GO; same source capability facts,
-    original plugin Vec retained, generic M not cloned in this path. Unmeasured.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: canonical complete Capsule build, restart and installed verification.
+  validation: fixed reviewer Final PASS; PM accepted actual commit diff.
+    Before/after 13 fixtures passed, API 4 and manager 3 tests passed;
+    app-server debug build passed with linker/future-incompat warnings.
+  commit: `6902097c4`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
