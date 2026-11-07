@@ -32,6 +32,22 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round70-projection-boundary-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
+  checkout: three fixed dev checkouts
+  branch: current clean branches; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none; implementation requires PM scope decision
+  files: protocol envelopes/remote_control/item builders/thread_item;
+    history basic_events/compat_items
+  base_commit: `39acb5da427a8332014816252e970be4ff114cf8`
+  status: auditing
+  next_action: assess four remaining heuristic clone groups against real
+    types/callers and prior exclusions; no edits/Cargo/reviewer before GO.
+  validation: pending source evidence; independent nominal/wire boundaries
+    must remain. No raw TOML or old history subtree rescan.
+  commit: none
+
 - id: `round69-guardian-projection-delivery`
   owner: PM
   checkout: canonical main
