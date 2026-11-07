@@ -950,3 +950,10 @@ session_rollout_init_error两mapper分别持first-mappable source chain选择和
 7 kind/5组路径诊断，caller整链日志与fallback整链/Fatal时点不同且均保留。
 准确可删闭包为空；不为map_err/字符串美化或join延迟立项，不顺改重试分类。
 仅live init诊断限定NO-GO，见round107-session-init-errors.md；无新职责证据不重开。
+
+# Round109 unified exec error contract
+
+UnifiedExecError八variant/三constructor均真实生产，SandboxDenied output与tool
+Debug→RespondToModel、command Display诊断不可互换；Error source None保持。
+无可删闭包，不为薄构造加helper或改写。限定证据见round109-unified-exec-errors.md；
+无新职责证据不重开，不声称生命周期/恢复E2E覆盖。
