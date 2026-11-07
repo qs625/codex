@@ -56,7 +56,6 @@ pub use error::attach_invalid_model_input_source;
 pub use error::extract_response_debug_context_from_api_error;
 pub use error::parse_invalid_model_input_error;
 pub use error::telemetry_api_error_message;
-pub use rate_limits::RateLimitError;
 pub use rate_limits::parse_all_rate_limits;
 pub use rate_limits::parse_default_rate_limit;
 pub use rate_limits::parse_promo_message;

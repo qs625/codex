@@ -5,18 +5,6 @@ use protocol::protocol::RateLimitWindow;
 use http::HeaderMap;
 use serde::Deserialize;
 use std::collections::BTreeSet;
-use std::fmt::Display;
-
-#[derive(Debug)]
-pub struct RateLimitError {
-    pub message: String,
-}
-
-impl Display for RateLimitError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.message)
-    }
-}
 
 /// Parses the default Codex rate-limit header family into a `RateLimitSnapshot`.
 pub fn parse_default_rate_limit(headers: &HeaderMap) -> Option<RateLimitSnapshot> {

@@ -1,4 +1,3 @@
-use super::rate_limits::RateLimitError;
 use super::response_debug_context::ResponseDebugContext;
 use super::response_debug_context::extract_response_debug_context;
 use super::response_debug_context::telemetry_transport_error_message;
@@ -144,12 +143,6 @@ impl std::error::Error for ApiError {
 impl From<TransportError> for ApiError {
     fn from(err: TransportError) -> Self {
         Self::Transport(err)
-    }
-}
-
-impl From<RateLimitError> for ApiError {
-    fn from(err: RateLimitError) -> Self {
-        Self::RateLimit(err.to_string())
     }
 }
 
