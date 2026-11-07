@@ -40,6 +40,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round122-skill-render-ownership-audit`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: audit/round122-skill-render-ownership
+  task_type: bounded_ownership_allocation_audit
+  depends_on: round119 installed; round120/121 archived
+  files: skill-service-api/src/render.rs build_available_skills and model helper/direct callers
+  base_commit: `68e7d9616`
+  status: auditing
+  next_action: history gate and complete local ownership inventory, fixed review; no edits.
+  validation: pending; preserve eligibility/order/budget/alias/report/side-effect timing.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
