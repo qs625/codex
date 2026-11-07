@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第106轮constructor退休已由第108轮完整Capsule安装生效。
-当前releasebba8ab97，实际/候选source59a29da5b；第110轮已merge待批量交付。
+第110轮JSON输出恒定状态清理已由第111轮完整Capsule安装生效。
+当前releasec0f028ad，实际/候选source5867ba2fb，无待交付源码或在途restart。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulebba8ab97, actual source59a29da5b.
+remain included in complete signed Capsulec0f028ad, actual source5867ba2fb.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548658, Launcher22263,
-payload82216, app-server82282. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548661, Launcher22263,
+payload86181, app-server86197. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round106 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round108-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round110 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round111-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,38 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round111-capsule-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: round110 merged, contract test/API check/app debug passed
-  files: canonical complete frontend/release producer; no source edits
-  base_commit: `e3736ace6`
-  status: building
-  next_action: full build, fresh Done baseline, one /self restart and actual
-    manifest/source/signature/hash/process/control/snapshot verification.
-  validation: actual reviewer PASS before all owner validation; distinguish
-    local contract test from product hook/provider/recovery E2E.
-  commit: includes `f25ee8474`
-
-- id: `round110-json-output-success-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: refactor/round110-remove-constant-json-output-success
-  task_type: bounded_constant_state_audit
-  depends_on: prior with_success retirement; independent of round109
-  files: tool-types/src/tool_output.rs::JsonToolOutput private success state
-  base_commit: `60a0b933c`
-  status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule with next low-risk tranche.
-  validation: independent audit GO and actual Final PASS before contract test1/1,
-    API lib check and app debug all exit0. PM accepts derived Debug text/layout
-    implementation changes. Preserve payload metadata Some(true), logging true,
-    hook/code-mode/value and legitimate PartialEq/Clone behavior.
-  commit: `f25ee8474c2be8eddb4dedfe3f72c57b0bfbebdf` (Git merged)
-  pending_capsule_delivery: true; installed source remains `59a29da5b`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -194,7 +162,7 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 第108轮安装前全部dev已同步`59a29da5b`并idle；
+- 第111轮安装前全部dev已同步`5867ba2fb`并idle；
   收尾纯文档提交后仅Git快进，无未归档产品改动。
 - dev1 debug cache已清；后续构建前独立评估hydrate，Git同步不恢复缓存。
 - dev retains unique untracked `annotation-input-inspect` historical proposal

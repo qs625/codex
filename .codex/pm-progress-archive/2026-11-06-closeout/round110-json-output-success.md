@@ -46,3 +46,7 @@ warnings only. Two-second disk/lock/diff guards passed,minimum133.607GiB.
 No hydrate/copy/clean/release/metadata/all-target/fmt.
 Low-risk pending_capsule_delivery; installedbba8ab97/source59a29da5b does not yet
 include this change.
+
+Delivery closeout: round111 complete Capsulec0f028ad/source5867ba2fb installed;
+actual manifest/signature/hash/process/control and six Done snapshots PASS.
+Installed-effective,pending cleared; see round111-capsule-delivery.md.
