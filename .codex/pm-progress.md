@@ -55,11 +55,12 @@ separately below. Full evidence, migration history and isolated test limitations
   files: dev1 utility/API crates; dev2 memory/context non-recovery projections;
     dev3 MCP/connector boundaries excluding completed authorities
   base_commit: `9c092c69d`
-  status: audit_in_progress
-  next_action: choose only concrete full-path retirement candidates;
-    no edits/Cargo/cache/reviewer in audit phase.
-  validation: pending caller/module/test evidence; preserve real error,
-    I/O, provider and recovery boundaries; historical exclusions apply.
+  status: dev3_implementation_authorized
+  next_action: dev1/dev2 idle NO-GO; dev3 ff8d2642bc3 and branch
+    refactor/retire-mcp-start-wrapper, delete unused startup wrapper/params
+    in mcp-service/src/lib.rs only; independent review before PM validation window.
+  validation: caller inventory verified, public API narrowing accepted;
+    no real startup/auth/environment/cancel/error path changes.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
