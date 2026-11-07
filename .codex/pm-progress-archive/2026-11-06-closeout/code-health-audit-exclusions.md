@@ -795,3 +795,21 @@ wire/type等价；真实边界和未编译源码明确区分。
 
 只读阶段三路clean、素材保持，无验证；仅dev3另获实现授权，其他两路
 idle。本轮实现/验证与交付证据在后续专属归档记录。
+
+第三十九轮具体线索（318fea934）：
+
+- apply-patch owned IO From保存原source，borrowed From依kind/text重建，
+  同context不代表source等价；PartialEq仅比较文本不能证明source保真。
+  network approval String展示与ToolError typed payload为不同surface，
+  无完整职责退休收益。两快速NO-GO，非全workspace From/?库存。
+- usePanelResizeController命中第二十六轮门禁；新useGitSnapshotController
+  当前caller/tests闭包确认十项RightPanel消费和全部六lifecycle方法有用。
+  refreshToken虽外部未读仍驱动内部effect；不为一属性收窄建立tranche。
+  保identity/disposal/迟到结果gate，无新可退休计算链，NO-GO。
+- skill内部SkillDependencies/SkillToolDependency与core同字段且已有依赖，
+  复用core两型、保旧model reexport，catalog用既有From可退休两struct及
+  重复转换，GO。app独立schema/TS/feature型与TUI反向桥仍真实，不合并。
+  接受公开nominal及新增traits成本。loader顺序/空tools折叠及env筛选不动。
+  没有collector直接测试，不以mention parser测试替代其覆盖。
+
+只读三路clean，无验证/缓存动作，仅dev3另获两文件实施授权。
