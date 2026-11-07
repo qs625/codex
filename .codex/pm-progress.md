@@ -46,20 +46,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round57-type-entry-inventory`
-  owner: owner_dev, owner_dev_2, owner_dev_3
-  checkout: three fixed dev checkouts
-  branch: current branches; read-only
-  task_type: code_health_audit
-  depends_on: round56 closed; no delivery in flight
-  files: dev1 enum inventory; dev2 state/thread-store public entries;
-    dev3 remaining API/concrete struct inventory
-  base_commit: `3b6b4eaf6`
-  status: audit_in_progress
-  next_action: confirm true duplicate/zero-consumer candidates beyond machine
-    signatures; no edits/Cargo/cache/reviewer during audit.
-  validation: pending; preserve wire/diagnostic/platform and lifecycle boundaries
-  commit: none
+- id: `round57-type-capsule-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: complete Capsule producer
+  files: state Phase2JobClaimOutcome; tool/thread hook payload APIs
+  base_commit: `0373ba8c1`
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk shared types into next full Capsule;
+    current installed0b3c9188/source f3897d4d4.
+  validation: fixed complete/incremental reviews PASS; phase2 8tests,
+    secrets1/hook2tests and three owner app debug builds PASS; risks archived.
+  commit: `393b86b0d`, `26713114e` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -89,3 +89,4 @@
 - [2026-11-06-closeout/round53-public-entry-audit.md](2026-11-06-closeout/round53-public-entry-audit.md)：第五十三轮network/hooks/command-sandbox root入口限定NO-GO，平台与测试consumer边界。
 - [2026-11-06-closeout/round54-inventory.md](2026-11-06-closeout/round54-inventory.md)：机器辅助库存、state两型共享与环境测试恢复；19实际测试及后续两条覆盖线索。
 - [2026-11-06-closeout/round56-orphan-regressions.md](2026-11-06-closeout/round56-orphan-regressions.md)：exec4/memory3/真实adapter回归恢复，12实际测试与两个orphan退休。
+- [2026-11-06-closeout/round57-type-authorities.md](2026-11-06-closeout/round57-type-authorities.md)：Phase2结果与hook三型authority收敛、secrets便利入口退休；11测试及API成本。
