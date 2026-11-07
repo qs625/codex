@@ -1412,6 +1412,33 @@ fn web_search_mode_disabled_overrides_legacy_request() {
     );
 }
 
+#[tokio::test]
+async fn config_tracks_explicit_web_search_mode_separately_from_default() -> std::io::Result<()> {
+    let default_home = tempdir()?;
+    let default_config = Config::load_from_base_config_with_overrides(
+        ConfigToml::default(),
+        ConfigOverrides::default(),
+        default_home.abs(),
+    )
+    .await?;
+    assert!(!default_config.web_search_mode_explicitly_configured);
+
+    let explicit_home = tempdir()?;
+    let explicit_config = Config::load_from_base_config_with_overrides(
+        ConfigToml {
+            web_search: Some(WebSearchMode::Live),
+            ..Default::default()
+        },
+        ConfigOverrides::default(),
+        explicit_home.abs(),
+    )
+    .await?;
+    assert!(explicit_config.web_search_mode_explicitly_configured);
+    assert_eq!(explicit_config.web_search_mode.value(), WebSearchMode::Live);
+
+    Ok(())
+}
+
 #[test]
 fn web_search_mode_for_turn_uses_preference_for_read_only() {
     let web_search_mode = Constrained::allow_any(WebSearchMode::Cached);
