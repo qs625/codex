@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-两项panel死输出已安装，无待交付产品代码。
+两项panel死输出已安装；analysis死计数/网络amendment去重已merge待Capsule。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -49,14 +49,16 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: approval-service/src/network_policy.rs only
   base_commit: `eabe4e066`
-  status: implementing_review
-  next_action: reexport API type/function and delete exact service copies
+  status: pending_capsule_delivery
+  next_action: batch canonical complete Capsule
   validation: fixed review then8 protocol/action cases+permissions host2/debug;
     no existing direct persistence test found, compilation not dynamic coverage.
     API/caller/context validation unchanged; check disk before Cargo
     Review PASS; capacity2.9GiB→6.1GiB after PM deleted only idle tracked-clean
     dev3 exact target/debug/incremental (4.5G apparent), no other deletion.
-  commit: none
+    Module4+host2 PASS; debug initial linker ENOSPC retained, same-command retry PASS
+    after PM dev2 exact incremental18G apparent removal, free757MiB→14GiB.
+  commit: `218ad9680`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
