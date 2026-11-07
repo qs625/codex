@@ -31,4 +31,25 @@ PluginCapabilitySummary→discovery投影（含AppConnectorId解包）与
 marketplace/configured/installed/disabled gates、warn-skip及排序去重。
 接受新增plugin-service-api→tool-types显式生产依赖及nominal identity成本，
 不称零依赖或保证TypeId/仓外特殊impl兼容。预计四文件及必要Cargo.lock
-依赖列表一条；其他churn需停报。实现/review/验证证据待收。
+依赖列表一条；其他churn需停报。
+
+实现commit7124c2d17876f3e0cf814aef10dec38ecbc72fbb已Git merge，
+严格5文件+4/-33净减29；lock仅一条新增，manager无diff。
+runtime原private，保旧内部可见性/root公开出口，不称新增公开模块路径。
+固定reviewer完整静态Final PASS先于Rust；依赖path闭包6crate无回指。
+无需alias镜像测试，真实旧名literal/直接Vec consumer编译提供身份约束。
+
+初次fmt失败仅connectors baseline import排序，base同配置stdin输出
+完全相同+/-Diff；stdin exit0不代表格式PASS。预授权
+skip_children=true,reorder_imports=false三文件check PASS，无写入。
+日志`/tmp/round62-dev2-{fmt,fmt-base,fmt-no-import-reorder}.log`保留。
+Cargo均CARGO_INCREMENTAL=0：
+plugin-service --lib discoverable::tests 10PASS/208filtered，
+compile40.84s/test0.07s；tool-types --lib tool_discovery::tests
+3PASS/22filtered，compile4.53s；app-server debug PASS42.50s。
+对应日志同前缀`discoverable.log`、`tool-discovery.log`、`app-debug.log`。
+git diff --check PASS；df42→40→38GiB，无Cargo失败/重跑/扩suite/cache/CLI。
+既有imports_granularity、linker compact unwind与proc-macro-error2
+future-incompat warnings保留。13独立tests非网络/OAuth/安装恢复E2E。
+稳定ownership规则写project-understanding，无新偏好，agent规则无需变动。
+与round61共同进入第63轮完整Capsule交付，安装证据待收。

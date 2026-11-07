@@ -4,9 +4,9 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第60轮完整Capsule交付已收口，当前无在途restart。
-第61轮MCP connector旧包装已merge，净减47行，6tests及app debug通过，
-低风险pending_capsule_delivery；model/telemetry与hook/metric
-限定NO-GO，保真实解析、阻断、事件与恢复边界。
+第61/62轮connector包装与plugin discovery重复型已merge，合计净减76行，
+19tests及两app debug通过；第63轮完整Capsule交付中。
+限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
 
@@ -29,35 +29,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round62-boundary-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: fixed dev1/dev2/dev3
-  branch: existing owner branches
-  task_type: code_health_audit
-  depends_on: none
-  files: config API/state; plugin/skill API; app-server request adapters
-  base_commit: `83b182bf7`
-  status: dev1_dev3_limited_no_go_dev2_implementation
-  next_action: dev2 unify discovery DTO with existing tool-types owner, retain old
-    names and delete two identity bridges; fixed review before Cargo.
-  validation: real callers/reexports/test wiring inventoried; explicit dependency
-    and nominal API costs accepted; config/workflow true boundaries retained.
-  commit: none
-
-- id: `round61-connector-wrapper-delivery`
+- id: `round63-discovery-capsule-delivery`
   owner: PM
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: next complete Capsule batch
-  files: mcp-service/src/connectors.rs, src/lib.rs
+  depends_on: round61/62 merged and validated
+  files: MCP connector wrappers and plugin discovery shared type
   base_commit: `7cf5a1d77`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk wrapper retirement into next complete Capsule;
+  status: merged_preparing_complete_capsule
+  next_action: build complete Capsule then baseline/restart/installed verification;
     currently installed e824211a/source7d1f80a17.
-  validation: fixed review PASS; 6tests/app debug PASS; initial fmt baseline
+  validation: fixed reviews PASS; 19tests/two app debug PASS; initial fmt baseline
     import failure reproduced, reorder_imports=false check PASS without edits.
-  commit: `3c22561122f0ca423c8bb0b471050a5dec04c801`; pending_capsule_delivery
+  commit: `3c22561122f0ca423c8bb0b471050a5dec04c801`,
+    `7124c2d17876f3e0cf814aef10dec38ecbc72fbb`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

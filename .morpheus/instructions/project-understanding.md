@@ -46,6 +46,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Plugin discovery的ToolSuggestDiscoverablePlugin是tool-types::DiscoverablePluginInfo旧名reexport，唯一定义在tool-types；plugin API显式依赖该crate，plugin/MCP消费者直传同型Vec/值，不重建六字段DTO。manager仍持marketplace筛选、真实AppConnectorId解包、错误与排序职责；不据此合并PluginCapabilitySummary或install entry等不同contract。
 - MCP connector discovery正常list入口直接调用既有with_environment_provider；无consumer的with_options入口与纯转发with_options_and_status层已退休。保false/await?/connectors投影；真实auth/cache/ready/approval/filter/shutdown仍由environment owner负责，不重建便利包装或平行状态authority。
 - Plugin/SkillConfigLayerEntry仅保显式new_with_config_folder入口；无consumer的隐式new/default_config_folder已退休。folder/disabled事实继续由真实ConfigLayerStack owner提供，不在API便利函数重建推导或将plugin/skill不同stack contract合一。
 - StateRuntime无产品consumer的child/descendant-by-path查询及专用SQL解码helper/cycle测试已退休；真实agent路径解析仍由thread-service目录持有，绝对全局/relative Open过滤、visibility与typed ambiguity保持。不可重建all-status SQL平行路径authority，也不把退休cycle测试声称为产品恢复覆盖。
