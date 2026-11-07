@@ -183,6 +183,43 @@ fn extract_tool_mentions_handles_plain_and_linked_mentions() {
 }
 
 #[test]
+fn common_env_var_names_preserve_ascii_exact_matching() {
+    for names in [
+        ["PATH", "path", "PaTh"],
+        ["HOME", "home", "HoMe"],
+        ["USER", "user", "UsEr"],
+        ["SHELL", "shell", "ShElL"],
+        ["PWD", "pwd", "PwD"],
+        ["TMPDIR", "tmpdir", "TmPdIr"],
+        ["TEMP", "temp", "TeMp"],
+        ["TMP", "tmp", "TmP"],
+        ["LANG", "lang", "LaNg"],
+        ["TERM", "term", "TeRm"],
+        ["XDG_CONFIG_HOME", "xdg_config_home", "XdG_CoNfIg_HoMe"],
+    ] {
+        for name in names {
+            assert!(is_common_env_var(name), "{name:?}");
+        }
+    }
+    for name in [
+        "",
+        " PATH",
+        "PATH ",
+        "\tHOME",
+        "HOME\n",
+        "PATH_EXTRA",
+        "MY_HOME",
+        "ＰＡＴＨ",
+        "HＯME",
+        "paſh",
+        "路径",
+        "alpha",
+    ] {
+        assert!(!is_common_env_var(name), "{name:?}");
+    }
+}
+
+#[test]
 fn extract_tool_mentions_skips_common_env_vars() {
     assert_mentions("use $PATH and $alpha", &["alpha"], &[]);
     assert_mentions("use [$HOME](/tmp/skill)", &[], &[]);

@@ -504,7 +504,8 @@ fn parse_linked_tool_mention<'a>(
     Some((name, path, path_end + 1))
 }
 
-fn is_common_env_var(name: &str) -> bool {
+#[doc(hidden)]
+pub fn is_common_env_var(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     matches!(
         upper.as_str(),
