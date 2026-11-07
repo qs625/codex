@@ -366,7 +366,7 @@ pub(crate) async fn handle_output_item_done(
                 .accept_async_input_for_current_turn(&ctx.turn_context.sub_id)
                 .await;
 
-            let payload_preview = call.payload.log_payload().into_owned();
+            let payload_preview = call.payload.log_payload();
             tracing::info!(
                 thread_id = %ctx.sess.conversation_id,
                 "ToolCall: {} {}",
