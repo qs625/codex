@@ -64,7 +64,6 @@ pub use tool_types::ToolCallSource;
 pub use tool_types::ToolExecutor;
 pub use tool_types::ToolExecutorFuture;
 pub use tool_types::ToolExposure;
-pub use tool_types::ToolInvocationMetadata;
 pub use tool_types::ToolOutput;
 pub use tool_types::ToolPayload;
 pub use tool_types::ToolSearchEntry;
