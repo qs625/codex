@@ -294,16 +294,6 @@ impl session_telemetry_api::SessionTelemetry for SessionTelemetry {
         SessionTelemetry::user_prompt(self, items);
     }
 
-    fn tool_decision(
-        &self,
-        tool_name: &str,
-        call_id: &str,
-        decision: &protocol::protocol::ReviewDecision,
-        source: metrics_api::ToolDecisionSource,
-    ) {
-        SessionTelemetry::tool_decision(self, tool_name, call_id, decision, source);
-    }
-
     fn tool_result_with_tags(
         &self,
         tool_name: &str,

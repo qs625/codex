@@ -1,5 +1,4 @@
 use crate::TelemetryAuthMode;
-use crate::ToolDecisionSource;
 use crate::events::shared::log_and_trace_event;
 use crate::events::shared::log_event;
 use crate::events::shared::trace_event;
@@ -39,7 +38,6 @@ use protocol::config_types::ReasoningSummary;
 use protocol::models::ResponseItem;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AskForApproval;
-use protocol::protocol::ReviewDecision;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionSource;
 use protocol::user_input::UserInput;
@@ -776,23 +774,6 @@ impl SessionTelemetry {
             text_input_count = text_input_count as i64,
             image_input_count = image_input_count as i64,
             local_image_input_count = local_image_input_count as i64,
-        );
-    }
-
-    pub fn tool_decision(
-        &self,
-        tool_name: &str,
-        call_id: &str,
-        decision: &ReviewDecision,
-        source: ToolDecisionSource,
-    ) {
-        log_event!(
-            self,
-            event.name = "codex.tool_decision",
-            tool_name = %tool_name,
-            call_id = %call_id,
-            decision = %decision.clone().to_string().to_lowercase(),
-            source = %source.to_string(),
         );
     }
 

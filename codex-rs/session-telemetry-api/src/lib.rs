@@ -5,14 +5,12 @@ use codex_auth_types::AuthEnvTelemetryMetadata;
 use codex_auth_types::TelemetryAuthMode;
 use metrics_api::MetricsSink;
 use metrics_api::RuntimeMetricsSummary;
-use metrics_api::ToolDecisionSource;
 use protocol::ThreadId;
 use protocol::config_types::ReasoningSummary;
 use protocol::models::ResponseItem;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::ModelVerification;
-use protocol::protocol::ReviewDecision;
 use protocol::protocol::RateLimitSnapshot;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionSource;
@@ -269,14 +267,6 @@ pub trait SessionTelemetry: MetricsSink + std::fmt::Debug + Send + Sync {
 
     fn user_prompt(&self, items: &[UserInput]);
 
-    fn tool_decision(
-        &self,
-        tool_name: &str,
-        call_id: &str,
-        decision: &ReviewDecision,
-        source: ToolDecisionSource,
-    );
-
     fn tool_result_with_tags(
         &self,
         tool_name: &str,
@@ -436,15 +426,6 @@ impl SessionTelemetry for DisabledSessionTelemetry {
     }
 
     fn user_prompt(&self, _items: &[UserInput]) {}
-
-    fn tool_decision(
-        &self,
-        _tool_name: &str,
-        _call_id: &str,
-        _decision: &ReviewDecision,
-        _source: ToolDecisionSource,
-    ) {
-    }
 
     fn tool_result_with_tags(
         &self,
