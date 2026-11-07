@@ -35,17 +35,43 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round41-specific-duplicates`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: synchronized existing branches, read-only
-  task_type: code_health_audit
-  depends_on: current exact-body clues plus semantic/history verification
-  files: Azure URL predicate, common-env predicate, TUI owned-line conversion
-  base_commit: `7c203c115`
-  status: audit_in_progress
-  next_action: each owner proves or rejects one concrete duplicate closure before implementation
-  validation: no Cargo/fmt/build/cache/reviewer actions; 18GiB free
+- id: `azure-provider-predicate`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/azure-provider-predicate
+  task_type: behavior_preserving_code_health
+  depends_on: fixed review PASS then PM Cargo window
+  files: model-service-api provider_info/provider_transport
+  base_commit: `d990b6303`
+  status: implementation_in_progress
+  next_action: retire info duplicate wrapper/marker chain, reuse existing transport public function
+  validation: audit complete; no Cargo/fmt/build yet
+  commit: none
+
+- id: `common-env-predicate`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/common-env-predicate
+  task_type: behavior_preserving_code_health
+  depends_on: fixed review PASS then PM Cargo window
+  files: skill API injection/tests, TUI mention_codec/chatwidget skills
+  base_commit: `d990b6303`
+  status: implementation_in_progress
+  next_action: one API predicate via existing reexport, retire two TUI lists; keep parser contracts
+  validation: audit complete; one public pure helper cost accepted, zero new deps
+  commit: none
+
+- id: `owned-popup-line`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/owned-popup-line
+  task_type: behavior_preserving_code_health
+  depends_on: fixed review PASS then PM Cargo window
+  files: TUI selection_popup_common and request_user_input/render
+  base_commit: `d990b6303`
+  status: implementation_in_progress
+  next_action: pub(super) common function and retire consumer copy/Cow import
+  validation: audit complete; zero crate-public API/deps; 18GiB free
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
