@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round112-code-mode-text-copy-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: fixed dev2; read-only
+  task_type: bounded_allocation_audit
+  depends_on: round111 installed
+  files: tool-types/src/tool_output.rs::content_items_to_code_mode_result
+  base_commit: `c6bc8a547`
+  status: auditing
+  next_action: history gate, real default-trait/consumer reachability and
+    before/after allocation ownership proof, fixed independent review.
+  validation: no edits/Rust/cache; keep filtering/order/newline/JSON contract;
+    no Message conversion expansion, caches or performance claim before proof.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
