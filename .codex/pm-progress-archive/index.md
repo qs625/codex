@@ -122,3 +122,4 @@
 - [2026-11-06-closeout/round91-capsule-delivery.md](2026-11-06-closeout/round91-capsule-delivery.md)：第90轮完整Capsule安装交付及六Done线程快照验收。
 - [2026-11-06-closeout/round92-plugin-transport-dependency.md](2026-11-06-closeout/round92-plugin-transport-dependency.md)：plugin concrete transport直接依赖退休，lib/all-target验证与feature边界。
 - [2026-11-06-closeout/round93-capsule-delivery.md](2026-11-06-closeout/round93-capsule-delivery.md)：第92轮完整Capsule安装交付与线程快照验收。
+- [2026-11-06-closeout/round94-thread-store-dependency.md](2026-11-06-closeout/round94-thread-store-dependency.md)：thread-store未消费thiserror直接依赖退休与真实错误owner保留。

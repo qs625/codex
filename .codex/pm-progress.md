@@ -4,7 +4,8 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第92轮plugin concrete transport依赖退休，第93轮完整Capsule已安装生效。
-无待交付源码或在途restart；六Done完整快照逐字不变。
+第94轮thread-store未消费thiserror直接依赖已merge，pending_capsule_delivery。
+无在途restart；第93轮六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -30,19 +31,19 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round94-thread-store-thiserror`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current fixed dev1 branch
-  task_type: bounded_dependency_audit
-  depends_on: none
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
   files: thread-store thiserror manifest/lock edge and exact target/macro closure
   base_commit: `4601a9440`
-  status: auditing
-  next_action: prove no implicit macro/feature/target consumer with fixed reviewer;
-    PM decision before implementation.
-  validation: read-only, no Cargo/metadata/fmt/cache; preserve real store errors,
-    writer/flush/metadata/shutdown/recovery responsibilities.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: include one direct-edge retirement in complete Capsule;
+    installed remains0f7cadf2/source16ed31dfc.
+  validation: actual-diff Final PASS before Rust; all-target locked check and app
+    debug PASS. Zero tests executed; true store errors/barriers/recovery unchanged.
+  commit: `e56de818169fc5498ce251d713723bafe9cb59e2`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
