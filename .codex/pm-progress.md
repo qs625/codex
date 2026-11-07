@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第112轮code-mode内容借用已由第113轮完整Capsule安装生效。
-当前release3db468ae，实际/候选source93a31f238；第114轮已merge待115完整交付。
+第114轮日志preview借用已由第115轮完整Capsule安装生效。
+当前releaseeeca21bb，实际/候选source28382c7cd；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule3db468ae, actual source93a31f238.
+remain included in complete signed Capsuleeeca21bb, actual source28382c7cd.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548664, Launcher22263,
-payload90939, app-server90951. No lastDiagnostic in this new-release activation.
+counts exactly. Active /self resumes. Control548667, Launcher22263,
+payload99588, app-server99607. No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round112 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round113-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round114 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round115-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -39,35 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round114-tool-runtime-contract-audit`
-  owner: owner_dev_2
-  checkout: source_workspace-dev-2
-  branch: audit/round114-tool-runtime-contract
-  task_type: bounded_allocation_optimization
-  depends_on: round113 installed
-  files: tool-types tool_executor.rs, tool_payload.rs, function_call_error.rs and direct consumers
-  base_commit: `fcf85d353`
-  status: pending_capsule_delivery
-  next_action: round115 full canonical Capsule, one restart and installed acceptance.
-  validation: independent harness/product actual PASS before baseline/after;
-    18cases output/gate identical, nonempty100→0 allocations, empty0;
-    payload1/ToolCall12 tests and app debug PASS. Synthetic log fragment only.
-  commit: `160e53c993f7b8026339a3d7ac10398c2bf18096` (Git merged)
-  pending_capsule_delivery: true
-
-- id: `round115-capsule-delivery`
-  owner: PM
-  checkout: source_workspace
-  branch: main
-  task_type: installed_delivery
-  depends_on: round114 merged and validated
-  files: complete Capsule and delivery evidence
-  base_commit: round114 merge
-  status: building
-  next_action: canonical producer, fresh Done baseline, candidate check and restart.
-  validation: pending
-  commit: pending
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

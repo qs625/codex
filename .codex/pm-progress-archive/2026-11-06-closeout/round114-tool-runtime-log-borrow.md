@@ -70,3 +70,8 @@ Caller regenerated from actual source, only into_owned removed:
 a23f751a073ab24a4eb09e4d14bb8d105ed447af25b01392ff35ef5440d000eb →
 5bead3c67080123d5e64920ae8ac20ff25a9272457ced8f0b2dfde69cea6095c.
 Pending complete Capsule round115; installed source93a31f238 predates change.
+
+Delivery closeout: round115 full Capsule eeca21bb/source28382c7cd installed
+effective. Actual manifest including source, strict signature, binary hash and
+process chain PASS; fresh six persisted Done snapshots unchanged. Exact evidence
+and coverage limits in round115-capsule-delivery.md.
