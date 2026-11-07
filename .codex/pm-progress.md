@@ -5,6 +5,7 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第69/70轮已完成完整Capsule交付和安装态验收，无在途restart或待交付源码。
 guardian生产净减64行、envelope生产净减12行；各自focused/debug及review通过。
+第71轮transport/writer/Bedrock三项限定NO-GO已归档，无源码改动或交付事项。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -28,22 +29,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round71-error-adapter-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`; PM adjudication
-  checkout: three fixed dev checkouts
-  branch: current idle clean branches; read-only
-  task_type: bounded_code_health_audit
-  depends_on: none
-  files: transport outgoing_message; thread-store local/live_writer;
-    model-service amazon_bedrock adapter and direct caller/helper closures
-  base_commit: `bd2f4d349fc562bb286dcdd9e0446e715ee19313`
-  status: auditing
-  next_action: prove deletion/ownership benefit against caller/test wiring and
-    prior exclusions; no implementation or Rust operations before PM GO.
-  validation: pending source evidence; retain typed diagnostics, provider-neutral
-    contracts and persistence/flush/shutdown recovery barriers.
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
