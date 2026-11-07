@@ -29,6 +29,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round64-boundary-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: fixed dev1/dev2/dev3
+  branch: existing owner branches
+  task_type: code_health_audit
+  depends_on: none
+  files: frontend inspector projections; memory service; thread store/history
+  base_commit: `c810bc1aa`
+  status: parallel_read_only_audit
+  next_action: identify complete retirement/deduplication closures with real callers;
+    preserve UI contract, durability, lease and recovery boundaries.
+  validation: caller/reexport/test wiring inventory before implementation;
+    no tests/build/cache during audit.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
