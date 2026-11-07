@@ -41,17 +41,17 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `config-old-test-source-audit`
+- id: `config-test-ownership`
   owner: `owner_dev`
   checkout: source_workspace-dev
-  branch: current synchronized branch, read-only
-  task_type: code_health_audit
-  depends_on: module/resource reachability plus test-value comparison
-  files: config/src/{state_tests,merge_tests,hooks_tests,types_tests}.rs
-  base_commit: `048cb2254`
-  status: audit_in_progress
-  next_action: compare each old file with live tests; preserve or recover unique valuable assertions
-  validation: no Cargo/fmt/build/cache/reviewer actions; 13GiB free
+  branch: refactor/config-test-ownership
+  task_type: code_health_test_recovery
+  depends_on: fixed review PASS then PM Cargo window
+  files: config/src/state_tests.rs deleted; merge.rs/merge_tests.rs reconnect
+  base_commit: `7c6361f95`
+  status: implementation_in_progress
+  next_action: retire duplicate state test file and recover merge typed decoding assertions unchanged
+  validation: hooks/types are live and untouched; no Cargo/fmt/build yet; 13GiB free
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
