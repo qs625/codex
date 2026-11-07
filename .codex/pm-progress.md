@@ -35,11 +35,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: threadAnalysis.ts/test.ts, gitPanelView.test.ts
   base_commit: `eabe4e066`
-  status: implementing_review
-  next_action: retire aggregate monitor eventCount and file updateCount
-  validation: fixed review then owning/RightPanel focused/tsc/Vite;
+  status: pending_capsule_delivery
+  next_action: batch complete Capsule after backend cleanup
+  validation: fixed review/37 owning+4 RightPanel/tsc/Vite/diff PASS;
     per-monitor/displayed counts and changed-file ordering unchanged
-  commit: none
+  commit: `7001ef335`
 
 - id: `network-amendment-authority`
   owner: `owner_dev_2`
@@ -51,8 +51,11 @@ separately below. Full evidence, migration history and isolated test limitations
   base_commit: `eabe4e066`
   status: implementing_review
   next_action: reexport API type/function and delete exact service copies
-  validation: fixed review then8 protocol/action cases+host consumer/debug;
+  validation: fixed review then8 protocol/action cases+permissions host2/debug;
+    no existing direct persistence test found, compilation not dynamic coverage.
     API/caller/context validation unchanged; check disk before Cargo
+    Review PASS; capacity2.9GiB→6.1GiB after PM deleted only idle tracked-clean
+    dev3 exact target/debug/incremental (4.5G apparent), no other deletion.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

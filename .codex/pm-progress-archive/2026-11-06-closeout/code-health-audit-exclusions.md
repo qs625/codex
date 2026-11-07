@@ -424,3 +424,20 @@ build/cache改动。PM抽查voice stop字段及terminal environment/header边界
 仅晋升context analysis始终空的toolBreakdown旧输出/专用DTO与workflow
 panel-global timeline死投影。后端raw breakdown→categories及每run timeline
 仍为真实consumer，相关guards/排序/limit/skills/budget均保持。
+
+第二十二轮 thread analysis/approval/tool metadata（eabe4e066）：
+
+- approval非策略payload/grants已API唯一，bash构造生成真实JSON/tool name；
+  dispatch保持对象安全与async owner。历史cache serde、拒绝/取消/timeout/
+  path、network adapter/Deferred finish均保留。仅新双定义线索单独授权
+  定点审计后晋升ExecPolicyNetworkRuleAmendment及完整等价mapping副本；
+  API/host gate/锁/网络effect/持久化调用链保持。无现有直接持久化测试，
+  真实host测试位于permissions-service，不以debug编译冒充动态覆盖。
+- tool planning normalized metadata到Responses wire有真实schema parse、
+  properties/output envelope、rename/defer裁剪、strict=false与false omission；
+  不是identity转换。ToolSpecRequest执行传播越过非执行metadata范围，且
+  context历史152已live，不扩大跨domain签名修改；跨trait hook排除。
+- threadAnalysis仅晋升无人读取aggregate monitors.eventCount/专用方法和
+  ChangedFileSummary.updateCount累加。单monitor、RightPanel显示域事件数
+  与global原aggregate不同，不能替换；eventsByTool/totalCount/sections/
+  changed path/kind/lastSeenOrder/compact/schedule/runtime时间guards保持。
