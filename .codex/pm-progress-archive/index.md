@@ -81,3 +81,7 @@
 - [2026-11-06-closeout/config-test-ownership.md](2026-11-06-closeout/config-test-ownership.md)：第四十四轮state测试副本退休与三项merge typed断言执行恢复。
 - [2026-11-06-closeout/plugin-config-environment-adapters.md](2026-11-06-closeout/plugin-config-environment-adapters.md)：第四十五轮plugin配置解析与environment请求校验编排去重，诊断归属与验证证据。
 - [2026-11-06-closeout/workspace-plugin-gate.md](2026-11-06-closeout/workspace-plugin-gate.md)：第四十六轮workspace查询包装去重、真实HTTP/cache/fail-open验证与批量交付。
+- [2026-11-06-closeout/round47-authority-audit.md](2026-11-06-closeout/round47-authority-audit.md)：第四十七轮skill roots旧API退休、9测试及限定NO-GO。
+- [2026-11-06-closeout/round48-authority-audit.md](2026-11-06-closeout/round48-authority-audit.md)：第四十八轮MCP无caller启动入口退休、import漏判修复与构建证据。
+- [2026-11-06-closeout/mcp-call-outcome.md](2026-11-06-closeout/mcp-call-outcome.md)：第四十九轮outcome类型收敛与第五十轮完整Capsule安装验收。
+- [2026-11-06-closeout/round51-authority-audit.md](2026-11-06-closeout/round51-authority-audit.md)：第五十一轮Electron/telemetry/extension限定NO-GO，真实边界保留。
