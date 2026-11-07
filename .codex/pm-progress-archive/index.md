@@ -114,3 +114,4 @@
 - [2026-11-06-closeout/round83-image-read-error.md](2026-11-06-closeout/round83-image-read-error.md)：无producer图像Read错误能力及不可达匹配退休。
 - [2026-11-06-closeout/round84-capsule-delivery.md](2026-11-06-closeout/round84-capsule-delivery.md)：第83轮完整Capsule安装交付及线程快照验收。
 - [2026-11-06-closeout/round85-image-byte-boundary.md](2026-11-06-closeout/round85-image-byte-boundary.md)：图像URL资格/base64/尺寸与cached估计独立职责限定NO-GO。
+- [2026-11-06-closeout/round86-history-gates.md](2026-11-06-closeout/round86-history-gates.md)：模板one-shot已有第10/21轮门禁适用性核对，停止重复审计。
