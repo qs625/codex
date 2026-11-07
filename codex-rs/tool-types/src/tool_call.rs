@@ -44,20 +44,6 @@ pub enum ToolCallSource {
 }
 
 impl ToolCall {
-    pub fn into_invocation_metadata(self, source: ToolCallSource) -> ToolInvocationMetadata {
-        let Self {
-            call_id,
-            tool_name,
-            payload,
-        } = self;
-        ToolInvocationMetadata {
-            call_id,
-            tool_name,
-            source,
-            payload,
-        }
-    }
-
     pub fn from_response_item(item: &ResponseItem) -> Result<Option<Self>, FunctionCallError> {
         match item {
             ResponseItem::FunctionCall {
