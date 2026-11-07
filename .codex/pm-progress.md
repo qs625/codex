@@ -35,17 +35,17 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round38-evidence-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: current synchronized branches; read-only
-  task_type: behavior_preserving_code_health_audit
-  depends_on: current-source evidence and historical exclusion screening
-  files: candidate-specific production caller closures, not yet selected
-  base_commit: `eb8627eec`
-  status: audit_in_progress
-  next_action: inspect one new bounded candidate per owner; PM decides GO before implementation
-  validation: no Cargo/fmt/build/cache actions during audit; ~23GiB free
+- id: `skill-interface-authority`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/skill-interface-authority
+  task_type: behavior_preserving_code_health
+  depends_on: fixed independent reviewer Final PASS, then PM Cargo window
+  files: plugin API types, skill API model, app plugins/catalog processors, TUI skills; bounded adjacent tests
+  base_commit: `a56b0f7a4`
+  status: implementation_in_progress
+  next_action: plugin API holds shared type; preserve skill model reexport and Eq, retire three field-copy bridges
+  validation: audit only; no Cargo/fmt/build yet, ~23GiB free. Core snake_case/remote normalization/loader gates excluded
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
