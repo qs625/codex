@@ -35,19 +35,18 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round76-unused-rate-limit-error`
-  owner: `owner_dev_2`; PM adjudication
-  checkout: dev2
-  branch: dev2 retirement branch
-  task_type: bounded_code_health_refactor
-  depends_on: none
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: complete Capsule batch with round75
   files: model-service-api/wire rate_limits/error/mod; exact symbol consumers
   base_commit: `a06636701c099088869fe9a5c0c8ce88451a4757`
-  status: implementing
-  next_action: delete wrapper/Display/From/reexport only; PM accepts public
-    source-breaking removal. Fixed review then focused validation/app debug.
-  validation: full symbol inventory confirms no producer; retain real ApiError
-    variant/parser/diagnostics. Dev2 sole Cargo window after review.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: PM complete canonical producer then one restart and installed audit.
+  validation: fixed review before Rust; lib check,15 focused tests,app debug PASS;
+    three files pure deletion20. Real error variant/parser unchanged.
+  commit: `4e08b518d8fae37ebe841c19b5a6153d110141ab`; pending_capsule_delivery
 
 - id: `round75-model-wire-audit`
   owner: PM

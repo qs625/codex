@@ -22,5 +22,15 @@ Wired rate_limits5 tests, error inline and bridge path tests do not use wrapper.
 Fixed independent review must precede Rust; dev2 serial CARGO_INCREMENTAL=0
 lib check, focused rate/error/bridge tests and app-server debug; no new mirror
 test/full-lib/account HTTP/CLI/schema/cache/release.10GiB low-water stop.
-Implementation/review/validation pending. PM will Git merge and batch complete
-Capsule with pending round75. Existing rules sufficient, no new user preference.
+Implementation4e08b518d8fae37ebe841c19b5a6153d110141ab Git merged. Strict
+three files deletion20 (rate_limits12,error7,mod1). Fixed reviewer complete
+Final PASS before all Rust; pure deletion no fmt, no post-review changes.
+Lib check PASS; focused tests5rate_limits+6error+2diagnostic+1active-limit+
+1no-fallback=15PASS; app debug PASS42.55s. CARGO_INCREMENTAL=0, serial.
+Logs /tmp/round76-dev2-{check,rate-limits,error,diagnostic,bridge429-name,
+bridge429-fallback,app-server}.log. Existing linker/proc-macro warnings only.
+No full-lib/CLI/account/schema/release/cache/hydrate/restart by owner.
+Disk28.9GiB,10GiB threshold not hit. Diff check/clean pass, Cargo released.
+No external API compatibility or dead-wrapper migration-test claim.
+PM will batch complete Capsule with pending round75. Stable fact recorded;
+existing rules sufficient, no new user preference.
