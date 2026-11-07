@@ -43,16 +43,17 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round110-json-output-success-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: fixed dev2; read-only
+  branch: round110 branch in fixed dev2
   task_type: bounded_constant_state_audit
   depends_on: prior with_success retirement; independent of round109
   files: tool-types/src/tool_output.rs::JsonToolOutput private success state
   base_commit: `60a0b933c`
-  status: auditing
-  next_action: history gate, complete construction/mutation/diagnostic inventory,
-    fixed independent reviewer before implementation decision.
-  validation: no edits/Rust/cache; preserve wire Some(true), logging/hook/code-mode
-    behavior; explicitly assess derived Debug/PartialEq and external API costs.
+  status: implementing
+  next_action: remove constant success field/fallback, add output contract test;
+    actual Final PASS before focused test/API lib check/app debug.
+  validation: independent inventory/audit GO; PM accepts derived Debug text and
+    layout implementation changes. Preserve wire Some(true), logging true,
+    hook/code-mode/value and legitimate PartialEq/Clone behavior.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
