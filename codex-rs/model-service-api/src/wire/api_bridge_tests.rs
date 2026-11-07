@@ -3,6 +3,105 @@ use base64::Engine;
 use pretty_assertions::assert_eq;
 
 #[test]
+fn diagnostic_request_ids_preserve_priority_and_tracking_fallback() {
+    for (primary, secondary, expected) in [
+        (
+            Some(b"primary".as_slice()),
+            Some("secondary"),
+            Some("primary"),
+        ),
+        (Some(b"".as_slice()), Some("secondary"), Some("")),
+        (
+            Some(b"\xff".as_slice()),
+            Some("secondary"),
+            Some("secondary"),
+        ),
+        (None, Some("secondary"), Some("secondary")),
+        (None, None, None),
+    ] {
+        let mut headers = HeaderMap::new();
+        if let Some(primary) = primary {
+            headers.insert(
+                "x-request-id",
+                http::HeaderValue::from_bytes(primary).unwrap(),
+            );
+        }
+        if let Some(secondary) = secondary {
+            headers.insert(
+                "x-oai-request-id",
+                http::HeaderValue::from_static(secondary),
+            );
+        }
+        headers.insert("cf-ray", http::HeaderValue::from_static("ray"));
+        let transport = |status| TransportError::Http {
+            status,
+            url: None,
+            headers: Some(headers.clone()),
+            body: None,
+        };
+        let debug = super::super::response_debug_context::extract_response_debug_context(
+            &transport(http::StatusCode::UNAUTHORIZED),
+        );
+        assert_eq!(debug.request_id.as_deref(), expected);
+        assert_eq!(debug.cf_ray.as_deref(), Some("ray"));
+        let CodexErr::UnexpectedStatus(error) = map_api_error(ApiError::Transport(transport(
+            http::StatusCode::UNAUTHORIZED,
+        ))) else {
+            panic!("expected unexpected status");
+        };
+        assert_eq!(error.request_id.as_deref(), expected);
+        assert_eq!(error.cf_ray.as_deref(), Some("ray"));
+        let CodexErr::RetryLimit(error) = map_api_error(ApiError::Transport(transport(
+            http::StatusCode::TOO_MANY_REQUESTS,
+        ))) else {
+            panic!("expected retry limit");
+        };
+        assert_eq!(error.request_id.as_deref(), expected.or(Some("ray")));
+    }
+}
+
+#[test]
+fn diagnostic_error_codes_preserve_decode_fallbacks() {
+    let encode = |value: &str| base64::engine::general_purpose::STANDARD.encode(value);
+    for (encoded, expected) in [
+        (None, None),
+        (Some("%%%".to_string()), None),
+        (Some(encode("not json")), None),
+        (Some(encode("{}")), None),
+        (Some(encode(r#"{"error":null}"#)), None),
+        (Some(encode(r#"{"error":{"code":7}}"#)), None),
+        (Some(encode(r#"{"error":{"code":null}}"#)), None),
+        (Some(encode(r#"{"error":{"code":""}}"#)), Some("")),
+        (
+            Some(encode(r#"{"error":{"code":"expired"}}"#)),
+            Some("expired"),
+        ),
+    ] {
+        let mut headers = HeaderMap::new();
+        if let Some(encoded) = encoded {
+            headers.insert(
+                "x-error-json",
+                http::HeaderValue::from_str(&encoded).unwrap(),
+            );
+        }
+        let transport = TransportError::Http {
+            status: http::StatusCode::UNAUTHORIZED,
+            url: None,
+            headers: Some(headers),
+            body: None,
+        };
+        let debug =
+            super::super::response_debug_context::extract_response_debug_context(&transport);
+        assert_eq!(debug.auth_error_code.as_deref(), expected);
+        let CodexErr::UnexpectedStatus(error) = map_api_error(ApiError::Transport(transport))
+        else {
+            panic!("expected unexpected status");
+        };
+        assert_eq!(error.identity_error_code.as_deref(), expected);
+    }
+}
+
+#[test]
 fn map_api_error_maps_server_overloaded() {
     let err = map_api_error(ApiError::ServerOverloaded);
     assert!(matches!(err, CodexErr::ServerOverloaded));
@@ -281,7 +380,7 @@ fn map_api_error_does_not_fallback_limit_name_to_limit_id() {
 #[test]
 fn map_api_error_extracts_identity_auth_details_from_headers() {
     let mut headers = HeaderMap::new();
-    headers.insert(REQUEST_ID_HEADER, http::HeaderValue::from_static("req-401"));
+    headers.insert("x-request-id", http::HeaderValue::from_static("req-401"));
     headers.insert(CF_RAY_HEADER, http::HeaderValue::from_static("ray-401"));
     headers.insert(
         X_OPENAI_AUTHORIZATION_ERROR_HEADER,
@@ -290,7 +389,7 @@ fn map_api_error_extracts_identity_auth_details_from_headers() {
     let x_error_json =
         base64::engine::general_purpose::STANDARD.encode(r#"{"error":{"code":"token_expired"}}"#);
     headers.insert(
-        X_ERROR_JSON_HEADER,
+        "x-error-json",
         http::HeaderValue::from_str(&x_error_json).expect("valid x-error-json header"),
     );
 
