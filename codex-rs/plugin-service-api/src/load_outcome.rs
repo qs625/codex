@@ -45,6 +45,9 @@ fn plugin_capability_summary_from_loaded<M>(
     if !plugin.is_active() {
         return None;
     }
+    if !plugin.has_enabled_skills && plugin.mcp_servers.is_empty() && plugin.apps.is_empty() {
+        return None;
+    }
 
     let mut mcp_server_names: Vec<String> = plugin.mcp_servers.keys().cloned().collect();
     mcp_server_names.sort_unstable();
@@ -61,10 +64,7 @@ fn plugin_capability_summary_from_loaded<M>(
         app_connector_ids: plugin.apps.clone(),
     };
 
-    (summary.has_skills
-        || !summary.mcp_server_names.is_empty()
-        || !summary.app_connector_ids.is_empty())
-    .then_some(summary)
+    Some(summary)
 }
 
 pub fn prompt_safe_plugin_description(description: Option<&str>) -> Option<String> {
@@ -222,6 +222,82 @@ mod tests {
             hook_load_warnings: Vec::new(),
             error: None,
         }
+    }
+
+    #[test]
+    fn capability_summaries_preserve_eligibility_and_original_plugins() {
+        let mut skills = loaded_plugin("skills@test", vec![test_path("skills")]);
+        skills.manifest_description = Some(" \u{2003}λ\n 💡 ".to_string());
+        let mut mcp = loaded_plugin("mcp@test", Vec::new());
+        mcp.has_enabled_skills = false;
+        mcp.manifest_name = Some(String::new());
+        mcp.mcp_servers = HashMap::from([
+            ("z".to_string(), ()),
+            (String::new(), ()),
+            ("a".to_string(), ()),
+        ]);
+        let mut apps = loaded_plugin("apps@test", Vec::new());
+        apps.has_enabled_skills = false;
+        apps.apps = vec![
+            AppConnectorId("b".to_string()),
+            AppConnectorId("a".to_string()),
+            AppConnectorId("b".to_string()),
+        ];
+        let mut empty = loaded_plugin("empty@test", vec![test_path("empty-skills")]);
+        empty.has_enabled_skills = false;
+        empty.manifest_description = Some("unused description".to_string());
+        empty.disabled_skill_paths.insert(test_path("disabled/SKILL.md"));
+        empty.hook_sources.push(PluginHookSource {
+            plugin_id: crate::PluginId::new("empty".to_string(), "test".to_string()).unwrap(),
+            plugin_root: empty.root.clone(),
+            plugin_data_root: empty.root.join("data"),
+            source_path: empty.root.join("hooks.json"),
+            source_relative_path: "hooks.json".to_string(),
+            hooks: codex_config_types::HookEventsToml::default(),
+        });
+        empty.hook_load_warnings.push("retained warning".to_string());
+        let mut inactive = skills.clone();
+        inactive.config_name = "inactive@test".to_string();
+        inactive.enabled = false;
+        let mut failed = mcp.clone();
+        failed.config_name = "failed@test".to_string();
+        failed.error = Some("manifest error".to_string());
+        let plugins = vec![inactive, apps, empty, skills, failed, mcp];
+        let original_plugins = plugins.clone();
+        let outcome = PluginLoadOutcome::from_plugins(plugins);
+        let expected = [
+            PluginCapabilitySummary {
+                config_name: "apps@test".to_string(),
+                display_name: "apps@test".to_string(),
+                description: None,
+                has_skills: false,
+                mcp_server_names: Vec::new(),
+                app_connector_ids: vec![
+                    AppConnectorId("b".to_string()),
+                    AppConnectorId("a".to_string()),
+                    AppConnectorId("b".to_string()),
+                ],
+            },
+            PluginCapabilitySummary {
+                config_name: "skills@test".to_string(),
+                display_name: "skills@test".to_string(),
+                description: Some("λ 💡".to_string()),
+                has_skills: true,
+                mcp_server_names: Vec::new(),
+                app_connector_ids: Vec::new(),
+            },
+            PluginCapabilitySummary {
+                config_name: "mcp@test".to_string(),
+                display_name: String::new(),
+                description: None,
+                has_skills: false,
+                mcp_server_names: vec![String::new(), "a".to_string(), "z".to_string()],
+                app_connector_ids: Vec::new(),
+            },
+        ];
+        assert_eq!(outcome.capability_summaries(), expected.as_slice());
+        assert_eq!(outcome.capability_summaries(), expected.as_slice());
+        assert_eq!(outcome.plugins(), original_plugins.as_slice());
     }
 
     #[test]
