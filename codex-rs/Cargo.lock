@@ -8760,7 +8760,6 @@ dependencies = [
  "chrono",
  "codex-config-types",
  "codex-extension-api",
- "codex-features",
  "codex-git-baseline",
  "codex-login",
  "codex-otel",
