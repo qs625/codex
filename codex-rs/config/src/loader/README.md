@@ -71,9 +71,9 @@ let layers_for_ui = layers.layers_high_to_low();
 
 Implementation is split by concern:
 
-- `state.rs`: public types (`ConfigLayerEntry`, `ConfigLayerStack`) + merge/origins convenience methods.
-- `layer_io.rs`: reading `config.toml`, managed config, and managed preferences inputs.
+- `config-state/src/state.rs`: public types (`ConfigLayerEntry`, `ConfigLayerStack`) and merge/origins methods; config's `state.rs` preserves reexports.
+- `local_loader/layer_io.rs`: reading `config.toml`, managed config, and managed preferences inputs.
 - `overrides.rs`: CLI dotted-path overrides → TOML “session flags” layer.
-- `merge.rs`: recursive TOML merge.
-- `fingerprint.rs`: stable per-layer hashing and per-key origins traversal.
-- `macos.rs`: managed preferences integration (macOS only).
+- `config-state/src/merge.rs` and `key_aliases.rs`: recursive TOML merge and key alias normalization; config's `merge.rs` preserves the public merge reexport.
+- `config-state/src/fingerprint.rs` and `origins.rs`: stable per-layer hashing and per-key origins traversal.
+- `local_loader/macos.rs`: managed preferences integration (macOS only).
