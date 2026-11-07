@@ -41,6 +41,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round107-session-init-error-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: fixed dev3; read-only
+  task_type: bounded_error_boundary_audit
+  depends_on: none; round106 merged pending delivery
+  files: thread-service/src/session_rollout_init_error.rs exact mapping closure
+  base_commit: `abf731bd6`
+  status: auditing
+  next_action: exact history gate, producer/caller/diagnostic/test inventory,
+    fixed independent reviewer GO/NO-GO; no implementation authorized.
+  validation: retain io-chain/source precedence, error class/text and recovery;
+    no edits/Rust/cache or unrelated third candidates.
+  commit: none
+
 - id: `round106-null-constructor-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
