@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round129-api-boundary-audit`
+  owner: owner_dev_3
+  checkout: source_workspace-dev-3
+  branch: current idle branch (read-only audit)
+  task_type: bounded_code_health_audit
+  depends_on: round128 installed
+  files: plugin-service-api or skill-service-api, excluding retired/audited paths
+  base_commit: `2915b417c`
+  status: candidate_audit
+  next_action: owner and fixed reviewer inventory one narrow API responsibility;
+    history gate before caller audit, then PM candidate decision.
+  validation: no implementation, Cargo, formatting or build authorized;
+    preserve real diagnostics, consumer contracts and recovery ownership.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
