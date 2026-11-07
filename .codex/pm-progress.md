@@ -35,6 +35,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round38-evidence-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: current synchronized branches; read-only
+  task_type: behavior_preserving_code_health_audit
+  depends_on: current-source evidence and historical exclusion screening
+  files: candidate-specific production caller closures, not yet selected
+  base_commit: `eb8627eec`
+  status: audit_in_progress
+  next_action: inspect one new bounded candidate per owner; PM decides GO before implementation
+  validation: no Cargo/fmt/build/cache actions during audit; ~23GiB free
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
