@@ -10182,7 +10182,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tracing-test",
- "transport-client",
  "transport-client-types",
  "url",
  "wiremock",
