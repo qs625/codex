@@ -35,6 +35,19 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round41-specific-duplicates`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: three fixed dev checkouts
+  branch: synchronized existing branches, read-only
+  task_type: code_health_audit
+  depends_on: current exact-body clues plus semantic/history verification
+  files: Azure URL predicate, common-env predicate, TUI owned-line conversion
+  base_commit: `7c203c115`
+  status: audit_in_progress
+  next_action: each owner proves or rejects one concrete duplicate closure before implementation
+  validation: no Cargo/fmt/build/cache/reviewer actions; 18GiB free
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
