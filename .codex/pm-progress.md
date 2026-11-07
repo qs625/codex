@@ -37,10 +37,11 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: none
   files: frontend event formatting; permission/approval API; history/protocol projections
   base_commit: `3849a4e8d`
-  status: parallel_read_only_audit
-  next_action: prove bounded duplicate closures before implementation; preserve
-    UI contract, security gates, identity and recovery semantics.
-  validation: real caller/reexport/test inventory; no running validation in audit
+  status: dev1_dev2_limited_no_go_dev3_implementation
+  next_action: share protocol argv display formatter, retire history quote/join copy;
+    fixed review before validation; preserve security/identity/recovery semantics.
+  validation: caller/test closure inventoried; root helper API addition accepted;
+    other two directions limited NO-GO, no tests yet
   commit: none
 
 - id: `round64-patch-projection-delivery`

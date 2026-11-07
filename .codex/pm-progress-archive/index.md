@@ -94,3 +94,4 @@
 - [2026-11-06-closeout/round61-connector-wrappers.md](2026-11-06-closeout/round61-connector-wrappers.md)：connector discovery旧包装闭包与model/hook限定NO-GO证据。
 - [2026-11-06-closeout/round62-boundary-audit.md](2026-11-06-closeout/round62-boundary-audit.md)：plugin discovery同型桥审计与config/app-server限定NO-GO证据。
 - [2026-11-06-closeout/round64-boundary-audit.md](2026-11-06-closeout/round64-boundary-audit.md)：patch-change投影重复闭包与frontend/memory限定NO-GO证据。
+- [2026-11-06-closeout/round65-boundary-audit.md](2026-11-06-closeout/round65-boundary-audit.md)：command展示quote/join重复闭包与frontend/approval限定NO-GO证据。
