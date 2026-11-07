@@ -43,32 +43,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round158-tool-api-discovery`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: bounded_api_ownership_audit
-  depends_on: round156 installed
-  files: tool-types/tool-config local convenience or DTO closure
-  base_commit: `1523ae2b6`
-  status: auditing
-  next_action: inventory complete consumers/history, avoiding already retired
-    metadata/nested APIs and retained runtime contracts.
-  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
-  commit: none
-
 - id: `round159-history-query-closure`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: bounded_api_ownership_audit
+  branch: refactor/round159-retire-history-query-state
+  task_type: unused_query_and_private_state_retirement
   depends_on: round156 installed
-  files: two history builders remaining convenience-query surface
-  base_commit: `1523ae2b6`
-  status: auditing
-  next_action: complete bounded query inventory and group genuinely unused
-    methods into one retirement closure; preserve builders/reducer/flags.
-  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
+  files: two history builders lib/pending_turn/turn_helpers/lifecycle (8 files)
+  base_commit: `f1f67495c`
+  status: implementing
+  next_action: retire 3 unused queries and sole-read private rollout_start_index
+    fields/4 writes; preserve real indices, flags, rebind/checkpoint and fork facts.
+  validation: candidate GO, PM accepts public Rust and private layout costs.
+    Actual review before 8 exact tests, protocol all-target check/app debug.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
