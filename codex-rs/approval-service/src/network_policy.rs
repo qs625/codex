@@ -1,26 +1,6 @@
 pub use codex_approval_service_api::ExecPolicyNetworkRuleAmendment;
 pub use codex_approval_service_api::execpolicy_network_rule_amendment;
-use protocol::approvals::NetworkApprovalContext;
-use protocol::network_policy::NetworkPolicyDecisionPayload;
-
-pub fn network_approval_context_from_payload(
-    payload: &NetworkPolicyDecisionPayload,
-) -> Option<NetworkApprovalContext> {
-    if !payload.is_ask_from_decider() {
-        return None;
-    }
-
-    let protocol = payload.protocol?;
-    let host = payload.host.as_deref()?.trim();
-    if host.is_empty() {
-        return None;
-    }
-
-    Some(NetworkApprovalContext {
-        host: host.to_string(),
-        protocol,
-    })
-}
+pub use codex_approval_service_api::network_approval_context_from_payload;
 
 #[cfg(test)]
 mod tests {
@@ -30,9 +10,11 @@ mod tests {
     use permissions_service_api::Decision as ExecPolicyDecision;
     use permissions_service_api::NetworkRuleProtocol as ExecPolicyNetworkRuleProtocol;
     use pretty_assertions::assert_eq;
+    use protocol::approvals::NetworkApprovalContext;
     use protocol::approvals::NetworkApprovalProtocol;
     use protocol::approvals::NetworkPolicyAmendment;
     use protocol::approvals::NetworkPolicyRuleAction;
+    use protocol::network_policy::NetworkPolicyDecisionPayload;
 
     #[test]
     fn network_approval_context_requires_ask_from_decider() {

@@ -21,6 +21,7 @@ use protocol::approvals::NetworkPolicyRuleAction;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::SandboxPermissions;
+use protocol::network_policy::NetworkPolicyDecisionPayload;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::FileChange;
 use protocol::protocol::ReviewDecision;
@@ -105,6 +106,25 @@ pub struct ExecPolicyNetworkRuleAmendment {
     pub protocol: ExecPolicyNetworkRuleProtocol,
     pub decision: ExecPolicyDecision,
     pub justification: String,
+}
+
+pub fn network_approval_context_from_payload(
+    payload: &NetworkPolicyDecisionPayload,
+) -> Option<NetworkApprovalContext> {
+    if !payload.is_ask_from_decider() {
+        return None;
+    }
+
+    let protocol = payload.protocol?;
+    let host = payload.host.as_deref()?.trim();
+    if host.is_empty() {
+        return None;
+    }
+
+    Some(NetworkApprovalContext {
+        host: host.to_string(),
+        protocol,
+    })
 }
 
 pub fn execpolicy_network_rule_amendment(
@@ -365,4 +385,104 @@ pub trait ApprovalServiceApi: Send + Sync + 'static {
         &self,
         request: GuardianReviewDispatch,
     ) -> ApprovalServiceFuture<'_, GuardianReviewResult>;
+}
+
+#[cfg(test)]
+mod network_approval_context_tests {
+    use super::*;
+    use codex_network_proxy_api::NetworkDecisionSource;
+    use codex_network_proxy_api::NetworkPolicyDecision;
+    use protocol::approvals::NetworkApprovalProtocol;
+
+    #[test]
+    fn requires_ask_from_decider_for_every_decision_and_source() {
+        for decision in [NetworkPolicyDecision::Deny, NetworkPolicyDecision::Ask] {
+            for source in [
+                NetworkDecisionSource::BaselinePolicy,
+                NetworkDecisionSource::ModeGuard,
+                NetworkDecisionSource::ProxyState,
+                NetworkDecisionSource::Decider,
+            ] {
+                let payload = NetworkPolicyDecisionPayload {
+                    decision,
+                    source,
+                    protocol: Some(NetworkApprovalProtocol::Https),
+                    host: Some("example.com".to_string()),
+                    reason: None,
+                    port: None,
+                };
+                let expected = if decision == NetworkPolicyDecision::Ask
+                    && source == NetworkDecisionSource::Decider
+                {
+                    Some(NetworkApprovalContext {
+                        host: "example.com".to_string(),
+                        protocol: NetworkApprovalProtocol::Https,
+                    })
+                } else {
+                    None
+                };
+                assert_eq!(network_approval_context_from_payload(&payload), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn requires_protocol_and_nonempty_host_without_normalizing_host() {
+        for protocol in [None, Some(NetworkApprovalProtocol::Https)] {
+            for (host, trimmed) in [
+                (None, None),
+                (Some(""), None),
+                (Some(" \t\r\n\u{2003}"), None),
+                (Some(" \tExample.COM\n"), Some("Example.COM")),
+                (Some("\u{2003}例子.test\u{2003}"), Some("例子.test")),
+            ] {
+                let payload = NetworkPolicyDecisionPayload {
+                    decision: NetworkPolicyDecision::Ask,
+                    source: NetworkDecisionSource::Decider,
+                    protocol,
+                    host: host.map(str::to_owned),
+                    reason: None,
+                    port: None,
+                };
+                let expected =
+                    protocol
+                        .zip(trimmed)
+                        .map(|(protocol, host)| NetworkApprovalContext {
+                            host: host.to_string(),
+                            protocol,
+                        });
+                assert_eq!(network_approval_context_from_payload(&payload), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn preserves_all_protocols_independently_of_reason_and_port() {
+        for protocol in [
+            NetworkApprovalProtocol::Http,
+            NetworkApprovalProtocol::Https,
+            NetworkApprovalProtocol::Socks5Tcp,
+            NetworkApprovalProtocol::Socks5Udp,
+        ] {
+            for reason in [None, Some("not_allowed")] {
+                for port in [None, Some(0), Some(443), Some(u16::MAX)] {
+                    let payload = NetworkPolicyDecisionPayload {
+                        decision: NetworkPolicyDecision::Ask,
+                        source: NetworkDecisionSource::Decider,
+                        protocol: Some(protocol),
+                        host: Some("example.com".to_string()),
+                        reason: reason.map(str::to_owned),
+                        port,
+                    };
+                    assert_eq!(
+                        network_approval_context_from_payload(&payload),
+                        Some(NetworkApprovalContext {
+                            host: "example.com".to_string(),
+                            protocol,
+                        })
+                    );
+                }
+            }
+        }
+    }
 }
