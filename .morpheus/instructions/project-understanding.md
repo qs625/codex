@@ -49,6 +49,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- ToolCall无consumer的into_invocation_metadata便利转换已退休，ToolInvocationMetadata/ToolCallSource及公开reexports保留；不借方法退休推导类型可删。真实dispatch/source、response借用分类及参数校验职责保持，不重建兼容wrapper；公共Rust源码成本已接受，编译不是dispatch/恢复E2E。
 - tool-config无consumer的normalize_output_image_detail及ToolsConfig::for_code_mode_nested_tools已退休，不重建兼容wrapper。真实请求capability/detail dispatch与nested domain planning仍归tool-service；getter/sanitize、Clone/flags/builders保持。公共Rust源码兼容成本已接受；lib/app编译不等于测试或nested/provider/恢复E2E。
 - MarketplaceListError的path/message部分加载诊断与ConfiguredMarketplaceUpgradeError的marketplace_name/message升级及cache-refresh聚合各有真实CLI/WARN消费者；两具体投影不合并、不抽薄helper。限定NO-GO不代表marketplace全域审计或upgrade聚合测试覆盖。
 - memory-service无consumer的codex-features直接依赖已退休；真实feature供给继续经tool-service-api的必选thread-service-api/tool-config路径保留，mcp extension_tools真实API依赖不删。startup snapshot/lease/metrics/retry/恢复职责不动；lib check与app debug编译不是测试或恢复E2E。

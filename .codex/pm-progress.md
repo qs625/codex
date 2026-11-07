@@ -40,21 +40,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round102-tool-call-convenience-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: round102 branch in fixed dev2
-  task_type: bounded_api_retirement_audit
-  depends_on: round101 merged
-  files: tool-types/src/tool_call.rs::into_invocation_metadata closure only
-  base_commit: `9649185e4`
-  status: implementing
-  next_action: remove only unused method; actual diff Final PASS before tool-types
-    lib locked check and app debug locked build; batch delivery with round101.
-  validation: owner/fixed reviewer audit GO; PM accepts external Rust API source
-    breaking cost. Preserve metadata/source types/reexports, response conversion,
-    argument validation, dispatch and recovery semantics. No cache hydration.
-  commit: none
+- id: `round103-capsule-delivery`
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: round101/102 Git merged and validated
+  files: canonical frontend/release producer; no source edits
+  base_commit: includes `20946729c` and `d3a8bcb92`
+  status: building
+  next_action: complete build, fresh Done baseline, one /self restart and
+    manifest/signature/hash/process/control/snapshot verification.
+  validation: round102 actual Final PASS before lib/app debug exit0;
+    full evidence archived. No tests or recovery E2E claim.
+  commit: `20946729c0d0a34c6ef04b8eb03ec140f874313f`
 
 - id: `round101-tool-config-api-audit`
   owner: `owner_dev_2`
