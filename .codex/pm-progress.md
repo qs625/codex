@@ -35,31 +35,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 0b3c9188, source f3897d4d4.
+remain included in complete signed Capsule 151d55e1, source 7a416d510.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548594, Launcher 22263,
-payload 68092, app-server 68100, diagnostic field absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round54-inventory.md`.
+counts exactly. Active /self resumes. Control 548597, Launcher 22263,
+payload 80264, app-server 80276, diagnostic field absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round57-type-authorities.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round57-type-capsule-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: complete Capsule producer
-  files: state Phase2JobClaimOutcome; tool/thread hook payload APIs
-  base_commit: `0373ba8c1`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk shared types into next full Capsule;
-    current installed0b3c9188/source f3897d4d4.
-  validation: fixed complete/incremental reviews PASS; phase2 8tests,
-    secrets1/hook2tests and three owner app debug builds PASS; risks archived.
-  commit: `393b86b0d`, `26713114e` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

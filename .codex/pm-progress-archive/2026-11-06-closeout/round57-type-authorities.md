@@ -59,3 +59,23 @@ phase2/Hook低风险生产类型收敛pending_capsule_delivery，当前installed
 仍0b3c9188/source f3897d4d4；Secrets无生产consumer入口删除无独立安装需求。
 稳定owner/trait/API成本已写project-understanding，无新用户偏好，
 既有agent规则足够，无需修改。
+
+## 第五十八轮完整安装交付
+
+canonical frontend+release app-server完整producer PASS，
+source7a416d5108ad2404ad1e30d4a340d6b6df4b9eff；
+release sha256:151d55e17d09fd36da30f0c58d417c245afeacfcde353366447ff1e04093672b。
+候选及实际deep strict codesign/entrypoint/app-server hash PASS，
+实际capsule.json严格等于候选manifest，app-server SHA256
+6514f00cb6c3d5acb8534470a8d97a621bd7f78ac9986a0a8d463211752eea54。
+一次完整restart后selected/externalCurrent/实际路径一致，control548597，
+Launcher22263→payload80264→app-server80276，无lastDiagnostic字段，
+active /self恢复。restart工具aborted为交接，非交付失败。
+
+六Done完整snapshot及task_started/user_message/turn_aborted严格不变：
+dev1 130/1/0、reviewer40/1/0；dev2 148/1/0、reviewer65/1/0；
+dev3 130/3/0、reviewer53/1/0。基线在全部收尾followup后采，无额外唤醒。
+原证据/tmp/morpheus-round58-{capsule,before,after,control}.json、
+/tmp/morpheus-round58-processes.txt与build.log。本批installed-effective，
+无pending_capsule_delivery；11tests不因重启重复运行。
+不含独立CLI安装，不解决稳定外壳更新问题。
