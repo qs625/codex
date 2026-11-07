@@ -61,15 +61,16 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round147-manager-fixture-discovery`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: bounded_fixture_ownership_audit
+  branch: test/round147-non-run-task-coverage
+  task_type: restore_unique_regression_validity
   depends_on: round144 merged, round145 installed
-  files: thread-service local test helper/manager prerequisite closure
-  base_commit: `7880499c0`
-  status: auditing
-  next_action: prove concrete repeated construction or regression gate defect;
-    preserve production permit and avoid blanket lifecycle changes.
-  validation: read-only; fixed reviewer candidate challenge before authorization.
+  files: thread-service/session/tests/permissions_and_tools.rs target test only
+  base_commit: `1b10ec963`
+  status: implementing
+  next_action: retain real manager via existing injection and assert task
+    registration; preserve original previous-settings assertion and input.
+  validation: owner/reviewer candidate GO, actual review before exact test and
+    locked app debug. No helper/production changes or extra synchronization.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
