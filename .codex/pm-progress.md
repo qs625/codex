@@ -47,6 +47,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round61-boundary-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: fixed dev1/dev2/dev3
+  branch: existing clean owner branches
+  task_type: code_health_audit
+  depends_on: none; round60 delivery complete
+  files: model/session telemetry; MCP/connectors; thread/tool API adapters
+  base_commit: `8910dea72`
+  status: parallel_read_only_audit
+  next_action: select evidence-backed bounded candidates before implementation;
+    preserve real provider/auth/approval/recovery boundaries.
+  validation: caller/reexport/test wiring inventory and proposed minimal matrix;
+    no Cargo or product edits authorized during audit.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
