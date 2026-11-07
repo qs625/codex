@@ -14,7 +14,6 @@ use serde_json::json;
 
 use crate::registry::FsSubscriptionRegistry;
 
-use super::parse_args;
 use super::subscription_function_tool;
 
 const TOOL_NAME: &str = "event_command_unsubscribe";
@@ -53,7 +52,7 @@ impl ToolExecutor<ToolCall> for EventCommandUnsubscribeTool {
         Self: 'a,
     {
         Box::pin(async move {
-                    let args: EventCommandUnsubscribeArgs = parse_args(&call)?;
+                    let args: EventCommandUnsubscribeArgs = call.parse_json_arguments()?;
                     let cancelled = self
                         .registry
                         .unsubscribe(self.thread_id, &args.subscription_id)

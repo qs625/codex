@@ -1,15 +1,11 @@
 use std::sync::Arc;
 
 use codex_extension_api::ExtensionToolExecutor;
-use codex_extension_api::FunctionCallError;
 use codex_extension_api::ResponsesApiTool;
-use codex_extension_api::ToolCall;
 use codex_extension_api::ToolSpec;
 use codex_extension_api::parse_tool_input_schema;
 use protocol::ThreadId;
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::Value;
 
 use crate::registry::FsSubscriptionRegistry;
 use crate::schema::input_schema_for;
@@ -46,17 +42,4 @@ pub(super) fn subscription_function_tool<I: JsonSchema>(name: &str, description:
         parameters,
         output_schema: None,
     })
-}
-
-pub(super) fn parse_args<T: for<'de> Deserialize<'de>>(
-    call: &ToolCall,
-) -> Result<T, FunctionCallError> {
-    let arguments = call.function_arguments()?;
-    let value = if arguments.trim().is_empty() {
-        Value::Object(serde_json::Map::new())
-    } else {
-        serde_json::from_str(arguments)
-            .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?
-    };
-    serde_json::from_value(value).map_err(|err| FunctionCallError::RespondToModel(err.to_string()))
 }

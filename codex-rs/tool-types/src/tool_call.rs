@@ -126,11 +126,161 @@ impl ToolCall {
             ))),
         }
     }
+
+    /// Parses function arguments through a JSON value before deserializing `T`.
+    ///
+    /// Empty or whitespace-only arguments represent an empty object. Payload
+    /// incompatibility remains fatal; JSON and typed argument errors are
+    /// returned to the model without an additional error prefix.
+    pub fn parse_json_arguments<T: for<'de> serde::Deserialize<'de>>(
+        &self,
+    ) -> Result<T, FunctionCallError> {
+        let arguments = self.function_arguments()?;
+        let value = if arguments.trim().is_empty() {
+            serde_json::Value::Object(serde_json::Map::new())
+        } else {
+            serde_json::from_str(arguments)
+                .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?
+        };
+        serde_json::from_value(value)
+            .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct OptionalArgs {
+        value: Option<u64>,
+    }
+
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct RequiredArgs {
+        value: u64,
+    }
+
+    fn json_call(arguments: &str) -> ToolCall {
+        ToolCall {
+            call_id: "call-json".to_owned(),
+            tool_name: ToolName::plain("example"),
+            payload: ToolPayload::Function {
+                arguments: arguments.to_owned(),
+            },
+        }
+    }
+
+    #[test]
+    fn parse_json_arguments_empty_whitespace_and_objects() {
+        for arguments in ["", " \t\r\n", "\u{2003}\u{00a0}", "{}"] {
+            assert_eq!(
+                json_call(arguments).parse_json_arguments::<OptionalArgs>(),
+                Ok(OptionalArgs { value: None })
+            );
+            assert_eq!(
+                json_call(arguments).parse_json_arguments::<RequiredArgs>(),
+                Err(FunctionCallError::RespondToModel(
+                    "missing field `value`".to_owned()
+                ))
+            );
+        }
+        assert_eq!(
+            json_call(r#"{"value":7}"#).parse_json_arguments::<RequiredArgs>(),
+            Ok(RequiredArgs { value: 7 })
+        );
+        assert_eq!(
+            json_call(r#"{"value":null}"#).parse_json_arguments::<OptionalArgs>(),
+            Ok(OptionalArgs { value: None })
+        );
+        assert_eq!(
+            json_call(r#"{"value":1,"value":2}"#).parse_json_arguments::<RequiredArgs>(),
+            Ok(RequiredArgs { value: 2 })
+        );
+    }
+
+    #[test]
+    fn parse_json_arguments_preserves_literal_syntax_errors() {
+        for (arguments, expected) in [
+            ("{", "EOF while parsing an object at line 1 column 1"),
+            ("{}x", "trailing characters at line 1 column 3"),
+            ("\u{2003}{}", "expected value at line 1 column 1"),
+        ] {
+            assert_eq!(
+                json_call(arguments).parse_json_arguments::<RequiredArgs>(),
+                Err(FunctionCallError::RespondToModel(expected.to_owned()))
+            );
+        }
+    }
+
+    #[test]
+    fn parse_json_arguments_preserves_literal_typed_errors() {
+        // Typed errors come from Value deserialization, without source locations.
+        for (arguments, expected) in [
+            (
+                r#"{"value":true}"#,
+                "invalid type: boolean `true`, expected u64",
+            ),
+            (r#"{"extra":1}"#, "unknown field `extra`, expected `value`"),
+            ("null", "invalid type: null, expected struct RequiredArgs"),
+            (
+                "true",
+                "invalid type: boolean `true`, expected struct RequiredArgs",
+            ),
+            (
+                "[]",
+                "invalid length 0, expected struct RequiredArgs with 1 element",
+            ),
+        ] {
+            assert_eq!(
+                json_call(arguments).parse_json_arguments::<RequiredArgs>(),
+                Err(FunctionCallError::RespondToModel(expected.to_owned()))
+            );
+        }
+    }
+
+    #[test]
+    fn parse_json_arguments_accepts_non_object_json_values() {
+        for (arguments, expected) in [
+            ("null", serde_json::Value::Null),
+            ("[1,true]", serde_json::json!([1, true])),
+            ("7", serde_json::json!(7)),
+            (r#""text""#, serde_json::json!("text")),
+        ] {
+            assert_eq!(
+                json_call(arguments).parse_json_arguments::<serde_json::Value>(),
+                Ok(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn parse_json_arguments_rejects_payload_before_parsing() {
+        for payload in [
+            ToolPayload::Custom {
+                input: "{".to_owned(),
+            },
+            ToolPayload::ToolSearch {
+                arguments: SearchToolCallParams {
+                    query: "query".to_owned(),
+                    limit: None,
+                },
+            },
+        ] {
+            let call = ToolCall {
+                payload,
+                ..json_call("{")
+            };
+            assert_eq!(
+                call.parse_json_arguments::<RequiredArgs>(),
+                Err(FunctionCallError::Fatal(
+                    "tool example invoked with incompatible payload".to_owned()
+                ))
+            );
+        }
+    }
 
     #[test]
     fn builds_function_tool_call_from_response_item() {

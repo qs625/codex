@@ -17,7 +17,6 @@ use uuid::Uuid;
 
 use crate::registry::FsSubscriptionRegistry;
 
-use super::parse_args;
 use super::schedule::CompiledSchedule;
 use super::subscription_function_tool;
 
@@ -93,7 +92,7 @@ impl ToolExecutor<ToolCall> for ScheduleSubscribeTool {
         Self: 'a,
     {
         Box::pin(async move {
-            let args: ScheduleSubscribeArgs = parse_args(&call)?;
+            let args: ScheduleSubscribeArgs = call.parse_json_arguments()?;
             let compiled = CompiledSchedule::compile(args.schedule.clone())
                 .map_err(FunctionCallError::RespondToModel)?;
             let next_fire_at = compiled
@@ -142,7 +141,9 @@ mod tests {
     }
 
     fn parse_schedule(arguments: Value) -> Result<ScheduleSpec, FunctionCallError> {
-        parse_args::<ScheduleSubscribeArgs>(&tool_call(arguments)).map(|args| args.schedule)
+        tool_call(arguments)
+            .parse_json_arguments::<ScheduleSubscribeArgs>()
+            .map(|args| args.schedule)
     }
 
     #[test]

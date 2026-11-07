@@ -15,7 +15,6 @@ use serde_json::json;
 
 use crate::registry::FsSubscriptionRegistry;
 
-use super::parse_args;
 use super::subscription_function_tool;
 
 const TOOL_NAME: &str = "event_command_write_stdin";
@@ -64,7 +63,7 @@ impl ToolExecutor<ToolCall> for EventCommandWriteStdinTool {
         Self: 'a,
     {
         Box::pin(async move {
-                    let args: EventCommandWriteStdinArgs = parse_args(&call)?;
+                    let args: EventCommandWriteStdinArgs = call.parse_json_arguments()?;
                     if args.subscription_id.trim().is_empty() {
                         return Err(FunctionCallError::RespondToModel(
                             "subscription_id must not be empty".to_string(),
