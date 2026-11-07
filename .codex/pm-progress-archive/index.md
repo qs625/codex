@@ -132,3 +132,4 @@
 - [2026-11-06-closeout/round101-tool-config-apis.md](2026-11-06-closeout/round101-tool-config-apis.md)：两项无消费工具配置便利API退休，独立review及编译验证。
 - [2026-11-06-closeout/round102-tool-call-converter.md](2026-11-06-closeout/round102-tool-call-converter.md)：无消费metadata转换方法退休，类型与真实dispatch职责保留。
 - [2026-11-06-closeout/round103-capsule-delivery.md](2026-11-06-closeout/round103-capsule-delivery.md)：第101/102轮完整Capsule安装生效，实际身份与六Done快照验收。
+- [2026-11-06-closeout/round104-invocation-metadata.md](2026-11-06-closeout/round104-invocation-metadata.md)：独立库存后退休未实例化metadata DTO及两公开入口。

@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第101/102轮三项未消费工具便利API已由第103轮完整Capsule安装生效。
-当前release3b1869fd，实际/候选source327f7b570；无待交付源码或在途restart。
+当前release3b1869fd，实际/候选source327f7b570；第104轮DTO退休已merge待批量交付。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -42,18 +42,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round104-invocation-metadata-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: round104 branch in fixed dev2
+  branch: refactor/round104-retire-unused-invocation-metadata
   task_type: bounded_unused_contract_audit
   depends_on: round103 installed
   files: ToolInvocationMetadata definition and two public reexports
   base_commit: `9864e3644`
-  status: implementing
-  next_action: delete DTO and two reexports; actual diff Final PASS before
-    tool-types/tool-service-api lib checks and app debug locked build.
-  validation: independent full inventory and fixed reviewer audit GO; PM accepts
-    both public type paths' external source-breaking cost independently of102.
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule with next low-risk tranche.
+  validation: independent inventory/audit GO, actual Final PASS before two lib
+    locked checks and app debug locked build, all exit0; no tests.
+    PM accepts both public type paths' external source-breaking cost.
     Preserve ToolCallSource/dispatch, response conversion/diagnostics/recovery.
-  commit: none
+  commit: `0561845819990f989d53ceec026af4ab10a9657c` (Git merged)
+  pending_capsule_delivery: true; installed source remains `327f7b570`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
