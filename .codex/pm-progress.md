@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第155轮两未用explicit-only API已由第156轮完整桌面Capsule安装生效。
-当前release0d9a6d5b，实际/候选source0f3ea83bd；无待交付产品提交。
+当前release0d9a6d5b，实际source0f3ea83bd；Round159源码已合并待批量Capsule。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -51,15 +51,26 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round156 installed
   files: two history builders lib/pending_turn/turn_helpers/lifecycle (8 files)
   base_commit: `f1f67495c`
-  status: implementing
-  next_action: retire 3 unused queries and sole-read private rollout_start_index
-    fields/4 writes; preserve real indices, flags, rebind/checkpoint and fork facts.
-  validation: candidate GO, PM accepts public Rust method/private layout and
-    public builder size/alignment/layout observable costs; no size benefit claim.
-    Actual review before thread-history identity/2late/compaction exact tests,
-    connected protocol thread_and_turn::thread_history_ group, all-target check/app debug.
-    Protocol split history tests found unconnected before Cargo; original
-    candidate wiring claim corrected, no zero-match tests counted.
+  status: pending_capsule_delivery
+  next_action: include low-risk three-query/private-state retirement in next Capsule.
+  validation: fixed actual/revised-matrix/final PASS; actual19 tests/check/appdebug
+    pass. Protocol orphan-test claim corrected before Cargo; snapshot direct
+    coverage gap remains. Public Rust/layout costs accepted; full evidence archived.
+  commit: `c8f90e341425488d3a11475151a84548f39298cc`
+
+- id: `round160-protocol-history-orphan-test-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: none, queued read-only
+  task_type: test_wiring_evidence_audit
+  depends_on: round159 source merge
+  files: protocol/thread_history/tests and actual protocol root wiring
+  base_commit: round159 integrated main
+  status: queued
+  next_action: distinguish duplicate test copies from unique protocol assertions;
+    require complete actual root reachability before proposing restore/delete.
+  validation: no implementation or Cargo authorized; do not connect all orphan
+    tests blindly or count thread-history coverage as protocol parity.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

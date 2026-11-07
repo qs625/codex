@@ -186,3 +186,4 @@
 - [2026-11-06-closeout/round156-capsule-delivery.md](2026-11-06-closeout/round156-capsule-delivery.md)：完整新Capsule安装生效，实际source/manifest/签名/hash/进程链和六Done快照通过。
 - [2026-11-06-closeout/round157-frontend-projection-gates.md](2026-11-06-closeout/round157-frontend-projection-gates.md)：focus及展示偏好命中完整历史门禁，无新退休证据，限定NO-GO，无执行验证。
 - [2026-11-06-closeout/round158-tool-exposure-gate.md](2026-11-06-closeout/round158-tool-exposure-gate.md)：三模式/is_direct命中Round114分类职责门禁，限定NO-GO，无实现验证。
+- [2026-11-06-closeout/round159-history-query-state.md](2026-11-06-closeout/round159-history-query-state.md)：三未用query及私有start-index死链退休，8文件24删除，19测试/check/appdebug通过；protocol孤立测试接线误报纠正，待Capsule。
