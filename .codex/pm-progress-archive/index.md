@@ -115,3 +115,4 @@
 - [2026-11-06-closeout/round84-capsule-delivery.md](2026-11-06-closeout/round84-capsule-delivery.md)：第83轮完整Capsule安装交付及线程快照验收。
 - [2026-11-06-closeout/round85-image-byte-boundary.md](2026-11-06-closeout/round85-image-byte-boundary.md)：图像URL资格/base64/尺寸与cached估计独立职责限定NO-GO。
 - [2026-11-06-closeout/round86-history-gates.md](2026-11-06-closeout/round86-history-gates.md)：模板one-shot已有第10/21轮门禁适用性核对，停止重复审计。
+- [2026-11-06-closeout/round87-file-tree-tracker.md](2026-11-06-closeout/round87-file-tree-tracker.md)：文件树load tracker四类真实状态与stale/pending/reset窄审计NO-GO。

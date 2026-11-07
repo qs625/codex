@@ -930,3 +930,9 @@ shared前缀/模块资源及全部旧断言由固定reviewer独立复核。
 raw provider payload与dataURL contract不同；不为薄wrapper/三match新增组合helper。
 None缓存/锁/poison与TRACE保留。完整限定证据见round85-image-byte-boundary.md；
 无新consumer或完整能力退休证据不重开。
+# Round87 file tree load tracker
+
+fileTreeLiveRefresh四字段与六API均真实消费：generation保completed/tombstone，
+loading保并发busy，pending合并补刷，counter跨reset单调避免旧请求撞号。
+hook session/root/watch guard有不同身份/时点，不为少Set改Map或删stale fence。
+完整窄审计及测试覆盖限制见round87-file-tree-tracker.md；无新职责证据不重开。

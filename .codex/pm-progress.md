@@ -7,6 +7,7 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 无待交付源码或在途restart；六Done完整快照逐字不变。
 第85轮图像bytes/dataURL验证边界限定NO-GO，固定reviewer复核已归档。
 第86轮模板one-shot命中第10/21轮历史门禁停止，未新增完整审计或源码改动。
+第87轮file tree load tracker完整窄审计NO-GO，四类状态各有职责。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -30,21 +31,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round87-file-tree-load-tracker`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current fixed dev1 branch
-  task_type: bounded_read_only_audit
-  depends_on: none
-  files: fileTreeLiveRefresh load tracker and exact callers/tests
-  base_commit: `b42b38257`
-  status: auditing
-  next_action: verify historical gates, state responsibilities and stale/pending
-    transition matrix; fixed reviewer recommendation before implementation decision.
-  validation: no edits/tests/build; retain generation monotonicity across reset,
-    invalidation ownership, pending refresh and caller cleanup/order.
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
