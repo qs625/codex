@@ -29,6 +29,45 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round31-mention-duplicate-audit`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/retire-duplicate-root-ids (read-only)
+  task_type: code_health_audit
+  depends_on: exact-body lead and historical screening
+  files: skill-service-api injection and two TUI mention parsers
+  base_commit: `865e683b9`
+  status: auditing
+  next_action: verify semantic equivalence and existing reuse boundary
+  validation: source/caller/export/tests only
+  commit: none
+
+- id: `round31-config-duplicate-audit`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/network-amendment-authority (read-only)
+  task_type: code_health_audit
+  depends_on: exact-body lead and historical screening
+  files: skill/plugin/hooks API config-layer helpers
+  base_commit: `865e683b9`
+  status: auditing
+  next_action: verify ownership and dependency cost before sharing
+  validation: source/caller/export/tests only
+  commit: none
+
+- id: `round31-network-duplicate-audit`
+  owner: `owner_dev_3`
+  checkout: source_workspace-dev-3
+  branch: refactor/review-formatter-authority (read-only)
+  task_type: code_health_audit
+  depends_on: exact-body lead and historical screening
+  files: network-proxy-api lib and network-proxy state/policy algorithms
+  base_commit: `865e683b9`
+  status: auditing
+  next_action: prove complete equivalence without security behavior change
+  validation: source/caller/error/export/tests only
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
