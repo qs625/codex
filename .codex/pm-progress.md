@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round101-tool-config-api-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: fixed dev2; read-only audit
+  task_type: bounded_api_retirement_audit
+  depends_on: round100 installed and closed
+  files: tool-config public convenience API; exact closure pending evidence
+  base_commit: `c8a52e305`
+  status: auditing
+  next_action: gate exact candidates against full archive/exclusions, inventory
+    at most two local closures and obtain fixed independent review.
+  validation: no edits/Rust/cache; retain capability/request/output distinctions,
+    real validation, feature gates and provider-neutral contracts.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
