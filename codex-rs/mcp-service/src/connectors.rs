@@ -74,7 +74,7 @@ pub async fn list_accessible_connectors_from_mcp_tools(
     mcp_connection_runtime_factory: &dyn McpConnectionRuntimeFactory,
 ) -> anyhow::Result<Vec<AppInfo>> {
     Ok(
-        list_accessible_connectors_from_mcp_tools_with_options_and_status(
+        list_accessible_connectors_from_mcp_tools_with_environment_provider(
             config,
             auth_snapshot,
             /*force_refetch*/ false,
@@ -195,51 +195,6 @@ pub fn refresh_accessible_connectors_cache_from_mcp_tools(
         originator().value.as_str(),
     );
     write_cached_accessible_connectors(cache_key, &accessible_connectors);
-}
-
-pub async fn list_accessible_connectors_from_mcp_tools_with_options(
-    config: &Config,
-    auth_snapshot: Option<&RequestAuthSnapshot>,
-    force_refetch: bool,
-    plugin_runtime: &dyn plugin_service_api::PluginRuntime,
-    environment_provider: &dyn ExecEnvironmentProvider,
-    mcp_auth_runtime: &dyn McpAuthRuntime,
-    mcp_connection_runtime_factory: &dyn McpConnectionRuntimeFactory,
-) -> anyhow::Result<Vec<AppInfo>> {
-    Ok(
-        list_accessible_connectors_from_mcp_tools_with_options_and_status(
-            config,
-            auth_snapshot,
-            force_refetch,
-            plugin_runtime,
-            environment_provider,
-            mcp_auth_runtime,
-            mcp_connection_runtime_factory,
-        )
-        .await?
-        .connectors,
-    )
-}
-
-pub async fn list_accessible_connectors_from_mcp_tools_with_options_and_status(
-    config: &Config,
-    auth_snapshot: Option<&RequestAuthSnapshot>,
-    force_refetch: bool,
-    plugin_runtime: &dyn plugin_service_api::PluginRuntime,
-    environment_provider: &dyn ExecEnvironmentProvider,
-    mcp_auth_runtime: &dyn McpAuthRuntime,
-    mcp_connection_runtime_factory: &dyn McpConnectionRuntimeFactory,
-) -> anyhow::Result<AccessibleConnectorsStatus> {
-    list_accessible_connectors_from_mcp_tools_with_environment_provider(
-        config,
-        auth_snapshot,
-        force_refetch,
-        plugin_runtime,
-        environment_provider,
-        mcp_auth_runtime,
-        mcp_connection_runtime_factory,
-    )
-    .await
 }
 
 pub async fn list_accessible_connectors_from_mcp_tools_with_environment_provider(

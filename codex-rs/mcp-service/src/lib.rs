@@ -45,8 +45,6 @@ pub use connectors::accessible_connectors_from_mcp_tools;
 pub use connectors::list_accessible_and_enabled_connectors_from_manager;
 pub use connectors::list_accessible_connectors_from_mcp_tools;
 pub use connectors::list_accessible_connectors_from_mcp_tools_with_environment_provider;
-pub use connectors::list_accessible_connectors_from_mcp_tools_with_options;
-pub use connectors::list_accessible_connectors_from_mcp_tools_with_options_and_status;
 pub use connectors::list_cached_accessible_connectors_from_mcp_tools;
 pub use connectors::list_tool_suggest_discoverable_tools_with_auth;
 pub use connectors::refresh_accessible_connectors_cache_from_mcp_tools;
