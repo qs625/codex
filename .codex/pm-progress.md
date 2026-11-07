@@ -37,16 +37,16 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `round81-extension-data-audit`
   owner: `owner_dev_3`; PM adjudication
   checkout: dev3
-  branch: current idle branch; read-only
-  task_type: bounded_code_health_audit
+  branch: dev3 retirement branch
+  task_type: bounded_code_health_refactor
   depends_on: none
   files: tool-service-api/extension_data and exact host/extension/test consumers
   base_commit: `beebc7be03ef5207d2d9a12091e3ef066085397c`
-  status: auditing
-  next_action: verify each capability and complete unused authority closure;
-    preserve locks/TypeId/init/poison invariants. No edit/Rust/reviewer before GO.
-  validation: historical filename preflight found orphan copy retirement only;
-    verify other full archive gates before consumer audit.
+  status: implementing
+  next_action: delete only unused remove capability; fixed review before Rust,
+    then all-targets/example checks and app debug, dev3 exclusive Cargo.
+  validation:38 reference files audited, no producer/test/example remove caller;
+    other methods live. PM accepts public source break, locks/invariants unchanged.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

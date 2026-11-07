@@ -109,3 +109,4 @@
 - [2026-11-06-closeout/round78-transport-retry.md](2026-11-06-closeout/round78-transport-retry.md)：真实retry API限定NO-GO与第77轮安装交付证据。
 - [2026-11-06-closeout/round79-request-convenience.md](2026-11-06-closeout/round79-request-convenience.md)：请求体便利API真实function-item/签名/HTTP消费者与薄setter限定NO-GO。
 - [2026-11-06-closeout/round80-http-client.md](2026-11-06-closeout/round80-http-client.md)：HTTP client真实配置/发送/诊断及公开迁移aliases限定NO-GO。
+- [2026-11-06-closeout/round81-extension-data.md](2026-11-06-closeout/round81-extension-data.md)：ExtensionData未消费按类型驱逐能力收窄。
