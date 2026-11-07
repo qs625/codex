@@ -74,14 +74,14 @@ separately below. Full evidence, migration history and isolated test limitations
 - id: `workspace-plugin-gate-wrapper`
   owner: `owner_dev_3`
   checkout: source_workspace-dev-3
-  branch: none, read-only
-  task_type: code_health_candidate
-  depends_on: environment-request-adapter merge and refreshed baseline
+  branch: refactor/workspace-plugin-gate
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer Final PASS then PM validation window
   files: request_processors parent, catalog/apps/plugins
-  base_commit: `746d7a1a7`
-  status: queued_not_authorized
-  next_action: parent now merged/free; next tranche refresh baseline then PM issues brief
-  validation: audit GO; async query/cache/fail-open preserved; warning target merge cost explicit
+  base_commit: `29d997e30`
+  status: implementation_in_progress
+  next_action: parent private async wrapper, retire three methods; preserve six caller gates/cache identities
+  validation: warning target merge cost accepted; no Cargo/fmt/build yet; 60GiB free
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
