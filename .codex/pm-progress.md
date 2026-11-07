@@ -5,8 +5,10 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
-第三十一轮network pattern已完整Capsule安装，无桌面pending交付；
+第三十一轮network pattern已完整Capsule安装；
 TUI parser/resume修复已merge并CLI debug验证，Capsule不含独立CLI可执行文件。
+第三十二轮shell/preview/migration去重均已merge，pending_capsule_delivery；
+240项相关tests和三owner debug构建通过，当前installed尚未包含本批。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -36,13 +38,14 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: source_workspace-dev
   branch: refactor/shared-shell-detection
   task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer PASS and PM Cargo capacity window
+  depends_on: complete canonical Capsule delivery
   files: shell-utils detector/lib and thread-service runtime_shell_detect
   base_commit: `410f991b0`
-  status: implementing
-  next_action: retire complete duplicate algorithm, preserve caller boundaries
-  validation: pending shared direct matrix/runtime adapter/shell lib tests/app-server build
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch full canonical Capsule and installed verification
+  validation: fixed review PASS; shell-utils140/runtime2/debug PASS;
+    Windows cfg cases not executed, no full thread-service suite
+  commit: `00450d508`
 
 - id: `external-agent-rewrite-authority`
   owner: `owner_dev_2`

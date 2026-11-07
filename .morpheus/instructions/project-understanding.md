@@ -45,6 +45,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Shell路径分类算法由shell-utils唯一持有，thread-service仅保五分支nominal类型转换；runtime ShellType的serde/inherent方法和执行/fallback职责不移入utility。精确名称/file_stem递归、大小写和非UTF8语义保持。
 - External agent术语重写由external-agent-migration::rewrite_external_agent_terms唯一持有，app-server导入复用；原CLAUDE.md→AGENTS.md、五词顺序与Codex输出保持，不把通用search helper公开或改变文件skip/read/write边界。
 - UserMessageEvent的preview/prefix-strip由state纯helper唯一持有，thread-store复用；文本优先、首USER_MESSAGE_BEGIN截取和Image占位保持。两边标题eligibility/normalization、first-preview条件及patch/SQLite/恢复仍各归原owner，不因纯helper合并移动时点。
 - Network domain pattern的normalize/global wildcard/expand及非global typed验证由network-proxy-api唯一持有，concrete复用；DomainPattern仍API私有，约束包含关系、glob编译/Reject guard、state校验顺序及typed→anyhow位置保持，不重建平行算法。
