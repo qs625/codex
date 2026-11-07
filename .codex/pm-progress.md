@@ -5,7 +5,7 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第94轮thread-store未消费thiserror依赖退休，第95轮完整Capsule已安装生效。
 第96轮tool-types未消费string直接依赖已merge，pending_capsule_delivery。
-磁盘10.46GiB接近10GiB停线；交付前先核容量及可再生构建产物回收，勿直接新Cargo。
+第97轮仅清空idle dev3可再生Cargo target，磁盘约11→25GiB；无hydration。
 无在途restart；第95轮六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -36,12 +36,12 @@ separately below. Full evidence, migration history and isolated test limitations
   checkout: canonical main
   branch: main
   task_type: installed_delivery
-  depends_on: disk headroom recovery before complete Capsule
+  depends_on: round97 complete Capsule build and installed verification
   files: tool-types codex-utils-string manifest/lock edge and exact target closure
   base_commit: `6c9e9650f`
   status: merged_pending_capsule_delivery
-  next_action: inventory regenerable artifacts to restore safe disk headroom,
-    then complete Capsule; installed remains28cccef4/sourcef233683c1.
+  next_action: build and activate round97 complete Capsule after disk recovery;
+    installed remains28cccef4/sourcef233683c1.
   validation: actual-diff Final PASS before Rust; all-target locked check and app
     debug PASS. Zero tests executed; real protocol/string boundary unchanged.
   commit: `de6f245bb97c2f6b083e63f547d70ac9c978136b`; pending_capsule_delivery
