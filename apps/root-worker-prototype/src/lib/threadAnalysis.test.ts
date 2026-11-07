@@ -55,7 +55,6 @@ test("returns command and schedule monitor sections when no thread is selected",
   assert.equal(analysis.runtime.compactionCount, 0);
   assert.equal(analysis.contextUsage.totalSkills, 4);
   assert.equal(analysis.monitors.totalCount, 0);
-  assert.equal(analysis.monitors.eventCount, 0);
   assert.deepEqual(analysis.changedFiles, []);
   assert.deepEqual(
     analysis.monitors.sections.map((section) => [
@@ -548,7 +547,6 @@ test("uses schedule event fallback only when there is one schedule monitor", () 
     0,
   );
 
-  assert.equal(singleSchedule.monitors.eventCount, 1);
   assert.equal(
     singleSchedule.monitors.sections[1]?.monitors[0]?.latestEvent,
     "unmatched event text",
@@ -595,7 +593,6 @@ test("uses schedule event fallback only when there is one schedule monitor", () 
     0,
   );
 
-  assert.equal(twoSchedules.monitors.eventCount, 1);
   assert.deepEqual(
     twoSchedules.monitors.sections[1]?.monitors.map((monitor) => [
       monitor.eventCount,
@@ -700,13 +697,11 @@ test("dedupes changed files and keeps the latest change kind", () => {
       path: "/tmp/src/App.tsx",
       displayPath: "src/App.tsx",
       kind: "deleted",
-      updateCount: 2,
     },
     {
       path: "/tmp/package.json",
       displayPath: "package.json",
       kind: "added",
-      updateCount: 1,
     },
   ]);
 });
@@ -741,7 +736,6 @@ test("ignores incomplete file change items", () => {
       path: "/tmp/package.json",
       displayPath: "package.json",
       kind: "added",
-      updateCount: 1,
     },
   ]);
 });
@@ -767,7 +761,6 @@ test("keeps running command active without exposing latest output", () => {
   );
 
   assert.equal(analysis.monitors.totalCount, 1);
-  assert.equal(analysis.monitors.eventCount, 0);
   assert.deepEqual(analysis.monitors.sections[0]?.monitors, [
     {
       id: "command-1",
@@ -899,7 +892,6 @@ test("keeps command notifications out of live command summaries", () => {
     0,
   );
 
-  assert.equal(analysis.monitors.eventCount, 0);
   assert.equal(analysis.monitors.sections[0]?.monitors[0]?.eventCount, 0);
   assert.equal(analysis.monitors.sections[0]?.monitors[0]?.latestEvent, null);
 });
@@ -1064,7 +1056,6 @@ test("keeps schedule subscriptions separate from command sessions", () => {
   );
 
   assert.equal(analysis.monitors.totalCount, 1);
-  assert.equal(analysis.monitors.eventCount, 1);
   assert.deepEqual(analysis.monitors.scheduleAgenda, [
     {
       dateKey: "2026-07-13",

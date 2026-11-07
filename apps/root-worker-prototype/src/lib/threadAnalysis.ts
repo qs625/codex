@@ -43,7 +43,6 @@ export type ChangedFileSummary = {
   path: string;
   displayPath: string;
   kind: string;
-  updateCount: number;
 };
 
 export type ThreadAnalysis = {
@@ -54,7 +53,6 @@ export type ThreadAnalysis = {
   contextUsage: ContextUsageAnalysis;
   monitors: {
     totalCount: number;
-    eventCount: number;
     sections: MonitorSection[];
     scheduleAgenda: ScheduleAgendaGroup[];
   };
@@ -229,7 +227,6 @@ function buildMonitorSections(
 
   return {
     totalCount: activeMonitors.length,
-    eventCount: inventory.eventCount(activeMonitors),
     sections,
     scheduleAgenda: buildScheduleAgenda(activeMonitors, options),
   };
@@ -259,12 +256,10 @@ function buildChangedFiles(thread: Thread | null): ChangedFileSummary[] {
         }
 
         changeOrder += 1;
-        const existing = changedFilesByPath.get(filePath);
         changedFilesByPath.set(filePath, {
           path: filePath,
           displayPath: displayThreadFilePath(thread.cwd, filePath),
           kind: stringOrNull(change.kind) ?? "modified",
-          updateCount: (existing?.updateCount ?? 0) + 1,
           lastSeenOrder: changeOrder,
         });
       }
@@ -316,18 +311,6 @@ class MonitorInventory {
 
   activeMonitors() {
     return this.monitors.map((monitor) => this.withObservedEvents(monitor));
-  }
-
-  eventCount(activeMonitors: InternalMonitorSummary[]) {
-    return (
-      [...this.eventsByTool.values()].reduce(
-        (sum, events) => sum + events.length,
-        0,
-      ) +
-      activeMonitors
-        .filter((monitor) => monitor.kind === "command")
-        .reduce((sum, monitor) => sum + monitor.eventCount, 0)
-    );
   }
 
   private applyItem(
