@@ -164,3 +164,4 @@
 - [2026-11-06-closeout/round133-context-usage-entry.md](2026-11-06-closeout/round133-context-usage-entry.md)：便利入口命中第26轮public convenience保留门禁，纠正初步无历史判断，限定NO-GO，无源码改动。
 - [2026-11-06-closeout/round134-mcp-status-boundary.md](2026-11-06-closeout/round134-mcp-status-boundary.md)：MCP status Snapshot/Inventory/response真实职责保留，限定NO-GO；另发现owned页payload clone供独立性能审计。
 - [2026-11-06-closeout/round135-mcp-status-owned-page.md](2026-11-06-closeout/round135-mcp-status-owned-page.md)：A基线72行通过，B两次locked失败；测量方法阻塞终止，未验证修改精确撤回，非性能NO-GO，完整证据保留。
+- [2026-11-06-closeout/round136-rollout-trace-dependencies.md](2026-11-06-closeout/round136-rollout-trace-dependencies.md)：旧306延期四条未用directedge退休，精确8行删除，all-target检查/36测试/app debug通过，已合并待完整交付。

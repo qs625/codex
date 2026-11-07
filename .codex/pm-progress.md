@@ -40,6 +40,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round136-rollout-trace-dependencies`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: chore/round136-rollout-trace-dependencies
+  task_type: bounded_dependency_retirement
+  depends_on: round135 terminated clean
+  files: rollout-trace/Cargo.toml four historically deferred direct edges
+  base_commit: `7f10da566`
+  status: pending_capsule_delivery
+  next_action: canonical complete Capsule build, restart and actual verification.
+  validation: owner/fixed reviewer limited GO, deferred306 distinct from old
+    reducer NO-GO. Actual four dependencies retained by mandatory API path;
+    exact two-file eight-line actual diff Final PASS and PM read complete diff.
+    all-targets check/36 tests/app debug passed, fixed reviewer closeout PASS.
+  commit: `5126555fa`
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
