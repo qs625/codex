@@ -3,7 +3,7 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-两项panel死输出已安装；analysis死计数/网络amendment去重已merge待Capsule。
+analysis死计数/网络amendment去重已安装，无待交付产品代码。
 最近两项既有验证盲区已用真实exec dispatch与guardian HTTP400路径恢复，
 原严格断言通过；纯测试不重启。完整范围与历史失败分别归档。
 审计排除证据持续保留；从真实重复authority/旧路径选择后续有界批次。
@@ -16,49 +16,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 21fb37fb, source ad0ec7616.
+remain included in complete signed Capsule 5ec167a6, source 310924771.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548543, Launcher 22263,
-payload 36945, app-server 36955, lastDiagnostic absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/panel-projection-retirement.md`.
+counts exactly. Active /self resumes. Control 548546, Launcher 22263,
+payload 39765, app-server 39773, lastDiagnostic absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/analysis-network-authority.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `retire-analysis-dead-counters`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/retire-analysis-dead-counters
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: threadAnalysis.ts/test.ts, gitPanelView.test.ts
-  base_commit: `eabe4e066`
-  status: pending_capsule_delivery
-  next_action: batch complete Capsule after backend cleanup
-  validation: fixed review/37 owning+4 RightPanel/tsc/Vite/diff PASS;
-    per-monitor/displayed counts and changed-file ordering unchanged
-  commit: `7001ef335`
-
-- id: `network-amendment-authority`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/network-amendment-authority
-  task_type: behavior_preserving_code_health
-  depends_on: none
-  files: approval-service/src/network_policy.rs only
-  base_commit: `eabe4e066`
-  status: pending_capsule_delivery
-  next_action: batch canonical complete Capsule
-  validation: fixed review then8 protocol/action cases+permissions host2/debug;
-    no existing direct persistence test found, compilation not dynamic coverage.
-    API/caller/context validation unchanged; check disk before Cargo
-    Review PASS; capacity2.9GiB→6.1GiB after PM deleted only idle tracked-clean
-    dev3 exact target/debug/incremental (4.5G apparent), no other deletion.
-    Module4+host2 PASS; debug initial linker ENOSPC retained, same-command retry PASS
-    after PM dev2 exact incremental18G apparent removal, free757MiB→14GiB.
-  commit: `218ad9680`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

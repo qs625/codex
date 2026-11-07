@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Analysis/network authority](2026-11-06-closeout/analysis-network-authority.md): dead counters and exact amendment mapping duplicate retired,47 tests/ENOSPC recovery/full Capsule; persistence coverage limit explicit.
+
 - [Panel projection retirement](2026-11-06-closeout/panel-projection-retirement.md): dead context breakdown/workflow global timeline retired,41 deletions/61 tests/full Capsule and six Done unchanged.
 
 - [Notification presentation retirement](2026-11-06-closeout/notification-presentation-retirement.md): 245 pure deletions,135 tests, complete Capsule delivery and six Done unchanged.
