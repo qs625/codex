@@ -38,17 +38,30 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round42-specific-audit`
-  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
-  checkout: three fixed dev checkouts
-  branch: synchronized current branches, read-only
-  task_type: code_health_audit
-  depends_on: current-source verification and history screening
-  files: config alias/origins, TUI plugin description, memory request conversion
-  base_commit: `dfcddb04a`
-  status: audit_in_progress
-  next_action: prove net retirement for one concrete cluster per owner, or stop
-  validation: no Cargo/fmt/build/cache/reviewer actions; 13GiB free
+- id: `config-orphan-sources`
+  owner: `owner_dev`
+  checkout: source_workspace-dev
+  branch: refactor/config-orphan-sources
+  task_type: behavior_preserving_code_health
+  depends_on: independent unreachable-source review, then PM Cargo window
+  files: config/src/key_aliases.rs, config/src/fingerprint.rs deleted
+  base_commit: `97aadbaca`
+  status: implementation_in_progress
+  next_action: retire two unlinked source copies, keep live config-state and all public reexports
+  validation: no Cargo/fmt/build yet; PM owns stale loader README correction
+  commit: none
+
+- id: `plugin-summary-description`
+  owner: `owner_dev_2`
+  checkout: source_workspace-dev-2
+  branch: refactor/plugin-summary-description
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer Final PASS, then PM Cargo window
+  files: app/plugin_mentions, chatwidget/plugins, chatwidget root
+  base_commit: `97aadbaca`
+  status: implementation_in_progress
+  next_action: share existing chatwidget pure projection, retire app duplicate; keep or-before-trim order
+  validation: no Cargo/fmt/build yet; crate-only visibility/reexport accepted, 13GiB free
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
