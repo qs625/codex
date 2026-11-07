@@ -162,3 +162,4 @@
 - [2026-11-06-closeout/round131-workspace-metadata.md](2026-11-06-closeout/round131-workspace-metadata.md)：同模块workspace私有事实型合一，删重复DTO与纯move转换；10测试通过，已由132安装生效。
 - [2026-11-06-closeout/round132-capsule-delivery.md](2026-11-06-closeout/round132-capsule-delivery.md)：第131轮完整Capsule安装生效，实际身份、签名及六Done完整快照验收通过。
 - [2026-11-06-closeout/round133-context-usage-entry.md](2026-11-06-closeout/round133-context-usage-entry.md)：便利入口命中第26轮public convenience保留门禁，纠正初步无历史判断，限定NO-GO，无源码改动。
+- [2026-11-06-closeout/round134-mcp-status-boundary.md](2026-11-06-closeout/round134-mcp-status-boundary.md)：MCP status Snapshot/Inventory/response真实职责保留，限定NO-GO；另发现owned页payload clone供独立性能审计。

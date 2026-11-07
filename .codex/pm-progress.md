@@ -40,6 +40,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round135-mcp-status-owned-page`
+  owner: owner_dev
+  checkout: source_workspace-dev
+  branch: current idle branch (read-only candidate)
+  task_type: bounded_allocation_audit
+  depends_on: round132 installed
+  files: app-server/src/request_processors/mcp_processor.rs::into_response
+  base_commit: `562b8daa2`
+  status: candidate_audit
+  next_action: audit consumed inventory page payload clone removal, including
+    unique-name invariant and actual-helper before/after allocation plan.
+  validation: round134 type-boundary merge NO-GO retained; new ownership
+    observation from PM actual source. No edits/Cargo/build authorized.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
