@@ -121,7 +121,7 @@ pub(crate) fn wrap_styled_line<'a>(line: &'a Line<'a>, width: u16) -> Vec<Line<'
     word_wrap_line(line, opts)
 }
 
-fn line_to_owned(line: Line<'_>) -> Line<'static> {
+pub(super) fn line_to_owned(line: Line<'_>) -> Line<'static> {
     Line {
         style: line.style,
         alignment: line.alignment,
@@ -841,6 +841,61 @@ mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use ratatui::style::Modifier;
+
+    #[test]
+    fn line_to_owned_preserves_literal_content_styles_and_ownership() {
+        use ratatui::layout::Alignment;
+        use ratatui::style::Color;
+        use ratatui::style::Style;
+
+        let line_style = Style::default().bg(Color::Blue);
+        let borrowed_style = Style::default().fg(Color::Red);
+        let owned_style = Style::default().add_modifier(Modifier::BOLD);
+        for alignment in [None, Some(Alignment::Right)] {
+            let owned: Line<'static> = {
+                let temporary = String::from("借用\ntext");
+                let line = Line {
+                    style: line_style,
+                    alignment,
+                    spans: vec![
+                        Span {
+                            style: borrowed_style,
+                            content: Cow::Borrowed(temporary.as_str()),
+                        },
+                        Span {
+                            style: owned_style,
+                            content: Cow::Owned(" owned ".to_string()),
+                        },
+                        Span {
+                            style: Style::default(),
+                            content: Cow::Borrowed(""),
+                        },
+                    ],
+                };
+                line_to_owned(line)
+            };
+            assert_eq!(owned.style, line_style);
+            assert_eq!(owned.alignment, alignment);
+            assert_eq!(owned.spans.len(), 3);
+            for (span, (text, style)) in owned.spans.iter().zip([
+                ("借用\ntext", borrowed_style),
+                (" owned ", owned_style),
+                ("", Style::default()),
+            ]) {
+                assert_eq!(span.content.as_ref(), text);
+                assert_eq!(span.style, style);
+                assert!(matches!(&span.content, Cow::Owned(_)));
+            }
+            let empty = line_to_owned(Line {
+                style: line_style,
+                alignment,
+                spans: vec![],
+            });
+            assert_eq!(empty.style, line_style);
+            assert_eq!(empty.alignment, alignment);
+            assert!(empty.spans.is_empty());
+        }
+    }
 
     #[test]
     fn one_cell_width_falls_back_without_panic_for_wrapped_two_column_rows() {
