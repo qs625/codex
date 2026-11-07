@@ -62,12 +62,12 @@ separately below. Full evidence, migration history and isolated test limitations
   branch: refactor/environment-request-adapter
   task_type: behavior_preserving_code_health
   depends_on: fixed Final PASS then PM Cargo window
-  files: request_processors parent, turn processor, thread ops/start
+  files: request_processors parent, turn processor, thread ops/start; separate sticky test fixture follow-up
   base_commit: `916751170`
   status: validation_in_progress
-  next_action: second Cargo window; inline+three integration tests and app debug
-  validation: complete review PASS; None/Some empty/typed errors preserved; dev1 debug cache reclaimed, 64GiB free
-  commit: none
+  next_action: independent reviewed fixture isolation, rerun only sticky filter; finish app debug
+  validation: 4tests PASS; sticky failed identically on base916751170 (root path collision); original logs retained, 60GiB free
+  commit: `816253ec0` pending PM acceptance; fixture follow-up separate commit
 
 - id: `workspace-plugin-gate-wrapper`
   owner: `owner_dev_3`
