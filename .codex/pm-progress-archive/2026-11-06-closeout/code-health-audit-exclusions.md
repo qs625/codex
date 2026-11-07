@@ -813,3 +813,24 @@ idle。本轮实现/验证与交付证据在后续专属归档记录。
   没有collector直接测试，不以mention parser测试替代其覆盖。
 
 只读三路clean，无验证/缓存动作，仅dev3另获两文件实施授权。
+
+第四十轮（9e9ba6e01）：
+
+- dev1 analytics scalar两helper沿第八/十七轮保留结论停止：usize饱和MAX，
+  Option<i64>负数/失败→None，非同contract。PM抽读确认其实际可见性为
+  pub(crate)，不是报告所称private；无删除/收窄授权。新transport
+  ReqwestTransport::map_error本就唯一，send/body/stream三处共用，
+  无重复authority；把它移到types会新增reqwest耦合，NO-GO。PM抽读分类
+  与dispatch caller，非全transport重审。三现有tests仅库存未运行，
+  不能声称覆盖所有timeout/Network分类。
+- dev2 resources controller命中第二十五轮、SelfCommandDialog命中
+  第二十八轮完整历史，无新consumer退休证据即停止；有限export定位
+  不算新完整库存，未扩大self-command执行域，NO-GO。
+- dev3 feedback request tags命中第十二轮/旧Round137；GitInfo→host
+  命中第十六轮，typed SHA/String及字段/时点不同。两条仅历史门禁停止，
+  不称feedback上传/git执行域重新caller-complete，NO-GO。
+
+三路tracked clean、素材保留，无源码/验证/构建/cache/reviewer动作，
+无merge或安装事项。五条历史门禁与一条新具体快速NO-GO明确区分。
+后续候选先从当前重复簇或caller变更事实生成，减少重复命中旧域；
+无新稳定架构事实或用户偏好，现PM/owner规则无需修改。
