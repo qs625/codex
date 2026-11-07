@@ -9,6 +9,7 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第77轮无caller transport SSE能力5文件纯删70行，已完整Capsule安装生效。
 第78轮retry限定NO-GO已归档，无待交付源码或在途restart。
 第79轮请求体便利API限定NO-GO已归档；保真实签名/HTTP/function-item消费者。
+第80轮HTTP client限定NO-GO已归档，无源码改动/验证/交付事项。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -32,21 +33,6 @@ separately below. Full evidence, migration history and isolated test limitations
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round80-http-client-audit`
-  owner: `owner_dev`; PM adjudication
-  checkout: dev1
-  branch: current idle branch; read-only
-  task_type: bounded_code_health_audit
-  depends_on: none
-  files: transport-client/default_client.rs and root alias direct consumers
-  base_commit: `9ac04ade26c3442b2506e0e403ba4486114cb610`
-  status: auditing
-  next_action: prove full unused capability benefit; preserve CA/cookie/header/
-    auth/body/send boundaries. No edit/Rust/reviewer before GO.
-  validation: full archive exact public name preflight no matching closure;
-    exclude prior transport/SSE/retry/body work.
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
