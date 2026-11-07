@@ -31,6 +31,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round87-file-tree-load-tracker`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current fixed dev1 branch
+  task_type: bounded_read_only_audit
+  depends_on: none
+  files: fileTreeLiveRefresh load tracker and exact callers/tests
+  base_commit: `b42b38257`
+  status: auditing
+  next_action: verify historical gates, state responsibilities and stale/pending
+    transition matrix; fixed reviewer recommendation before implementation decision.
+  validation: no edits/tests/build; retain generation monotonicity across reset,
+    invalidation ownership, pending refresh and caller cleanup/order.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
