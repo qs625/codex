@@ -109,19 +109,6 @@ impl SecretsManager {
         Self { backend }
     }
 
-    pub fn new_with_keyring_store(
-        codex_home: PathBuf,
-        backend_kind: SecretsBackendKind,
-        keyring_store: Arc<dyn KeyringStore>,
-    ) -> Self {
-        let backend: Arc<dyn SecretsBackend> = match backend_kind {
-            SecretsBackendKind::Local => {
-                Arc::new(LocalSecretsBackend::new(codex_home, keyring_store))
-            }
-        };
-        Self { backend }
-    }
-
     pub fn set(&self, scope: &SecretScope, name: &SecretName, value: &str) -> Result<()> {
         self.backend.set(scope, name, value)
     }
@@ -208,11 +195,12 @@ mod tests {
     fn manager_round_trips_local_backend() -> Result<()> {
         let codex_home = tempfile::tempdir().expect("tempdir");
         let keyring = Arc::new(MockKeyringStore::default());
-        let manager = SecretsManager::new_with_keyring_store(
-            codex_home.path().to_path_buf(),
-            SecretsBackendKind::Local,
-            keyring,
-        );
+        let manager = SecretsManager {
+            backend: Arc::new(LocalSecretsBackend::new(
+                codex_home.path().to_path_buf(),
+                keyring,
+            )),
+        };
         let scope = SecretScope::Global;
         let name = SecretName::new("GITHUB_TOKEN")?;
 
