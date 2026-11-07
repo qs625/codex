@@ -48,6 +48,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- 字节图像处理API无producer的ImageProcessingError::Read variant及唯一不可达匹配alternative已退休；真实文件读取错误仍由model-input/sandbox工具外层持有并直接报告。Decode/DecodeMemory/Encode/Unsupported及source、占位和cache锁语义保持；公开enum收窄不声称仓外兼容，7处理测试与3占位测试不是格式/并发/provider恢复全链覆盖。
 - ExtensionData无consumer的remove<T>按类型驱逐API已退休；new/level_id/get/get_or_init/insert均保留真实host/extension/example职责，尤其insert仍能替换状态，不能声称所有mutation已退。TypeId/Arc、锁内初始化、Poison恢复及downcast invariant保持；all-targets/example check不等于attachment或并发测试执行。
 - transport-client无人调用的sse_stream转发能力及client-types专属StreamError、公开reexport和eventsource直接依赖边已完整退休；login glob间接路径随之消失，不重建wrapper。真实model-service SSE/Eventsource依赖和rmcp外部同名crate、TransportError及恢复诊断仍各归原owner；all-targets check不是CA测试执行，单SSE分类测试不是网络/timeout/恢复E2E。
 - 无producer的RateLimitError包装型及Display/From/reexport已完整退休，不重建兼容alias或错误包装；真实ApiError::RateLimit(String)及Display/source/telemetry/bridge分类继续保留，不能因包装退休或仓内缺显式构造推导真实错误variant可删。公开Rust型退休不声称仓外兼容。

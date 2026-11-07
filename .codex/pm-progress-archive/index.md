@@ -111,3 +111,4 @@
 - [2026-11-06-closeout/round80-http-client.md](2026-11-06-closeout/round80-http-client.md)：HTTP client真实配置/发送/诊断及公开迁移aliases限定NO-GO。
 - [2026-11-06-closeout/round81-extension-data.md](2026-11-06-closeout/round81-extension-data.md)：ExtensionData未消费按类型驱逐能力收窄。
 - [2026-11-06-closeout/round82-capsule-delivery.md](2026-11-06-closeout/round82-capsule-delivery.md)：extension工具历史门禁及第81轮完整Capsule安装验收。
+- [2026-11-06-closeout/round83-image-read-error.md](2026-11-06-closeout/round83-image-read-error.md)：无producer图像Read错误能力及不可达匹配退休。

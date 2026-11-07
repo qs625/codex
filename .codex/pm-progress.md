@@ -5,7 +5,8 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第81轮ExtensionData未消费remove能力单文件净删8行，完整Capsule已安装生效。
 第82轮核对extension工具marker历史门禁后停止重审，完成81交付。
-无待交付源码或在途restart；六Done完整快照逐字不变。
+第83轮无producer图像Read错误能力已merge，净删6行，pending_capsule_delivery。
+无在途restart；第82轮六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -31,19 +32,20 @@ separately below. Full evidence, migration history and isolated test limitations
 ## Active Queue
 
 - id: `round83-image-read-error`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: current fixed dev2 branch
-  task_type: bounded_code_health_audit
-  depends_on: none; round82 delivery complete
+  owner: PM
+  checkout: canonical main
+  branch: main
+  task_type: installed_delivery
+  depends_on: next complete Capsule batch
   files: utils/image error API and model-input projection, exact consumers
   base_commit: `0afaad5a1`
-  status: auditing
-  next_action: inventory Read variant producers, consumers and historical gates;
-    independent reviewer determines complete retirement value before implementation.
-  validation: no Rust/Cargo/fmt before fixed review; preserve actual I/O diagnostics,
-    decode/encode classification, provider contract and recovery.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch two-file Read retirement into complete Capsule;
+    installed remains e51c18a8/source27f4de721.
+  validation: fixed actual-diff Final PASS before Rust; utils-image7 tests,
+    model-input3 local-image tests and app debug PASS. PM accepts public API break.
+    No performance/external compatibility or full recovery E2E claim.
+  commit: `98fa737d65518174cc9fc6e028ff589b1942671b`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
