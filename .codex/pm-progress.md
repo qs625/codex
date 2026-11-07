@@ -3,9 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第88轮三条未消费直接依赖退休，第89轮完整Capsule已安装生效。
-第90轮skill-service两条冗余直接依赖已merge，pending_capsule_delivery。
-无在途restart；第89轮六Done完整快照逐字不变。
+第90轮skill-service两条冗余直接依赖退休，第91轮完整Capsule已安装生效。
+无待交付源码或在途restart；六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -17,33 +16,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 77cafb3a, source d209b09e8.
+remain included in complete signed Capsule 1f3dd2ed, source 57c989954.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548632, Launcher 22263,
-payload 41218, app-server 41233. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548635, Launcher 22263,
+payload 45258, app-server 45276. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round88 dependency graph cleanup is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round89-capsule-delivery.md`.
+Round90 skill dependency graph cleanup is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round91-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round90-skill-dependencies`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: round91 complete Capsule build and installed verification
-  files: skill-service manifest/targets/features and metrics-api/shlex edges
-  base_commit: `3a3b976ff`
-  status: merged_pending_capsule_delivery
-  next_action: build and activate round91 complete Capsule with both retirements;
-    installed remains77cafb3a/source d209b09e8.
-  validation: actual-diff Final PASS before Rust; default/all-features all-target
-    locked checks and app debug PASS. Tests not executed, no remote/recovery E2E.
-  commit: `5182f97cd9d7bde8f75d265f40e8565179441989`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

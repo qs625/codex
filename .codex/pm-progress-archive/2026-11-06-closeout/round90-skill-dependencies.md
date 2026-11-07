@@ -36,3 +36,8 @@ Stable architecture fact recorded,no new preference or agent-rule change.
 
 Low-risk pending complete Capsule batch; installed77cafb3a/source d209b09e8
 does not yet include this graph. No installed equivalence or source claim.
+
+Round91 full Capsule build/restart/verification closes gap:release1f3dd2ed,
+actual source57c989954 includes this graph. Manifest/signature/hash/process
+checks PASS,six full Done snapshots unchanged. Installed-effective; pending
+cleared. See round91-capsule-delivery.md.
