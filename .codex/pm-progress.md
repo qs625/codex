@@ -3,10 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第104轮DTO退休已由第105轮完整构建验收installed-content-equivalent。
-当前release3b1869fd，实际source327f7b570，候选686743db0仅source metadata不同。
-第106轮constructor退休已merge待批量交付；无在途restart。
-已知同release supervisor_retry重复并自动恢复。
+第106轮constructor退休已由第108轮完整Capsule安装生效。
+当前releasebba8ab97，实际/候选source59a29da5b，无待交付源码或在途restart。
+已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -18,13 +17,13 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule3b1869fd, actual source327f7b570.
+remain included in complete signed Capsulebba8ab97, actual source59a29da5b.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548655, Launcher22263,
-payload78796, app-server78804. Same-release supervisor_retry/exit0 repeated and recovered.
-Candidate/actual manifest differ only source metadata; all content/launch equal.
-Signature,entrypoint and binary hash PASS. Round104 installed-content-equivalent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round105-capsule-delivery.md`.
+counts exactly. Active /self resumes. Control548658, Launcher22263,
+payload82216, app-server82282. No lastDiagnostic in this new-release activation.
+Candidate/actual manifest equal including source.
+Signature,entrypoint and binary hash PASS. Round106 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round108-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -40,38 +39,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round108-capsule-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: round106 merged/validated; round107 NO-GO archived
-  files: complete frontend/release producer; no source edits
-  base_commit: `3e02a22d9`
-  status: building
-  next_action: full build, fresh six Done baseline, one restart and actual
-    manifest/source/signature/hash/process/control/snapshot verification.
-  validation: owner actual review before two lib checks/app debug all exit0;
-    preserve same-release diagnostic and metadata distinctions if applicable.
-  commit: includes `f5ad8d620`
-
-- id: `round106-null-constructor-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: refactor/round106-retire-unused-null-constructor
-  task_type: bounded_api_retirement_audit
-  depends_on: round105 delivery closed
-  files: tool-types/src/json_schema.rs::JsonSchema::null only
-  base_commit: `05b465f1b`
-  status: pending_capsule_delivery
-  next_action: batch complete canonical Capsule with next low-risk tranche.
-  validation: owner/fixed reviewer audit GO and actual Final PASS before two lib
-    checks and app debug locked build, all exit0; no tests/all-target.
-    PM accepts external call/UFCS/function-value cost. Preserve Null/union/serde/parsing,
-    typed helper, real constructors and tests.
-  commit: `f5ad8d620a9dd6f4fbf5818271124f0f03fa6e9e` (Git merged)
-  pending_capsule_delivery: true; installed actual source remains `327f7b570`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
@@ -195,7 +162,7 @@ duplicate-root ID清理已安装；77项相关聚焦测试、tsc/Vite及完整�
 
 ## Checkout and Asset Safety
 
-- 第105轮安装前全部dev已同步`686743db0`并idle；
+- 第108轮安装前全部dev已同步`59a29da5b`并idle；
   收尾纯文档提交后仅Git快进，无未归档产品改动。
 - dev1 debug cache已清；后续构建前独立评估hydrate，Git同步不恢复缓存。
 - dev retains unique untracked `annotation-input-inspect` historical proposal

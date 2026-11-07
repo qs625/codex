@@ -35,3 +35,7 @@ Compilation is not parsing tests or schema/provider/recovery E2E.
 
 Low-risk pending_capsule_delivery; installed3b1869fd/actual source327f7b570,
 prior content-equivalent candidate686743db0 does not include this source cleanup.
+
+Delivery closeout: round108 complete Capsulebba8ab97/source59a29da5b installed,
+actual manifest/signature/hash/process/control and six Done snapshots PASS.
+Installed-effective, pending cleared; see round108-capsule-delivery.md.
