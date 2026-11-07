@@ -41,23 +41,23 @@ separately below. Full evidence, migration history and isolated test limitations
   depends_on: fixed reviewer Final PASS received
   files: protocol tool_name, thread memory/util, tool output/extension
   base_commit: `7c9312069`
-  status: validating_exclusive_cargo_window
-  next_action: CARGO_INCREMENTAL=0 focused tests and app-server debug, then owner commit
-  validation: pending Cow/Display direct tests + caller regression + app-server debug
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule with collector after its validation
+  validation: reviewer Final PASS; 4 tests PASS (contract includes 9 inputs), focused fmt and app-server debug PASS; no event/metric E2E claim
+  commit: `d419d39df8` merged; pending_capsule_delivery
 
 - id: `plugin-mention-collector-authority`
   owner: `owner_dev_2`
   checkout: source_workspace-dev-2
   branch: refactor/plugin-mention-collector-authority
   task_type: behavior_preserving_code_health
-  depends_on: fixed reviewer Final PASS received; dev1 Cargo window completion
+  depends_on: fixed reviewer Final PASS received; dev1 window released
   files: skill API injection/export, thread mentions/module, plugin mentions
   base_commit: `7c9312069`
-  status: reviewed_waiting_cargo_window
-  next_action: wait for PM exclusive window; no Cargo or cache cleanup while dev1 validates
-  validation: pending shared/compat collector tests + thread compile + app-server debug
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule and installed acceptance with ToolName
+  validation: reviewer Final PASS; API24/plugin9 tests, thread check and app-server debug PASS; baseline fmt differences retained
+  commit: `c534d1c16` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
