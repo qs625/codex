@@ -3,11 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第83轮无producer图像Read错误能力净删6行，第84轮完整Capsule已安装生效。
-第88轮三条未消费直接依赖已merge，pending_capsule_delivery；无在途restart。
-第85轮图像bytes/dataURL验证边界限定NO-GO，固定reviewer复核已归档。
-第86轮模板one-shot命中第10/21轮历史门禁停止，未新增完整审计或源码改动。
-第87轮file tree load tracker完整窄审计NO-GO，四类状态各有职责。
+第88轮三条未消费直接依赖退休，第89轮完整Capsule已安装生效。
+无待交付源码或在途restart；六Done完整快照逐字不变。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -19,34 +16,18 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 4155012e, source da4b78f6f.
+remain included in complete signed Capsule 77cafb3a, source d209b09e8.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548629, Launcher 22263,
-payload 34409, app-server 34419. New-release switch has no lastDiagnostic.
+counts exactly. Active /self resumes. Control 548632, Launcher 22263,
+payload 41218, app-server 41233. New-release switch has no lastDiagnostic.
 Candidate/actual manifest fully equal; signature, entrypoint and binary hash PASS.
-Round83 image Read error capability retirement is installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round84-capsule-delivery.md`.
+Round88 dependency graph cleanup is installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round89-capsule-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round88-feedback-workflow-deps`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: round89 complete Capsule build and installed verification
-  files: feedback/workflow manifests, exact targets/features/Bazel and lock edges
-  base_commit: `31145b54b`
-  status: merged_pending_capsule_delivery
-  next_action: build and activate round89 complete Capsule with dependency cleanup;
-    installed remains4155012e/source da4b78f6f, not this build graph.
-  validation: actual-diff Final PASS before Rust; two locked all-target checks and
-    app debug PASS. feedback deps7→6/workflow11→9, no source/API/Bazel changes.
-    Compile is not inline tests/Sentry TLS/workflow recovery E2E or feature equality.
-  commit: `ca521519e94d08041b31ef11a901d555ba31cd95`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

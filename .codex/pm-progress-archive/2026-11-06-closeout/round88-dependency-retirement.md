@@ -40,3 +40,8 @@ Diff check PASS,owner clean/idle; stable rule recorded,no new preference.
 PM elects low-risk pending_capsule_delivery rather than claiming graph changes
 are already installed or final release bytes equivalent. Installed remains
 4155012e/source da4b78f6f; next complete Capsule will close this gap.
+
+Round89 full build/restart/installed verification closes gap:77cafb3a,
+source d209b09e8 includes this graph. Manifest/signature/hash/process checks
+PASS and six full Done snapshots unchanged. Installed-effective; see
+round89-capsule-delivery.md. Pending cleared.

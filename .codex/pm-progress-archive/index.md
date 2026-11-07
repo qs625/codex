@@ -117,3 +117,4 @@
 - [2026-11-06-closeout/round86-history-gates.md](2026-11-06-closeout/round86-history-gates.md)：模板one-shot已有第10/21轮门禁适用性核对，停止重复审计。
 - [2026-11-06-closeout/round87-file-tree-tracker.md](2026-11-06-closeout/round87-file-tree-tracker.md)：文件树load tracker四类真实状态与stale/pending/reset窄审计NO-GO。
 - [2026-11-06-closeout/round88-dependency-retirement.md](2026-11-06-closeout/round88-dependency-retirement.md)：feedback/workflow三条未消费直接依赖退休，编译验证及待交付差距。
+- [2026-11-06-closeout/round89-capsule-delivery.md](2026-11-06-closeout/round89-capsule-delivery.md)：第88轮完整Capsule交付与线程快照验收。
