@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Panel projection retirement](2026-11-06-closeout/panel-projection-retirement.md): dead context breakdown/workflow global timeline retired,41 deletions/61 tests/full Capsule and six Done unchanged.
+
 - [Notification presentation retirement](2026-11-06-closeout/notification-presentation-retirement.md): 245 pure deletions,135 tests, complete Capsule delivery and six Done unchanged.
 
 - [JSON/analytics/telemetry cleanup](2026-11-06-closeout/json-analytics-telemetry-cleanup.md): 346 net lines removed,221 tests, full Capsule and six Done unchanged; explicit bridge coverage limits.
