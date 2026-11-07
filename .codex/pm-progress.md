@@ -28,43 +28,18 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
-- id: `round27-renderer-model-audit`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/retire-duplicate-root-ids (read-only)
-  task_type: code_health_audit
-  depends_on: historical exclusion screening
-  files: new non-thread renderer display metadata/helper inventory
-  base_commit: `4cefdea86`
-  status: auditing
-  next_action: caller-complete GO/NO-GO before implementation
-  validation: source/whole-shape/export/tests inventory only
-  commit: none
-
-- id: `round27-api-authority-audit`
-  owner: `owner_dev_2`
-  checkout: source_workspace-dev-2
-  branch: refactor/network-amendment-authority (read-only)
-  task_type: code_health_audit
-  depends_on: historical exclusion screening
-  files: new session/config/extension non-execution metadata boundary
-  base_commit: `4cefdea86`
-  status: auditing
-  next_action: full duplicate authority or retirement evidence
-  validation: read-only inventory; preserve safety/recovery contracts
-  commit: none
-
-- id: `round27-auxiliary-audit`
+- id: `review-formatter-authority`
   owner: `owner_dev_3`
   checkout: source_workspace-dev-3
-  branch: refactor/mcp-exposure-authority (read-only)
-  task_type: code_health_audit
-  depends_on: historical exclusion screening
-  files: new auxiliary formatting/display metadata inventory
+  branch: refactor/review-formatter-authority
+  task_type: behavior_preserving_code_health
+  depends_on: fixed reviewer PASS before validation
+  files: app-server bespoke event handler/helpers, thread-service review_format
   base_commit: `4cefdea86`
-  status: auditing
-  next_action: caller-complete GO/NO-GO before implementation
-  validation: source/export/tests inventory only
+  status: implementing
+  next_action: delete complete duplicate renderer, reuse shared formatter
+  validation: pending exact-text cases and app-server debug build;
+    event Some/None placement and history-specific formatting remain unchanged
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`

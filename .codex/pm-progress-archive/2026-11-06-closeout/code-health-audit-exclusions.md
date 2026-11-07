@@ -523,3 +523,27 @@ duplicateRootThreadIds；后者未完成本轮退休验收，不列GO。
 五个具体新模块/边界全NO-GO，历史筛选与本轮新库存分开；三路始末tracked
 clean，历史untracked素材保留，无源码/测试/build/cache/reviewer动作。
 无新的稳定架构规则或用户偏好需要补写；不运行无关测试或重启。
+
+第二十七轮 schema viewer/extension prompt/review formatter（4cefdea86）：
+
+- JsonSchemaViewer新完整库存NO-GO：唯一生产入口RightPanel complete gate，
+  递归properties/items/composition/unknown facts全部有consumer；500节点/
+  12深度/单omission为真实有界展示。raw audit是独立审计contract，不能用
+  JSON替换结构化展示当去重。5直接tests及RightPanel相关仅阅读未跑。
+  已审config/editor/controller历史停止；TerminalOutputView因conversation
+  consumer越界停止筛选，不冒称完整库存。
+- extension-api PromptFragment/PromptSlot唯一持slot/text，ContextContributor
+  Vec→thread-service startup section放置有真实职责；examples与tests消费
+  policy/capabilities/contextual placement。HookPromptFragment持hook_run_id/
+  wire审计且无slot，不同shape，不能因TODO或名称相似合一。公开低引用
+  构造/variant不删；无重复authority，NO-GO。不扩大memory或hook执行域。
+- protocol num_format为唯一数字展示owner，separators生产live；SI入口仓内
+  仅tests但公开contract无退休证据，NO-GO。不inline wrapper凑数。
+- 仅晋升app-server完整重复render_review_output_text，复用thread-service
+  现有公开authority。PM逐项抽查trim/explanation/findings/fallback/join相同；
+  app-server None fallback常量仍live保持。thread-history explanation-only
+  有不同语义不合并。要求补共享formatter exact-text矩阵；不能把单测或
+  编译冒充Some/None event动态E2E。
+
+三路只读阶段tracked clean、旧素材保留，无源码/测试/build/cache/reviewer
+动作。唯一formatter簇另授权实现，其他两路idle。
