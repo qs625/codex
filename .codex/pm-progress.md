@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第118轮connector slug借用已由第119轮完整桌面Capsule安装生效。
-当前releasefcf0ecee，实际/候选source628435791；无待交付产品提交。
+当前releasefcf0ecee，实际/候选source628435791；第122轮已merge待批量交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -48,11 +48,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round119 installed; round120/121 archived
   files: skill-service-api/src/render.rs build_available_skills and model helper/direct callers
   base_commit: `68e7d9616`
-  status: harness_preparation
-  next_action: actual full-render harness and fixed review before baseline authorization.
-  validation: owner/fixed reviewer limited audit GO; single-file borrowed render
-    candidate, public owned helper/index consumer retained. No measurement yet.
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule with next low-risk tranche.
+  validation: independent actual harness/product PASS,20 full render paths preserve
+    output/metrics/INFO; eligible cases alloc/request bytes reduced, empty unchanged.
+    Render19/ThreadStart3 tests, skill lib check/app debug PASS. Synthetic only.
+  commit: `59175d3bba05bd641a7c7c3d11290ffd4b58acba` (Git merged)
+  pending_capsule_delivery: true; actual installed source `628435791` predates change
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
