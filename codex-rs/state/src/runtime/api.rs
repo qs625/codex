@@ -44,27 +44,6 @@ use state_api::ThreadsPage;
 use std::path::Path;
 use std::path::PathBuf;
 
-fn stage1_output_from_state(value: crate::Stage1Output) -> Stage1Output {
-    Stage1Output {
-        thread_id: value.thread_id,
-        rollout_path: value.rollout_path,
-        source_updated_at: value.source_updated_at,
-        raw_memory: value.raw_memory,
-        rollout_summary: value.rollout_summary,
-        rollout_slug: value.rollout_slug,
-        cwd: value.cwd,
-        git_branch: value.git_branch,
-        generated_at: value.generated_at,
-    }
-}
-
-fn stage1_job_claim_from_state(value: crate::Stage1JobClaim) -> Stage1JobClaim {
-    Stage1JobClaim {
-        thread: value.thread,
-        ownership_token: value.ownership_token,
-    }
-}
-
 fn phase2_job_claim_outcome_from_state(
     value: crate::Phase2JobClaimOutcome,
 ) -> Phase2JobClaimOutcome {
@@ -593,12 +572,6 @@ impl MemoryStateRuntime for StateRuntime {
                 },
             )
             .await
-            .map(|claims| {
-                claims
-                    .into_iter()
-                    .map(stage1_job_claim_from_state)
-                    .collect()
-            })
         })
     }
 
@@ -661,9 +634,7 @@ impl MemoryStateRuntime for StateRuntime {
         max_unused_days: i64,
     ) -> StateApiFuture<'_, Vec<Stage1Output>> {
         Box::pin(async move {
-            StateRuntime::get_phase2_input_selection(self, max_raw_memories, max_unused_days)
-                .await
-                .map(|outputs| outputs.into_iter().map(stage1_output_from_state).collect())
+            StateRuntime::get_phase2_input_selection(self, max_raw_memories, max_unused_days).await
         })
     }
 
@@ -720,26 +691,11 @@ impl MemoryStateRuntime for StateRuntime {
         selected_outputs: &'a [Stage1Output],
     ) -> StateApiFuture<'a, bool> {
         Box::pin(async move {
-            let selected_outputs = selected_outputs
-                .iter()
-                .cloned()
-                .map(|output| crate::Stage1Output {
-                    thread_id: output.thread_id,
-                    rollout_path: output.rollout_path,
-                    source_updated_at: output.source_updated_at,
-                    raw_memory: output.raw_memory,
-                    rollout_summary: output.rollout_summary,
-                    rollout_slug: output.rollout_slug,
-                    cwd: output.cwd,
-                    git_branch: output.git_branch,
-                    generated_at: output.generated_at,
-                })
-                .collect::<Vec<_>>();
             StateRuntime::mark_global_phase2_job_succeeded(
                 self,
                 ownership_token,
                 completion_watermark,
-                selected_outputs.as_slice(),
+                selected_outputs,
             )
             .await
         })

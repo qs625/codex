@@ -6,21 +6,8 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 use std::path::PathBuf;
 
-use super::ThreadMetadata;
-
-/// Stored stage-1 memory extraction output for a single thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stage1Output {
-    pub thread_id: ThreadId,
-    pub rollout_path: PathBuf,
-    pub source_updated_at: DateTime<Utc>,
-    pub raw_memory: String,
-    pub rollout_summary: String,
-    pub rollout_slug: Option<String>,
-    pub cwd: PathBuf,
-    pub git_branch: Option<String>,
-    pub generated_at: DateTime<Utc>,
-}
+pub use state_api::Stage1JobClaim;
+pub use state_api::Stage1Output;
 
 #[derive(Debug)]
 pub(crate) struct Stage1OutputRow {
@@ -89,13 +76,6 @@ pub enum Stage1JobClaimOutcome {
     SkippedRetryExhausted,
 }
 
-/// Claimed stage-1 job with thread metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stage1JobClaim {
-    pub thread: ThreadMetadata,
-    pub ownership_token: String,
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct Stage1StartupClaimParams<'a> {
     pub scan_limit: usize,
@@ -121,4 +101,19 @@ pub enum Phase2JobClaimOutcome {
     SkippedCooldown,
     /// Another worker currently owns a fresh global consolidation lease.
     SkippedRunning,
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn stage1_models_public_paths_share_type_identity() {
+        fn output(value: crate::Stage1Output) -> state_api::Stage1Output {
+            value
+        }
+        fn claim(value: crate::Stage1JobClaim) -> state_api::Stage1JobClaim {
+            value
+        }
+
+        let _ = (output, claim);
+    }
 }
