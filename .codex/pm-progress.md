@@ -43,6 +43,48 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round153-skill-api-discovery`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: bounded_api_ownership_audit
+  depends_on: round152 installed
+  files: skill-service-api metadata/config DTO local closure
+  base_commit: `72d5729ea`
+  status: auditing
+  next_action: prove net concept retirement against complete history, avoiding
+    retained eligibility/render and plugin-root responsibilities.
+  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
+  commit: none
+
+- id: `round154-rollout-trace-api-discovery`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: bounded_api_ownership_audit
+  depends_on: round152 installed
+  files: rollout-trace-api convenience/constructor local closure
+  base_commit: `72d5729ea`
+  status: auditing
+  next_action: prove complete consumer closure and historical gates; preserve
+    real sampling/diagnostics/recovery and retired dependency boundaries.
+  validation: read-only; fixed reviewer challenge; no Cargo/source/cache changes.
+  commit: none
+
+- id: `round155-history-api-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only
+  task_type: bounded_api_ownership_audit
+  depends_on: round152 installed
+  files: thread-history other convenience API or local projection
+  base_commit: `72d5729ea`
+  status: auditing
+  next_action: identify distinct evidence-backed retirement, preserving two
+    builders and history/replay ownership; do not reopen Round151.
+  validation: read-only, fixed reviewer challenge; no Cargo/source/cache changes.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
