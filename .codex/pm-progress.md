@@ -32,6 +32,21 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round79-request-convenience-audit`
+  owner: `owner_dev`; PM adjudication
+  checkout: dev1
+  branch: current idle branch; read-only
+  task_type: bounded_code_health_audit
+  depends_on: none
+  files: client-types request-body convenience methods and direct consumers
+  base_commit: `be4f385b3a8f0fd6d20bc1629647d56aee25cb59`
+  status: auditing
+  next_action: prove complete unused capability benefit; exclude prior TRACE
+    single-serialization/preparation/observer performance closure.
+  validation: full archive preflight located performance185; no Rust/edit/reviewer
+    before GO. Preserve wire/errors/signing/timing.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
