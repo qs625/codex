@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第110轮JSON输出恒定状态清理已由第111轮完整Capsule安装生效。
-当前releasec0f028ad，实际/候选source5867ba2fb，无待交付源码或在途restart。
+当前releasec0f028ad，实际/候选source5867ba2fb；第112轮已merge待批量交付。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -43,20 +43,21 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round112-code-mode-text-copy-audit`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: fixed dev2; read-only
+  branch: perf/round112-borrow-code-mode-content
   task_type: bounded_allocation_audit
   depends_on: round111 installed
   files: tool-types/src/tool_output.rs::content_items_to_code_mode_result
   base_commit: `c6bc8a547`
-  status: implementing
-  next_action: two clone-to-borrow changes and helper/default-trait contract tests;
-    actual Final PASS before same-harness after, focused tests/API check/app debug.
-  validation: harness actual Final PASS before baseline exit0; System/dev/100
-    calls, retained allocation counts300/500/400, empty/filtered0. Same SHA/
-    toolchain/profile for after. Owner/reviewer audit GO; dynamic multi-content/single-image
+  status: pending_capsule_delivery
+  next_action: batch complete canonical Capsule with next low-risk tranche.
+  validation: harness review before baseline, actual product review before after;
+    same System/dev/100 calls retained alloc300/500/400→200/200/200,
+    empty/filtered0, output hashes equal. Tests4/4/API check/app debug PASS.
+    Owner/reviewer audit GO; dynamic multi-content/single-image
     default-trait path, single text bypasses helper. Synthetic helper allocation
     only; preserve filtering/order/newline/JSON, upstream clone and final owned join.
-  commit: none
+  commit: `641379e8d164e2d151a0cbb93d3423cfd55c3999` (Git merged)
+  pending_capsule_delivery: true; installed source remains `5867ba2fb`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
