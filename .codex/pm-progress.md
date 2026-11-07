@@ -29,6 +29,20 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Active Queue
 
+- id: `round67-api-boundary-audit`
+  owner: `owner_dev`, `owner_dev_2`, `owner_dev_3`
+  checkout: fixed dev1/dev2/dev3
+  branch: existing owner branches
+  task_type: code_health_audit
+  depends_on: none
+  files: feedback/metrics API; rollout/trace API; code-mode/extension API adapters
+  base_commit: `044817f7e`
+  status: parallel_read_only_audit
+  next_action: inventory complete duplicate/unused closures before candidate approval;
+    preserve upload, persistence/recovery, extension execution and permission gates.
+  validation: actual caller/reexport/test wiring evidence; no runtime checks in audit
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
