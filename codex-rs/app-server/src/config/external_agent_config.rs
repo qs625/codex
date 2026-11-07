@@ -9,6 +9,7 @@ use codex_external_agent_migration::import_hooks;
 use codex_external_agent_migration::import_subagents;
 use codex_external_agent_migration::missing_command_names;
 use codex_external_agent_migration::missing_subagent_names;
+use codex_external_agent_migration::rewrite_external_agent_terms;
 use codex_external_agent_sessions::ExternalAgentSessionMigration;
 use codex_external_agent_sessions::detect_recent_sessions;
 use plugin_service::PluginInstallRequest;
@@ -1384,67 +1385,6 @@ fn rewrite_and_copy_text_file(source: &Path, target: &Path) -> io::Result<()> {
     let source_contents = fs::read_to_string(source)?;
     let rewritten = rewrite_external_agent_terms(&source_contents);
     fs::write(target, rewritten)
-}
-
-fn rewrite_external_agent_terms(content: &str) -> String {
-    let mut rewritten = replace_case_insensitive_with_boundaries(
-        content,
-        &EXTERNAL_AGENT_CONFIG_MD.to_ascii_lowercase(),
-        "AGENTS.md",
-    );
-    for from in [
-        "claude code",
-        "claude-code",
-        "claude_code",
-        "claudecode",
-        "claude",
-    ] {
-        rewritten = replace_case_insensitive_with_boundaries(&rewritten, from, "Codex");
-    }
-    rewritten
-}
-
-fn replace_case_insensitive_with_boundaries(
-    input: &str,
-    needle: &str,
-    replacement: &str,
-) -> String {
-    let needle_lower = needle.to_ascii_lowercase();
-    if needle_lower.is_empty() {
-        return input.to_string();
-    }
-
-    let haystack_lower = input.to_ascii_lowercase();
-    let bytes = input.as_bytes();
-    let mut output = String::with_capacity(input.len());
-    let mut last_emitted = 0usize;
-    let mut search_start = 0usize;
-
-    while let Some(relative_pos) = haystack_lower[search_start..].find(&needle_lower) {
-        let start = search_start + relative_pos;
-        let end = start + needle_lower.len();
-        let boundary_before = start == 0 || !is_word_byte(bytes[start - 1]);
-        let boundary_after = end == bytes.len() || !is_word_byte(bytes[end]);
-
-        if boundary_before && boundary_after {
-            output.push_str(&input[last_emitted..start]);
-            output.push_str(replacement);
-            last_emitted = end;
-        }
-
-        search_start = start + 1;
-    }
-
-    if last_emitted == 0 {
-        return input.to_string();
-    }
-
-    output.push_str(&input[last_emitted..]);
-    output
-}
-
-fn is_word_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 fn build_config_from_external(settings: &JsonValue) -> io::Result<TomlValue> {
