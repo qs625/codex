@@ -3,9 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第60轮完整Capsule交付已收口，当前无在途restart。
-第61/62轮connector包装与plugin discovery重复型已merge，合计净减76行，
-19tests及两app debug通过；第63轮完整Capsule交付中。
+第63轮完整Capsule交付已收口，当前无待交付源码或在途restart。
+第61/62轮connector包装与plugin discovery重复型合计净减76行，
+19tests及两app debug通过，完整安装289a3401。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -17,33 +17,17 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule e824211a, source 7d1f80a17.
+remain included in complete signed Capsule 289a3401, source 8a894f964.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548600, Launcher 22263,
-payload 85022, app-server 85035, diagnostic field absent.
-Round59 unused API/path/constructor retirements are installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round59-unused-boundaries.md`.
+counts exactly. Active /self resumes. Control 548603, Launcher 22263,
+payload 91844, app-server 91856, diagnostic field absent.
+Round61/62 connector wrappers and discovery type are installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round62-boundary-audit.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `round63-discovery-capsule-delivery`
-  owner: PM
-  checkout: canonical main
-  branch: main
-  task_type: installed_delivery
-  depends_on: round61/62 merged and validated
-  files: MCP connector wrappers and plugin discovery shared type
-  base_commit: `7cf5a1d77`
-  status: merged_preparing_complete_capsule
-  next_action: build complete Capsule then baseline/restart/installed verification;
-    currently installed e824211a/source7d1f80a17.
-  validation: fixed reviews PASS; 19tests/two app debug PASS; initial fmt baseline
-    import failure reproduced, reorder_imports=false check PASS without edits.
-  commit: `3c22561122f0ca423c8bb0b471050a5dec04c801`,
-    `7124c2d17876f3e0cf814aef10dec38ecbc72fbb`; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

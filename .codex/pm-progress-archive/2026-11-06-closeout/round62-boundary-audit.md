@@ -53,3 +53,27 @@ git diff --check PASS；df42→40→38GiB，无Cargo失败/重跑/扩suite/cache
 future-incompat warnings保留。13独立tests非网络/OAuth/安装恢复E2E。
 稳定ownership规则写project-understanding，无新偏好，agent规则无需变动。
 与round61共同进入第63轮完整Capsule交付，安装证据待收。
+
+## 第63轮完整安装交付（2026-11-07）
+
+上述待交付状态已收口。canonical source
+`8a894f964f820a9e97539caa2fba2982ecc77cf6`完整producer成功，
+release `sha256:289a340196de4d081e5bb3ef3030ec6f3717b6b169a4825244c28c9d03eff5b2`
+已installed-effective，包含round61与62，合计diff净减76行。
+候选及实际artifact deep/strict codesign、manifest与entrypoint均PASS；
+actual capsule.json严格等候选manifest，app-server SHA256匹配：
+`712174acc6397f9aa1ceae0eb89617e48f6e04452f0addfdcf16f9437646f6e0`。
+
+一次完整restart后control548603，selected.capsule==externalCurrent，
+directChild release一致；Launcher22263→payload91844→app-server91856，
+实际进程路径来自所选artifact，lastDiagnostic字段缺席，active /self恢复。
+六Done基线在owner/reviewer全部收尾回合后采，重启前后完整snapshot
+严格相等（包括final状态、model与typed事件计数）。
+task_started依次136/41/159/69/137/55，user_message1/1/1/1/3/1，
+turn_aborted全0；基线后未唤醒六线程，未重复19tests。
+
+证据均为`/tmp/morpheus-round63-`前缀：build.log、capsule.json、
+before.json、after.json、control.json、processes.txt。
+构建期间df约38GiB，无cache清理/hydrate；signed outer bundle未改。
+progress已移除round61/62待交付项。稳定Launcher历史诊断仍独立阻塞，
+不称本次解决；Capsule不含独立CLI，不冒称CLI安装或OAuth/恢复全链覆盖。

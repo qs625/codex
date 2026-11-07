@@ -49,3 +49,7 @@ fallback、hooks runtime真实执行与started/completed events和context发布�
 emit_tool_read_metric另有真实metric分类与exec resolver职责，本轮不扩。
 无源码/API改动，不修hook接线；未来重开先确定产品contract，再要求
 pre/post/direct/nested dispatch及事件/context端到端证据。
+
+第63轮已随round62完成完整Capsule安装289a3401/source8a894f964；
+本项pending_capsule_delivery已解除。签名/hash/manifest/进程链及
+六Done严格不变证据见同目录round62-boundary-audit.md第63轮交付段。
