@@ -44,32 +44,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round149-plugin-skill-projection-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current branch, read-only
-  task_type: bounded_code_health_audit
-  depends_on: round145 installed, round147 test-only merged
-  files: plugin/skill config results or DTO local closure, to be selected
-  base_commit: `4cb6930ec`
-  status: auditing
-  next_action: prove duplicate authority or complete API retirement against
-    full historical gates; fixed reviewer candidate challenge.
-  validation: no source/Cargo/cache edits authorized; preserve assets.
-  commit: none
-
 - id: `round151-protocol-history-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: bounded_code_health_audit
+  branch: refactor/round151-retire-turn-position
+  task_type: unused_public_convenience_api_retirement
   depends_on: round145 installed, round147 test-only merged
-  files: app-server-protocol/thread-history local projection or API
-  base_commit: `4cb6930ec`
-  status: auditing
-  next_action: prove net conceptual deletion; preserve distinct wire/display
-    contracts and already retired boundaries; fixed reviewer challenge.
-  validation: read-only, no source/Cargo/cache edits authorized.
+  files: thread-history/src/lib.rs and app-server-protocol/protocol/thread_history.rs
+  base_commit: `20bcb7584`
+  status: implementing
+  next_action: delete only two unused active_turn_position methods/docs;
+    preserve identity, snapshot, builders and usage position fallback.
+  validation: owner/reviewer candidate GO, PM accepts public Rust source cost.
+    Actual review before exact identity test, protocol all-target check/app debug.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
