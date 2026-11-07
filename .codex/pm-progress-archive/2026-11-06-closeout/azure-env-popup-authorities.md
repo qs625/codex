@@ -50,7 +50,17 @@ CLI仅env分支构建验证，不含dev3 common merge，不称整体CLI安装。
 
 三项合计41独立tests（5+4+32），生产净减70行；相关model check、
 app debug、TUI check及CLI debug通过，无已批准必需矩阵遗留。
-低风险Azure backend去重pending_capsule_delivery；TUI两项source integrated/
-各自build或check验证，桌面Capsule不安装独立CLI。当前installed仍
-225f5ddb/source24564f034，没有本批安装或重启声明。归档与三个idle
-checkout同步由PM直接完成。无新用户偏好，agent规则无需变更。
+TUI两项source integrated/各自build或check验证，桌面Capsule不安装独立CLI。
+归档与三个idle checkout同步由PM直接完成。无新用户偏好，agent规则无需变更。
+
+完整canonical producer PASS，source48e1869b810ba223303f39f376c1ab51c1796cb9，
+release sha256:ceb19d1db45aa58188cbc1f7e28bc73ad859d6135262c368ede00527269214d0。
+候选与实际deep strict codesign/entrypoint/manifest app-server hash PASS：
+5a77b0f4952a441d6eab925f87a0bd983fed84430c2510460c584af0b26a73b6。
+一次request_runtime_restart返回aborted为交接，/self已恢复；
+control548585，Launcher22263→payload37605→app-server37633，actual paths/
+selected/externalCurrent均ceb19d1d，control无诊断字段。六Done完整snapshot
+及task/input/abort counts前后严格相等。原测试日志复核41PASS，无需因
+重启重跑。证据/tmp/morpheus-round41-{capsule,before,after,control}.json
+与processes.txt。Azure desktop installed-effective，无pending桌面交付；
+独立CLI未安装，不将Capsule含TUI源码冒充CLI安装。

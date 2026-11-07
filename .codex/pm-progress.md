@@ -4,7 +4,7 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第四十一轮Azure/env/popup已merge，41独立tests及相关checks/debug通过；
-Azure低风险backend去重待下一批完整Capsule，installed仍225f5ddb。
+Azure backend去重已完整Capsule安装ceb19d1d，无pending桌面交付。
 TUI两项仅source/build或check验证，全文证据见azure-env-popup-authorities归档。
 duplicate-root ID死投影已完成完整Capsule安装。
 Review formatter去重已完成完整Capsule安装。
@@ -27,29 +27,16 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule 225f5ddb, source 24564f034.
+remain included in complete signed Capsule ceb19d1d, source 48e1869b8.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control 548582, Launcher 22263,
-payload 30615, app-server 30625, diagnostic field absent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/skill-dependencies-authority.md`.
+counts exactly. Active /self resumes. Control 548585, Launcher 22263,
+payload 37605, app-server 37633, diagnostic field absent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/azure-env-popup-authorities.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Active Queue
-
-- id: `azure-provider-predicate`
-  owner: `owner_dev`
-  checkout: source_workspace-dev
-  branch: refactor/azure-provider-predicate
-  task_type: behavior_preserving_code_health
-  depends_on: fixed review PASS then PM Cargo window
-  files: model-service-api provider_info/provider_transport
-  base_commit: `d990b6303`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk cleanup in complete Capsule
-  validation: fixed Final PASS; 5tests, model check/app debug PASS; fmt baseline retained
-  commit: `485a6bc3e` merged; pending_capsule_delivery
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
