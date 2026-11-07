@@ -46,3 +46,7 @@ target7832060→7879640KiB. Tests/check no warnings; build retains linker
 __eh_frame and proc-macro-error2 future warnings. No fmt/hydrate/cache/release/CLI.
 Tracked/untracked clean after commit; final reviewer verified evidence/bytes.
 Low-risk source merge pending_capsule_delivery, not installed-effective.
+
+Subsequent Round160 separately restores two protocol active-current snapshot
+tests and executes them; this supplements rather than retroactively changes
+Round159's original corrected coverage limits.

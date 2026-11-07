@@ -35,7 +35,7 @@ All three idle dev Cargo targets cleaned with explicit target-dir; source and
 historical assets preserved,canonical target and installed/rollback/candidate
 Capsules untouched. Dev2 rebuilt debug cold for round98; dev3 rebuilt native
 debug0 check/app target in round139, grew to ~7.47GiB after round151.
-Dev1 rebuilt native debug0/testdebug0 in round143 (~5.71GiB);
+Dev1 rebuilt native debug0/testdebug0 in round143, grew to ~9.63GiB in round160;
 round135 temporary measurement target/evidence retained separately.
 Git ff does not restore caches.
 Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
@@ -57,22 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
     pass. Protocol orphan-test claim corrected before Cargo; snapshot direct
     coverage gap remains. Public Rust/layout costs accepted; full evidence archived.
   commit: `c8f90e341425488d3a11475151a84548f39298cc`
-
-- id: `round160-protocol-history-orphan-test-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: test/round160-protocol-active-snapshot
-  task_type: restore_unique_protocol_regression_wiring
-  depends_on: round159 source merge
-  files: protocol/thread_history/tests/turn_state.rs and tests/thread_and_turn.rs
-  base_commit: `94d9c810e`
-  status: implementing
-  next_action: move only two active-snapshot tests into connected protocol module,
-    preserve all assertions/expected and other95 orphan tests.
-  validation: owner/reviewer candidate GO; actual review before two exact tests,
-    connected history15 group, protocol all-target check/app debug.
-    Scope imports only as required; no production/whole-directory wiring changes.
-  commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
