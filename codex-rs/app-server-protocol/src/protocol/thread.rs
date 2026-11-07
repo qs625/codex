@@ -76,38 +76,25 @@ pub struct DynamicToolSpec {
     pub defer_loading: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DynamicToolSpecDe {
-    namespace: Option<String>,
-    name: String,
-    description: String,
-    input_schema: JsonValue,
-    defer_loading: Option<bool>,
-    expose_to_context: Option<bool>,
-}
-
 impl<'de> Deserialize<'de> for DynamicToolSpec {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let DynamicToolSpecDe {
+        let protocol::dynamic_tools::DynamicToolSpec {
             namespace,
             name,
             description,
             input_schema,
             defer_loading,
-            expose_to_context,
-        } = DynamicToolSpecDe::deserialize(deserializer)?;
+        } = protocol::dynamic_tools::DynamicToolSpec::deserialize(deserializer)?;
 
         Ok(Self {
             namespace,
             name,
             description,
             input_schema,
-            defer_loading: defer_loading
-                .unwrap_or_else(|| expose_to_context.map(|visible| !visible).unwrap_or(false)),
+            defer_loading,
         })
     }
 }
