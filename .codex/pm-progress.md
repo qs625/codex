@@ -61,16 +61,17 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round160-protocol-history-orphan-test-audit`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current branch, read-only audit
-  task_type: test_wiring_evidence_audit
+  branch: test/round160-protocol-active-snapshot
+  task_type: restore_unique_protocol_regression_wiring
   depends_on: round159 source merge
-  files: protocol/thread_history/tests and actual protocol root wiring
-  base_commit: `0e18805a01c9df9dcf0a420d4109d7fe08002d53`
-  status: auditing
-  next_action: distinguish duplicate test copies from unique protocol assertions;
-    require complete actual root reachability before proposing restore/delete.
-  validation: no implementation or Cargo authorized; do not connect all orphan
-    tests blindly or count thread-history coverage as protocol parity.
+  files: protocol/thread_history/tests/turn_state.rs and tests/thread_and_turn.rs
+  base_commit: `94d9c810e`
+  status: implementing
+  next_action: move only two active-snapshot tests into connected protocol module,
+    preserve all assertions/expected and other95 orphan tests.
+  validation: owner/reviewer candidate GO; actual review before two exact tests,
+    connected history15 group, protocol all-target check/app debug.
+    Scope imports only as required; no production/whole-directory wiring changes.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
