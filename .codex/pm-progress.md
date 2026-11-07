@@ -40,6 +40,19 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round118-connector-slug-allocation`
+  owner: owner_dev_2
+  checkout: source_workspace-dev-2
+  branch: perf/round118-connector-slug-borrow
+  task_type: bounded_allocation_audit
+  depends_on: round115 installed; round116/117 archived
+  files: connectors-api/src/metadata.rs::connector_mention_slug and direct callers
+  base_commit: `80799d070`
+  status: auditing
+  next_action: full history/caller gate and fixed review; prepare measured baseline proposal.
+  validation: pending; preserve exact slug algorithm and public display-label API.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
