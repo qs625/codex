@@ -66,14 +66,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round186 installed-effective
   files: codex-rs/skill-service-api/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `9dc204173`
-  status: implementation_authorized
-  next_action: remove two unused dependency lines; fixed actual review before
-    serial locked lib/all-target checks and app-server debug build.
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule build/restart and installed verification.
   validation: full 13rs/74 live attrs and history inventory; fixed candidate GO.
     Lower DTO owners retain real serde derives; PM accepts unused default request
     narrowing, not global feature equivalence. Bazel targets derive Cargo deps;
     no dynamic Bazel validation claimed.
-  commit: none
+  commit: `b4fea81031c5ba4bca06de3d17ed5df672c39c60` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

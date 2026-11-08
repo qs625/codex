@@ -51,6 +51,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- skill-service-api无consumer的serde[derive]直接请求已退；SkillInterface、SkillDependencies/ToolDependency及raw config序列化仍归plugin-service-api/protocol/config-types，保serde_json与真实lower边。接受默认请求收窄，不推全features/仓外等价或性能；74 live attrs仅编译，Bazel有真实派生target但未动态验证。
 - approval-service无consumer的command-service-api直接边已退，旧create_exec_approval_requirement在84780e92c0已移除；真实审批DTO/hooks/network authority仍归既有owner，不恢复遗留edge。接受默认传递请求收窄，非全features等价/包消失/性能；七live测试仅编译，check/debug非审批恢复安全E2E。
 - command-service-api无consumer的file-system/hooks-api/session-telemetry-api三直接边已退；FS context/executor、真实hook决策/runtime及SharedSessionTelemetry保既有lower owners，HookToolName来自thread-service-api。默认请求收窄非全features等价/包消失/性能；局部check/debug非FS/hooks/telemetry/恢复E2E，不据此退休真实类型或边。
 - code-mode无consumer的serde[derive]直接依赖已退，serde_json及API/protocol真实derive/V8状态机保持。sandbox check在改后及exact HEAD baseline均因v8 146.4.0 ptrcomp_sandbox aarch64库URL404前置失败，非PASS/源码编译证明；默认check/debug可受限验收，不把默认Capsule交付称sandbox构建/安全验证，既有缺口未修。

@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round187 skill API serde](2026-11-06-closeout/round187-skill-api-serde.md): retire unused direct request; lower serialization owners preserved.
+
 - [Round186 approval command API](2026-11-06-closeout/round186-approval-command-api.md): retire unused edge left after old approval adapter removal; true approval/network/hook boundaries retained.
 
 - [Round185 command API dependencies](2026-11-06-closeout/round185-command-api-dependencies.md): retire three unused direct requests; real FS/hooks/telemetry owners retained.
