@@ -147,7 +147,7 @@ impl PendingServerRequests {
         let mut requests = entries
             .values()
             .filter_map(|entry| {
-                (entry.thread_id == Some(thread_id)).then_some(entry.request.clone())
+                (entry.thread_id == Some(thread_id)).then(|| entry.request.clone())
             })
             .collect::<Vec<_>>();
         requests.sort_by(|left, right| left.id().cmp(right.id()));
@@ -159,7 +159,7 @@ impl PendingServerRequests {
         let request_ids = entries
             .iter()
             .filter_map(|(request_id, entry)| {
-                (entry.thread_id == Some(thread_id)).then_some(request_id.clone())
+                (entry.thread_id == Some(thread_id)).then(|| request_id.clone())
             })
             .collect::<Vec<_>>();
 
