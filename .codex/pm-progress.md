@@ -62,10 +62,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: isolated reproduction and fixed candidate review
   files: native followup/resume routing, agent-directory path identity (TBD)
   base_commit: `8ed6c25b0`
-  status: isolated_reproduction_authorized
-  next_action: fixed-review test-only cold+retained sameID fixture, reproduce old
-    error before edit; then minimal registered identity/count RAII reuse before
-    spawn planning, actual review before Rust, focused recovery matrix/appdebug.
+  status: reproduced_implementation_authorized
+  next_action: minimal registered identity/count RAII reuse before spawn planning,
+    actual review before Rust, focused recovery matrix/appdebug.
     Preserve final parent/unavailable/conflict gates and failure metadata.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
@@ -73,7 +72,11 @@ Evidence: archive round97-disk-and-candidate.md.
     PM followup to original Completed dev3 succeeds after R205 restart, active
     Confucius confirmed; possible live/cold distinction. Source shows cold resume
     always spawn/path-reserves occupied registration, candidate conditional
-    reviewer PASS; actual root cause still unproven. No real reviewer mutation.
+    reviewer PASS. Correct exact test agent::control::tests::completed_native_
+    cold_followup_reuses_retained_registration executes1, exit101 at resolve
+    precise AlreadyExists after DB/Completed/cold/retained assertions. Initial
+    wrong module filter exit0/0tests retained, not validation. Isolated bug proven,
+    actual reviewer runtime state remains unproven. No real reviewer mutation.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
