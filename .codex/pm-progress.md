@@ -64,6 +64,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round195-connector-placeholder-ownership`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round195-connector-placeholder
+  task_type: measured_allocation_optimization
+  depends_on: round194 merged
+  files: codex-rs/connectors-api/src/merge.rs constructor and callers inventory
+  base_commit: `14ef0c283`
+  status: auditing
+  next_action: history/current ownership and fixed candidate review; propose
+    same-method actual helper allocation measurement before edits.
+  validation: owned ID currently cloned into temporary name and both final fields;
+    preserve URL generation/placeholder canonical replacement/all AppInfo facts.
+  commit: none
+
 - id: `round194-mcp-server-dependency-boundary`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
