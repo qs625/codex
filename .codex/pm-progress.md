@@ -4,7 +4,8 @@
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第173/174轮analytics无用指纹计算及整config clone已退休并安装交付。
-当前release9a5c2038，实际/候选source094925fe9，无待交付产品内容。
+第176轮exec-server私有process facade及严格重复测试已退休并交付。
+当前release83b10d0a，实际/候选source5689ba6e9，无待交付产品内容。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,14 +18,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule9a5c2038, actual source094925fe9.
+remain included in complete signed Capsule83b10d0a, actual source5689ba6e9.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548714, Launcher22263, payload23982, app-server23992.
+Control548717, Launcher22263, payload30838, app-server30846.
 New-release lastDiagnostic null; old same-release shell issue not repaired.
 Candidate/actual manifest equal including source metadata.
-Signature,entrypoint and binary hash PASS. Round174 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round174-borrow-analytics-config.md`.
+Signature,entrypoint and binary hash PASS. Round176 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round176-private-process-facade.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -33,6 +34,8 @@ separately below. Full evidence, migration history and isolated test limitations
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
 actual measurements reused native crate target, no hydration.
+Round176 dev3 reused debug23G and required tests grew artifacts; free76→70GiB,
+no hydration/clean. These are timestamped observations, not current quotas.
 
 Round97 user-prioritized disk cleanup completed,available about144GiB.
 All three idle dev Cargo targets cleaned with explicit target-dir; source and
@@ -46,22 +49,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round176-exec-process-facade-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round176-retire-private-process-facade
-  task_type: bounded_private_facade_retirement
-  depends_on: round174 installed
-  files: exec-server/src/process.rs, lib.rs, client.rs, local_process.rs
-  base_commit: `f4b2f26f1`
-  status: merged_pending_capsule_delivery
-  next_action: canonical full Capsule build/restart and installed verification.
-  validation: fixed reviewer actual PASS; API replay/concrete seq exact tests
-    each1 passed, locked all-target check and app-server debug build exit0.
-    Four files+5/-60, public paths/API test retained; concrete duplicate test-1.
-    Logs /tmp/round176-dev3-{api-test,check,client-test,build}.log.
-  commit: `024d799d9f3c1606e0d8b0311413b375536cc8ac` (ff merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
