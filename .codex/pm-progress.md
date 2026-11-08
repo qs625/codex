@@ -83,11 +83,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: R200 merged; fixed reviewer candidate gate
   files: codex-rs/agent-runtime/src/registry.rs four eager key filters
   base_commit: `7b5cc3bea`
-  status: paused_for_user_priority
-  pending_sync_from_main: R202 diagnosis docs; preserve owned test-only dirty
+  status: baseline_measurement_resumed
+  pending_sync_from_main: R202 installed main f4929e34e; preserve owned test-only dirty
     harness/wiring until resumed or archived, then immediately synchronize.
-  next_action: preserve dev1 harness and four-line test-only wiring; resume only
-    after R202 priority investigation. No baseline or product edit executed.
+  next_action: R202/R200 installed; authorized resume original bounded tranche.
+    Recheck unchanged harness, actual baseline first, then minimal product edit
+    and actual independent review before Rust; A/B/focused/debug/final gates.
   validation: initial full archive/exclusions search found no dedicated false-key
     clone NO-GO; all prior canonical-path/lifecycle fixes remain binding.
     Fixed reviewer stage1/harness PASS; harness5df9545a, no Rust execution.
