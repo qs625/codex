@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round211-agent-message-text-ownership`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: existing idle branch (read-only discovery)
+  task_type: ownership_allocation_discovery
+  depends_on: full history screening and fixed reviewer challenge
+  files: turn-items/src/response_item_policy.rs local text projection
+  base_commit: `ad5665d52`
+  status: read_only_audit_in_progress
+  next_action: prove or reject single-text borrowed projection before finalized
+    citation/plan parsing; no edits/Rust, preserve facts-owned result.
+  validation: real caller/types/Drop and complete message/citation/plan/facts
+    oracle proposal; do not reopen R34 ContentItem domain projection.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
