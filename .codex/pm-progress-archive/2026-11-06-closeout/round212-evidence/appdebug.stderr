@@ -1,0 +1,15 @@
+   Compiling codex-turn-items v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/turn-items)
+   Compiling hooks v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/hooks)
+   Compiling command-service v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/command-service)
+   Compiling codex-external-agent-migration v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/external-agent-migration)
+   Compiling codex-arg0 v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/arg0)
+   Compiling thread-service v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/thread-service)
+   Compiling app-server v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/app-server)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `app-server` (bin "app-server") generated 1 warning
+    Finished `dev` profile [unoptimized] target(s) in 39.49s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`

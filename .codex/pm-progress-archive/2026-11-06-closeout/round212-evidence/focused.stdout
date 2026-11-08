@@ -1,0 +1,20 @@
+
+running 15 tests
+test tests::parses_agent_message ... ok
+test tests::parses_assistant_message_input_text_for_backward_compatibility ... ok
+test tests::parses_event_command_event_as_distinct_turn_item ... ok
+test tests::parses_event_command_event_without_id_using_stable_event_id ... ok
+test tests::parses_hook_prompt_and_hides_other_contextual_fragments ... ok
+test tests::parses_hook_prompt_message_as_distinct_turn_item ... ok
+test tests::parses_partial_web_search_call_without_action_as_other ... ok
+test tests::parses_reasoning_including_raw_content ... ok
+test tests::parses_reasoning_summary_and_raw_content ... ok
+test tests::parses_typed_event_driven_tool_as_typed_turn_item ... ok
+test tests::parses_typed_inter_agent_item_as_typed_turn_item ... ok
+test tests::parses_user_message_with_text_and_two_images ... ok
+test tests::parses_web_search_call ... ok
+test tests::parses_web_search_find_in_page_call ... ok
+test tests::parses_web_search_open_page_call ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 39 filtered out; finished in 0.00s
+

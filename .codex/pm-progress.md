@@ -62,30 +62,32 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev`
   branch: perf/round212-search-detail-borrow
   task_type: ownership_allocation_optimization
-  depends_on: runner/harness review and successful baseline
+  depends_on: none
   files: turn-items/src/lib.rs private search_action_detail
   base_commit: `ecd61bcc9`
-  status: authorized_baseline_and_implementation
-  next_action: fixed review runner/oracle, baseline, minimal product review,
-    after/focused/appdebug, cleanup review and owner commit.
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule after R213 closes.
+  pending_capsule_delivery: true
   validation: fixed candidate GO; PM read actual helper and production projection.
     Only fallback first borrows str; outer query clone/filter and owned action
     unchanged. Query priority/empty-first/no-trim/suffix remain.
     Actual parse_turn_item32/case typed full-output and retained capacity oracle.
-    R212 owns serial Cargo slot. Preview-label candidate stopped: test-only caller.
-  commit: none
+    Actual each36×32PASS,8groups save1alloc/1free and5/7/3584/2bytes,
+    other28 zero;15focused/appdebug PASS independently checked by PM.
+    Rust slot released to R213. Preview labels stopped: test-only caller.
+  commit: `c17ccd26cadf9f97419bbc28d7299146a64b29db`
 
 - id: `round213-marketplace-ownership-discovery`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
   branch: perf/round213-marketplace-name-move
   task_type: ownership_allocation_optimization
-  depends_on: R212 Cargo slot release
+  depends_on: runner/harness review and successful baseline
   files: plugin-service/src/marketplace.rs
   base_commit: `ecd61bcc9`
-  status: harness_preparation_no_rust
-  next_action: prepare actual find runner/harness with fixed review, report ready;
-    no product edit or Rust before separate slot authorization.
+  status: authorized_validation_owns_cargo_slot
+  next_action: fixed runner/harness review before baseline, then product review,
+    after/focused/appdebug, cleanup review and owner commit.
   validation: fixed candidate GO. Only eager name clone retirement selected,
     load version excluded. Preserve resolver/error/diagnostic order and raw fields;
     original parser name capacity transferred into missing Err is accepted.

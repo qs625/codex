@@ -1,0 +1,6657 @@
+{
+  "oracle": "PASS",
+  "reports": [
+    {
+      "case": "none_none",
+      "expected": {
+        "action": {
+          "type": "search"
+        },
+        "id": "",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        }
+      ]
+    },
+    {
+      "case": "none_empty_vec",
+      "expected": {
+        "action": {
+          "queries": [],
+          "type": "search"
+        },
+        "id": "",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "queries": [],
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        }
+      ]
+    },
+    {
+      "case": "none_single_empty",
+      "expected": {
+        "action": {
+          "queries": [
+            ""
+          ],
+          "type": "search"
+        },
+        "id": "ws",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "queries": [
+            ""
+          ],
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        }
+      ]
+    },
+    {
+      "case": "none_single",
+      "expected": {
+        "action": {
+          "queries": [
+            "first"
+          ],
+          "type": "search"
+        },
+        "id": "",
+        "query": "first"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "first"
+          ],
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        }
+      ]
+    },
+    {
+      "case": "none_multi",
+      "expected": {
+        "action": {
+          "queries": [
+            "first",
+            "second"
+          ],
+          "type": "search"
+        },
+        "id": "",
+        "query": "first ..."
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "first",
+            "second"
+          ],
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        }
+      ]
+    },
+    {
+      "case": "none_first_empty",
+      "expected": {
+        "action": {
+          "queries": [
+            "",
+            "second"
+          ],
+          "type": "search"
+        },
+        "id": "ws",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "",
+            "second"
+          ],
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        }
+      ]
+    },
+    {
+      "case": "none_unicode",
+      "expected": {
+        "action": {
+          "queries": [
+            "界🙂",
+            "second"
+          ],
+          "type": "search"
+        },
+        "id": "",
+        "query": "界🙂 ..."
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "界🙂",
+            "second"
+          ],
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        }
+      ]
+    },
+    {
+      "case": "none_long",
+      "expected": {
+        "action": {
+          "queries": [
+            "界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂",
+            "second"
+          ],
+          "type": "search"
+        },
+        "id": "",
+        "query": "界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂 ..."
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂",
+            "second"
+          ],
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        }
+      ]
+    },
+    {
+      "case": "none_whitespace",
+      "expected": {
+        "action": {
+          "queries": [
+            " \n",
+            "second"
+          ],
+          "type": "search"
+        },
+        "id": "ws",
+        "query": " \n ..."
+      },
+      "input": {
+        "action": {
+          "queries": [
+            " \n",
+            "second"
+          ],
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        }
+      ]
+    },
+    {
+      "case": "empty_none",
+      "expected": {
+        "action": {
+          "query": "",
+          "type": "search"
+        },
+        "id": "",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        }
+      ]
+    },
+    {
+      "case": "empty_empty_vec",
+      "expected": {
+        "action": {
+          "queries": [],
+          "query": "",
+          "type": "search"
+        },
+        "id": "",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "queries": [],
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        },
+        {
+          "calls": 0,
+          "frees": 0,
+          "requested": 0
+        }
+      ]
+    },
+    {
+      "case": "empty_single_empty",
+      "expected": {
+        "action": {
+          "queries": [
+            ""
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "id": "ws",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "queries": [
+            ""
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 26
+        }
+      ]
+    },
+    {
+      "case": "empty_single",
+      "expected": {
+        "action": {
+          "queries": [
+            "first"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "id": "",
+        "query": "first"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "first"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 34
+        }
+      ]
+    },
+    {
+      "case": "empty_multi",
+      "expected": {
+        "action": {
+          "queries": [
+            "first",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "id": "",
+        "query": "first ..."
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "first",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 83
+        }
+      ]
+    },
+    {
+      "case": "empty_first_empty",
+      "expected": {
+        "action": {
+          "queries": [
+            "",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "id": "ws",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 56
+        }
+      ]
+    },
+    {
+      "case": "empty_unicode",
+      "expected": {
+        "action": {
+          "queries": [
+            "界🙂",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "id": "",
+        "query": "界🙂 ..."
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "界🙂",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 85
+        }
+      ]
+    },
+    {
+      "case": "empty_long",
+      "expected": {
+        "action": {
+          "queries": [
+            "界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "id": "",
+        "query": "界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂 ..."
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 14390
+        }
+      ]
+    },
+    {
+      "case": "empty_whitespace",
+      "expected": {
+        "action": {
+          "queries": [
+            " \n",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "id": "ws",
+        "query": " \n ..."
+      },
+      "input": {
+        "action": {
+          "queries": [
+            " \n",
+            "second"
+          ],
+          "query": "",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 66
+        }
+      ]
+    },
+    {
+      "case": "priority_none",
+      "expected": {
+        "action": {
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        }
+      ]
+    },
+    {
+      "case": "priority_empty_vec",
+      "expected": {
+        "action": {
+          "queries": [],
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "queries": [],
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 12
+        }
+      ]
+    },
+    {
+      "case": "priority_single_empty",
+      "expected": {
+        "action": {
+          "queries": [
+            ""
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "ws",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            ""
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 38
+        }
+      ]
+    },
+    {
+      "case": "priority_single",
+      "expected": {
+        "action": {
+          "queries": [
+            "first"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "first"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        },
+        {
+          "calls": 4,
+          "frees": 0,
+          "requested": 41
+        }
+      ]
+    },
+    {
+      "case": "priority_multi",
+      "expected": {
+        "action": {
+          "queries": [
+            "first",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "first",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 71
+        }
+      ]
+    },
+    {
+      "case": "priority_first_empty",
+      "expected": {
+        "action": {
+          "queries": [
+            "",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "ws",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 68
+        }
+      ]
+    },
+    {
+      "case": "priority_unicode",
+      "expected": {
+        "action": {
+          "queries": [
+            "界🙂",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "界🙂",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 73
+        }
+      ]
+    },
+    {
+      "case": "priority_long",
+      "expected": {
+        "action": {
+          "queries": [
+            "界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            "界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂界🙂",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 3650
+        }
+      ]
+    },
+    {
+      "case": "priority_whitespace",
+      "expected": {
+        "action": {
+          "queries": [
+            " \n",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "id": "ws",
+        "query": "chosen"
+      },
+      "input": {
+        "action": {
+          "queries": [
+            " \n",
+            "second"
+          ],
+          "query": "chosen",
+          "type": "search"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        },
+        {
+          "calls": 6,
+          "frees": 0,
+          "requested": 70
+        }
+      ]
+    },
+    {
+      "case": "absent",
+      "expected": {
+        "action": {
+          "type": "other"
+        },
+        "id": "ws-control",
+        "query": ""
+      },
+      "input": {
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        }
+      ]
+    },
+    {
+      "case": "other",
+      "expected": {
+        "action": {
+          "type": "other"
+        },
+        "id": "ws-control",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "type": "other"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        }
+      ]
+    },
+    {
+      "case": "open_none",
+      "expected": {
+        "action": {
+          "type": "open_page"
+        },
+        "id": "ws-control",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "type": "open_page"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        }
+      ]
+    },
+    {
+      "case": "open_empty",
+      "expected": {
+        "action": {
+          "type": "open_page",
+          "url": ""
+        },
+        "id": "ws-control",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "type": "open_page",
+          "url": ""
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        }
+      ]
+    },
+    {
+      "case": "open_url",
+      "expected": {
+        "action": {
+          "type": "open_page",
+          "url": "https://x/界"
+        },
+        "id": "ws-control",
+        "query": "https://x/界"
+      },
+      "input": {
+        "action": {
+          "type": "open_page",
+          "url": "https://x/界"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 36
+        }
+      ]
+    },
+    {
+      "case": "find_both",
+      "expected": {
+        "action": {
+          "pattern": "pattern",
+          "type": "find_in_page",
+          "url": "url"
+        },
+        "id": "ws-control",
+        "query": "'pattern' in url"
+      },
+      "input": {
+        "action": {
+          "pattern": "pattern",
+          "type": "find_in_page",
+          "url": "url"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        },
+        {
+          "calls": 5,
+          "frees": 0,
+          "requested": 56
+        }
+      ]
+    },
+    {
+      "case": "find_pattern",
+      "expected": {
+        "action": {
+          "pattern": "",
+          "type": "find_in_page"
+        },
+        "id": "ws-control",
+        "query": "''"
+      },
+      "input": {
+        "action": {
+          "pattern": "",
+          "type": "find_in_page"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        },
+        {
+          "calls": 2,
+          "frees": 0,
+          "requested": 14
+        }
+      ]
+    },
+    {
+      "case": "find_url",
+      "expected": {
+        "action": {
+          "type": "find_in_page",
+          "url": "url"
+        },
+        "id": "ws-control",
+        "query": "url"
+      },
+      "input": {
+        "action": {
+          "type": "find_in_page",
+          "url": "url"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        },
+        {
+          "calls": 3,
+          "frees": 0,
+          "requested": 16
+        }
+      ]
+    },
+    {
+      "case": "find_none",
+      "expected": {
+        "action": {
+          "type": "find_in_page"
+        },
+        "id": "ws-control",
+        "query": ""
+      },
+      "input": {
+        "action": {
+          "type": "find_in_page"
+        },
+        "status": "completed",
+        "type": "web_search_call"
+      },
+      "samples": [
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        },
+        {
+          "calls": 1,
+          "frees": 0,
+          "requested": 10
+        }
+      ]
+    }
+  ],
+  "samples_per_case": 32
+}

@@ -1,0 +1,26 @@
+diff --git a/codex-rs/turn-items/src/lib.rs b/codex-rs/turn-items/src/lib.rs
+index 22fdcf6d08..39e2330803 100644
+--- a/codex-rs/turn-items/src/lib.rs
++++ b/codex-rs/turn-items/src/lib.rs
+@@ -73,12 +73,12 @@ fn search_action_detail(query: &Option<String>, queries: &Option<Vec<String>>) -
+         let items = queries.as_ref();
+         let first = items
+             .and_then(|queries| queries.first())
+-            .cloned()
++            .map(String::as_str)
+             .unwrap_or_default();
+         if items.is_some_and(|queries| queries.len() > 1) && !first.is_empty() {
+             format!("{first} ...")
+         } else {
+-            first
++            first.to_owned()
+         }
+     })
+ }
+@@ -623,3 +623,6 @@ pub fn completed_display_event_from_model_item(
+ 
+ #[cfg(test)]
+ mod tests;
++
++#[cfg(test)]
++mod round212_measurement;
