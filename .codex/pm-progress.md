@@ -60,17 +60,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round225-ownership-error-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full historical gate and fixed reviewer GO
-  files: one local ownership/error boundary to identify
-  base_commit: `2ba8b7f2f`
-  status: discovery_in_progress
-  next_action: prove real caller/type responsibility and deletion benefit,
-    select at most one candidate or report limited NO-GO.
-  validation: read-only; no product/tests/Cargo/fmt/build/bench.
-    Prior complete NO-GO requires new evidence; avoid OTEL/R120 and recently
-    audited source/adapter boundaries. Keep diagnostics/recovery/provider contract.
+  branch: refactor/round225-plugin-toggle-segments
+  task_type: bounded_code_health
+  depends_on: actual product/tests fixed review before Rust
+  files: plugin-service/src/toggles.rs
+  base_commit: `515ff5d14` (authorized ff from discovery2ba8b7f2f)
+  status: authorized_implementation
+  next_action: borrow first four split segments for exact arity, retire temporary
+    Vec<String>, add one literal boundary regression; fixed review then validate.
+  validation: historical gate and fixed candidate GO; PM read collector and both
+    config write/emit callers. Keep rawdot/empty/Unicode/JsonValue/last-valid-write,
+    owned output keys, typed diagnosis and write-before-emit/reload ordering.
+    Original2tests + one literal table and appdebug, pointed fmt. No A/B or
+    quantified performance claim, no helper/API/schema/state. Cargo slot R225.
   commit: none
 
 - id: `round223-model-request-preparation`
