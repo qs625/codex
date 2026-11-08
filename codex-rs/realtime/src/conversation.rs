@@ -34,6 +34,7 @@ use protocol::protocol::RealtimeHandoffRequested;
 use protocol::protocol::RealtimeVoice;
 use protocol::protocol::RealtimeVoicesList;
 use serde_json::json;
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -657,11 +658,17 @@ fn wrap_realtime_delegation_input(input: &str, transcript_delta: Option<&str>) -
     format!("<realtime_delegation>\n  <input>{input}</input>\n</realtime_delegation>")
 }
 
-fn escape_xml_text(input: &str) -> String {
-    input
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+fn escape_xml_text(input: &str) -> Cow<'_, str> {
+    if input.bytes().any(|byte| matches!(byte, b'&' | b'<' | b'>')) {
+        Cow::Owned(
+            input
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+        )
+    } else {
+        Cow::Borrowed(input)
+    }
 }
 
 pub fn realtime_api_key(
