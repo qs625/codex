@@ -62,16 +62,18 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: isolated reproduction and fixed candidate review
   files: native followup/resume routing, agent-directory path identity (TBD)
   base_commit: `8ed6c25b0`
-  status: read_only_diagnosis
-  next_action: investigate repeated Completed native path read success but
-    followup returns path already exists; preserve lifecycle/directory authority,
-    no new fallback state/parallel authority. R205 installed PASS, dispatched
-    read-only diagnosis; no production edit/Cargo before PM candidate decision.
+  status: isolated_reproduction_authorized
+  next_action: fixed-review test-only cold+retained sameID fixture, reproduce old
+    error before edit; then minimal registered identity/count RAII reuse before
+    spawn planning, actual review before Rust, focused recovery matrix/appdebug.
+    Preserve final parent/unavailable/conflict gates and failure metadata.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
     replacement authorized solely to unblock design, not a runtime fix.
     PM followup to original Completed dev3 succeeds after R205 restart, active
-    Confucius confirmed; possible live/cold distinction, root cause unproven.
+    Confucius confirmed; possible live/cold distinction. Source shows cold resume
+    always spawn/path-reserves occupied registration, candidate conditional
+    reviewer PASS; actual root cause still unproven. No real reviewer mutation.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
