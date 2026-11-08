@@ -47,6 +47,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round174-analytics-config-clone-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: perf/round174-borrow-analytics-config
+  task_type: bounded_owned_projection_optimization
+  depends_on: round173 installed
+  files: analytics/src/reducer.rs accepted_line_event_input/codex_turn_event_params
+  base_commit: `5455dcb25`
+  status: merged_pending_capsule_delivery
+  next_action: canonical full Capsule build/restart and installed verification.
+  validation: fixed reviewer actual/final PASS; same harness14 SEM/WIRE pairs
+    equal and retained snapshots stable; alloc reductions no gate regression.
+    analytics lib74 passed, locked all-target check/debug app build exit0.
+    One reducer file only; no harness/lock diff; evidence /tmp/round174-dev2.
+  commit: `b48ff681ea592d3582f484f24c250033c2a53975` (ff merged)
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
