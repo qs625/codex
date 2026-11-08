@@ -68,11 +68,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round188 merged
   files: codex-rs/config-requirements inventory, Cargo.lock
   base_commit: `553cf59d5`
-  status: auditing
-  next_action: complete read-only historical/current test runtime consumer audit
-    and fixed candidate review before edits/Cargo.
-  validation: tokio dev macros/rt request is only a lexical lead; preserve
-    config constraints and real test-owner imports.
+  status: implementation_authorized
+  next_action: strict two-line manifest/lock deletion, fixed actual review before
+    49 existing lib tests, alltargets check and app debug build.
+  validation: full 2rs/live49 synchronous tests/macro/history candidate GO.
+    PM accepts unused explicit macros/rt request narrowing; tokio defaults empty.
+    Real constraints/typed parser/source diagnostics preserved.
   commit: none
 
 - id: `round188-transport-dev-dependency`
