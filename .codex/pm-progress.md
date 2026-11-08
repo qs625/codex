@@ -72,12 +72,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round197 Git merged; fixed reviewer candidate gate
   files: codex-rs/connectors-api/src/merge.rs accessible connector lookup
   base_commit: `4b937ab63`
-  status: auditing_read_only
-  next_action: audit borrowed ID lookup and miss-only key clone; return GO/NO-GO
-    and actual-helper allocation measurement plan before implementation.
+  status: baseline_and_implementation_authorized
+  next_action: actual harness review then baseline before product edit; exact
+    get_mut(&connector.id), miss-only clone; actual diff review before after/checks.
   validation: archive/exclusions initial screen finds no complete NO-GO for this
     clone; retained DTO/HTTP/cache/slug and other merge policies remain binding.
-    No Rust execution or product edit authorized in this initial phase.
+    Fixed reviewer exact Q=String candidate and measurement plan GO. Actual
+    harness/product gates remain; miss allocation/OOM timing explicitly differs.
   commit: none
 
 - id: `round197-connector-option-guards`
