@@ -100,10 +100,10 @@ pub fn plugin_connector_to_app_info(connector_id: String) -> AppInfo {
     // Leave the placeholder name as the connector id so merge_connectors() can
     // replace it with canonical app metadata from directory fetches or
     // connector_name values from codex_apps tool discovery.
-    let name = connector_id.clone();
+    let install_url = connector_install_url(&connector_id, &connector_id);
     AppInfo {
-        id: connector_id.clone(),
-        name: name.clone(),
+        name: connector_id.clone(),
+        id: connector_id,
         description: None,
         logo_url: None,
         logo_url_dark: None,
@@ -111,7 +111,7 @@ pub fn plugin_connector_to_app_info(connector_id: String) -> AppInfo {
         branding: None,
         app_metadata: None,
         labels: None,
-        install_url: Some(connector_install_url(&name, &connector_id)),
+        install_url: Some(install_url),
         is_accessible: false,
         is_enabled: true,
         plugin_display_names: Vec::new(),
