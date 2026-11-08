@@ -6,9 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed releasebfa047db/sourcea70b7592b（R199批交付）。
-R197/R198 connector冗余判断与lookup临时clone已安装生效。
-R200 pending request false筛选临时clone已合并，低风险待批量交付。
+当前installed releasea51d77ed/source98b40ae59（R202完整交付）。
+R202文件级指令更新与R200 pending request lazy clone已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -23,14 +22,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulebfa047db, actual sourcea70b7592b.
+remain included in complete signed Capsulea51d77ed, actual source98b40ae59.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548755, Launcher22263, payload97039, app-server97047.
+Control548758, Launcher22263, payload31883, app-server31891.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual sourcea70b7592b and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R197/R198 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round199-batch-delivery.md`.
+Candidate/actual source98b40ae59 and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R202/R200 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round202-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -60,44 +59,21 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: none
   branch: canonical design assets
   task_type: ui_design
-  depends_on: real Morpheus baseline, real dsh reference, fixed design reviewer
+  depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
   status: design_in_progress
   next_action: research dsh real cache usage UI and design last-request cache hit
     rate distinct from context usage; user approval required after reviewer PASS.
-  validation: source references and official cache fields known; actual reference
-    screenshots/baseline/storyboard/host acceptance pending. No UI implementation.
+  validation: actual installed baseline captured; dsh5788 authenticated, default
+    DeepSeek-V4.1-Flash confirmed, no live request. Historical GLM session's real
+    composer5% and token/turn dialogs captured. Credentials safely merged0600,
+    existing entries retained, runtime external to read-only reference source.
+    Fixed reviewer path unrecoverable through tools; replacement fixed path
+    ui_design/reviewer_recovered authorized, fresh review required.
+    Usage presence/request ownership absent from current typed facts; unknown
+    cannot become0 or be reconstructed from totals. No UI implementation.
   commit: none
-
-- id: `round202-context-metadata-growth`
-  owner: `owner_main` (runtime evidence), `owner_dev_2` (backend), `owner_dev_3` (UI accounting)
-  checkout: canonical read-only, dev2/dev3
-  branch: fix/round202-context-section-updates (dev2)
-  task_type: user_requested_context_update_fix
-  depends_on: current /self rollout and actual installed R199
-  files: context-usage, context-manager, thread-service injection, frontend contextUsage
-  base_commit: `7b9cc0bc7`
-  status: merged_pending_capsule_delivery
-  next_action: full canonical Capsule build/restart/install verification; private assembly
-    replaces SessionConfiguration combined String, retaining per-file budgeted
-    text and compatibility combined projection from one read. Existing snapshot
-    Vec holds diff baseline; no schema/ledger/separator parsing/double read.
-  validation_scope_change: necessary private transport closure plus targeted
-    regressions authorized; fresh Vec<String> uses body occurrences, not path
-    identity. Initial/compact exact outbound stays combined; legacy may migrate
-    baseline once. Append delta does not reconstruct whole-history ordering.
-    Fixed final review and focused regressions/app-server debug PASS.
-    Five compact-related failures reproduced individually on exact base;
-    typed underlying cause unknown; no claim of full-suite PASS. R201 paused.
-  validation: current /self skill catalog repeated four times, each36705bytes,
-    samehash2eb3d7079dfa; category36705→73410→110115→146820. Tool metadata
-    main jumps ~44644bytes; /tmp/round202-context-metadata-evidence.json.
-    Root cause verified: only AGENTS sections changed; entire snapshot compare
-    reemits unchanged developer groups. Tool jumps are role+AGENTS, not schema.
-    UI cumulative units not directly displayed; both fixed reviewers confirmed.
-    Full source/replay/Concrete qualifications archived in round202 diagnosis.
-  commit: d7d2c2bae107aaaaee45c34a844cacaca6db7453
 
 - id: `round201-agent-registry-filter-clones`
   owner: `owner_dev`
@@ -118,23 +94,6 @@ Evidence: archive round97-disk-and-candidate.md.
     Dirty test-only registry wiring + new round201_measurement.rs belong to R201;
     two historical untracked directories untouched. Product four then_some unchanged.
   commit: none
-
-- id: `round200-pending-request-filter-clones`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: perf/round200-pending-request-filter
-  task_type: allocation_ownership_audit
-  depends_on: R199 installed-effective; fixed reviewer candidate gate
-  files: codex-rs/app-server/src/outgoing_message.rs pending registry projections
-  base_commit: `c51999714`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk two-line product change in next complete Capsule;
-    installed R199 sourcea70b7592b excludes it.
-  validation: fixed stage1/harness/actual/final PASS, A/B each24×32 oracle PASS;
-    nonmatching request clone costs removed, allmatch/empty unchanged. Existing20
-    outgoing tests/appdebug PASS. Integer drain no heap benefit; synthetic only,
-    final test-only harness removal reviewed without rerunning. Full R200 archive.
-  commit: `e3c922e3e03d707caf81ee73174680933ebd2047` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

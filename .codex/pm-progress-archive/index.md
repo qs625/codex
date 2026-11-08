@@ -1,6 +1,10 @@
 # PM Progress Archive Index
 
-- [Round202 context metadata growth](2026-11-06-closeout/round202-context-metadata-growth.md): AGENTS-only change reappends unchanged role/skill groups; real model-context duplication, read-only confirmed, fix pending.
+- [Round202 installed delivery](2026-11-06-closeout/round202-installed-delivery.md): R202/R200 installed in a51d77ed; complete manifest/signature/process chain and six Done persistence PASS.
+
+- [Round202 file-level implementation](2026-11-06-closeout/round202-file-level-implementation.md): file-fragment delta merged; focused regression/debug PASS, five exact-base failures retained; complete Capsule delivery in progress.
+
+- [Round202 context metadata growth](2026-11-06-closeout/round202-context-metadata-growth.md): project-instruction change reappended unchanged role/skill groups; real model-context duplication diagnosed.
 
 - [Round200 pending request filter](2026-11-06-closeout/round200-pending-request-filter.md): lazy clones preserve thread isolation and callbacks; actual-helper A/B,20 tests/app debug PASS, pending delivery.
 
