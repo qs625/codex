@@ -70,6 +70,9 @@ Evidence: archive round97-disk-and-candidate.md.
     citation/plan parsing; no edits/Rust, preserve facts-owned result.
   validation: real caller/types/Drop and complete message/citation/plan/facts
     oracle proposal; do not reopen R34 ContentItem domain projection.
+    Singular stream_events_utils finalize helper is cfg(test); production is
+    plural finalize_non_tool_response_items after handle await, then normalize
+    and facts.merge. Parser owned output/EOF citation behavior remain unchanged.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
