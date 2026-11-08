@@ -55,20 +55,23 @@ Evidence: archive round97-disk-and-candidate.md.
 ## Active Queue
 
 - id: `round206-completed-agent-followup`
-  owner: `owner_dev_3` (queued; not dispatched)
+  owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: pending
+  branch: fix/round206-completed-agent-followup
   task_type: runtime_bug_investigation
-  depends_on: finish R205 Capsule installed verification
+  depends_on: isolated reproduction and fixed candidate review
   files: native followup/resume routing, agent-directory path identity (TBD)
-  base_commit: `09d122c84`
-  status: queued
+  base_commit: `8ed6c25b0`
+  status: read_only_diagnosis
   next_action: investigate repeated Completed native path read success but
     followup returns path already exists; preserve lifecycle/directory authority,
-    no new fallback state/parallel authority. Do not start during delivery.
+    no new fallback state/parallel authority. R205 installed PASS, dispatched
+    read-only diagnosis; no production edit/Cargo before PM candidate decision.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
     replacement authorized solely to unblock design, not a runtime fix.
+    PM followup to original Completed dev3 succeeds after R205 restart, active
+    Confucius confirmed; possible live/cold distinction, root cause unproven.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
