@@ -63,11 +63,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: R200 merged; fixed reviewer candidate gate
   files: codex-rs/agent-runtime/src/registry.rs four eager key filters
   base_commit: `7b5cc3bea`
-  status: auditing_read_only
-  next_action: audit nonmatching key clones under registry lock, lifecycle/restore/
-    deletion invariants and history; report GO/NO-GO with actual-helper baseline.
+  status: baseline_and_implementation_authorized
+  next_action: actual private-helper harness review then baseline before four
+    lazy-then edits; actual review before after/registry41/debug validation.
   validation: initial full archive/exclusions search found no dedicated false-key
     clone NO-GO; all prior canonical-path/lifecycle fixes remain binding.
+    Fixed reviewer stage1 GO; actual harness/product gates pending.
   commit: none
 
 - id: `round200-pending-request-filter-clones`
