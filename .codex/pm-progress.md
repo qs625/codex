@@ -67,11 +67,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round187 installed-effective
   files: codex-rs/app-server-transport tests/manifest and Cargo.lock inventory
   base_commit: `7a0bb6138`
-  status: auditing
-  next_action: read-only complete inventory/history and fixed candidate review;
-    report GO/NO-GO before edits or Cargo.
-  validation: old lexical lead for transport-client dev edge only; preserve
-    real transport/auth/connection/writer/recovery contracts.
+  status: implementation_authorized
+  next_action: strict manifest/lock two-line deletion; fixed actual review before
+    locked lib/alltargets checks and app debug build.
+  validation: complete 16rs/76 live attrs/history inventory and candidate GO.
+    PM accepts unused dev request narrowing; login and dev thread-service retain
+    mandatory target requests. No features disappearance or full equivalence claim.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
