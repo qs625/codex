@@ -5,7 +5,8 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第173/174轮analytics无用指纹计算及整config clone已退休并安装交付。
 第176轮exec-server私有process facade及严格重复测试已退休并交付。
-当前release83b10d0a，实际/候选source5689ba6e9，无待交付产品内容。
+第177轮analytics认证头改用既有API adapter，concrete依赖边已退休并交付。
+当前release3e8c2d8b，实际/候选sourcea979f5824，无待交付产品内容。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -18,14 +19,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule83b10d0a, actual source5689ba6e9.
+remain included in complete signed Capsule3e8c2d8b, actual sourcea979f5824.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548717, Launcher22263, payload30838, app-server30846.
+Control548720, Launcher22263, payload33651, app-server33679.
 New-release lastDiagnostic null; old same-release shell issue not repaired.
 Candidate/actual manifest equal including source metadata.
-Signature,entrypoint and binary hash PASS. Round176 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round176-private-process-facade.md`.
+Signature,entrypoint and binary hash PASS. Round177 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round177-analytics-auth-api.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -49,22 +50,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round177-analytics-auth-dependency-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: refactor/round177-analytics-auth-api
-  task_type: bounded_dependency_ownership_repair
-  depends_on: round176 installed
-  files: analytics/Cargo.toml, src/client.rs, read-only provider_auth_support/API
-  base_commit: `fab1dc7a8`
-  status: merged_pending_capsule_delivery
-  next_action: canonical full Capsule build/restart and installed verification.
-  validation: fixed reviewer actual/final PASS; analytics74/API auth3 passed,
-    locked all-target check and app-server debug build exit0, serial jobs2.
-    Three files+9/-3, original snapshot drop timing preserved in local block.
-    Evidence /tmp/round177-dev1-validation; standalone feature narrowing accepted.
-  commit: `cc5941bca3b0a81451785ae3c7a3899a18d8347b` (ff merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

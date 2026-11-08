@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Analytics auth API](2026-11-06-closeout/round177-analytics-auth-api.md): replace sole concrete dependency with canonical API adapter, preserve snapshot lifetime and header semantics.
+
 - [Private process facade](2026-11-06-closeout/round176-private-process-facade.md): remove private forwarding module and strictly duplicate replay test; API authority/public paths retained.
 
 - [Exec runtime errors](2026-11-06-closeout/round175-exec-runtime-errors.md): six real variant producers and provider-neutral trait contract; source() None distinguished from typed containment.
