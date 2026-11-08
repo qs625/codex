@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round209-realtime-handoff-projection`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: existing idle branch (read-only discovery)
+  task_type: code_health_performance_discovery
+  depends_on: full historical screening and fixed reviewer challenge
+  files: realtime/src/conversation.rs handoff projection and owning tests
+  base_commit: `6d7b003a4`
+  status: read_only_audit_in_progress
+  next_action: prove or reject redundant transcript formatting/owned input copy
+    within public delegation projection; no product edit or Rust yet.
+  validation: exact XML/None/whitespace/roles/order/escape contract, real caller
+    and tests, ownership/Drop and actual wrapper A/B proposal required.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
