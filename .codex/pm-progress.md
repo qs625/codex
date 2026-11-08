@@ -54,6 +54,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round184-dependency-table-followup`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only discovery
+  task_type: bounded_dependency_audit
+  depends_on: round183 installed-effective
+  files: code-mode serde candidate, exact scope awaiting evidence
+  base_commit: `32228654f`
+  status: discovery_in_progress
+  next_action: full consumer/build/feature/history inventory and fixed reviewer
+    challenge; skip retired or historically retained edges without new evidence.
+  validation: no implementation/Cargo/fmt/build/cache authorized yet.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
