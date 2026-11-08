@@ -120,7 +120,7 @@ pub(crate) struct SessionConfiguration {
     pub(super) developer_instructions: Option<String>,
 
     /// Model instructions that are appended to the base instructions.
-    pub(super) user_instructions: Option<String>,
+    pub(super) user_instructions: UserInstructionsAssembly,
 
     /// Personality preference for the model.
     pub(super) personality: Option<Personality>,

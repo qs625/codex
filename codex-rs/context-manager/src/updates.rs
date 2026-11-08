@@ -179,25 +179,49 @@ fn build_personality_update_item(input: &SettingsUpdateInput<'_>) -> Option<Stri
 }
 
 fn build_init_context_snapshot_update_items(
-    input: &SettingsUpdateInput<'_>,
+    previous_snapshot: Option<&InitContextSnapshot>,
+    current_snapshot: Option<&InitContextSnapshot>,
 ) -> (Vec<String>, Option<ResponseItem>) {
-    let Some(current_snapshot) = input.current_init_context_snapshot else {
+    let Some(current_snapshot) = current_snapshot else {
         return (Vec::new(), None);
     };
-    let previous_snapshot = input
-        .previous
-        .and_then(|item| item.init_context_snapshot.as_ref());
     let Some(previous_snapshot) = previous_snapshot else {
         return (Vec::new(), None);
     };
-    if previous_snapshot == current_snapshot {
-        return (Vec::new(), None);
-    }
-
-    let developer_sections = current_snapshot.developer_sections.clone();
-    let contextual_user_message =
-        build_contextual_user_message(current_snapshot.contextual_user_sections.clone());
+    let developer_sections = changed_sections(
+        &previous_snapshot.developer_sections,
+        &current_snapshot.developer_sections,
+    );
+    let contextual_user_message = build_contextual_user_message(changed_sections(
+        &previous_snapshot.contextual_user_sections,
+        &current_snapshot.contextual_user_sections,
+    ));
     (developer_sections, contextual_user_message)
+}
+
+/// Compare only adjacent snapshots, preserving repeated sections and their order.
+/// Deletion does not revoke instructions already in history. If retained sections
+/// reorder, restate this group in its current order instead of sending a partial diff.
+fn changed_sections(previous: &[String], current: &[String]) -> Vec<String> {
+    let mut matched = vec![false; previous.len()];
+    let mut last_match = None;
+    let mut changed = Vec::new();
+    for section in current {
+        let index = previous
+            .iter()
+            .enumerate()
+            .position(|(index, old)| !matched[index] && old == section);
+        if let Some(index) = index {
+            if last_match.is_some_and(|last| index <= last) {
+                return current.to_vec();
+            }
+            matched[index] = true;
+            last_match = Some(index);
+        } else {
+            changed.push(section.clone());
+        }
+    }
+    changed
 }
 
 pub fn personality_message_for(model_info: &ModelInfo, personality: Personality) -> Option<String> {
@@ -259,7 +283,12 @@ pub fn build_settings_update_items(input: SettingsUpdateInput<'_>) -> Vec<Respon
     // deterministically.
     let environment_update_item = build_environment_update_item(&input);
     let (init_context_developer_sections, init_context_user_message) =
-        build_init_context_snapshot_update_items(&input);
+        build_init_context_snapshot_update_items(
+            input
+                .previous
+                .and_then(|item| item.init_context_snapshot.as_ref()),
+            input.current_init_context_snapshot,
+        );
     let mut developer_update_sections: Vec<String> = [
         // Keep model-switch instructions first so model-specific guidance is
         // read before any other context diffs on this turn.
@@ -294,4 +323,105 @@ pub fn build_settings_update_items(input: SettingsUpdateInput<'_>) -> Vec<Respon
         items.push(contextual_user_message);
     }
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_init_context_snapshot_update_items;
+    use super::changed_sections;
+    use protocol::protocol::InitContextSnapshot;
+
+    #[test]
+    fn snapshot_updates_isolate_developer_user_and_display_changes() {
+        let previous = InitContextSnapshot {
+            developer_sections: vec!["role".into(), "skills".into()],
+            contextual_user_sections: vec!["project".into()],
+            ..Default::default()
+        };
+        let mut current = previous.clone();
+        current.contextual_user_sections = vec!["new project".into()];
+        let (developer, user) =
+            build_init_context_snapshot_update_items(Some(&previous), Some(&current));
+        assert!(developer.is_empty());
+        assert_eq!(
+            user,
+            super::build_contextual_user_message(vec!["new project".into()])
+        );
+
+        current.developer_sections[0] = "new role".into();
+        let (developer, user) =
+            build_init_context_snapshot_update_items(Some(&previous), Some(&current));
+        assert_eq!(developer, vec!["new role"]);
+        assert!(user.is_some());
+
+        current = previous.clone();
+        current.developer_sections = vec!["skills".into(), "role".into()];
+        let (developer, user) =
+            build_init_context_snapshot_update_items(Some(&previous), Some(&current));
+        assert_eq!(developer, current.developer_sections);
+        assert!(user.is_none());
+
+        current = previous.clone();
+        current.prepared_display_item = Some(protocol::items::InjectedContextItem {
+            id: "display".into(),
+            kind: None,
+            injection_reason: None,
+            title: "display".into(),
+            preview: String::new(),
+            sections: Vec::new(),
+        });
+        current.assembly = Some(protocol::protocol::InjectedContextEnvelope {
+            id: "assembly".into(),
+            injection_reason: None,
+            sections: Vec::new(),
+        });
+        assert_eq!(
+            build_init_context_snapshot_update_items(Some(&previous), Some(&current)),
+            (Vec::new(), None)
+        );
+        for (previous, current) in [(None, Some(&current)), (Some(&current), None), (None, None)] {
+            assert_eq!(
+                build_init_context_snapshot_update_items(previous, current),
+                (Vec::new(), None)
+            );
+        }
+    }
+
+    #[test]
+    fn section_updates_preserve_changes_occurrences_and_order() {
+        let cases: &[(&[&str], &[&str], &[&str])] = &[
+            (&["role", "skills"], &["role", "skills"], &[]),
+            (&["role", "skills"], &["new role", "skills"], &["new role"]),
+            (
+                &["role", "skills"],
+                &["role", "new skills"],
+                &["new skills"],
+            ),
+            (&["A"], &["B"], &["B"]),
+            (&["B"], &["A"], &["A"]),
+            (&["A"], &["A", "A"], &["A"]),
+            (&["A", "A"], &["A"], &[]),
+            (&["A", "B"], &["B"], &[]),
+            (&["B"], &["A", "B"], &["A"]),
+            (&["A"], &[], &[]),
+            (&[], &["A"], &["A"]),
+            (&["A", "B"], &["X", "A", "Y", "B"], &["X", "Y"]),
+            (&["A", "B"], &["B", "A"], &["B", "A"]),
+            (&["A", "B", "C"], &["C", "X", "A"], &["C", "X", "A"]),
+            (&["A", "B", "A"], &["A", "A", "B"], &["A", "A", "B"]),
+        ];
+        for (previous, current, expected) in cases {
+            let strings = |items: &[&str]| {
+                items
+                    .iter()
+                    .map(|item| item.to_string())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                changed_sections(&strings(previous), &strings(current)),
+                strings(expected),
+                "{previous:?} -> {current:?}"
+            );
+        }
+    }
 }

@@ -252,7 +252,7 @@ impl Codex {
         }
 
         let user_instructions = AgentsMdManager::new(&config)
-            .user_instructions_with_fs(LOCAL_FS.as_ref())
+            .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
             .await;
 
         let exec_policy = if is_guardian_reviewer_source(&session_source) {

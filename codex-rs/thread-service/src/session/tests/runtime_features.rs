@@ -836,7 +836,10 @@ async fn set_rate_limits_retains_previous_credits() {
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
-        user_instructions: config.user_instructions.clone(),
+        user_instructions: UserInstructionsAssembly::restored(
+            config.user_instructions.clone(),
+            None,
+        ),
         service_tier: None,
         personality: config.personality,
         base_instructions: config
@@ -945,7 +948,10 @@ async fn set_rate_limits_updates_plan_type_when_present() {
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
-        user_instructions: config.user_instructions.clone(),
+        user_instructions: UserInstructionsAssembly::restored(
+            config.user_instructions.clone(),
+            None,
+        ),
         service_tier: None,
         personality: config.personality,
         base_instructions: config
@@ -1468,7 +1474,10 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
-        user_instructions: config.user_instructions.clone(),
+        user_instructions: UserInstructionsAssembly::restored(
+            config.user_instructions.clone(),
+            None,
+        ),
         service_tier: None,
         personality: config.personality,
         base_instructions: config
@@ -2104,7 +2113,10 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
-        user_instructions: config.user_instructions.clone(),
+        user_instructions: UserInstructionsAssembly::restored(
+            config.user_instructions.clone(),
+            None,
+        ),
         service_tier: None,
         personality: config.personality,
         base_instructions: config
@@ -2400,7 +2412,10 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
-        user_instructions: config.user_instructions.clone(),
+        user_instructions: UserInstructionsAssembly::restored(
+            config.user_instructions.clone(),
+            None,
+        ),
         service_tier: None,
         personality: config.personality,
         base_instructions: config
@@ -2744,7 +2759,10 @@ async fn make_session_with_config_home_and_agent_control_and_rx(
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
-        user_instructions: config.user_instructions.clone(),
+        user_instructions: UserInstructionsAssembly::restored(
+            config.user_instructions.clone(),
+            None,
+        ),
         service_tier: None,
         personality: config.personality,
         base_instructions: config
@@ -2882,7 +2900,10 @@ async fn make_session_with_history_source_and_agent_control_and_rx(
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
-        user_instructions: config.user_instructions.clone(),
+        user_instructions: UserInstructionsAssembly::restored(
+            config.user_instructions.clone(),
+            None,
+        ),
         service_tier: None,
         personality: config.personality,
         base_instructions: config
