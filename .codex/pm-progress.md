@@ -60,14 +60,15 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round210-realtime-xml-borrow`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current idle branch (read-only discovery)
+  branch: perf/round210-realtime-escape-borrow
   task_type: ownership_allocation_discovery
-  depends_on: full history screening and fixed candidate/harness review
+  depends_on: complete canonical Capsule batch
   files: realtime/src/conversation.rs private XML projection
   base_commit: `3d45110bd`
-  status: actual_review_and_ab800_pass_focused_debug
-  next_action: conversation11/appdebug/cleanup增量review/commit; then batch full
-    Capsule with R209 after independent PM acceptance.
+  status: merged_pending_capsule_delivery
+  next_action: complete Capsule with R209, formal Done baseline, restart and
+    strict installed verification.
+  pending_capsule_delivery: fa56701b6 Git merged
   validation: same exact XML/quotes/Unicode/entity semantics, owned public output,
     original escape algorithm for escapable text. Accept extra contains scan
     as CPU cost, no latency claim. Mixed fields attributed separately; new
@@ -84,7 +85,7 @@ Evidence: archive round97-disk-and-candidate.md.
     Actual product review PASS; PM raw800 paired outputs/deltas PASS and
     method/hash comparison checked. No-escape3alloc/3len per nonempty field,
     escapable/empty controls unchanged; details/limits in round210 archive.
-  commit: none
+  commit: `fa56701b65612f4bb6456f8b1881fda1b8f7f8d1` (Git merged)
 
 - id: `round209-realtime-handoff-projection`
   owner: `owner_dev_3`

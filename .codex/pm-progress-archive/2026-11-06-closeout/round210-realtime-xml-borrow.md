@@ -1,6 +1,9 @@
 # Round210 realtime XML borrowing
 
-Dev3 base3d45110bd; actual helper review PASS, validation/commit pending.
+Dev3 base3d45110bd, owner commitfa56701b65612f4bb6456f8b1881fda1b8f7f8d1.
+Fixed final PASS, reviewed bytes equal committed source SHA
+ee156c3b748f39329e46a7e2297fd36775dcaa2fbea1ac1021a61c28f1c4f966.
+PM Git merged; pending complete batch Capsule with R209.
 Only Cow import and private escape_xml_text change. No &<> bytes returns
 borrowed original text; escapable text retains original &→<→> replace chain.
 Public XML remains owned, wrapper/caller/escape output unchanged.
@@ -28,3 +31,10 @@ Baseline/after child0/runner0/guard/errornull. Full raw evidence:
 `/tmp/round210-realtime-escape`.
 Harness551fa954e960773c95be9bfd4e3a20f38c0bd68ade6ab3eea2feb5d7a138308d,
 runner3435a9dde6aa870a88f6701232cccae2f848312f844aa03ce07b2b87f016d428.
+
+Original11 conversation tests PASS/13filtered/0ignored; appdebug Cargo36.85s.
+All four child/runner exit0, guard/errornull. Temporary example removed samehash;
+no whole-file rustfmt PASS claim, no extra tests. Cargo slot released.
+Durable26-file archive `/Users/bytedance/.morpheus/analysis-artifacts/round210-realtime-escape`
+and adjacent `.archive-manifest.json`; PM independently checked all original/
+archived size+SHA and committed source equals reviewed SHA.
