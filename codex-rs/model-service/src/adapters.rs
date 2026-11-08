@@ -149,10 +149,10 @@ impl ModelClientApi for LegacyModelClientAdapter {
             let prepared_tools_json = request.prepared_tools_json;
             let model = request
                 .model
-                .clone()
-                .or_else(|| (!descriptor_model.is_empty()).then_some(descriptor_model.clone()))
+                .as_deref()
+                .or_else(|| (!descriptor_model.is_empty()).then_some(descriptor_model.as_str()))
                 .ok_or_else(|| ModelRequestError::new("responses request is missing a model"))?;
-            let model_info = models_manager.get_model_info(&model, &config).await;
+            let model_info = models_manager.get_model_info(model, &config).await;
             let prompt = Prompt {
                 input: request.input,
                 tools: request.tools,
@@ -256,10 +256,10 @@ impl ModelClientApi for LegacyModelClientAdapter {
         Box::pin(async move {
             let model = request
                 .model
-                .clone()
-                .or_else(|| (!descriptor_model.is_empty()).then_some(descriptor_model.clone()))
+                .as_deref()
+                .or_else(|| (!descriptor_model.is_empty()).then_some(descriptor_model.as_str()))
                 .ok_or_else(|| ModelRequestError::new("compact request is missing a model"))?;
-            let model_info = models_manager.get_model_info(&model, &config).await;
+            let model_info = models_manager.get_model_info(model, &config).await;
             let prompt = Prompt {
                 input: request.input,
                 tools: Vec::new(),
@@ -302,12 +302,12 @@ impl ModelClientApi for LegacyModelClientAdapter {
         Box::pin(async move {
             let model = request
                 .model
-                .clone()
-                .or_else(|| (!descriptor_model.is_empty()).then_some(descriptor_model.clone()))
+                .as_deref()
+                .or_else(|| (!descriptor_model.is_empty()).then_some(descriptor_model.as_str()))
                 .ok_or_else(|| {
                     ModelRequestError::new("memory summarize request is missing a model")
                 })?;
-            let model_info = models_manager.get_model_info(&model, &config).await;
+            let model_info = models_manager.get_model_info(model, &config).await;
             let raw_memories = request
                 .raw_memories
                 .into_iter()
