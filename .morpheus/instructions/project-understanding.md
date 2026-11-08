@@ -53,6 +53,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Plugin load同次active Option保presence后move原root进LoadedPlugin，gate后借该字段跨原disjoint writes/await，原fallback/disabled/error/IO次序保留不重查store。R220 publicload每侧14×32全输出/WARN/retained及5exact/debug通过，10active省1alloc/路径请求bytes、4控制零；仅pollingthread非FSworkers，无free测量，outputcap未测null，接受容量/Drop转移，非RSS/线上延迟或恢复E2E。
 - Instruction marker私有helper用同trim/Lines前三项+remaining尾项代替Vec，保>=4含无body四行、原empty/ASCIIcase/UTF8prefix/path规则及publicgeneric||legacy次数。R219 actual每侧44×32 bool/retained oracle及17tests/debug通过，after请求分配全0；Lines.last逆向、请求收益非CPU/RSS/线上延迟，临时矩阵非永久/恢复E2E，接受临时Vec/Drop成本退休。
 - Injected context label只求值一次既有instruction predicate，再用原generic前缀分Instructions/AGENTS.md；context-manager保generic||legacy权威/短路，余classifier字节不动。R217静态整源truth+4exact labeltests/debug通过，无A-B或量化收益；未补malformed/case/Unicode全矩阵，接受重复纯求值临时Vec/Drop成本退休。
 - Plugin load错误日志只用原iflet读取immutable entry的Option<String>，前置is_some filter已退；Some空仍WARN、字段/顺序保原宏，无IO/锁/恢复变化。R216静态整源证明+exact invalid-key1测试/debug通过，按用户预算无collector/A-B，不称WARN动态全覆盖或性能收益。

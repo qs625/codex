@@ -62,19 +62,18 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: perf/round220-plugin-root-borrow
   task_type: allocation_optimization
-  depends_on: fixed actual harness/runner review and successful baseline
+  depends_on: none
   files: plugin-service/src/loader.rs load_plugin root lifecycle
   base_commit: `0dcd81edb`
-  status: authorized_baseline_and_implementation
-  next_action: actual public async load oracle/runner review, baseline,
-    minimal presence+move+borrow product review, after/focused/debug/commit.
-  validation: fixed candidate GO; same Option presence preserves installed gate,
-    no FS requery, owned root moves to output; disjoint field borrow across awaits.
-    Full output/retained inputs/rootbytes oracle; capacity transfer accepted.
-    TLS currentthread polling allocation only, not blocking FS/allthreads.
-    Preserve fallback/disabled/errors/IO/permissions/recovery; no new framework.
-    R220 owns Cargo slot; R216B was not complete NO-GO.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule with R219 and next appropriate tranche.
+  pending_capsule_delivery: true
+  validation: actual448/side complete output/WARN/retained PASS,14stable groups;
+    10active save1alloc,4controls0.5exact/debug PASS. Fixed final review PASS.
+    PM verified committed hash/diff and72raw persistent files.
+    Polling-thread only/no dealloc/outputcap null; details archive round220-plugin-root-borrow.md.
+    Cargo slot released; no post-cleanup Rust rerun claimed.
+  commit: `470f5b6e676ed4e899c9c273a335dbf17463fb9e`
 
 - id: `round219-instruction-marker-lines`
   owner: `owner_dev`
