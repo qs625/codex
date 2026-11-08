@@ -87,6 +87,10 @@ Evidence: archive round97-disk-and-candidate.md.
     Latest R210 runner adapted and under fixed incremental review; PM checked
     adaptation diff. Fallback outer uninitialized combined preserves original
     function-tail Drop; single branch never initializes that temporary.
+    Fixed review additionally requires natural leader exit to check non-zombie
+    same-pgid survivors; residual/error paths clean boundedly and fail nonzero.
+    CARGO_HOME included in build env. These are pre-execution static fixes,
+    no failed baseline/Rust run; harness/product bytes unchanged.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
