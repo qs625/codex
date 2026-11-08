@@ -3,7 +3,8 @@
 Dev3 base3d45110bd, owner commitfa56701b65612f4bb6456f8b1881fda1b8f7f8d1.
 Fixed final PASS, reviewed bytes equal committed source SHA
 ee156c3b748f39329e46a7e2297fd36775dcaa2fbea1ac1021a61c28f1c4f966.
-PM Git merged; pending complete batch Capsule with R209.
+PM Git merged; installed with R209 in92c19d4b/source12b101589,
+see round210-installed-delivery.md.
 Only Cow import and private escape_xml_text change. No &<> bytes returns
 borrowed original text; escapable text retains original &→<→> replace chain.
 Public XML remains owned, wrapper/caller/escape output unchanged.

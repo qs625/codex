@@ -2,7 +2,8 @@
 
 Dev3 base6d7b003a4, perf/round209-realtime-handoff.
 Owner commit430a0b7a7fb1ebe072aaa263a55a0f1e4ff7c50e, fixed final PASS.
-PM Git merged; pending batch Capsule delivery, not installed-effective.
+PM Git merged; installed-effective in92c19d4b/source12b101589,
+see round210-installed-delivery.md.
 Final two files+20/-19, no import churn or temporary example in repository.
 
 Only private realtime_text_from_handoff_request retires. Public delegation

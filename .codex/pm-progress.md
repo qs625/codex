@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed release3ceb9a49/source180ad2886（R207/R208完整交付）。
-R207/R208 ownership优化及此前R206/R201/R204/R205/R202/R200已安装生效。
+当前installed release92c19d4b/source12b101589（R209/R210完整交付）。
+R209/R210 realtime优化及此前R207/R208/R206等已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule3ceb9a49, actual source180ad2886.
+remain included in complete signed Capsule92c19d4b, actual source12b101589.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548767, Launcher22263, payload8015, app-server8038.
+Control548770, Launcher22263, payload19115, app-server19131.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source180ad2886 and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R207/R208 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round208-installed-delivery.md`.
+Candidate/actual source12b101589 and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R209/R210 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round210-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R208 complete Capsule delivery: available disk about29GiB; no clean/hydrate.
+R210 complete Capsule delivery: available disk about27GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -56,52 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round210-realtime-xml-borrow`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: perf/round210-realtime-escape-borrow
-  task_type: ownership_allocation_discovery
-  depends_on: complete canonical Capsule batch
-  files: realtime/src/conversation.rs private XML projection
-  base_commit: `3d45110bd`
-  status: merged_pending_capsule_delivery
-  next_action: complete Capsule with R209, formal Done baseline, restart and
-    strict installed verification.
-  pending_capsule_delivery: fa56701b6 Git merged
-  validation: same exact XML/quotes/Unicode/entity semantics, owned public output,
-    original escape algorithm for escapable text. Accept extra contains scan
-    as CPU cost, no latency claim. Mixed fields attributed separately; new
-    baseline/newphase required despite reuse of R209 oracle/runner.
-    Full archive screened, adjacent R34/R139/R143/R170/R181/webrtc closures
-    remain separate. Fixed candidate/measurement GO; planned25×32=800/side
-    with quotes/Unicode, each marker early/late, entities, both mixed directions
-    and long late marker. Only temporary fixtures/oracle expand; original11
-    permanent tests retained, no Cow-variant or unreachable-empty mirror tests.
-    Effective baseline exit/runner0 guard/errornull; PM independently verified
-    all800 raw full-oracle/retained/capacity and per-case counts/output stability.
-    Harness551fa954e960773c95be9bfd4e3a20f38c0bd68ade6ab3eea2feb5d7a138308d,
-    runner3435a9dde6aa870a88f6701232cccae2f848312f844aa03ce07b2b87f016d428.
-    Actual product review PASS; PM raw800 paired outputs/deltas PASS and
-    method/hash comparison checked. No-escape3alloc/3len per nonempty field,
-    escapable/empty controls unchanged; details/limits in round210 archive.
-  commit: `fa56701b65612f4bb6456f8b1881fda1b8f7f8d1` (Git merged)
-
-- id: `round209-realtime-handoff-projection`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: perf/round209-realtime-handoff
-  task_type: ownership_projection_optimization
-  depends_on: next suitable complete Capsule batch
-  files: realtime/src/conversation.rs handoff projection and owning tests
-  base_commit: `6d7b003a4`
-  status: merged_pending_capsule_delivery
-  next_action: batch full Capsule after next suitable independently accepted tranche.
-  pending_capsule_delivery: 430a0b7a7 Git merged; installed still3ceb9a49/source180ad2886
-  validation: fixed final PASS, actual416/side+complete output/retained/capacity
-    and11tests/debug PASS. PM independently checked raw outputs/counts and29
-    archived file hashes. Scope/history/limitations in round209 archive.
-  commit: `430a0b7a7fb1ebe072aaa263a55a0f1e4ff7c50e` (Git merged)
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
