@@ -65,9 +65,10 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: actual harness review and R207 Cargo slot release
   files: thread-service/src/turn_context_item.rs private policy projection
   base_commit: `95653dc39`
-  status: actual_ab_focused_debug_pass_final_review
-  next_action: final committed review/owner delivery, then PM Git merge and
-    full Capsule with R207; preserve caller snapshots/permissions.
+  status: merged_pending_capsule_delivery
+  next_action: complete canonical Capsule with R207, restart and strict installed
+    verification; preserve caller snapshots/permissions.
+  pending_capsule_delivery: bf4dc52ac Git merged in a80143859
   validation: fixed candidate GO; no custom Drop/guards/await. PM accepts pure
     std policy earlier release on omitted None branch. Full serialized fields,
     legacy omission, Path/Glob/order/depth and empty-entry zero-benefit controls;
@@ -86,7 +87,7 @@ Evidence: archive round97-disk-and-candidate.md.
     appdebug Finished37.02s. Await final sidecar/commit, no extra Rust required.
   pending_sync_from_main: preserve95653 baseline/phase attribution during R208;
     owner commit/acceptance then immediately Git ff after merge.
-  commit: none
+  commit: `bf4dc52ace56594864e80cfa4caf0fd050019a17` (Git merged)
 
 - id: `round207-marketplace-ownership-audit`
   owner: `owner_dev`

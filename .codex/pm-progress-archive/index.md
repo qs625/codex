@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round208 turn-context ownership](2026-11-06-closeout/round208-turn-context-policy-ownership.md): owned policy transfer merged, actual384/side/projection2/rollout1/debug/final review PASS; pending batch Capsule.
+
 - [Round206 installed delivery](2026-11-06-closeout/round206-installed-delivery.md): bc69e7c2/source7883e7c63; full manifest/signature/process and six Done exact persistence PASS.
 
 - [Round206 native cold followup](2026-11-06-closeout/round206-native-cold-followup.md): same-ID identity/atomic guard repair installed; final review/debug PASS.

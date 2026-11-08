@@ -1,7 +1,9 @@
 # Round208 turn-context policy ownership
 
 Dev2 base95653dc39, branch perf/round208-turn-context-policy-ownership.
-Final committed review and PM merge pending.
+Owner commit bf4dc52ace56594864e80cfa4caf0fd050019a17 fixed final
+content review PASS, no product edits after commit. PM Git merged in
+a8014385924c73496617c15dd13143d17316d66b; pending complete batch Capsule.
 
 Private non_legacy_file_system_sandbox_policy receives the already-owned policy
 and moves it into the existing then_some. Four product line replacements;
@@ -44,3 +46,9 @@ No full permission security or recovery E2E claim.
 Raw evidence under `/tmp/round208-*`: launcher failures/probes, harness versions,
 runner, baseline-attempt3/after-attempt1 logs and phase metadata,
 comparison.json, projection-tests/split-policy-rollout/app-server-debug logs.
+
+Final appdebug exit0/guardnull; stable rustfmt check/diff check PASS.
+Owner finished all commands and released Cargo slot. Durable evidence:
+`/Users/bytedance/.morpheus/analysis-artifacts/round208-turn-context-policy-ownership`.
+PM independently verified all27 archive SHA entries and final product file
+exactly equals merged source. Original attempts remain distinct.
