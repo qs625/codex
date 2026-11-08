@@ -174,7 +174,6 @@ pub fn find_marketplace_plugin(
 ) -> Result<ResolvedMarketplacePlugin, MarketplaceError> {
     let marketplace = load_raw_marketplace_manifest(marketplace_path)?;
     let marketplace_name = marketplace.name;
-    let marketplace_name_for_not_found = marketplace_name.clone();
     for plugin in marketplace.plugins {
         if plugin.name != plugin_name {
             continue;
@@ -189,7 +188,7 @@ pub fn find_marketplace_plugin(
 
     Err(MarketplaceError::PluginNotFound {
         plugin_name: plugin_name.to_string(),
-        marketplace_name: marketplace_name_for_not_found,
+        marketplace_name,
     })
 }
 
