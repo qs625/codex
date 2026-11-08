@@ -586,8 +586,8 @@ async fn load_plugin(
         .map(str::trim)
         .filter(|display_name| !display_name.is_empty())
         .map(str::to_string)
-        .or_else(|| Some(manifest.name.clone()));
-    loaded_plugin.manifest_description = manifest.description.clone();
+        .or_else(|| Some(manifest.name));
+    loaded_plugin.manifest_description = manifest.description;
     loaded_plugin.skill_roots = plugin_skill_roots(plugin_root, manifest_paths);
     let resolved_skills = load_plugin_skills(
         plugin_root,
