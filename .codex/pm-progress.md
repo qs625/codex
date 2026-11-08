@@ -65,9 +65,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: full history screening and fixed reviewer challenge
   files: turn-items/src/response_item_policy.rs local text projection
   base_commit: `ad5665d52`
-  status: baseline1536_pass_minimal_product_review
-  next_action: B actual product review, then same-method after/12tests/appdebug/
-    cleanup; R211 owns serial Cargo slot.
+  status: actual_product_pass_after_validation
+  next_action: same-method after/12tests/appdebug/cleanup; R211 owns serial
+    Cargo slot until validation ends.
     Existing private collect helper/facts/public assistant_stream stay unchanged.
   validation: real caller/types/Drop and complete message/citation/plan/facts
     oracle proposal; do not reopen R34 ContentItem domain projection.
@@ -94,6 +94,8 @@ Evidence: archive round97-disk-and-candidate.md.
     Latest runner fixed PASS; effective baseline child/runner0 guard/errornull,
     exact1PASS/53filtered. PM independently checked48 unique(case,method)groups
     and1536 stable samples/oraclePASS. Only now apply approved B.
+    Fixed B actual diff PASS. PM checked harness typed assertions execute per
+    sample; raw reports retain expected contracts/counts, not actual output dump.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
