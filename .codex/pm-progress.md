@@ -5,7 +5,8 @@
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
 第159轮三未用query/私有状态链已由第161轮完整桌面Capsule安装生效；
 第160轮两个protocol snapshot回归已恢复真实接线并执行。
-当前release40165c11，实际/候选source89e5af743；无待交付产品提交。
+第167轮未用限流反向From已退休并完成完整Capsule交付。
+当前releasebff784ef，实际/候选sourcea9bf47920；无待交付产品提交。
 已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -18,13 +19,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule40165c11, actual source89e5af743.
+remain included in complete signed Capsulebff784ef, actual sourcea9bf47920.
 Latest restart preserves all six full Completed statuses and task/input/abort
-counts exactly. Active /self resumes. Control548700, Launcher22263,
-payload94039, app-server94052. No lastDiagnostic in this new-release activation.
+counts exactly, including full rollout hashes/bytes. Active /self resumes.
+Control548703, Launcher22263, payload6353, app-server6361.
+No lastDiagnostic in this new-release activation.
 Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round159 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round161-capsule-delivery.md`.
+Signature,entrypoint and binary hash PASS. Round167 desktop installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round167-reverse-rate-limit-conversion.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -43,22 +45,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round167-protocol-helper-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round167-retire-reverse-rate-limit-from
-  task_type: bounded_dead_api_retirement
-  depends_on: round161 installed
-  files: codex-rs/app-server-protocol/src/protocol/account.rs
-  base_commit: `927387f8d`
-  status: merged_pending_capsule_delivery
-  next_action: canonical full Capsule build/restart and installed-state verification.
-  validation: fixed reviewer actual-diff PASS; protocol locked all-target check,
-    exact app-server snapshot regression (actual 1 passed), locked app-server debug build all exit0.
-    Only account.rs -20 lines; accepted public Rust/blanket conversion source narrowing.
-    Logs /tmp/round167-dev3-{protocol-check,rate-limit-test,app-server-build}.log.
-  commit: `4e48bb4ab471d13313dc9c9fcc01bead1b8a1344` (ff merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

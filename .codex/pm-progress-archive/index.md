@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Reverse rate-limit conversion](2026-11-06-closeout/round167-reverse-rate-limit-conversion.md): unused wire-to-core From retirement, public Rust cost, actual review and focused validation.
+
 - [Tool arguments/labels/deserialization](2026-11-06-closeout/tool-arguments-labels-deserialization.md): round37 three bounded ownership cleanups, distinct wire contracts and verification evidence.
 
 - [Sandbox/login authority](2026-11-06-closeout/sandbox-login-authority.md): round36 selection and adapter ownership, review and focused validation evidence.
