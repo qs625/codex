@@ -59,6 +59,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round188-transport-dev-dependency`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round188-transport-dev-dependency
+  task_type: dependency_ownership_audit
+  depends_on: round187 installed-effective
+  files: codex-rs/app-server-transport tests/manifest and Cargo.lock inventory
+  base_commit: `7a0bb6138`
+  status: auditing
+  next_action: read-only complete inventory/history and fixed candidate review;
+    report GO/NO-GO before edits or Cargo.
+  validation: old lexical lead for transport-client dev edge only; preserve
+    real transport/auth/connection/writer/recovery contracts.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
