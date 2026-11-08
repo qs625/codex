@@ -55,6 +55,27 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round202-context-metadata-growth`
+  owner: `owner_main` (runtime evidence), `owner_dev_2` (backend), `owner_dev_3` (UI accounting)
+  checkout: canonical read-only, dev2/dev3
+  branch: existing synchronized branches, read-only investigation
+  task_type: user_requested_context_diagnosis
+  depends_on: current /self rollout and actual installed R199
+  files: context-usage, context-manager, thread-service injection, frontend contextUsage
+  base_commit: `7b9cc0bc7`
+  status: diagnosis_complete_fix_pending
+  next_action: minimal independent developer/user group comparison correction;
+    fixed review and regression matrix before implementation. Preserve durable
+    history, missing-baseline behavior and ordinary-turn reference persistence.
+  validation: current /self skill catalog repeated four times, each36705bytes,
+    samehash2eb3d7079dfa; category36705→73410→110115→146820. Tool metadata
+    main jumps ~44644bytes; /tmp/round202-context-metadata-evidence.json.
+    Root cause verified: only AGENTS sections changed; entire snapshot compare
+    reemits unchanged developer groups. Tool jumps are role+AGENTS, not schema.
+    UI cumulative units not directly displayed; both fixed reviewers confirmed.
+    Full source/replay/Concrete qualifications archived in round202 diagnosis.
+  commit: none
+
 - id: `round201-agent-registry-filter-clones`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
@@ -63,12 +84,16 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: R200 merged; fixed reviewer candidate gate
   files: codex-rs/agent-runtime/src/registry.rs four eager key filters
   base_commit: `7b5cc3bea`
-  status: baseline_and_implementation_authorized
-  next_action: actual private-helper harness review then baseline before four
-    lazy-then edits; actual review before after/registry41/debug validation.
+  status: paused_for_user_priority
+  pending_sync_from_main: R202 diagnosis docs; preserve owned test-only dirty
+    harness/wiring until resumed or archived, then immediately synchronize.
+  next_action: preserve dev1 harness and four-line test-only wiring; resume only
+    after R202 priority investigation. No baseline or product edit executed.
   validation: initial full archive/exclusions search found no dedicated false-key
     clone NO-GO; all prior canonical-path/lifecycle fixes remain binding.
-    Fixed reviewer stage1 GO; actual harness/product gates pending.
+    Fixed reviewer stage1/harness PASS; harness5df9545a, no Rust execution.
+    Dirty test-only registry wiring + new round201_measurement.rs belong to R201;
+    two historical untracked directories untouched. Product four then_some unchanged.
   commit: none
 
 - id: `round200-pending-request-filter-clones`

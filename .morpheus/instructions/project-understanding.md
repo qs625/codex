@@ -51,6 +51,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- InitContextSnapshot整包比较会使AGENTS-only变化重发未变role/skills，当前history/Responses构造无内容去重，R202已由4份同hash目录与快照diff证明。context-usage统计当前投影history的bytes非只first-init；Tools Metadata含AGENTS/role，不等于工具schema，Concrete是识别到的skill读取输出（混合cmd可整份计）。最小修复应分developer/user组比较，display-only不发内容，不改durable历史/建ledger；此处为已确诊未实施事实。UI分类units累计total口径不代表pill展示，pill为last/window估算；replay保Compacted屏障。
 - PendingServerRequests按thread筛选使用lazy then clone，仅匹配项生成owned输出/key；false完整ServerRequest临时clone已退。保一次锁/guard、ID排序、drain隔离、callback/sendfail/analytics与R126 fanout契约。actual private helper24×32 A/B及20既有tests/appdebug通过；生产Integer drain无heap收益，String仅synthetic。计数calls合alloc/zero/realloc、requested非RSS/线上延迟；当前derived类型限定，不泛化custom Clone/Drop或恢复E2E。
 - merge_connectors accessible lookup借connector.id保原Q=String，只在miss clone独立map key；initial map clone及merge策略保留。actual helper9case×32 A/B证明每非空hit少1alloc/id.len请求bytes、empty/miss不变；output id容量保持不证明内部key容量。miss分配/OOM时点后移，synthetic非RSS/线上延迟；临时完整字段oracle含Some空优先，非永久覆盖或恢复E2E。
 - merge_connectors四Option<String>字段只在目标None时move来源，冗余来源is_some已退；保Some空/已有值优先，None/None无payload Drop，不泛化custom Drop类型。其它merge顺序与策略不变，无性能声明；现有merge/chatgpt4测试已执行，R197静态真值/Drop证明后R198临时oracle补Some空description/logo优先，四字段全组合永久动态覆盖仍缺。
