@@ -62,17 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-2`
   branch: refactor/round235-remote-warning-borrow
   task_type: bounded_code_health
-  depends_on: actual diff/script fixed PASS before Rust
+  depends_on: next complete Capsule batch
   files: plugin-service/src/remote/mod.rs sample_missing_plugins warning projection
   base_commit: `14ac72fe4` (authorized docs ff from discovery4b4d12c79)
-  status: authorized_implementation
-  next_action: delete sample .cloned() only; fixed actual review then fmtcheck,
-    unknown-remote exact1 and appdebug, commit/archive.
-  validation: full history/fixed GO; concrete Debug forwarding and source lifetime
-    proof. Preserve WARN fields/content/first10 and block-local borrow.
-    No collector/harness/A-B/quantified claims; exact does not assert WARN.
-    Cargo slot R235, no clean/hydrate.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: include merge0f0821045 in next complete Capsule batch.
+  validation: fixed actual/proof/script/format gate PASS; exact1/debug0.
+    Full-file fmt remains false,13 old-debt hunks equal exactbase; target clean.
+    PM verified24 archive size/SHA entries and committed reviewed source hash.
+    Exact not WARN assertion; coverage limits archived. Cargo released.
+  commit: ownera45b16e65, merge0f0821045
+  pending_capsule_delivery: true; installed3fde4c37/source803eaf8fd
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

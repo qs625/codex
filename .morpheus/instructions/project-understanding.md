@@ -53,6 +53,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Remote sync missingplugin WARN sample保Vec/原前10与macro位置，仅借&String不clone owned样本；source保原，borrow块末结束不跨await。R235具体std Debug/tracing转发静态证明+unknownremote exact1/debug通过，非WARN动态断言或恢复E2E；13格式旧债exactbase相同、目标无差不称全file fmtPASS，无量化性能或任意subscriber观察等价。
 - ModelService create_client在原async首poll位置move owned requested_model，None原defaultlookup/refresh await后provider解析不动，其余clones/descriptor顺序保留。R233静态capture/分支证明+appdebug通过；Nonepending/unpolled/Some空/providerError无动态覆盖，接受std副本Clone/Drop/OOM退休及容量转移，无量化或任意dyn观察等价声明。
 - Guardian exec理由在原分支合并位置直接request.reason.or(reason)，两owned Option<String>副本退休，Some空优先/invalidcwd与所有await位置保原。R232静态9grid+原policy rejection exact1/debug通过；接受unusedfallback提前Drop/selected容量地址move/outerfuture副本保留退休，无动态guardian理由优先级或容量覆盖、量化性能/恢复E2E声明，旧Disabledfixture债不借此修复。
 - Customtool delta在原tuple直接move item_id，仅None clone call_id，完整typed双ID/delta保留，Some空优先/缺delta求值位置不动；SSE/WS原sendawait前投影不动。R230 serde→process27case+原invalidinput共2tests/debug通过，接受std临时副本Drop/OOM退休及容量转移，无量化性能或transport恢复E2E声明。
