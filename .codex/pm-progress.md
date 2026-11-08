@@ -64,12 +64,11 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round184 default installed-effective
   files: codex-rs/command-service-api/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `07604ee75`
-  status: implementation_authorized
-  next_action: six-line deletion, actual review before locked lib/all-target
-    checks and app-server debug.
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule build/restart and installed verification.
   validation: fixed candidate GO; six sources/build/feature/history inventories.
     PM accepts unused default requests narrowing; sandbox404 stays separate.
-  commit: none
+  commit: `568bc04cc2ccae4268a065738ce26920bbaaf3a3` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -51,6 +51,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- command-service-api无consumer的file-system/hooks-api/session-telemetry-api三直接边已退；FS context/executor、真实hook决策/runtime及SharedSessionTelemetry保既有lower owners，HookToolName来自thread-service-api。默认请求收窄非全features等价/包消失/性能；局部check/debug非FS/hooks/telemetry/恢复E2E，不据此退休真实类型或边。
 - code-mode无consumer的serde[derive]直接依赖已退，serde_json及API/protocol真实derive/V8状态机保持。sandbox check在改后及exact HEAD baseline均因v8 146.4.0 ptrcomp_sandbox aarch64库URL404前置失败，非PASS/源码编译证明；默认check/debug可受限验收，不把默认Capsule交付称sandbox构建/安全验证，既有缺口未修。
 - tool-service-api无consumer的connectors-api/string直接依赖已退；AppInfo/connector策略保tool-types/thread-service-api，截断/token换算保protocol，各真实边与nominal reexports不动。接受默认feature请求收窄，不推全局等价/包消失/收益；局部check/debug非HTTP/string行为/恢复E2E。
 - tool-service-api无consumer的serde[derive]直接依赖/lock membership已退休；serde_json::Value及下层tool-types/protocol/thread-service-api真实derive与nominal DTO保持。接受standalone default/std+derive请求收窄，不推全局features等价/包消失/性能；无可核该crate Bazel target，不套默认derived deps或称Bazel验证。
