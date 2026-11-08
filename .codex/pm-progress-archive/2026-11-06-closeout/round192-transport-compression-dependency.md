@@ -36,3 +36,7 @@ Concrete subset is not all19 or CA10 execution, TLS/cancel/recovery E2E/
 cross-platform/Bazel/installed validation.
 Low-risk pending batch delivery with R191; actual sourcef03ef12f1/releasedf0e6da5
 and R190 candidatec1f7f2539 exclude these graphs. No installed equivalence claim.
+
+Historical pending boundary closed by R193 complete build/restart:
+installed-effective actual source98f1efddb/release1a702c4b.
+See round193-batch-delivery.md; original local validation limits remain.

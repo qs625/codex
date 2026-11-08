@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round193 batch delivery](2026-11-06-closeout/round193-batch-delivery.md): R191/R192 installed-effective; full manifests and six Done snapshots equal.
+
 - [Round192 concrete compression dependency](2026-11-06-closeout/round192-transport-compression-dependency.md): unused concrete zstd edge retired, real lower compression retained, pending batch delivery.
 
 - [Round191 unused test assertions](2026-11-06-closeout/round191-unused-test-assertions.md): three unused dev requests retired; existing22 tests pass, pending batch delivery.

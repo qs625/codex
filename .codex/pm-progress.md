@@ -14,11 +14,11 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 第185轮command-service-api三条无consumer直接依赖已退休并安装交付。
 第186轮approval-service无consumer的command-service-api依赖已退休并安装交付。
 第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
-当前installed releasedf0e6da5/sourcef03ef12f1（R187）。
-第190轮完整构建/重启已将188/189收口为installed-content-equivalent；
-候选sourcec1f7f2539，实际manifest仍sourcef03ef12f1，metadata外相等。
-第191/192轮未消费测试断言/压缩直接依赖已合并，低风险待批量交付，尚未安装等价。
-旧same-release supervisor_retry本次复现，保留独立shell门禁，未修。
+当前installed release1a702c4b/source98f1efddb（R193批交付）。
+第188/189/191/192轮依赖清理全部包含于当前实际source，无待交付内容。
+第190轮曾内容等价且旧source未更新，历史证据归档保留。
+旧same-release supervisor_retry保留独立shell门禁，未修；
+本次新release诊断null不代表修复该旧问题。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -30,14 +30,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsuledf0e6da5, actual sourcef03ef12f1.
+remain included in complete signed Capsule1a702c4b, actual source98f1efddb.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548746, Launcher22263, payload72261, app-server72270.
-Same-release supervisor_retry/exit0 repeated; old shell issue not repaired.
-Candidate sourcec1f7f2539 versus actual sourcef03ef12f1: metadata-only difference.
-Signature,entrypoint and binary hash PASS. R188/189 installed-content-equivalent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round190-dev-batch-delivery.md`.
+Control548749, Launcher22263, payload80204, app-server80216.
+New-release diagnostic null; old same-release shell issue not repaired.
+Candidate/actual source98f1efddb and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R191/R192 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round193-batch-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -61,39 +61,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round192-transport-compression-dependency`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round192-transport-compression-dependency
-  task_type: dependency_ownership_audit
-  depends_on: round191 merged
-  files: codex-rs/transport-client/Cargo.toml, codex-rs/Cargo.lock
-  base_commit: `9e5a8ef73`
-  status: merged_pending_capsule_delivery
-  next_action: batch with R191 in next complete canonical delivery; installed
-    actual sourcef03ef12f1/R190 candidatec1f7f2539 exclude both graphs.
-  validation: actual/final PASS; lower7/concrete3 tests/alltargets/appdebug exit0,
-    concrete16 filtered and CA10 compiled only. Candidate GO only for concrete;
-    R79 lower compression/API/dependencies NO-GO retained. Mandatory lower
-    body-compression still requests same zstd version/default features.
-  commit: `8aa0b592486d78f9cb1ebfd6a05b179879ba0312` (Git merged)
-
-- id: `round191-unused-test-assertion-requests`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round191-unused-test-assertions
-  task_type: dependency_ownership_audit
-  depends_on: round190 delivery closed
-  files: memory-service-api/agent-roles/tool-service-api Cargo.toml, Cargo.lock
-  base_commit: `d95223f08`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk dev cleanup in next complete canonical delivery;
-    actual sourcef03ef12f1/R190 candidatec1f7f2539 exclude this graph.
-  validation: per-edge history/root/macro GO, actual review before 3/17/2 tests,
-    three alltargets checks and app debug exit0, then final commit PASS.
-    PM accepts unused default std request narrowing; all tests/std macros stay.
-  commit: `5f628a6f8e4b280690465507f870f367eb4ebcc3` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

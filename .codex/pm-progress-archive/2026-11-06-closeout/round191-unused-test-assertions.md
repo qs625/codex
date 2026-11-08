@@ -31,3 +31,7 @@ proof. No new/altered/removed tests or source behavior.
 Low-risk dev-only cleanup pending batch Capsule delivery. Current actual source
 f03ef12f1/releasedf0e6da5 and R190 content-equivalent candidatec1f7f2539
 exclude this graph. No installed-effective/content-equivalent claim for R191.
+
+Historical pending boundary closed by R193 complete build/restart:
+installed-effective actual source98f1efddb/release1a702c4b.
+See round193-batch-delivery.md; original local validation limits remain.
