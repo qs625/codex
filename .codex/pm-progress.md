@@ -54,17 +54,17 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round181-alias-aware-dependency-screen`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only discovery
-  task_type: dependency_candidate_generation
+  branch: refactor/round181-realtime-tokio-util
+  task_type: unused_direct_dependency_retirement
   depends_on: round180 closed
-  files: Cargo manifests and tracked crate sources, concrete candidate TBD
+  files: codex-rs/realtime/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `e6c43309c`
-  status: discovery_in_progress
-  next_action: resolve workspace aliases/lib names/custom target paths;
-    retain bounded candidate table, reject obvious false positives, then
-    historical gate and complete candidate responsibility inventory.
-  validation: fixed reviewer challenge before implementation/Cargo;
-    static absence alone is not unused-dependency evidence.
+  status: implementation_authorized
+  next_action: remove unused tokio-util rt edge and matching lock membership;
+    fixed actual review before serial locked lib/all-target checks and app debug.
+  validation: candidate reviewer GO; six sources/template/macros/build/test/
+    Bazel/feature responsibilities checked. PM accepts standalone rt request
+    narrowing, not final feature equivalence or runtime benefit.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
