@@ -59,13 +59,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round180 closed
   files: codex-rs/realtime/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `e6c43309c`
-  status: implementation_authorized
-  next_action: remove unused tokio-util rt edge and matching lock membership;
-    fixed actual review before serial locked lib/all-target checks and app debug.
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule build/restart and installed verification.
   validation: candidate reviewer GO; six sources/template/macros/build/test/
     Bazel/feature responsibilities checked. PM accepts standalone rt request
     narrowing, not final feature equivalence or runtime benefit.
-  commit: none
+  commit: `dac14deaf9d5396d2f4f30ac8d706570d237b075` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

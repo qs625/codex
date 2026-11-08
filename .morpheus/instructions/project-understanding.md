@@ -51,6 +51,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- realtime无consumer的tokio-util[rt]直接依赖及lock membership已退休；tokio task/sync和注入runtime职责保留，不恢复冗余edge。接受standalone feature请求收窄，不推最终features/仓外组合等价、少编译或运行时收益；lib/all-target check及app debug非音频/取消/恢复E2E。
 - thread-service私有client_common/attestation/event_mapping仅重导出既有model-service/API与turn-items nominal authority；删除模块主要搬imports，不凭薄alias判重复策略。026adeb96已将injected-context测试重导出/import限cfg(test)；限定静态不晋升，非全caller/测试根审计。
 - workspaceObjectDrag的Round101旧union漂移已由95c71c540+0cce790a0后续迁移解决；历史NO-GO须结合后续提交归因。保raw kind-only与JSON具体/active identity routing及现代types输入归一化，不把旧问题当当前未修或以微型predicate重开。
 - analytics认证头直接用model-service-api既有snapshot adapter，concrete model-service依赖边已退；login持snapshot、API持provider/header，concrete公开wrapper/chatgpt caller保留。原headers参数内局部block使一次snapshot构造后先drop再生成headers，不延到send await；保gates/批次/诊断。接受standalone传递feature请求收窄，不称全局features等价/少编译或完整AgentIdentity HTTP恢复覆盖。
