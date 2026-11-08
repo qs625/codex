@@ -69,25 +69,30 @@ Evidence: archive round97-disk-and-candidate.md.
   next_action: prove or reject owned policy move at existing comparison;
     no edits/Cargo; do not change caller snapshots or permission semantics.
   validation: real caller/types/Drop/live tests, full fields and legacy omission
-    oracle proposal; separate from dev1 R207 Cargo operations.
+    oracle proposal; separate from dev1 R207 Cargo operations. PM accepts pure
+    std policy release moving earlier on omitted None branch if fixed review
+    confirms no custom Drop/guards/await; still no implementation authorization.
   commit: none
 
 - id: `round207-marketplace-ownership-audit`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: dedicated round207 branch to be created by owner
+  branch: perf/round207-marketplace-owned-fields
   task_type: ownership_allocation_optimization
   depends_on: fixed reviewer pre-edit and baseline harness review
   files: plugin-service/src/manager.rs installed Git metadata overlay only
   base_commit: `f86e22bf7`
-  status: scoped_implementation_authorized_pending_review
-  next_action: fixed review, actual list-method baseline, then only move owned
-    manifest.version and take overwritten interface.category; same-method A/B.
+  status: design_pass_actual_harness_review
+  next_action: actual harness fixed review then real list-method baseline,
+    only move owned manifest.version/take overwritten interface.category;
+    same-method A/B. Dev1 owns exclusive Cargo slot through focused/appdebug.
   validation: archive screened including performance183 IO/freshness NO-GO,
     round99 error projections and retired configured reader075e9a6aa.
     Keep both manifest reads, diagnostics, firstwinner/restriction order,
     Some-empty precedence; complete output/errors oracle, focused live tests
     and app debug after review. No new DTO/cache or IO/snapshot optimization.
+    Planned8cases×32 plus semantic controls; parser maps empty version to None.
+    IO order/count preservation is static diff evidence, not syscall measurement.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
