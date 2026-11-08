@@ -62,17 +62,18 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-2`
   branch: refactor/round223-property-name-bound
   task_type: bounded_code_health
-  depends_on: fixed actual product/tests/runner review before Rust
+  depends_on: next complete Capsule batch
   files: model-service/src/responses_requests.rs property name preflight
   base_commit: `c757519db`
-  status: authorized_implementation
-  next_action: remove implied scalar scan, explain conservative byte bound,
-    add compact boundary/error regressions, review then focused tests/debug.
-  validation: fixed candidate GO; all validUTF8 scalars<=bytes proves equivalence.
-    Preserve256/unknown provider interpretation, typed errors/source/firstbad,
-    call sequence/transport/retry. No A/B or quantified CPU claim.
-    R223 owns Cargo slot; no new framework/state or provider-neutral narrowing.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: include merge29ac1d7a2 in next complete Capsule batch.
+  validation: fixed final review/hash PASS;8 focused tests and appdebug PASS,
+    before test-only whitespace correction; final fmtcheck PASS afterward.
+    Mathematical equivalence preserves256/unknown provider unit and typed errors.
+    PM verified21 archived files and committed reviewed SHA; no added validation.
+    Cargo slot released. Evidence: archive round223-property-name-bound.md.
+  commit: owner2a145f1c3, merge29ac1d7a2
+  pending_capsule_delivery: true; current installed d38abed9/source11b215bc9
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

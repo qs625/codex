@@ -304,3 +304,4 @@
 - [R220 plugin root borrow](2026-11-06-closeout/round220-plugin-root-borrow.md): actual448/side+5exact/debug/final review PASS, merged pending Capsule;72raw files verified.
 - [R221 manifest metadata](2026-11-06-closeout/round221-plugin-metadata-move.md): actual960/side+7exact/debug/final review PASS, merged pending Capsule;98raw files verified.
 - [R222 installed delivery](2026-11-06-closeout/round222-installed-delivery.md): R219–R221 installed d38abed9/source11b215bc9; manifest/signature/process chain and six full Done snapshots PASS.
+- [R223 property-name bound](2026-11-06-closeout/round223-property-name-bound.md): implied scalar scan retired;8tests/debug/final review/fmt PASS; merged29ac1d7a2 pending Capsule.

@@ -53,6 +53,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Structured property-name preflight只用既有256 byte bound；合法UTF8 scalar数<=bytes，重复scalar扫描已退，provider单位仍未知。R223保递归/首bad/source/完整typed错误和两transport调用时点，8focused/debug通过；随后纯测试换行经fixed增量审及fmtcheck，无最终字节重测或量化性能声明，非provider/恢复E2E。
 - Plugin load fallbackname/description直接move原manifest字段，displaytrim/filter/to_string及rawdescriptionNone/Some空不变，paths保disjoint借用跨原await。R221 publicload每侧30×32全oracle/WARN及7exact/debug通过，19收益/11零；displayhit unusedname提前Drop及容量转移接受不算alloc收益，仅pollthread请求非free/RSS/线上延迟，capnull/临时oracle非永久恢复E2E。
 - Plugin load同次active Option保presence后move原root进LoadedPlugin，gate后借该字段跨原disjoint writes/await，原fallback/disabled/error/IO次序保留不重查store。R220 publicload每侧14×32全输出/WARN/retained及5exact/debug通过，10active省1alloc/路径请求bytes、4控制零；仅pollingthread非FSworkers，无free测量，outputcap未测null，接受容量/Drop转移，非RSS/线上延迟或恢复E2E。
 - Instruction marker私有helper用同trim/Lines前三项+remaining尾项代替Vec，保>=4含无body四行、原empty/ASCIIcase/UTF8prefix/path规则及publicgeneric||legacy次数。R219 actual每侧44×32 bool/retained oracle及17tests/debug通过，after请求分配全0；Lines.last逆向、请求收益非CPU/RSS/线上延迟，临时矩阵非永久/恢复E2E，接受临时Vec/Drop成本退休。
