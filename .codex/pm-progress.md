@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round219-instruction-marker-lines`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: bounded_ownership_discovery
+  depends_on: full history gate and fixed reviewer
+  files: context-manager/src/contextual_user_message.rs marker helper
+  base_commit: `cfa9401d1`
+  status: readonly_discovery
+  next_action: evaluate replacing predicate-only lines Vec with iterator;
+    preserve complete marker/line/trim compatibility, report GO/NO-GO.
+  validation: no edits/Rust; no new framework or public authority change.
+    R217 only changed caller duplicate evaluation, not this parser.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
