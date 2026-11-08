@@ -57,6 +57,23 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round226-installed-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: R223/R225 merged and owner/reviewer Done
+  files: canonical installedArtifactUpdate.cjs output; no product changes
+  base_commit: `86e72a5f2`
+  status: capsule_build_in_progress
+  next_action: producer result then pre-restart six-Done snapshot, one full
+    restart and manifest/signature/process/control/full-history verification.
+  validation: owner focused/debug passed; six snapshot baseline captured.
+    First snapshot CLI omitted output arg and failed before restart, corrected.
+    Evidence /tmp/morpheus-round226-{build.cjs,build.log,before.json}.
+    Command76179 producer active; no clean/hydrate, disk24GiB.
+  commit: source86e72a5f2; current installed d38abed9/source11b215bc9
+
 - id: `round225-ownership-error-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
