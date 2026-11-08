@@ -43,7 +43,6 @@ codex-sandboxing = { workspace = true }
 codex-shell-utils = { workspace = true }
 state-api = { workspace = true }
 command-service = { workspace = true }
-thread-service-api = { workspace = true }
 thread-service = { workspace = true }
 codex-terminal-detection = { workspace = true }
 thread-store = { workspace = true }
@@ -72,7 +71,6 @@ codex-config-types = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 core_test_support = { workspace = true }
 mcp_test_support = { workspace = true }
-os_info = { workspace = true }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 wiremock = { workspace = true }
