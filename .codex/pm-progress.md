@@ -62,18 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: refactor/round225-plugin-toggle-segments
   task_type: bounded_code_health
-  depends_on: actual product/tests fixed review before Rust
+  depends_on: R226 complete Capsule batch with R223
   files: plugin-service/src/toggles.rs
   base_commit: `515ff5d14` (authorized ff from discovery2ba8b7f2f)
-  status: authorized_implementation
-  next_action: borrow first four split segments for exact arity, retire temporary
-    Vec<String>, add one literal boundary regression; fixed review then validate.
-  validation: historical gate and fixed candidate GO; PM read collector and both
-    config write/emit callers. Keep rawdot/empty/Unicode/JsonValue/last-valid-write,
-    owned output keys, typed diagnosis and write-before-emit/reload ordering.
-    Original2tests + one literal table and appdebug, pointed fmt. No A/B or
-    quantified performance claim, no helper/API/schema/state. Cargo slot R225.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: complete canonical Capsule production and installed verification.
+  validation: fixed actual/fmt increment PASS; final3tests/debug PASS, all formal
+    child/runner0 guard/errornull. PM read diff/callers and verified25 raw files
+    source/archive size/SHA plus committed reviewed hash. No performance claim.
+    Evidence archive round225-plugin-toggle-segments.md; Cargo slot released.
+  commit: owner4cf8ccd9a, merge9dba8c498
+  pending_capsule_delivery: true
 
 - id: `round223-model-request-preparation`
   owner: `owner_dev_2`
