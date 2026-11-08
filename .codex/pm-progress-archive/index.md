@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round188 transport test dependency](2026-11-06-closeout/round188-transport-dev-dependency.md): unused dev request retired; lower transport owners retained, pending batch delivery.
+
 - [Round187 skill API serde](2026-11-06-closeout/round187-skill-api-serde.md): retire unused direct request; lower serialization owners preserved.
 
 - [Round186 approval command API](2026-11-06-closeout/round186-approval-command-api.md): retire unused edge left after old approval adapter removal; true approval/network/hook boundaries retained.

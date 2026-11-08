@@ -14,7 +14,8 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 第185轮command-service-api三条无consumer直接依赖已退休并安装交付。
 第186轮approval-service无consumer的command-service-api依赖已退休并安装交付。
 第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
-当前releasedf0e6da5，实际/候选sourcef03ef12f1，无待交付产品内容。
+当前installed releasedf0e6da5/sourcef03ef12f1（R187）。
+第188轮纯dev依赖清理已合并，低风险待批量Capsule交付，未声称安装等价。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -65,15 +66,17 @@ Evidence: archive round97-disk-and-candidate.md.
   branch: refactor/round188-transport-dev-dependency
   task_type: dependency_ownership_audit
   depends_on: round187 installed-effective
-  files: codex-rs/app-server-transport tests/manifest and Cargo.lock inventory
+  files: codex-rs/app-server-transport/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `7a0bb6138`
-  status: implementation_authorized
-  next_action: strict manifest/lock two-line deletion; fixed actual review before
-    locked lib/alltargets checks and app debug build.
-  validation: complete 16rs/76 live attrs/history inventory and candidate GO.
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk dev-only edge in next canonical complete delivery;
+    installed R187 excludes this graph, no installed equivalence claim.
+  validation: complete 16rs/76 live attrs/history inventory; actual PASS before
+    serial locked lib/alltargets/app debug exit0, then final commit PASS
+    (tests not executed).
     PM accepts unused dev request narrowing; login and dev thread-service retain
     mandatory target requests. No features disappearance or full equivalence claim.
-  commit: none
+  commit: `e488ee4639a0305cb3d6f3463e2189fb93a1e4ac` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
