@@ -60,12 +60,12 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round208-turn-context-policy-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: dedicated round208 branch to be created by owner
+  branch: perf/round208-turn-context-policy-ownership
   task_type: ownership_allocation_optimization
   depends_on: actual harness review and R207 Cargo slot release
   files: thread-service/src/turn_context_item.rs private policy projection
   base_commit: `95653dc39`
-  status: candidate_go_harness_review_cargo_slot_granted
+  status: actual_harness_runner_pass_baseline_authorized
   next_action: reviewed actual builder baseline before 3–4 line owned helper
     change, same-method after; do not change caller snapshots/permissions.
     R207 released exclusive slot after appdebug; R208 owns next Cargo slot,
@@ -74,6 +74,10 @@ Evidence: archive round97-disk-and-candidate.md.
     std policy earlier release on omitted None branch. Full serialized fields,
     legacy omission, Path/Glob/order/depth and empty-entry zero-benefit controls;
     focused projection2/split rollout and appdebug planned after review.
+    Actual harness/runner static PASS;12cases×32 full serialized field oracle.
+    pgid RSS guard differs from R207 process-tree guard; no RSS benefit claim.
+  pending_sync_from_main: preserve95653 baseline/phase attribution during R208;
+    owner commit/acceptance then immediately Git ff after merge.
   commit: none
 
 - id: `round207-marketplace-ownership-audit`
