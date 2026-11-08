@@ -65,9 +65,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: full history screening and fixed candidate/harness review
   files: realtime/src/conversation.rs private XML projection
   base_commit: `3d45110bd`
-  status: candidate_measurement_go_actual_harness_preparation
-  next_action: reviewed actual wrapper baseline then minimal Cow helper+original
-    replace fallback; actual review/A-B/conversation11/appdebug/cleanup/commit.
+  status: actual_harness_runner_pass_baseline800_verified
+  next_action: minimal Cow helper+original replace fallback; actual review then
+    same-method A-B/conversation11/appdebug/cleanup/commit.
   validation: same exact XML/quotes/Unicode/entity semantics, owned public output,
     original escape algorithm for escapable text. Accept extra contains scan
     as CPU cost, no latency claim. Mixed fields attributed separately; new
@@ -77,6 +77,10 @@ Evidence: archive round97-disk-and-candidate.md.
     with quotes/Unicode, each marker early/late, entities, both mixed directions
     and long late marker. Only temporary fixtures/oracle expand; original11
     permanent tests retained, no Cow-variant or unreachable-empty mirror tests.
+    Effective baseline exit/runner0 guard/errornull; PM independently verified
+    all800 raw full-oracle/retained/capacity and per-case counts/output stability.
+    Harness551fa954e960773c95be9bfd4e3a20f38c0bd68ade6ab3eea2feb5d7a138308d,
+    runner3435a9dde6aa870a88f6701232cccae2f848312f844aa03ce07b2b87f016d428.
   commit: none
 
 - id: `round209-realtime-handoff-projection`
