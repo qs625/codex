@@ -62,19 +62,18 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-2`
   branch: perf/round215-marketplace-version-move
   task_type: ownership_allocation_optimization
-  depends_on: runner/harness review and successful baseline
+  depends_on: none
   files: plugin-service/src/marketplace.rs load_marketplace
   base_commit: `76194fb53`
-  status: authorized_baseline_and_implementation
-  next_action: fixed actual runner/harness review, baseline, tuple-move product
-    review, after/focused/appdebug, cleanup review and owner commit.
-  validation: fixed discovery GO. Tuple map moves version/keywords with no helper,
-    only version saves copy; closure remaining fields Drop stays local.
-    Public rawempty/whitespace normalizes None, Some-empty only static.
-    Whole actual load32/case full typed output/order/errors and separate WARN.
-    Preserve resolver, reads/freshness, errors/WARN and owned output;
-    R99/183/207/213 scopes preserved. R215 owns serial Cargo slot.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch with next appropriate complete Capsule.
+  pending_capsule_delivery: true
+  validation: actual672/side paired typed/output/WARN PASS;21groups stable,
+    10benefit/11zero;27tests/debug PASS. Fixed cleanup PASS and committed SHA
+    independently checked. PM verified31 persistent evidence hashes.
+    Detailed evidence/limits in archive round215-marketplace-version-move.md.
+    No post-cleanup Rust rerun claimed; Cargo slot released.
+  commit: `df9104aaa0c98f5a338d6a9bd0abbec4ca9c7eeb`
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
