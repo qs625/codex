@@ -16,13 +16,10 @@ async-channel = { workspace = true }
 chardetng = { workspace = true }
 codex-approval-service-api = { workspace = true }
 exec-server-api = { workspace = true }
-codex-file-system = { workspace = true }
-hooks-api = { workspace = true }
 codex-network-proxy-api = { workspace = true }
 permissions-service-api = { workspace = true }
 protocol = { workspace = true }
 codex-sandboxing-api = { workspace = true }
-session-telemetry-api = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
