@@ -25,16 +25,16 @@ pub fn merge_connectors(
             if existing.name == existing.id && connector.name != connector.id {
                 existing.name = connector.name;
             }
-            if existing.description.is_none() && connector.description.is_some() {
+            if existing.description.is_none() {
                 existing.description = connector.description;
             }
-            if existing.logo_url.is_none() && connector.logo_url.is_some() {
+            if existing.logo_url.is_none() {
                 existing.logo_url = connector.logo_url;
             }
-            if existing.logo_url_dark.is_none() && connector.logo_url_dark.is_some() {
+            if existing.logo_url_dark.is_none() {
                 existing.logo_url_dark = connector.logo_url_dark;
             }
-            if existing.distribution_channel.is_none() && connector.distribution_channel.is_some() {
+            if existing.distribution_channel.is_none() {
                 existing.distribution_channel = connector.distribution_channel;
             }
             existing
