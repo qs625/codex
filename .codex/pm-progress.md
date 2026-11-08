@@ -60,13 +60,13 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round209-realtime-handoff-projection`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: existing idle branch (read-only discovery)
+  branch: perf/round209-realtime-handoff
   task_type: ownership_projection_optimization
   depends_on: actual harness/runner review before baseline
   files: realtime/src/conversation.rs handoff projection and owning tests
   base_commit: `6d7b003a4`
-  status: actual_harness_pass_runner_guard_revision
-  next_action: fixed runner revision review then baseline,
+  status: actual_harness_runner_pass_baseline_running
+  next_action: baseline full oracle then
     minimal product+four original test migrations, actual review then A/B,
     conversation11/appdebug/final cleanup; R209 owns serial Cargo slot.
   validation: exact XML/None/whitespace/roles/order/escape contract, real caller
@@ -74,7 +74,8 @@ Evidence: archive round97-disk-and-candidate.md.
     deltahelper/wrap/escape unchanged; prior R34/R143/R170/R181 adjacent closures
     remain excluded. Actual harness PASS;13 enumerated cases×32=416 samples
     planned (warmups separate). Runner guard timeout/exit/exception cleanup
-    fixes required before any execution; no failed baseline or product edit yet.
+    fixed and independently PASS; absolute cargo/RUSTC tied to codex-rs toolchain,
+    pre-run phase hashes/config/env saved. No product edit before baseline.
     Full literal Option oracle and
     retained values/capacity; no RSS/online latency or arbitrary Drop equivalence.
   commit: none
