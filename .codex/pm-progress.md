@@ -62,13 +62,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round183 installed-effective
   files: codex-rs/code-mode/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `32228654f`
-  status: final_review
-  next_action: final evidence/commit review, then PM integration and delivery;
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete default Capsule/restart/installed verification;
     sandbox prerequisite remains failed, no V8 repair in this tranche.
   validation: locked default checks/app debug exit0; sandbox changed/baseline
     both exit101 at same V8 artifact HTTP404. Reviewed baseline procedure
     restores exact diff/blobs; PM accepts explicit existing limitation.
-  commit: none
+  commit: `cc832725c70fdcd09860af382f0cd9cd28d90b81` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

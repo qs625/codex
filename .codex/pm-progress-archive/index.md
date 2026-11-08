@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round184 code-mode serde](2026-11-06-closeout/round184-code-mode-serde.md): unused edge retired; sandbox artifact404 reproduced on exact baseline, explicitly limited validation.
+
 - [Round183 tool API dependencies](2026-11-06-closeout/round183-tool-api-dependencies.md): retire unused connectors-api/string direct edges in one four-line batch.
 
 - [Round182 tool API serde](2026-11-06-closeout/round182-tool-api-serde.md): remove unused direct serde derive request; true lower serialization owners retained.
