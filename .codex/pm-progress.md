@@ -62,6 +62,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round194-mcp-server-dependency-boundary`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round194-mcp-server-dependencies
+  task_type: dependency_ownership_audit
+  depends_on: round193 installed-effective
+  files: codex-rs/mcp-server manifest/source and nested test-crate inventory
+  base_commit: `1b743ef2d`
+  status: auditing
+  next_action: fixed candidate review after complete history/target/macro audit;
+    report separately on normal thread-service-api and dev os_info before edits.
+  validation: nested mcp_test_support really consumes os_info; parent lexical
+    absence cannot establish unused dependency without target ownership inventory.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
