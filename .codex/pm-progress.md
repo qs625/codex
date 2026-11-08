@@ -62,6 +62,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round192-transport-compression-dependency`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round192-transport-compression-dependency
+  task_type: dependency_ownership_audit
+  depends_on: round191 merged
+  files: codex-rs/transport-client inventory, client-types compression owner, Cargo.lock
+  base_commit: `9e5a8ef73`
+  status: auditing
+  next_action: complete historical/current consumer and feature audit with fixed
+    reviewer; report GO/NO-GO before edits/Cargo.
+  validation: direct zstd lexical absence only a lead; preserve real compression,
+    request preparation/observer/headers and error timing.
+  commit: none
+
 - id: `round191-unused-test-assertion-requests`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
