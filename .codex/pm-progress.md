@@ -61,12 +61,11 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round182 installed-effective
   files: codex-rs/tool-service-api/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `8545532b0`
-  status: implementation_authorized
-  next_action: two edges/four lines only; actual review before locked lib/
-    all-target checks and app-server debug build.
+  status: merged_pending_capsule_delivery
+  next_action: canonical full Capsule build/restart and installed verification.
   validation: candidate reviewer GO, complete source/build/history/feature
     inventory. PM accepts default request narrowing, not global equivalence.
-  commit: none
+  commit: `2d7dbd141b56cfd7ea887188b753cbf99751b687` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

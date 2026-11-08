@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round183 tool API dependencies](2026-11-06-closeout/round183-tool-api-dependencies.md): retire unused connectors-api/string direct edges in one four-line batch.
+
 - [Round182 tool API serde](2026-11-06-closeout/round182-tool-api-serde.md): remove unused direct serde derive request; true lower serialization owners retained.
 
 - [Round181 realtime dependency](2026-11-06-closeout/round181-realtime-tokio-util.md): alias-aware screening identifies unused tokio-util rt edge; two-line retirement and locked compilation.
