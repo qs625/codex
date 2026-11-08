@@ -61,11 +61,7 @@ enum NonCuratedCacheRefreshMode {
 }
 
 pub fn log_plugin_load_errors(outcome: &PluginLoadOutcome) {
-    for plugin in outcome
-        .plugins()
-        .iter()
-        .filter(|plugin| plugin.error.is_some())
-    {
+    for plugin in outcome.plugins() {
         if let Some(error) = plugin.error.as_deref() {
             warn!(
                 plugin = plugin.config_name,
