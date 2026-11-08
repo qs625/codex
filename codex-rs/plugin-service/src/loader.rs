@@ -528,12 +528,11 @@ async fn load_plugin(
         .as_ref()
         .ok()
         .and_then(|plugin_id| store.active_plugin_root(plugin_id));
-    let root = active_plugin_root
-        .clone()
-        .unwrap_or_else(|| match &plugin_id {
-            Ok(plugin_id) => store.plugin_base_root(plugin_id),
-            Err(_) => store.root().clone(),
-        });
+    let has_active_plugin_root = active_plugin_root.is_some();
+    let root = active_plugin_root.unwrap_or_else(|| match &plugin_id {
+        Ok(plugin_id) => store.plugin_base_root(plugin_id),
+        Err(_) => store.root().clone(),
+    });
     let mut loaded_plugin = LoadedPlugin {
         config_name,
         manifest_name: None,
@@ -554,19 +553,20 @@ async fn load_plugin(
         return loaded_plugin;
     }
 
-    let (loaded_plugin_id, plugin_root) = match plugin_id {
+    let loaded_plugin_id = match plugin_id {
         Ok(plugin_id) => {
-            let Some(plugin_root) = active_plugin_root else {
+            if !has_active_plugin_root {
                 loaded_plugin.error = Some("plugin is not installed".to_string());
                 return loaded_plugin;
-            };
-            (plugin_id, plugin_root)
+            }
+            plugin_id
         }
         Err(err) => {
             loaded_plugin.error = Some(err.to_string());
             return loaded_plugin;
         }
     };
+    let plugin_root = &loaded_plugin.root;
 
     if !plugin_root.as_path().is_dir() {
         loaded_plugin.error = Some("path does not exist or is not a directory".to_string());
@@ -588,9 +588,9 @@ async fn load_plugin(
         .map(str::to_string)
         .or_else(|| Some(manifest.name.clone()));
     loaded_plugin.manifest_description = manifest.description.clone();
-    loaded_plugin.skill_roots = plugin_skill_roots(&plugin_root, manifest_paths);
+    loaded_plugin.skill_roots = plugin_skill_roots(plugin_root, manifest_paths);
     let resolved_skills = load_plugin_skills(
-        &plugin_root,
+        plugin_root,
         &loaded_plugin_id,
         manifest_paths,
         restriction_product,
@@ -621,7 +621,7 @@ async fn load_plugin(
     loaded_plugin.apps = load_plugin_apps(plugin_root.as_path()).await;
     if plugin_hooks_enabled {
         let (hook_sources, hook_load_warnings) = load_plugin_hooks(
-            &plugin_root,
+            plugin_root,
             &loaded_plugin_id,
             &store.plugin_data_root(&loaded_plugin_id),
             manifest_paths,
