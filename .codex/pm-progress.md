@@ -51,21 +51,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round179-current-duplication-discovery`
-  owner: `owner_dev`, `owner_dev_2`
-  checkout: `source_workspace-dev`, `source_workspace-dev-2`
-  branch: current branches, read-only discovery
-  task_type: bounded_code_health_discovery
-  depends_on: round178 historical screening closed
-  files: concrete current-source duplicate clusters, to be evidenced
-  base_commit: `d58b50623`
-  status: discovery_in_progress
-  next_action: each owner generates at most three concrete source leads;
-    check exclusions/full archive/later migrations before scope proposal.
-  validation: full candidate producer/caller/test wiring and fixed reviewer
-    challenge; no implementation/Cargo/fmt/build/cache changes yet.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

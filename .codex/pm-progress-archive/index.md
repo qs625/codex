@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round179 source screening](2026-11-06-closeout/round179-current-source-screening.md): metrics historical stop, nominal re-export modules not duplicate authority, config typed tests already restored.
+
 - [Round178 historical gates](2026-11-06-closeout/round178-history-gates.md): bounded backend/frontend screening stops without new retirement evidence; workspace drag later migration correctly attributed.
 
 - [Analytics auth API](2026-11-06-closeout/round177-analytics-auth-api.md): replace sole concrete dependency with canonical API adapter, preserve snapshot lifetime and header semantics.
