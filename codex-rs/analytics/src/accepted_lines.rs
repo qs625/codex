@@ -24,17 +24,33 @@ pub(crate) struct AcceptedLineFingerprintEventInput {
     pub(crate) repo_hash: Option<String>,
     pub(crate) accepted_added_lines: u64,
     pub(crate) accepted_deleted_lines: u64,
-    pub(crate) line_fingerprints: Vec<AcceptedLineFingerprint>,
 }
 
 pub fn accepted_line_fingerprints_from_unified_diff(
     unified_diff: &str,
 ) -> AcceptedLineFingerprintSummary {
+    let mut line_fingerprints = Vec::new();
+    let (accepted_added_lines, accepted_deleted_lines) =
+        parse_accepted_lines(unified_diff, Some(&mut line_fingerprints));
+    AcceptedLineFingerprintSummary {
+        accepted_added_lines,
+        accepted_deleted_lines,
+        line_fingerprints,
+    }
+}
+
+pub(crate) fn accepted_line_counts_from_unified_diff(unified_diff: &str) -> (u64, u64) {
+    parse_accepted_lines(unified_diff, None)
+}
+
+fn parse_accepted_lines(
+    unified_diff: &str,
+    mut fingerprints: Option<&mut Vec<AcceptedLineFingerprint>>,
+) -> (u64, u64) {
     let mut current_path: Option<String> = None;
     let mut in_hunk = false;
     let mut accepted_added_lines = 0;
     let mut accepted_deleted_lines = 0;
-    let mut line_fingerprints = Vec::new();
 
     for line in unified_diff.lines() {
         if line.starts_with("diff --git ") {
@@ -59,10 +75,11 @@ pub fn accepted_line_fingerprints_from_unified_diff(
 
         if let Some(added_line) = line.strip_prefix('+') {
             accepted_added_lines += 1;
-            if let Some(path) = current_path.as_deref()
+            if let Some(fingerprints) = fingerprints.as_mut()
+                && let Some(path) = current_path.as_deref()
                 && let Some(normalized_line) = normalize_effective_line(added_line)
             {
-                line_fingerprints.push(AcceptedLineFingerprint {
+                fingerprints.push(AcceptedLineFingerprint {
                     path_hash: fingerprint_hash("path", path),
                     line_hash: fingerprint_hash("line", &normalized_line),
                 });
@@ -75,11 +92,7 @@ pub fn accepted_line_fingerprints_from_unified_diff(
         }
     }
 
-    AcceptedLineFingerprintSummary {
-        accepted_added_lines,
-        accepted_deleted_lines,
-        line_fingerprints,
-    }
+    (accepted_added_lines, accepted_deleted_lines)
 }
 
 pub fn fingerprint_hash(domain: &str, value: &str) -> String {
@@ -104,7 +117,6 @@ pub(crate) fn accepted_line_fingerprint_event_requests(
         repo_hash,
         accepted_added_lines,
         accepted_deleted_lines,
-        line_fingerprints: _line_fingerprints,
     } = input;
 
     vec![TrackEventRequest::AcceptedLineFingerprints(Box::new(
@@ -120,8 +132,7 @@ pub(crate) fn accepted_line_fingerprint_event_requests(
                 repo_hash,
                 accepted_added_lines,
                 accepted_deleted_lines,
-                // Keep computing local fingerprints for parsing tests and future attribution,
-                // but do not upload path/line hashes in the analytics event payload.
+                // This event uploads aggregate counts, not local path/line fingerprints.
                 line_fingerprints: Vec::new(),
             },
         },
@@ -171,6 +182,79 @@ fn normalize_effective_line(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn count_only_preserves_existing_diff_boundaries() {
+        for (diff, expected) in [
+            ("", (0, 0)),
+            ("--- a/x\n+++ b/x\n@@ -1 +0 @@\n-old\n", (0, 1)),
+            ("+without path\n-\n", (1, 1)),
+            ("+++ /dev/null\n+still counted\n", (1, 0)),
+            ("+++ b/x\n@@ -0 +3 @@\n+}\n+ \t \n+x\n", (3, 0)),
+            (
+                "+pre\n--- ignored\n+++ b/first\n@@ odd\n--- deleted\n+++ added\n+λ  value\r\n\\ No newline",
+                (3, 1),
+            ),
+            (
+                "diff --git a/x b/x\n+++ b/x\n@@ -0 +1 @@\n+first line\ndiff --git a/y b/y\n+++ /dev/null\n+still counted\n-z\n",
+                (2, 1),
+            ),
+            // Preserve prefix handling even without a well-formed hunk.
+            (
+                "+++ b/x\n+before hunk\n@@not a hunk\n+++ b/y\n+after header",
+                (2, 0),
+            ),
+        ] {
+            assert_eq!(
+                accepted_line_counts_from_unified_diff(diff),
+                expected,
+                "{diff:?}"
+            );
+            let summary = accepted_line_fingerprints_from_unified_diff(diff);
+            assert_eq!(
+                (summary.accepted_added_lines, summary.accepted_deleted_lines),
+                expected,
+                "{diff:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn fingerprints_preserve_normalization_duplicates_and_file_order() {
+        let diff = "\
+diff --git a/x b/x
++++ b/x
+@@ -0 +4 @@
++ \tλ\u{2003}value \r
++}
++x
++λ value
+diff --git a/y b/y
++++ a/y
++other value";
+        let summary = accepted_line_fingerprints_from_unified_diff(diff);
+        assert_eq!(
+            summary,
+            AcceptedLineFingerprintSummary {
+                accepted_added_lines: 5,
+                accepted_deleted_lines: 0,
+                line_fingerprints: vec![
+                    AcceptedLineFingerprint {
+                        path_hash: fingerprint_hash("path", "x"),
+                        line_hash: fingerprint_hash("line", "λ value"),
+                    },
+                    AcceptedLineFingerprint {
+                        path_hash: fingerprint_hash("path", "x"),
+                        line_hash: fingerprint_hash("line", "λ value"),
+                    },
+                    AcceptedLineFingerprint {
+                        path_hash: fingerprint_hash("path", "y"),
+                        line_hash: fingerprint_hash("line", "other value"),
+                    },
+                ],
+            },
+        );
+    }
 
     #[test]
     fn parses_counts_and_effective_added_fingerprints() {
