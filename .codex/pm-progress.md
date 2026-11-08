@@ -60,16 +60,20 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round220-plugin-root-ownership`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: bounded_ownership_discovery
-  depends_on: full history gate and fixed reviewer
+  branch: perf/round220-plugin-root-borrow
+  task_type: allocation_optimization
+  depends_on: fixed actual harness/runner review and successful baseline
   files: plugin-service/src/loader.rs load_plugin root lifecycle
   base_commit: `0dcd81edb`
-  status: readonly_discovery
-  next_action: complete R216B missing borrow/mutation/await proof; one candidate.
-  validation: no edits/Rust; preserve active/fallback gates, owned output,
-    early returns/IO/errors/permissions/recovery; no new abstraction.
-    R216B was not promoted, not an all-borrow-schemes complete NO-GO.
+  status: authorized_baseline_and_implementation
+  next_action: actual public async load oracle/runner review, baseline,
+    minimal presence+move+borrow product review, after/focused/debug/commit.
+  validation: fixed candidate GO; same Option presence preserves installed gate,
+    no FS requery, owned root moves to output; disjoint field borrow across awaits.
+    Full output/retained inputs/rootbytes oracle; capacity transfer accepted.
+    TLS currentthread polling allocation only, not blocking FS/allthreads.
+    Preserve fallback/disabled/errors/IO/permissions/recovery; no new framework.
+    R220 owns Cargo slot; R216B was not complete NO-GO.
   commit: none
 
 - id: `round219-instruction-marker-lines`
