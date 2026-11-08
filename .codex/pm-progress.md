@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed released38abed9/source11b215bc9（R219–R221完整交付）。
-R219–R221优化及此前R215–R217等已安装生效。
+当前installed release03560608/source5767047be（R223/R225完整交付）。
+R223/R225清理及此前R219–R221等已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsuled38abed9, actual source11b215bc9.
+remain included in complete signed Capsule03560608, actual source5767047be.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548779, Launcher22263, payload55131, app-server55151.
+Control548782, Launcher22263, payload64202, app-server64211.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source11b215bc9 and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R219–R221 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round222-installed-delivery.md`.
+Candidate/actual source5767047be and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R223/R225 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round226-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R222 complete Capsule delivery: available disk about25GiB; no clean/hydrate.
+R226 complete Capsule delivery: available disk about24GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -56,58 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round226-installed-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: R223/R225 merged and owner/reviewer Done
-  files: canonical installedArtifactUpdate.cjs output; no product changes
-  base_commit: `86e72a5f2`
-  status: capsule_build_in_progress
-  next_action: producer result then pre-restart six-Done snapshot, one full
-    restart and manifest/signature/process/control/full-history verification.
-  validation: owner focused/debug passed; six snapshot baseline captured.
-    First snapshot CLI omitted output arg and failed before restart, corrected.
-    Evidence /tmp/morpheus-round226-{build.cjs,build.log,before.json}.
-    Command76179 producer active; no clean/hydrate, disk24GiB.
-  commit: source86e72a5f2; current installed d38abed9/source11b215bc9
-
-- id: `round225-ownership-error-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round225-plugin-toggle-segments
-  task_type: bounded_code_health
-  depends_on: R226 complete Capsule batch with R223
-  files: plugin-service/src/toggles.rs
-  base_commit: `515ff5d14` (authorized ff from discovery2ba8b7f2f)
-  status: merged_pending_capsule_delivery
-  next_action: complete canonical Capsule production and installed verification.
-  validation: fixed actual/fmt increment PASS; final3tests/debug PASS, all formal
-    child/runner0 guard/errornull. PM read diff/callers and verified25 raw files
-    source/archive size/SHA plus committed reviewed hash. No performance claim.
-    Evidence archive round225-plugin-toggle-segments.md; Cargo slot released.
-  commit: owner4cf8ccd9a, merge9dba8c498
-  pending_capsule_delivery: true
-
-- id: `round223-model-request-preparation`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: refactor/round223-property-name-bound
-  task_type: bounded_code_health
-  depends_on: next complete Capsule batch
-  files: model-service/src/responses_requests.rs property name preflight
-  base_commit: `c757519db`
-  status: merged_pending_capsule_delivery
-  next_action: include merge29ac1d7a2 in next complete Capsule batch.
-  validation: fixed final review/hash PASS;8 focused tests and appdebug PASS,
-    before test-only whitespace correction; final fmtcheck PASS afterward.
-    Mathematical equivalence preserves256/unknown provider unit and typed errors.
-    PM verified21 archived files and committed reviewed SHA; no added validation.
-    Cargo slot released. Evidence: archive round223-property-name-bound.md.
-  commit: owner2a145f1c3, merge29ac1d7a2
-  pending_capsule_delivery: true; current installed d38abed9/source11b215bc9
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
