@@ -37,4 +37,22 @@ Free62→61GiB/debug32→33G. No tests executed.
 PM explicitly accepts existing prerequisite limitation; fixed final commit
 review PASS (restricted), not sandbox PASS or complete feature-matrix green.
 Commit cc832725c70fdcd09860af382f0cd9cd28d90b81 Git merged.
-Final owner/reviewer followups Done; default Capsule delivery pending.
+Final owner/reviewer followups Done before six Done baseline.
+
+Canonical complete frontend/release app-server default Capsule producer exit0.
+Installed-effective release
+sha256:ff60bac89426f7b5141ea4af7a547d5ebb42efa62640ef3e54fbd27effe10822;
+actual/candidate sourcec1db487da6004dac39de83051948dc8db1df4e54.
+Manifests exactly equal including metadata; entrypoint/release authorities and
+deep/strict signature PASS. App-server SHA256
+27286e141b968ae5adfef72cb2f7be9629bafd35a9663caf567400503d1d4da3.
+Control548732, unique Launcher22263→payload55194→app-server55203.
+lastDiagnostic null; old same-release shell issue independently retained.
+
+Restart tool aborted at normal handoff; /self resumed. Six Done full statuses/
+model/path, rollout SHA256/bytes and all typed counts exactly equal before/after.
+No repeat default checks/build/restart necessary. Sandbox remains blocked,
+not repaired or validated by default Capsule activation.
+Evidence /tmp/morpheus-round184-{build.log,capsule.json,before.json,after.json,
+control.json,verification.json}; round167 snapshot/verifier reused with R184 paths.
+Progress compacted and idle devs synced after final docs commit.

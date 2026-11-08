@@ -9,7 +9,9 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第181轮realtime无consumer的tokio-util[rt]依赖边已退休并安装交付。
 第182轮tool-service-api无consumer的serde直接依赖已退休并安装交付。
 第183轮tool-service-api无consumer的connectors-api/string两依赖已退休并交付。
-当前release2c9be2f9，实际/候选sourcebbfe3725a，无待交付产品内容。
+第184轮code-mode无consumer的serde依赖已退休并完成默认Capsule交付；
+sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败），未修。
+当前releaseff60bac8，实际/候选sourcec1db487da，无待交付产品内容。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -22,14 +24,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule2c9be2f9, actual sourcebbfe3725a.
+remain included in complete signed Capsuleff60bac8, actual sourcec1db487da.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548729, Launcher22263, payload50490, app-server50504.
+Control548732, Launcher22263, payload55194, app-server55203.
 New-release lastDiagnostic null; old same-release shell issue not repaired.
 Candidate/actual manifest equal including source metadata.
-Signature,entrypoint and binary hash PASS. Round183 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round183-tool-api-dependencies.md`.
+Signature,entrypoint and binary hash PASS. Round184 default installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round184-code-mode-serde.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -53,22 +55,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round184-dependency-table-followup`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round184-code-mode-serde
-  task_type: unused_direct_dependency_retirement
-  depends_on: round183 installed-effective
-  files: codex-rs/code-mode/Cargo.toml, codex-rs/Cargo.lock
-  base_commit: `32228654f`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete default Capsule/restart/installed verification;
-    sandbox prerequisite remains failed, no V8 repair in this tranche.
-  validation: locked default checks/app debug exit0; sandbox changed/baseline
-    both exit101 at same V8 artifact HTTP404. Reviewed baseline procedure
-    restores exact diff/blobs; PM accepts explicit existing limitation.
-  commit: `cc832725c70fdcd09860af382f0cd9cd28d90b81` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
