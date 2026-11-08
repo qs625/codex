@@ -16,6 +16,8 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
 当前installed release1a702c4b/source98f1efddb（R193批交付）。
 第188/189/191/192轮依赖清理全部包含于当前实际source，无待交付内容。
+第194轮MCP父crate两条冗余请求已合并，低风险待批量交付；
+当前installed source不包含此依赖图，未声明安装等价。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -68,15 +70,15 @@ Evidence: archive round97-disk-and-candidate.md.
   branch: refactor/round194-mcp-server-dependencies
   task_type: dependency_ownership_audit
   depends_on: round193 installed-effective
-  files: codex-rs/mcp-server manifest/source and nested test-crate inventory
+  files: codex-rs/mcp-server/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `1b743ef2d`
-  status: implementation_authorized
-  next_action: parent manifest/lock four-line deletion; actual review before
-    lib10 tests/alltargets/MCP bin debug/app debug.
-  validation: complete target/history inventory and fixed parent two-edge GO;
-    nested helper os_info NO-GO retained. PM accepts unused direct requests
-    narrowing; no global feature equality claim.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk cleanup in next complete delivery; R193 installed
+    source98f1efddb excludes this graph.
+  validation: complete target/history inventory, candidate/actual/final PASS;
+    lib10/alltargets/MCP bin debug/app debug exit0, integration3 not executed.
+    Nested helper os_info NO-GO retained; PM accepts direct request narrowing.
+  commit: `91233bf104438967c4dbf457b950d6ad38a53851` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -51,6 +51,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- mcp-server父crate无consumer的thread-service-api normal/os_info dev直接边已退；tests/common是独立mcp_test_support，真实os_info身份字符串及其mandatory边保留，lower thread-service仍持API。保既有helper测试循环/nominal路径；10lib测试已执行且MCP bin debug链接通过，3integration仅编译，非身份恢复E2E/CLI安装。
 - transport-client无consumer的直接zstd边已退，必选types[body-compression]保同0.13.3/default的真实lower zstd请求；R79压缩API/算法/dependencies门禁继续适用。保单serde/observer/header/签名bytes与错误时点；lower7及transport子集3测试已执行，另16过滤/CA10仅编译，不称压缩包消失/性能/完整TLS恢复E2E。
 - memory-service-api/agent-roles/tool-service-api无consumer的pretty_assertions dev请求已退，所有断言仍来自std且3/17/2现有测试已执行；保memory公开contracts与spawn schema完整String职责。接受默认std请求收窄，非全features等价/包消失/收益；memory/agent有Bazel派生target、tool无BUILD，局部验证非恢复E2E或动态Bazel。
 - config-requirements无consumer的tokio[macros,rt] dev边已退；49同步测试与fill_missing_take宏不依赖runtime，真实权限约束/typed parser/source诊断保原owner。tokio默认feature为空，接受显式请求收窄，不称default/std退休/全组合等价/收益；49断言已执行非完整权限安全/恢复E2E，Bazel仅派生target静态核对。

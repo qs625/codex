@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round194 MCP parent dependencies](2026-11-06-closeout/round194-mcp-server-dependencies.md): parent redundant requests retired, nested identity owner retained, pending delivery.
+
 - [Round193 batch delivery](2026-11-06-closeout/round193-batch-delivery.md): R191/R192 installed-effective; full manifests and six Done snapshots equal.
 
 - [Round192 concrete compression dependency](2026-11-06-closeout/round192-transport-compression-dependency.md): unused concrete zstd edge retired, real lower compression retained, pending batch delivery.
