@@ -3560,8 +3560,6 @@ name = "codex-tool-service-api"
 version = "0.0.0"
 dependencies = [
  "codex-approval-service-api",
- "codex-connectors-api",
- "codex-utils-string",
  "command-service-api",
  "mcp-types",
  "model-service-api",

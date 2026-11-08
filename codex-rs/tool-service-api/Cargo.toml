@@ -15,12 +15,10 @@ workspace = true
 [dependencies]
 codex-approval-service-api = { workspace = true }
 command-service-api = { workspace = true }
-codex-connectors-api = { workspace = true }
 mcp-types = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }
 tool-types = { workspace = true }
-codex-utils-string = { workspace = true }
 serde_json = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
