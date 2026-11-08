@@ -73,8 +73,10 @@ Evidence: archive round97-disk-and-candidate.md.
     as CPU cost, no latency claim. Mixed fields attributed separately; new
     baseline/newphase required despite reuse of R209 oracle/runner.
     Full archive screened, adjacent R34/R139/R143/R170/R181/webrtc closures
-    remain separate. Fixed candidate/measurement GO; planned21×32=672/side
-    with pure quotes/Unicode/single markers/entities/both mixed directions.
+    remain separate. Fixed candidate/measurement GO; planned25×32=800/side
+    with quotes/Unicode, each marker early/late, entities, both mixed directions
+    and long late marker. Only temporary fixtures/oracle expand; original11
+    permanent tests retained, no Cow-variant or unreachable-empty mirror tests.
   commit: none
 
 - id: `round209-realtime-handoff-projection`
