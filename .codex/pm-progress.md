@@ -75,22 +75,16 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-2`
   branch: audit/round205-model-request-ownership
   task_type: code_health_ownership_audit
-  depends_on: fixed actual-harness review; Rust slot after R204
+  depends_on: canonical full Capsule batch with R201/R204
   files: model-service/src/adapters.rs four stream implementations
   base_commit: `ec1a3bd49`
-  status: actual_baseline_authorized
-  next_action: R204 released Rust slot. Actual product baseline, then3-block
-    product edit/actual review/actual after/focused/debug/final. Generated
-    borrowed source for pre-review only, never substitute parallel copy for
-    actual product measurement. Serial jobs2/debug0/11GiBdisk/9GiBRSS guard.
-  validation: full historical check found no exact prior audit; direct move
-    changes unused captured descriptor release. as_deref proposal retains original
-    fields, only stageone responses caller confirmed. Borrow/lifetime/drop/Send
-    candidate fixed review PASS. Three selected temporary clones only; preserve
-    source fields/outer snapshot/async position. Address identity of removed
-    temporary not claimed equivalent. Fixed harness review PASS; no measured
-    benefit/actual product diff yet. No live provider/network requests.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: complete canonical frontend/release Capsule, restart and installed
+    verification after owner closing sync. No live provider/network requests.
+  validation: fixed final PASS,actual each384poll/cancel+3ready oracle,6 manager
+    tests/debug PASS; PM independently checked384 row deltas/errors. Full
+    measurement/metadata time boundary limitations archived round205 ownership.
+  commit: `ab62d772ca82683f6f9c34c0fa2376fda4e4448b` (Git merged)
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
