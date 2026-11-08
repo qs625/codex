@@ -44,7 +44,7 @@ pub fn build_turn_context_item(input: TurnContextItemBuildInput) -> TurnContextI
     let file_system_sandbox_policy = non_legacy_file_system_sandbox_policy(
         &input.sandbox_policy,
         &input.cwd,
-        &input.file_system_sandbox_policy,
+        input.file_system_sandbox_policy,
     );
     TurnContextItem {
         turn_id: input.turn_id,
@@ -74,7 +74,7 @@ pub fn build_turn_context_item(input: TurnContextItemBuildInput) -> TurnContextI
 fn non_legacy_file_system_sandbox_policy(
     sandbox_policy: &SandboxPolicy,
     cwd: &AbsolutePathBuf,
-    file_system_sandbox_policy: &FileSystemSandboxPolicy,
+    file_system_sandbox_policy: FileSystemSandboxPolicy,
 ) -> Option<FileSystemSandboxPolicy> {
     // Omit the derived split filesystem policy when it is equivalent to the
     // legacy sandbox policy. This keeps turn-context payloads stable while
@@ -82,8 +82,8 @@ fn non_legacy_file_system_sandbox_policy(
     // comparison and the legacy projection should go away.
     let legacy_file_system_sandbox_policy =
         FileSystemSandboxPolicy::from_legacy_sandbox_policy_for_cwd(sandbox_policy, cwd);
-    (file_system_sandbox_policy != &legacy_file_system_sandbox_policy)
-        .then_some(file_system_sandbox_policy.clone())
+    (&file_system_sandbox_policy != &legacy_file_system_sandbox_policy)
+        .then_some(file_system_sandbox_policy)
 }
 
 #[cfg(test)]
