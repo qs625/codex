@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round237-installed-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: R235/R236 merged and owner/reviewer Done
+  files: canonical complete Capsule output; no product changes
+  base_commit: `2aa229514`
+  status: capsule_build_in_progress
+  next_action: complete frontend/release producer, compare six-Done pre snapshot,
+    one full restart and installed manifest/signature/process/history verification.
+  validation: source checks already passed; no repetition. R235 full-file fmt
+    remains false with13 unchanged baseline debts, not repaired by Capsule.
+    Evidence /tmp/morpheus-round237-*; disk20GiB, no clean/hydrate.
+  commit: candidate source pending; installed3fde4c37/source803eaf8fd
+
 - id: `round236-descriptor-provider-ownership`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
