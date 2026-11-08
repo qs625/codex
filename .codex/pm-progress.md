@@ -17,7 +17,7 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 当前installed releasedf0e6da5/sourcef03ef12f1（R187）。
 第190轮完整构建/重启已将188/189收口为installed-content-equivalent；
 候选sourcec1f7f2539，实际manifest仍sourcef03ef12f1，metadata外相等。
-第191轮三条未消费测试断言依赖已合并，低风险待批量交付，尚未安装等价。
+第191/192轮未消费测试断言/压缩直接依赖已合并，低风险待批量交付，尚未安装等价。
 旧same-release supervisor_retry本次复现，保留独立shell门禁，未修。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -68,15 +68,16 @@ Evidence: archive round97-disk-and-candidate.md.
   branch: refactor/round192-transport-compression-dependency
   task_type: dependency_ownership_audit
   depends_on: round191 merged
-  files: codex-rs/transport-client inventory, client-types compression owner, Cargo.lock
+  files: codex-rs/transport-client/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `9e5a8ef73`
-  status: implementation_authorized
-  next_action: strict concrete manifest/lock two-line deletion; actual review
-    before lower7/concrete3 tests, alltargets and app debug.
-  validation: full inventory and fixed candidate GO only for concrete edge;
+  status: merged_pending_capsule_delivery
+  next_action: batch with R191 in next complete canonical delivery; installed
+    actual sourcef03ef12f1/R190 candidatec1f7f2539 exclude both graphs.
+  validation: actual/final PASS; lower7/concrete3 tests/alltargets/appdebug exit0,
+    concrete16 filtered and CA10 compiled only. Candidate GO only for concrete;
     R79 lower compression/API/dependencies NO-GO retained. Mandatory lower
     body-compression still requests same zstd version/default features.
-  commit: none
+  commit: `8aa0b592486d78f9cb1ebfd6a05b179879ba0312` (Git merged)
 
 - id: `round191-unused-test-assertion-requests`
   owner: `owner_dev_3`
