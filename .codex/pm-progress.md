@@ -60,17 +60,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round235-remote-warning-sample`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full historical gate and fixed reviewer GO
+  branch: refactor/round235-remote-warning-borrow
+  task_type: bounded_code_health
+  depends_on: actual diff/script fixed PASS before Rust
   files: plugin-service/src/remote/mod.rs sample_missing_plugins warning projection
-  base_commit: `4b4d12c79`
-  status: discovery_in_progress
-  next_action: prove borrowed first10 sample retains Debug/WARN facts and lifetime
-    without changing remote sync behavior; otherwise limited NO-GO.
-  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Keep diagnostic/IO/recovery authority, no new helper/harness/A-B or
-    quantified benefit; UI/DeepSeek constraints unchanged.
+  base_commit: `14ac72fe4` (authorized docs ff from discovery4b4d12c79)
+  status: authorized_implementation
+  next_action: delete sample .cloned() only; fixed actual review then fmtcheck,
+    unknown-remote exact1 and appdebug, commit/archive.
+  validation: full history/fixed GO; concrete Debug forwarding and source lifetime
+    proof. Preserve WARN fields/content/first10 and block-local borrow.
+    No collector/harness/A-B/quantified claims; exact does not assert WARN.
+    Cargo slot R235, no clean/hydrate.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
