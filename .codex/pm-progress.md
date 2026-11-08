@@ -51,21 +51,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round178-bounded-candidate-discovery`
-  owner: `owner_dev_2` (backend), `owner_dev_3` (frontend pure adapters)
-  checkout: `source_workspace-dev-2`, `source_workspace-dev-3`
-  branch: current branches; read-only discovery
-  task_type: bounded_code_health_discovery
-  depends_on: round177 installed-effective
-  files: candidate paths to be evidenced; no shared schema/recovery/UI design
-  base_commit: `b21249c5b`
-  status: discovery_in_progress
-  next_action: inspect full archive and exclusions before candidate audit;
-    report one justified closure each for PM scope decision, no implementation.
-  validation: complete callers/producers/test wiring and fixed reviewer challenge;
-    no Cargo/build/fmt until implementation review.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- workspaceObjectDrag的Round101旧union漂移已由95c71c540+0cce790a0后续迁移解决；历史NO-GO须结合后续提交归因。保raw kind-only与JSON具体/active identity routing及现代types输入归一化，不把旧问题当当前未修或以微型predicate重开。
 - analytics认证头直接用model-service-api既有snapshot adapter，concrete model-service依赖边已退；login持snapshot、API持provider/header，concrete公开wrapper/chatgpt caller保留。原headers参数内局部block使一次snapshot构造后先drop再生成headers，不延到send await；保gates/批次/诊断。接受standalone传递feature请求收窄，不称全局features等价/少编译或完整AgentIdentity HTTP恢复覆盖。
 - exec-server私有process facade及其严格重复replay测试已退休，内部直接导入exec-server-api，root公开三reexports和nominal身份保持。API保唯一eventlog实现及原byte-bound测试，concrete保真实顺序消费测试；不复建wrapper，不从测试少1推导覆盖丢失或称清单不变，局部验证非并发/网络/恢复E2E。
 - ExecRuntimeError六variant/Result是ExecBackend/Process/HttpClient/Body provider-neutral真实返回contract，concrete From及直造均有producer，RMCP typed持有/command Display真实消费，不合并concrete状态错误或退休alias。API各source()均None，Other(to_string)不保concrete source，transparent typed包含不等于source链。保code/message/分类与取消/断链时点；限定NO-GO非全域/恢复E2E。

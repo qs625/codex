@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round178 historical gates](2026-11-06-closeout/round178-history-gates.md): bounded backend/frontend screening stops without new retirement evidence; workspace drag later migration correctly attributed.
+
 - [Analytics auth API](2026-11-06-closeout/round177-analytics-auth-api.md): replace sole concrete dependency with canonical API adapter, preserve snapshot lifetime and header semantics.
 
 - [Private process facade](2026-11-06-closeout/round176-private-process-facade.md): remove private forwarding module and strictly duplicate replay test; API authority/public paths retained.
