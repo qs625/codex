@@ -62,17 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: refactor/round236-descriptor-provider-move
   task_type: bounded_code_health
-  depends_on: actual diff/proof/script fixed PASS before Rust
+  depends_on: complete R237 Capsule batch with R235
   files: model-service/src/service_api.rs create_client descriptor.provider clone
   base_commit: `a938ce606` (authorized docs ff from discoveryc0f97a793)
-  status: authorized_implementation
-  next_action: descriptor hint clone retirement only, actual static review then
-    fmtcheck/appdebug and same-byte commit/archive.
-  validation: history/fixed GO; preserve resolve/identity and distinct fallback
-    sources, exact IDs/Some empty/typed errors and captures. Accept std
-    Clone/Drop/OOM retirement/capacity move, no dynamic branch/None-pending E2E
-    coverage or quantified benefit. Cargo slot R236, no new tests/fixture.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: deliver R235/R236 in complete R237 Capsule.
+  validation: fixed actual/proof/script PASS; first fmtcheck/debug0,44.41s.
+    PM verified9 raw size/SHA entries, tar and committed reviewed source SHA.
+    Static branch/capture proof only, no dynamic branch/cancel/E2E or quantified
+    benefit claims. Evidence archive round236-descriptor-provider-move.md.
+  commit: owner4be516101, merge28493869a
+  pending_capsule_delivery: true; installed3fde4c37/source803eaf8fd
 
 - id: `round235-remote-warning-sample`
   owner: `owner_dev_2`
