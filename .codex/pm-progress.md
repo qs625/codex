@@ -57,15 +57,16 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round184-dependency-table-followup`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only discovery
-  task_type: bounded_dependency_audit
+  branch: refactor/round184-code-mode-serde
+  task_type: unused_direct_dependency_retirement
   depends_on: round183 installed-effective
-  files: code-mode serde candidate, exact scope awaiting evidence
+  files: codex-rs/code-mode/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `32228654f`
-  status: discovery_in_progress
-  next_action: full consumer/build/feature/history inventory and fixed reviewer
-    challenge; skip retired or historically retained edges without new evidence.
-  validation: no implementation/Cargo/fmt/build/cache authorized yet.
+  status: implementation_authorized
+  next_action: two-line deletion; actual review before locked lib/default and
+    sandbox all-target checks plus app debug. Report large V8 rebuild cost first.
+  validation: candidate reviewer GO; eight sources/build/features/history
+    inventoried. PM accepts unused serde default/std+derive request narrowing.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
