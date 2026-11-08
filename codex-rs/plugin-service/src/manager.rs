@@ -591,10 +591,10 @@ impl PluginsManager {
                             && let Some(plugin_root) = self.store.active_plugin_root(&plugin_id)
                             && let Some(manifest) = load_plugin_manifest(plugin_root.as_path())
                         {
-                            local_version = manifest.version.clone();
+                            local_version = manifest.version;
                             let marketplace_category = interface
-                                .as_ref()
-                                .and_then(|interface| interface.category.clone());
+                                .as_mut()
+                                .and_then(|interface| interface.category.take());
                             interface = plugin_interface_with_marketplace_category(
                                 manifest.interface,
                                 marketplace_category,
