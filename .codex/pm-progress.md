@@ -56,6 +56,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round185-command-api-dependency-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only discovery
+  task_type: bounded_dependency_batch_audit
+  depends_on: round184 default installed-effective
+  files: command-service-api candidate file-system/hooks-api/telemetry edges
+  base_commit: `07604ee75`
+  status: discovery_in_progress
+  next_action: history gate plus complete edge responsibility inventory;
+    fixed reviewer challenge before any implementation.
+  validation: no Cargo/fmt/build/cache authorized; sandbox404 stays separate.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
