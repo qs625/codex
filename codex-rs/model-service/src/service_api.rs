@@ -114,7 +114,7 @@ impl ModelServiceApi for ModelService {
             });
             let descriptor = ModelClientDescriptor {
                 model: effective_model,
-                provider: request.selection.provider_hint.clone().or_else(|| {
+                provider: request.selection.provider_hint.or_else(|| {
                     this.deps
                         .default_provider
                         .as_ref()
