@@ -90,6 +90,10 @@ Evidence: archive round97-disk-and-candidate.md.
     Real-cold after compiled but SIGABRT stack overflow, exit101/guardnull;
     no recovery PASS. Owner diagnoses existing debug binary with LLDB before
     any minimal boxing change/re-review; no blanket RUST_MIN_STACK increase.
+    LLDB shows one bounded init/config chain with large debug poll frames,
+    no recursive recovery loop observed. Reviewed pure-test boxed resolver
+    then correct exact default-stack1PASS (cold-after-boxed-test), proving new
+    same-ID typed turn+durable consumption. Safety matrix/debug/final still pending.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
     replacement authorized solely to unblock design, not a runtime fix.
