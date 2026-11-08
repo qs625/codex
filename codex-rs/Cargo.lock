@@ -3300,7 +3300,6 @@ dependencies = [
  "tempfile",
  "thread-store-api",
  "tokio",
- "tokio-util",
  "tracing",
  "transport-client-identity",
 ]
