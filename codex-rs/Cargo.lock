@@ -2498,7 +2498,6 @@ dependencies = [
  "pretty_assertions",
  "protocol",
  "serde",
- "tokio",
  "toml 0.9.11+spec-1.1.0",
  "wildmatch",
 ]
