@@ -56,15 +56,16 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round183-tool-api-remaining-dependencies`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only discovery
-  task_type: bounded_dependency_batch_audit
+  branch: refactor/round183-tool-api-deps
+  task_type: unused_dependency_batch_retirement
   depends_on: round182 installed-effective
-  files: tool-service-api manifest, connectors-api/string candidate edges
+  files: codex-rs/tool-service-api/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `8545532b0`
-  status: discovery_in_progress
-  next_action: complete both edge inventories/history and fixed reviewer
-    challenge; propose one same-crate batch only if both are justified.
-  validation: no product edits/Cargo/fmt/build/cache authorized.
+  status: implementation_authorized
+  next_action: two edges/four lines only; actual review before locked lib/
+    all-target checks and app-server debug build.
+  validation: candidate reviewer GO, complete source/build/history/feature
+    inventory. PM accepts default request narrowing, not global equivalence.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
