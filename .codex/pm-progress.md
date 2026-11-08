@@ -60,15 +60,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round223-model-request-preparation`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full history gate and fixed reviewer
-  files: model-service local synchronous request preparation/projections
+  branch: refactor/round223-property-name-bound
+  task_type: bounded_code_health
+  depends_on: fixed actual product/tests/runner review before Rust
+  files: model-service/src/responses_requests.rs property name preflight
   base_commit: `c757519db`
-  status: readonly_discovery
-  next_action: at most3local candidates, one minimal GO or bounded NO-GO.
-  validation: no edits/Rust; preserve provider-neutral contracts/diagnostics,
-    request capture/await/cancellation and retry liveness; no new framework/state.
+  status: authorized_implementation
+  next_action: remove implied scalar scan, explain conservative byte bound,
+    add compact boundary/error regressions, review then focused tests/debug.
+  validation: fixed candidate GO; all validUTF8 scalars<=bytes proves equivalence.
+    Preserve256/unknown provider interpretation, typed errors/source/firstbad,
+    call sequence/transport/retry. No A/B or quantified CPU claim.
+    R223 owns Cargo slot; no new framework/state or provider-neutral narrowing.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
