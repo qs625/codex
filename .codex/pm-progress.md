@@ -54,6 +54,35 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round204-expired-client-key-clones`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: perf/round204-expired-client-key
+  task_type: performance_ownership_audit
+  depends_on: fixed candidate review and PM baseline authorization
+  files: app-server-transport/src/transport/remote_control/client_tracker.rs
+  base_commit: `ec1a3bd49`
+  status: read_only_audit
+  next_action: verify key types/callers/history, preserve sweep/close lifecycle;
+    propose actual-helper baseline/oracle, no Rust or product edits yet.
+  validation: PM initial archive search found round71 outgoing DTO NO-GO only;
+    owner must complete exclusions/history check. Benefits unmeasured.
+  commit: none
+
+- id: `round205-model-request-ownership`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: audit/round205-model-request-ownership
+  task_type: code_health_ownership_audit
+  depends_on: fixed candidate review and PM decision
+  files: model-service/src/adapters.rs four stream implementations
+  base_commit: `ec1a3bd49`
+  status: read_only_audit
+  next_action: audit request/descriptor model clones, future/drop/await contracts
+    and full historical exclusions; no edit/Rust/build or DeepSeek branch work.
+  validation: candidate only; no performance or safe-move conclusion yet.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
