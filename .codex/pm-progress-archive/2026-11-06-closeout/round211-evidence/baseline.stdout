@@ -1,0 +1,6 @@
+
+running 1 test
+test response_item_policy::round211_measurement::actual_finalize_facts_pair ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out; finished in 0.05s
+

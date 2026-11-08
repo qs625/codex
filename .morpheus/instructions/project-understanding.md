@@ -53,6 +53,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- AgentMessage单Text finalize直接借原String给既有parser，multi/empty仍collect且combined保函数尾Drop；facts/public stream helper/citation优先级/caller不变。R211 actual每侧48×32 typed oracle、12tests/debug通过，10非空single finalize/pair各省1alloc/1free，short实际容量8bytes非len；请求分配非RSS/CPU/线上延迟，临时oracle非永久或恢复E2E，接受临时Drop/OOM成本退休。
 - Realtime私有XML helper对无&<>文本借Cow，需转义保原&→<→>替换链，public仍owned；额外marker scan CPU成本接受未测。actual每侧25×32完整oracle/retained容量及11tests/debug通过，plain非空字段省3alloc/3len请求bytes，mixed逐字段归因，escaped/empty控制不变。非CPU/RSS/线上延迟；临时oracle非永久/网络恢复E2E，std临时Drop/OOM成本不泛化观察等价。
 - Realtime handoff public投影只生成一次delta并借原input/该delta，private texthelper已退、4原测试迁public完整XML；保delta/wrap/escape算法和caller log/route/await/fanout。actual每侧13×32完整oracle/retained容量及11tests/debug通过；非空input省1alloc/len，fallback省一pass，空控制不变。接受临时buffer/Drop/OOM时点退休成本，请求分配非RSS/线上延迟，临时oracle非永久或网络恢复E2E。
 - Turn-context私有policy投影消费已owned FS policy，保legacy归一化/比较/字段顺序和caller retained快照；eager deepclone已退。None源std容器helper内提前释放成本接受，不泛化customDrop/OOM/地址等价。actual builder每侧12×32全字段oracle/投影2/rollout1/debug通过，非空entries省副本分配、4空entry控制无收益；请求bytes非RSS/线上延迟，临时oracle非永久或权限安全/恢复E2E。

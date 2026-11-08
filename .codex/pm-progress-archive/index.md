@@ -292,3 +292,4 @@
 - [2026-11-06-closeout/round165-compaction-test-overlap.md](2026-11-06-closeout/round165-compaction-test-overlap.md)：同protocol完整items输出已有authority/prefix断言，候选差异未形成独有收益，限定NO-GO；不移不删孤立测试。
 - [2026-11-06-closeout/round166-command-error-constructor.md](2026-11-06-closeout/round166-command-error-constructor.md)：CommandSessionError私有字段构造跨模块真实消费，删除无职责收益，限定NO-GO，无执行验证。
 - [Round207 marketplace owned fields](2026-11-06-closeout/round207-marketplace-owned-fields.md): two owned transfers installed in R208, actual A/B+7 tests/debug/final review PASS.
+- [R211 single Text finalization](2026-11-06-closeout/round211-finalize-single-text.md): actual A/B+12tests/debug/final review PASS, merged pending Capsule; complete raw evidence preserved.

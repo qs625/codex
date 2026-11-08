@@ -1,0 +1,35 @@
+diff --git a/codex-rs/turn-items/src/response_item_policy.rs b/codex-rs/turn-items/src/response_item_policy.rs
+index 9767b0e0c5..2d734b1fdd 100644
+--- a/codex-rs/turn-items/src/response_item_policy.rs
++++ b/codex-rs/turn-items/src/response_item_policy.rs
+@@ -100,9 +100,16 @@ impl FinalizedTurnItemFacts {
+ }
+ 
+ pub fn finalize_agent_message_content(agent_message: &mut AgentMessageItem, plan_mode: bool) {
+-    let combined = agent_message_text(agent_message);
+-    let (stripped, memory_citation) =
+-        strip_hidden_assistant_markup_and_parse_memory_citation(&combined, plan_mode);
++    let combined;
++    let (stripped, memory_citation) = match agent_message.content.as_slice() {
++        [AgentMessageContent::Text { text }] => {
++            strip_hidden_assistant_markup_and_parse_memory_citation(text, plan_mode)
++        }
++        _ => {
++            combined = agent_message_text(agent_message);
++            strip_hidden_assistant_markup_and_parse_memory_citation(&combined, plan_mode)
++        }
++    };
+     agent_message.content = vec![AgentMessageContent::Text { text: stripped }];
+     if agent_message.memory_citation.is_none() {
+         agent_message.memory_citation = memory_citation;
+@@ -160,6 +167,10 @@ fn strip_hidden_assistant_markup_and_parse_memory_citation(
+     (visible_text, parse_memory_citation(citations))
+ }
+ 
++#[cfg(test)]
++#[path = "round211_measurement.rs"]
++mod round211_measurement;
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;

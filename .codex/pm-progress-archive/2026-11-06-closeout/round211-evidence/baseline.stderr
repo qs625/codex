@@ -1,0 +1,10 @@
+   Compiling rand v0.9.3
+   Compiling codex-context-manager v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/context-manager)
+   Compiling opentelemetry_sdk v0.31.0
+   Compiling opentelemetry-proto v0.31.0
+   Compiling opentelemetry-otlp v0.31.0
+   Compiling codex-otel v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/otel)
+   Compiling memory-service-api v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/memory-service-api)
+   Compiling codex-turn-items v0.0.0 (/Users/bytedance/.morpheus/source_workspace-dev/codex-rs/turn-items)
+    Finished `test` profile [unoptimized] target(s) in 9.07s
+     Running unittests src/lib.rs (codex-rs/target/debug/deps/codex_turn_items-5cee2bac4797dd4a)

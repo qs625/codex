@@ -61,42 +61,19 @@ Evidence: archive round97-disk-and-candidate.md.
   owner: `owner_dev`
   checkout: `source_workspace-dev`
   branch: perf/round211-finalize-single-text
-  task_type: ownership_allocation_discovery
-  depends_on: full history screening and fixed reviewer challenge
+  task_type: ownership_allocation_optimization
+  depends_on: none
   files: turn-items/src/response_item_policy.rs local text projection
   base_commit: `ad5665d52`
-  status: actual_product_pass_after_validation
-  next_action: same-method after/12tests/appdebug/cleanup; R211 owns serial
-    Cargo slot until validation ends.
-    Existing private collect helper/facts/public assistant_stream stay unchanged.
-  validation: real caller/types/Drop and complete message/citation/plan/facts
-    oracle proposal; do not reopen R34 ContentItem domain projection.
-    Singular stream_events_utils finalize helper is cfg(test); production is
-    plural finalize_non_tool_response_items after handle await, then normalize
-    and facts.merge. Parser owned output/EOF citation behavior remain unchanged.
-    Full history screened; R34 ContentItem authority and old artifact marker
-    retirement are separate. Prefer local borrow over helper-wide Cow/facts
-    changes; detailed matrix and complete message/facts oracle required.
-    Fixed GO chooses local single/fallback match invoking same original parser,
-    no Cow/new helper; tuple returns before unchanged content/citation updates.
-    Finalize source content replaced normally, only facts has retained input
-    oracle; pair expected independent literal, actual collect cost measured.
-    Planned16cases×3methods×32=1536/side. Current changes only temporary cfg
-    test wiring; R207 runner reuse missing later gates found statically before
-    execution. Reuse R209/R210 bounded cleanup/toolchain/pre-input gates.
-    Latest R210 runner adapted and under fixed incremental review; PM checked
-    adaptation diff. Fallback outer uninitialized combined preserves original
-    function-tail Drop; single branch never initializes that temporary.
-    Fixed review additionally requires natural leader exit to check non-zombie
-    same-pgid survivors; residual/error paths clean boundedly and fail nonzero.
-    CARGO_HOME included in build env. These are pre-execution static fixes,
-    no failed baseline/Rust run; harness/product bytes unchanged.
-    Latest runner fixed PASS; effective baseline child/runner0 guard/errornull,
-    exact1PASS/53filtered. PM independently checked48 unique(case,method)groups
-    and1536 stable samples/oraclePASS. Only now apply approved B.
-    Fixed B actual diff PASS. PM checked harness typed assertions execute per
-    sample; raw reports retain expected contracts/counts, not actual output dump.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule with next appropriate tranche.
+  pending_capsule_delivery: true
+  validation: A/B each1536 typed samples;12focused/appdebug PASS.
+    Fixed final cleanup PASS; committed bytes match reviewed SHA.
+    PM verified24 raw evidence hashes and preserved them in archive.
+    Facts/multi/empty unchanged;10nonempty single cases save1alloc/1free.
+    Evidence and limitations in archive round211-finalize-single-text.md.
+  commit: `46fe6276ffc2a9cec82aa83a5bfacebdea2e97f0`
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

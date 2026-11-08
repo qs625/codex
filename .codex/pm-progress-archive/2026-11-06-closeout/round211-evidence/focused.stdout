@@ -1,0 +1,17 @@
+
+running 12 tests
+test response_item_policy::tests::completed_item_defers_mailbox_delivery_for_image_generation_calls ... ok
+test response_item_policy::tests::completed_item_defers_mailbox_delivery_for_unknown_phase_messages ... ok
+test response_item_policy::tests::completed_item_keeps_mailbox_delivery_open_for_commentary_messages ... ok
+test response_item_policy::tests::external_context_pollution_items_exclude_local_tool_calls ... ok
+test response_item_policy::tests::external_context_pollution_items_include_web_search_and_tool_search ... ok
+test response_item_policy::tests::finalize_agent_message_content_preserves_contributor_memory_citation ... ok
+test response_item_policy::tests::finalize_agent_message_content_strips_citations_and_records_memory_citation ... ok
+test response_item_policy::tests::finalized_turn_item_facts_defer_conversation_artifact ... ok
+test response_item_policy::tests::finalized_turn_item_facts_defer_image_generation ... ok
+test response_item_policy::tests::finalized_turn_item_facts_do_not_defer_commentary_message ... ok
+test response_item_policy::tests::finalized_turn_item_facts_extract_agent_message_state ... ok
+test response_item_policy::tests::response_input_to_response_item_maps_function_call_output ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.00s
+
