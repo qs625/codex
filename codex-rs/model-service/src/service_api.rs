@@ -82,15 +82,14 @@ impl ModelServiceApi for ModelService {
     ) -> ModelFuture<'_, Result<SharedModelClientApi, ModelServiceError>> {
         let this = self.clone();
         Box::pin(async move {
-            let effective_model =
-                if let Some(requested_model) = request.selection.requested_model.clone() {
-                    requested_model
-                } else {
-                    this.deps
-                        .models_manager
-                        .get_default_model(&None, request.selection.refresh.into())
-                        .await
-                };
+            let effective_model = if let Some(requested_model) = request.selection.requested_model {
+                requested_model
+            } else {
+                this.deps
+                    .models_manager
+                    .get_default_model(&None, request.selection.refresh.into())
+                    .await
+            };
             let provider_info =
                 this.resolve_provider_for_selection(request.selection.provider_hint.as_deref())?;
             let provider_identity = request
