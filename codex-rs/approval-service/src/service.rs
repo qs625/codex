@@ -300,7 +300,7 @@ async fn request_exec_command_approval(
             }
 
             let decision = if review_with_guardian {
-                let retry_reason = request.reason.clone().or(reason.clone());
+                let retry_reason = request.reason.or(reason);
                 crate::guardian::review_approval_request(
                     session_api.as_ref(),
                     turn.as_ref(),
