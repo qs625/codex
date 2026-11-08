@@ -27,4 +27,21 @@ and /tmp/round182-app-server-build.log. Check logs no warnings; debug existing
 ld __eh_frame/proc-macro-error2 future-incompat warnings only.
 No tests executed: compilation is not serde roundtrip/dispatch recovery E2E.
 Free66→65GiB/debug30→31G, native target reused without hydration/clean.
-Owner/reviewer final followups complete; canonical delivery pending.
+Owner/reviewer final followups complete before six Done baseline.
+
+Complete canonical frontend/release app-server Capsule producer exit0.
+Installed-effective release
+sha256:a9999162538a27bb35516631bec7d42e25206343ac1ee19e80f872513a05a7c7,
+candidate/actual source529e19280fb7d254e747b9c3a9dd4ec80de0c9c8.
+Manifests exactly equal including metadata; release/entrypoint/deep-strict
+signature PASS. App-server SHA256
+5b8275ca08e4457b080142d7e6308cced62c79c41d3acff32fcaf558b56f161c.
+Control548726, unique Launcher22263→payload46320→app-server46386.
+lastDiagnostic null; old same-release shell issue remains independently blocked.
+
+Restart tool aborted at normal handoff; /self resumed. Six Done statuses,
+model/path, complete rollout SHA256/bytes and all typed event counts exactly
+equal before/after. No repeated checks or further restart needed.
+Evidence /tmp/morpheus-round182-{build.log,capsule.json,before.json,after.json,
+control.json,verification.json}; reused round167 snapshot/verifier with
+round182 paths. Progress compacted and idle devs synced after docs closeout.

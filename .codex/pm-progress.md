@@ -7,7 +7,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第176轮exec-server私有process facade及严格重复测试已退休并交付。
 第177轮analytics认证头改用既有API adapter，concrete依赖边已退休并交付。
 第181轮realtime无consumer的tokio-util[rt]依赖边已退休并安装交付。
-当前release53772624，实际/候选source3ec6ca929，无待交付产品内容。
+第182轮tool-service-api无consumer的serde直接依赖已退休并安装交付。
+当前releasea9999162，实际/候选source529e19280，无待交付产品内容。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -20,14 +21,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule53772624, actual source3ec6ca929.
+remain included in complete signed Capsulea9999162, actual source529e19280.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548723, Launcher22263, payload43672, app-server43691.
+Control548726, Launcher22263, payload46320, app-server46386.
 New-release lastDiagnostic null; old same-release shell issue not repaired.
 Candidate/actual manifest equal including source metadata.
-Signature,entrypoint and binary hash PASS. Round181 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round181-realtime-tokio-util.md`.
+Signature,entrypoint and binary hash PASS. Round182 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round182-tool-api-serde.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -51,21 +52,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round182-dependency-table-followup`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round182-tool-api-serde
-  task_type: unused_direct_dependency_retirement
-  depends_on: round181 installed-effective
-  files: codex-rs/tool-service-api/Cargo.toml, codex-rs/Cargo.lock
-  base_commit: `da8bf54ab`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule build/restart and installed verification.
-  validation: fixed candidate reviewer GO; three sources/macro/target/history
-    inventory complete. PM accepts unused standalone default/std+derive request
-    narrowing, not global feature equivalence or runtime benefit.
-  commit: `ff777f13ee7b3e04266619fc661357d7895acf83` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
