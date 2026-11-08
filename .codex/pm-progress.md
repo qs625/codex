@@ -59,52 +59,19 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: fix/round206-completed-agent-followup
   task_type: runtime_bug_investigation
-  depends_on: isolated reproduction and fixed candidate review
-  files: native followup/resume routing, agent-directory path identity (TBD)
+  depends_on: format review, app-server debug and final review
+  files: agent-runtime registry/tests, thread-service agent control/tests
   base_commit: `8ed6c25b0`
   status: actual_review_pass_validation_in_progress
-  next_action: minimal registered identity/count RAII reuse before spawn planning,
-    actual review before Rust, focused recovery matrix/appdebug.
-    Preserve final parent/unavailable/conflict gates and failure metadata.
-    Control-only draft stopped for TOCTOU/cleanup demotion gap. PM authorized
-    narrow existing registry guard/commit_for_parent signature change (explicit
-    Rust source compatibility cost), no new public methods/schema/authority.
-    Same lock must admit already-counted without count ownership, preserve
-    metadata and retain failed guard through runtime cleanup; re-review first.
-    Scope choice A: tool rejects root, so repair native subagents only; retain
-    root original path and run existing root regression. Root cold-retained
-    adjacent candidate remains unproven/unfixed, no promotion parameter added.
-    Fixed actual full PASS after token migration/P2 durable assertion fixes.
-    First registry run43PASS/1FAIL old same-thread-path-move rollback test;
-    owner must attribute intended token contract change, preserve rollback intent,
-    and review any test correction before rerun. Not a green command.
-    Reviewed correction registry-after44PASS. Cold after first failed a random
-    nickname fixture assumption, then live-writer lease still held by old
-    runtime after manager removal. No cold-after PASS; require normal shutdown/
-    writer-release fixture and old-source reproof before corrected after.
-    Stronger baseline-writer-stopped now executes1/exit101 precise AlreadyExists
-    after normal shutdown, typed same-ID ThreadNotFound(writer), persisted
-    Completed and retained registry. Two products byte-equal HEAD during proof;
-    stash b10a669f96d408c03e48e3d76b69daf0e7d1211e restored exact4 hashes/
-    product patch. Same-fixture after pending; no installed change.
-    Real-cold after compiled but SIGABRT stack overflow, exit101/guardnull;
-    no recovery PASS. Owner diagnoses existing debug binary with LLDB before
-    any minimal boxing change/re-review; no blanket RUST_MIN_STACK increase.
-    LLDB shows one bounded init/config chain with large debug poll frames,
-    no recursive recovery loop observed. Reviewed pure-test boxed resolver
-    then correct exact default-stack1PASS (cold-after-boxed-test), proving new
-    same-ID typed turn+durable consumption. Safety matrix/debug/final still pending.
-  validation: ui_design reports2 failed followups to reviewer_recovered; PM
-    read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
-    replacement authorized solely to unblock design, not a runtime fix.
-    PM followup to original Completed dev3 succeeds after R205 restart, active
-    Confucius confirmed; possible live/cold distinction. Source shows cold resume
-    always spawn/path-reserves occupied registration, candidate conditional
-    reviewer PASS. Correct exact test agent::control::tests::completed_native_
-    cold_followup_reuses_retained_registration executes1, exit101 at resolve
-    precise AlreadyExists after DB/Completed/cold/retained assertions. Initial
-    wrong module filter exit0/0tests retained, not validation. Isolated bug proven,
-    actual reviewer runtime state remains unproven. No real reviewer mutation.
+  next_action: reviewed4-file format, appdebug/final/commit, then PM Git merge
+    and complete Capsule delivery. Root original path preserved, no root-retained
+    fix claim; existing guard API signature cost explicitly accepted.
+  validation: actual review PASS; real cold old product exact AlreadyExists,
+    after default-stack same-ID typed new turn/durable followup PASS; registry44
+    PASS; safety15/18 PASS,3 failures independently exact-base same errors
+    (root/old registryloss stack, repeated-live missing persisted state).
+    Full original failure/fixture/LLDB/stash chronology and limitations archived
+    round206-validation-checkpoints. No full-suite/original-incident/install claim.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
