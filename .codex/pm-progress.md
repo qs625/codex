@@ -82,9 +82,12 @@ Evidence: archive round97-disk-and-candidate.md.
   files: model-service/src/adapters.rs four stream implementations
   base_commit: `ec1a3bd49`
   status: read_only_audit
-  next_action: audit request/descriptor model clones, future/drop/await contracts
-    and full historical exclusions; no edit/Rust/build or DeepSeek branch work.
-  validation: candidate only; no performance or safe-move conclusion yet.
+  next_action: fixed review of borrowing three model selections at original
+    async position; direct moves/realtime owned route excluded. No edit/Rust.
+  validation: full historical check found no exact prior audit; direct move
+    changes unused captured descriptor release. as_deref proposal retains original
+    fields, only stageone responses caller confirmed. Borrow/lifetime/drop/Send
+    and validation plan pending reviewer; no hotpath or measured benefit claim.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
