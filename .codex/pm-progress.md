@@ -78,6 +78,10 @@ Evidence: archive round97-disk-and-candidate.md.
     First registry run43PASS/1FAIL old same-thread-path-move rollback test;
     owner must attribute intended token contract change, preserve rollback intent,
     and review any test correction before rerun. Not a green command.
+    Reviewed correction registry-after44PASS. Cold after first failed a random
+    nickname fixture assumption, then live-writer lease still held by old
+    runtime after manager removal. No cold-after PASS; require normal shutdown/
+    writer-release fixture and old-source reproof before corrected after.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
     replacement authorized solely to unblock design, not a runtime fix.
