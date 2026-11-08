@@ -1,5 +1,7 @@
 # R220 plugin root ownership
 
+Superseding delivery: installed-effective R222, d38abed9/source11b215bc9.
+
 Dev3 commit `470f5b6e676ed4e899c9c273a335dbf17463fb9e`, Git merged.
 One loader.rs +13/-13: same active Option yields Copy presence then moves root
 into LoadedPlugin; after original disabled/id/not-installed gates borrow that

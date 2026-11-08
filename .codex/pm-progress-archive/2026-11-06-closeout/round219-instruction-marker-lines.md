@@ -1,5 +1,7 @@
 # R219 instruction marker Lines ownership
 
+Superseding delivery: installed-effective R222, d38abed9/source11b215bc9.
+
 Dev1 commit `489985ae8d12e6b47a70c8829d50aa74bda0e5b6`, Git merged.
 Fixed discovery/actual runner-harness/product/cleanup review PASS.
 PM checked final source SHA256

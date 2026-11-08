@@ -1,5 +1,7 @@
 # R221 manifest metadata ownership
 
+Superseding delivery: installed-effective R222, d38abed9/source11b215bc9.
+
 Dev3 `a753d4bc9a5bea83e0e63e140f1d64c3d4be58c0`, Git merged.
 Only loader.rs +2/-2: move fallback manifest.name and manifest.description into
 LoadedPlugin. Original display trim/filter/to_string/or_else retained, no helper/
