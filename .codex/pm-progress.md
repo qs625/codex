@@ -65,9 +65,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: full history screening and fixed reviewer challenge
   files: turn-items/src/response_item_policy.rs local text projection
   base_commit: `ad5665d52`
-  status: candidate_go_actual_harness_preparation
-  next_action: actual harness review, then baseline/product review/A-B/12tests/
-    appdebug/cleanup; R211 owns serial Cargo slot.
+  status: actual_harness_review_runner_update
+  next_action: adapt latest reviewed runner, fixed actual harness/runner review,
+    then baseline/product review/A-B/12tests/appdebug/cleanup; R211 Cargo slot.
     Existing private collect helper/facts/public assistant_stream stay unchanged.
   validation: real caller/types/Drop and complete message/citation/plan/facts
     oracle proposal; do not reopen R34 ContentItem domain projection.
@@ -81,6 +81,9 @@ Evidence: archive round97-disk-and-candidate.md.
     no Cow/new helper; tuple returns before unchanged content/citation updates.
     Finalize source content replaced normally, only facts has retained input
     oracle; pair expected independent literal, actual collect cost measured.
+    Planned16cases×3methods×32=1536/side. Current changes only temporary cfg
+    test wiring; R207 runner reuse missing later gates found statically before
+    execution. Reuse R209/R210 bounded cleanup/toolchain/pre-input gates.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`

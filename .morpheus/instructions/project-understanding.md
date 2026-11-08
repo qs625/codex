@@ -1,6 +1,7 @@
 # Project Understanding
 
 ## Stable Working Rules
+- 临时测量runner复用需核当前能力，旧轮次PASS不证明门禁完整：启动前保存声明输入/配置哈希和有效工具链，root cwd的rustc版本不能替代nested Cargo实际编译器；guard/异常须有界清理自建进程组、落盘并非零退出，leader退出不代表子进程全退出。优先适配最新已审runner，不从旧版本重复修复已知缺口；监控RSS不作优化收益。
 - 独立review绑定具体文件内容；最终PASS后Git提交只封装相同字节时，owner交已审哈希/committed diff、PM独立核对，不为commit元数据重复唤醒reviewer。格式/测试/临时接线有实际变化仍须同reviewer审增量；已派复审正常收口，不能借此跳过未解决发现。
 - Rust依赖源码匹配先解析manifest dependency rename与目标[lib].name，不能按package名无命中推无consumer；plugin-service的codex-tool-service-api实际路径tool_service_api且discoverable公开输出/测试真实消费，Round92已保留该edge。
 - 临时Rust测量crate沿用source Cargo.lock时，generate-lockfile会重算兼容版本，不能视为保留seed；offline metadata调和后仍须审exact name/version/source/checksum子集及归一化依赖边，且不保证后续locked run接受（Round135 A通过、B两次拒绝）。固定锁/toolchain不足以代替实际A/B exit与语义门禁；JSON报告用原生list避免读回误报，shell失败显式传播，不只依赖errexit或成功文字。

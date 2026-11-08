@@ -26,6 +26,7 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 - review 全部通过前，不运行 Rust/Cargo 相关测试、构建、格式化、lint 或 benchmark。
 - review 通过前只允许做非测试性的本地检查、静态文本确认或少量实现辅助检查。
 - review 通过后，再在所属 checkout 内串行执行必要验证。
+- 临时测量 runner 优先复用满足当前门禁的已审版本；旧轮次 PASS 不代替实际能力核查。启动前落盘测量输入/配置哈希和有效 Cargo/rustc，guard/异常清理必须覆盖自建进程组、有限等待并记录非零失败；不能只回收 leader 或用 root cwd 默认工具链冒充 nested Cargo 编译器。仅审实际适配增量，不新建通用测量框架。
 - 默认 Rust/Cargo 验证保持最小化：
   - 修改模块的单元测试或最小 crate 测试
   - 涉及 app-server、runtime、protocol 或 root-worker 后端启动路径时：从 checkout 根目录运行 `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`
