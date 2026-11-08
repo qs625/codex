@@ -62,17 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev`
   branch: refactor/round232-guardian-reason-move
   task_type: bounded_code_health
-  depends_on: actual diff/script fixed PASS before Rust
+  depends_on: next complete Capsule batch
   files: approval-service/src/service.rs guardian retry_reason projection only
   base_commit: `a6dd33efe` (authorized docs ff from discovery260eac2f2)
-  status: authorized_implementation
-  next_action: one-line request.reason.or(reason), fixed actual review then
-    pointed fmt/existing policy exact/appdebug, commit and archive.
-  validation: full history/fixed candidate GO; static9case equivalence and no
-    later use proof. Accept std fallback pre-await Drop/selected capacity move,
-    not arbitrary observations. No dynamic priority/capacity proof or fixture
-    debt repair; preserve policy/hooks/errors/await. Cargo slot R232.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: include merge019a1957d in next complete Capsule batch.
+  validation: fixed actual/static9grid/script PASS; fmt/exact1/debug all0.
+    PM verified committed reviewed hash,10 raw size/SHA entries and tar SHA.
+    Exact only policy rejection, no dynamic guardian reason priority/capacity
+    coverage; lifecycle limits archived. Cargo slot released.
+  commit: owner78e928b315, merge019a1957d
+  pending_capsule_delivery: true; installed15342a5f/sourced0959c382
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

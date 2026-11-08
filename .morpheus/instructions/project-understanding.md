@@ -53,6 +53,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Guardian exec理由在原分支合并位置直接request.reason.or(reason)，两owned Option<String>副本退休，Some空优先/invalidcwd与所有await位置保原。R232静态9grid+原policy rejection exact1/debug通过；接受unusedfallback提前Drop/selected容量地址move/outerfuture副本保留退休，无动态guardian理由优先级或容量覆盖、量化性能/恢复E2E声明，旧Disabledfixture债不借此修复。
 - Customtool delta在原tuple直接move item_id，仅None clone call_id，完整typed双ID/delta保留，Some空优先/缺delta求值位置不动；SSE/WS原sendawait前投影不动。R230 serde→process27case+原invalidinput共2tests/debug通过，接受std临时副本Drop/OOM退休及容量转移，无量化性能或transport恢复E2E声明。
 - Role缺失字段合并仅七Option为None时clonefallback，已有Some空/非空保留；两allowlist Inherit与字段顺序、caller校验/WARN/insert不动。R229五行完整role/fallback retained表及两live配置exact各1PASS/debug通过；source Some为合成边界，接受std临时Clone/Drop/OOM退休，无量化性能/完整恢复E2E。普通验证shell非测量runner，无PGID/resourceguard/RSS能力。
 - Plugin toggle collector借原keypath的split前四项精确1/2/3段，仅命中生成owned mapkey，rootkey clone保留。R225退休临时Vec<String>，保rawdot/空id/Unicode/JsonValue/last-valid-write、outeriterator次序及写成功后emit/reload；3tests含12literal边界/debug/fixed审通过。接受std临时扫描/Drop/OOM成本退休，无量化性能或遥测/持久化/恢复E2E声明。
