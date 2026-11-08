@@ -60,29 +60,38 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round212-turn-items-ownership-discovery`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current branch, read-only
-  task_type: bounded_discovery
-  depends_on: full history gate and fixed reviewer
-  files: turn-items and necessary production callers
+  branch: perf/round212-search-detail-borrow
+  task_type: ownership_allocation_optimization
+  depends_on: runner/harness review and successful baseline
+  files: turn-items/src/lib.rs private search_action_detail
   base_commit: `ecd61bcc9`
-  status: readonly_discovery
-  next_action: inspect at most3 local candidates; report one GO or bounded NO-GO.
-  validation: no product/test edits or Rust execution authorized; preserve facts,
-    parser and owned outputs; actual ownership evidence before proposal.
+  status: authorized_baseline_and_implementation
+  next_action: fixed review runner/oracle, baseline, minimal product review,
+    after/focused/appdebug, cleanup review and owner commit.
+  validation: fixed candidate GO; PM read actual helper and production projection.
+    Only fallback first borrows str; outer query clone/filter and owned action
+    unchanged. Query priority/empty-first/no-trim/suffix remain.
+    Actual parse_turn_item32/case typed full-output and retained capacity oracle.
+    R212 owns serial Cargo slot. Preview-label candidate stopped: test-only caller.
   commit: none
 
 - id: `round213-marketplace-ownership-discovery`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: bounded_discovery
-  depends_on: full history gate and fixed reviewer
+  branch: perf/round213-marketplace-name-move
+  task_type: ownership_allocation_optimization
+  depends_on: R212 Cargo slot release
   files: plugin-service/src/marketplace.rs
   base_commit: `ecd61bcc9`
-  status: readonly_discovery
-  next_action: evaluate find name copy or load version copy, select one tranche.
-  validation: no edits/Rust authorized; preserve resolver/error/diagnostic order,
-    raw fields, capacity and Some-empty; Round99/R207 distinct historical scopes.
+  status: harness_preparation_no_rust
+  next_action: prepare actual find runner/harness with fixed review, report ready;
+    no product edit or Rust before separate slot authorization.
+  validation: fixed candidate GO. Only eager name clone retirement selected,
+    load version excluded. Preserve resolver/error/diagnostic order and raw fields;
+    original parser name capacity transferred into missing Err is accepted.
+    Actual fullcall32/case typed Ok/Err fields/Display/source; WARN separately.
+    Empty name supported is InvalidPlugin; noisy counts cannot be cherry-picked.
+    Round99/183/207 historical gates cover distinct scopes.
   commit: none
 
 - id: `round211-agent-message-text-ownership`
