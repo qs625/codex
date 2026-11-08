@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round215-marketplace-version-ownership`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: bounded_ownership_discovery
+  depends_on: complete history gate and fixed reviewer
+  files: plugin-service/src/marketplace.rs load_marketplace
+  base_commit: `76194fb53`
+  status: readonly_discovery
+  next_action: examine deferred version/keywords transfer; report simplest
+    GO/NO-GO with real caller/types/Drop and actual load measurement proposal.
+  validation: no edits or Rust authorized; preserve resolver, reads/freshness,
+    errors/WARN, full output and Some-empty; do not reopen R99/183/207/213.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
