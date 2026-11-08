@@ -65,10 +65,11 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: actual harness review and R207 Cargo slot release
   files: thread-service/src/turn_context_item.rs private policy projection
   base_commit: `95653dc39`
-  status: candidate_go_harness_preparation_authorized
+  status: candidate_go_harness_review_cargo_slot_granted
   next_action: reviewed actual builder baseline before 3–4 line owned helper
     change, same-method after; do not change caller snapshots/permissions.
-    No Cargo until R207 releases exclusive slot.
+    R207 released exclusive slot after appdebug; R208 owns next Cargo slot,
+    conditional on actual harness/runner fixed review PASS.
   validation: fixed candidate GO; no custom Drop/guards/await. PM accepts pure
     std policy earlier release on omitted None branch. Full serialized fields,
     legacy omission, Path/Glob/order/depth and empty-entry zero-benefit controls;
@@ -83,10 +84,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: fixed reviewer pre-edit and baseline harness review
   files: plugin-service/src/manager.rs installed Git metadata overlay only
   base_commit: `f86e22bf7`
-  status: actual_harness_pass_baseline_running
-  next_action: real list-method baseline,
-    only move owned manifest.version/take overwritten interface.category;
-    same-method A/B. Dev1 owns exclusive Cargo slot through focused/appdebug.
+  status: validation_pass_cleanup_final_review
+  next_action: remove temporary harness/wiring, same fixed final review and
+    owner commit; PM accept/Git merge, pending batch Capsule.
   validation: archive screened including performance183 IO/freshness NO-GO,
     round99 error projections and retired configured reader075e9a6aa.
     Keep both manifest reads, diagnostics, firstwinner/restriction order,
@@ -97,6 +97,10 @@ Evidence: archive round97-disk-and-candidate.md.
     Baseline preflight hashes captured before run; actual harness hash
     76c4c287321a4941b0c28394de50e7bbd9bc2725806fead0961cb0f9bdbefa21.
     Raw evidence /tmp/round207-dev1-evidence; no product changes before baseline.
+    Actual8×32/side and full outcomes PASS, PM independently checked256 deltas;
+    nonempty field saves1allocation/len bytes, empty controls unchanged.
+    Marketplace7/appdebug PASS; Cargo slot released. Full evidence in
+    round207-marketplace-owned-fields archive; no online/RSS/latency claim.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
