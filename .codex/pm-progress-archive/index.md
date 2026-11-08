@@ -310,3 +310,4 @@
 - [R226 installed delivery](2026-11-06-closeout/round226-installed-delivery.md): R223/R225 installed03560608/source5767047be; full manifest/signature/process and six complete Done snapshots PASS.
 - [R227 marketplace removal](2026-11-06-closeout/round227-marketplace-remove-checks.md): exists/symlink_metadata and error stages have distinct semantics; limited NO-GO, no changes or execution.
 - [R228 fuzzy history gate](2026-11-06-closeout/round228-fuzzy-history-gate.md): prior structural/API retirement gate confirmed; no new evidence/candidate, no code or validation.
+- [R229 role field fallback](2026-11-06-closeout/round229-role-field-fallback.md): seven missing-only clones,3exact/debug/fixed review PASS; merged87d17e55c pending Capsule.

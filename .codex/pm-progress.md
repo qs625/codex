@@ -62,18 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: refactor/round229-role-field-fallback
   task_type: bounded_code_health
-  depends_on: actual product/tests/runner fixed review before Rust
+  depends_on: next complete Capsule batch
   files: agent-roles/src/lib.rs::merge_missing_role_fields
   base_commit: `acba191a7` (authorized docs ff from discoverydc2850315)
-  status: authorized_implementation
-  next_action: seven independent ifNone clonefallback, keep allowlist branches;
-    actual fixed review, fmt/increment review, focused validation then commit.
-  validation: full history and fixed candidate GO; PM read helper/types/caller.
-    One5row literal whole-role/fallback-retained test, two live config exacts,
-    appdebug. Preserve Some empty/precedence, diagnostics and caller timing.
-    No helper/API/schema/A-B/quantified performance claim. Cargo slot R229;
-    no clean/hydrate, source Some synthetic is not production reachability.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: include merge87d17e55c in next complete Capsule batch.
+  validation: fixed actual/runner/format increment PASS, three exacts each1PASS
+    and appdebug exit0. PM verified committed reviewed SHA,10 raw SHA entries
+    and tar SHA. Ordinary shell nonmeasurement, no PGID/resourceguard claims.
+    Evidence archive round229-role-field-fallback.md; Cargo slot released.
+  commit: owner1416652c3, merge87d17e55c
+  pending_capsule_delivery: true; installed03560608/source5767047be
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
