@@ -10,7 +10,8 @@ use serde_json::Value;
 // provider's structured invalid-input recovery path.
 //
 // The provider reports this as a string-length limit without documenting whether non-ASCII names
-// are measured in Unicode scalar values or encoded bytes. Enforce both upper bounds so the local
+// are measured in Unicode scalar values or encoded bytes. Enforce the encoded-byte bound, which
+// also enforces the scalar bound because every UTF-8 scalar uses at least one byte. The local
 // preflight is never wider than either interpretation of the provider's 256-length contract.
 const MAX_STRUCTURED_JSON_PROPERTY_NAME_LENGTH: usize = 256;
 const INVALID_PROPERTY_NAME_CODE: &str = "property_name_above_max_length";
@@ -59,8 +60,7 @@ fn structured_model_output_value(item: &ResponseItem) -> Option<(&'static str, V
 
 fn contains_oversized_property_name(value: &Value) -> bool {
     fn property_name_exceeds_provider_limit(name: &str) -> bool {
-        name.chars().count() > MAX_STRUCTURED_JSON_PROPERTY_NAME_LENGTH
-            || name.len() > MAX_STRUCTURED_JSON_PROPERTY_NAME_LENGTH
+        name.len() > MAX_STRUCTURED_JSON_PROPERTY_NAME_LENGTH
     }
 
     fn visit(value: &Value) -> bool {
@@ -254,6 +254,95 @@ mod tests {
         let error = validate_responses_input_items(&rejected, &[Some(target())])
             .expect_err("conservative preflight should reject a multibyte name above 256 bytes");
         assert!(matches!(error, ApiError::InvalidModelInput(_)));
+    }
+
+    #[test]
+    fn preflight_checks_encoded_key_boundaries_inside_arrays_and_objects() {
+        for unit in ["x", "é", "界", "😀", "e\u{301}", "\0"] {
+            for bytes in [255, 256, 257, 258] {
+                let key = format!(
+                    "{}{}",
+                    unit.repeat(bytes / unit.len()),
+                    "x".repeat(bytes % unit.len())
+                );
+                assert_eq!(key.len(), bytes);
+                let input = [ResponseItem::FunctionCall {
+                    id: None,
+                    name: "lookup".to_string(),
+                    namespace: None,
+                    arguments: serde_json::json!({"outer": [{"inner": {(key): true}}]}).to_string(),
+                    call_id: "call-1".to_string(),
+                }];
+                let result = validate_responses_input_items(&input, &[]);
+                if bytes <= 256 {
+                    assert!(result.is_ok(), "unit {unit:?}, bytes {bytes}");
+                } else {
+                    assert!(
+                        matches!(result, Err(ApiError::InvalidModelInput(_))),
+                        "unit {unit:?}, bytes {bytes}"
+                    );
+                }
+            }
+        }
+        let input = [ResponseItem::FunctionCall {
+            id: None,
+            name: "lookup".to_string(),
+            namespace: None,
+            arguments: r#"{"":[{"":true}]}"#.to_string(),
+            call_id: "call-1".to_string(),
+        }];
+        assert!(validate_responses_input_items(&input, &[]).is_ok());
+    }
+
+    #[test]
+    fn preflight_preserves_first_bad_item_and_complete_error_with_sparse_sources() {
+        let call = |arguments: String, call_id: &str| ResponseItem::FunctionCall {
+            id: None,
+            name: "lookup".to_string(),
+            namespace: None,
+            arguments,
+            call_id: call_id.to_string(),
+        };
+        let input = [
+            call(r#"{"valid":true}"#.to_string(), "valid"),
+            call("{".to_string(), "malformed"),
+            call(
+                serde_json::json!({"outer": [{("x".repeat(257)): true}]}).to_string(),
+                "first-bad",
+            ),
+            call(
+                serde_json::json!({("y".repeat(258)): true}).to_string(),
+                "second-bad",
+            ),
+        ];
+        let reference = ModelInputItemReference {
+            kind: ModelInputItemKind::FunctionCall,
+            call_id: "first-bad".to_string(),
+        };
+        for (sources, expected_source) in [
+            (vec![Some(target())], None),
+            (vec![Some(target()), None, None], None),
+            (
+                vec![Some(target()), None, Some(reference.clone())],
+                Some(reference),
+            ),
+        ] {
+            let error = validate_responses_input_items(&input, &sources).unwrap_err();
+            let ApiError::InvalidModelInput(details) = error else {
+                panic!("expected structured invalid model input");
+            };
+            assert_eq!(
+                details,
+                InvalidModelInputError {
+                    message: "Historical structured model output contains a JSON property name above the provider maximum length of 256.".to_string(),
+                    error_type: Some("invalid_request_error".to_string()),
+                    code: Some("property_name_above_max_length".to_string()),
+                    param: Some("input[2].arguments.<oversized_property_name>".to_string()),
+                    input_index: Some(2),
+                    source: expected_source,
+                }
+            );
+        }
     }
 
     #[test]
