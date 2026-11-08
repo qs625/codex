@@ -349,7 +349,7 @@ pub(crate) fn process_responses_event(
         }
         "response.custom_tool_call_input.delta" => {
             if let (Some(delta), Some(item_id)) =
-                (event.delta, event.item_id.clone().or(event.call_id.clone()))
+                (event.delta, event.item_id.or_else(|| event.call_id.clone()))
             {
                 return Ok(Some(ResponseEvent::ToolCallInputDelta {
                     item_id,
@@ -695,6 +695,66 @@ fn cyber_policy_message(message: Option<String>) -> String {
     message.unwrap_or_else(|| {
         "This request has been flagged for possible cybersecurity risk.".to_string()
     })
+}
+
+#[cfg(test)]
+mod custom_tool_delta_tests {
+    use super::*;
+
+    #[test]
+    fn custom_tool_delta_preserves_optional_ids_and_delta() {
+        let id_cases = [
+            (None, None, None),
+            (None, Some(""), Some("")),
+            (None, Some("call-value"), Some("call-value")),
+            (Some(""), None, Some("")),
+            (Some(""), Some(""), Some("")),
+            (Some(""), Some("call-value"), Some("")),
+            (Some("item-value"), None, Some("item-value")),
+            (Some("item-value"), Some(""), Some("item-value")),
+            (Some("item-value"), Some("call-value"), Some("item-value")),
+        ];
+        for (item_id, call_id, expected_item_id) in id_cases {
+            for delta in [None, Some(""), Some("delta-value")] {
+                let event: ResponsesStreamEvent = serde_json::from_value(serde_json::json!({
+                    "type": "response.custom_tool_call_input.delta",
+                    "item_id": item_id,
+                    "call_id": call_id,
+                    "delta": delta,
+                }))
+                .unwrap();
+                let expected = match (delta, expected_item_id) {
+                    (Some(delta), Some(item_id)) => Some(ResponseEvent::ToolCallInputDelta {
+                        item_id: item_id.to_string(),
+                        call_id: call_id.map(str::to_string),
+                        delta: delta.to_string(),
+                    }),
+                    _ => None,
+                };
+                let actual = process_responses_event(event)
+                    .unwrap_or_else(|_| panic!("unexpected error in custom tool delta event"));
+                match (actual, expected) {
+                    (
+                        Some(ResponseEvent::ToolCallInputDelta {
+                            item_id,
+                            call_id,
+                            delta,
+                        }),
+                        Some(ResponseEvent::ToolCallInputDelta {
+                            item_id: expected_item_id,
+                            call_id: expected_call_id,
+                            delta: expected_delta,
+                        }),
+                    ) => assert_eq!(
+                        (item_id, call_id, delta),
+                        (expected_item_id, expected_call_id, expected_delta)
+                    ),
+                    (None, None) => {}
+                    _ => panic!("unexpected event for item_id={item_id:?}, call_id={call_id:?}"),
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
