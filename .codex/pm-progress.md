@@ -71,6 +71,9 @@ Evidence: archive round97-disk-and-candidate.md.
     Rust source compatibility cost), no new public methods/schema/authority.
     Same lock must admit already-counted without count ownership, preserve
     metadata and retain failed guard through runtime cleanup; re-review first.
+    Scope choice A: tool rejects root, so repair native subagents only; retain
+    root original path and run existing root regression. Root cold-retained
+    adjacent candidate remains unproven/unfixed, no promotion parameter added.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
     replacement authorized solely to unblock design, not a runtime fix.
