@@ -82,6 +82,11 @@ Evidence: archive round97-disk-and-candidate.md.
     nickname fixture assumption, then live-writer lease still held by old
     runtime after manager removal. No cold-after PASS; require normal shutdown/
     writer-release fixture and old-source reproof before corrected after.
+    Stronger baseline-writer-stopped now executes1/exit101 precise AlreadyExists
+    after normal shutdown, typed same-ID ThreadNotFound(writer), persisted
+    Completed and retained registry. Two products byte-equal HEAD during proof;
+    stash b10a669f96d408c03e48e3d76b69daf0e7d1211e restored exact4 hashes/
+    product patch. Same-fixture after pending; no installed change.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
     replacement authorized solely to unblock design, not a runtime fix.
