@@ -60,17 +60,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round233-requested-model-ownership`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full historical gate and fixed reviewer GO
-  files: model-service/src/service_api.rs create_model_client requested_model only
-  base_commit: `5eb5184a6`
-  status: discovery_in_progress
-  next_action: prove owned requested_model can move without later consumption;
-    preserve default lookup/refresh/await/provider diagnostics or limited NO-GO.
-  validation: read-only; no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Do not expand provider/session clones or reopen adapter/dyn API boundaries.
-    No quantified benefit; UI/DeepSeek constraints unchanged.
+  branch: refactor/round233-requested-model-move
+  task_type: bounded_code_health
+  depends_on: actual diff/script fixed PASS before Rust
+  files: model-service/src/service_api.rs create_client requested_model only
+  base_commit: `07216ea38` (authorized docs ff from discovery5eb5184a6)
+  status: authorized_implementation
+  next_action: single clone retirement in original async position, actual
+    review/static ownership proof then fmtcheck/appdebug and commit.
+  validation: full history/fixed GO; R205/R172 different capture/dyn boundaries
+    retained. Accept std clone/Drop/OOM retirement and capacity move only.
+    No dynamic None-pending/Some-empty coverage, no unrelated tests/fixture.
+    Cargo slot R233; no quantified benefit or provider/session clone expansion.
   commit: none
 
 - id: `round232-approval-reason-ownership`
