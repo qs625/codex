@@ -309,3 +309,4 @@
 - [R225 toggle segments](2026-11-06-closeout/round225-plugin-toggle-segments.md): borrowed exact-arity projection,3tests/debug/fixed review PASS,25 raw files verified; merged9dba8c498 pending R226.
 - [R226 installed delivery](2026-11-06-closeout/round226-installed-delivery.md): R223/R225 installed03560608/source5767047be; full manifest/signature/process and six complete Done snapshots PASS.
 - [R227 marketplace removal](2026-11-06-closeout/round227-marketplace-remove-checks.md): exists/symlink_metadata and error stages have distinct semantics; limited NO-GO, no changes or execution.
+- [R228 fuzzy history gate](2026-11-06-closeout/round228-fuzzy-history-gate.md): prior structural/API retirement gate confirmed; no new evidence/candidate, no code or validation.

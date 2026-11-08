@@ -57,22 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round228-representation-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current synchronized branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full historical gate and fixed reviewer GO
-  files: one local representation/responsibility boundary to identify
-  base_commit: `5ff10e27e`
-  status: discovery_in_progress
-  next_action: inspect actual caller/types and deletion benefit; at most one
-    candidate or evidence-based limited NO-GO.
-  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    No reopening complete NO-GO without new evidence; preserve diagnostics,
-    provider neutrality/recovery and UI/DeepSeek constraints.
-  commit: none
-
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
