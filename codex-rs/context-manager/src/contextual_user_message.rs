@@ -67,21 +67,24 @@ pub fn is_instruction_context_text(text: &str) -> bool {
 
 fn matches_instruction_context_marker(text: &str, start_marker: &str) -> bool {
     let trimmed = text.trim();
-    let lines = trimmed.lines().collect::<Vec<_>>();
-    if lines.len() < 4
-        || !lines[1].is_empty()
-        || !lines[2].eq_ignore_ascii_case("<INSTRUCTIONS>")
-        || !lines
-            .last()
-            .is_some_and(|line| line.eq_ignore_ascii_case("</INSTRUCTIONS>"))
+    let mut lines = trimmed.lines();
+    let (Some(first), Some(second), Some(third)) = (lines.next(), lines.next(), lines.next()) else {
+        return false;
+    };
+    let Some(last) = lines.last() else {
+        return false;
+    };
+    if !second.is_empty()
+        || !third.eq_ignore_ascii_case("<INSTRUCTIONS>")
+        || !last.eq_ignore_ascii_case("</INSTRUCTIONS>")
     {
         return false;
     }
 
-    lines[0]
+    first
         .get(..start_marker.len())
         .is_some_and(|candidate| candidate.eq_ignore_ascii_case(start_marker))
-        && lines[0][start_marker.len()..].trim().len() > 0
+        && first[start_marker.len()..].trim().len() > 0
 }
 
 pub fn is_contextual_user_fragment(content_item: &ContentItem) -> bool {
