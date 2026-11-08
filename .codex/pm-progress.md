@@ -63,15 +63,16 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: current /self rollout and actual installed R199
   files: context-usage, context-manager, thread-service injection, frontend contextUsage
   base_commit: `7b9cc0bc7`
-  status: designing_file_level_updates
-  next_action: latest user explicitly requires changed files only. Preserve source
-    boundaries in existing budgeted instruction assembly into snapshot sections;
-    no separator parsing/double read/new ledger. Fixed reviewer file-level GO
-    before further edits/Rust. Keep full init/compact, order/budget/dedup, missing
-    baseline and durable reference advancement.
-  validation_scope_change: dev2 owns uncommitted updates.rs occurrence delta/
-    reorder fallback and draft tests, no Rust executed; paused old section-only
-    implementation while tracing file-level assembly. Not discarded or validated.
+  status: implementing_file_level_updates
+  next_action: fixed actual review before focused tests/debug; private assembly
+    replaces SessionConfiguration combined String, retaining per-file budgeted
+    text and compatibility combined projection from one read. Existing snapshot
+    Vec holds diff baseline; no schema/ledger/separator parsing/double read.
+  validation_scope_change: necessary private transport closure plus targeted
+    regressions authorized; fresh Vec<String> uses body occurrences, not path
+    identity. Initial/compact exact outbound stays combined; legacy may migrate
+    baseline once. Append delta does not reconstruct whole-history ordering.
+    Actual review/tests pending; R201 remains paused.
   validation: current /self skill catalog repeated four times, each36705bytes,
     samehash2eb3d7079dfa; category36705→73410→110115→146820. Tool metadata
     main jumps ~44644bytes; /tmp/round202-context-metadata-evidence.json.
