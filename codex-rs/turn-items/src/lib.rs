@@ -372,15 +372,14 @@ pub fn assembled_injected_context_item_from_response_items(
 }
 
 pub fn injected_context_section_label(role: &str, text: &str) -> &'static str {
-    if is_instruction_context_text(text)
-        && text
+    if is_instruction_context_text(text) {
+        if text
             .trim_start()
             .get(.."# Instructions for ".len())
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("# Instructions for "))
-    {
-        return "Instructions";
-    }
-    if is_instruction_context_text(text) {
+        {
+            return "Instructions";
+        }
         return "AGENTS.md";
     }
     if text_has_heading_prefix(text, "# Agent Role:") {
