@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Goal future forwarding](2026-11-06-closeout/round172-goal-future-forwarding.md): open dyn method construction/first-poll/drop timing prevents direct-return cleanup.
+
 - [ProcessId owned getter](2026-11-06-closeout/round171-process-id-owned-getter.md): unused method retirement, retained owned From, public Rust cost and review/validation.
 
 - [chatCompat historical gate](2026-11-06-closeout/round169-chatcompat-history-gate.md): cwd predicate retained under Round47/72, no new caller audit.
