@@ -70,11 +70,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round191 merged
   files: codex-rs/transport-client inventory, client-types compression owner, Cargo.lock
   base_commit: `9e5a8ef73`
-  status: auditing
-  next_action: complete historical/current consumer and feature audit with fixed
-    reviewer; report GO/NO-GO before edits/Cargo.
-  validation: direct zstd lexical absence only a lead; preserve real compression,
-    request preparation/observer/headers and error timing.
+  status: implementation_authorized
+  next_action: strict concrete manifest/lock two-line deletion; actual review
+    before lower7/concrete3 tests, alltargets and app debug.
+  validation: full inventory and fixed candidate GO only for concrete edge;
+    R79 lower compression/API/dependencies NO-GO retained. Mandatory lower
+    body-compression still requests same zstd version/default features.
   commit: none
 
 - id: `round191-unused-test-assertion-requests`
