@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round200 pending request filter](2026-11-06-closeout/round200-pending-request-filter.md): lazy clones preserve thread isolation and callbacks; actual-helper A/B,20 tests/app debug PASS, pending delivery.
+
 - [Round199 batch delivery](2026-11-06-closeout/round199-batch-delivery.md): R197/R198 installed-effective; complete manifest/signature/process and six Done persistence verification PASS.
 
 - [Round198 connector lookup](2026-11-06-closeout/round198-connector-lookup.md): miss-only key clone, actual-helper A/B and existing4 tests/app debug pass; installed by R199.

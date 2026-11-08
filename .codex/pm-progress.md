@@ -7,7 +7,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
 当前installed releasebfa047db/sourcea70b7592b（R199批交付）。
-R197/R198 connector冗余判断与lookup临时clone已安装生效，无待交付产品改动。
+R197/R198 connector冗余判断与lookup临时clone已安装生效。
+R200 pending request false筛选临时clone已合并，低风险待批量交付。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -61,15 +62,15 @@ Evidence: archive round97-disk-and-candidate.md.
   task_type: allocation_ownership_audit
   depends_on: R199 installed-effective; fixed reviewer candidate gate
   files: codex-rs/app-server/src/outgoing_message.rs pending registry projections
-  base_commit: `af56b9768`
-  status: baseline_and_implementation_authorized
-  next_action: actual private-helper harness review then baseline before edit;
-    two lazy then clones, actual review before same-method after/focused/debug.
-  validation: R126 fan-out full NO-GO and historical registry extraction retained;
-    candidate excludes send loops/channel reservations. Fixed reviewer stage1 GO;
-    actual harness/product gates pending. Main benefit is nonmatching full request;
-    production Integer drain has no heap clone benefit. No implementation claim.
-  commit: none
+  base_commit: `c51999714`
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk two-line product change in next complete Capsule;
+    installed R199 sourcea70b7592b excludes it.
+  validation: fixed stage1/harness/actual/final PASS, A/B each24×32 oracle PASS;
+    nonmatching request clone costs removed, allmatch/empty unchanged. Existing20
+    outgoing tests/appdebug PASS. Integer drain no heap benefit; synthetic only,
+    final test-only harness removal reviewed without rerunning. Full R200 archive.
+  commit: `e3c922e3e03d707caf81ee73174680933ebd2047` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
