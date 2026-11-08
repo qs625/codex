@@ -70,11 +70,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round193 installed-effective
   files: codex-rs/mcp-server manifest/source and nested test-crate inventory
   base_commit: `1b743ef2d`
-  status: auditing
-  next_action: fixed candidate review after complete history/target/macro audit;
-    report separately on normal thread-service-api and dev os_info before edits.
-  validation: nested mcp_test_support really consumes os_info; parent lexical
-    absence cannot establish unused dependency without target ownership inventory.
+  status: implementation_authorized
+  next_action: parent manifest/lock four-line deletion; actual review before
+    lib10 tests/alltargets/MCP bin debug/app debug.
+  validation: complete target/history inventory and fixed parent two-edge GO;
+    nested helper os_info NO-GO retained. PM accepts unused direct requests
+    narrowing; no global feature equality claim.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
