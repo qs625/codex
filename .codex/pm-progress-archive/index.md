@@ -300,3 +300,4 @@
 - [R216 plugin log filter](2026-11-06-closeout/round216-plugin-log-filter.md): redundant Option check retired;static proof/exact1/debug/fixed review PASS, merged pending Capsule.
 - [R217 label predicate](2026-11-06-closeout/round217-context-label-predicate.md): duplicate pure classification retired;4exact/debug/static/fixed review PASS, merged pending Capsule.
 - [R218 installed delivery](2026-11-06-closeout/round218-installed-delivery.md): R215–R217 installed c29238f7/source1833fc821; manifest/signature/chain and six full Done snapshots PASS.
+- [R219 instruction Lines](2026-11-06-closeout/round219-instruction-marker-lines.md): actual1408/side+17tests/debug/final review PASS, merged pending Capsule;49raw files verified.

@@ -53,6 +53,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Instruction marker私有helper用同trim/Lines前三项+remaining尾项代替Vec，保>=4含无body四行、原empty/ASCIIcase/UTF8prefix/path规则及publicgeneric||legacy次数。R219 actual每侧44×32 bool/retained oracle及17tests/debug通过，after请求分配全0；Lines.last逆向、请求收益非CPU/RSS/线上延迟，临时矩阵非永久/恢复E2E，接受临时Vec/Drop成本退休。
 - Injected context label只求值一次既有instruction predicate，再用原generic前缀分Instructions/AGENTS.md；context-manager保generic||legacy权威/短路，余classifier字节不动。R217静态整源truth+4exact labeltests/debug通过，无A-B或量化收益；未补malformed/case/Unicode全矩阵，接受重复纯求值临时Vec/Drop成本退休。
 - Plugin load错误日志只用原iflet读取immutable entry的Option<String>，前置is_some filter已退；Some空仍WARN、字段/顺序保原宏，无IO/锁/恢复变化。R216静态整源证明+exact invalid-key1测试/debug通过，按用户预算无collector/A-B，不称WARN动态全覆盖或性能收益。
 - Marketplace load消费manifest一次move(version,keywords)，仅version副本退休；剩余fields保closure尾Drop、resolve interface clone/读取诊断顺序不变。R215 actual public load每侧21×32 typed/output/WARN及27tests/debug通过，10收益组按非空version数省副本分配，11控制零；raw空归None、接受容量转移/临时Drop成本，非IO/RSS/线上延迟或恢复E2E。

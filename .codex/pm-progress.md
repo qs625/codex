@@ -62,18 +62,18 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev`
   branch: perf/round219-instruction-marker-lines
   task_type: allocation_optimization
-  depends_on: fixed runner/harness review and successful baseline
+  depends_on: none
   files: context-manager/src/contextual_user_message.rs marker helper
   base_commit: `cfa9401d1`
-  status: authorized_baseline_and_implementation
-  next_action: reviewed public predicate oracle/runner baseline, actual minimal
-    iterator diff review, after/focused/debug, cleanup review and commit.
-  validation: fixed limited GO; preserve same trim/Lines, first3 and remaining
-    last enforce>=4. Generic||legacy count/order and prefix UTF8-safe get unchanged.
-    Actual public bool32/case + retained input len/cap; no filtering/no CPU claim.
-    Existing module/producer and4labeltests plus appdebug; R219 owns Cargo slot.
-    R151 deadsource NO-GO/R217caller scopes preserved, not reopened.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch next appropriate complete Capsule.
+  pending_capsule_delivery: true
+  validation: actual44×32/side bool/retained oracle PASS;after all0 requests,
+    42baseline-benefit/2zero controls.17existing tests/debug PASS.
+    Fixed cleanup final PASS; PM checked committed hash/diff and49raw files.
+    No CPU/RSS/online claim; details/limits archive round219-instruction-marker-lines.md.
+    Validation before temporary cleanup, no cleaned-HEAD rerun. Cargo slot released.
+  commit: `489985ae8d12e6b47a70c8829d50aa74bda0e5b6`
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
