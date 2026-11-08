@@ -55,6 +55,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round201-agent-registry-filter-clones`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: perf/round201-agent-registry-filter
+  task_type: allocation_ownership_audit
+  depends_on: R200 merged; fixed reviewer candidate gate
+  files: codex-rs/agent-runtime/src/registry.rs four eager key filters
+  base_commit: `7b5cc3bea`
+  status: auditing_read_only
+  next_action: audit nonmatching key clones under registry lock, lifecycle/restore/
+    deletion invariants and history; report GO/NO-GO with actual-helper baseline.
+  validation: initial full archive/exclusions search found no dedicated false-key
+    clone NO-GO; all prior canonical-path/lifecycle fixes remain binding.
+  commit: none
+
 - id: `round200-pending-request-filter-clones`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
