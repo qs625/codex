@@ -14163,7 +14163,6 @@ dependencies = [
  "transport-client-identity",
  "transport-client-types",
  "wiremock",
- "zstd 0.13.3",
 ]
 
 [[package]]
