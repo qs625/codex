@@ -58,6 +58,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round187-skill-api-serde-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round187-skill-api-serde
+  task_type: unused_dependency_audit
+  depends_on: round186 installed-effective
+  files: codex-rs/skill-service-api and dependency/lock inventory (read-only first)
+  base_commit: `9dc204173`
+  status: auditing
+  next_action: complete history gates and current consumer inventory; report GO/NO-GO
+    before edits or Cargo. Reuse fixed reviewer.
+  validation: lexical serde absence is only a lead; real lower DTO derives,
+    macro/include/test/feature and default request ownership must be established.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
