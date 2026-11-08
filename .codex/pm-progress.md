@@ -57,22 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round224-code-health-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: current synchronized branch; read-only discovery
-  task_type: bounded_code_health_discovery
-  depends_on: full historical exclusions/archive and fixed reviewer GO
-  files: one candidate boundary to be identified
-  base_commit: `001387b7b`
-  status: discovery_in_progress
-  next_action: inspect real caller/types/ownership, select at most one new
-    candidate, report before/after contract and minimal regression budget.
-  validation: read-only; no product/test edits or Cargo/fmt/build/bench.
-    Complete prior NO-GO without new evidence stops that candidate.
-    Preserve diagnostics/provider neutrality/recovery; no UI/DeepSeek work.
-  commit: none
-
 - id: `round223-model-request-preparation`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
