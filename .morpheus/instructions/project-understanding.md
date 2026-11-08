@@ -51,6 +51,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- AgentRegistry四处thread筛选用lazy then clone，仅命中生成owned key/tuple；保counted/锁/Poison/guard/atomic/firstwinner/path/reservation/lifecycle。actual helper28×32每侧oracle及41既有tests/appdebug通过；24nomatch稳定省实际scan_n分配calls与sum(key.len)请求bytes。hit随机HashMap前缀不同，不作paired固定差/同扫描顺序声明；计数非RSS/线上延迟，synthetic alias不证真实可达，临时oracle非永久或恢复E2E覆盖。
 - R202普通上下文刷新按同一次读取/预算后的文件正文occurrence比较，developer role/catalog独立，仅追加变化片段；既有snapshot Vec持baseline，私有assembly保combined兼容投影，无新schema/ledger/历史wrapper解析。initial/compact仍发原combined；legacy允许一次迁移，删除不撤回历史，重加再发；重排仅该组fallback，预算挤短也算可见变化，append不重建历史优先级。旧重复等正常compact。针对性回归/debug通过，五项compact相关失败exactbase同失败，非全suite PASS。
 - context-usage统计当前投影history的bytes非只first-init；Tools Metadata含项目指令/role，不等于工具schema，Concrete为识别到的skill读取输出（混合cmd可整份计）。UI分类累计units不等于pill，pill为last/window估算；replay保Compacted屏障。根目录无AGENTS.md时不能把合成项目指令文件冒称真实AGENTS来源。
 - 请求缓存率与context window占用独立；真实报告cached/input才可算已知百分比。现usage非optional且缺字段转0，0不能证明provider真实报告零命中；逐请求及本回合覆盖需原usage owner保最小presence/request事实，UI不从累计差值/raw history/provider名猜造。缺字段、历史无事实均unknown，缺usage聚合不冒称完整。

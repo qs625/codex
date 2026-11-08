@@ -80,21 +80,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev`
   branch: perf/round201-agent-registry-filter
   task_type: allocation_ownership_audit
-  depends_on: R200 merged; fixed reviewer candidate gate
-  files: codex-rs/agent-runtime/src/registry.rs four eager key filters
-  base_commit: `7b5cc3bea`
-  status: baseline_measurement_resumed
-  pending_sync_from_main: R202 installed main f4929e34e; preserve owned test-only dirty
-    harness/wiring until resumed or archived, then immediately synchronize.
-  next_action: R202/R200 installed; authorized resume original bounded tranche.
-    Recheck unchanged harness, actual baseline first, then minimal product edit
-    and actual independent review before Rust; A/B/focused/debug/final gates.
-  validation: initial full archive/exclusions search found no dedicated false-key
-    clone NO-GO; all prior canonical-path/lifecycle fixes remain binding.
-    Fixed reviewer stage1/harness PASS; harness5df9545a, no Rust execution.
-    Dirty test-only registry wiring + new round201_measurement.rs belong to R201;
-    two historical untracked directories untouched. Product four then_some unchanged.
-  commit: none
+  depends_on: next complete canonical Capsule batch
+  files: codex-rs/agent-runtime/src/registry.rs four lazy key filters
+  base_commit: `12c4e30d6`
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk four-line change in next complete Capsule.
+    Installed R202/source98b40ae59 excludes it; synchronize idle dev checkouts.
+  validation: fixed final PASS; actual A/B each28×32 oracle PASS,41 registry
+    tests/appdebug PASS. Stable nomatch savings; hit randomized prefixes not
+    paired. Temporary harness removed/reviewed; full evidence and limits in
+    archive round201-registry-filter-clones. Historical assets preserved.
+  commit: `2f2fbbbe4aa3ee45d8bfa5f5bee40eeddf12ebd3` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
