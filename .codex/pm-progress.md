@@ -54,6 +54,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round200-pending-request-filter-clones`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: perf/round200-pending-request-filter
+  task_type: allocation_ownership_audit
+  depends_on: R199 installed-effective; fixed reviewer candidate gate
+  files: codex-rs/app-server/src/outgoing_message.rs pending registry projections
+  base_commit: `af56b9768`
+  status: auditing_read_only
+  next_action: audit eager then_some clones on nonmatching threads, preserve
+    registry/lock/replay/callback contracts; return GO/NO-GO and actual-helper
+    baseline plan before any edit or Rust execution.
+  validation: R126 fan-out full NO-GO and historical registry extraction retained;
+    candidate excludes send loops/channel reservations. No implementation claim.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
