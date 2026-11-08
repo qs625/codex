@@ -73,12 +73,12 @@ fn search_action_detail(query: &Option<String>, queries: &Option<Vec<String>>) -
         let items = queries.as_ref();
         let first = items
             .and_then(|queries| queries.first())
-            .cloned()
+            .map(String::as_str)
             .unwrap_or_default();
         if items.is_some_and(|queries| queries.len() > 1) && !first.is_empty() {
             format!("{first} ...")
         } else {
-            first
+            first.to_owned()
         }
     })
 }
