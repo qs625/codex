@@ -64,13 +64,15 @@ Evidence: archive round97-disk-and-candidate.md.
   branch: refactor/round187-skill-api-serde
   task_type: unused_dependency_audit
   depends_on: round186 installed-effective
-  files: codex-rs/skill-service-api and dependency/lock inventory (read-only first)
+  files: codex-rs/skill-service-api/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `9dc204173`
-  status: auditing
-  next_action: complete history gates and current consumer inventory; report GO/NO-GO
-    before edits or Cargo. Reuse fixed reviewer.
-  validation: lexical serde absence is only a lead; real lower DTO derives,
-    macro/include/test/feature and default request ownership must be established.
+  status: implementation_authorized
+  next_action: remove two unused dependency lines; fixed actual review before
+    serial locked lib/all-target checks and app-server debug build.
+  validation: full 13rs/74 live attrs and history inventory; fixed candidate GO.
+    Lower DTO owners retain real serde derives; PM accepts unused default request
+    narrowing, not global feature equivalence. Bazel targets derive Cargo deps;
+    no dynamic Bazel validation claimed.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
