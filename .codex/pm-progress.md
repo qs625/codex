@@ -62,17 +62,18 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
-  status: design_complete_awaiting_user_approval
-  next_action: present unique review.html for explicit user approval; no product
-    implementation dispatch before confirmation.
+  status: design_revision_in_progress
+  next_action: user rejected right-panel placement; redesign composer with dsh
+    reference and integrated cache entry in same unique board. Fresh fixed
+    reviewer PASS then explicit user approval required; no product dispatch.
   validation: actual installed baseline captured; dsh5788 authenticated, default
     DeepSeek-V4.1-Flash confirmed, no live request. Historical GLM session's real
     composer5% and token/turn dialogs captured. Credentials safely merged0600,
     existing entries retained, runtime external to read-only reference source.
     Fixed reviewer path unrecoverable through tools; replacement fixed path
-    ui_design/reviewer_recovered final independent PASS, all16 images reviewed.
-    Nine storyboard states, six real dsh references and installed baseline;
-    host22/22, keyboard/mouse/narrow/browser console gates PASS per designer.
+    ui_design/reviewer_recovered prior version PASS; superseded placement, not
+    approval of revised composer. Capture real composer baseline, reuse genuine
+    dsh references, revise complete states/contract and repeat review/host gates.
     Usage presence/request ownership absent from current typed facts; unknown
     cannot become0 or be reconstructed from totals. No UI implementation.
   commit: `996be0485`
