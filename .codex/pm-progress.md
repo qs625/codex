@@ -65,12 +65,11 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round185 installed-effective
   files: codex-rs/approval-service/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `7f748b17b`
-  status: implementation_authorized
-  next_action: two-line retirement; actual review before locked lib/all-target
-    checks and app-server debug.
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule build/restart and installed verification.
   validation: fixed candidate GO; five sources/tests/build/history/feature
     inventory. PM accepts unused default request narrowing, not full equivalence.
-  commit: none
+  commit: `58147e5570434b2f5429dd616e6100c4cf7a2ce6` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
