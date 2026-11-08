@@ -31,3 +31,8 @@ RAM36GiB/disk48→47GiB free/memory-pressure free67→68%, no guard triggered.
 No CLI/TUI/network/fullworkspace/fmt/cache/hydration/clean/release/new checkout.
 Local4 tests not UI/recovery E2E/dynamic Bazel/cross-platform/installed proof.
 Low-risk pending batch delivery; installed R196 sourceb46f52a5a excludes this change.
+
+R199 update: installed-effective in complete Capsulebfa047db/sourcea70b7592b;
+manifest/signature/process chain and six Done persisted snapshots PASS. See R199
+delivery archive. R198 temporary oracle additionally exercised Some-empty
+description/logo priority; no full permanent four-field combination coverage.

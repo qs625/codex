@@ -3,22 +3,11 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第173/174轮analytics无用指纹计算及整config clone已退休并安装交付。
-第176轮exec-server私有process facade及严格重复测试已退休并交付。
-第177轮analytics认证头改用既有API adapter，concrete依赖边已退休并交付。
-第181轮realtime无consumer的tokio-util[rt]依赖边已退休并安装交付。
-第182轮tool-service-api无consumer的serde直接依赖已退休并安装交付。
-第183轮tool-service-api无consumer的connectors-api/string两依赖已退休并交付。
-第184轮code-mode无consumer的serde依赖已退休并完成默认Capsule交付；
-sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败），未修。
-第185轮command-service-api三条无consumer直接依赖已退休并安装交付。
-第186轮approval-service无consumer的command-service-api依赖已退休并安装交付。
-第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
-当前installed releasec817397f/sourceb46f52a5a（R196批交付）。
-第188/189/191/192轮依赖清理全部包含于当前实际source，无待交付内容。
-第194/195轮MCP冗余请求与connector owned ID优化已安装生效，无待交付内容。
-第197轮connector四处冗余Option来源判断已合并，低风险待批量交付。
-第198轮connector命中lookup临时ID clone已退休，实测支持，低风险待批量交付。
+第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
+第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
+默认Capsule不代表sandbox验证或修复。
+当前installed releasebfa047db/sourcea70b7592b（R199批交付）。
+R197/R198 connector冗余判断与lookup临时clone已安装生效，无待交付产品改动。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -33,14 +22,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulec817397f, actual sourceb46f52a5a.
+remain included in complete signed Capsulebfa047db, actual sourcea70b7592b.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548752, Launcher22263, payload87888, app-server87897.
+Control548755, Launcher22263, payload97039, app-server97047.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual sourceb46f52a5a and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R194/R195 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round196-batch-delivery.md`.
+Candidate/actual sourcea70b7592b and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R197/R198 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round199-batch-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -64,39 +53,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round198-connector-lookup-ownership`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round198-connector-lookup
-  task_type: allocation_ownership_audit
-  depends_on: round197 Git merged; fixed reviewer candidate gate
-  files: codex-rs/connectors-api/src/merge.rs accessible connector lookup
-  base_commit: `4b937ab63`
-  status: merged_pending_capsule_delivery
-  next_action: batch with R197 in next complete canonical delivery; installed
-    R196 sourceb46f52a5a excludes both.
-  validation: fixed candidate/harness/actual/final PASS; same-method A/B each
-    288 oracles pass, nonempty hit saves1alloc/id.len requested bytes; empty/miss
-    unchanged. Existing4 tests/app debug PASS; miss allocation/OOM timing differs.
-    Full evidence archive round198-connector-lookup.md; no online/RSS claim.
-  commit: `1f01e02312bea187020fb1b3f6d80906c890dec0` (Git merged)
-
-- id: `round197-connector-option-guards`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round197-connector-option-guards
-  task_type: redundant_guard_audit
-  depends_on: round196 installed-effective
-  files: codex-rs/connectors-api/src/merge.rs four Option metadata guards
-  base_commit: `078ace486`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk source cleanup in next complete canonical delivery;
-    installed R196 sourceb46f52a5a excludes this change.
-  validation: actual/final PASS; merge2/chatgpt exact1+1/app debug exit0.
-    No test edits/features. Some-empty priority static proof, not dedicated dynamic
-    coverage; Option<String>/no custom Drop scope, no performance claim.
-  commit: `597a60be7965676a26ff555c5097779bfd7c374c` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

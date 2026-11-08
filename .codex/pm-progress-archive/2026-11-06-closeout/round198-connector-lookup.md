@@ -45,3 +45,7 @@ There is no results.json.
 
 Low-risk merged_pending_capsule_delivery alongside R197. Installed R196
 sourceb46f52a5a excludes both changes; Git merge is not installed-effective.
+
+R199 update: both changes now installed-effective in complete
+Capsulebfa047db/sourcea70b7592b; full manifest/signature/process and six Done
+persisted snapshots PASS. See round199-batch-delivery.md.

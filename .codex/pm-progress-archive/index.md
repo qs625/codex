@@ -1,8 +1,10 @@
 # PM Progress Archive Index
 
-- [Round198 connector lookup](2026-11-06-closeout/round198-connector-lookup.md): miss-only key clone, actual-helper A/B and existing4 tests/app debug pass; pending delivery.
+- [Round199 batch delivery](2026-11-06-closeout/round199-batch-delivery.md): R197/R198 installed-effective; complete manifest/signature/process and six Done persistence verification PASS.
 
-- [Round197 connector Option guards](2026-11-06-closeout/round197-connector-option-guards.md): four redundant source checks removed; existing4 tests pass, pending delivery.
+- [Round198 connector lookup](2026-11-06-closeout/round198-connector-lookup.md): miss-only key clone, actual-helper A/B and existing4 tests/app debug pass; installed by R199.
+
+- [Round197 connector Option guards](2026-11-06-closeout/round197-connector-option-guards.md): four redundant source checks removed; existing4 tests pass, installed by R199.
 
 - [Round196 batch delivery](2026-11-06-closeout/round196-batch-delivery.md): R194/R195 installed-effective; manifests/signature/process chain and six Done persistence PASS.
 
