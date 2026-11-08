@@ -62,15 +62,16 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: fixed actual-harness/product reviews and serial Rust resource gate
   files: app-server-transport/src/transport/remote_control/client_tracker.rs
   base_commit: `ec1a3bd49`
-  status: harness_and_baseline_authorized
-  next_action: actual harness review then baseline; after successful evidence,
-    one-line product review, same-method after,4 existing tests/appdebug/final.
-    Serial jobs2/debug0/incremental0,11GiB disk/9GiB groupRSS guard; no clean.
+  status: validation_pass_final_review
+  next_action: temporary cleanup/fixed final review/owner commit then PM merge.
   validation: full history/type/caller stage1 fixed PASS; tuple of two String
     wrappers,30s interval including immediate first tick. Preserve one now,
     collect-before-close/Stopped prefix/map/cancel/legacy/outer lock contract.
     Harness must control cooperative noise and poll same partial-close future.
-    Actual benefits remain unmeasured; no cross-run HashMap order equivalence.
+    Actual each18×32 oracle PASS,4 existing tests/debug PASS. PM independently
+    checked every alive sample: baseline calls=nonempty fields/bytes=sumlen,
+    after0; expired control unchanged, mixed not paired across HashMap order.
+    Rust slot released; no Capsule yet.
   commit: none
 
 - id: `round205-model-request-ownership`
@@ -81,16 +82,18 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: fixed actual-harness review; Rust slot after R204
   files: model-service/src/adapters.rs four stream implementations
   base_commit: `ec1a3bd49`
-  status: candidate_pass_harness_preparation
-  next_action: prepare minimal actual-adapter temporary fixture using existing
-    manager/runtime injection, no API expansion/network. Fixed harness review;
-    report ready before Rust while R204 owns serial execution slot.
+  status: actual_baseline_authorized
+  next_action: R204 released Rust slot. Actual product baseline, then3-block
+    product edit/actual review/actual after/focused/debug/final. Generated
+    borrowed source for pre-review only, never substitute parallel copy for
+    actual product measurement. Serial jobs2/debug0/11GiBdisk/9GiBRSS guard.
   validation: full historical check found no exact prior audit; direct move
     changes unused captured descriptor release. as_deref proposal retains original
     fields, only stageone responses caller confirmed. Borrow/lifetime/drop/Send
     candidate fixed review PASS. Three selected temporary clones only; preserve
     source fields/outer snapshot/async position. Address identity of removed
-    temporary not claimed equivalent. No measured benefit or actual diff yet.
+    temporary not claimed equivalent. Fixed harness review PASS; no measured
+    benefit/actual product diff yet. No live provider/network requests.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
