@@ -65,9 +65,8 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: actual harness/runner review before baseline
   files: realtime/src/conversation.rs handoff projection and owning tests
   base_commit: `6d7b003a4`
-  status: actual_harness_runner_pass_baseline_running
-  next_action: baseline full oracle then
-    minimal product+four original test migrations, actual review then A/B,
+  status: baseline_pass_minimal_product_actual_review
+  next_action: minimal product+four original test migrations actual review then A/B,
     conversation11/appdebug/final cleanup; R209 owns serial Cargo slot.
   validation: exact XML/None/whitespace/roles/order/escape contract, real caller
     and tests confirmed; fixed candidate/measurement GO. Only texthelper retires,
@@ -76,6 +75,9 @@ Evidence: archive round97-disk-and-candidate.md.
     planned (warmups separate). Runner guard timeout/exit/exception cleanup
     fixed and independently PASS; absolute cargo/RUSTC tied to codex-rs toolchain,
     pre-run phase hashes/config/env saved. No product edit before baseline.
+    Effective baseline exit0/guardnull,13×32 full outputs/retained/capacity
+    and per-case stable counts independently verified by PM. Only approved
+    2 product/test files changed afterwards; exact allocation benefit pending.
     Full literal Option oracle and
     retained values/capacity; no RSS/online latency or arbitrary Drop equivalence.
   commit: none
