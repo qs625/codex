@@ -1,7 +1,7 @@
 # Round209 realtime handoff projection
 
 Dev3 base6d7b003a4, perf/round209-realtime-handoff.
-Candidate/harness/runner/actual product review PASS; final validation/commit pending.
+Candidate/harness/runner/actual product review PASS; final cleanup/commit pending.
 
 Only private realtime_text_from_handoff_request retires. Public delegation
 builds delta once, borrows nonempty original input or delta fallback and calls
@@ -44,3 +44,9 @@ after leader exits. Narrow reviewed TERM/KILL/reap corrections and Python3.9
 toolchain parsing applied; no failed baseline invocation from these findings.
 Actual cargo/rustc pinned from codex-rs toolchain, pre-run metadata/hashes saved.
 Raw evidence `/tmp/round209-realtime-handoff`.
+
+After/conversation-tests/app-debug sidecars all exit0/runner_exit0/guardnull.
+Existing conversation tests11 PASS/13 filtered, appdebug Cargo39.42s.
+Same argv/cwd/compiler/environment and input hashes checked; only authorized
+product/test files differ across phases. No full audio/network/provider recovery
+E2E or dynamic Bazel claim.

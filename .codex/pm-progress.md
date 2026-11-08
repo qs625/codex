@@ -65,9 +65,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: actual harness/runner review before baseline
   files: realtime/src/conversation.rs handoff projection and owning tests
   base_commit: `6d7b003a4`
-  status: actual_review_and_ab_pass_focused_debug_in_progress
-  next_action: conversation11/appdebug/final cleanup and fixed final review;
-    R209 owns serial Cargo slot until validation ends.
+  status: validation_pass_cleanup_final_review
+  next_action: final cleanup/format review/owner commit, PM acceptance and Git
+    merge; record pending batch Capsule rather than installed.
   validation: exact XML/None/whitespace/roles/order/escape contract, real caller
     and tests confirmed; fixed candidate/measurement GO. Only texthelper retires,
     deltahelper/wrap/escape unchanged; prior R34/R143/R170/R181 adjacent closures
@@ -80,6 +80,7 @@ Evidence: archive round97-disk-and-candidate.md.
     2 product/test files changed afterwards. Actual review PASS; paired416
     complete outputs/retained/capacity and per-case exact allocation savings
     independently checked by PM; see round209-realtime-handoff-projection archive.
+    Conversation11/appdebug exit0/guardnull, no extra broad Rust planned.
     Full literal Option oracle and
     retained values/capacity; no RSS/online latency or arbitrary Drop equivalence.
   commit: none
