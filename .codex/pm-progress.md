@@ -57,6 +57,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round217-turn-projection-discovery`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: bounded_code_health_discovery
+  depends_on: full historical gate and fixed reviewer
+  files: turn-items model/display projections, necessary callers
+  base_commit: `db2114fc9`
+  status: readonly_discovery
+  next_action: at most3 local candidates, one minimal GO or bounded NO-GO.
+  validation: no edits/Rust; preserve owned facts, parsers, typed variants,
+    diagnostics and recovery; do not reopen R34/R211/R212.
+  commit: none
+
 - id: `round216-plugin-service-boundary-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
