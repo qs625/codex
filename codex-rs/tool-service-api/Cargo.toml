@@ -21,7 +21,6 @@ model-service-api = { workspace = true }
 protocol = { workspace = true }
 tool-types = { workspace = true }
 codex-utils-string = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
