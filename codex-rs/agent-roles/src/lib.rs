@@ -341,25 +341,33 @@ async fn read_declared_role(
 }
 
 fn merge_missing_role_fields(role: &mut AgentRoleConfig, fallback: &AgentRoleConfig) {
-    role.description = role.description.clone().or(fallback.description.clone());
-    role.config_file = role.config_file.clone().or(fallback.config_file.clone());
-    role.nickname_candidates = role
-        .nickname_candidates
-        .clone()
-        .or(fallback.nickname_candidates.clone());
+    if role.description.is_none() {
+        role.description = fallback.description.clone();
+    }
+    if role.config_file.is_none() {
+        role.config_file = fallback.config_file.clone();
+    }
+    if role.nickname_candidates.is_none() {
+        role.nickname_candidates = fallback.nickname_candidates.clone();
+    }
     if role.tool_allowlist == AgentCapabilityAllowlist::Inherit {
         role.tool_allowlist = fallback.tool_allowlist.clone();
     }
     if role.skill_allowlist == AgentCapabilityAllowlist::Inherit {
         role.skill_allowlist = fallback.skill_allowlist.clone();
     }
-    role.model = role.model.clone().or(fallback.model.clone());
-    role.model_reasoning_effort = role
-        .model_reasoning_effort
-        .clone()
-        .or(fallback.model_reasoning_effort.clone());
-    role.source_path = role.source_path.clone().or(fallback.source_path.clone());
-    role.source = role.source.clone().or(fallback.source.clone());
+    if role.model.is_none() {
+        role.model = fallback.model.clone();
+    }
+    if role.model_reasoning_effort.is_none() {
+        role.model_reasoning_effort = fallback.model_reasoning_effort.clone();
+    }
+    if role.source_path.is_none() {
+        role.source_path = fallback.source_path.clone();
+    }
+    if role.source.is_none() {
+        role.source = fallback.source.clone();
+    }
 }
 
 fn agents_toml_from_layer(
@@ -1449,6 +1457,165 @@ async fn collect_agent_role_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_missing_role_fields_preserves_presence_and_fallback() {
+        let current = AgentRoleConfig {
+            description: Some("current description".into()),
+            config_file: Some("current.toml".into()),
+            nickname_candidates: Some(vec!["Current".into()]),
+            tool_allowlist: AgentCapabilityAllowlist::Patterns(vec!["current-tool".into()]),
+            skill_allowlist: AgentCapabilityAllowlist::All,
+            model: Some("current-model".into()),
+            model_reasoning_effort: Some("high".into()),
+            source_path: Some("current.md".into()),
+            source: Some(AgentRoleSource::Plugin {
+                plugin_id: "current-plugin".into(),
+            }),
+        };
+        let fallback = AgentRoleConfig {
+            description: Some("fallback description".into()),
+            config_file: Some("fallback.toml".into()),
+            nickname_candidates: Some(vec!["Fallback".into()]),
+            tool_allowlist: AgentCapabilityAllowlist::Patterns(vec!["fallback-tool".into()]),
+            skill_allowlist: AgentCapabilityAllowlist::Patterns(vec!["fallback-skill".into()]),
+            model: Some("fallback-model".into()),
+            model_reasoning_effort: Some("low".into()),
+            source_path: Some("fallback.md".into()),
+            source: Some(AgentRoleSource::Plugin {
+                plugin_id: "fallback-plugin".into(),
+            }),
+        };
+        let absent = AgentRoleConfig {
+            description: None,
+            config_file: None,
+            nickname_candidates: None,
+            tool_allowlist: AgentCapabilityAllowlist::Inherit,
+            skill_allowlist: AgentCapabilityAllowlist::Inherit,
+            model: None,
+            model_reasoning_effort: None,
+            source_path: None,
+            source: None,
+        };
+        let empty = AgentRoleConfig {
+            description: Some(String::new()),
+            config_file: Some(PathBuf::new()),
+            nickname_candidates: Some(vec![]),
+            tool_allowlist: AgentCapabilityAllowlist::Inherit,
+            skill_allowlist: AgentCapabilityAllowlist::Inherit,
+            model: Some(String::new()),
+            model_reasoning_effort: Some(String::new()),
+            source_path: Some(PathBuf::new()),
+            source: Some(AgentRoleSource::Plugin {
+                plugin_id: String::new(),
+            }),
+        };
+        // Plugin sources here exercise the typed boundary, not loader reachability.
+        let cases = [
+            (
+                "some/some",
+                current.clone(),
+                fallback.clone(),
+                AgentRoleConfig {
+                    description: Some("current description".into()),
+                    config_file: Some("current.toml".into()),
+                    nickname_candidates: Some(vec!["Current".into()]),
+                    tool_allowlist: AgentCapabilityAllowlist::Patterns(vec!["current-tool".into()]),
+                    skill_allowlist: AgentCapabilityAllowlist::All,
+                    model: Some("current-model".into()),
+                    model_reasoning_effort: Some("high".into()),
+                    source_path: Some("current.md".into()),
+                    source: Some(AgentRoleSource::Plugin {
+                        plugin_id: "current-plugin".into(),
+                    }),
+                },
+            ),
+            (
+                "some/none",
+                current,
+                absent.clone(),
+                AgentRoleConfig {
+                    description: Some("current description".into()),
+                    config_file: Some("current.toml".into()),
+                    nickname_candidates: Some(vec!["Current".into()]),
+                    tool_allowlist: AgentCapabilityAllowlist::Patterns(vec!["current-tool".into()]),
+                    skill_allowlist: AgentCapabilityAllowlist::All,
+                    model: Some("current-model".into()),
+                    model_reasoning_effort: Some("high".into()),
+                    source_path: Some("current.md".into()),
+                    source: Some(AgentRoleSource::Plugin {
+                        plugin_id: "current-plugin".into(),
+                    }),
+                },
+            ),
+            (
+                "none/some",
+                absent.clone(),
+                fallback.clone(),
+                AgentRoleConfig {
+                    description: Some("fallback description".into()),
+                    config_file: Some("fallback.toml".into()),
+                    nickname_candidates: Some(vec!["Fallback".into()]),
+                    tool_allowlist: AgentCapabilityAllowlist::Patterns(vec![
+                        "fallback-tool".into(),
+                    ]),
+                    skill_allowlist: AgentCapabilityAllowlist::Patterns(vec![
+                        "fallback-skill".into(),
+                    ]),
+                    model: Some("fallback-model".into()),
+                    model_reasoning_effort: Some("low".into()),
+                    source_path: Some("fallback.md".into()),
+                    source: Some(AgentRoleSource::Plugin {
+                        plugin_id: "fallback-plugin".into(),
+                    }),
+                },
+            ),
+            (
+                "none/none",
+                absent.clone(),
+                absent,
+                AgentRoleConfig {
+                    description: None,
+                    config_file: None,
+                    nickname_candidates: None,
+                    tool_allowlist: AgentCapabilityAllowlist::Inherit,
+                    skill_allowlist: AgentCapabilityAllowlist::Inherit,
+                    model: None,
+                    model_reasoning_effort: None,
+                    source_path: None,
+                    source: None,
+                },
+            ),
+            (
+                "empty/some",
+                empty,
+                fallback,
+                AgentRoleConfig {
+                    description: Some(String::new()),
+                    config_file: Some(PathBuf::new()),
+                    nickname_candidates: Some(vec![]),
+                    tool_allowlist: AgentCapabilityAllowlist::Patterns(vec![
+                        "fallback-tool".into(),
+                    ]),
+                    skill_allowlist: AgentCapabilityAllowlist::Patterns(vec![
+                        "fallback-skill".into(),
+                    ]),
+                    model: Some(String::new()),
+                    model_reasoning_effort: Some(String::new()),
+                    source_path: Some(PathBuf::new()),
+                    source: Some(AgentRoleSource::Plugin {
+                        plugin_id: String::new(),
+                    }),
+                },
+            ),
+        ];
+        for (label, mut role, fallback, expected) in cases {
+            let retained_fallback = fallback.clone();
+            merge_missing_role_fields(&mut role, &fallback);
+            assert_eq!(role, expected, "{label}");
+            assert_eq!(fallback, retained_fallback, "{label}: fallback changed");
+        }
+    }
 
     #[test]
     fn built_in_roles_only_include_default() {
