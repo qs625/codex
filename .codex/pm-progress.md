@@ -65,7 +65,7 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: actual harness review and R207 Cargo slot release
   files: thread-service/src/turn_context_item.rs private policy projection
   base_commit: `95653dc39`
-  status: harness_enum_fix_review_baseline_retry
+  status: baseline_pass_product_actual_review
   next_action: reviewed actual builder baseline before 3–4 line owned helper
     change, same-method after; do not change caller snapshots/permissions.
     R207 released exclusive slot after appdebug; R208 owns next Cargo slot,
@@ -80,6 +80,9 @@ Evidence: archive round97-disk-and-candidate.md.
     Attempt2 Python3.11 Cargo E0599 fixture NetworkAccess::Disabled, no oracle;
     original harness/log/meta retained. Real enum Restricted/Enabled, minimal
     Restricted fix awaits same reviewer then baseline-attempt3; products original.
+    Superseding: corrected harness fixed PASS, baseline-attempt3 exit0/1test,
+    12×32=384 rows stable (PM independently parsed). Four product line changes
+    now under same fixed actual review before after; no permission/schema change.
   pending_sync_from_main: preserve95653 baseline/phase attribution during R208;
     owner commit/acceptance then immediately Git ff after merge.
   commit: none
