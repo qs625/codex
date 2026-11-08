@@ -62,7 +62,7 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: isolated reproduction and fixed candidate review
   files: native followup/resume routing, agent-directory path identity (TBD)
   base_commit: `8ed6c25b0`
-  status: reproduced_implementation_authorized
+  status: actual_review_pass_validation_in_progress
   next_action: minimal registered identity/count RAII reuse before spawn planning,
     actual review before Rust, focused recovery matrix/appdebug.
     Preserve final parent/unavailable/conflict gates and failure metadata.
@@ -74,6 +74,10 @@ Evidence: archive round97-disk-and-candidate.md.
     Scope choice A: tool rejects root, so repair native subagents only; retain
     root original path and run existing root regression. Root cold-retained
     adjacent candidate remains unproven/unfixed, no promotion parameter added.
+    Fixed actual full PASS after token migration/P2 durable assertion fixes.
+    First registry run43PASS/1FAIL old same-thread-path-move rollback test;
+    owner must attribute intended token contract change, preserve rollback intent,
+    and review any test correction before rerun. Not a green command.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
     replacement authorized solely to unblock design, not a runtime fix.
