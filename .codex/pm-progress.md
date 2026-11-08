@@ -57,6 +57,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round216-plugin-service-boundary-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only
+  task_type: bounded_code_health_discovery
+  depends_on: full history gate and fixed reviewer
+  files: plugin-service manager/loader, at most3 local candidates
+  base_commit: `b5a34e546`
+  status: readonly_discovery
+  next_action: report one evidence-backed GO or bounded NO-GO, no edits/Rust.
+  validation: preserve typed errors/diagnostics, IO/freshness, permissions,
+    firstwinner and cancellation/recovery; no new abstraction or broad sweep.
+  commit: none
+
 - id: `round215-marketplace-version-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
