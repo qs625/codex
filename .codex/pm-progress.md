@@ -57,6 +57,24 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round210-realtime-xml-borrow`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current idle branch (read-only discovery)
+  task_type: ownership_allocation_discovery
+  depends_on: full history screening and fixed candidate/harness review
+  files: realtime/src/conversation.rs private XML projection
+  base_commit: `3d45110bd`
+  status: audit_review_pending_conditionally_authorized
+  next_action: if history and fixed candidate GO, reviewed actual wrapper
+    baseline then minimal Cow helper+original replace fallback; actual review,
+    A/B/conversation11/appdebug/cleanup/commit. NO-GO stops implementation.
+  validation: same exact XML/quotes/Unicode/entity semantics, owned public output,
+    original escape algorithm for escapable text. Accept extra contains scan
+    as CPU cost, no latency claim. Mixed fields attributed separately; new
+    baseline/newphase required despite reuse of R209 oracle/runner.
+  commit: none
+
 - id: `round209-realtime-handoff-projection`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
