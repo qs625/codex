@@ -6,8 +6,10 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第159轮三未用query/私有状态链已由第161轮完整桌面Capsule安装生效；
 第160轮两个protocol snapshot回归已恢复真实接线并执行。
 第167轮未用限流反向From已退休并完成完整Capsule交付。
-当前releasebff784ef，实际/候选sourcea9bf47920；无待交付产品提交。
-已知同release supervisor_retry保留独立门禁，本次新release无该诊断。
+第171轮ProcessId未用getter已退休；完整新构建内容与当前Capsule相同。
+当前releasebff784ef，实际sourcea9bf47920，最新候选source45b5bdfd7；
+installed-content-equivalent，无待交付产品内容。实际旧manifest来源未更新。
+本次同release重启再次出现已知supervisor_retry，保留独立shell门禁。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -22,11 +24,13 @@ Design review PASS never substitutes for explicit user design approval.
 remain included in complete signed Capsulebff784ef, actual sourcea9bf47920.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548703, Launcher22263, payload6353, app-server6361.
-No lastDiagnostic in this new-release activation.
-Candidate/actual manifest equal including source.
-Signature,entrypoint and binary hash PASS. Round167 desktop installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round167-reverse-rate-limit-conversion.md`.
+Control548708, Launcher22263, payload11511, app-server11519.
+Same-release supervisor_retry/exit0 at 2026-11-08T00:34:21.868Z; automatic
+relaunch and active /self resume succeeded. Old shell issue not repaired.
+Candidate/actual entries/launch/target equal; manifest differs only in metadata,
+candidate source45b5bdfd7 versus actual a9bf47920.
+Signature,entrypoint and binary hash PASS. Round171 installed-content-equivalent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round171-process-id-owned-getter.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -46,21 +50,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round171-process-id-getter-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: refactor/round171-retire-process-id-getter
-  task_type: bounded_api_retirement
-  depends_on: round167 installed
-  files: codex-rs/exec-server-protocol/src/lib.rs ProcessId::into_inner only
-  base_commit: `f6fe8c152`
-  status: merged_pending_capsule_delivery
-  next_action: canonical full Capsule build/restart and installed verification.
-  validation: fixed reviewer actual/final PASS; protocol actual3 tests,
-    locked all-target check and app-server debug build all exit0, serial jobs2.
-    Logs /tmp/round171-dev1-validation/. Public getter source cost accepted.
-  commit: `439c7be0d1a0d362aff47f8f9241ed0c8857e24b` (ff merged)
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -76,8 +65,8 @@ Evidence: archive round97-disk-and-candidate.md.
     cannot update running Launcher. Defer implementation until coordinated shell
     install/session exit is in scope; no unsigned binary overwrite or half-migration.
   validation: latest same-release full rebuild/restart repeats at
-    2026-11-07T15:57:41.277Z, supervisor_retry/exit-status-0.
-    Control548655/payload78796/app-server78804; six Done snapshots unchanged,
+    2026-11-08T00:34:21.868Z, supervisor_retry/exit-status-0.
+    Control548708/payload11511/app-server11519; six Done snapshots unchanged,
     active /self automatically resumed. Evidence round67 API archive;
     original root-cause/repeats remain in fixed-writer-verification archive.
   commit: none

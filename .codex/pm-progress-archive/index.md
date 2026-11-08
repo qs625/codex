@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [ProcessId owned getter](2026-11-06-closeout/round171-process-id-owned-getter.md): unused method retirement, retained owned From, public Rust cost and review/validation.
+
 - [chatCompat historical gate](2026-11-06-closeout/round169-chatcompat-history-gate.md): cwd predicate retained under Round47/72, no new caller audit.
 - [Realtime audio conversion](2026-11-06-closeout/round170-realtime-audio-conversion.md): real implicit Into consumer prevents retirement; network-skip test limits.
 
