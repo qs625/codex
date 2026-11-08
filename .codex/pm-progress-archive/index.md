@@ -314,3 +314,4 @@
 - [R230 custom tool delta](2026-11-06-closeout/round230-custom-tool-delta-ownership.md): owned item transfer,27case+old test/debug PASS; mergede3b136c45 pending R231 Capsule.
 - [R231 installed delivery](2026-11-06-closeout/round231-installed-delivery.md): R229/R230 installed15342a5f/sourced0959c382; manifest/signature/process and six full Done snapshots PASS.
 - [R232 guardian reason move](2026-11-06-closeout/round232-guardian-reason-move.md): one-line owned merge/static9grid/exact1/debug/fixed review PASS; merged019a1957d pending Capsule.
+- [R233 requested model move](2026-11-06-closeout/round233-requested-model-move.md): static capture proof/fixed review/debug PASS, initial format-only failure retained; merged58da64622 pending R234.

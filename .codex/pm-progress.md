@@ -62,17 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: refactor/round233-requested-model-move
   task_type: bounded_code_health
-  depends_on: actual diff/script fixed PASS before Rust
+  depends_on: complete R234 Capsule batch with R232
   files: model-service/src/service_api.rs create_client requested_model only
   base_commit: `07216ea38` (authorized docs ff from discovery5eb5184a6)
-  status: authorized_implementation
-  next_action: single clone retirement in original async position, actual
-    review/static ownership proof then fmtcheck/appdebug and commit.
-  validation: full history/fixed GO; R205/R172 different capture/dyn boundaries
-    retained. Accept std clone/Drop/OOM retirement and capacity move only.
-    No dynamic None-pending/Some-empty coverage, no unrelated tests/fixture.
-    Cargo slot R233; no quantified benefit or provider/session clone expansion.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: deliver R232/R233 in complete R234 Capsule.
+  validation: fixed actual/proof/script and format increment PASS; final
+    fmtcheck/debug0. First fmtcheck1 layout-only preserved, no build then.
+    PM verified13 raw size/SHA entries, tar and committed reviewed source SHA.
+    Static capture proof only, no dynamic branch/cancel/E2E claims.
+  commit: ownerdef9763b1, merge58da64622
+  pending_capsule_delivery: true; installed15342a5f/sourced0959c382
 
 - id: `round232-approval-reason-ownership`
   owner: `owner_dev`
