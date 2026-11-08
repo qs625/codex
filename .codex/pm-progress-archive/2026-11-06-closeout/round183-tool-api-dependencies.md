@@ -26,4 +26,20 @@ Logs /tmp/round183-tool-api-{lib,all-targets}.log and
 and proc-macro-error2 warnings retained. No tests executed; not connector HTTP/
 string behavior/dispatch recovery E2E. Free64→63GiB/debug31→32G; native target
 reuse, no hydration/clean. Final owner/reviewer followups Done.
-Canonical complete delivery pending.
+Canonical complete frontend/release app-server producer exit0 and restart PASS.
+Installed-effective release
+sha256:2c9be2f98e453d1770402943b8a3f67d71cbfce9cb1f20e3fb4bf2264c5e7a57,
+actual/candidate sourcebbfe3725a98d27c1504bf531a357d95306fcc07e.
+Manifests exactly equal including metadata; entrypoint/release authorities and
+deep/strict signature PASS. App-server SHA256
+1ea55c45c37dbe718cb7032e8ca95b86433bc2f007cc1323a5ca537bc5487458.
+Control548729; unique Launcher22263→payload50490→app-server50504.
+lastDiagnostic null; old same-release shell issue remains independently blocked.
+
+Restart tool aborted at normal handoff; /self resumed. Six Done full persisted
+statuses/model/path, rollout SHA256/bytes and all typed counts exactly equal
+before/after. Baseline followed all owner/reviewer final followups.
+No repeat checks/build/restart needed. Evidence /tmp/morpheus-round183-
+{build.log,capsule.json,before.json,after.json,control.json,verification.json};
+round167 snapshot/verifier reused with round183 paths.
+Progress compacted; final docs synchronized to idle dev checkouts.
