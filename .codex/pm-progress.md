@@ -60,15 +60,16 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round186-dependency-table-followup`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only discovery
-  task_type: bounded_dependency_audit
+  branch: refactor/round186-approval-command-api
+  task_type: unused_direct_dependency_retirement
   depends_on: round185 installed-effective
-  files: approval-service command-service-api candidate, scope awaiting evidence
+  files: codex-rs/approval-service/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `7f748b17b`
-  status: discovery_in_progress
-  next_action: history gate/full responsibility inventory and fixed reviewer
-    challenge; continue retained candidate table past invalid leads.
-  validation: no implementation/Cargo/fmt/build/cache authorized yet.
+  status: implementation_authorized
+  next_action: two-line retirement; actual review before locked lib/all-target
+    checks and app-server debug.
+  validation: fixed candidate GO; five sources/tests/build/history/feature
+    inventory. PM accepts unused default request narrowing, not full equivalence.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
