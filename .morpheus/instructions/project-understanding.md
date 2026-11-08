@@ -51,6 +51,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- merge_connectors四Option<String>字段只在目标None时move来源，冗余来源is_some已退；保Some空/已有值优先，None/None无payload Drop，不泛化custom Drop类型。其它merge顺序与策略不变，无性能声明；现有merge/chatgpt4测试已执行，Some空专门动态覆盖仍缺，仅静态真值/Drop证明。
 - plugin_connector_to_app_info先借owned ID生成原URL，再clone最终name并move输入给id；两临时clone已退，保13字段/raw特殊URL与placeholder替换契约。actual helper8case实测非空每call少2alloc/2len请求bytes、empty无收益；spare capacity随id保留，非retained/RSS/线上延迟下降，MCP fallback同helper expected仅路径覆盖。
 - mcp-server父crate无consumer的thread-service-api normal/os_info dev直接边已退；tests/common是独立mcp_test_support，真实os_info身份字符串及其mandatory边保留，lower thread-service仍持API。保既有helper测试循环/nominal路径；10lib测试已执行且MCP bin debug链接通过，3integration仅编译，非身份恢复E2E/CLI安装。
 - transport-client无consumer的直接zstd边已退，必选types[body-compression]保同0.13.3/default的真实lower zstd请求；R79压缩API/算法/dependencies门禁继续适用。保单serde/observer/header/签名bytes与错误时点；lower7及transport子集3测试已执行，另16过滤/CA10仅编译，不称压缩包消失/性能/完整TLS恢复E2E。

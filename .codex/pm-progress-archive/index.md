@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round197 connector Option guards](2026-11-06-closeout/round197-connector-option-guards.md): four redundant source checks removed; existing4 tests pass, pending delivery.
+
 - [Round196 batch delivery](2026-11-06-closeout/round196-batch-delivery.md): R194/R195 installed-effective; manifests/signature/process chain and six Done persistence PASS.
 
 - [Round195 connector placeholder](2026-11-06-closeout/round195-connector-placeholder.md): reuse owned ID, actual-helper A/B proves two fewer allocations for nonempty IDs; pending delivery.

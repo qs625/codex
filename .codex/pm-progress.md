@@ -17,6 +17,7 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 当前installed releasec817397f/sourceb46f52a5a（R196批交付）。
 第188/189/191/192轮依赖清理全部包含于当前实际source，无待交付内容。
 第194/195轮MCP冗余请求与connector owned ID优化已安装生效，无待交付内容。
+第197轮connector四处冗余Option来源判断已合并，低风险待批量交付。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -71,13 +72,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round196 installed-effective
   files: codex-rs/connectors-api/src/merge.rs four Option metadata guards
   base_commit: `078ace486`
-  status: implementation_authorized
-  next_action: only four production conditions; actual review before merge2,
-    two chatgpt exact tests and app debug. No test edits or extra features.
-  validation: fixed candidate GO; Option<String>/no custom Drop and truth table
-    preserve None/Some precedence. Some-empty equivalence static, not dedicated
-    executed coverage. No performance claim/helper/other merge changes.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk source cleanup in next complete canonical delivery;
+    installed R196 sourceb46f52a5a excludes this change.
+  validation: actual/final PASS; merge2/chatgpt exact1+1/app debug exit0.
+    No test edits/features. Some-empty priority static proof, not dedicated dynamic
+    coverage; Option<String>/no custom Drop scope, no performance claim.
+  commit: `597a60be7965676a26ff555c5097779bfd7c374c` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
