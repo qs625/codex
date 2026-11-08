@@ -7,6 +7,9 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
+use exec_server_api::ExecProcessEvent;
+use exec_server_api::ExecProcessEventLog;
+use exec_server_api::ExecProcessEventReceiver;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use jsonrpc_types::JSONRPCNotification;
@@ -25,9 +28,6 @@ use crate::client_api::ExecServerTransportParams;
 use crate::client_api::RemoteExecServerConnectArgs;
 use crate::client_api::StdioExecServerConnectArgs;
 use crate::connection::JsonRpcConnection;
-use crate::process::ExecProcessEvent;
-use crate::process::ExecProcessEventLog;
-use crate::process::ExecProcessEventReceiver;
 use crate::protocol::EXEC_CLOSED_METHOD;
 use crate::protocol::EXEC_EXITED_METHOD;
 use crate::protocol::EXEC_METHOD;
@@ -903,6 +903,7 @@ async fn handle_server_notification(
 
 #[cfg(test)]
 mod tests {
+    use exec_server_api::ExecProcessEvent;
     use jsonrpc_types::JSONRPCMessage;
     use jsonrpc_types::JSONRPCNotification;
     use jsonrpc_types::JSONRPCResponse;
@@ -934,7 +935,6 @@ mod tests {
     use crate::client_api::StdioExecServerCommand;
     use crate::client_api::StdioExecServerConnectArgs;
     use crate::connection::JsonRpcConnection;
-    use crate::process::ExecProcessEvent;
     use crate::protocol::EXEC_CLOSED_METHOD;
     use crate::protocol::EXEC_EXITED_METHOD;
     use crate::protocol::EXEC_OUTPUT_DELTA_METHOD;

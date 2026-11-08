@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use codex_utils_pty::ExecCommandSession;
 use codex_utils_pty::TerminalSize;
+use exec_server_api::ExecProcessEventLog;
 use exec_server_api::ExecRuntimeError;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -25,7 +26,6 @@ use crate::ExecProcessEventReceiver;
 use crate::ExecServerError;
 use crate::ProcessId;
 use crate::StartedExecProcess;
-use crate::process::ExecProcessEventLog;
 use crate::protocol::EXEC_CLOSED_METHOD;
 use crate::protocol::ExecClosedNotification;
 use crate::protocol::ExecEnvPolicy;

@@ -10,7 +10,6 @@ mod fs_helper_main;
 mod fs_sandbox;
 mod local_file_system;
 mod local_process;
-mod process;
 mod protocol;
 mod relay;
 mod relay_proto;
