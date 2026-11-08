@@ -72,11 +72,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round194 merged
   files: codex-rs/connectors-api/src/merge.rs constructor and callers inventory
   base_commit: `14ef0c283`
-  status: auditing
-  next_action: history/current ownership and fixed candidate review; propose
-    same-method actual helper allocation measurement before edits.
-  validation: owned ID currently cloned into temporary name and both final fields;
-    preserve URL generation/placeholder canonical replacement/all AppInfo facts.
+  status: measurement_and_conditional_implementation_authorized
+  next_action: fixed actual harness review before baseline; only then constructor
+    edit, actual diff review, identical after measurement and focused tests/build.
+  validation: candidate/measurement plan GO; actual benefit unproven. Preserve
+    all fields/raw URL/placeholder replacement. PM accepts moved spare capacity;
+    requested allocation bytes are not retained memory/RSS/production latency.
   commit: none
 
 - id: `round194-mcp-server-dependency-boundary`
