@@ -277,7 +277,7 @@ impl ClientTracker {
             .clients
             .iter()
             .filter_map(|(client_key, client)| {
-                (!remote_control_client_is_alive(client, now)).then_some(client_key.clone())
+                (!remote_control_client_is_alive(client, now)).then(|| client_key.clone())
             })
             .collect();
         for client_key in &expired_client_ids {
