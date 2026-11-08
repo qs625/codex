@@ -65,9 +65,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: full history screening and fixed candidate/harness review
   files: realtime/src/conversation.rs private XML projection
   base_commit: `3d45110bd`
-  status: actual_harness_runner_pass_baseline800_verified
-  next_action: minimal Cow helper+original replace fallback; actual review then
-    same-method A-B/conversation11/appdebug/cleanup/commit.
+  status: actual_review_and_ab800_pass_focused_debug
+  next_action: conversation11/appdebug/cleanup增量review/commit; then batch full
+    Capsule with R209 after independent PM acceptance.
   validation: same exact XML/quotes/Unicode/entity semantics, owned public output,
     original escape algorithm for escapable text. Accept extra contains scan
     as CPU cost, no latency claim. Mixed fields attributed separately; new
@@ -81,6 +81,9 @@ Evidence: archive round97-disk-and-candidate.md.
     all800 raw full-oracle/retained/capacity and per-case counts/output stability.
     Harness551fa954e960773c95be9bfd4e3a20f38c0bd68ade6ab3eea2feb5d7a138308d,
     runner3435a9dde6aa870a88f6701232cccae2f848312f844aa03ce07b2b87f016d428.
+    Actual product review PASS; PM raw800 paired outputs/deltas PASS and
+    method/hash comparison checked. No-escape3alloc/3len per nonempty field,
+    escapable/empty controls unchanged; details/limits in round210 archive.
   commit: none
 
 - id: `round209-realtime-handoff-projection`
