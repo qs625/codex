@@ -57,6 +57,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round186-dependency-table-followup`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only discovery
+  task_type: bounded_dependency_audit
+  depends_on: round185 installed-effective
+  files: approval-service command-service-api candidate, scope awaiting evidence
+  base_commit: `7f748b17b`
+  status: discovery_in_progress
+  next_action: history gate/full responsibility inventory and fixed reviewer
+    challenge; continue retained candidate table past invalid leads.
+  validation: no implementation/Cargo/fmt/build/cache authorized yet.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
