@@ -1,5 +1,7 @@
 # R211 single Text finalization
 
+Superseding delivery: installed-effective in R214, releaseb343f112/source d328ce56d.
+
 Owner dev1 commit `46fe6276ffc2a9cec82aa83a5bfacebdea2e97f0`, merged by Git.
 Final fixed-review PASS and committed source SHA256:
 `0629a81eeb41f252d886767e151edf9b9232ec9cba99c907237328cd12a2d2c4`.

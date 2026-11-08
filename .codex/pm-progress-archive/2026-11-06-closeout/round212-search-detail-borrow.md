@@ -1,5 +1,7 @@
 # R212 search detail fallback
 
+Superseding delivery: installed-effective in R214, releaseb343f112/source d328ce56d.
+
 Dev1 commit `c17ccd26cadf9f97419bbc28d7299146a64b29db`, Git merged.
 Fixed reviewer discovery/runner/harness/product/cleanup PASS. PM independently
 checked two-line committed diff and final source SHA256

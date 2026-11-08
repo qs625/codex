@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed release92c19d4b/source12b101589（R209/R210完整交付）。
-R209/R210 realtime优化及此前R207/R208/R206等已安装生效。
+当前installed releaseb343f112/source d328ce56d（R211–R213完整交付）。
+R211–R213 ownership优化及此前R209/R210等已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule92c19d4b, actual source12b101589.
+remain included in complete signed Capsuleb343f112, actual source d328ce56d.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548770, Launcher22263, payload19115, app-server19131.
+Control548773, Launcher22263, payload31271, app-server31284.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source12b101589 and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R209/R210 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round210-installed-delivery.md`.
+Candidate/actual source d328ce56d and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R211–R213 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round214-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R210 complete Capsule delivery: available disk about27GiB; no clean/hydrate.
+R214 complete Capsule delivery: available disk about26GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -56,63 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round212-turn-items-ownership-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: perf/round212-search-detail-borrow
-  task_type: ownership_allocation_optimization
-  depends_on: none
-  files: turn-items/src/lib.rs private search_action_detail
-  base_commit: `ecd61bcc9`
-  status: merged_pending_capsule_delivery
-  next_action: batch complete Capsule after R213 closes.
-  pending_capsule_delivery: true
-  validation: fixed candidate GO; PM read actual helper and production projection.
-    Only fallback first borrows str; outer query clone/filter and owned action
-    unchanged. Query priority/empty-first/no-trim/suffix remain.
-    Actual parse_turn_item32/case typed full-output and retained capacity oracle.
-    Actual each36×32PASS,8groups save1alloc/1free and5/7/3584/2bytes,
-    other28 zero;15focused/appdebug PASS independently checked by PM.
-    Rust slot released to R213. Preview labels stopped: test-only caller.
-  commit: `c17ccd26cadf9f97419bbc28d7299146a64b29db`
-
-- id: `round213-marketplace-ownership-discovery`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: perf/round213-marketplace-name-move
-  task_type: ownership_allocation_optimization
-  depends_on: runner/harness review and successful baseline
-  files: plugin-service/src/marketplace.rs
-  base_commit: `ecd61bcc9`
-  status: merged_pending_capsule_delivery
-  next_action: complete canonical Capsule with R211/R212.
-  pending_capsule_delivery: true
-  validation: fixed candidate GO. Only eager name clone retirement selected,
-    load version excluded. Preserve resolver/error/diagnostic order and raw fields;
-    original parser name capacity transferred into missing Err is accepted.
-    Actual fullcall32/case typed Ok/Err fields/Display/source; WARN separately.
-    Empty name supported is InvalidPlugin; noisy counts cannot be cherry-picked.
-    Round99/183/207 historical gates cover distinct scopes.
-  commit: `834cddd871d6e4543379f9b50b485bce7ee1322f`
-
-- id: `round211-agent-message-text-ownership`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: perf/round211-finalize-single-text
-  task_type: ownership_allocation_optimization
-  depends_on: none
-  files: turn-items/src/response_item_policy.rs local text projection
-  base_commit: `ad5665d52`
-  status: merged_pending_capsule_delivery
-  next_action: batch complete Capsule with next appropriate tranche.
-  pending_capsule_delivery: true
-  validation: A/B each1536 typed samples;12focused/appdebug PASS.
-    Fixed final cleanup PASS; committed bytes match reviewed SHA.
-    PM verified24 raw evidence hashes and preserved them in archive.
-    Facts/multi/empty unchanged;10nonempty single cases save1alloc/1free.
-    Evidence and limitations in archive round211-finalize-single-text.md.
-  commit: `46fe6276ffc2a9cec82aa83a5bfacebdea2e97f0`
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

@@ -1,5 +1,7 @@
 # R213 marketplace name move
 
+Superseding delivery: installed-effective in R214, releaseb343f112/source d328ce56d.
+
 Dev2 commit `834cddd871d6e4543379f9b50b485bce7ee1322f` Git merged.
 Fixed discovery/harness/runner/product/cleanup review PASS. PM checked complete
 +1/-2 diff and committed SHA256
