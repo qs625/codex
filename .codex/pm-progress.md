@@ -71,11 +71,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round196 installed-effective
   files: codex-rs/connectors-api/src/merge.rs four Option metadata guards
   base_commit: `078ace486`
-  status: auditing
-  next_action: full consumer/history/Option ownership audit and fixed candidate
-    review before edits/Cargo; preserve field precedence and drop semantics.
-  validation: source is_some checks may be redundant when destination is_none;
-    no implementation conclusion yet, no generic helper or other merge changes.
+  status: implementation_authorized
+  next_action: only four production conditions; actual review before merge2,
+    two chatgpt exact tests and app debug. No test edits or extra features.
+  validation: fixed candidate GO; Option<String>/no custom Drop and truth table
+    preserve None/Some precedence. Some-empty equivalence static, not dedicated
+    executed coverage. No performance claim/helper/other merge changes.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
