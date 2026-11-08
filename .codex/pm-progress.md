@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round236-descriptor-provider-ownership`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: complete historical gate and fixed reviewer GO
+  files: model-service/src/service_api.rs create_client descriptor.provider clone
+  base_commit: `c0f97a793`
+  status: discovery_in_progress
+  next_action: prove provider_hint can move after original resolution/identity,
+    retaining descriptor fallback and typed provider selection or limited NO-GO.
+  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
+    Same-region owner reused; do not expand identity/telemetry/session clones.
+    No quantified benefits; UI/DeepSeek constraints remain.
+  commit: none
+
 - id: `round235-remote-warning-sample`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
