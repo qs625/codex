@@ -60,17 +60,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round236-descriptor-provider-ownership`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed reviewer GO
+  branch: refactor/round236-descriptor-provider-move
+  task_type: bounded_code_health
+  depends_on: actual diff/proof/script fixed PASS before Rust
   files: model-service/src/service_api.rs create_client descriptor.provider clone
-  base_commit: `c0f97a793`
-  status: discovery_in_progress
-  next_action: prove provider_hint can move after original resolution/identity,
-    retaining descriptor fallback and typed provider selection or limited NO-GO.
-  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Same-region owner reused; do not expand identity/telemetry/session clones.
-    No quantified benefits; UI/DeepSeek constraints remain.
+  base_commit: `a938ce606` (authorized docs ff from discoveryc0f97a793)
+  status: authorized_implementation
+  next_action: descriptor hint clone retirement only, actual static review then
+    fmtcheck/appdebug and same-byte commit/archive.
+  validation: history/fixed GO; preserve resolve/identity and distinct fallback
+    sources, exact IDs/Some empty/typed errors and captures. Accept std
+    Clone/Drop/OOM retirement/capacity move, no dynamic branch/None-pending E2E
+    coverage or quantified benefit. Cargo slot R236, no new tests/fixture.
   commit: none
 
 - id: `round235-remote-warning-sample`
