@@ -84,9 +84,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: fixed reviewer pre-edit and baseline harness review
   files: plugin-service/src/manager.rs installed Git metadata overlay only
   base_commit: `f86e22bf7`
-  status: validation_pass_cleanup_final_review
-  next_action: remove temporary harness/wiring, same fixed final review and
-    owner commit; PM accept/Git merge, pending batch Capsule.
+  status: merged_pending_capsule_delivery
+  next_action: batch full Capsule with R208 after its independent acceptance.
+  pending_capsule_delivery: R207 owned overlay, ff17bb00c Git merged
   validation: archive screened including performance183 IO/freshness NO-GO,
     round99 error projections and retired configured reader075e9a6aa.
     Keep both manifest reads, diagnostics, firstwinner/restriction order,
@@ -101,7 +101,7 @@ Evidence: archive round97-disk-and-candidate.md.
     nonempty field saves1allocation/len bytes, empty controls unchanged.
     Marketplace7/appdebug PASS; Cargo slot released. Full evidence in
     round207-marketplace-owned-fields archive; no online/RSS/latency claim.
-  commit: none
+  commit: `ff17bb00c15773496956438301477048508d648a` (Git merged)
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

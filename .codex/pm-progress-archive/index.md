@@ -281,3 +281,4 @@
 - [2026-11-06-closeout/round162-protocol-turn-context.md](2026-11-06-closeout/round162-protocol-turn-context.md)：两个context原回归迁入真实protocol runner，19测试/check/debug通过，纯测试已合并，93孤立attrs保留。
 - [2026-11-06-closeout/round165-compaction-test-overlap.md](2026-11-06-closeout/round165-compaction-test-overlap.md)：同protocol完整items输出已有authority/prefix断言，候选差异未形成独有收益，限定NO-GO；不移不删孤立测试。
 - [2026-11-06-closeout/round166-command-error-constructor.md](2026-11-06-closeout/round166-command-error-constructor.md)：CommandSessionError私有字段构造跨模块真实消费，删除无职责收益，限定NO-GO，无执行验证。
+- [Round207 marketplace owned fields](2026-11-06-closeout/round207-marketplace-owned-fields.md): two owned transfers Git merged, actual A/B+7 tests/debug/final review PASS; pending batch Capsule.

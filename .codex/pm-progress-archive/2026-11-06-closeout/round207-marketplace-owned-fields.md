@@ -1,7 +1,10 @@
 # Round207 marketplace metadata ownership
 
 Dev1 base f86e22bf7, branch perf/round207-marketplace-owned-fields.
-Final cleanup/review/commit and PM merge pending.
+Owner commit ff17bb00c15773496956438301477048508d648a, fixed final
+committed review PASS. PM Git merged; pending batch Capsule delivery.
+Temporary harness/allocator/wiring removed; no Rust rerun after test-only
+cleanup, independently reviewed final product diff only +3/-3.
 
 Installed Git metadata overlay only: move owned manifest.version into
 local_version; take old interface.category before replacing interface.
@@ -43,3 +46,8 @@ comparison.json, focused/app-debug logs and execution metadata, runner.
 Actual harness hash:
 `76c4c287321a4941b0c28394de50e7bbd9bc2725806fead0961cb0f9bdbefa21`.
 Temporary oracle is not permanent coverage or recovery E2E.
+
+PM copied20 evidence files to
+`/Users/bytedance/.morpheus/analysis-artifacts/round207-marketplace-owned-fields`
+and independently verified every size/SHA256 against originals; adjacent
+`.archive-manifest.json` retains the inventory.
