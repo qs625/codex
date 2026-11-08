@@ -3,13 +3,9 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第159轮三未用query/私有状态链已由第161轮完整桌面Capsule安装生效；
-第160轮两个protocol snapshot回归已恢复真实接线并执行。
-第167轮未用限流反向From已退休并完成完整Capsule交付。
-第171轮ProcessId未用getter已退休；完整新构建内容与当前Capsule相同。
-当前releasebff784ef，实际sourcea9bf47920，最新候选source45b5bdfd7；
-installed-content-equivalent，无待交付产品内容。实际旧manifest来源未更新。
-本次同release重启再次出现已知supervisor_retry，保留独立shell门禁。
+第173轮analytics生产无用指纹计算已退休并完成安装交付。
+当前released78b9908，实际/候选source5dc55e9df，无待交付产品内容。
+旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -21,21 +17,22 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulebff784ef, actual sourcea9bf47920.
+remain included in complete signed Capsuled78b9908, actual source5dc55e9df.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548708, Launcher22263, payload11511, app-server11519.
-Same-release supervisor_retry/exit0 at 2026-11-08T00:34:21.868Z; automatic
-relaunch and active /self resume succeeded. Old shell issue not repaired.
-Candidate/actual entries/launch/target equal; manifest differs only in metadata,
-candidate source45b5bdfd7 versus actual a9bf47920.
-Signature,entrypoint and binary hash PASS. Round171 installed-content-equivalent.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round171-process-id-owned-getter.md`.
+Control548711, Launcher22263, payload18408, app-server18417.
+New-release lastDiagnostic null; old same-release shell issue not repaired.
+Candidate/actual manifest equal including source metadata.
+Signature,entrypoint and binary hash PASS. Round173 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round173-accepted-line-counts.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
+
+Latest Round173 dev2 debug target about25GiB, available disk about77GiB;
+actual measurements reused native crate target, no hydration.
 
 Round97 user-prioritized disk cleanup completed,available about144GiB.
 All three idle dev Cargo targets cleaned with explicit target-dir; source and
@@ -49,22 +46,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round173-accepted-line-production-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: perf/round173-accepted-line-counts
-  task_type: bounded_dead_computation_optimization
-  depends_on: round171 installed-content-equivalent
-  files: analytics/src/accepted_lines.rs and reducer.rs accepted_line_event_input
-  base_commit: `ab11f14f7`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule build/restart and installed verification.
-  validation: fixed reviewer harness/actual/final PASS; actual A/B 37 semantic
-    rows equal, 37 allocation cases no regression; analytics lib73 passed,
-    locked all-target check and app-server debug build exit0. Two files only;
-    logs /tmp/round173-dev2, temporary harness excluded from commit.
-  commit: `652f321945579eb97be270cbc0af19d5419b5902` (ff merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Accepted-line counts](2026-11-06-closeout/round173-accepted-line-counts.md): production skips discarded fingerprints through one parser; actual-helper A/B and73 tests.
+
 - [Goal future forwarding](2026-11-06-closeout/round172-goal-future-forwarding.md): open dyn method construction/first-poll/drop timing prevents direct-return cleanup.
 
 - [ProcessId owned getter](2026-11-06-closeout/round171-process-id-owned-getter.md): unused method retirement, retained owned From, public Rust cost and review/validation.
