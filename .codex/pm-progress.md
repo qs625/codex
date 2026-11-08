@@ -66,6 +66,11 @@ Evidence: archive round97-disk-and-candidate.md.
   next_action: minimal registered identity/count RAII reuse before spawn planning,
     actual review before Rust, focused recovery matrix/appdebug.
     Preserve final parent/unavailable/conflict gates and failure metadata.
+    Control-only draft stopped for TOCTOU/cleanup demotion gap. PM authorized
+    narrow existing registry guard/commit_for_parent signature change (explicit
+    Rust source compatibility cost), no new public methods/schema/authority.
+    Same lock must admit already-counted without count ownership, preserve
+    metadata and retain failed guard through runtime cleanup; re-review first.
   validation: ui_design reports2 failed followups to reviewer_recovered; PM
     read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
     replacement authorized solely to unblock design, not a runtime fix.
