@@ -1,5 +1,7 @@
 # R216 redundant plugin log filter
 
+Superseding delivery: installed-effective R218, c29238f7/source1833fc821.
+
 Dev3 commit `8aab79e06d924f4643436e8a06d396ba90ced0a8`, Git merged.
 Only loader.rs +1/-5: iterate immutable outcome.plugins directly; original
 if-let and WARN macro bytes unchanged. Standard Option<String> same entry:

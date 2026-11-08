@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed releaseb343f112/source d328ce56d（R211–R213完整交付）。
-R211–R213 ownership优化及此前R209/R210等已安装生效。
+当前installed releasec29238f7/source1833fc821（R215–R217完整交付）。
+R215–R217优化及此前R211–R213等已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsuleb343f112, actual source d328ce56d.
+remain included in complete signed Capsulec29238f7, actual source1833fc821.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548773, Launcher22263, payload31271, app-server31284.
+Control548776, Launcher22263, payload41833, app-server41852.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source d328ce56d and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R211–R213 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round214-installed-delivery.md`.
+Candidate/actual source1833fc821 and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R215–R217 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round218-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R214 complete Capsule delivery: available disk about26GiB; no clean/hydrate.
+R218 complete Capsule delivery: available disk about25GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -56,58 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round217-turn-projection-discovery`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: refactor/round217-context-label-predicate
-  task_type: bounded_code_health
-  depends_on: none
-  files: turn-items/src/lib.rs injected_context_section_label
-  base_commit: `db2114fc9`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule with R215/R216.
-  pending_capsule_delivery: true
-  validation: static truth and4exact1PASS52filtered/debug PASS;fixed review PASS.
-    PM checked committed hash/diff and26raw evidence files. No A/B or quantified
-    benefit; detailed scope/limits in archive round217-context-label-predicate.md.
-    Cargo slot released; original untracked assets retained.
-  commit: `6bc06a18bc274194eaa6e0ab1f324465bd327761`
-
-- id: `round216-plugin-service-boundary-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round216-plugin-log-filter
-  task_type: bounded_code_health
-  depends_on: none
-  files: plugin-service/src/loader.rs log_plugin_load_errors
-  base_commit: `b5a34e546`
-  status: merged_pending_capsule_delivery
-  next_action: batch complete Capsule with R215 and next appropriate tranche.
-  pending_capsule_delivery: true
-  validation: static Option/WARN preservation;exact1PASS217filtered/debug PASS.
-    Fixed final PASS; PM checked committed hash and14raw evidence hashes.
-    No collector/A-B/performance or dynamic full-WARN coverage claim.
-    Details in archive round216-plugin-log-filter.md; Cargo slot released.
-  commit: `8aab79e06d924f4643436e8a06d396ba90ced0a8`
-
-- id: `round215-marketplace-version-ownership`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: perf/round215-marketplace-version-move
-  task_type: ownership_allocation_optimization
-  depends_on: none
-  files: plugin-service/src/marketplace.rs load_marketplace
-  base_commit: `76194fb53`
-  status: merged_pending_capsule_delivery
-  next_action: batch with next appropriate complete Capsule.
-  pending_capsule_delivery: true
-  validation: actual672/side paired typed/output/WARN PASS;21groups stable,
-    10benefit/11zero;27tests/debug PASS. Fixed cleanup PASS and committed SHA
-    independently checked. PM verified31 persistent evidence hashes.
-    Detailed evidence/limits in archive round215-marketplace-version-move.md.
-    No post-cleanup Rust rerun claimed; Cargo slot released.
-  commit: `df9104aaa0c98f5a338d6a9bd0abbec4ca9c7eeb`
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

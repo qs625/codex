@@ -1,5 +1,7 @@
 # R215 load marketplace version ownership
 
+Superseding delivery: installed-effective R218, c29238f7/source1833fc821.
+
 Dev2 commit `df9104aaa0c98f5a338d6a9bd0abbec4ca9c7eeb`, Git merged.
 Only marketplace.rs +2/-6: consume manifest once into(version,keywords).
 Keywords already moved; only version copy retired. No helper/API/schema.

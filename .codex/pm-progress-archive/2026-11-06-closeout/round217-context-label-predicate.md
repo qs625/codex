@@ -1,5 +1,7 @@
 # R217 instruction label predicate
 
+Superseding delivery: installed-effective R218, c29238f7/source1833fc821.
+
 Dev1 commit `6bc06a18bc274194eaa6e0ab1f324465bd327761`, Git merged.
 Only lib.rs opening label block +5/-6: single instruction predicate, then original
 generic-prefix branch. Context-manager retains generic||legacy authority and
