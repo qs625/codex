@@ -60,16 +60,20 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round215-marketplace-version-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: current branch, read-only
-  task_type: bounded_ownership_discovery
-  depends_on: complete history gate and fixed reviewer
+  branch: perf/round215-marketplace-version-move
+  task_type: ownership_allocation_optimization
+  depends_on: runner/harness review and successful baseline
   files: plugin-service/src/marketplace.rs load_marketplace
   base_commit: `76194fb53`
-  status: readonly_discovery
-  next_action: examine deferred version/keywords transfer; report simplest
-    GO/NO-GO with real caller/types/Drop and actual load measurement proposal.
-  validation: no edits or Rust authorized; preserve resolver, reads/freshness,
-    errors/WARN, full output and Some-empty; do not reopen R99/183/207/213.
+  status: authorized_baseline_and_implementation
+  next_action: fixed actual runner/harness review, baseline, tuple-move product
+    review, after/focused/appdebug, cleanup review and owner commit.
+  validation: fixed discovery GO. Tuple map moves version/keywords with no helper,
+    only version saves copy; closure remaining fields Drop stays local.
+    Public rawempty/whitespace normalizes None, Some-empty only static.
+    Whole actual load32/case full typed output/order/errors and separate WARN.
+    Preserve resolver, reads/freshness, errors/WARN and owned output;
+    R99/183/207/213 scopes preserved. R215 owns serial Cargo slot.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
