@@ -25,4 +25,18 @@ proc-macro-error2 future-incompat warnings retained.
 No hydration/clean/cache/release/sandbox retry or new checkout.
 74 attrs compiled, not executed; not serde roundtrip/selection/render/injection/
 recovery E2E or cross-platform/Bazel validation.
-Canonical complete Capsule delivery pending; old shell issue and sandbox404 remain.
+Canonical complete frontend/release Capsule build exit0 and one restart completed.
+Installed release sha256:df0e6da5fec22cdc8b9b4cfa1d40aa5c7ab7f1c4f6eae4ac3f109e425ebb5206.
+Candidate/actual source f03ef12f1bd1ed793ab9b1d25e5cc7219615df5c;
+manifest fully equal including metadata. Control548741;
+unique Launcher22263 → payload66728 → app-server66746 chain PASS.
+Signature/entrypoint/release authorities verified; app-server SHA256
+04c578bd197a34d7905639e2bdd3bbe01b012e72fd275fb1d137a8dda68d9261.
+Six Done full persisted statuses/model/path, rollout SHA256/bytes and all typed
+event counts exactly equal before/after. Baseline after final followups;
+active /self resumed. No checks/build/restart rerun necessary.
+Evidence /tmp/morpheus-round187-{build.log,capsule.json,before.json,after.json,
+verification.json,control.json}; round167 snapshot/verifier reused with R187 paths.
+New-release diagnostic null does not repair old same-release shell issue.
+Sandbox404 remains unrepaired; default Capsule is not sandbox security validation.
+Installed-effective; completed active queue item compacted.

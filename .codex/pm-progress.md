@@ -13,7 +13,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败），未修。
 第185轮command-service-api三条无consumer直接依赖已退休并安装交付。
 第186轮approval-service无consumer的command-service-api依赖已退休并安装交付。
-当前releasea712791e，实际/候选source1a2953bff，无待交付产品内容。
+第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
+当前releasedf0e6da5，实际/候选sourcef03ef12f1，无待交付产品内容。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -26,14 +27,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulea712791e, actual source1a2953bff.
+remain included in complete signed Capsuledf0e6da5, actual sourcef03ef12f1.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548738, Launcher22263, payload62037, app-server62045.
+Control548741, Launcher22263, payload66728, app-server66746.
 New-release lastDiagnostic null; old same-release shell issue not repaired.
 Candidate/actual manifest equal including source metadata.
-Signature,entrypoint and binary hash PASS. Round186 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round186-approval-command-api.md`.
+Signature,entrypoint and binary hash PASS. Round187 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round187-skill-api-serde.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -57,22 +58,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round187-skill-api-serde-audit`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round187-skill-api-serde
-  task_type: unused_dependency_audit
-  depends_on: round186 installed-effective
-  files: codex-rs/skill-service-api/Cargo.toml, codex-rs/Cargo.lock
-  base_commit: `9dc204173`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule build/restart and installed verification.
-  validation: full 13rs/74 live attrs and history inventory; fixed candidate GO.
-    Lower DTO owners retain real serde derives; PM accepts unused default request
-    narrowing, not global feature equivalence. Bazel targets derive Cargo deps;
-    no dynamic Bazel validation claimed.
-  commit: `b4fea81031c5ba4bca06de3d17ed5df672c39c60` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
