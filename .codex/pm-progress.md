@@ -60,17 +60,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round229-role-field-ownership`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed reviewer GO
+  branch: refactor/round229-role-field-fallback
+  task_type: bounded_code_health
+  depends_on: actual product/tests/runner fixed review before Rust
   files: agent-roles/src/lib.rs::merge_missing_role_fields
-  base_commit: `dc2850315`
-  status: discovery_in_progress
-  next_action: inspect caller/types and whether existing Some payload can remain
-    in place while only missing fields clone fallback; retain allowlist branches.
-  validation: read-only; no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Preserve Some empty/precedence, type-specific Clone/Drop and diagnostics/
-    provider neutrality/recovery. No A/B or quantified allocation claims.
+  base_commit: `acba191a7` (authorized docs ff from discoverydc2850315)
+  status: authorized_implementation
+  next_action: seven independent ifNone clonefallback, keep allowlist branches;
+    actual fixed review, fmt/increment review, focused validation then commit.
+  validation: full history and fixed candidate GO; PM read helper/types/caller.
+    One5row literal whole-role/fallback-retained test, two live config exacts,
+    appdebug. Preserve Some empty/precedence, diagnostics and caller timing.
+    No helper/API/schema/A-B/quantified performance claim. Cargo slot R229;
+    no clean/hydrate, source Some synthetic is not production reachability.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
