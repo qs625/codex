@@ -322,7 +322,7 @@ impl AgentRegistry {
                     metadata
                         .agent_id
                         .is_some_and(|thread_id| deleted_agent_ids.contains(&thread_id))
-                        .then_some(key.clone())
+                        .then(|| key.clone())
                 })
                 .collect::<Vec<_>>();
             removed_keys
@@ -388,7 +388,7 @@ impl AgentRegistry {
                 .iter()
                 .find_map(|(candidate_key, metadata)| {
                     (metadata.agent_id == Some(thread_id) && candidate_key != &key)
-                        .then_some((candidate_key.clone(), metadata.counted))
+                        .then(|| (candidate_key.clone(), metadata.counted))
                 });
         if let Some((previous_key, previous_counted)) = previous_entry {
             agent_metadata.counted |= previous_counted;
@@ -441,7 +441,7 @@ impl AgentRegistry {
             .iter()
             .find_map(|(candidate_key, metadata)| {
                 (metadata.agent_id == Some(thread_id) && candidate_key != &key)
-                    .then_some(candidate_key.clone())
+                    .then(|| candidate_key.clone())
             });
         if let Some(previous_key) = previous_key {
             active_agents.agent_tree.remove(previous_key.as_str());
@@ -507,7 +507,7 @@ impl AgentRegistry {
                     .iter()
                     .find_map(|(candidate_key, metadata)| {
                         (metadata.agent_id == Some(thread_id))
-                            .then_some((candidate_key.clone(), metadata.counted))
+                            .then(|| (candidate_key.clone(), metadata.counted))
                     });
             let was_counted = previous_entry
                 .as_ref()
