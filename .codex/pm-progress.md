@@ -47,6 +47,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round176-exec-process-facade-audit`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round176-retire-private-process-facade
+  task_type: bounded_private_facade_retirement
+  depends_on: round174 installed
+  files: exec-server/src/process.rs, lib.rs, client.rs, local_process.rs
+  base_commit: `f4b2f26f1`
+  status: merged_pending_capsule_delivery
+  next_action: canonical full Capsule build/restart and installed verification.
+  validation: fixed reviewer actual PASS; API replay/concrete seq exact tests
+    each1 passed, locked all-target check and app-server debug build exit0.
+    Four files+5/-60, public paths/API test retained; concrete duplicate test-1.
+    Logs /tmp/round176-dev3-{api-test,check,client-test,build}.log.
+  commit: `024d799d9f3c1606e0d8b0311413b375536cc8ac` (ff merged)
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

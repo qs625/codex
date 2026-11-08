@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- exec-server私有process facade及其严格重复replay测试已退休，内部直接导入exec-server-api，root公开三reexports和nominal身份保持。API保唯一eventlog实现及原byte-bound测试，concrete保真实顺序消费测试；不复建wrapper，不从测试少1推导覆盖丢失或称清单不变，局部验证非并发/网络/恢复E2E。
 - ExecRuntimeError六variant/Result是ExecBackend/Process/HttpClient/Body provider-neutral真实返回contract，concrete From及直造均有producer，RMCP typed持有/command Display真实消费，不合并concrete状态错误或退休alias。API各source()均None，Other(to_string)不保concrete source，transparent typed包含不等于source链。保code/message/分类与取消/断链时点；限定NO-GO非全域/恢复E2E。
 - analytics两同步event helper借用TurnState retained resolved_config，整份clone已退；仅owned输出model/provider/cwd显式clone，Copy字段按值。保其它clone、原gate/tuple顺序及权限内部派生/clock/await/remove，不新建borrowed DTO。actual helper synthetic14case输出/retained保真与分配减少，不推线上大小/频率/端到端延迟或恢复E2E。
 - analytics生产accepted-line事件只需counts且wire fingerprints恒空，唯一私有Option sink parser供公开API Some完整指纹与production None计数；内部无消费Vec传递已退。保旧prefix/hunk/无path/devnull计数、路径String及parse→零gate→thread/config、repo await/event/remove顺序与repo hashing。actual helper synthetic A/B证明去无用normalize/hash/collect分配，不推线上频率/端到端延迟或恢复E2E。
