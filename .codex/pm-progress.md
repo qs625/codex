@@ -59,15 +59,16 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round185-command-api-dependency-audit`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only discovery
-  task_type: bounded_dependency_batch_audit
+  branch: refactor/round185-command-api-deps
+  task_type: unused_dependency_batch_retirement
   depends_on: round184 default installed-effective
-  files: command-service-api candidate file-system/hooks-api/telemetry edges
+  files: codex-rs/command-service-api/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `07604ee75`
-  status: discovery_in_progress
-  next_action: history gate plus complete edge responsibility inventory;
-    fixed reviewer challenge before any implementation.
-  validation: no Cargo/fmt/build/cache authorized; sandbox404 stays separate.
+  status: implementation_authorized
+  next_action: six-line deletion, actual review before locked lib/all-target
+    checks and app-server debug.
+  validation: fixed candidate GO; six sources/build/feature/history inventories.
+    PM accepts unused default requests narrowing; sandbox404 stays separate.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
