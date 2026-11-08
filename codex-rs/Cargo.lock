@@ -701,7 +701,6 @@ dependencies = [
  "codex-guardian",
  "codex-network-proxy-api",
  "codex-utils-absolute-path",
- "command-service-api",
  "core_test_support",
  "hooks-api",
  "permissions-service",
