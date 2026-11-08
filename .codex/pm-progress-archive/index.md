@@ -302,3 +302,4 @@
 - [R218 installed delivery](2026-11-06-closeout/round218-installed-delivery.md): R215–R217 installed c29238f7/source1833fc821; manifest/signature/chain and six full Done snapshots PASS.
 - [R219 instruction Lines](2026-11-06-closeout/round219-instruction-marker-lines.md): actual1408/side+17tests/debug/final review PASS, merged pending Capsule;49raw files verified.
 - [R220 plugin root borrow](2026-11-06-closeout/round220-plugin-root-borrow.md): actual448/side+5exact/debug/final review PASS, merged pending Capsule;72raw files verified.
+- [R221 manifest metadata](2026-11-06-closeout/round221-plugin-metadata-move.md): actual960/side+7exact/debug/final review PASS, merged pending Capsule;98raw files verified.

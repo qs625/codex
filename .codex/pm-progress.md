@@ -62,18 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: perf/round221-plugin-metadata-move
   task_type: allocation_optimization
-  depends_on: fixed actual harness/runner review and successful baseline
+  depends_on: none
   files: plugin-service/src/loader.rs manifest name/description projection
   base_commit: `f106d5d6d`
-  status: authorized_baseline_and_implementation
-  next_action: actual public load independent-field oracle baseline, two-line
-    product review/after, at most7existing exact/debug, cleanup review/commit.
-  validation: fixed candidate GO; name fallback and description independently
-    move; paths disjoint borrowed across unchanged await/read/error sequence.
-    Displayhit unused std name early Drop/capacity transfer explicitly accepted.
-    Public raw empty name parser fallback retained; no new helper/API/framework.
-    Pollthread-only/capnull/no free limitations preserved. R221 owns Cargo slot.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule with R219/R220.
+  pending_capsule_delivery: true
+  validation: actual960/side full typed/debug/WARN/retained equal;30stable groups,
+    19benefit/11zero controls.7exact/debug PASS and fixed cleanup final PASS.
+    PM checked committed hash/diff and98raw files. Pollthread/no free/capnull;
+    scope/limits archive round221-plugin-metadata-move.md. Cargo slot released.
+  commit: `a753d4bc9a5bea83e0e63e140f1d64c3d4be58c0`
 
 - id: `round220-plugin-root-ownership`
   owner: `owner_dev_3`
