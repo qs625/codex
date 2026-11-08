@@ -390,6 +390,13 @@ impl AgentRegistry {
                     (metadata.agent_id == Some(thread_id) && candidate_key != &key)
                         .then(|| (candidate_key.clone(), metadata.counted))
                 });
+        if previous_entry.as_ref().is_some_and(|(previous_key, _)| {
+            active_agents.path_reservations.contains_key(previous_key)
+        }) {
+            return Err(CodexErr::UnsupportedOperation(
+                "agent identity already has an active path reservation".to_string(),
+            ));
+        }
         if let Some((previous_key, previous_counted)) = previous_entry {
             agent_metadata.counted |= previous_counted;
             active_agents.agent_tree.remove(previous_key.as_str());
@@ -509,6 +516,13 @@ impl AgentRegistry {
                         (metadata.agent_id == Some(thread_id))
                             .then(|| (candidate_key.clone(), metadata.counted))
                     });
+            if previous_entry.as_ref().is_some_and(|(previous_key, _)| {
+                active_agents.path_reservations.contains_key(previous_key)
+            }) {
+                return Err(CodexErr::UnsupportedOperation(
+                    "agent identity already has an active path reservation".to_string(),
+                ));
+            }
             let was_counted = previous_entry
                 .as_ref()
                 .is_some_and(|(_, was_counted)| *was_counted);
@@ -531,7 +545,7 @@ impl AgentRegistry {
 
     pub fn reserve_registered_agent_count(
         self: &Arc<Self>,
-        mut agent_metadata: AgentMetadata,
+        agent_metadata: AgentMetadata,
         max_threads: Option<usize>,
     ) -> Result<Option<RegisteredAgentCountReservation>> {
         let Some(thread_id) = agent_metadata.agent_id else {
@@ -565,24 +579,30 @@ impl AgentRegistry {
                 "agent path `{agent_path}` already exists"
             )));
         }
-        if existing.counted {
-            return Ok(None);
-        }
-        if let Some(max_threads) = max_threads {
+        let owns_count = !existing.counted;
+        if owns_count && let Some(max_threads) = max_threads {
             if !self.try_increment_spawned(max_threads) {
                 return Err(CodexErr::AgentLimitReached { max_threads });
             }
-        } else {
+        } else if owns_count {
             self.total_count.fetch_add(1, Ordering::AcqRel);
         }
-        agent_metadata.counted = true;
-        if let Some(agent_nickname) = agent_metadata.agent_nickname.clone() {
-            active_agents.used_agent_nicknames.insert(agent_nickname);
-        }
-        active_agents.agent_tree.insert(key, agent_metadata);
+        active_agents
+            .agent_tree
+            .get_mut(&key)
+            .expect("validated owner")
+            .counted = true;
+        let reservation_id = self
+            .next_path_reservation_id
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
+        active_agents.path_reservations.insert(key, reservation_id);
         Ok(Some(RegisteredAgentCountReservation {
             state: Arc::clone(self),
             thread_id,
+            agent_path,
+            reservation_id,
+            owns_count,
             active: true,
         }))
     }
@@ -717,27 +737,53 @@ pub struct AgentPathReservation {
 pub struct RegisteredAgentCountReservation {
     state: Arc<AgentRegistry>,
     thread_id: ThreadId,
+    agent_path: AgentPath,
+    reservation_id: u64,
+    owns_count: bool,
     active: bool,
 }
 
 impl RegisteredAgentCountReservation {
     pub fn commit(mut self) {
+        let mut agents = self
+            .state
+            .active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if agents.path_reservations.get(self.agent_path.as_str()) == Some(&self.reservation_id) {
+            agents.path_reservations.remove(self.agent_path.as_str());
+        }
         self.active = false;
     }
 
-    pub fn commit_for_parent(mut self, parent_thread_id: ThreadId) -> bool {
-        let parent_available = {
-            let active_agents = self
-                .state
-                .active_agents
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            !active_agents.agent_is_unavailable(parent_thread_id)
-        };
-        if parent_available {
-            self.active = false;
+    pub fn commit_for_parent(&mut self, parent_thread_id: ThreadId) -> bool {
+        let mut active_agents = self
+            .state
+            .active_agents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !self.active
+            || active_agents.agent_is_unavailable(self.thread_id)
+            || active_agents.agent_is_unavailable(parent_thread_id)
+            || active_agents
+                .path_reservations
+                .get(self.agent_path.as_str())
+                != Some(&self.reservation_id)
+            || active_agents
+                .agent_tree
+                .get(self.agent_path.as_str())
+                .is_none_or(|metadata| {
+                    metadata.agent_id != Some(self.thread_id)
+                        || metadata.agent_path.as_ref() != Some(&self.agent_path)
+                })
+        {
+            return false;
         }
-        parent_available
+        active_agents
+            .path_reservations
+            .remove(self.agent_path.as_str());
+        self.active = false;
+        true
     }
 }
 
@@ -752,14 +798,27 @@ impl Drop for RegisteredAgentCountReservation {
                 .active_agents
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if active_agents
+                .path_reservations
+                .get(self.agent_path.as_str())
+                != Some(&self.reservation_id)
+            {
+                return;
+            }
             active_agents
-                .agent_tree
-                .values_mut()
-                .find(|metadata| metadata.agent_id == Some(self.thread_id) && metadata.counted)
-                .is_some_and(|metadata| {
-                    metadata.counted = false;
-                    true
-                })
+                .path_reservations
+                .remove(self.agent_path.as_str());
+            self.owns_count
+                && active_agents
+                    .agent_tree
+                    .get_mut(self.agent_path.as_str())
+                    .filter(|metadata| {
+                        metadata.agent_id == Some(self.thread_id) && metadata.counted
+                    })
+                    .is_some_and(|metadata| {
+                        metadata.counted = false;
+                        true
+                    })
         };
         if demoted {
             self.state.total_count.fetch_sub(1, Ordering::AcqRel);
