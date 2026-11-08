@@ -62,12 +62,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: R199 installed-effective; fixed reviewer candidate gate
   files: codex-rs/app-server/src/outgoing_message.rs pending registry projections
   base_commit: `af56b9768`
-  status: auditing_read_only
-  next_action: audit eager then_some clones on nonmatching threads, preserve
-    registry/lock/replay/callback contracts; return GO/NO-GO and actual-helper
-    baseline plan before any edit or Rust execution.
+  status: baseline_and_implementation_authorized
+  next_action: actual private-helper harness review then baseline before edit;
+    two lazy then clones, actual review before same-method after/focused/debug.
   validation: R126 fan-out full NO-GO and historical registry extraction retained;
-    candidate excludes send loops/channel reservations. No implementation claim.
+    candidate excludes send loops/channel reservations. Fixed reviewer stage1 GO;
+    actual harness/product gates pending. Main benefit is nonmatching full request;
+    production Integer drain has no heap clone benefit. No implementation claim.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
