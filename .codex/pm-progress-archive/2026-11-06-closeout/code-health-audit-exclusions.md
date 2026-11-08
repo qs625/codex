@@ -1028,3 +1028,9 @@ project_user_input唯一持content+provenance。展开薄投影无authority退�
 CommandSessionError::new为私有message提供真实跨模块producer入口，
 terminal unavailable/finished wait/Display适配都消费。删除需迁移public构造
 无authority退休收益；限定NO-GO见round166-command-error-constructor.md。
+# Round227 marketplace removal checks
+
+plugin-service/src/marketplace_remove.rs remove_marketplace_root的exists与
+symlink_metadata保独立follow/error/两快照语义；dangling symlink为合并反例。
+resolve/inspect/remove诊断与config先写、typed outcome/error消费保留。
+限定NO-GO见round227-marketplace-remove-checks.md，无新契约证据不重开。
