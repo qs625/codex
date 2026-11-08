@@ -85,16 +85,16 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: runner/harness review and successful baseline
   files: plugin-service/src/marketplace.rs
   base_commit: `ecd61bcc9`
-  status: authorized_validation_owns_cargo_slot
-  next_action: fixed runner/harness review before baseline, then product review,
-    after/focused/appdebug, cleanup review and owner commit.
+  status: merged_pending_capsule_delivery
+  next_action: complete canonical Capsule with R211/R212.
+  pending_capsule_delivery: true
   validation: fixed candidate GO. Only eager name clone retirement selected,
     load version excluded. Preserve resolver/error/diagnostic order and raw fields;
     original parser name capacity transferred into missing Err is accepted.
     Actual fullcall32/case typed Ok/Err fields/Display/source; WARN separately.
     Empty name supported is InvalidPlugin; noisy counts cannot be cherry-picked.
     Round99/183/207 historical gates cover distinct scopes.
-  commit: none
+  commit: `834cddd871d6e4543379f9b50b485bce7ee1322f`
 
 - id: `round211-agent-message-text-ownership`
   owner: `owner_dev`

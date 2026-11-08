@@ -294,3 +294,4 @@
 - [Round207 marketplace owned fields](2026-11-06-closeout/round207-marketplace-owned-fields.md): two owned transfers installed in R208, actual A/B+7 tests/debug/final review PASS.
 - [R211 single Text finalization](2026-11-06-closeout/round211-finalize-single-text.md): actual A/B+12tests/debug/final review PASS, merged pending Capsule; complete raw evidence preserved.
 - [R212 search detail fallback](2026-11-06-closeout/round212-search-detail-borrow.md): two-line ownership change, actual1152/side+15tests/debug PASS, merged pending Capsule.
+- [R213 marketplace name move](2026-11-06-closeout/round213-marketplace-name-move.md): actual1056/side+27tests/debug PASS; attempt1 harness compile failure retained; merged pending Capsule.
