@@ -14,10 +14,9 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 第185轮command-service-api三条无consumer直接依赖已退休并安装交付。
 第186轮approval-service无consumer的command-service-api依赖已退休并安装交付。
 第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
-当前installed release1a702c4b/source98f1efddb（R193批交付）。
+当前installed releasec817397f/sourceb46f52a5a（R196批交付）。
 第188/189/191/192轮依赖清理全部包含于当前实际source，无待交付内容。
-第194/195轮MCP冗余请求与connector owned ID优化已合并，待批量交付；
-当前installed source不包含此依赖图，未声明安装等价。
+第194/195轮MCP冗余请求与connector owned ID优化已安装生效，无待交付内容。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -32,14 +31,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule1a702c4b, actual source98f1efddb.
+remain included in complete signed Capsulec817397f, actual sourceb46f52a5a.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548749, Launcher22263, payload80204, app-server80216.
+Control548752, Launcher22263, payload87888, app-server87897.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source98f1efddb and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R191/R192 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round193-batch-delivery.md`.
+Candidate/actual sourceb46f52a5a and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R194/R195 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round196-batch-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -63,39 +62,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round195-connector-placeholder-ownership`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round195-connector-placeholder
-  task_type: measured_allocation_optimization
-  depends_on: round194 merged
-  files: codex-rs/connectors-api/src/merge.rs constructor and callers inventory
-  base_commit: `14ef0c283`
-  status: merged_pending_capsule_delivery
-  next_action: batch with R194 in next complete canonical delivery; installed
-    source98f1efddb excludes both source changes.
-  validation: harness/product/final PASS in required order; actual helper8cases
-    identical values, nonempty saves2alloc/2len requested bytes, empty unchanged.
-    Existing merge2/metadata3/MCP fallback1 and app debug PASS. Spare capacity
-    retained, not RSS/online latency benefit; full evidence archived.
-  commit: `2c8241715117bd09896a22576b1b4f776fbd8c7e` (Git merged)
-
-- id: `round194-mcp-server-dependency-boundary`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round194-mcp-server-dependencies
-  task_type: dependency_ownership_audit
-  depends_on: round193 installed-effective
-  files: codex-rs/mcp-server/Cargo.toml, codex-rs/Cargo.lock
-  base_commit: `1b743ef2d`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk cleanup in next complete delivery; R193 installed
-    source98f1efddb excludes this graph.
-  validation: complete target/history inventory, candidate/actual/final PASS;
-    lib10/alltargets/MCP bin debug/app debug exit0, integration3 not executed.
-    Nested helper os_info NO-GO retained; PM accepts direct request narrowing.
-  commit: `91233bf104438967c4dbf457b950d6ad38a53851` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

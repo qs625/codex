@@ -55,3 +55,6 @@ No new tests/fmt/cache/metadata/release/new checkout. Final tracked clean.
 Local synthetic actual-helper proof not recovery/UI/Bazel/cross-platform E2E.
 Pending batch Capsule delivery with R194; installed R193 source98f1efddb excludes
 both source changes. No installed-effective/equivalence claim.
+
+R196 closes historical pending boundary: complete build/restart verified
+installed-effective actual sourceb46f52a5a/releasec817397f. See round196-batch-delivery.md.

@@ -32,3 +32,6 @@ Integration3 not executed; local10 not identity/auth/protocol/recovery E2E,
 dynamic Bazel/cross-platform or installed proof.
 Low-risk pending batch delivery; actual R193 source98f1efddb/release1a702c4b
 excludes this graph. MCP debug binary build is not desktop Capsule CLI installation.
+
+R196 closes historical pending boundary: complete build/restart verified
+installed-effective actual sourceb46f52a5a/releasec817397f. See round196-batch-delivery.md.
