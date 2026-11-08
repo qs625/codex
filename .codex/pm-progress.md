@@ -12,7 +12,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第184轮code-mode无consumer的serde依赖已退休并完成默认Capsule交付；
 sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败），未修。
 第185轮command-service-api三条无consumer直接依赖已退休并安装交付。
-当前release5d441d40，实际/候选source87e1ce33c，无待交付产品内容。
+第186轮approval-service无consumer的command-service-api依赖已退休并安装交付。
+当前releasea712791e，实际/候选source1a2953bff，无待交付产品内容。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -25,14 +26,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule5d441d40, actual source87e1ce33c.
+remain included in complete signed Capsulea712791e, actual source1a2953bff.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548735, Launcher22263, payload59232, app-server59404.
+Control548738, Launcher22263, payload62037, app-server62045.
 New-release lastDiagnostic null; old same-release shell issue not repaired.
 Candidate/actual manifest equal including source metadata.
-Signature,entrypoint and binary hash PASS. Round185 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round185-command-api-dependencies.md`.
+Signature,entrypoint and binary hash PASS. Round186 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round186-approval-command-api.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -56,20 +57,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round186-dependency-table-followup`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round186-approval-command-api
-  task_type: unused_direct_dependency_retirement
-  depends_on: round185 installed-effective
-  files: codex-rs/approval-service/Cargo.toml, codex-rs/Cargo.lock
-  base_commit: `7f748b17b`
-  status: merged_pending_capsule_delivery
-  next_action: canonical complete Capsule build/restart and installed verification.
-  validation: fixed candidate GO; five sources/tests/build/history/feature
-    inventory. PM accepts unused default request narrowing, not full equivalence.
-  commit: `58147e5570434b2f5429dd616e6100c4cf7a2ce6` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
