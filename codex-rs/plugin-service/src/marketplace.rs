@@ -299,13 +299,9 @@ pub fn load_marketplace(path: &AbsolutePathBuf) -> Result<Marketplace, Marketpla
             Err(err) => return Err(err),
         };
 
-        let local_version = plugin
+        let (local_version, keywords) = plugin
             .manifest
-            .as_ref()
-            .and_then(|manifest| manifest.version.clone());
-        let keywords = plugin
-            .manifest
-            .map(|manifest| manifest.keywords)
+            .map(|manifest| (manifest.version, manifest.keywords))
             .unwrap_or_default();
 
         plugins.push(MarketplacePlugin {
