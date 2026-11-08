@@ -56,7 +56,6 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
 chrono = { workspace = true }
-transport-client = { workspace = true }
 codex-config-types = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }
 pretty_assertions = { workspace = true }
