@@ -29,4 +29,22 @@ Logs /tmp/round185-command-api-{lib,all-targets}.log and
 __eh_frame/proc-macro-error2 warnings retained in build.
 No tests executed, not FS I/O/hooks/telemetry/cancellation recovery E2E.
 Free61→60GiB/debug33→34G, native reuse/no cache mutation.
-Final owner/reviewer followups Done; canonical delivery pending.
+Final owner/reviewer followups Done before six Done baseline.
+
+Complete canonical frontend/release app-server Capsule producer exit0.
+Installed-effective release
+sha256:5d441d40e2432f1462c6e11b6123b2c21b4f703a50dbb55e45615dab061b05b3;
+candidate/actual source87e1ce33c2bf9a192eb9861b240a4f1eb25c364b.
+Manifests exactly equal including metadata; entrypoint/release authorities and
+deep/strict signature PASS. App-server SHA256
+74d84de887ca4184720dc6ef76bfde60cbf0289b1d52097eeaaca025181bc3d4.
+Control548735; unique Launcher22263→payload59232→app-server59404.
+lastDiagnostic null; old same-release shell issue independently retained.
+
+Restart tool aborted at normal handoff; /self resumed. Six Done full persisted
+statuses/model/path, rollout SHA256/bytes and all typed counts exactly equal
+before/after. No repeat checks/build/restart needed.
+R184 sandbox prerequisite404 remains failed, not repaired by this delivery.
+Evidence /tmp/morpheus-round185-{build.log,capsule.json,before.json,after.json,
+control.json,verification.json}; reused round167 snapshot/verifier with R185 paths.
+Progress compacted; idle devs synchronized after final docs closeout.
