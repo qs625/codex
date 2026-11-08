@@ -220,7 +220,7 @@ fn dropped_registered_agent_reservation_after_release_does_not_double_decrement(
 }
 
 #[test]
-fn dropped_registered_agent_reservation_rolls_back_after_same_thread_path_move() {
+fn dropped_registered_agent_reservation_allows_path_move_only_after_rollback() {
     let registry = Arc::new(AgentRegistry::default());
     let thread_id = ThreadId::new();
     let metadata = agent_metadata_at_path(thread_id, "/worker");
@@ -234,8 +234,16 @@ fn dropped_registered_agent_reservation_rolls_back_after_same_thread_path_move()
 
     registry
         .register_agent_metadata(agent_metadata_at_path(thread_id, "/renamed"))
-        .expect("move same-thread metadata");
+        .expect_err("in-flight identity admission blocks a path move");
+    assert_eq!(
+        registry.agent_id_for_path(&agent_path("/worker")),
+        Some(thread_id)
+    );
+    assert_eq!(registry.agent_id_for_path(&agent_path("/renamed")), None);
     drop(reservation);
+    registry
+        .register_agent_metadata(agent_metadata_at_path(thread_id, "/renamed"))
+        .expect("path movement remains available after rollback");
 
     assert!(
         registry
@@ -246,7 +254,7 @@ fn dropped_registered_agent_reservation_rolls_back_after_same_thread_path_move()
     );
     let available = registry
         .reserve_spawn_slot(Some(1))
-        .expect("rollback must find same-thread metadata after its path moves");
+        .expect("rollback must release its count before the path moves");
     drop(available);
 }
 
@@ -264,12 +272,11 @@ fn counted_registered_agent_does_not_reserve_quota_twice() {
         .expect("uncounted metadata needs a reservation")
         .commit();
 
-    assert!(
-        registry
-            .reserve_registered_agent_count(metadata, Some(1))
-            .expect("already counted registration is reusable")
-            .is_none()
-    );
+    let guard = registry
+        .reserve_registered_agent_count(metadata, Some(1))
+        .expect("already counted registration is reusable")
+        .expect("counted owner still needs identity admission");
+    drop(guard);
     assert!(matches!(
         registry.reserve_spawn_slot(Some(1)),
         Err(CodexErr::AgentLimitReached { max_threads: 1 })
@@ -1031,7 +1038,7 @@ fn closing_parent_rolls_back_registered_child_count_promotion() {
     registry
         .rehydrate_live_agent_metadata(metadata.clone(), false)
         .expect("register unloaded child metadata");
-    let reservation = registry
+    let mut reservation = registry
         .reserve_registered_agent_count(metadata, Some(1))
         .expect("reserve reactivation count")
         .expect("uncounted child needs a promotion reservation");
@@ -1043,10 +1050,167 @@ fn closing_parent_rolls_back_registered_child_count_promotion() {
         !reservation.commit_for_parent(parent_thread_id),
         "parent close gate must reject final reactivation"
     );
+    drop(reservation);
     registry.cancel_agent_subtree_deletion(&[parent_thread_id]);
     registry
         .reserve_spawn_slot(Some(1))
         .expect("failed reactivation must roll back count promotion");
+}
+
+#[test]
+fn registered_resume_guard_preserves_metadata_and_serializes_identity() {
+    for counted in [false, true] {
+        let registry = Arc::new(AgentRegistry::default());
+        let id = ThreadId::new();
+        let parent = ThreadId::new();
+        let metadata = agent_metadata_at_path(id, "/root/retained");
+        registry
+            .rehydrate_live_agent_metadata(metadata.clone(), counted)
+            .unwrap();
+        registry.update_last_task_message(id, "newer task".into());
+        let mut guard = registry
+            .reserve_registered_agent_count(metadata.clone(), Some(1))
+            .unwrap()
+            .expect("identity guard in both count states");
+        assert!(
+            registry
+                .reserve_registered_agent_count(metadata.clone(), Some(1))
+                .is_err()
+        );
+        assert!(registry.register_agent_metadata(metadata.clone()).is_err());
+        assert!(
+            registry
+                .rehydrate_live_agent_metadata(metadata.clone(), true)
+                .is_err()
+        );
+        let mut different = metadata.clone();
+        different.agent_id = Some(ThreadId::new());
+        assert!(
+            registry
+                .rehydrate_live_agent_metadata(different, true)
+                .is_err()
+        );
+        registry.update_last_task_message(id, "updated while resuming".into());
+        assert!(guard.commit_for_parent(parent));
+        assert!(!guard.commit_for_parent(parent), "commit exactly once");
+        assert_eq!(
+            registry
+                .agent_metadata_for_thread(id)
+                .unwrap()
+                .last_task_message
+                .as_deref(),
+            Some("updated while resuming")
+        );
+        drop(guard);
+        assert!(registry.agent_metadata_for_thread(id).unwrap().counted);
+        drop(
+            registry
+                .reserve_registered_agent_count(metadata, Some(0))
+                .unwrap(),
+        );
+        assert!(registry.agent_metadata_for_thread(id).unwrap().counted);
+        assert!(matches!(
+            registry.reserve_spawn_slot(Some(1)),
+            Err(CodexErr::AgentLimitReached { .. })
+        ));
+    }
+}
+
+#[test]
+fn registered_resume_guard_failure_rolls_back_only_its_increment() {
+    for counted in [false, true] {
+        let registry = Arc::new(AgentRegistry::default());
+        let id = ThreadId::new();
+        let parent = ThreadId::new();
+        let metadata = agent_metadata_at_path(id, "/root/retained");
+        registry
+            .rehydrate_live_agent_metadata(metadata.clone(), counted)
+            .unwrap();
+        let mut guard = registry
+            .reserve_registered_agent_count(metadata.clone(), Some(1))
+            .unwrap()
+            .unwrap();
+        let mut moved = metadata.clone();
+        moved.agent_path = Some(agent_path("/another_root/retained"));
+        assert!(registry.register_agent_metadata(moved.clone()).is_err());
+        assert!(registry.rehydrate_live_agent_metadata(moved, true).is_err());
+        assert_eq!(
+            registry.agent_id_for_path(&agent_path("/root/retained")),
+            Some(id)
+        );
+        assert_eq!(
+            registry.agent_id_for_path(&agent_path("/another_root/retained")),
+            None
+        );
+        registry.begin_agent_subtree_deletion(&[parent]);
+        assert!(!guard.commit_for_parent(parent));
+        assert!(
+            registry.agent_metadata_for_thread(id).unwrap().counted,
+            "failed admission retains count until runtime cleanup finishes"
+        );
+        drop(guard);
+        assert_eq!(
+            registry.agent_metadata_for_thread(id).unwrap().counted,
+            counted
+        );
+        registry.cancel_agent_subtree_deletion(&[parent]);
+        drop(
+            registry
+                .reserve_registered_agent_count(metadata, Some(1))
+                .unwrap(),
+        );
+        if !counted {
+            drop(
+                registry
+                    .reserve_spawn_slot(Some(1))
+                    .expect("increment rolled back once"),
+            );
+        }
+    }
+}
+
+#[test]
+fn registered_resume_guard_close_and_replacement_cannot_double_decrement_or_revive() {
+    for counted in [false, true] {
+        let registry = Arc::new(AgentRegistry::default());
+        let id = ThreadId::new();
+        let parent = ThreadId::new();
+        let metadata = agent_metadata_at_path(id, "/root/retained");
+        registry
+            .rehydrate_live_agent_metadata(metadata.clone(), counted)
+            .unwrap();
+        let mut guard = registry
+            .reserve_registered_agent_count(metadata.clone(), Some(1))
+            .unwrap()
+            .unwrap();
+        registry.release_spawned_thread(id);
+        assert!(!guard.commit_for_parent(parent));
+        assert!(
+            registry.register_agent_metadata(metadata.clone()).is_err(),
+            "token prevents ABA"
+        );
+        drop(guard);
+        let mut replacement = metadata;
+        let replacement_id = ThreadId::new();
+        replacement.agent_id = Some(replacement_id);
+        registry
+            .rehydrate_live_agent_metadata(replacement, true)
+            .unwrap();
+        assert!(
+            registry
+                .agent_metadata_for_thread(replacement_id)
+                .unwrap()
+                .counted
+        );
+        registry.begin_agent_subtree_deletion(&[replacement_id]);
+        registry.finish_agent_subtree_deletion(&[replacement_id]);
+        assert!(registry.agent_metadata_for_thread(replacement_id).is_none());
+        drop(
+            registry
+                .reserve_spawn_slot(Some(1))
+                .expect("neither old guard nor close leaks count"),
+        );
+    }
 }
 
 #[test]

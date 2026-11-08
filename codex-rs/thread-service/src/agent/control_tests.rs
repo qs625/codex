@@ -8183,6 +8183,331 @@ async fn list_agents_restores_completed_child_from_persisted_root_when_registry_
 }
 
 #[tokio::test]
+async fn completed_native_cold_followup_reuses_retained_registration() {
+    let harness = AgentControlHarness::new().await;
+    let (root_id, root) = harness.start_thread().await;
+    let path = AgentPath::root().join("cold_worker").expect("worker path");
+    let id = harness
+        .control
+        .spawn_agent(
+            harness.config.clone(),
+            text_input("original task"),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: root_id,
+                depth: 1,
+                agent_path: Some(path.clone()),
+                agent_nickname: Some("retained-worker".into()),
+                agent_role: Some("worker".into()),
+            })),
+        )
+        .await
+        .expect("spawn fixture");
+    let worker = harness.manager.get_thread(id).await.expect("live worker");
+    persist_thread_for_tree_resume(&root, "root persisted").await;
+    persist_thread_for_tree_resume(&worker, "worker persisted").await;
+    let old_turn = emit_turn_complete(&worker, "old completed result").await;
+    worker
+        .codex
+        .session
+        .flush_rollout()
+        .await
+        .expect("flush completed history");
+    wait_for_live_thread_spawn_children(&harness.control, root_id, &[id]).await;
+    let persisted = worker
+        .state_db()
+        .expect("state db")
+        .get_thread(id)
+        .await
+        .expect("read durable identity")
+        .expect("persisted worker");
+    assert_eq!(persisted.agent_path.as_deref(), Some(path.as_str()));
+    assert_eq!(
+        harness.control.get_status(id).await,
+        AgentStatus::Completed(Some("old completed result".into()))
+    );
+    let original = harness
+        .control
+        .get_agent_metadata(id)
+        .expect("registered identity");
+    assert_eq!(original.agent_id, Some(id));
+    assert_eq!(original.agent_path.as_ref(), Some(&path));
+    assert!(original.counted);
+    assert!(
+        original
+            .agent_nickname
+            .as_ref()
+            .is_some_and(|nickname| !nickname.is_empty())
+    );
+    assert_eq!(original.agent_role.as_deref(), Some("worker"));
+    assert!(worker.codex.session.active_turn.lock().await.is_none());
+    let original_count = harness.control.state.registered_agents().len();
+    harness
+        .manager
+        .shutdown_live_thread(id)
+        .await
+        .expect("close original local writer");
+    assert_matches!(worker.codex.session.live_thread().unwrap().flush().await,
+        Err(thread_store_api::ThreadStoreError::ThreadNotFound { thread_id }) if thread_id == id);
+    assert!(harness.manager.remove_live_thread(id).await);
+    assert!(
+        harness.manager.get_thread(id).await.is_err(),
+        "cold runtime"
+    );
+    assert_eq!(
+        harness.control.state.agent_id_for_path(&path),
+        Some(id),
+        "retain directory owner"
+    );
+    let listed = harness
+        .control
+        .list_agents(root_id, &SessionSource::Exec, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .find(|agent| agent.agent_name == path.to_string())
+            .unwrap()
+            .lifecycle_status,
+        ThreadLifecycleStatus::completed(Some("old completed result".into()))
+    );
+
+    let resolved = Box::pin(harness.control.resolve_agent_reference(
+        root_id,
+        &SessionSource::Exec,
+        Some(harness.config.clone()),
+        path.as_str(),
+    ))
+    .await
+    .expect("cold followup must reuse the registered thread");
+    assert_eq!(resolved, id);
+    let restored = harness
+        .manager
+        .get_thread(id)
+        .await
+        .expect("same worker restored");
+    let resumed_metadata = harness
+        .control
+        .get_agent_metadata(id)
+        .expect("same directory identity");
+    assert_eq!(resumed_metadata.agent_id, original.agent_id);
+    assert_eq!(resumed_metadata.agent_path, original.agent_path);
+    assert_eq!(resumed_metadata.counted, original.counted);
+    assert_eq!(resumed_metadata.agent_nickname, original.agent_nickname);
+    assert_eq!(resumed_metadata.agent_role, original.agent_role);
+    assert_eq!(resumed_metadata.agent_mode, original.agent_mode);
+    assert_eq!(
+        resumed_metadata.last_task_message,
+        original.last_task_message
+    );
+    let communication = InterAgentCommunication::new(
+        AgentPath::root(),
+        path.clone(),
+        Vec::new(),
+        "new isolated followup".into(),
+        protocol::protocol::InterAgentOperation::FollowupTask,
+    )
+    .with_trigger_turn(true);
+    restored
+        .codex
+        .session
+        .flush_rollout()
+        .await
+        .expect("pre-followup barrier");
+    let boundary = harness
+        .manager
+        .read_thread(ReadThreadParams {
+            thread_id: id,
+            include_archived: true,
+            include_history: true,
+        })
+        .await
+        .unwrap()
+        .history
+        .unwrap()
+        .items
+        .len();
+    let submission_id = harness
+        .control
+        .send_inter_agent_communication(id, communication.clone())
+        .await
+        .expect("ordinary followup submission");
+    assert_ne!(submission_id, old_turn.sub_id);
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let history = restored.codex.session.clone_history().await;
+            if history_contains_inter_agent_communication(history.raw_items(), &communication) {
+                break;
+            }
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("same authoritative thread consumes new followup");
+    assert_eq!(harness.control.state.agent_id_for_path(&path), Some(id));
+    let metadata = harness
+        .control
+        .get_agent_metadata(id)
+        .expect("retained metadata");
+    assert_eq!(metadata.agent_nickname, original.agent_nickname);
+    assert_eq!(metadata.agent_role, original.agent_role);
+    assert_eq!(
+        harness.control.state.registered_agents().len(),
+        original_count
+    );
+    timeout(Duration::from_secs(5), async {
+        loop {
+            restored
+                .codex
+                .session
+                .flush_rollout()
+                .await
+                .expect("durable followup barrier");
+            let stored = harness
+                .manager
+                .read_thread(ReadThreadParams {
+                    thread_id: id,
+                    include_archived: true,
+                    include_history: true,
+                })
+                .await
+                .expect("read same durable thread");
+            let items = stored.history.expect("durable history").items;
+            let suffix = &items[boundary..];
+            let has_new_turn = suffix.iter().any(|item| {
+                matches!(
+                    item, RolloutItem::EventMsg(EventMsg::TurnStarted(started))
+                        if started.turn_id == submission_id
+                )
+            });
+            let has_followup = suffix.iter().any(|item| {
+                matches!(
+                    item, RolloutItem::EventMsg(EventMsg::InterAgentCommunicationCompleted(event))
+                        if event.thread_id == id && event.turn_id == submission_id
+                            && event.communication == communication
+                )
+            });
+            if has_new_turn && has_followup {
+                break;
+            }
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("same durable thread records new typed turn and followup");
+}
+
+#[tokio::test]
+async fn retained_native_resume_close_race_preserves_existing_owner_without_revival() {
+    for counted in [false, true] {
+        for close_target in [false, true] {
+            let harness = AgentControlHarness::new().await;
+            let (parent, root) = harness.start_thread().await;
+            let path = AgentPath::root().join("retained_race").unwrap();
+            let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                parent_thread_id: parent,
+                depth: 1,
+                agent_path: Some(path.clone()),
+                agent_role: Some("worker".into()),
+                agent_nickname: None,
+            });
+            let id = harness
+                .control
+                .spawn_agent(
+                    harness.config.clone(),
+                    text_input("task"),
+                    Some(source.clone()),
+                )
+                .await
+                .unwrap();
+            let worker = harness.manager.get_thread(id).await.unwrap();
+            persist_thread_for_tree_resume(&root, "parent persisted").await;
+            persist_thread_for_tree_resume(&worker, "child persisted").await;
+            emit_turn_complete(&worker, "done").await;
+            worker.codex.session.flush_rollout().await.unwrap();
+            let mut original = harness.control.get_agent_metadata(id).unwrap();
+            harness.manager.shutdown_live_thread(id).await.unwrap();
+            assert_matches!(worker.codex.session.live_thread().unwrap().flush().await,
+                Err(thread_store_api::ThreadStoreError::ThreadNotFound { thread_id }) if thread_id == id);
+            assert!(harness.manager.remove_live_thread(id).await);
+            if !counted {
+                harness.control.state.release_spawned_thread(id);
+                original.counted = false;
+                harness
+                    .control
+                    .state
+                    .register_agent_metadata(original.clone())
+                    .unwrap();
+            }
+            assert_eq!(harness.control.state.agent_id_for_path(&path), Some(id));
+            let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+            let (continue_tx, continue_rx) = tokio::sync::oneshot::channel();
+            *harness
+                .control
+                .resume_before_registration_hook
+                .lock()
+                .unwrap() = Some(Arc::new(ResumeBeforeRegistrationHook {
+                materialized_tx: std::sync::Mutex::new(Some(ready_tx)),
+                continue_rx: tokio::sync::Mutex::new(Some(continue_rx)),
+            }));
+            let resume = Box::pin(harness.control.resume_single_agent_from_rollout(
+                harness.config.clone(),
+                id,
+                source,
+            ));
+            let close = async {
+                ready_rx.await.unwrap();
+                let closing = if close_target { id } else { parent };
+                assert_eq!(
+                    harness
+                        .control
+                        .state
+                        .begin_agent_subtree_deletion(&[closing]),
+                    AgentSubtreeDeletionAdmission::Started
+                );
+                if close_target {
+                    harness
+                        .control
+                        .state
+                        .finish_agent_subtree_deletion(&[closing]);
+                }
+                continue_tx.send(()).unwrap();
+            };
+            let (result, ()) = timeout(Duration::from_secs(5), async {
+                tokio::join!(resume, close)
+            })
+            .await
+            .expect("controlled close race");
+            assert_matches!(result, Err(CodexErr::ThreadNotFound(_)));
+            assert!(harness.manager.get_thread(id).await.is_err());
+            if close_target {
+                assert!(harness.control.get_agent_metadata(id).is_none());
+                assert!(harness.control.state.agent_is_unavailable(id));
+            } else {
+                let retained = harness
+                    .control
+                    .get_agent_metadata(id)
+                    .expect("ordinary rollback preserves owner");
+                assert_eq!(retained.counted, counted);
+                assert_eq!(retained.agent_nickname, original.agent_nickname);
+                assert_eq!(retained.last_task_message, original.last_task_message);
+                harness
+                    .control
+                    .state
+                    .cancel_agent_subtree_deletion(&[parent]);
+                drop(
+                    harness
+                        .control
+                        .state
+                        .reserve_registered_agent_count(retained, None)
+                        .expect("retry has no leaked token"),
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn restored_completed_child_path_resolves_and_receives_followup_after_registry_loss() {
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, root_thread) = harness.start_thread().await;

@@ -1039,6 +1039,7 @@ impl AgentControl {
         let activation_error = match persisted_open_ancestry {
             Ok(true) => {
                 let registered_parent_available = resumed_registered_subagent_reservation
+                    .as_mut()
                     .map(|reservation| reservation.commit_for_parent(parent_thread_id))
                     .unwrap_or(true);
                 let new_parent_available =
@@ -2639,7 +2640,18 @@ impl AgentControl {
             return Ok(thread_id);
         }
         let state_db_ctx = state.thread_state_runtime();
-        let mut reservation = self.state.reserve_spawn_slot(config.agent_max_threads)?;
+        let registered_metadata = matches!(
+            session_source,
+            SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. })
+        )
+        .then(|| self.state.agent_metadata_for_thread(thread_id))
+        .flatten();
+        let mut reservation = if registered_metadata.is_none() {
+            Some(self.state.reserve_spawn_slot(config.agent_max_threads)?)
+        } else {
+            None
+        };
+        let mut registered_count_reservation = None;
         let (session_source, agent_metadata) = match session_source {
             SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
                 parent_thread_id,
@@ -2669,16 +2681,39 @@ impl AgentControl {
                     } else {
                         (None, None, None)
                     };
-                self.prepare_thread_spawn(
-                    &mut reservation,
-                    &config,
-                    parent_thread_id,
-                    depth,
-                    agent_path.or(resumed_agent_path),
-                    resumed_agent_role,
-                    AgentMode::Normal,
-                    resumed_agent_nickname,
-                )?
+                let agent_path = agent_path.or(resumed_agent_path);
+                if let Some(metadata) = registered_metadata.as_ref() {
+                    if metadata.agent_path != agent_path {
+                        return Err(CodexErr::UnsupportedOperation(format!(
+                            "registered agent {thread_id} has a different path from its resume source"
+                        )));
+                    }
+                    registered_count_reservation = self.state.reserve_registered_agent_count(
+                        metadata.clone(),
+                        config.agent_max_threads,
+                    )?;
+                    (
+                        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                            parent_thread_id,
+                            depth,
+                            agent_path,
+                            agent_role: metadata.agent_role.clone(),
+                            agent_nickname: metadata.agent_nickname.clone(),
+                        }),
+                        metadata.clone(),
+                    )
+                } else {
+                    self.prepare_thread_spawn(
+                        reservation.as_mut().expect("new registration reservation"),
+                        &config,
+                        parent_thread_id,
+                        depth,
+                        agent_path,
+                        resumed_agent_role,
+                        AgentMode::Normal,
+                        resumed_agent_nickname,
+                    )?
+                }
             }
             other => {
                 let agent_metadata = if let Some(state_db_ctx) = state_db_ctx.as_ref() {
@@ -2703,7 +2738,9 @@ impl AgentControl {
             }
         };
         if let Some(agent_path) = agent_metadata.agent_path.as_ref() {
-            reservation.reserve_agent_path(agent_path)?;
+            if let Some(reservation) = reservation.as_mut() {
+                reservation.reserve_agent_path(agent_path)?;
+            }
             self.ensure_persisted_agent_path_materialization(agent_path, Some(thread_id))
                 .await?;
         }
@@ -2754,20 +2791,38 @@ impl AgentControl {
             } else {
                 None
             };
-        let commit_result = match resume_parent_thread_id {
-            Some(parent_thread_id) => {
-                reservation.commit_for_parent(agent_metadata.clone(), parent_thread_id)
-            }
-            None => reservation.commit(agent_metadata.clone()),
+        let commit_result = match reservation {
+            Some(reservation) => match resume_parent_thread_id {
+                Some(parent_thread_id) => {
+                    reservation.commit_for_parent(agent_metadata.clone(), parent_thread_id)
+                }
+                None => reservation.commit(agent_metadata.clone()),
+            },
+            None => self
+                .validate_registered_native_resume(
+                    thread_id,
+                    &agent_metadata,
+                    resume_parent_thread_id,
+                )
+                .await
+                .map(|()| true),
         };
         match commit_result {
             Ok(true) => {}
             Ok(false) => {
-                self.cleanup_rejected_spawn(resumed_thread.thread_id).await;
+                self.cleanup_rejected_native_resume(
+                    resumed_thread.thread_id,
+                    registered_metadata.is_some(),
+                )
+                .await;
                 return Err(CodexErr::ThreadNotFound(resumed_thread.thread_id));
             }
             Err(err) => {
-                self.cleanup_rejected_spawn(resumed_thread.thread_id).await;
+                self.cleanup_rejected_native_resume(
+                    resumed_thread.thread_id,
+                    registered_metadata.is_some(),
+                )
+                .await;
                 return Err(err);
             }
         }
@@ -2778,14 +2833,72 @@ impl AgentControl {
             )
             .await
         {
-            self.cleanup_rejected_spawn(resumed_thread.thread_id).await;
+            self.cleanup_rejected_native_resume(
+                resumed_thread.thread_id,
+                registered_metadata.is_some(),
+            )
+            .await;
             return Err(err);
+        }
+        if registered_metadata.is_some() {
+            if let Err(err) = self
+                .validate_registered_native_resume(
+                    thread_id,
+                    &agent_metadata,
+                    resume_parent_thread_id,
+                )
+                .await
+            {
+                self.cleanup_rejected_native_resume(thread_id, true).await;
+                return Err(err);
+            }
+            if !registered_count_reservation
+                .as_mut()
+                .is_some_and(|reservation| {
+                    reservation.commit_for_parent(
+                        resume_parent_thread_id.expect("registered subagent parent"),
+                    )
+                })
+            {
+                self.cleanup_rejected_native_resume(thread_id, true).await;
+                return Err(CodexErr::ThreadNotFound(thread_id));
+            }
         }
         // Resumed threads are re-registered in-memory and need the same listener
         // attachment path as freshly spawned threads.
         state.notify_thread_resumed(resumed_thread.thread_id);
 
         Ok(resumed_thread.thread_id)
+    }
+
+    async fn validate_registered_native_resume(
+        &self,
+        thread_id: ThreadId,
+        metadata: &AgentMetadata,
+        parent_thread_id: Option<ThreadId>,
+    ) -> CodexResult<()> {
+        if self.is_agent_unavailable(thread_id).await
+            || !self.persisted_agent_has_open_ancestry(thread_id).await?
+            || parent_thread_id.is_some_and(|parent| self.state.agent_is_unavailable(parent))
+            || metadata
+                .agent_path
+                .as_ref()
+                .is_none_or(|path| self.state.agent_id_for_path(path) != Some(thread_id))
+        {
+            return Err(CodexErr::ThreadNotFound(thread_id));
+        }
+        Ok(())
+    }
+
+    async fn cleanup_rejected_native_resume(&self, thread_id: ThreadId, registered: bool) {
+        if !registered {
+            self.cleanup_rejected_spawn(thread_id).await;
+        } else if let Ok(state) = self.upgrade() {
+            // Keep the existing directory owner on ordinary resume failure. A typed
+            // close remains authoritative; never restore metadata it has removed.
+            let _ = state.shutdown_live_thread(thread_id).await;
+            let _ = state.remove_live_thread(thread_id).await;
+        }
     }
 
     async fn rehydrate_loaded_native_agent_registration(
