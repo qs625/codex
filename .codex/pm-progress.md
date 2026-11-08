@@ -62,11 +62,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round183 installed-effective
   files: codex-rs/code-mode/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `32228654f`
-  status: implementation_authorized
-  next_action: two-line deletion; actual review before locked lib/default and
-    sandbox all-target checks plus app debug. Report large V8 rebuild cost first.
-  validation: candidate reviewer GO; eight sources/build/features/history
-    inventoried. PM accepts unused serde default/std+derive request narrowing.
+  status: validation_failure_attribution
+  next_action: reviewer-approved same-checkout baseline sandbox comparison;
+    restore reviewed diff exactly, no V8/cache repair; then default app debug
+    only if baseline confirms same missing external artifact failure.
+  validation: actual diff PASS; locked lib/default all-target checks exit0.
+    Sandbox exit101 at V8 artifact download HTTP404, not claimed PASS.
+    Candidate reviewer GO; PM accepts unused serde feature request narrowing.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
