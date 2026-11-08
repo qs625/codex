@@ -78,16 +78,19 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-2`
   branch: audit/round205-model-request-ownership
   task_type: code_health_ownership_audit
-  depends_on: fixed candidate review and PM decision
+  depends_on: fixed actual-harness review; Rust slot after R204
   files: model-service/src/adapters.rs four stream implementations
   base_commit: `ec1a3bd49`
-  status: read_only_audit
-  next_action: fixed review of borrowing three model selections at original
-    async position; direct moves/realtime owned route excluded. No edit/Rust.
+  status: candidate_pass_harness_preparation
+  next_action: prepare minimal actual-adapter temporary fixture using existing
+    manager/runtime injection, no API expansion/network. Fixed harness review;
+    report ready before Rust while R204 owns serial execution slot.
   validation: full historical check found no exact prior audit; direct move
     changes unused captured descriptor release. as_deref proposal retains original
     fields, only stageone responses caller confirmed. Borrow/lifetime/drop/Send
-    and validation plan pending reviewer; no hotpath or measured benefit claim.
+    candidate fixed review PASS. Three selected temporary clones only; preserve
+    source fields/outer snapshot/async position. Address identity of removed
+    temporary not claimed equivalent. No measured benefit or actual diff yet.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
