@@ -60,15 +60,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round216-plugin-service-boundary-discovery`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full history gate and fixed reviewer
-  files: plugin-service manager/loader, at most3 local candidates
+  branch: refactor/round216-plugin-log-filter
+  task_type: bounded_code_health
+  depends_on: fixed actual diff review before Rust
+  files: plugin-service/src/loader.rs log_plugin_load_errors
   base_commit: `b5a34e546`
-  status: readonly_discovery
-  next_action: report one evidence-backed GO or bounded NO-GO, no edits/Rust.
-  validation: preserve typed errors/diagnostics, IO/freshness, permissions,
-    firstwinner and cancellation/recovery; no new abstraction or broad sweep.
+  status: authorized_implementation
+  next_action: remove redundant filter, fixed actual review, exact invalid-key
+    producer test and appdebug, same-bytes commit with evidence.
+  validation: A fixed limited GO; B not promoted, not a full NO-GO.
+    User narrowed budget: static Option truth/immutable entry/WARN preservation,
+    no temporary collector/wiring, no A/B or dynamic complete WARN claim.
+    Preserve errors/diagnostics, IO/freshness, permissions and recovery.
+    R216 owns serial Cargo slot; no new abstraction or broad sweep.
   commit: none
 
 - id: `round215-marketplace-version-ownership`
