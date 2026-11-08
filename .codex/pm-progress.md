@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed releasea0927f46/source09d122c84（R205完整交付）。
-R201/R204/R205优化与此前R202/R200已安装生效。
+当前installed releasebc69e7c2/source7883e7c63（R206完整交付）。
+R206 native cold followup与此前R201/R204/R205/R202/R200已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,19 +22,22 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulea0927f46, actual source09d122c84.
+remain included in complete signed Capsulebc69e7c2, actual source7883e7c63.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548761, Launcher22263, payload80760, app-server80779.
+Control548764, Launcher22263, payload95294, app-server95373.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source09d122c84 and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R201/R204/R205 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round205-batch-delivery.md`.
+Candidate/actual source7883e7c63 and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R206 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round206-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
+
+R206 complete Capsule delivery: available disk about31GiB; no clean/hydrate.
+Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
 actual measurements reused native crate target, no hydration.
@@ -53,23 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round206-completed-agent-followup`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: fix/round206-completed-agent-followup
-  task_type: runtime_bug_investigation
-  depends_on: complete canonical Capsule build/restart/install verification
-  files: agent-runtime registry/tests, thread-service agent control/tests
-  base_commit: `8ed6c25b0`
-  status: merged_pending_capsule_delivery
-  next_action: producer frontend/release build, owner closing sync/evidence archive,
-    formal6Done before baseline then restart/strict installed verification.
-  validation: fixed final/format/appdebug PASS; realcold+registry44/safety15of18
-    PASS,3exactbase failures retained. Full scope/API cost/fixture/LLDB/stash
-    evidence in round206-native-cold-followup and validation-checkpoints.
-    Root retained/original incident live state/provider E2E remain unproven.
-  commit: `945f58d74bc9c9a1defe1dff4317cce3f656f323` (Git merged)
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
@@ -90,7 +76,8 @@ Evidence: archive round97-disk-and-candidate.md.
     Both prior reviewer paths unrecoverable through tools; unique native fixed
     ui_design/reviewer_composer now reviews new16-state composer, old right-panel
     PASS invalid for revision. Ordinary browser/static PASS; installed host gates
-    resumed on a0927f46. Original baseline remains labeled a51d77ed.
+    resumed on bc69e7c2 after R206 strict installed PASS. Original baseline
+    remains labeled a51d77ed; corrected B requires same fixed reviewer re-review.
     Usage presence/request ownership absent from current typed facts; unknown
     cannot become0 or be reconstructed from totals. No UI implementation.
   commit: `996be0485`

@@ -3,7 +3,7 @@
 Owner dev3 commit945f58d74bc9c9a1defe1dff4317cce3f656f323, base8ed6c25b0,
 Git merged into canonical. Four files +721/-60, including registry/control
 production boundaries and their existing real test modules. Fixed final
-committed review PASS/Done. Complete Capsule delivery still pending.
+committed review PASS/Done. Complete Capsule installed; see round206-installed-delivery.md.
 
 Native subagent manager-cold resume with retained same-ID registration used
 new-spawn path reservation, rejecting its own occupied path. Corrected fixture
@@ -50,3 +50,6 @@ proofs retained. See round206-validation-checkpoints.md for chronology.
 Raw /tmp/round206-completed-agent-followup includes README.md,matrix.md,
 matrix-deduplicated.json,results.json (24 raw execution/diagnostic entries, not
 24 passing tests),delivery.json and all original logs/meta/patches/hashes.
+
+Installed-effective in bc69e7c2/source7883e7c63 with strict full manifest,
+signature/process and six Done persistence PASS; see round206-installed-delivery.md.

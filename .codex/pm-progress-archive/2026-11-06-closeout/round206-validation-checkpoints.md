@@ -65,4 +65,4 @@ Current acceptance: registry44 PASS, new real-cold positive PASS, safety15/18
 PASS with3 exact-base failures. Counts overlap; no additive total. Not full
 suite, provider success, process-restart E2E or original incident proof.
 Formatting re-review/app-server debug/final committed review now PASS;
-complete installation remains pending.
+complete installation PASS: see round206-installed-delivery.md.
