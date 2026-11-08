@@ -60,15 +60,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round217-turn-projection-discovery`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: current branch, read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full historical gate and fixed reviewer
-  files: turn-items model/display projections, necessary callers
+  branch: refactor/round217-context-label-predicate
+  task_type: bounded_code_health
+  depends_on: fixed actual diff review before Rust
+  files: turn-items/src/lib.rs injected_context_section_label
   base_commit: `db2114fc9`
-  status: readonly_discovery
-  next_action: at most3 local candidates, one minimal GO or bounded NO-GO.
-  validation: no edits/Rust; preserve owned facts, parsers, typed variants,
-    diagnostics and recovery; do not reopen R34/R211/R212.
+  status: authorized_implementation
+  next_action: single outer predicate/inner original prefix condition, actual
+    fixed review then4existing labeltests/appdebug and owner commit.
+  validation: limited fixed GO for duplicate predicate, explicit-None syntax
+    candidate stopped for insufficient value. Preserve generic/legacy authority,
+    short circuit, label priority and rest of function. Static truth proof,
+    no A/B/collector or quantification; malformed/case/Unicode full matrix absent.
+    R217 owns serial Cargo slot; historical R34/R179/R211/R212 boundaries kept.
   commit: none
 
 - id: `round216-plugin-service-boundary-discovery`
