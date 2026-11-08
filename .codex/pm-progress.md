@@ -57,6 +57,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round223-model-request-preparation`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: bounded_code_health_discovery
+  depends_on: full history gate and fixed reviewer
+  files: model-service local synchronous request preparation/projections
+  base_commit: `c757519db`
+  status: readonly_discovery
+  next_action: at most3local candidates, one minimal GO or bounded NO-GO.
+  validation: no edits/Rust; preserve provider-neutral contracts/diagnostics,
+    request capture/await/cancellation and retry liveness; no new framework/state.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
