@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<title>R203 · 请求缓存命中率</title>
+<style>
+:root{color-scheme:light;--ink:#202124;--muted:#626c79;--line:#dfe3e8;--accent:#245db7}*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:16px}body{margin:0;color:var(--ink);background:#f8f9fa;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.layout{display:grid;grid-template-columns:174px minmax(0,1fr);gap:20px;max-width:1480px;margin:auto;padding:18px}nav{position:sticky;top:18px;height:calc(100dvh - 36px);overflow:auto;border-right:1px solid var(--line);padding-right:12px}nav strong{display:block;font-size:12px;color:var(--muted);padding:6px 8px}nav a{display:block;padding:7px 8px;color:var(--ink);text-decoration:none;font-size:13px;border-radius:6px}nav a:hover,nav a:focus-visible{background:#eef3fb}main{padding-bottom:40px}section{scroll-margin-top:16px;background:white;border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:16px}h1,h2{font-size:20px;line-height:1.4;margin:2px 0 8px}h3{font-size:14px;margin:12px 0 4px}.eyebrow,.copy,.next,.note{font-size:13px;color:var(--muted);margin:6px 0 12px}.eyebrow{font-size:12px;color:var(--accent);margin-top:0}.next{margin-bottom:0}.evidence{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}figure{margin:0}.media-trigger{display:block;width:100%;padding:0;background:#f3f5f7;border:0;border-radius:7px;cursor:zoom-in}.media-trigger img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:7px}figcaption{font-size:12px;color:var(--muted);margin-top:6px}a{color:var(--accent)}button:focus-visible,a:focus-visible,section:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.facts{display:grid;grid-template-columns:145px minmax(0,1fr)}.facts dt,.facts dd{margin:0;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}.facts dt{font-weight:650;padding-right:12px}.note{padding:8px 10px;background:#f7f9fc;border-left:2px solid #a9b9d1}.matrix{width:100%;border-collapse:collapse;font-size:13px}.matrix th,.matrix td{text-align:left;vertical-align:top;padding:9px;border-bottom:1px solid var(--line)}code{font-size:12px;overflow-wrap:anywhere}.review-lightbox{width:min(96vw,1680px);height:94vh;max-width:96vw;max-height:94vh;padding:0;border:0;border-radius:9px;background:#15171a;color:white}.review-lightbox::backdrop{background:#111827de}.review-lightbox__dialog{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto}.review-lightbox__bar{display:flex;justify-content:space-between;padding:10px 14px}.review-lightbox__close{padding:7px 12px;background:#303844;color:white;border:1px solid #8791a0;border-radius:6px}.review-lightbox__stage{display:flex;justify-content:center;align-items:center;min-height:0;padding:0 12px}.review-lightbox__image{display:block;max-width:100%;max-height:100%;object-fit:contain}.review-lightbox__caption{margin:0;padding:10px 16px;font-size:12px;text-align:center}body.lightbox-open{overflow:hidden}@media(max-width:850px){.layout{grid-template-columns:1fr;padding:10px;gap:10px}nav{position:static;height:auto;display:flex;overflow:auto;border-right:0;border-bottom:1px solid var(--line);padding:4px 0}nav a,nav strong{flex:0 0 auto;white-space:nowrap}.evidence{grid-template-columns:1fr}.facts{grid-template-columns:1fr}.facts dt{border-bottom:0;padding-bottom:0}.facts dd{padding-top:3px}section{padding:13px}.matrix th,.matrix td{padding:6px;overflow-wrap:anywhere}.review-lightbox{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;margin:0;border-radius:0}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="layout"><nav aria-label="R203设计步骤"><strong>请求缓存命中率</strong><a href="#baseline">真实 baseline</a><a href="#step-a">A · 最近请求</a><a href="#step-b">B · 请求详情</a><a href="#step-c">C · 本回合</a><a href="#step-h">H · 逐请求查看</a><a href="#step-d">D · 真实 0%</a><a href="#step-e">E · 未知</a><a href="#step-i">I · 部分覆盖</a><a href="#step-f">F · 请求中</a><a href="#step-g">G · 窄屏</a><a href="#contract">交互与数据口径</a><a href="#implementation">实现与验收</a><a href="#evidence">证据与审查</a></nav><main>
+<section id="baseline" tabindex="-1" data-review-kind="baseline">
+<p class="eyebrow">唯一权威设计 · 固定 reviewer PASS · 等待用户明确确认 · 不构成实施授权</p>
+<h1>窗口占用保持原样，缓存率单列最近请求</h1>
+<p class="copy">在现有 Thread Analysis 的 Context 卡下追加一行轻量 Request cache；默认只读最近请求，展开后再查看命中、未命中与本回合。下方状态图中的 99.5%、请求编号与 token 数是设计示例，不是当前 Morpheus 或本轮 DeepSeek 实测。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/baseline-thread-analysis.png" data-caption="本轮真实Morpheus完整baseline" data-source="Installed Electron · release bfa047db… · CDP · 2026-11-08"><img src="assets/baseline-thread-analysis.png" alt="真实Morpheus完整界面，Thread Analysis显示Context Window Used 47.7%和238.5K除500K"></button><figcaption>保留 shell、密度、Context Window Used 及现有分类。当前 Context 卡没有详情按钮；新缓存行与行内展开是本提案，不冒称已有能力。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-cache-reading-live.png" data-caption="真实dsh历史会话缓存与context分开显示" data-source="DSH 0.2.1-rc.2-687f282 · localhost:5788 · 历史问候会话 · 2026-11-08"><img src="assets/reference-dsh-cache-reading-live.png" alt="真实dsh问候历史会话，底部显示15.6K tok与缓存命中5%，旁边上下文已用6%是独立指标"></button><figcaption>参考 dsh：采用缓存读数与 context 分开、低强调数字；拒绝复制 composer chip、全日志口径和整套布局。</figcaption></figure>
+</div>
+</section>
+
+<section id="step-a" tabindex="-1" data-review-kind="storyboard-step" data-review-step="A">
+<p class="eyebrow">A · 最近一次请求</p><h2>只加一行，不增加进度条</h2>
+<p class="copy">最近请求返回有效 usage 后，在 Context 卡下显示 Request cache · Latest request · 99.5%，原窗口占用 47.7% 不变。点击该行或 Enter/Space 进入 B，不开新页面。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-a-latest.png" data-caption="A：最近请求缓存率的独立轻量行" data-source="本轮Morpheus baseline＋dsh真实缓存读数参考 → imagegen · 示例数据"><img src="assets/state-a-latest.png" alt="完整Morpheus UI，Context窗口占用47.7%下独立一行Request cache Latest request 99.5%，没有新进度条"></button><figcaption>99.5% 属于一次 API request；47.7% 属于上下文窗口。颜色不表达命中率好坏。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-cache-reading-live.png" data-caption="A对应真实dsh缓存读数参考" data-source="DSH localhost:5788 · 既有历史GLM-5.3会话 · 本轮实拍"><img src="assets/reference-dsh-cache-reading-live.png" alt="真实dsh缓存命中读数与context占用同时但独立呈现"></button><figcaption>采用短数字读数；拒绝把 dsh 全日志 5% 直接叫 Morpheus 最近请求率。</figcaption></figure>
+</div></section>
+
+<section id="step-b" tabindex="-1" data-review-kind="storyboard-step" data-review-step="B">
+<p class="eyebrow">B · 默认请求详情</p><h2>命中与未命中，都能核对分母</h2>
+<p class="copy">展开后默认 Latest request：第 3 次请求命中 19,900、未命中 100、完整输入 20,000，明确 19,900 ÷ 20,000。再次激活缓存行或在详情内按 Escape 收起并还焦点；切 This turn 查看 C。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-b-request-details.png" data-caption="B：最近请求的精确token数和公式" data-source="本轮baseline＋dsh真实Token用量详情 → imagegen · 示例数据"><img src="assets/state-b-request-details.png" alt="完整Morpheus UI，缓存行内展开Latest request第3次详情，Cache read19900、Uncached input100、Input tokens20000与公式"></button><figcaption>输出 token 不进入分母；只展示计数与口径，不暴露 raw payload、headers、密钥或内部 request id。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-cache-details-live.png" data-caption="B对应真实dsh Token用量详情" data-source="DSH历史问候会话 · 点击composer用量按钮 · 2026-11-08"><img src="assets/reference-dsh-cache-details-live.png" alt="真实dsh Token用量浮层，缓存命中5%、未缓存输入14626、缓存读取832和输出104分别成行"></button><figcaption>采用 definition rows 与精确计数；拒绝复制其浮层形态、含输出的总 tok 数或整数百分比精度。</figcaption></figure>
+</div></section>
+
+<section id="step-c" tabindex="-1" data-review-kind="storyboard-step" data-review-step="C">
+<p class="eyebrow">C · 次级本回合口径</p><h2>本回合是 93.0%，不是三次百分比的平均</h2>
+<p class="copy">切 This turn 后显示 3/3 请求已报告、总命中 27,900 ÷ 总输入 30,000 = 93.0%，下面按原序列出每次请求。主行仍明确 Latest request 99.5%；点击第 2 次进入 H。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-c-turn-details.png" data-caption="C：完整覆盖的加权回合率和逐请求记录" data-source="本轮baseline＋dsh真实本轮用量参考 → imagegen · 示例数据"><img src="assets/state-c-turn-details.png" alt="完整Morpheus UI，主行最近99.5%，详情This turn 93.0%、3of3请求、27900除30000以及第1至3次0%、88.9%、99.5%"></button><figcaption>例子的请求输入分别 1,000 / 9,000 / 20,000，缓存 0 / 8,000 / 19,900。只对同一回合的真实请求 occurrence 求和。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-turn-details-live.png" data-caption="C对应真实dsh本轮用量详情" data-source="DSH历史GLM-5.3会话 · 点击用量15.6K tok · 本轮实拍"><img src="assets/reference-dsh-turn-details-live.png" alt="真实dsh本轮用量详情显示provider模型、缓存命中5.4%、未缓存14626、缓存读取832、输出104"></button><figcaption>采用明确回合归属和细分计数；拒绝将消息、回合、请求等同。dsh 的 5.4% 与 composer 5% 是精度差异。</figcaption></figure>
+</div></section>
+
+<section id="step-h" tabindex="-1" data-review-kind="storyboard-step" data-review-step="H">
+<p class="eyebrow">H · 每次 API 调用可单独查看</p><h2>查看旧请求，不覆盖最近请求读数</h2>
+<p class="copy">激活本回合列表第 2 次请求后，同一行内区域展示 Request #2 · 88.9% 和 8,000 ÷ 9,000；顶部最近请求仍为 99.5%。点击 This turn 返回 C，或切 Latest request 回 B。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-h-selected-request.png" data-caption="H：第2次请求的独立详情" data-source="本轮baseline＋dsh真实本轮详情参考 → imagegen · 示例数据"><img src="assets/state-h-selected-request.png" alt="完整Morpheus UI，主行最近请求99.5%，This turn内查看Request2的88.9%、缓存8000、未缓存1000、输入9000"></button><figcaption>顺序编号是展示标签，关联由后端真实 request occurrence 承担，不能拿 UI 编号制造事实。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-turn-details-live.png" data-caption="H对应真实dsh分域详情参考及差异" data-source="DSH localhost:5788 · 历史会话本轮用量 · 本轮实拍"><img src="assets/reference-dsh-turn-details-live.png" alt="真实dsh本轮计数详情，明确本轮而非context窗口"></button><figcaption>采用 scope 标题与精确计数；dsh 此参考是回合详情，不证明逐 request drill-in。该入口为本需求提案。</figcaption></figure>
+</div></section>
+
+<section id="step-d" tabindex="-1" data-review-kind="storyboard-step" data-review-step="D">
+<p class="eyebrow">D · 来源明确报告零</p><h2>真实 0% 仍是普通数值</h2>
+<p class="copy">新的第 4 次请求明确报告缓存 0、输入 1,000 后，最近请求读数变为 0%，详情可核对 0 ÷ 1,000。没有低命中率警告、重试或修复引导；后续请求正常更新同一入口。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-d-zero.png" data-caption="D：真实报告零命中，与未知分开" data-source="本轮baseline＋dsh真实计数详情参考 → imagegen · 示例数据"><img src="assets/state-d-zero.png" alt="完整Morpheus UI，最近请求0%，第4次Cache read0、Uncached input1000、Input tokens1000，普通黑色无告警"></button><figcaption>只有 source presence 明确且完整输入大于 0，数值 0 才能称 0%。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-cache-details-live.png" data-caption="D对应真实dsh计数语法参考" data-source="DSH历史缓存详情 · 本轮实拍"><img src="assets/reference-dsh-cache-details-live.png" alt="真实dsh使用独立数字行表达缓存读取和未缓存输入"></button><figcaption>采用中性计数行；该历史样本缓存非零，不伪称已捕获其零命中画面。</figcaption></figure>
+</div></section>
+
+<section id="step-e" tabindex="-1" data-review-kind="storyboard-step" data-review-step="E">
+<p class="eyebrow">E · 缺字段 / 失败无 usage</p><h2>最近一次失败无用量，就是 Unknown</h2>
+<p class="copy">第 5 次请求失败且未报告 usage 时，主行显示 Unknown，详情用短原因与“—”明确缺失，不自动跳回上次成功值。完成但缺缓存字段也用 Unknown，原因改为缓存用量未提供；若输入计数已知则保留其真实值。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-e-unknown.png" data-caption="E：最近请求失败无usage时保留未知" data-source="本轮baseline＋dsh真实失败无usage参考 → imagegen · 示例数据"><img src="assets/state-e-unknown.png" alt="完整Morpheus UI，主行最近Unknown，第5次Request failed No usage reported，命中未命中输入均为横线"></button><figcaption>旧历史只有默认补零时同样不能证明零命中；未知不增加恢复流程或缓存阈值告警。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-failed-no-usage-live.png" data-caption="E对应真实dsh失败历史无usage参考" data-source="DSH既有只回复pong历史 · 只读打开 · 2026-11-08"><img src="assets/reference-dsh-failed-no-usage-live.png" alt="真实dsh既有失败会话，没有可见缓存用量，底部context0%仍为另一指标"></button><figcaption>采用不伪造缺失 usage 的边界；拒绝复制 raw provider 错误正文或把 context 0% 当缓存零命中。</figcaption></figure>
+</div></section>
+
+<section id="step-i" tabindex="-1" data-review-kind="storyboard-step" data-review-step="I">
+<p class="eyebrow">I · 本回合部分覆盖</p><h2>4/5 请求可用，就撤下本回合百分比</h2>
+<p class="copy">从 E 切 This turn，显示 Usage incomplete、4 of 5 requests available 与逐请求记录，第 5 次保持 Unknown；不显示全回合率或已知项替代率。点击第 5 次可回看缺失原因，切 Latest request 回 E。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-i-incomplete-turn.png" data-caption="I：部分覆盖只报覆盖数，不制造整体百分比" data-source="本轮baseline＋dsh真实失败无usage参考 → imagegen · 示例数据"><img src="assets/state-i-incomplete-turn.png" alt="完整Morpheus UI，最近Unknown，This turn显示Usage incomplete和4of5可用，逐请求含第5次Unknown，没有本回合百分比"></button><figcaption>逐请求的已知百分比仍可查看；覆盖不全时没有总公式、总百分比或看似完整的计数汇总。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-failed-no-usage-live.png" data-caption="I对应真实失败无usage参考与聚合态缺口" data-source="DSH既有只回复pong历史 · 本轮只读实拍"><img src="assets/reference-dsh-failed-no-usage-live.png" alt="真实dsh失败历史没有缓存usage，作为缺失事实不能补零的参考"></button><figcaption>采用缺 usage 不补数值；该参考没有 4/5 聚合态，部分覆盖的明确表达为本需求设计，不冒称 dsh 已有该呈现。</figcaption></figure>
+</div></section>
+
+<section id="step-f" tabindex="-1" data-review-kind="storyboard-step" data-review-step="F">
+<p class="eyebrow">F · 请求进行中</p><h2>还没有本次 usage，就先不报百分比</h2>
+<p class="copy">第 6 次模型 API 请求开始后主行显示 Current request · Requesting…，详情注明 usage 未收到；上次成功率不冒充当前值。最终 usage 到达后原位更新，失败无 usage 则进入 E。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-f-pending.png" data-caption="F：请求中不显示旧缓存百分比" data-source="本轮baseline＋dsh真实无usage空态参考 → imagegen · 示例数据"><img src="assets/state-f-pending.png" alt="完整Morpheus UI，Request cache Current request Requesting，第6次Usage not received yet，计数暂为横线"></button><figcaption>Requesting 来自真实 request lifecycle，不从 thread Active 或流式正文猜；流式累计快照不重复相加。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-empty-live.png" data-caption="F对应真实dsh尚无usage的空态参考及缺口" data-source="DSH新会话真实UI · 默认DeepSeek-V4.1-Flash High · 未发送"><img src="assets/reference-dsh-empty-live.png" alt="真实dsh新会话，没有usage显示，模型选择显示DeepSeek-V4.1-Flash High，没有发送请求"></button><figcaption>采用没有用量就不制造百分比；此图是未发送空态，不是运行中 DeepSeek 请求。进行中参考存在缺口，状态以真实 typed lifecycle 为前提。</figcaption></figure>
+</div></section>
+
+<section id="step-g" tabindex="-1" data-review-kind="storyboard-step" data-review-step="G">
+<p class="eyebrow">G · 同一详情的窄屏</p><h2>空间不足时换行，计数不截断</h2>
+<p class="copy">收窄 desktop 后，缓存行的 scope 可换到下一行，数值和展开控制仍清楚；token 详情保留右对齐，现有 Thread Analysis 自身滚动。无需新 dashboard、drawer 或浮层，操作顺序与 B 一致。</p>
+<div class="evidence">
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/state-g-narrow.png" data-caption="G：窄desktop完整产品上下文" data-source="本轮baseline＋dsh1024×900真实参考 → imagegen · 示例数据"><img src="assets/state-g-narrow.png" alt="窄desktop完整Morpheus UI，右侧缓存详情保持最新99.5%、19900命中、100未命中、20000输入，scope换行且计数不截断"></button><figcaption>只沿用已有三栏与面板宽度关系；更小尺寸复用既有 workspace 行为，不新造移动端导航。</figcaption></figure>
+<figure><button type="button" class="media-trigger" data-morpheus-review-image="assets/reference-dsh-narrow-live.png" data-caption="G对应真实dsh窄视口参考" data-source="DSH历史问候会话 · Playwright1024×900 · 本轮实拍"><img src="assets/reference-dsh-narrow-live.png" alt="真实dsh在1024乘900视口显示历史会话和底部缓存读数"></button><figcaption>采用低密度文本与容器内布局；拒绝复制 dsh 的导航或 footer 位置。</figcaption></figure>
+</div></section>
+
+<section id="contract" tabindex="-1" data-review-kind="interaction-contract">
+<p class="eyebrow">一个入口，明确每个数属于哪次请求</p><h2>UI 只投影 usage owner 已确认的事实</h2>
+<dl class="facts">
+<dt>入口 / 收起</dt><dd>Thread Analysis 的 Context 卡下独立缓存行，初始折叠；既有 Context Window Used、分类及 conversation 均不改。整行真实 button，aria-expanded/controls；Click、Enter、Space 等价。在展开区域按 Escape 收起并归还缓存行焦点，不劫持区域外 Escape。</dd>
+<dt>详情导航</dt><dd>默认 Latest request；This turn 为次级 tab，按真实当前回合显示覆盖与逐请求顺序记录。选行进入同一位置的 request 详情，有返回本回合入口；回到列表焦点返回原行。tab 使用标准 tablist/tabpanel、方向键/Home/End 切换；切换后不导航到其他 surface。</dd>
+<dt>请求归属</dt><dd>request 是一次真实模型 API call occurrence，不等于 assistant message、tool、turn 或 thread。重试产生的新网络调用是否有 usage、如何归属和去重由原 usage owner 确认；同一请求的流式累计 snapshots 更新原记录，不能逐帧相加。UI 不新建消费标记、重试账本或后台 authority。</dd>
+<dt>正确分母</dt><dd>单请求 cache-read / 完整输入；未命中=完整输入−cache-read。OpenAI Responses 的 input_tokens 已含 cached_tokens；DeepSeek 按 prompt_tokens 与 cache_hit/miss 的真实语义归一化。cache-write 是否已包含在输入由 usage owner 确认，UI 不能再加一次或按 provider 名推断；output/reasoning output 不进入分母。</dd>
+<dt>回合聚合</dt><dd>仅当该回合所有真实已发起请求均终止，且输入、cache presence 与计数都可核时，显示 sum(cache-read)/sum(input) 的本回合率。重复 notification 不增加请求数；失败但有有效 usage 仍统计，失败无 usage 计未知。存在 pending/缺失时不显示完整回合百分比，只显示“统计未完整 · N/M 请求可用”与逐请求状态。</dd>
+<dt>部分覆盖</dt><dd>本提案不显示“已知请求命中率”，因此没有只算已知项的替代百分比。input&gt;0 但缺缓存字段也算未知；请求总数本身不可信时覆盖显示“未知”，不编造 M。未来若另加已知项比率，必须单独标“已知请求命中率”与覆盖，不能仍叫本回合率。</dd>
+<dt>Unknown / 零</dt><dd>cache 字段真实报告 0、完整 input&gt;0 才是 0%；非optional DTO 的默认0不能证明 presence。缺字段、旧历史无 presence/request事实、失败无usage→Unknown。输入0→Not applicable（无输入token）；负数、非有限数或cache&gt;input→Unavailable（用量不可计算），不clamp为0%/100%；原始诊断留既有owner。</dd>
+<dt>最近 / 进行中</dt><dd>以最近发起的真实请求为主，进行中明确 Requesting；最近失败无usage仍显示 Unknown，不能跳过到上次成功。上次完成只可作为明确标明的次级历史项；当前没有请求则 No request yet，不显示0%。请求流中如有 provisional usage，本提案仍等最终usage，不展示暂估率。</dd>
+<dt>切thread / compact</dt><dd>切thread重置展开选择并只读目标thread；旧订阅回调不能把前thread值灌入新thread。正常新回合默认归当前回合，历史回合事实保留在原归属；compact降低context窗口占用不等于降低缓存率，不重写既有请求计数或跨compact按total差值猜算。真实compaction API调用只按owner确认的用途/归属计入，不伪装成普通用户回合。</dd>
+<dt>显示精度</dt><dd>普通值保留一位小数，真实0/100可显示整数。非零小值若舍入为0，显示&lt;0.1%；未完全命中若舍入为100，显示&gt;99.9%，不能伪装真实零/全命中。详情计数保持精确千分位，与公式可核；无rate阈值、优劣颜色或缓存恢复动作。</dd>
+<dt>A11y / 布局</dt><dd>数值不是唯一语义，SR读完整scope与状态；无usage行的“—”有“未提供”可读label。仅请求终态礼貌更新，不逐token刷屏、不移动焦点。缓存行允许两行、计数不ellipsis，目标至少32px；长请求列表在现有面板中有界展开/逐项追加，不能丢记录或按命中率重排。窄屏保原DOM顺序与既有workspace导航。</dd>
+</dl>
+</section>
+
+<section id="implementation" tabindex="-1" data-review-kind="implementation-acceptance">
+<p class="eyebrow">实现 brief · 用户确认前不派产品实现</p><h2>先保来源事实，再显示百分比</h2>
+<p class="copy">后端/model usage owner 负责最小的缓存字段 presence、完整输入归一化、真实 request occurrence/turn 归属、最终usage与幂等更新；客户端沿现有 typed live/history 投影显示，不读取原始 provider envelope 或用累计差分补历史。当前该数据能力存在缺口，本 board 是待确认设计，不是“现成字段足够”的实现结论。</p>
+<p class="copy">Morpheus source 现状：responses_sse.rs 读取 input_tokens_details.cached_tokens，但 details 缺失转0；chat_completions_client.rs 的 ChatUsage 未解析缓存且 cached_input_tokens 固定0。Core TokenUsage / wire TokenUsageBreakdown 没 presence，ThreadTokenUsage只有total/last。不能只加前端除法就承诺真实0%或每请求历史；具体最小typed变更应由owner设计/审查，本设计不规定新增协议形状或并行ledger。</p>
+<table class="matrix"><thead><tr><th>验收场景</th><th>必须证明</th></tr></thead><tbody>
+<tr><td>正常 / 精度</td><td>19,900/20,000=99.5%；0/1,000=0%；真实100与舍入边界、千分位/输出排除正确，context47.7%仍独立。</td></tr>
+<tr><td>加权 / 每请求</td><td>三请求输入1k/9k/20k，缓存0/8k/19.9k→本回合93.0%，不是平均62.8%；逐项可看，选旧请求不覆盖Latest。</td></tr>
+<tr><td>缺失 / 无效</td><td>默认0与真实0区分；缺字段、失败无usage、legacy均Unknown；input0不可计算；负数/cache&gt;input不clamp，部分覆盖不冒称全回合。</td></tr>
+<tr><td>生命周期 / replay</td><td>请求开始、最终usage、带usage失败、无usage失败、重试/多chunk不重复累计；切thread不串值；reload与compact保真实request归属，历史缺事实不重建。</td></tr>
+<tr><td>键盘 / 窄屏</td><td>缓存行展开/收起、tabs、逐请求往返/焦点、Escape、SR终态都可操作；1280/1024及320px面板不裁数、不溢出，不新增dashboard。</td></tr>
+</tbody></table>
+</section>
+
+<section id="evidence" tabindex="-1" data-review-kind="evidence-review">
+<p class="eyebrow">来源与边界</p><h2>真实 dsh 参考，不是本轮 DeepSeek 请求结果</h2>
+<p class="copy">Morpheus baseline：2026-11-08 installed release bfa047db…，实际进入 Thread Analysis 截图；A–I 每图均以此 baseline 和相邻真实 dsh 截图作为 imagegen 图像输入，部分以上一状态为编辑目标保同一shell。设计示例不代表runtime已能提供presence或逐request事实。</p>
+<p class="copy">dsh：只读参考源码 commit 687f282e86，实际运行 UI 为0.2.1-rc.2-687f282、localhost:5788。PM唯一启动与配置owner；本轮仅认证导航、清URL、打开既有历史及usage详情，未启动第二host、未改参考repo、未发live模型请求、未导入fixture。正常usage来自10月22日历史“问候”，模型sia-gateway/glm-5.3；新会话默认DeepSeek-V4.1-Flash High的可见配置不证明本轮DeepSeek调用成功。</p>
+<p class="copy">dsh历史输入14,626未缓存＋832缓存读取=15,458，832/15,458约5.38%；composer全日志展示5%、本轮详情5.4%，不能互换scope或精度。源码定位packages/client/ui-chat/src/client/chat/StatsPills.tsx与TurnUsagePanel.tsx；trajectory layout.ts约983只负责optional usage字段投影。采用其轻量读数/精确详情/与context分离，拒绝整套布局、全日志替代单请求、chips与浮层。真实参考未覆盖0%、请求进行中、逐请求drill-in等完全相同交互，缺口已逐步披露，不伪造参考。</p>
+<p class="copy">固定reviewer恢复事实：原/self/ui_design/reviewer旧external Completed tombstone可list，但native/external followup均not_found、同名spawn already_exists、close not_found。PM授权唯一恢复path <code>/self/ui_design/reviewer_recovered</code>；该thread独立审本R203，不沿用旧任务PASS，不构成竞争设计。</p>
+<p class="note" id="validation-status">最终设计审查 PASS：固定 <code>/self/ui_design/reviewer_recovered</code>（native）以 view_image 独立实际查看 A–I 九张完整状态图、baseline 与六张真实 dsh 参考，共16独立图，并读取最终contract/brief/验收；P2“部分覆盖缺完整状态图”由新增I修复关闭，无剩余阻塞，不沿用旧任务PASS。designer本轮实测：20img/20exact markers、alt/来源、唯一id/单fallback通过；普通浏览器mouse/Enter/Space、Escape/Close/真正dialog外backdrop、focus return通过，390/640/1024/1440全图加载无横溢、modal图完整、console0。新增I后已复验静态与加载；installed a51d77ed canonical trusted host实际点击I出现ZoomableImage缩放/Reset/Copy/Close工具栏，Escape关闭，fallbackOpen=false、全图加载且无溢出；22/22实现测试含typed reject fail-closed通过。reviewer明确采用designer的浏览器/安装态实测报告，不冒称本人运行。状态为design_complete_awaiting_user_approval；此PASS不代表用户批准、产品实现或安装功能验收。</p>
+</section>
+</main></div>
+<dialog class="review-lightbox" aria-labelledby="review-lightbox-caption"><div class="review-lightbox__dialog"><div class="review-lightbox__bar"><strong>设计证据大图</strong><button type="button" class="review-lightbox__close">Close</button></div><div class="review-lightbox__stage"><img class="review-lightbox__image" alt="当前设计证据的大图预览"></div><p id="review-lightbox-caption" class="review-lightbox__caption"></p></div></dialog>
+<script>
+(()=>{const d=document.querySelector(".review-lightbox"),i=d.querySelector(".review-lightbox__image"),c=d.querySelector(".review-lightbox__caption");let t=null;const close=()=>{if(d.open)d.close()};document.querySelectorAll(".media-trigger").forEach(b=>b.addEventListener("click",e=>{if(e.defaultPrevented)return;const s=b.querySelector("img");if(!s.complete||!s.naturalWidth)return;t=b;i.src=s.currentSrc||s.src;i.alt=s.alt;c.textContent=b.dataset.caption+" · 来源："+b.dataset.source;document.body.classList.add("lightbox-open");d.showModal();d.querySelector(".review-lightbox__close").focus()}));d.querySelector(".review-lightbox__close").addEventListener("click",close);d.addEventListener("cancel",e=>{e.preventDefault();close()});d.addEventListener("click",e=>{if(e.target===d)close()});d.addEventListener("close",()=>{document.body.classList.remove("lightbox-open");i.removeAttribute("src");c.textContent="";if(t?.isConnected)t.focus()})})();
+</script></body></html>
