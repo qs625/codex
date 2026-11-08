@@ -59,14 +59,18 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev`
   branch: perf/round204-expired-client-key
   task_type: performance_ownership_audit
-  depends_on: fixed candidate review and PM baseline authorization
+  depends_on: fixed actual-harness/product reviews and serial Rust resource gate
   files: app-server-transport/src/transport/remote_control/client_tracker.rs
   base_commit: `ec1a3bd49`
-  status: read_only_audit
-  next_action: verify key types/callers/history, preserve sweep/close lifecycle;
-    propose actual-helper baseline/oracle, no Rust or product edits yet.
-  validation: PM initial archive search found round71 outgoing DTO NO-GO only;
-    owner must complete exclusions/history check. Benefits unmeasured.
+  status: harness_and_baseline_authorized
+  next_action: actual harness review then baseline; after successful evidence,
+    one-line product review, same-method after,4 existing tests/appdebug/final.
+    Serial jobs2/debug0/incremental0,11GiB disk/9GiB groupRSS guard; no clean.
+  validation: full history/type/caller stage1 fixed PASS; tuple of two String
+    wrappers,30s interval including immediate first tick. Preserve one now,
+    collect-before-close/Stopped prefix/map/cancel/legacy/outer lock contract.
+    Harness must control cooperative noise and poll same partial-close future.
+    Actual benefits remain unmeasured; no cross-run HashMap order equivalence.
   commit: none
 
 - id: `round205-model-request-ownership`
