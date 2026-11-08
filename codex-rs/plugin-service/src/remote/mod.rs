@@ -795,11 +795,7 @@ pub async fn sync_plugins_from_remote(
     let remote_plugin_count = remote_installed_plugin_names.len();
     let local_plugin_count = local_plugins.len();
     if !missing_remote_plugins.is_empty() {
-        let sample_missing_plugins = missing_remote_plugins
-            .iter()
-            .take(10)
-            .cloned()
-            .collect::<Vec<_>>();
+        let sample_missing_plugins = missing_remote_plugins.iter().take(10).collect::<Vec<_>>();
         warn!(
             marketplace = %marketplace_name,
             missing_remote_plugin_count = missing_remote_plugins.len(),
