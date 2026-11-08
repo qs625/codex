@@ -64,6 +64,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round198-connector-lookup-ownership`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round198-connector-lookup
+  task_type: allocation_ownership_audit
+  depends_on: round197 Git merged; fixed reviewer candidate gate
+  files: codex-rs/connectors-api/src/merge.rs accessible connector lookup
+  base_commit: `4b937ab63`
+  status: auditing_read_only
+  next_action: audit borrowed ID lookup and miss-only key clone; return GO/NO-GO
+    and actual-helper allocation measurement plan before implementation.
+  validation: archive/exclusions initial screen finds no complete NO-GO for this
+    clone; retained DTO/HTTP/cache/slug and other merge policies remain binding.
+    No Rust execution or product edit authorized in this initial phase.
+  commit: none
+
 - id: `round197-connector-option-guards`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
