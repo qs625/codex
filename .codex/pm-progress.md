@@ -18,6 +18,7 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 第188/189/191/192轮依赖清理全部包含于当前实际source，无待交付内容。
 第194/195轮MCP冗余请求与connector owned ID优化已安装生效，无待交付内容。
 第197轮connector四处冗余Option来源判断已合并，低风险待批量交付。
+第198轮connector命中lookup临时ID clone已退休，实测支持，低风险待批量交付。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -72,14 +73,14 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round197 Git merged; fixed reviewer candidate gate
   files: codex-rs/connectors-api/src/merge.rs accessible connector lookup
   base_commit: `4b937ab63`
-  status: baseline_and_implementation_authorized
-  next_action: actual harness review then baseline before product edit; exact
-    get_mut(&connector.id), miss-only clone; actual diff review before after/checks.
-  validation: archive/exclusions initial screen finds no complete NO-GO for this
-    clone; retained DTO/HTTP/cache/slug and other merge policies remain binding.
-    Fixed reviewer exact Q=String candidate and measurement plan GO. Actual
-    harness/product gates remain; miss allocation/OOM timing explicitly differs.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch with R197 in next complete canonical delivery; installed
+    R196 sourceb46f52a5a excludes both.
+  validation: fixed candidate/harness/actual/final PASS; same-method A/B each
+    288 oracles pass, nonempty hit saves1alloc/id.len requested bytes; empty/miss
+    unchanged. Existing4 tests/app debug PASS; miss allocation/OOM timing differs.
+    Full evidence archive round198-connector-lookup.md; no online/RSS claim.
+  commit: `1f01e02312bea187020fb1b3f6d80906c890dec0` (Git merged)
 
 - id: `round197-connector-option-guards`
   owner: `owner_dev_3`

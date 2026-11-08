@@ -1,24 +1,26 @@
 # PM Progress Archive Index
 
+- [Round198 connector lookup](2026-11-06-closeout/round198-connector-lookup.md): miss-only key clone, actual-helper A/B and existing4 tests/app debug pass; pending delivery.
+
 - [Round197 connector Option guards](2026-11-06-closeout/round197-connector-option-guards.md): four redundant source checks removed; existing4 tests pass, pending delivery.
 
 - [Round196 batch delivery](2026-11-06-closeout/round196-batch-delivery.md): R194/R195 installed-effective; manifests/signature/process chain and six Done persistence PASS.
 
-- [Round195 connector placeholder](2026-11-06-closeout/round195-connector-placeholder.md): reuse owned ID, actual-helper A/B proves two fewer allocations for nonempty IDs; pending delivery.
+- [Round195 connector placeholder](2026-11-06-closeout/round195-connector-placeholder.md): reuse owned ID, actual-helper A/B proves two fewer allocations for nonempty IDs; installed by R196.
 
-- [Round194 MCP parent dependencies](2026-11-06-closeout/round194-mcp-server-dependencies.md): parent redundant requests retired, nested identity owner retained, pending delivery.
+- [Round194 MCP parent dependencies](2026-11-06-closeout/round194-mcp-server-dependencies.md): parent redundant requests retired, nested identity owner retained; installed by R196.
 
 - [Round193 batch delivery](2026-11-06-closeout/round193-batch-delivery.md): R191/R192 installed-effective; full manifests and six Done snapshots equal.
 
-- [Round192 concrete compression dependency](2026-11-06-closeout/round192-transport-compression-dependency.md): unused concrete zstd edge retired, real lower compression retained, pending batch delivery.
+- [Round192 concrete compression dependency](2026-11-06-closeout/round192-transport-compression-dependency.md): unused concrete zstd edge retired, real lower compression retained; installed by R193.
 
-- [Round191 unused test assertions](2026-11-06-closeout/round191-unused-test-assertions.md): three unused dev requests retired; existing22 tests pass, pending batch delivery.
+- [Round191 unused test assertions](2026-11-06-closeout/round191-unused-test-assertions.md): three unused dev requests retired; existing22 tests pass, installed by R193.
 
 - [Round190 dev batch delivery](2026-11-06-closeout/round190-dev-batch-delivery.md): R188/R189 content-equivalent; six Done snapshots equal, old same-release diagnostic repeated.
 
-- [Round189 config test runtime](2026-11-06-closeout/round189-config-requirements-runtime.md): unused tokio dev request retired; 49 tests executed, pending batch delivery.
+- [Round189 config test runtime](2026-11-06-closeout/round189-config-requirements-runtime.md): unused tokio dev request retired; 49 tests executed, actual source included by R193.
 
-- [Round188 transport test dependency](2026-11-06-closeout/round188-transport-dev-dependency.md): unused dev request retired; lower transport owners retained, pending batch delivery.
+- [Round188 transport test dependency](2026-11-06-closeout/round188-transport-dev-dependency.md): unused dev request retired; lower transport owners retained, actual source included by R193.
 
 - [Round187 skill API serde](2026-11-06-closeout/round187-skill-api-serde.md): retire unused direct request; lower serialization owners preserved.
 
