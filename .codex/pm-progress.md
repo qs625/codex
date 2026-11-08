@@ -61,6 +61,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round191-unused-test-assertion-requests`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round191-unused-test-assertions
+  task_type: dependency_ownership_audit
+  depends_on: round190 delivery closed
+  files: memory-service-api, agent-roles, tool-service-api dev dependency inventories
+  base_commit: `d95223f08`
+  status: auditing
+  next_action: full historical/current macro and test-root inventory, fixed
+    candidate review; report per-edge GO/NO-GO before edits/Cargo.
+  validation: pretty_assertions absence is only a lead, preserve real assertion
+    diagnostics and all existing tests.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
