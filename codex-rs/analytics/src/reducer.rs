@@ -2432,7 +2432,7 @@ fn accepted_line_event_input(
     }
 
     let thread_id = turn_state.thread_id.clone()?;
-    let resolved_config = turn_state.resolved_config.clone()?;
+    let resolved_config = turn_state.resolved_config.as_ref()?;
 
     Some((
         AcceptedLineFingerprintEventInput {
@@ -2446,7 +2446,7 @@ fn accepted_line_event_input(
             accepted_added_lines,
             accepted_deleted_lines,
         },
-        resolved_config.permission_profile_cwd,
+        resolved_config.permission_profile_cwd.clone(),
     ))
 }
 
@@ -2460,7 +2460,7 @@ fn codex_turn_event_params(
     let (Some(thread_id), Some(num_input_images), Some(resolved_config), Some(completed)) = (
         turn_state.thread_id.clone(),
         turn_state.num_input_images,
-        turn_state.resolved_config.clone(),
+        turn_state.resolved_config.as_ref(),
         turn_state.completed.clone(),
     ) else {
         unreachable!("turn event params require a fully populated turn state");
@@ -2493,30 +2493,30 @@ fn codex_turn_event_params(
         turn_id,
         app_server_client,
         runtime,
-        submission_type,
-        ephemeral,
+        submission_type: *submission_type,
+        ephemeral: *ephemeral,
         thread_source: thread_metadata.thread_source,
         initialization_mode: thread_metadata.initialization_mode,
         subagent_source: thread_metadata.subagent_source.clone(),
         parent_thread_id: thread_metadata.parent_thread_id.clone(),
-        model: Some(model),
-        model_provider,
+        model: Some(model.clone()),
+        model_provider: model_provider.clone(),
         sandbox_policy: Some(sandbox_policy_mode(
-            &permission_profile,
+            permission_profile,
             permission_profile_cwd.as_path(),
         )),
-        reasoning_effort: reasoning_effort.map(|value| value.to_string()),
-        reasoning_summary: reasoning_summary_mode(reasoning_summary),
-        service_tier: service_tier
+        reasoning_effort: (*reasoning_effort).map(|value| value.to_string()),
+        reasoning_summary: reasoning_summary_mode(*reasoning_summary),
+        service_tier: (*service_tier)
             .map(|value| value.to_string())
             .unwrap_or_else(|| "default".to_string()),
         approval_policy: approval_policy.to_string(),
         approvals_reviewer: approvals_reviewer.to_string(),
-        sandbox_network_access,
-        collaboration_mode: Some(collaboration_mode_mode(collaboration_mode)),
-        personality: personality_mode(personality),
+        sandbox_network_access: *sandbox_network_access,
+        collaboration_mode: Some(collaboration_mode_mode(*collaboration_mode)),
+        personality: personality_mode(*personality),
         num_input_images,
-        is_first_turn,
+        is_first_turn: *is_first_turn,
         status: completed.status,
         turn_error: completed.turn_error,
         steer_count: Some(turn_state.steer_count),
@@ -2591,6 +2591,182 @@ fn personality_mode(personality: Option<Personality>) -> Option<String> {
     match personality {
         Some(Personality::None) | None => None,
         Some(personality) => Some(personality.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod resolved_config_tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn config_snapshot(c: &TurnResolvedConfigFact) -> Value {
+        json!({
+            "turn_id": c.turn_id, "thread_id": c.thread_id,
+            "num_input_images": c.num_input_images, "submission_type": c.submission_type,
+            "ephemeral": c.ephemeral, "session_source": c.session_source,
+            "model": c.model, "model_provider": c.model_provider,
+            "permission_profile": c.permission_profile, "cwd": c.permission_profile_cwd,
+            "reasoning_effort": c.reasoning_effort, "reasoning_summary": c.reasoning_summary,
+            "service_tier": c.service_tier, "approval_policy": c.approval_policy,
+            "approvals_reviewer": c.approvals_reviewer,
+            "sandbox_network_access": c.sandbox_network_access,
+            "collaboration_mode": c.collaboration_mode, "personality": c.personality,
+            "is_first_turn": c.is_first_turn,
+        })
+    }
+
+    #[test]
+    fn config_projections_preserve_wire_values_and_retained_config() {
+        for (profile, sandbox, options) in [
+            (PermissionProfile::Disabled, "full_access", false),
+            (
+                PermissionProfile::External {
+                    network: protocol::protocol::NetworkSandboxPolicy::Enabled,
+                },
+                "external_sandbox",
+                true,
+            ),
+            (PermissionProfile::read_only(), "read_only", false),
+            (
+                PermissionProfile::workspace_write(),
+                "workspace_write",
+                true,
+            ),
+        ] {
+            let config = TurnResolvedConfigFact {
+                turn_id: "config-turn".to_string(),
+                thread_id: "config-thread".to_string(),
+                num_input_images: 9,
+                submission_type: options.then_some(crate::facts::TurnSubmissionType::Queued),
+                ephemeral: options,
+                session_source: SessionSource::Custom("retained-source".to_string()),
+                model: "test-model".to_string(),
+                model_provider: "test-provider".to_string(),
+                permission_profile: profile,
+                permission_profile_cwd: PathBuf::from("/tmp/analytics-test"),
+                reasoning_effort: options.then_some(protocol::openai_models::ReasoningEffort::High),
+                reasoning_summary: options.then_some(ReasoningSummary::Detailed),
+                service_tier: options.then_some(protocol::config_types::ServiceTier::Fast),
+                approval_policy: protocol::protocol::AskForApproval::Never,
+                approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+                sandbox_network_access: !options,
+                collaboration_mode: if options {
+                    ModeKind::Default
+                } else {
+                    ModeKind::Plan
+                },
+                personality: options.then_some(Personality::Pragmatic),
+                is_first_turn: options,
+            };
+            let retained = config_snapshot(&config);
+            let turn = TurnState {
+                connection_id: None,
+                thread_id: Some("state-thread".to_string()),
+                num_input_images: Some(2),
+                resolved_config: Some(config),
+                started_at: Some(10),
+                token_usage: None,
+                completed: Some(CompletedTurnState {
+                    status: Some(TurnStatus::Completed),
+                    turn_error: None,
+                    completed_at: 20,
+                    duration_ms: Some(10),
+                }),
+                latest_diff: Some("+++ b/x\n@@ -0 +1 @@\n+useful value\n".to_string()),
+                steer_count: 0,
+                tool_counts: TurnToolCounts::default(),
+            };
+            let metadata = ThreadMetadataState {
+                thread_source: Some(ThreadSource::User),
+                initialization_mode: ThreadInitializationMode::New,
+                subagent_source: None,
+                parent_thread_id: None,
+            };
+            let mut previous = None;
+            for _ in 0..2 {
+                let (mut input, cwd) = accepted_line_event_input("output-turn", &turn).unwrap();
+                assert_eq!(cwd, PathBuf::from("/tmp/analytics-test"));
+                input.completed_at = 0;
+                let accepted = accepted_line_fingerprint_event_requests(input);
+                assert_eq!(
+                    serde_json::to_value(&accepted[0]).unwrap(),
+                    json!({
+                        "event_type": "codex_accepted_line_fingerprints",
+                        "event_params": {
+                            "event_type": "codex.accepted_line_fingerprints",
+                            "turn_id": "output-turn", "thread_id": "state-thread",
+                            "product_surface": "codex", "model_slug": "test-model",
+                            "completed_at": 0, "repo_hash": null,
+                            "accepted_added_lines": 1, "accepted_deleted_lines": 0,
+                            "line_fingerprints": [],
+                        },
+                    }),
+                );
+                let wire = serde_json::to_value(codex_turn_event_params(
+                    CodexAppServerClientMetadata {
+                        product_client_id: "test".to_string(),
+                        client_name: None,
+                        client_version: None,
+                        rpc_transport: AppServerRpcTransport::Stdio,
+                        experimental_api_enabled: None,
+                    },
+                    CodexRuntimeMetadata {
+                        codex_rs_version: "1".to_string(),
+                        runtime_os: "test".to_string(),
+                        runtime_os_version: "1".to_string(),
+                        runtime_arch: "test".to_string(),
+                    },
+                    "output-turn".to_string(),
+                    &turn,
+                    &metadata,
+                ))
+                .unwrap();
+                let keys = [
+                    "model",
+                    "model_provider",
+                    "submission_type",
+                    "ephemeral",
+                    "sandbox_policy",
+                    "reasoning_effort",
+                    "reasoning_summary",
+                    "service_tier",
+                    "approval_policy",
+                    "approvals_reviewer",
+                    "sandbox_network_access",
+                    "collaboration_mode",
+                    "personality",
+                    "is_first_turn",
+                    "num_input_images",
+                ];
+                let projected: serde_json::Map<String, Value> = keys
+                    .into_iter()
+                    .map(|key| (key.to_string(), wire.get(key).expect("wire field").clone()))
+                    .collect();
+                assert_eq!(
+                    Value::Object(projected),
+                    json!({
+                        "model": "test-model", "model_provider": "test-provider",
+                        "submission_type": if options { json!("queued") } else { Value::Null },
+                        "ephemeral": options, "sandbox_policy": sandbox,
+                        "reasoning_effort": if options { json!("high") } else { Value::Null },
+                        "reasoning_summary": if options { json!("detailed") } else { Value::Null },
+                        "service_tier": if options { "fast" } else { "default" },
+                        "approval_policy": "never", "approvals_reviewer": "user",
+                        "sandbox_network_access": !options,
+                        "collaboration_mode": if options { "default" } else { "plan" },
+                        "personality": if options { json!("pragmatic") } else { Value::Null },
+                        "is_first_turn": options, "num_input_images": 2,
+                    })
+                );
+                if let Some(previous) = previous.replace(wire.clone()) {
+                    assert_eq!(previous, wire);
+                }
+                assert_eq!(
+                    retained,
+                    config_snapshot(turn.resolved_config.as_ref().unwrap())
+                );
+            }
+        }
     }
 }
 
