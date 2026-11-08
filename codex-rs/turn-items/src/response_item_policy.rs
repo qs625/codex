@@ -100,9 +100,16 @@ impl FinalizedTurnItemFacts {
 }
 
 pub fn finalize_agent_message_content(agent_message: &mut AgentMessageItem, plan_mode: bool) {
-    let combined = agent_message_text(agent_message);
-    let (stripped, memory_citation) =
-        strip_hidden_assistant_markup_and_parse_memory_citation(&combined, plan_mode);
+    let combined;
+    let (stripped, memory_citation) = match agent_message.content.as_slice() {
+        [AgentMessageContent::Text { text }] => {
+            strip_hidden_assistant_markup_and_parse_memory_citation(text, plan_mode)
+        }
+        _ => {
+            combined = agent_message_text(agent_message);
+            strip_hidden_assistant_markup_and_parse_memory_citation(&combined, plan_mode)
+        }
+    };
     agent_message.content = vec![AgentMessageContent::Text { text: stripped }];
     if agent_message.memory_citation.is_none() {
         agent_message.memory_citation = memory_citation;
