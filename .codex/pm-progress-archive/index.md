@@ -312,3 +312,4 @@
 - [R228 fuzzy history gate](2026-11-06-closeout/round228-fuzzy-history-gate.md): prior structural/API retirement gate confirmed; no new evidence/candidate, no code or validation.
 - [R229 role field fallback](2026-11-06-closeout/round229-role-field-fallback.md): seven missing-only clones,3exact/debug/fixed review PASS; merged87d17e55c pending Capsule.
 - [R230 custom tool delta](2026-11-06-closeout/round230-custom-tool-delta-ownership.md): owned item transfer,27case+old test/debug PASS; mergede3b136c45 pending R231 Capsule.
+- [R231 installed delivery](2026-11-06-closeout/round231-installed-delivery.md): R229/R230 installed15342a5f/sourced0959c382; manifest/signature/process and six full Done snapshots PASS.
