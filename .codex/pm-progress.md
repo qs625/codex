@@ -55,15 +55,17 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round182-dependency-table-followup`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only discovery
-  task_type: unused_direct_dependency_discovery
+  branch: refactor/round182-tool-api-serde
+  task_type: unused_direct_dependency_retirement
   depends_on: round181 installed-effective
-  files: next evidenced manifest edge from round181 candidate table
+  files: codex-rs/tool-service-api/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `da8bf54ab`
-  status: discovery_in_progress
-  next_action: skip retired/historical retained edges; complete one candidate's
-    consumer/build/feature inventory and independent reviewer challenge.
-  validation: no implementation/Cargo/fmt/build/cache authorized yet.
+  status: implementation_authorized
+  next_action: delete unused serde direct edge/membership; actual review before
+    locked lib/all-target checks and debug app-server.
+  validation: fixed candidate reviewer GO; three sources/macro/target/history
+    inventory complete. PM accepts unused standalone default/std+derive request
+    narrowing, not global feature equivalence or runtime benefit.
   commit: none
 
 - id: `same-release-supervisor-retry-diagnostic`
