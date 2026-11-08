@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round220-plugin-root-ownership`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only
+  task_type: bounded_ownership_discovery
+  depends_on: full history gate and fixed reviewer
+  files: plugin-service/src/loader.rs load_plugin root lifecycle
+  base_commit: `0dcd81edb`
+  status: readonly_discovery
+  next_action: complete R216B missing borrow/mutation/await proof; one candidate.
+  validation: no edits/Rust; preserve active/fallback gates, owned output,
+    early returns/IO/errors/permissions/recovery; no new abstraction.
+    R216B was not promoted, not an all-borrow-schemes complete NO-GO.
+  commit: none
+
 - id: `round219-instruction-marker-lines`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
