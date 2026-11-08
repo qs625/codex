@@ -62,18 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: refactor/round216-plugin-log-filter
   task_type: bounded_code_health
-  depends_on: fixed actual diff review before Rust
+  depends_on: none
   files: plugin-service/src/loader.rs log_plugin_load_errors
   base_commit: `b5a34e546`
-  status: authorized_implementation
-  next_action: remove redundant filter, fixed actual review, exact invalid-key
-    producer test and appdebug, same-bytes commit with evidence.
-  validation: A fixed limited GO; B not promoted, not a full NO-GO.
-    User narrowed budget: static Option truth/immutable entry/WARN preservation,
-    no temporary collector/wiring, no A/B or dynamic complete WARN claim.
-    Preserve errors/diagnostics, IO/freshness, permissions and recovery.
-    R216 owns serial Cargo slot; no new abstraction or broad sweep.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch complete Capsule with R215 and next appropriate tranche.
+  pending_capsule_delivery: true
+  validation: static Option/WARN preservation;exact1PASS217filtered/debug PASS.
+    Fixed final PASS; PM checked committed hash and14raw evidence hashes.
+    No collector/A-B/performance or dynamic full-WARN coverage claim.
+    Details in archive round216-plugin-log-filter.md; Cargo slot released.
+  commit: `8aab79e06d924f4643436e8a06d396ba90ced0a8`
 
 - id: `round215-marketplace-version-ownership`
   owner: `owner_dev_2`

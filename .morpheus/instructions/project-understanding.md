@@ -53,6 +53,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Plugin load错误日志只用原iflet读取immutable entry的Option<String>，前置is_some filter已退；Some空仍WARN、字段/顺序保原宏，无IO/锁/恢复变化。R216静态整源证明+exact invalid-key1测试/debug通过，按用户预算无collector/A-B，不称WARN动态全覆盖或性能收益。
 - Marketplace load消费manifest一次move(version,keywords)，仅version副本退休；剩余fields保closure尾Drop、resolve interface clone/读取诊断顺序不变。R215 actual public load每侧21×32 typed/output/WARN及27tests/debug通过，10收益组按非空version数省副本分配，11控制零；raw空归None、接受容量转移/临时Drop成本，非IO/RSS/线上延迟或恢复E2E。
 - Marketplace find借owned name完成resolve后直接move进missing错误，eager副本已退；双读/freshness/首匹配/skip/typed错误与WARN不变。R213 actual wholefind每侧33×32 typed/output/WARN同且稳定、27tests/debug通过，18非空postparse组省1alloc及6/2048请求bytes，15控制零；接受parser容量转移/临时Drop成本，非IO/RSS/线上延迟或恢复E2E。
 - WebSearch detail仅fallback首query借str供多项format，其它分支保owned；outerquery非空优先、首空不跳过/no-trim/原后缀与action/id clone不变。R212 actual parse每侧36×32 typed/input容量oracle、15tests/debug通过，8组省1alloc/1free及5/7/3584/2请求bytes，28控制零；非CPU/RSS/线上频率或恢复E2E，临时oracle非永久覆盖。

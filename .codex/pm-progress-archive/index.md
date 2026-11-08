@@ -297,3 +297,4 @@
 - [R213 marketplace name move](2026-11-06-closeout/round213-marketplace-name-move.md): actual1056/side+27tests/debug PASS; attempt1 harness compile failure retained; merged pending Capsule.
 - [R214 installed delivery](2026-11-06-closeout/round214-installed-delivery.md): R211–R213 installed in b343f112/source d328ce56d; manifest/signature/process chain and six complete Done snapshots PASS.
 - [R215 load version ownership](2026-11-06-closeout/round215-marketplace-version-move.md): actual672/side+27tests/debug/final review PASS, merged pending Capsule;31 raw evidence files verified.
+- [R216 plugin log filter](2026-11-06-closeout/round216-plugin-log-filter.md): redundant Option check retired;static proof/exact1/debug/fixed review PASS, merged pending Capsule.
