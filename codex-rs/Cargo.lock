@@ -3567,7 +3567,6 @@ dependencies = [
  "model-service-api",
  "pretty_assertions",
  "protocol",
- "serde",
  "serde_json",
  "thread-service-api",
  "tokio-util",
