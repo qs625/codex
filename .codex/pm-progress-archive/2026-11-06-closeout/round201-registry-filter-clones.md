@@ -46,5 +46,5 @@ Native aarch64/rustc1.97.1/cargo1.97.1. Reviewer independently verified evidence
 - baseline phase 90e6a09349a27779ee007fc41d12536babb8467a1237db2718f6c7ecae8d6953
 - after phase 6a59feae7cca0f45ee534fd486989ca1edc53e72fb354f49a856aa6c1b0ed9eb
 
-Low-risk pending_capsule_delivery. Installed R202 releasea51d77ed/source98b40ae59
-does not include this commit. Historical dev1 design assets preserved.
+Installed by R205 complete batch a0927f46/source09d122c84; see batch archive.
+Historical dev1 design assets preserved.

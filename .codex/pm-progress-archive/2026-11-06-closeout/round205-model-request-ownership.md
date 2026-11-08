@@ -46,4 +46,5 @@ Baseline pre-recorded product/harness/runner hashes,compiler/profile/cmd/HEAD.
 Additional177 tracked lock/manifests/config hashes were checked against HEAD
 after baseline and before after, not falsely labeled baseline preflight.
 
-Pending full batch Capsule delivery with R201/R204; source merge is not installed.
+Installed with R201/R204 in complete batch a0927f46/source09d122c84;
+see round205-batch-delivery.md for strict installed verification.

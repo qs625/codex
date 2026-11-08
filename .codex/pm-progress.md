@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed releasea51d77ed/source98b40ae59（R202完整交付）。
-R202文件级指令更新与R200 pending request lazy clone已安装生效。
+当前installed releasea0927f46/source09d122c84（R205完整交付）。
+R201/R204/R205优化与此前R202/R200已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,14 +22,14 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulea51d77ed, actual source98b40ae59.
+remain included in complete signed Capsulea0927f46, actual source09d122c84.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548758, Launcher22263, payload31883, app-server31891.
+Control548761, Launcher22263, payload80760, app-server80779.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source98b40ae59 and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R202/R200 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round202-installed-delivery.md`.
+Candidate/actual source09d122c84 and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R201/R204/R205 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round205-batch-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -54,37 +54,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round204-expired-client-key-clones`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: perf/round204-expired-client-key
-  task_type: performance_ownership_audit
-  depends_on: next complete canonical Capsule batch
-  files: app-server-transport/src/transport/remote_control/client_tracker.rs
-  base_commit: `ec1a3bd49`
-  status: merged_pending_capsule_delivery
-  next_action: batch one-line low-risk change with R201; installed source98b40ae59
-    excludes both. Sync clean idle devs; dev2 active R205 pending_sync.
-  validation: fixed final PASS,actual each18×32 oracle/4 tests/debug PASS; PM
-    independently checked phases and alive counts. Full limits and evidence in
-    archive round204-expired-client-key. No new installed claim.
-  commit: `ce64f889678334df9bf22e4286ad323d0174a677` (Git merged)
-
-- id: `round205-model-request-ownership`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: audit/round205-model-request-ownership
-  task_type: code_health_ownership_audit
-  depends_on: canonical full Capsule batch with R201/R204
-  files: model-service/src/adapters.rs four stream implementations
-  base_commit: `ec1a3bd49`
-  status: merged_pending_capsule_delivery
-  next_action: complete canonical frontend/release Capsule, restart and installed
-    verification after owner closing sync. No live provider/network requests.
-  validation: fixed final PASS,actual each384poll/cancel+3ready oracle,6 manager
-    tests/debug PASS; PM independently checked384 row deltas/errors. Full
-    measurement/metadata time boundary limitations archived round205 ownership.
-  commit: `ab62d772ca82683f6f9c34c0fa2376fda4e4448b` (Git merged)
+- id: `round206-completed-agent-followup`
+  owner: `owner_dev_3` (queued; not dispatched)
+  checkout: `source_workspace-dev-3`
+  branch: pending
+  task_type: runtime_bug_investigation
+  depends_on: finish R205 Capsule installed verification
+  files: native followup/resume routing, agent-directory path identity (TBD)
+  base_commit: `09d122c84`
+  status: queued
+  next_action: investigate repeated Completed native path read success but
+    followup returns path already exists; preserve lifecycle/directory authority,
+    no new fallback state/parallel authority. Do not start during delivery.
+  validation: ui_design reports2 failed followups to reviewer_recovered; PM
+    read confirms Completed Carver old right-panel PASS. Unique reviewer_composer
+    replacement authorized solely to unblock design, not a runtime fix.
+  commit: none
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
@@ -102,30 +87,13 @@ Evidence: archive round97-disk-and-candidate.md.
     DeepSeek-V4.1-Flash confirmed, no live request. Historical GLM session's real
     composer5% and token/turn dialogs captured. Credentials safely merged0600,
     existing entries retained, runtime external to read-only reference source.
-    Fixed reviewer path unrecoverable through tools; replacement fixed path
-    ui_design/reviewer_recovered prior version PASS; superseded placement, not
-    approval of revised composer. Capture real composer baseline, reuse genuine
-    dsh references, revise complete states/contract and repeat review/host gates.
+    Both prior reviewer paths unrecoverable through tools; unique native fixed
+    ui_design/reviewer_composer now reviews new16-state composer, old right-panel
+    PASS invalid for revision. Ordinary browser/static PASS; installed host gates
+    resumed on a0927f46. Original baseline remains labeled a51d77ed.
     Usage presence/request ownership absent from current typed facts; unknown
     cannot become0 or be reconstructed from totals. No UI implementation.
   commit: `996be0485`
-
-- id: `round201-agent-registry-filter-clones`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: perf/round201-agent-registry-filter
-  task_type: allocation_ownership_audit
-  depends_on: next complete canonical Capsule batch
-  files: codex-rs/agent-runtime/src/registry.rs four lazy key filters
-  base_commit: `12c4e30d6`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk four-line change in next complete Capsule.
-    Installed R202/source98b40ae59 excludes it; synchronize idle dev checkouts.
-  validation: fixed final PASS; actual A/B each28×32 oracle PASS,41 registry
-    tests/appdebug PASS. Stable nomatch savings; hit randomized prefixes not
-    paired. Temporary harness removed/reviewed; full evidence and limits in
-    archive round201-registry-filter-clones. Historical assets preserved.
-  commit: `2f2fbbbe4aa3ee45d8bfa5f5bee40eeddf12ebd3` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

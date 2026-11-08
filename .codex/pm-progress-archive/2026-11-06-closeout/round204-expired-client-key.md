@@ -59,4 +59,4 @@ raw/comparison,4 logs/execution sidecars,harness,runner,patches,hashes.
 - baselinephase846210455caea902d68729f72d665a27ee8fe808cf7b0b272174a5dc271994be
 - afterphase34de28a86be5f436dab9d4bf5e12d50bd2860d63c4a813da872e9ba9f32cd63e
 
-Low-risk pending_capsule_delivery; installed a51d77ed/source98b40ae59 excludes it.
+Installed by R205 complete batch a0927f46/source09d122c84; see batch archive.
