@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- analytics生产accepted-line事件只需counts且wire fingerprints恒空，唯一私有Option sink parser供公开API Some完整指纹与production None计数；内部无消费Vec传递已退。保旧prefix/hunk/无path/devnull计数、路径String及parse→零gate→thread/config、repo await/event/remove顺序与repo hashing。actual helper synthetic A/B证明去无用normalize/hash/collect分配，不推线上频率/端到端延迟或恢复E2E。
 - GoalService九个outer boxed async forwarder保开放ThreadContextCapability普通fn的延迟调用contract：首poll才构造inner，未poll drop不调用目标。当前Session仅构造async不使任意dyn impl同步副作用/guard drop时点等价；不因返回型匹配直接return或加lazy wrapper抵消收益。限定NO-GO非goal全域/恢复E2E。
 - exec-server-protocol无consumer的ProcessId::into_inner已退休；保From<ProcessId>String直接owned出口及其它方法/traits/serde/private field，ByteChunk同名getter仍真实消费，不混删。接受两公开type路径的仓外getter calls/function items源码成本；现3lib测试为FS JSON/HTTP timeout，非getter或exec恢复E2E。
 - realtime wire ThreadRealtimeAudioChunk→core RealtimeAudioFrame From由turn_processor appendAudio的params.audio.into真实消费，正向AudioOut转换同样真实；保nominal边界及core snake_case/Option省略与wire camelCase/null差异，不为同形五字段退休适配。相关integration有skip_if_no_network，exit0/running1不证明非skip或恢复E2E。

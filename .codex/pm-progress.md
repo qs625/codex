@@ -50,6 +50,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round173-accepted-line-production-audit`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: perf/round173-accepted-line-counts
+  task_type: bounded_dead_computation_optimization
+  depends_on: round171 installed-content-equivalent
+  files: analytics/src/accepted_lines.rs and reducer.rs accepted_line_event_input
+  base_commit: `ab11f14f7`
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule build/restart and installed verification.
+  validation: fixed reviewer harness/actual/final PASS; actual A/B 37 semantic
+    rows equal, 37 allocation cases no regression; analytics lib73 passed,
+    locked all-target check and app-server debug build exit0. Two files only;
+    logs /tmp/round173-dev2, temporary harness excluded from commit.
+  commit: `652f321945579eb97be270cbc0af19d5419b5902` (ff merged)
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
