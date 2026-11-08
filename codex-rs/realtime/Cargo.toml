@@ -30,7 +30,6 @@ chrono = { workspace = true }
 http = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }
-tokio-util = { workspace = true, features = ["rt"] }
 tracing = { workspace = true, features = ["log"] }
 
 [dev-dependencies]
