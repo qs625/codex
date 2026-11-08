@@ -57,6 +57,34 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round212-turn-items-ownership-discovery`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: current branch, read-only
+  task_type: bounded_discovery
+  depends_on: full history gate and fixed reviewer
+  files: turn-items and necessary production callers
+  base_commit: `ecd61bcc9`
+  status: readonly_discovery
+  next_action: inspect at most3 local candidates; report one GO or bounded NO-GO.
+  validation: no product/test edits or Rust execution authorized; preserve facts,
+    parser and owned outputs; actual ownership evidence before proposal.
+  commit: none
+
+- id: `round213-marketplace-ownership-discovery`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: current branch, read-only
+  task_type: bounded_discovery
+  depends_on: full history gate and fixed reviewer
+  files: plugin-service/src/marketplace.rs
+  base_commit: `ecd61bcc9`
+  status: readonly_discovery
+  next_action: evaluate find name copy or load version copy, select one tranche.
+  validation: no edits/Rust authorized; preserve resolver/error/diagnostic order,
+    raw fields, capacity and Some-empty; Round99/R207 distinct historical scopes.
+  commit: none
+
 - id: `round211-agent-message-text-ownership`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
