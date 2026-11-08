@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round207-marketplace-ownership-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: perf/round204-expired-client-key (read-only discovery)
+  task_type: code_health_performance_discovery
+  depends_on: historical exclusion and full archive screening
+  files: plugin-service/src/manager.rs marketplace list and configured states
+  base_commit: `f86e22bf7`
+  status: read_only_audit_in_progress
+  next_action: identify one justified ownership/work reduction or NO-GO;
+    no product edits/Cargo until concrete scope accepted.
+  validation: require real callers/types/test wiring and preserved firstwinner,
+    restriction order, manifest/error timing; same-method measurement proposal.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
