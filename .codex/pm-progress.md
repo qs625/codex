@@ -3,8 +3,8 @@
 ## Current Priority
 
 User-created active goal: 持续清理优化，减少冗余防御分支、重复校验与复杂错误处理。
-第173轮analytics生产无用指纹计算已退休并完成安装交付。
-当前released78b9908，实际/候选source5dc55e9df，无待交付产品内容。
+第173/174轮analytics无用指纹计算及整config clone已退休并安装交付。
+当前release9a5c2038，实际/候选source094925fe9，无待交付产品内容。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -17,21 +17,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsuled78b9908, actual source5dc55e9df.
+remain included in complete signed Capsule9a5c2038, actual source094925fe9.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548711, Launcher22263, payload18408, app-server18417.
+Control548714, Launcher22263, payload23982, app-server23992.
 New-release lastDiagnostic null; old same-release shell issue not repaired.
 Candidate/actual manifest equal including source metadata.
-Signature,entrypoint and binary hash PASS. Round173 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round173-accepted-line-counts.md`.
+Signature,entrypoint and binary hash PASS. Round174 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round174-borrow-analytics-config.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-Latest Round173 dev2 debug target about25GiB, available disk about77GiB;
+Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
 actual measurements reused native crate target, no hydration.
 
 Round97 user-prioritized disk cleanup completed,available about144GiB.
@@ -46,22 +46,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round174-analytics-config-clone-audit`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: perf/round174-borrow-analytics-config
-  task_type: bounded_owned_projection_optimization
-  depends_on: round173 installed
-  files: analytics/src/reducer.rs accepted_line_event_input/codex_turn_event_params
-  base_commit: `5455dcb25`
-  status: merged_pending_capsule_delivery
-  next_action: canonical full Capsule build/restart and installed verification.
-  validation: fixed reviewer actual/final PASS; same harness14 SEM/WIRE pairs
-    equal and retained snapshots stable; alloc reductions no gate regression.
-    analytics lib74 passed, locked all-target check/debug app build exit0.
-    One reducer file only; no harness/lock diff; evidence /tmp/round174-dev2.
-  commit: `b48ff681ea592d3582f484f24c250033c2a53975` (ff merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
