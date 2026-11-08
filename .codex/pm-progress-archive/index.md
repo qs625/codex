@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round206 native cold followup](2026-11-06-closeout/round206-native-cold-followup.md): same-ID identity/atomic guard repair merged; final review/debug PASS, full Capsule pending.
+
 - [Round206 validation checkpoints](2026-11-06-closeout/round206-validation-checkpoints.md): cold retained identity defect proven; registry44/new durable cold PASS, safety15/18 with3 exact-base failures; not yet merged.
 
 - [Round205 batch delivery](2026-11-06-closeout/round205-batch-delivery.md): R201/R204/R205 installed in a0927f46/source09d122c84; full manifest/signature/process and six Done exact persistence PASS.

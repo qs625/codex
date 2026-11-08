@@ -1,4 +1,6 @@
-# Round206 validation checkpoints — not yet merged
+# Round206 validation checkpoints
+
+Merged implementation945f58d74; final scope/results in round206-native-cold-followup.md.
 
 Evidence /tmp/round206-completed-agent-followup. Dev3 base8ed6c25b0.
 Actual incident: designer twice received AlreadyExists following up Completed
@@ -62,4 +64,5 @@ Chronology retained without overwriting:
 Current acceptance: registry44 PASS, new real-cold positive PASS, safety15/18
 PASS with3 exact-base failures. Counts overlap; no additive total. Not full
 suite, provider success, process-restart E2E or original incident proof.
-Formatting re-review/app-server debug/final commit and installation still pending.
+Formatting re-review/app-server debug/final committed review now PASS;
+complete installation remains pending.

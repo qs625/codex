@@ -51,6 +51,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Native subagent cold followup保留same-ID registry时复用原identity/registered guard，不走newspawn抢同path。既有锁/token机制原子核target/path/parent，guard分自有count增量、失败先清runtime再Drop，typedclose不复活；token存续同ID跨path迁移拒绝、释放后可迁移，不旧snapshot覆盖metadata。commit_for_parent改&mut有Rust源码成本，无新ledger/schema。R206真实cold durable正例/registry44与安全15/18通过，3exactbase同失败；root retained未修，非原事故live状态或全恢复E2E证明。
 - LegacyModelClientAdapter responses/compact/memory在原async位置借model至owned ModelInfo lookup，selected临时clone已退；保原request/descriptor captures、Some空override/typedmissing/await，Realtime需owned不动。actual每侧384poll/cancel+3ready与6manager/debug通过，非空fixture省1alloc/1408请求bytes，非RSS/线上频率。仅stageone responses caller已证，不推其它adapter；临时oracle非永久/provider恢复覆盖，删临时地址/Drop不称任意dyn观察等价。
 - ClientTracker expiry筛选仅expired才clone owned两String key；保单now/collect后close顺序、Stopped前缀、legacy/cancel/join及外层guard。actual async helper每侧18×32 oracle与4既有tests/debug通过，alive分配归零、expired控制不变；mixed随机HashMap不作paired/同顺序声明。临时oracle非永久/并发网络恢复E2E；计数为请求分配非RSS/线上延迟。
 - AgentRegistry四处thread筛选用lazy then clone，仅命中生成owned key/tuple；保counted/锁/Poison/guard/atomic/firstwinner/path/reservation/lifecycle。actual helper28×32每侧oracle及41既有tests/appdebug通过；24nomatch稳定省实际scan_n分配calls与sum(key.len)请求bytes。hit随机HashMap前缀不同，不作paired固定差/同扫描顺序声明；计数非RSS/线上延迟，synthetic alias不证真实可达，临时oracle非永久或恢复E2E覆盖。

@@ -59,20 +59,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: fix/round206-completed-agent-followup
   task_type: runtime_bug_investigation
-  depends_on: format review, app-server debug and final review
+  depends_on: complete canonical Capsule build/restart/install verification
   files: agent-runtime registry/tests, thread-service agent control/tests
   base_commit: `8ed6c25b0`
-  status: actual_review_pass_validation_in_progress
-  next_action: reviewed4-file format, appdebug/final/commit, then PM Git merge
-    and complete Capsule delivery. Root original path preserved, no root-retained
-    fix claim; existing guard API signature cost explicitly accepted.
-  validation: actual review PASS; real cold old product exact AlreadyExists,
-    after default-stack same-ID typed new turn/durable followup PASS; registry44
-    PASS; safety15/18 PASS,3 failures independently exact-base same errors
-    (root/old registryloss stack, repeated-live missing persisted state).
-    Full original failure/fixture/LLDB/stash chronology and limitations archived
-    round206-validation-checkpoints. No full-suite/original-incident/install claim.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: producer frontend/release build, owner closing sync/evidence archive,
+    formal6Done before baseline then restart/strict installed verification.
+  validation: fixed final/format/appdebug PASS; realcold+registry44/safety15of18
+    PASS,3exactbase failures retained. Full scope/API cost/fixture/LLDB/stash
+    evidence in round206-native-cold-followup and validation-checkpoints.
+    Root retained/original incident live state/provider E2E remain unproven.
+  commit: `945f58d74bc9c9a1defe1dff4317cce3f656f323` (Git merged)
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
