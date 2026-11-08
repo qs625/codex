@@ -60,18 +60,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round208-turn-context-policy-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: existing idle branch (read-only discovery)
-  task_type: ownership_performance_discovery
-  depends_on: history screening and fixed reviewer challenge
+  branch: dedicated round208 branch to be created by owner
+  task_type: ownership_allocation_optimization
+  depends_on: actual harness review and R207 Cargo slot release
   files: thread-service/src/turn_context_item.rs private policy projection
   base_commit: `95653dc39`
-  status: read_only_audit_in_progress
-  next_action: prove or reject owned policy move at existing comparison;
-    no edits/Cargo; do not change caller snapshots or permission semantics.
-  validation: real caller/types/Drop/live tests, full fields and legacy omission
-    oracle proposal; separate from dev1 R207 Cargo operations. PM accepts pure
-    std policy release moving earlier on omitted None branch if fixed review
-    confirms no custom Drop/guards/await; still no implementation authorization.
+  status: candidate_go_harness_preparation_authorized
+  next_action: reviewed actual builder baseline before 3–4 line owned helper
+    change, same-method after; do not change caller snapshots/permissions.
+    No Cargo until R207 releases exclusive slot.
+  validation: fixed candidate GO; no custom Drop/guards/await. PM accepts pure
+    std policy earlier release on omitted None branch. Full serialized fields,
+    legacy omission, Path/Glob/order/depth and empty-entry zero-benefit controls;
+    focused projection2/split rollout and appdebug planned after review.
   commit: none
 
 - id: `round207-marketplace-ownership-audit`
@@ -82,8 +83,8 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: fixed reviewer pre-edit and baseline harness review
   files: plugin-service/src/manager.rs installed Git metadata overlay only
   base_commit: `f86e22bf7`
-  status: design_pass_actual_harness_review
-  next_action: actual harness fixed review then real list-method baseline,
+  status: actual_harness_pass_baseline_running
+  next_action: real list-method baseline,
     only move owned manifest.version/take overwritten interface.category;
     same-method A/B. Dev1 owns exclusive Cargo slot through focused/appdebug.
   validation: archive screened including performance183 IO/freshness NO-GO,
@@ -93,6 +94,9 @@ Evidence: archive round97-disk-and-candidate.md.
     and app debug after review. No new DTO/cache or IO/snapshot optimization.
     Planned8cases×32 plus semantic controls; parser maps empty version to None.
     IO order/count preservation is static diff evidence, not syscall measurement.
+    Baseline preflight hashes captured before run; actual harness hash
+    76c4c287321a4941b0c28394de50e7bbd9bc2725806fead0961cb0f9bdbefa21.
+    Raw evidence /tmp/round207-dev1-evidence; no product changes before baseline.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
