@@ -662,7 +662,6 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "tracing",
- "transport-client",
  "url",
  "uuid",
 ]
