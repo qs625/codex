@@ -16,7 +16,7 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
 当前installed release1a702c4b/source98f1efddb（R193批交付）。
 第188/189/191/192轮依赖清理全部包含于当前实际source，无待交付内容。
-第194轮MCP父crate两条冗余请求已合并，低风险待批量交付；
+第194/195轮MCP冗余请求与connector owned ID优化已合并，待批量交付；
 当前installed source不包含此依赖图，未声明安装等价。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
@@ -72,13 +72,14 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round194 merged
   files: codex-rs/connectors-api/src/merge.rs constructor and callers inventory
   base_commit: `14ef0c283`
-  status: measurement_and_conditional_implementation_authorized
-  next_action: fixed actual harness review before baseline; only then constructor
-    edit, actual diff review, identical after measurement and focused tests/build.
-  validation: candidate/measurement plan GO; actual benefit unproven. Preserve
-    all fields/raw URL/placeholder replacement. PM accepts moved spare capacity;
-    requested allocation bytes are not retained memory/RSS/production latency.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch with R194 in next complete canonical delivery; installed
+    source98f1efddb excludes both source changes.
+  validation: harness/product/final PASS in required order; actual helper8cases
+    identical values, nonempty saves2alloc/2len requested bytes, empty unchanged.
+    Existing merge2/metadata3/MCP fallback1 and app debug PASS. Spare capacity
+    retained, not RSS/online latency benefit; full evidence archived.
+  commit: `2c8241715117bd09896a22576b1b4f776fbd8c7e` (Git merged)
 
 - id: `round194-mcp-server-dependency-boundary`
   owner: `owner_dev_3`

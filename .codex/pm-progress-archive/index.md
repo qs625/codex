@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round195 connector placeholder](2026-11-06-closeout/round195-connector-placeholder.md): reuse owned ID, actual-helper A/B proves two fewer allocations for nonempty IDs; pending delivery.
+
 - [Round194 MCP parent dependencies](2026-11-06-closeout/round194-mcp-server-dependencies.md): parent redundant requests retired, nested identity owner retained, pending delivery.
 
 - [Round193 batch delivery](2026-11-06-closeout/round193-batch-delivery.md): R191/R192 installed-effective; full manifests and six Done snapshots equal.
