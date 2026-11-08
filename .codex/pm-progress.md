@@ -60,6 +60,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round189-config-requirements-runtime`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round189-config-requirements-runtime
+  task_type: dependency_ownership_audit
+  depends_on: round188 merged
+  files: codex-rs/config-requirements inventory, Cargo.lock
+  base_commit: `553cf59d5`
+  status: auditing
+  next_action: complete read-only historical/current test runtime consumer audit
+    and fixed candidate review before edits/Cargo.
+  validation: tokio dev macros/rt request is only a lexical lead; preserve
+    config constraints and real test-owner imports.
+  commit: none
+
 - id: `round188-transport-dev-dependency`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
