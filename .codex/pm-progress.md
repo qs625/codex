@@ -60,17 +60,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round232-approval-reason-ownership`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed reviewer GO
+  branch: refactor/round232-guardian-reason-move
+  task_type: bounded_code_health
+  depends_on: actual diff/script fixed PASS before Rust
   files: approval-service/src/service.rs guardian retry_reason projection only
-  base_commit: `260eac2f2`
-  status: discovery_in_progress
-  next_action: prove request/reason ownership and post-await consumers before
-    proposing any clone retirement; otherwise limited NO-GO.
-  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Preserve policy/hooks/approval selection and Some empty/typed errors/
-    lifecycle boundaries. Do not expand else branch or guardian protocol.
+  base_commit: `a6dd33efe` (authorized docs ff from discovery260eac2f2)
+  status: authorized_implementation
+  next_action: one-line request.reason.or(reason), fixed actual review then
+    pointed fmt/existing policy exact/appdebug, commit and archive.
+  validation: full history/fixed candidate GO; static9case equivalence and no
+    later use proof. Accept std fallback pre-await Drop/selected capacity move,
+    not arbitrary observations. No dynamic priority/capacity proof or fixture
+    debt repair; preserve policy/hooks/errors/await. Cargo slot R232.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
