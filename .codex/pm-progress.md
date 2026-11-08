@@ -62,17 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-2`
   branch: refactor/round230-custom-tool-delta-ownership
   task_type: bounded_code_health
-  depends_on: actual product/tests/validation script fixed review before Rust
+  depends_on: next complete Capsule batch with R229
   files: model-service/src/responses_sse.rs custom_tool_call_input.delta branch
   base_commit: `9d4e23333` (authorized docs ff from discoveryfec8e813c)
-  status: authorized_implementation
-  next_action: move item_id with fallback-only call_id clone in same tuple;
-    add actual serde/process27case literal regression, review then fmt/tests/debug.
-  validation: full history/fixed candidate GO; PM read branch/types/SSE+WS callers.
-    Preserve Some empty, original call_id output/missingdelta tuple evaluation,
-    typed errors/recovery and sendawait. Small responses_sse tests + appdebug;
-    no helper/schema/harness/A-B/quantified benefits. Cargo slot R230.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: deliver R229/R230 together in complete R231 Capsule.
+  validation: fixed actual/script PASS; final2tests/debug formal child/runner0,
+    guard/errornull; fmt0 unchanged source. PM verified17 archive entries and
+    committed reviewed SHA, raw results/proof. Cargo slot released.
+    Evidence archive round230-custom-tool-delta-ownership.md.
+  commit: owner90d8dd8ef, mergee3b136c45
+  pending_capsule_delivery: true; installed03560608/source5767047be
 
 - id: `round229-role-field-ownership`
   owner: `owner_dev_3`
