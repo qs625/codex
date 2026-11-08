@@ -17,7 +17,7 @@ codex-analytics-api = { workspace = true }
 app-server-protocol = { workspace = true }
 codex-git-info = { workspace = true }
 codex-login = { workspace = true }
-model-service = { workspace = true }
+model-service-api = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 os_info = { workspace = true }

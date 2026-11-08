@@ -2118,7 +2118,7 @@ dependencies = [
  "codex-git-info",
  "codex-login",
  "codex-utils-absolute-path",
- "model-service",
+ "model-service-api",
  "os_info",
  "plugin-service-api",
  "pretty_assertions",

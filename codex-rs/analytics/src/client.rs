@@ -443,7 +443,13 @@ async fn send_track_events_request(auth: &CodexAuth, url: &str, events: Vec<Trac
     let response = create_client()
         .post(url)
         .timeout(ANALYTICS_EVENTS_TIMEOUT)
-        .headers(model_service::auth_provider_from_auth(auth).to_auth_headers())
+        .headers(
+            {
+                let snapshot = auth.request_auth_snapshot();
+                model_service_api::auth_provider_from_auth_snapshot(&snapshot)
+            }
+            .to_auth_headers(),
+        )
         .header("Content-Type", "application/json")
         .json(&payload)
         .send()
