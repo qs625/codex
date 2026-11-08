@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round221-plugin-manifest-metadata`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: current branch, read-only
+  task_type: bounded_ownership_discovery
+  depends_on: full historical gate and fixed reviewer
+  files: plugin-service/src/loader.rs manifest name/description projection
+  base_commit: `f106d5d6d`
+  status: readonly_discovery
+  next_action: prove later uses/partial moves across path borrows and awaits;
+    one metadata projection candidate with independent field attribution.
+  validation: no edits/Rust; preserve display trim/empty fallback/raw fields,
+    paths/IO/error/cancellation/permissions and owned outputs.
+  commit: none
+
 - id: `round220-plugin-root-ownership`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
