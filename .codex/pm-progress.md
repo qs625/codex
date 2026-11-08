@@ -46,6 +46,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round171-process-id-getter-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: refactor/round171-retire-process-id-getter
+  task_type: bounded_api_retirement
+  depends_on: round167 installed
+  files: codex-rs/exec-server-protocol/src/lib.rs ProcessId::into_inner only
+  base_commit: `f6fe8c152`
+  status: merged_pending_capsule_delivery
+  next_action: canonical full Capsule build/restart and installed verification.
+  validation: fixed reviewer actual/final PASS; protocol actual3 tests,
+    locked all-target check and app-server debug build all exit0, serial jobs2.
+    Logs /tmp/round171-dev1-validation/. Public getter source cost accepted.
+  commit: `439c7be0d1a0d362aff47f8f9241ed0c8857e24b` (ff merged)
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

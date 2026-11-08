@@ -50,6 +50,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- exec-server-protocol无consumer的ProcessId::into_inner已退休；保From<ProcessId>String直接owned出口及其它方法/traits/serde/private field，ByteChunk同名getter仍真实消费，不混删。接受两公开type路径的仓外getter calls/function items源码成本；现3lib测试为FS JSON/HTTP timeout，非getter或exec恢复E2E。
 - realtime wire ThreadRealtimeAudioChunk→core RealtimeAudioFrame From由turn_processor appendAudio的params.audio.into真实消费，正向AudioOut转换同样真实；保nominal边界及core snake_case/Option省略与wire camelCase/null差异，不为同形五字段退休适配。相关integration有skip_if_no_network，exit0/running1不证明非skip或恢复E2E。
 - account wire RateLimitReachedType→core 的无consumer反向From已退休，接受公开Rust From及blanket Into/TryFrom/TryInto源码收窄；不重建wrapper。snapshot Option map仍真实消费core→wire正向From，Core alias、两enum/serde/schema及真实限流producer/consumer保留。单snapshot输出测试非五variant/HTTP/auth/恢复E2E。
 - CommandSessionError::new是私有message的真实跨模块构造边界，terminal unavailable、process wait与Display adapter有真实producer；无净authority退休收益不删构造或开放字段。Round109三构造属于UnifiedExecError，不能替代此类型的consumer证据。
