@@ -60,7 +60,7 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round211-agent-message-text-ownership`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: existing idle branch (read-only discovery)
+  branch: perf/round211-finalize-single-text
   task_type: ownership_allocation_discovery
   depends_on: full history screening and fixed reviewer challenge
   files: turn-items/src/response_item_policy.rs local text projection
@@ -84,6 +84,9 @@ Evidence: archive round97-disk-and-candidate.md.
     Planned16cases×3methods×32=1536/side. Current changes only temporary cfg
     test wiring; R207 runner reuse missing later gates found statically before
     execution. Reuse R209/R210 bounded cleanup/toolchain/pre-input gates.
+    Latest R210 runner adapted and under fixed incremental review; PM checked
+    adaptation diff. Fallback outer uninitialized combined preserves original
+    function-tail Drop; single branch never initializes that temporary.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
