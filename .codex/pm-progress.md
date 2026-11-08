@@ -15,7 +15,7 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 第186轮approval-service无consumer的command-service-api依赖已退休并安装交付。
 第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
 当前installed releasedf0e6da5/sourcef03ef12f1（R187）。
-第188轮纯dev依赖清理已合并，低风险待批量Capsule交付，未声称安装等价。
+第188/189轮纯dev依赖清理已合并，低风险待批量Capsule交付，未声称安装等价。
 旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -66,15 +66,16 @@ Evidence: archive round97-disk-and-candidate.md.
   branch: refactor/round189-config-requirements-runtime
   task_type: dependency_ownership_audit
   depends_on: round188 merged
-  files: codex-rs/config-requirements inventory, Cargo.lock
+  files: codex-rs/config-requirements/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `553cf59d5`
-  status: implementation_authorized
-  next_action: strict two-line manifest/lock deletion, fixed actual review before
-    49 existing lib tests, alltargets check and app debug build.
-  validation: full 2rs/live49 synchronous tests/macro/history candidate GO.
+  status: merged_pending_capsule_delivery
+  next_action: batch with R188 in next complete canonical delivery; installed
+    R187 excludes both dependency graphs.
+  validation: full 2rs/live49 synchronous tests/macro/history candidate GO;
+    actual PASS then 49 tests/alltargets/app debug exit0, final commit PASS.
     PM accepts unused explicit macros/rt request narrowing; tokio defaults empty.
     Real constraints/typed parser/source diagnostics preserved.
-  commit: none
+  commit: `bc63ecebb8ce933844637e67e36f41e4626c0720` (Git merged)
 
 - id: `round188-transport-dev-dependency`
   owner: `owner_dev_3`
