@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round235-remote-warning-sample`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: full historical gate and fixed reviewer GO
+  files: plugin-service/src/remote/mod.rs sample_missing_plugins warning projection
+  base_commit: `4b4d12c79`
+  status: discovery_in_progress
+  next_action: prove borrowed first10 sample retains Debug/WARN facts and lifetime
+    without changing remote sync behavior; otherwise limited NO-GO.
+  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
+    Keep diagnostic/IO/recovery authority, no new helper/harness/A-B or
+    quantified benefit; UI/DeepSeek constraints unchanged.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
