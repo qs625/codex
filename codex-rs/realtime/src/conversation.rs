@@ -635,18 +635,14 @@ fn realtime_transcript_delta_from_handoff(handoff: &RealtimeHandoffRequested) ->
     (!active_transcript.is_empty()).then_some(active_transcript)
 }
 
-fn realtime_text_from_handoff_request(handoff: &RealtimeHandoffRequested) -> Option<String> {
-    (!handoff.input_transcript.is_empty())
-        .then_some(handoff.input_transcript.clone())
-        .or_else(|| realtime_transcript_delta_from_handoff(handoff))
-}
-
 pub fn realtime_delegation_from_handoff(handoff: &RealtimeHandoffRequested) -> Option<String> {
-    let input = realtime_text_from_handoff_request(handoff)?;
-    Some(wrap_realtime_delegation_input(
-        &input,
-        realtime_transcript_delta_from_handoff(handoff).as_deref(),
-    ))
+    let delta = realtime_transcript_delta_from_handoff(handoff);
+    let input = if handoff.input_transcript.is_empty() {
+        delta.as_deref()?
+    } else {
+        handoff.input_transcript.as_str()
+    };
+    Some(wrap_realtime_delegation_input(input, delta.as_deref()))
 }
 
 fn wrap_realtime_delegation_input(input: &str, transcript_delta: Option<&str>) -> String {

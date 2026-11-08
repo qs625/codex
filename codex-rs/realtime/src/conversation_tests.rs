@@ -2,7 +2,6 @@ use super::RealtimeHandoffState;
 use super::RealtimeSessionKind;
 use super::build_realtime_api_provider;
 use super::realtime_delegation_from_handoff;
-use super::realtime_text_from_handoff_request;
 use super::wrap_realtime_delegation_input;
 use async_channel::bounded;
 use codex_login::CodexAuth;
@@ -30,8 +29,11 @@ fn prefers_handoff_input_transcript_over_active_transcript() {
         ],
     };
     assert_eq!(
-        realtime_text_from_handoff_request(&handoff),
-        Some("ignored".to_string())
+        realtime_delegation_from_handoff(&handoff),
+        Some(
+            "<realtime_delegation>\n  <input>ignored</input>\n  <transcript_delta>user: hello\nassistant: hi there</transcript_delta>\n</realtime_delegation>"
+                .to_string()
+        )
     );
 }
 
@@ -47,8 +49,11 @@ fn extracts_text_from_handoff_request_active_transcript_if_input_missing() {
         }],
     };
     assert_eq!(
-        realtime_text_from_handoff_request(&handoff),
-        Some("user: hello".to_string())
+        realtime_delegation_from_handoff(&handoff),
+        Some(
+            "<realtime_delegation>\n  <input>user: hello</input>\n  <transcript_delta>user: hello</transcript_delta>\n</realtime_delegation>"
+                .to_string()
+        )
     );
 }
 
@@ -87,8 +92,8 @@ fn extracts_text_from_handoff_request_input_transcript_if_messages_missing() {
         active_transcript: vec![],
     };
     assert_eq!(
-        realtime_text_from_handoff_request(&handoff),
-        Some("ignored".to_string())
+        realtime_delegation_from_handoff(&handoff),
+        Some("<realtime_delegation>\n  <input>ignored</input>\n</realtime_delegation>".to_string())
     );
 }
 
@@ -100,7 +105,7 @@ fn ignores_empty_handoff_request_input_transcript() {
         input_transcript: String::new(),
         active_transcript: vec![],
     };
-    assert_eq!(realtime_text_from_handoff_request(&handoff), None);
+    assert_eq!(realtime_delegation_from_handoff(&handoff), None);
 }
 
 #[test]
