@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round230-custom-tool-delta-ownership`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: complete historical gate and fixed reviewer GO
+  files: model-service/src/responses_sse.rs custom_tool_call_input.delta branch
+  base_commit: `fec8e813c`
+  status: discovery_in_progress
+  next_action: prove owned item_id transfer and fallback-only call_id clone can
+    preserve complete typed event, Some empty and missing delta semantics.
+  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
+    Preserve provider-neutral event/recovery/diagnostics. No quantified benefit.
+  commit: none
+
 - id: `round229-role-field-ownership`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
