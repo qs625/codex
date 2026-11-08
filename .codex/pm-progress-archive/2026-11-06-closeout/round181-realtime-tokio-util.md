@@ -34,4 +34,21 @@ Initial free68GiB/debug29G; native target reuse, no hydration.
 Debug app-server locked build1m01s exit0, log /tmp/round181-app-server-build.log.
 Existing linker __eh_frame warning retained. Final commit review PASS and
 diff check PASS. Commit dac14deaf9d5396d2f4f30ac8d706570d237b075 Git merged.
-End free67GiB/debug30G; no cache mutation. Canonical delivery pending.
+End free67GiB/debug30G; no cache mutation.
+
+Canonical complete frontend/release app-server Capsule producer exit0.
+Installed-effective release
+sha256:5377262402adcd5808b766ff47de62047eb6623dadbf02e1be05806997af53da;
+actual/candidate source3ec6ca9295dd64fd99be0e8d940221466e540076.
+Manifests exactly equal including metadata; entrypoint/release authorities and
+deep/strict signature PASS. App-server SHA256
+60449023a2f519b0b74ae0907c2dec23fddeb10487ad63e06484a9c9cebc64a9.
+Control548723, unique Launcher22263→payload43672→app-server43691.
+lastDiagnostic null; older same-release shell issue independently retained.
+
+Restart tool aborted at normal handoff; /self resumed. Six full Done persisted
+statuses/model/path, rollout SHA256/bytes and all typed event counts exactly
+equal before/after. Baseline after all owner/reviewer final followups.
+No repeated checks/build/restart needed. Evidence /tmp/morpheus-round181-
+{build.log,capsule.json,before.json,after.json,control.json,verification.json};
+snapshot/verifier reused round167 helpers with round181 paths.
