@@ -19,8 +19,7 @@ pub fn merge_connectors(
 
     for mut connector in accessible_connectors {
         connector.is_accessible = true;
-        let connector_id = connector.id.clone();
-        if let Some(existing) = merged.get_mut(&connector_id) {
+        if let Some(existing) = merged.get_mut(&connector.id) {
             existing.is_accessible = true;
             if existing.name == existing.id && connector.name != connector.id {
                 existing.name = connector.name;
@@ -41,7 +40,7 @@ pub fn merge_connectors(
                 .plugin_display_names
                 .extend(connector.plugin_display_names);
         } else {
-            merged.insert(connector_id, connector);
+            merged.insert(connector.id.clone(), connector);
         }
     }
 
