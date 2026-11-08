@@ -1,5 +1,10 @@
 # PM Progress Archive Index
 
+- [chatCompat historical gate](2026-11-06-closeout/round169-chatcompat-history-gate.md): cwd predicate retained under Round47/72, no new caller audit.
+- [Realtime audio conversion](2026-11-06-closeout/round170-realtime-audio-conversion.md): real implicit Into consumer prevents retirement; network-skip test limits.
+
+- [async-utils history gate](2026-11-06-closeout/round168-async-utils-history-gate.md): historical complete NO-GO applies; no new caller audit or implementation.
+
 - [Reverse rate-limit conversion](2026-11-06-closeout/round167-reverse-rate-limit-conversion.md): unused wire-to-core From retirement, public Rust cost, actual review and focused validation.
 
 - [Tool arguments/labels/deserialization](2026-11-06-closeout/tool-arguments-labels-deserialization.md): round37 three bounded ownership cleanups, distinct wire contracts and verification evidence.
