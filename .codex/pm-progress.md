@@ -61,15 +61,19 @@ Evidence: archive round97-disk-and-candidate.md.
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
   branch: existing idle branch (read-only discovery)
-  task_type: code_health_performance_discovery
-  depends_on: full historical screening and fixed reviewer challenge
+  task_type: ownership_projection_optimization
+  depends_on: actual harness/runner review before baseline
   files: realtime/src/conversation.rs handoff projection and owning tests
   base_commit: `6d7b003a4`
-  status: read_only_audit_in_progress
-  next_action: prove or reject redundant transcript formatting/owned input copy
-    within public delegation projection; no product edit or Rust yet.
+  status: candidate_and_measurement_go_implementation_authorized
+  next_action: actual public wrapper harness/runner review then baseline,
+    minimal product+four original test migrations, actual review then A/B,
+    conversation11/appdebug/final cleanup; R209 owns serial Cargo slot.
   validation: exact XML/None/whitespace/roles/order/escape contract, real caller
-    and tests, ownership/Drop and actual wrapper A/B proposal required.
+    and tests confirmed; fixed candidate/measurement GO. Only texthelper retires,
+    deltahelper/wrap/escape unchanged; prior R34/R143/R170/R181 adjacent closures
+    remain excluded. Stable enumerated cases×32, full literal Option oracle and
+    retained values/capacity; no RSS/online latency or arbitrary Drop equivalence.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
