@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round209 realtime projection](2026-11-06-closeout/round209-realtime-handoff-projection.md): single delta/input borrow merged; actual416/side,11 tests/debug/final review PASS; pending batch Capsule.
+
 - [Round208 installed batch](2026-11-06-closeout/round208-installed-delivery.md): R207/R208 installed3ceb9a49/source180ad2886; full manifest/signature/process and six Done exact persistence PASS.
 
 - [Round208 turn-context ownership](2026-11-06-closeout/round208-turn-context-policy-ownership.md): owned policy transfer installed, actual384/side/projection2/rollout1/debug/final review PASS.

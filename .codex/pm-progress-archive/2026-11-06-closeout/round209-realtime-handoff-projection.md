@@ -1,7 +1,9 @@
 # Round209 realtime handoff projection
 
 Dev3 base6d7b003a4, perf/round209-realtime-handoff.
-Candidate/harness/runner/actual product review PASS; final cleanup/commit pending.
+Owner commit430a0b7a7fb1ebe072aaa263a55a0f1e4ff7c50e, fixed final PASS.
+PM Git merged; pending batch Capsule delivery, not installed-effective.
+Final two files+20/-19, no import churn or temporary example in repository.
 
 Only private realtime_text_from_handoff_request retires. Public delegation
 builds delta once, borrows nonempty original input or delta fallback and calls
@@ -50,3 +52,8 @@ Existing conversation tests11 PASS/13 filtered, appdebug Cargo39.42s.
 Same argv/cwd/compiler/environment and input hashes checked; only authorized
 product/test files differ across phases. No full audio/network/provider recovery
 E2E or dynamic Bazel claim.
+
+Durable archive `/Users/bytedance/.morpheus/analysis-artifacts/round209-realtime-handoff`
+and adjacent `.archive-manifest.json`: PM independently checked29 original and
+archived files against path/size/SHA. Temporary example and actual runner retained
+there. All four execution phases successful, no hidden failed Rust run.

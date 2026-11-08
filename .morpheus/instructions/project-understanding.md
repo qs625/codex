@@ -52,6 +52,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Realtime handoff public投影只生成一次delta并借原input/该delta，private texthelper已退、4原测试迁public完整XML；保delta/wrap/escape算法和caller log/route/await/fanout。actual每侧13×32完整oracle/retained容量及11tests/debug通过；非空input省1alloc/len，fallback省一pass，空控制不变。接受临时buffer/Drop/OOM时点退休成本，请求分配非RSS/线上延迟，临时oracle非永久或网络恢复E2E。
 - Turn-context私有policy投影消费已owned FS policy，保legacy归一化/比较/字段顺序和caller retained快照；eager deepclone已退。None源std容器helper内提前释放成本接受，不泛化customDrop/OOM/地址等价。actual builder每侧12×32全字段oracle/投影2/rollout1/debug通过，非空entries省副本分配、4空entry控制无收益；请求bytes非RSS/线上延迟，临时oracle非永久或权限安全/恢复E2E。
 - Marketplace installed Git overlay直接move owned manifest.version、take即将覆盖的interface.category；保双manifest读取/freshness/错误阶段、seen先于restriction、Some空category优先与raw空version归None。actual完整list每侧8×32 oracle及7现有测试/debug通过，非空字段省1alloc/len请求bytes、空值不变；保容量但接受Drop/OOM时点变化，不称IO/RSS/线上latency/完整恢复收益，临时oracle非永久覆盖。
 - Native subagent cold followup保留same-ID registry时复用原identity/registered guard，不走newspawn抢同path。既有锁/token机制原子核target/path/parent，guard分自有count增量、失败先清runtime再Drop，typedclose不复活；token存续同ID跨path迁移拒绝、释放后可迁移，不旧snapshot覆盖metadata。commit_for_parent改&mut有Rust源码成本，无新ledger/schema。R206真实cold durable正例/registry44与安全15/18通过，3exactbase同失败；root retained未修，非原事故live状态或全恢复E2E证明。

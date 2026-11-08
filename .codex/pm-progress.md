@@ -62,28 +62,16 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-3`
   branch: perf/round209-realtime-handoff
   task_type: ownership_projection_optimization
-  depends_on: actual harness/runner review before baseline
+  depends_on: next suitable complete Capsule batch
   files: realtime/src/conversation.rs handoff projection and owning tests
   base_commit: `6d7b003a4`
-  status: validation_pass_cleanup_final_review
-  next_action: final cleanup/format review/owner commit, PM acceptance and Git
-    merge; record pending batch Capsule rather than installed.
-  validation: exact XML/None/whitespace/roles/order/escape contract, real caller
-    and tests confirmed; fixed candidate/measurement GO. Only texthelper retires,
-    deltahelper/wrap/escape unchanged; prior R34/R143/R170/R181 adjacent closures
-    remain excluded. Actual harness PASS;13 enumerated cases×32=416 samples
-    planned (warmups separate). Runner guard timeout/exit/exception cleanup
-    fixed and independently PASS; absolute cargo/RUSTC tied to codex-rs toolchain,
-    pre-run phase hashes/config/env saved. No product edit before baseline.
-    Effective baseline exit0/guardnull,13×32 full outputs/retained/capacity
-    and per-case stable counts independently verified by PM. Only approved
-    2 product/test files changed afterwards. Actual review PASS; paired416
-    complete outputs/retained/capacity and per-case exact allocation savings
-    independently checked by PM; see round209-realtime-handoff-projection archive.
-    Conversation11/appdebug exit0/guardnull, no extra broad Rust planned.
-    Full literal Option oracle and
-    retained values/capacity; no RSS/online latency or arbitrary Drop equivalence.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch full Capsule after next suitable independently accepted tranche.
+  pending_capsule_delivery: 430a0b7a7 Git merged; installed still3ceb9a49/source180ad2886
+  validation: fixed final PASS, actual416/side+complete output/retained/capacity
+    and11tests/debug PASS. PM independently checked raw outputs/counts and29
+    archived file hashes. Scope/history/limitations in round209 archive.
+  commit: `430a0b7a7fb1ebe072aaa263a55a0f1e4ff7c50e` (Git merged)
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
