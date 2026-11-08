@@ -289,6 +289,7 @@ fn previous_turn_settings_view(
 
 use self::session::approval_review_session_impl::GuardianReviewSessionManager;
 use crate::agents_md::AgentsMdManager;
+use crate::agents_md::UserInstructionsAssembly;
 use crate::rollout::map_session_init_error;
 use crate::runtime_shell_model as shell;
 use crate::runtime_shell_snapshot::ShellSnapshot;
@@ -1314,7 +1315,8 @@ impl Session {
     #[cfg(test)]
     pub(crate) async fn set_user_instructions_for_test(&self, user_instructions: Option<String>) {
         let mut state = self.state.lock().await;
-        state.session_configuration.user_instructions = user_instructions;
+        state.session_configuration.user_instructions =
+            UserInstructionsAssembly::restored(user_instructions, None);
     }
 
     pub(crate) fn subscribe_out_of_band_elicitation_pause_state(&self) -> watch::Receiver<bool> {
@@ -1575,7 +1577,12 @@ impl Session {
             if let Some(reference_context_item) = reconstructed_rollout.reference_context_item {
                 if reference_context_item.user_instructions.is_some() {
                     state.session_configuration.user_instructions =
-                        reference_context_item.user_instructions;
+                        UserInstructionsAssembly::restored(
+                            reference_context_item.user_instructions,
+                            reference_context_item
+                                .init_context_snapshot
+                                .map(|snapshot| snapshot.contextual_user_sections),
+                        );
                 }
                 if reference_context_item.developer_instructions.is_some() {
                     state.session_configuration.developer_instructions =
@@ -1778,7 +1785,7 @@ impl Session {
             .transpose()?;
         let update_root_agent_metadata = root_agent_path.is_some() || root_agent_role.is_some();
         let resume_user_instructions = AgentsMdManager::new(&resume_config)
-            .user_instructions_with_fs(LOCAL_FS.as_ref())
+            .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
             .await;
 
         let (

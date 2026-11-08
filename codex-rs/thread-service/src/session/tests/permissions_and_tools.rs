@@ -1745,7 +1745,10 @@ where
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
         developer_instructions: config.developer_instructions.clone(),
-        user_instructions: config.user_instructions.clone(),
+        user_instructions: UserInstructionsAssembly::restored(
+            config.user_instructions.clone(),
+            None,
+        ),
         service_tier: None,
         personality: config.personality,
         base_instructions: config

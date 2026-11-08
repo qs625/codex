@@ -11,6 +11,8 @@
 //! Canonical paths are deduplicated before all files share one byte budget.
 
 use crate::config::Config;
+use codex_context_manager::ContextualUserFragment;
+use codex_context_manager::UserInstructions;
 use codex_features::Feature;
 use codex_file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -45,6 +47,51 @@ pub struct AgentsMdManager<'a> {
 struct InstructionFileAssembly {
     contents: Option<String>,
     loaded_sources: Vec<AbsolutePathBuf>,
+    parts: Vec<String>,
+}
+
+/// One assembly with a compatibility projection and a file-granular diff baseline.
+/// Restored sections are opaque: historical wrappers are never parsed for sources.
+#[derive(Clone, Debug)]
+pub(crate) struct UserInstructionsAssembly {
+    combined: Option<String>,
+    sections: InstructionSections,
+}
+
+#[derive(Clone, Debug)]
+enum InstructionSections {
+    Fresh(Vec<String>),
+    Restored(Option<Vec<String>>),
+}
+
+impl UserInstructionsAssembly {
+    pub(crate) fn restored(combined: Option<String>, sections: Option<Vec<String>>) -> Self {
+        Self {
+            combined,
+            sections: InstructionSections::Restored(sections),
+        }
+    }
+
+    pub(crate) fn combined(&self) -> Option<String> {
+        self.combined.clone()
+    }
+
+    pub(crate) fn render_sections(&self, directory: &str) -> Vec<String> {
+        let render = |text: &str| {
+            UserInstructions {
+                directory: directory.to_string(),
+                text: text.to_string(),
+            }
+            .render()
+        };
+        match &self.sections {
+            InstructionSections::Fresh(parts) => parts.iter().map(|text| render(text)).collect(),
+            InstructionSections::Restored(Some(sections)) => sections.clone(),
+            InstructionSections::Restored(None) => {
+                self.combined.as_deref().map(render).into_iter().collect()
+            }
+        }
+    }
 }
 
 impl<'a> AgentsMdManager<'a> {
@@ -63,6 +110,7 @@ impl<'a> AgentsMdManager<'a> {
         self.user_instructions_with_fs(fs.as_ref()).await
     }
 
+    #[cfg(test)]
     pub(crate) async fn user_instructions_with_fs(
         &self,
         fs: &dyn ExecutorFileSystem,
@@ -76,12 +124,53 @@ impl<'a> AgentsMdManager<'a> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn try_user_instructions_with_fs(
         &self,
         fs: &dyn ExecutorFileSystem,
     ) -> io::Result<Option<String>> {
-        let assembly = self.assemble_instruction_files(fs).await?;
-        Ok(self.render_user_instructions(assembly.contents))
+        Ok(self
+            .try_user_instruction_assembly_with_fs(fs)
+            .await?
+            .combined())
+    }
+
+    pub(crate) async fn user_instruction_assembly_with_fs(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+    ) -> UserInstructionsAssembly {
+        match self.try_user_instruction_assembly_with_fs(fs).await {
+            Ok(assembly) => assembly,
+            Err(err) => {
+                error!("error trying to assemble instruction files: {err:#}");
+                self.render_assembly(InstructionFileAssembly::default())
+            }
+        }
+    }
+
+    pub(crate) async fn try_user_instruction_assembly_with_fs(
+        &self,
+        fs: &dyn ExecutorFileSystem,
+    ) -> io::Result<UserInstructionsAssembly> {
+        Ok(self.render_assembly(self.assemble_instruction_files(fs).await?))
+    }
+
+    fn render_assembly(&self, assembly: InstructionFileAssembly) -> UserInstructionsAssembly {
+        let combined = self.render_user_instructions(assembly.contents);
+        let mut parts = Vec::new();
+        if let Some(instructions) = &self.config.user_instructions {
+            if !instructions.is_empty() {
+                parts.push(instructions.clone());
+            }
+        }
+        parts.extend(assembly.parts);
+        if self.config.features.enabled(Feature::ChildAgentsMd) {
+            parts.push(HIERARCHICAL_AGENTS_MESSAGE.to_string());
+        }
+        UserInstructionsAssembly {
+            combined,
+            sections: InstructionSections::Fresh(parts),
+        }
     }
 
     fn render_user_instructions(&self, file_instructions: Option<String>) -> Option<String> {
@@ -386,6 +475,7 @@ impl<'a> AgentsMdManager<'a> {
         let mut remaining: u64 = max_total as u64;
         let mut parts = Vec::new();
         let mut loaded_sources = Vec::new();
+        let mut source_parts = Vec::new();
 
         for path in &instruction_files {
             if remaining == 0 {
@@ -419,6 +509,7 @@ impl<'a> AgentsMdManager<'a> {
 
             let text = String::from_utf8_lossy(&data).to_string();
             if !text.trim().is_empty() {
+                source_parts.push(text.clone());
                 parts.push(text);
                 loaded_sources.push(path.clone());
                 remaining = remaining.saturating_sub(data.len() as u64);
@@ -428,6 +519,7 @@ impl<'a> AgentsMdManager<'a> {
         Ok(InstructionFileAssembly {
             contents: (!parts.is_empty()).then(|| parts.join("\n\n")),
             loaded_sources,
+            parts: source_parts,
         })
     }
 }

@@ -648,7 +648,8 @@ async fn fresh_compact_initial_context_uses_one_refreshed_instruction_snapshot()
     .await;
     {
         let mut state = session.state.lock().await;
-        state.session_configuration.user_instructions = Some("startup instruction".to_string());
+        state.session_configuration.user_instructions =
+            UserInstructionsAssembly::restored(Some("startup instruction".to_string()), None);
     }
     Arc::get_mut(&mut turn_context)
         .expect("turn context should not be shared")
@@ -1506,7 +1507,8 @@ async fn assert_compact_checkpoint_failure_does_not_advance_state(
         .await;
     {
         let mut state = session.state.lock().await;
-        state.session_configuration.user_instructions = Some("baseline instructions".to_string());
+        state.session_configuration.user_instructions =
+            UserInstructionsAssembly::restored(Some("baseline instructions".to_string()), None);
     }
     let mut tools =
         crate::session::events_history::compaction_tools_display_item(&[]).expect("tools item");
@@ -1558,6 +1560,7 @@ async fn assert_compact_checkpoint_failure_does_not_advance_state(
             .await
             .session_configuration
             .user_instructions
+            .combined()
             .as_deref(),
         Some("baseline instructions")
     );
@@ -1915,6 +1918,229 @@ async fn failed_initial_tool_assembly_does_not_emit_empty_tools_snapshot() {
             "missing session Arc must omit the Tools snapshot instead of emitting []"
         );
     }
+}
+
+#[tokio::test]
+async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_of_history() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project-understanding.md");
+    let preferences = root.path().join("user-preferences.md");
+    let role = root.path().join("file-role.agent.md");
+    std::fs::write(&project, "project v1").unwrap();
+    std::fs::write(&preferences, "unchanged preference").unwrap();
+    std::fs::write(
+        &role,
+        "---\nname: file-role\ndescription: role\n---\nrole v1\n",
+    )
+    .unwrap();
+    let (mut session, mut context) = make_session_and_context().await;
+    let config = Arc::make_mut(&mut context.config);
+    config.instruction_files = vec![
+        AbsolutePathBuf::try_from(project.clone()).unwrap(),
+        AbsolutePathBuf::try_from(preferences.clone()).unwrap(),
+    ];
+    config.agent_roles.insert(
+        "file-role".into(),
+        crate::config::AgentRoleConfig {
+            source_path: Some(role.clone()),
+            ..Default::default()
+        },
+    );
+    let mut outcome = SkillLoadOutcome::default();
+    outcome.skills.push(SkillMetadata {
+        name: "file-test-skill".into(),
+        description: "skill v1".into(),
+        short_description: None,
+        interface: None,
+        dependencies: None,
+        policy: None,
+        path_to_skills_md: test_path_buf("/tmp/file-test-skill/SKILL.md").abs(),
+        scope: SkillScope::Repo,
+        plugin_id: None,
+    });
+    context.turn_skills = TurnSkillsContext::new(Arc::new(outcome.clone()));
+    let startup = AgentsMdManager::new(&context.config)
+        .try_user_instruction_assembly_with_fs(codex_file_system::LOCAL_FS.as_ref())
+        .await
+        .unwrap();
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.user_instructions = startup;
+        state.session_configuration.root_agent_metadata =
+            Some(codex_agent_runtime::AgentMetadata {
+                agent_id: Some(session.conversation_id),
+                agent_path: Some("/root".parse().unwrap()),
+                agent_role: Some("file-role".into()),
+                ..Default::default()
+            });
+    }
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    session
+        .record_initial_context_and_set_reference_context_item(&context)
+        .await;
+    let initial_len = session.clone_history().await.raw_items().len();
+    let initial_text = response_input_text(session.clone_history().await.raw_items());
+    assert!(initial_text.contains("project v1\n\nunchanged preference"));
+    assert!(initial_text.contains("role v1"));
+    assert!(initial_text.contains("file-test-skill"));
+    session
+        .record_context_updates_and_set_reference_context_item(&context)
+        .await;
+    assert_eq!(session.clone_history().await.raw_items().len(), initial_len);
+
+    for version in ["project v2", "project v3"] {
+        let before = session.clone_history().await.raw_items().len();
+        std::fs::write(&project, version).unwrap();
+        session
+            .record_context_updates_and_set_reference_context_item(&context)
+            .await;
+        let history = session.clone_history().await;
+        let added = response_input_text(&history.raw_items()[before..]);
+        assert!(added.contains(version), "{added}");
+        for unchanged in ["unchanged preference", "role v1", "file-test-skill"] {
+            assert!(!added.contains(unchanged), "{added}");
+        }
+        let after = history.raw_items().len();
+        session
+            .record_context_updates_and_set_reference_context_item(&context)
+            .await;
+        assert_eq!(session.clone_history().await.raw_items().len(), after);
+    }
+    let before = session.clone_history().await.raw_items().len();
+    std::fs::write(
+        &role,
+        "---\nname: file-role\ndescription: role\n---\nrole v2\n",
+    )
+    .unwrap();
+    session
+        .record_context_updates_and_set_reference_context_item(&context)
+        .await;
+    let history = session.clone_history().await;
+    let added = response_input_text(&history.raw_items()[before..]);
+    assert!(added.contains("role v2"));
+    assert!(!added.contains("file-test-skill"));
+    assert!(!added.contains("project v3"));
+    outcome.skills[0].description = "skill v2".into();
+    context.turn_skills = TurnSkillsContext::new(Arc::new(outcome));
+    let before = history.raw_items().len();
+    session
+        .record_context_updates_and_set_reference_context_item(&context)
+        .await;
+    let history = session.clone_history().await;
+    let added = response_input_text(&history.raw_items()[before..]);
+    assert!(added.contains("skill v2"));
+    assert!(!added.contains("role v2"));
+    assert!(!added.contains("unchanged preference"));
+
+    #[cfg(unix)]
+    {
+        let broken = root.path().join("instruction-loop");
+        std::os::unix::fs::symlink(&broken, &broken).unwrap();
+        let old_files = context.config.instruction_files.clone();
+        Arc::make_mut(&mut context.config).instruction_files =
+            vec![AbsolutePathBuf::try_from(broken).unwrap()];
+        let before = session.clone_history().await.raw_items().len();
+        let baseline = session.reference_context_item().await.unwrap();
+        session
+            .record_context_updates_and_set_reference_context_item(&context)
+            .await;
+        assert_eq!(session.clone_history().await.raw_items().len(), before);
+        assert_eq!(
+            session
+                .reference_context_item()
+                .await
+                .unwrap()
+                .init_context_snapshot,
+            baseline.init_context_snapshot
+        );
+        Arc::make_mut(&mut context.config).instruction_files = old_files;
+    }
+
+    // Partial deletion sends no implicit revocation or unchanged surviving file.
+    std::fs::remove_file(&project).unwrap();
+    let before = session.clone_history().await.raw_items().len();
+    session
+        .record_context_updates_and_set_reference_context_item(&context)
+        .await;
+    assert_eq!(session.clone_history().await.raw_items().len(), before);
+    std::fs::write(&project, "project v3").unwrap();
+    session
+        .record_context_updates_and_set_reference_context_item(&context)
+        .await;
+    let history = session.clone_history().await;
+    let added = response_input_text(&history.raw_items()[before..]);
+    assert!(added.contains("project v3"));
+    assert!(!added.contains("unchanged preference"));
+
+    session.flush_rollout().await.unwrap();
+    let InitialHistory::Resumed(resumed) = RolloutRecorder::get_rollout_history(&rollout_path)
+        .await
+        .unwrap()
+    else {
+        panic!("expected resumed history");
+    };
+    let durable = resumed
+        .history
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            RolloutItem::TurnContext(item) => Some(item.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        durable.init_context_snapshot,
+        session
+            .reference_context_item()
+            .await
+            .unwrap()
+            .init_context_snapshot
+    );
+    // Resume the same durable baseline; the next unchanged refresh emits nothing.
+    session
+        .apply_rollout_reconstruction(&context, &resumed.history)
+        .await;
+    let before = session.clone_history().await.raw_items().len();
+    session
+        .record_context_updates_and_set_reference_context_item(&context)
+        .await;
+    assert_eq!(session.clone_history().await.raw_items().len(), before);
+
+    // Legacy snapshots cannot recover file boundaries. Migrate the user
+    // baseline once without restating unrelated developer instructions.
+    let mut legacy = session.reference_context_item().await.unwrap();
+    legacy
+        .init_context_snapshot
+        .as_mut()
+        .unwrap()
+        .contextual_user_sections = vec![
+        UserInstructions {
+            #[allow(deprecated)]
+            directory: context.cwd.to_string_lossy().into_owned(),
+            text: legacy.user_instructions.clone().unwrap(),
+        }
+        .render(),
+    ];
+    session
+        .state
+        .lock()
+        .await
+        .set_reference_context_item(Some(legacy));
+    let before = session.clone_history().await.raw_items().len();
+    session
+        .record_context_updates_and_set_reference_context_item(&context)
+        .await;
+    let history = session.clone_history().await;
+    let added = response_input_text(&history.raw_items()[before..]);
+    assert!(added.contains("project v3"));
+    assert!(added.contains("unchanged preference"));
+    assert!(!added.contains("role v2"));
+    assert!(!added.contains("file-test-skill"));
+    let after = history.raw_items().len();
+    session
+        .record_context_updates_and_set_reference_context_item(&context)
+        .await;
+    assert_eq!(session.clone_history().await.raw_items().len(), after);
 }
 
 #[tokio::test]
@@ -2358,7 +2584,7 @@ async fn initial_context_and_reference_baseline_follow_compact_session_instructi
     {
         let mut state = session.state.lock().await;
         state.session_configuration.user_instructions =
-            Some("fresh compact instruction".to_string());
+            UserInstructionsAssembly::restored(Some("fresh compact instruction".to_string()), None);
     }
 
     let initial_context = session.build_initial_context(&turn_context).await;
@@ -2420,7 +2646,11 @@ async fn compact_without_injected_context_updates_session_baseline_without_persi
     assert_eq!(state.history.raw_items(), compacted_history);
     assert!(state.reference_context_item().is_none());
     assert_eq!(
-        state.session_configuration.user_instructions.as_deref(),
+        state
+            .session_configuration
+            .user_instructions
+            .combined()
+            .as_deref(),
         Some("fresh compact instruction")
     );
     drop(state);

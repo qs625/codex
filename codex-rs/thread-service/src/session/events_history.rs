@@ -454,7 +454,7 @@ struct AssembledInitContext {
     response_items: Vec<ResponseItem>,
     display_item: InjectedContextItem,
     snapshot: InitContextSnapshot,
-    user_instructions: Option<String>,
+    user_instructions: UserInstructionsAssembly,
     agent_role_instructions: Option<AgentRoleDeveloperInstructions>,
 }
 
@@ -881,14 +881,13 @@ impl Session {
     async fn current_user_instructions_for_turn(
         &self,
         turn_context: &TurnContext,
-        fallback: Option<String>,
-    ) -> Option<String> {
+        fallback: UserInstructionsAssembly,
+    ) -> UserInstructionsAssembly {
         match AgentsMdManager::new(&turn_context.config)
-            .try_user_instructions_with_fs(codex_file_system::LOCAL_FS.as_ref())
+            .try_user_instruction_assembly_with_fs(codex_file_system::LOCAL_FS.as_ref())
             .await
         {
-            Ok(Some(user_instructions)) => Some(user_instructions),
-            Ok(None) => None,
+            Ok(assembly) => assembly,
             Err(err) => {
                 warn!("failed to refresh configured instruction files for turn context: {err}");
                 fallback
@@ -899,15 +898,12 @@ impl Session {
     async fn build_init_context_snapshot(
         &self,
         turn_context: &TurnContext,
-        user_instructions_override: Option<&Option<String>>,
+        user_instructions: &UserInstructionsAssembly,
         agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> InitContextSnapshot {
-        let (session_source, session_user_instructions) = {
+        let session_source = {
             let state = self.state.lock().await;
-            (
-                state.session_configuration.session_source.clone(),
-                state.session_configuration.user_instructions.clone(),
-            )
+            state.session_configuration.session_source.clone()
         };
         let mut developer_sections = Vec::new();
         let mut contextual_user_sections = Vec::new();
@@ -930,23 +926,9 @@ impl Session {
         {
             developer_sections.push(skills_section);
         }
-        let user_instructions = match user_instructions_override {
-            Some(user_instructions) => user_instructions.clone(),
-            None => {
-                self.current_user_instructions_for_turn(turn_context, session_user_instructions)
-                    .await
-            }
-        };
-        if let Some(user_instructions) = user_instructions.as_deref() {
-            contextual_user_sections.push(
-                UserInstructions {
-                    text: user_instructions.to_string(),
-                    #[allow(deprecated)]
-                    directory: turn_context.cwd.to_string_lossy().into_owned(),
-                }
-                .render(),
-            );
-        }
+        #[allow(deprecated)]
+        contextual_user_sections
+            .extend(user_instructions.render_sections(&turn_context.cwd.to_string_lossy()));
 
         InitContextSnapshot {
             developer_sections,
@@ -1018,13 +1000,23 @@ impl Session {
             let state = self.state.lock().await;
             (
                 state.session_configuration.session_source.clone(),
-                state.session_configuration.user_instructions.clone(),
+                state
+                    .reference_context_item()
+                    .map(|reference| {
+                        UserInstructionsAssembly::restored(
+                            reference.user_instructions,
+                            reference
+                                .init_context_snapshot
+                                .map(|snapshot| snapshot.contextual_user_sections),
+                        )
+                    })
+                    .unwrap_or_else(|| state.session_configuration.user_instructions.clone()),
             )
         };
         let user_instructions = self
             .current_user_instructions_for_turn(turn_context, session_user_instructions)
             .await;
-        item.user_instructions = user_instructions.clone();
+        item.user_instructions = user_instructions.combined();
         let agent_role_instructions = self
             .current_agent_role_developer_instructions(turn_context, &session_source)
             .await;
@@ -1042,7 +1034,7 @@ impl Session {
         let snapshot = self
             .build_init_context_snapshot(
                 turn_context,
-                Some(&user_instructions),
+                &user_instructions,
                 Some(&agent_role_instructions),
             )
             .await;
@@ -2437,7 +2429,13 @@ impl Session {
             .await;
 
         let mut state = self.state.lock().await;
-        state.session_configuration.user_instructions = user_instructions;
+        state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
+            user_instructions,
+            reference_context_item
+                .as_ref()
+                .and_then(|item| item.init_context_snapshot.as_ref())
+                .map(|snapshot| snapshot.contextual_user_sections.clone()),
+        );
         state.replace_history_with_compact_window_start(
             items,
             reference_context_item,
@@ -2741,7 +2739,7 @@ impl Session {
     async fn build_initial_context_with_overrides(
         &self,
         turn_context: &TurnContext,
-        user_instructions_override: Option<&Option<String>>,
+        user_instructions_override: Option<&UserInstructionsAssembly>,
         agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> AssembledInitContext {
         let mut developer_sections = Vec::<String>::with_capacity(8);
@@ -3097,14 +3095,19 @@ impl Session {
         let user_instructions = user_instructions_override
             .cloned()
             .unwrap_or(session_user_instructions);
-        if let Some(user_instructions) = user_instructions.as_deref() {
+        if let Some(combined_instructions) = user_instructions.combined() {
             let section = UserInstructions {
-                text: user_instructions.to_string(),
+                text: combined_instructions,
                 #[allow(deprecated)]
                 directory: turn_context.cwd.to_string_lossy().into_owned(),
             }
             .render();
-            snapshot_contextual_user_sections.push(section.clone());
+            // Full initialization keeps the original combined wrapper. These
+            // per-file wrappers are only the baseline for later diffs, not an
+            // audit claim that they were sent separately.
+            #[allow(deprecated)]
+            snapshot_contextual_user_sections
+                .extend(user_instructions.render_sections(&turn_context.cwd.to_string_lossy()));
             push_init_context_section(
                 &mut contextual_user_sections,
                 &mut display_section_drafts,
@@ -3334,7 +3337,7 @@ impl Session {
                 ))
             })?;
         let user_instructions = AgentsMdManager::new(&compact_config)
-            .try_user_instructions_with_fs(codex_file_system::LOCAL_FS.as_ref())
+            .try_user_instruction_assembly_with_fs(codex_file_system::LOCAL_FS.as_ref())
             .await
             .map_err(|err| {
                 CodexErr::Fatal(format!(
@@ -3356,7 +3359,7 @@ impl Session {
             )
             .await;
         let mut reference_context_item = turn_context.to_turn_context_item();
-        reference_context_item.user_instructions = user_instructions.clone();
+        reference_context_item.user_instructions = user_instructions.combined();
         if let Some(agent_role_instructions) = agent_role_instructions.as_ref()
             && !developer_instructions_contains_section(
                 reference_context_item.developer_instructions.as_deref(),
@@ -3384,7 +3387,7 @@ impl Session {
             reference_context_item.init_context_snapshot = Some(snapshot);
         }
         Ok(FreshCompactInitialContext {
-            user_instructions,
+            user_instructions: user_instructions.combined(),
             response_items: assembled.response_items,
             initialization_display_item,
             reference_context_item,
@@ -3742,7 +3745,7 @@ impl Session {
             completed_at_ms: now_unix_timestamp_ms(),
         });
         let mut turn_context_item = turn_context.to_turn_context_item();
-        turn_context_item.user_instructions = assembled.user_instructions.clone();
+        turn_context_item.user_instructions = assembled.user_instructions.combined();
         if let Some(role) = assembled.agent_role_instructions.as_ref()
             && !developer_instructions_contains_section(
                 turn_context_item.developer_instructions.as_deref(),

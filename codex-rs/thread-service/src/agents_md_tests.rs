@@ -6,6 +6,7 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerStack;
 use config_service::config_toml::ConfigToml;
+use core_test_support::PathBufExt;
 use core_test_support::TempDirExt;
 use pretty_assertions::assert_eq;
 use std::fs;
@@ -54,6 +55,99 @@ async fn no_instruction_files_returns_none() {
         get_user_instructions(&make_config(&tmp, /*limit*/ 4096, /*instructions*/ None).await)
             .await;
     assert!(res.is_none());
+}
+
+#[tokio::test]
+async fn assembly_keeps_file_fragments_after_shared_budget_and_deduplication() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("project-understanding.md");
+    let second = root.path().join("user-preferences.md");
+    fs::write(&first, "abcd").unwrap();
+    fs::write(&second, "uvwxyz").unwrap();
+    let config = make_config_with_instruction_files(
+        &root,
+        8,
+        Some("inline"),
+        vec![first.abs(), first.abs(), second.abs()],
+    )
+    .await;
+    let manager = AgentsMdManager::new(&config);
+    let assembly = manager
+        .try_user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(
+        assembly.combined().as_deref(),
+        Some("inline\n\n--- instructions ---\n\nabcd\n\nuvwx")
+    );
+    let parts = assembly.render_sections("/scope");
+    assert_eq!(parts.len(), 3);
+    assert!(parts[1].contains("abcd"));
+    assert!(parts[2].contains("uvwx"));
+    assert!(!parts[2].contains("uvwxyz"));
+    fs::write(&first, "abcdef").unwrap();
+    let next = manager
+        .try_user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
+        .await
+        .unwrap();
+    let next_parts = next.render_sections("/scope");
+    assert_eq!(next_parts[0], parts[0]);
+    assert!(next_parts[1].contains("abcdef"));
+    assert!(next_parts[2].contains("\nuv\n"));
+    assert_eq!(
+        manager.instruction_sources(LOCAL_FS.as_ref()).await,
+        vec![first.abs(), second.abs()]
+    );
+}
+
+#[tokio::test]
+async fn assembly_preserves_empty_inline_whitespace_and_generated_suffix() {
+    let root = tempfile::tempdir().unwrap();
+    let mut config = make_config(&root, 0, Some("")).await;
+    let empty = AgentsMdManager::new(&config)
+        .try_user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
+        .await
+        .unwrap();
+    assert!(empty.combined().is_none());
+    assert!(empty.render_sections("/scope").is_empty());
+    config.user_instructions = Some(" ".into());
+    config.features.enable(Feature::ChildAgentsMd).unwrap();
+    let assembly = AgentsMdManager::new(&config)
+        .try_user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(
+        assembly.combined(),
+        Some(format!(" \n\n{HIERARCHICAL_AGENTS_MESSAGE}"))
+    );
+    assert_eq!(assembly.render_sections("/scope").len(), 2);
+}
+
+#[tokio::test]
+async fn assembly_keeps_identical_file_occurrences_and_current_file_order() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("first.md");
+    let second = root.path().join("second.md");
+    fs::write(&first, "same").unwrap();
+    fs::write(&second, "same").unwrap();
+    let mut config =
+        make_config_with_instruction_files(&root, 100, None, vec![first.abs(), second.abs()]).await;
+    let initial = AgentsMdManager::new(&config)
+        .try_user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
+        .await
+        .unwrap();
+    let sections = initial.render_sections("/scope");
+    assert_eq!(sections.len(), 2);
+    assert_eq!(sections[0], sections[1]);
+    fs::write(&second, "different").unwrap();
+    config.instruction_files.reverse();
+    let reordered = AgentsMdManager::new(&config)
+        .try_user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
+        .await
+        .unwrap();
+    let sections = reordered.render_sections("/scope");
+    assert!(sections[0].contains("different"));
+    assert!(sections[1].contains("same"));
 }
 
 #[tokio::test]
