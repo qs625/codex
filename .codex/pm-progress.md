@@ -50,6 +50,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round177-analytics-auth-dependency-audit`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: refactor/round177-analytics-auth-api
+  task_type: bounded_dependency_ownership_repair
+  depends_on: round176 installed
+  files: analytics/Cargo.toml, src/client.rs, read-only provider_auth_support/API
+  base_commit: `fab1dc7a8`
+  status: merged_pending_capsule_delivery
+  next_action: canonical full Capsule build/restart and installed verification.
+  validation: fixed reviewer actual/final PASS; analytics74/API auth3 passed,
+    locked all-target check and app-server debug build exit0, serial jobs2.
+    Three files+9/-3, original snapshot drop timing preserved in local block.
+    Evidence /tmp/round177-dev1-validation; standalone feature narrowing accepted.
+  commit: `cc5941bca3b0a81451785ae3c7a3899a18d8347b` (ff merged)
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
