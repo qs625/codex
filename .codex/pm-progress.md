@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round225-ownership-error-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: full historical gate and fixed reviewer GO
+  files: one local ownership/error boundary to identify
+  base_commit: `2ba8b7f2f`
+  status: discovery_in_progress
+  next_action: prove real caller/type responsibility and deletion benefit,
+    select at most one candidate or report limited NO-GO.
+  validation: read-only; no product/tests/Cargo/fmt/build/bench.
+    Prior complete NO-GO requires new evidence; avoid OTEL/R120 and recently
+    audited source/adapter boundaries. Keep diagnostics/recovery/provider contract.
+  commit: none
+
 - id: `round223-model-request-preparation`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
