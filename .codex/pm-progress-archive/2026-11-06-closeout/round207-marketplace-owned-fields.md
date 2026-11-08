@@ -2,7 +2,8 @@
 
 Dev1 base f86e22bf7, branch perf/round207-marketplace-owned-fields.
 Owner commit ff17bb00c15773496956438301477048508d648a, fixed final
-committed review PASS. PM Git merged; pending batch Capsule delivery.
+committed review PASS. PM Git merged; installed in3ceb9a49/source180ad2886,
+see round208-installed-delivery.md.
 Temporary harness/allocator/wiring removed; no Rust rerun after test-only
 cleanup, independently reviewed final product diff only +3/-3.
 

@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed releasebc69e7c2/source7883e7c63（R206完整交付）。
-R206 native cold followup与此前R201/R204/R205/R202/R200已安装生效。
+当前installed release3ceb9a49/source180ad2886（R207/R208完整交付）。
+R207/R208 ownership优化及此前R206/R201/R204/R205/R202/R200已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulebc69e7c2, actual source7883e7c63.
+remain included in complete signed Capsule3ceb9a49, actual source180ad2886.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548764, Launcher22263, payload95294, app-server95373.
+Control548767, Launcher22263, payload8015, app-server8038.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source7883e7c63 and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R206 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round206-installed-delivery.md`.
+Candidate/actual source180ad2886 and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R207/R208 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round208-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R206 complete Capsule delivery: available disk about31GiB; no clean/hydrate.
+R208 complete Capsule delivery: available disk about29GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -57,65 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round208-turn-context-policy-ownership`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: perf/round208-turn-context-policy-ownership
-  task_type: ownership_allocation_optimization
-  depends_on: actual harness review and R207 Cargo slot release
-  files: thread-service/src/turn_context_item.rs private policy projection
-  base_commit: `95653dc39`
-  status: merged_pending_capsule_delivery
-  next_action: complete canonical Capsule with R207, restart and strict installed
-    verification; preserve caller snapshots/permissions.
-  pending_capsule_delivery: bf4dc52ac Git merged in a80143859
-  validation: fixed candidate GO; no custom Drop/guards/await. PM accepts pure
-    std policy earlier release on omitted None branch. Full serialized fields,
-    legacy omission, Path/Glob/order/depth and empty-entry zero-benefit controls;
-    focused projection2/split rollout and appdebug planned after review.
-    Actual harness/runner static PASS;12cases×32 full serialized field oracle.
-    pgid RSS guard differs from R207 process-tree guard; no RSS benefit claim.
-    Attempt1 Python3.9 lacks tomllib, no Cargo/phase; preserved launcher diagnostic.
-    Attempt2 Python3.11 Cargo E0599 fixture NetworkAccess::Disabled, no oracle;
-    original harness/log/meta retained. Real enum Restricted/Enabled, minimal
-    Restricted fix awaits same reviewer then baseline-attempt3; products original.
-    Superseding: corrected harness fixed PASS, baseline-attempt3 exit0/1test,
-    12×32=384 rows stable (PM independently parsed). Four product line changes
-    now under same fixed actual review before after; no permission/schema change.
-    Superseding: actual product PASS, same-method after384 full outputs/deltas
-    PASS independently parsed by PM; harness removed, projection2/rollout1 PASS,
-    appdebug Finished37.02s. Await final sidecar/commit, no extra Rust required.
-  pending_sync_from_main: preserve95653 baseline/phase attribution during R208;
-    owner commit/acceptance then immediately Git ff after merge.
-  commit: `bf4dc52ace56594864e80cfa4caf0fd050019a17` (Git merged)
-
-- id: `round207-marketplace-ownership-audit`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: perf/round207-marketplace-owned-fields
-  task_type: ownership_allocation_optimization
-  depends_on: fixed reviewer pre-edit and baseline harness review
-  files: plugin-service/src/manager.rs installed Git metadata overlay only
-  base_commit: `f86e22bf7`
-  status: merged_pending_capsule_delivery
-  next_action: batch full Capsule with R208 after its independent acceptance.
-  pending_capsule_delivery: R207 owned overlay, ff17bb00c Git merged
-  validation: archive screened including performance183 IO/freshness NO-GO,
-    round99 error projections and retired configured reader075e9a6aa.
-    Keep both manifest reads, diagnostics, firstwinner/restriction order,
-    Some-empty precedence; complete output/errors oracle, focused live tests
-    and app debug after review. No new DTO/cache or IO/snapshot optimization.
-    Planned8cases×32 plus semantic controls; parser maps empty version to None.
-    IO order/count preservation is static diff evidence, not syscall measurement.
-    Baseline preflight hashes captured before run; actual harness hash
-    76c4c287321a4941b0c28394de50e7bbd9bc2725806fead0961cb0f9bdbefa21.
-    Raw evidence /tmp/round207-dev1-evidence; no product changes before baseline.
-    Actual8×32/side and full outcomes PASS, PM independently checked256 deltas;
-    nonempty field saves1allocation/len bytes, empty controls unchanged.
-    Marketplace7/appdebug PASS; Cargo slot released. Full evidence in
-    round207-marketplace-owned-fields archive; no online/RSS/latency claim.
-  commit: `ff17bb00c15773496956438301477048508d648a` (Git merged)
-
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
@@ -124,10 +65,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
-  status: reviewer_pass_corrected_b_load_closeout
-  next_action: user rejected right-panel placement; redesign composer with dsh
-    reference and integrated cache entry in same unique board. Fresh fixed
-    reviewer PASS then explicit user approval required; no product dispatch.
+  status: design_complete_awaiting_user_approval
+  next_action: present unique integrated composer board and implementation scope
+    for explicit user approval; no product dispatch.
   validation: actual installed baseline captured; dsh5788 authenticated, default
     DeepSeek-V4.1-Flash confirmed, no live request. Historical GLM session's real
     composer5% and token/turn dialogs captured. Credentials safely merged0600,
@@ -138,10 +78,11 @@ Evidence: archive round97-disk-and-candidate.md.
     completed on a0927f46/source09d122c84 before restart, including canonical
     link/B/ZoomableImage toolbar/Escape and loaded/no overflow/no fallback.
     Original baseline remains a51d77ed; same fixed reviewer corrected B PASS,
-    only designer static/load closeout and final authoritative commit remain.
+    corrected B decode/open/Escape/focus/overflow/console复验PASS；18766 server
+    restart故障已保留并复验恢复，不当installed回归。38refs/29assets已PM核存在。
     Usage presence/request ownership absent from current typed facts; unknown
     cannot become0 or be reconstructed from totals. No UI implementation.
-  commit: `996be0485`
+  commit: `180ad28860cf2f5e0449f21de548def54f8d636c`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`

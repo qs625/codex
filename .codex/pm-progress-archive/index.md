@@ -1,6 +1,8 @@
 # PM Progress Archive Index
 
-- [Round208 turn-context ownership](2026-11-06-closeout/round208-turn-context-policy-ownership.md): owned policy transfer merged, actual384/side/projection2/rollout1/debug/final review PASS; pending batch Capsule.
+- [Round208 installed batch](2026-11-06-closeout/round208-installed-delivery.md): R207/R208 installed3ceb9a49/source180ad2886; full manifest/signature/process and six Done exact persistence PASS.
+
+- [Round208 turn-context ownership](2026-11-06-closeout/round208-turn-context-policy-ownership.md): owned policy transfer installed, actual384/side/projection2/rollout1/debug/final review PASS.
 
 - [Round206 installed delivery](2026-11-06-closeout/round206-installed-delivery.md): bc69e7c2/source7883e7c63; full manifest/signature/process and six Done exact persistence PASS.
 
@@ -10,11 +12,11 @@
 
 - [Round205 batch delivery](2026-11-06-closeout/round205-batch-delivery.md): R201/R204/R205 installed in a0927f46/source09d122c84; full manifest/signature/process and six Done exact persistence PASS.
 
-- [Round205 model request ownership](2026-11-06-closeout/round205-model-request-ownership.md): three borrowed metadata model selections merged; actual A/B,6 tests/debug PASS, batch delivery pending.
+- [Round205 model request ownership](2026-11-06-closeout/round205-model-request-ownership.md): three borrowed metadata model selections installed in R205; actual A/B,6 tests/debug PASS.
 
-- [Round204 expired client keys](2026-11-06-closeout/round204-expired-client-key.md): alive tuple String clones retired; actual A/B,4 tests/debug PASS, pending Capsule.
+- [Round204 expired client keys](2026-11-06-closeout/round204-expired-client-key.md): alive tuple String clones retired, installed in R205; actual A/B,4 tests/debug PASS.
 
-- [Round201 registry filter clones](2026-11-06-closeout/round201-registry-filter-clones.md): four lazy key projections merged; actual A/B,41 tests/debug PASS, pending Capsule delivery.
+- [Round201 registry filter clones](2026-11-06-closeout/round201-registry-filter-clones.md): four lazy key projections installed in R205; actual A/B,41 tests/debug PASS.
 
 - [Round202 installed delivery](2026-11-06-closeout/round202-installed-delivery.md): R202/R200 installed in a51d77ed; complete manifest/signature/process chain and six Done persistence PASS.
 
@@ -283,4 +285,4 @@
 - [2026-11-06-closeout/round162-protocol-turn-context.md](2026-11-06-closeout/round162-protocol-turn-context.md)：两个context原回归迁入真实protocol runner，19测试/check/debug通过，纯测试已合并，93孤立attrs保留。
 - [2026-11-06-closeout/round165-compaction-test-overlap.md](2026-11-06-closeout/round165-compaction-test-overlap.md)：同protocol完整items输出已有authority/prefix断言，候选差异未形成独有收益，限定NO-GO；不移不删孤立测试。
 - [2026-11-06-closeout/round166-command-error-constructor.md](2026-11-06-closeout/round166-command-error-constructor.md)：CommandSessionError私有字段构造跨模块真实消费，删除无职责收益，限定NO-GO，无执行验证。
-- [Round207 marketplace owned fields](2026-11-06-closeout/round207-marketplace-owned-fields.md): two owned transfers Git merged, actual A/B+7 tests/debug/final review PASS; pending batch Capsule.
+- [Round207 marketplace owned fields](2026-11-06-closeout/round207-marketplace-owned-fields.md): two owned transfers installed in R208, actual A/B+7 tests/debug/final review PASS.

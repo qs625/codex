@@ -3,7 +3,8 @@
 Dev2 base95653dc39, branch perf/round208-turn-context-policy-ownership.
 Owner commit bf4dc52ace56594864e80cfa4caf0fd050019a17 fixed final
 content review PASS, no product edits after commit. PM Git merged in
-a8014385924c73496617c15dd13143d17316d66b; pending complete batch Capsule.
+a8014385924c73496617c15dd13143d17316d66b; installed in3ceb9a49/source180ad2886,
+see round208-installed-delivery.md.
 
 Private non_legacy_file_system_sandbox_policy receives the already-owned policy
 and moves it into the existing then_some. Four product line replacements;
