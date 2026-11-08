@@ -60,16 +60,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round221-plugin-manifest-metadata`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
-  branch: current branch, read-only
-  task_type: bounded_ownership_discovery
-  depends_on: full historical gate and fixed reviewer
+  branch: perf/round221-plugin-metadata-move
+  task_type: allocation_optimization
+  depends_on: fixed actual harness/runner review and successful baseline
   files: plugin-service/src/loader.rs manifest name/description projection
   base_commit: `f106d5d6d`
-  status: readonly_discovery
-  next_action: prove later uses/partial moves across path borrows and awaits;
-    one metadata projection candidate with independent field attribution.
-  validation: no edits/Rust; preserve display trim/empty fallback/raw fields,
-    paths/IO/error/cancellation/permissions and owned outputs.
+  status: authorized_baseline_and_implementation
+  next_action: actual public load independent-field oracle baseline, two-line
+    product review/after, at most7existing exact/debug, cleanup review/commit.
+  validation: fixed candidate GO; name fallback and description independently
+    move; paths disjoint borrowed across unchanged await/read/error sequence.
+    Displayhit unused std name early Drop/capacity transfer explicitly accepted.
+    Public raw empty name parser fallback retained; no new helper/API/framework.
+    Pollthread-only/capnull/no free limitations preserved. R221 owns Cargo slot.
   commit: none
 
 - id: `round220-plugin-root-ownership`
