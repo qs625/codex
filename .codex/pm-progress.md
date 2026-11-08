@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round229-role-field-ownership`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: complete historical gate and fixed reviewer GO
+  files: agent-roles/src/lib.rs::merge_missing_role_fields
+  base_commit: `dc2850315`
+  status: discovery_in_progress
+  next_action: inspect caller/types and whether existing Some payload can remain
+    in place while only missing fields clone fallback; retain allowlist branches.
+  validation: read-only; no product/tests/Rust/Cargo/fmt/build/bench/probe.
+    Preserve Some empty/precedence, type-specific Clone/Drop and diagnostics/
+    provider neutrality/recovery. No A/B or quantified allocation claims.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
