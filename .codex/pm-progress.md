@@ -65,7 +65,7 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: actual harness review and R207 Cargo slot release
   files: thread-service/src/turn_context_item.rs private policy projection
   base_commit: `95653dc39`
-  status: actual_harness_runner_pass_baseline_authorized
+  status: harness_enum_fix_review_baseline_retry
   next_action: reviewed actual builder baseline before 3–4 line owned helper
     change, same-method after; do not change caller snapshots/permissions.
     R207 released exclusive slot after appdebug; R208 owns next Cargo slot,
@@ -76,6 +76,10 @@ Evidence: archive round97-disk-and-candidate.md.
     focused projection2/split rollout and appdebug planned after review.
     Actual harness/runner static PASS;12cases×32 full serialized field oracle.
     pgid RSS guard differs from R207 process-tree guard; no RSS benefit claim.
+    Attempt1 Python3.9 lacks tomllib, no Cargo/phase; preserved launcher diagnostic.
+    Attempt2 Python3.11 Cargo E0599 fixture NetworkAccess::Disabled, no oracle;
+    original harness/log/meta retained. Real enum Restricted/Enabled, minimal
+    Restricted fix awaits same reviewer then baseline-attempt3; products original.
   pending_sync_from_main: preserve95653 baseline/phase attribution during R208;
     owner commit/acceptance then immediately Git ff after merge.
   commit: none
@@ -115,7 +119,7 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
-  status: design_revision_in_progress
+  status: reviewer_pass_corrected_b_load_closeout
   next_action: user rejected right-panel placement; redesign composer with dsh
     reference and integrated cache entry in same unique board. Fresh fixed
     reviewer PASS then explicit user approval required; no product dispatch.
@@ -128,7 +132,8 @@ Evidence: archive round97-disk-and-candidate.md.
     PASS invalid for revision. Ordinary browser/static PASS; installed host gates
     completed on a0927f46/source09d122c84 before restart, including canonical
     link/B/ZoomableImage toolbar/Escape and loaded/no overflow/no fallback.
-    Original baseline remains a51d77ed; corrected B still needs fixed re-review.
+    Original baseline remains a51d77ed; same fixed reviewer corrected B PASS,
+    only designer static/load closeout and final authoritative commit remain.
     Usage presence/request ownership absent from current typed facts; unknown
     cannot become0 or be reconstructed from totals. No UI implementation.
   commit: `996be0485`
