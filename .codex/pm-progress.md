@@ -63,6 +63,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round197-connector-option-guards`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: refactor/round197-connector-option-guards
+  task_type: redundant_guard_audit
+  depends_on: round196 installed-effective
+  files: codex-rs/connectors-api/src/merge.rs four Option metadata guards
+  base_commit: `078ace486`
+  status: auditing
+  next_action: full consumer/history/Option ownership audit and fixed candidate
+    review before edits/Cargo; preserve field precedence and drop semantics.
+  validation: source is_some checks may be redundant when destination is_none;
+    no implementation conclusion yet, no generic helper or other merge changes.
+  commit: none
+
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
