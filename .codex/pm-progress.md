@@ -55,6 +55,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round203-request-cache-hit-rate-design`
+  owner: `ui_design`
+  checkout: none
+  branch: canonical design assets
+  task_type: ui_design
+  depends_on: real Morpheus baseline, real dsh reference, fixed design reviewer
+  files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
+  base_commit: `d8283235c`
+  status: design_in_progress
+  next_action: research dsh real cache usage UI and design last-request cache hit
+    rate distinct from context usage; user approval required after reviewer PASS.
+  validation: source references and official cache fields known; actual reference
+    screenshots/baseline/storyboard/host acceptance pending. No UI implementation.
+  commit: none
+
 - id: `round202-context-metadata-growth`
   owner: `owner_main` (runtime evidence), `owner_dev_2` (backend), `owner_dev_3` (UI accounting)
   checkout: canonical read-only, dev2/dev3
@@ -63,8 +78,8 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: current /self rollout and actual installed R199
   files: context-usage, context-manager, thread-service injection, frontend contextUsage
   base_commit: `7b9cc0bc7`
-  status: implementing_file_level_updates
-  next_action: fixed actual review before focused tests/debug; private assembly
+  status: merged_pending_capsule_delivery
+  next_action: full canonical Capsule build/restart/install verification; private assembly
     replaces SessionConfiguration combined String, retaining per-file budgeted
     text and compatibility combined projection from one read. Existing snapshot
     Vec holds diff baseline; no schema/ledger/separator parsing/double read.
@@ -72,7 +87,9 @@ Evidence: archive round97-disk-and-candidate.md.
     regressions authorized; fresh Vec<String> uses body occurrences, not path
     identity. Initial/compact exact outbound stays combined; legacy may migrate
     baseline once. Append delta does not reconstruct whole-history ordering.
-    Actual review/tests pending; R201 remains paused.
+    Fixed final review and focused regressions/app-server debug PASS.
+    Five compact-related failures reproduced individually on exact base;
+    typed underlying cause unknown; no claim of full-suite PASS. R201 paused.
   validation: current /self skill catalog repeated four times, each36705bytes,
     samehash2eb3d7079dfa; category36705→73410→110115→146820. Tool metadata
     main jumps ~44644bytes; /tmp/round202-context-metadata-evidence.json.
@@ -80,7 +97,7 @@ Evidence: archive round97-disk-and-candidate.md.
     reemits unchanged developer groups. Tool jumps are role+AGENTS, not schema.
     UI cumulative units not directly displayed; both fixed reviewers confirmed.
     Full source/replay/Concrete qualifications archived in round202 diagnosis.
-  commit: none
+  commit: d7d2c2bae107aaaaee45c34a844cacaca6db7453
 
 - id: `round201-agent-registry-filter-clones`
   owner: `owner_dev`
