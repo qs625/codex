@@ -58,15 +58,16 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round202-context-metadata-growth`
   owner: `owner_main` (runtime evidence), `owner_dev_2` (backend), `owner_dev_3` (UI accounting)
   checkout: canonical read-only, dev2/dev3
-  branch: existing synchronized branches, read-only investigation
-  task_type: user_requested_context_diagnosis
+  branch: fix/round202-context-section-updates (dev2)
+  task_type: user_requested_context_update_fix
   depends_on: current /self rollout and actual installed R199
   files: context-usage, context-manager, thread-service injection, frontend contextUsage
   base_commit: `7b9cc0bc7`
-  status: diagnosis_complete_fix_pending
-  next_action: minimal independent developer/user group comparison correction;
-    fixed review and regression matrix before implementation. Preserve durable
-    history, missing-baseline behavior and ordinary-turn reference persistence.
+  status: fixing_section_updates
+  next_action: user authorized changed-parts-only loading; dev2/fixed reviewer
+    establish existing-section delta and add targeted regressions. Unchanged role,
+    skills and user sections must not reemit; preserve update order/removal contract,
+    full init/compact, missing baseline and durable reference advancement.
   validation: current /self skill catalog repeated four times, each36705bytes,
     samehash2eb3d7079dfa; category36705→73410→110115→146820. Tool metadata
     main jumps ~44644bytes; /tmp/round202-context-metadata-evidence.json.
