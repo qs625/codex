@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Exec runtime errors](2026-11-06-closeout/round175-exec-runtime-errors.md): six real variant producers and provider-neutral trait contract; source() None distinguished from typed containment.
+
 - [Borrow analytics config](2026-11-06-closeout/round174-borrow-analytics-config.md): two retained-config projections avoid whole clones;14 actual-helper A/B cases and74 tests.
 
 - [Accepted-line counts](2026-11-06-closeout/round173-accepted-line-counts.md): production skips discarded fingerprints through one parser; actual-helper A/B and73 tests.
