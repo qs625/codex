@@ -62,18 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev`
   branch: refactor/round217-context-label-predicate
   task_type: bounded_code_health
-  depends_on: fixed actual diff review before Rust
+  depends_on: none
   files: turn-items/src/lib.rs injected_context_section_label
   base_commit: `db2114fc9`
-  status: authorized_implementation
-  next_action: single outer predicate/inner original prefix condition, actual
-    fixed review then4existing labeltests/appdebug and owner commit.
-  validation: limited fixed GO for duplicate predicate, explicit-None syntax
-    candidate stopped for insufficient value. Preserve generic/legacy authority,
-    short circuit, label priority and rest of function. Static truth proof,
-    no A/B/collector or quantification; malformed/case/Unicode full matrix absent.
-    R217 owns serial Cargo slot; historical R34/R179/R211/R212 boundaries kept.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule with R215/R216.
+  pending_capsule_delivery: true
+  validation: static truth and4exact1PASS52filtered/debug PASS;fixed review PASS.
+    PM checked committed hash/diff and26raw evidence files. No A/B or quantified
+    benefit; detailed scope/limits in archive round217-context-label-predicate.md.
+    Cargo slot released; original untracked assets retained.
+  commit: `6bc06a18bc274194eaa6e0ab1f324465bd327761`
 
 - id: `round216-plugin-service-boundary-discovery`
   owner: `owner_dev_3`
