@@ -60,13 +60,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: round181 installed-effective
   files: codex-rs/tool-service-api/Cargo.toml, codex-rs/Cargo.lock
   base_commit: `da8bf54ab`
-  status: implementation_authorized
-  next_action: delete unused serde direct edge/membership; actual review before
-    locked lib/all-target checks and debug app-server.
+  status: merged_pending_capsule_delivery
+  next_action: canonical complete Capsule build/restart and installed verification.
   validation: fixed candidate reviewer GO; three sources/macro/target/history
     inventory complete. PM accepts unused standalone default/std+derive request
     narrowing, not global feature equivalence or runtime benefit.
-  commit: none
+  commit: `ff777f13ee7b3e04266619fc661357d7895acf83` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
