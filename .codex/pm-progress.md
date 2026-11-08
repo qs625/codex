@@ -57,19 +57,37 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round208-turn-context-policy-ownership`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: existing idle branch (read-only discovery)
+  task_type: ownership_performance_discovery
+  depends_on: history screening and fixed reviewer challenge
+  files: thread-service/src/turn_context_item.rs private policy projection
+  base_commit: `95653dc39`
+  status: read_only_audit_in_progress
+  next_action: prove or reject owned policy move at existing comparison;
+    no edits/Cargo; do not change caller snapshots or permission semantics.
+  validation: real caller/types/Drop/live tests, full fields and legacy omission
+    oracle proposal; separate from dev1 R207 Cargo operations.
+  commit: none
+
 - id: `round207-marketplace-ownership-audit`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: perf/round204-expired-client-key (read-only discovery)
-  task_type: code_health_performance_discovery
-  depends_on: historical exclusion and full archive screening
-  files: plugin-service/src/manager.rs marketplace list and configured states
+  branch: dedicated round207 branch to be created by owner
+  task_type: ownership_allocation_optimization
+  depends_on: fixed reviewer pre-edit and baseline harness review
+  files: plugin-service/src/manager.rs installed Git metadata overlay only
   base_commit: `f86e22bf7`
-  status: read_only_audit_in_progress
-  next_action: identify one justified ownership/work reduction or NO-GO;
-    no product edits/Cargo until concrete scope accepted.
-  validation: require real callers/types/test wiring and preserved firstwinner,
-    restriction order, manifest/error timing; same-method measurement proposal.
+  status: scoped_implementation_authorized_pending_review
+  next_action: fixed review, actual list-method baseline, then only move owned
+    manifest.version and take overwritten interface.category; same-method A/B.
+  validation: archive screened including performance183 IO/freshness NO-GO,
+    round99 error projections and retired configured reader075e9a6aa.
+    Keep both manifest reads, diagnostics, firstwinner/restriction order,
+    Some-empty precedence; complete output/errors oracle, focused live tests
+    and app debug after review. No new DTO/cache or IO/snapshot optimization.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
@@ -91,8 +109,9 @@ Evidence: archive round97-disk-and-candidate.md.
     Both prior reviewer paths unrecoverable through tools; unique native fixed
     ui_design/reviewer_composer now reviews new16-state composer, old right-panel
     PASS invalid for revision. Ordinary browser/static PASS; installed host gates
-    resumed on bc69e7c2 after R206 strict installed PASS. Original baseline
-    remains labeled a51d77ed; corrected B requires same fixed reviewer re-review.
+    completed on a0927f46/source09d122c84 before restart, including canonical
+    link/B/ZoomableImage toolbar/Escape and loaded/no overflow/no fallback.
+    Original baseline remains a51d77ed; corrected B still needs fixed re-review.
     Usage presence/request ownership absent from current typed facts; unknown
     cannot become0 or be reconstructed from totals. No UI implementation.
   commit: `996be0485`
