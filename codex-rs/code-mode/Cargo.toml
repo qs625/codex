@@ -20,7 +20,6 @@ async-channel = { workspace = true }
 codex-code-mode-api = { workspace = true }
 protocol = { workspace = true }
 deno_core_icudata = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
