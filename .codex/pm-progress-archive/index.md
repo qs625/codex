@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round190 dev batch delivery](2026-11-06-closeout/round190-dev-batch-delivery.md): R188/R189 content-equivalent; six Done snapshots equal, old same-release diagnostic repeated.
+
 - [Round189 config test runtime](2026-11-06-closeout/round189-config-requirements-runtime.md): unused tokio dev request retired; 49 tests executed, pending batch delivery.
 
 - [Round188 transport test dependency](2026-11-06-closeout/round188-transport-dev-dependency.md): unused dev request retired; lower transport owners retained, pending batch delivery.

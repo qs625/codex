@@ -29,3 +29,6 @@ No new tests or altered sync behavior; 49 local assertions are not comprehensive
 configuration/permission safety/recovery E2E/cross-platform/Bazel validation.
 Low-risk dev-only request pending batch delivery with R188.
 Installed R187 df0e6da5/sourcef03ef12f1 excludes this graph; no installed equivalence.
+
+R190 closes this historical pending boundary: complete build/restart verified
+installed-content-equivalent, actual source unchanged. See round190-dev-batch-delivery.md.

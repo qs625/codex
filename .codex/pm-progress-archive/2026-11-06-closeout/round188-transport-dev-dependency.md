@@ -29,3 +29,6 @@ tests or TLS/network/cancel/recovery E2E/Bazel/cross-platform validation.
 Low-risk dev-only edge accepted for batch delivery. Pending Capsule delivery:
 installed release df0e6da5/sourcef03ef12f1 remains R187, excluding this graph.
 No installed-effective or installed-content-equivalent claim.
+
+R190 closes this historical pending boundary: complete build/restart verified
+installed-content-equivalent, actual source unchanged. See round190-dev-batch-delivery.md.

@@ -15,8 +15,9 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 第186轮approval-service无consumer的command-service-api依赖已退休并安装交付。
 第187轮skill-service-api无consumer的serde直接请求已退休并安装交付。
 当前installed releasedf0e6da5/sourcef03ef12f1（R187）。
-第188/189轮纯dev依赖清理已合并，低风险待批量Capsule交付，未声称安装等价。
-旧same-release supervisor_retry保留独立shell门禁；本次新release无诊断。
+第190轮完整构建/重启已将188/189收口为installed-content-equivalent；
+候选sourcec1f7f2539，实际manifest仍sourcef03ef12f1，metadata外相等。
+旧same-release supervisor_retry本次复现，保留独立shell门禁，未修。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
 继续以真实caller/测试接线选择有界闭包，不复活已退休authority。
@@ -31,11 +32,11 @@ Design review PASS never substitutes for explicit user design approval.
 remain included in complete signed Capsuledf0e6da5, actual sourcef03ef12f1.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548741, Launcher22263, payload66728, app-server66746.
-New-release lastDiagnostic null; old same-release shell issue not repaired.
-Candidate/actual manifest equal including source metadata.
-Signature,entrypoint and binary hash PASS. Round187 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round187-skill-api-serde.md`.
+Control548746, Launcher22263, payload72261, app-server72270.
+Same-release supervisor_retry/exit0 repeated; old shell issue not repaired.
+Candidate sourcec1f7f2539 versus actual sourcef03ef12f1: metadata-only difference.
+Signature,entrypoint and binary hash PASS. R188/189 installed-content-equivalent.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round190-dev-batch-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -60,41 +61,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round189-config-requirements-runtime`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round189-config-requirements-runtime
-  task_type: dependency_ownership_audit
-  depends_on: round188 merged
-  files: codex-rs/config-requirements/Cargo.toml, codex-rs/Cargo.lock
-  base_commit: `553cf59d5`
-  status: merged_pending_capsule_delivery
-  next_action: batch with R188 in next complete canonical delivery; installed
-    R187 excludes both dependency graphs.
-  validation: full 2rs/live49 synchronous tests/macro/history candidate GO;
-    actual PASS then 49 tests/alltargets/app debug exit0, final commit PASS.
-    PM accepts unused explicit macros/rt request narrowing; tokio defaults empty.
-    Real constraints/typed parser/source diagnostics preserved.
-  commit: `bc63ecebb8ce933844637e67e36f41e4626c0720` (Git merged)
-
-- id: `round188-transport-dev-dependency`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round188-transport-dev-dependency
-  task_type: dependency_ownership_audit
-  depends_on: round187 installed-effective
-  files: codex-rs/app-server-transport/Cargo.toml, codex-rs/Cargo.lock
-  base_commit: `7a0bb6138`
-  status: merged_pending_capsule_delivery
-  next_action: batch low-risk dev-only edge in next canonical complete delivery;
-    installed R187 excludes this graph, no installed equivalence claim.
-  validation: complete 16rs/76 live attrs/history inventory; actual PASS before
-    serial locked lib/alltargets/app debug exit0, then final commit PASS
-    (tests not executed).
-    PM accepts unused dev request narrowing; login and dev thread-service retain
-    mandatory target requests. No features disappearance or full equivalence claim.
-  commit: `e488ee4639a0305cb3d6f3463e2189fb93a1e4ac` (Git merged)
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -110,9 +76,9 @@ Evidence: archive round97-disk-and-candidate.md.
     cannot update running Launcher. Defer implementation until coordinated shell
     install/session exit is in scope; no unsigned binary overwrite or half-migration.
   validation: latest same-release full rebuild/restart repeats at
-    2026-11-08T00:34:21.868Z, supervisor_retry/exit-status-0.
-    Control548708/payload11511/app-server11519; six Done snapshots unchanged,
-    active /self automatically resumed. Evidence round67 API archive;
+    2026-11-08T05:28:45.747Z, supervisor_retry/exit-status-0.
+    Control548746/payload72261/app-server72270; six Done snapshots unchanged,
+    active /self automatically resumed. Evidence round190 delivery archive;
     original root-cause/repeats remain in fixed-writer-verification archive.
   commit: none
 
