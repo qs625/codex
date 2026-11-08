@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round231-installed-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: R229/R230 merged, final owner/reviewer Done
+  files: canonical complete Capsule output; no product changes
+  base_commit: `41ac4e9d5`
+  status: capsule_build_in_progress
+  next_action: build complete frontend/release Capsule, compare six Done
+    baseline/pre-restart, request one full restart and verify installed facts.
+  validation: source focused/debug already PASS; no repeat needed.
+    Evidence /tmp/morpheus-round231-*; no clean/hydrate, disk23GiB.
+  commit: candidate source to be recorded; installed03560608/source5767047be
+
 - id: `round230-custom-tool-delta-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
