@@ -17,6 +17,7 @@ sandbox验证受既有V8 artifact404阻塞（改后/exact baseline同失败）�
 当前installed releasedf0e6da5/sourcef03ef12f1（R187）。
 第190轮完整构建/重启已将188/189收口为installed-content-equivalent；
 候选sourcec1f7f2539，实际manifest仍sourcef03ef12f1，metadata外相等。
+第191轮三条未消费测试断言依赖已合并，低风险待批量交付，尚未安装等价。
 旧same-release supervisor_retry本次复现，保留独立shell门禁，未修。
 限定NO-GO排除证据已归档，保真实解析、阻断、事件与恢复边界。
 既往完成项、失败原始记录与覆盖限制已归档，见archive/index.md。
@@ -67,14 +68,15 @@ Evidence: archive round97-disk-and-candidate.md.
   branch: refactor/round191-unused-test-assertions
   task_type: dependency_ownership_audit
   depends_on: round190 delivery closed
-  files: memory-service-api, agent-roles, tool-service-api dev dependency inventories
+  files: memory-service-api/agent-roles/tool-service-api Cargo.toml, Cargo.lock
   base_commit: `d95223f08`
-  status: implementation_authorized
-  next_action: strict three manifest/three lock membership deletions, actual
-    review before existing 3/17/2 tests, alltargets checks and app debug.
-  validation: complete per-edge history/root/macro inventory and fixed GO;
-    PM accepts unused default std request narrowing. All tests/std macros stay.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch low-risk dev cleanup in next complete canonical delivery;
+    actual sourcef03ef12f1/R190 candidatec1f7f2539 exclude this graph.
+  validation: per-edge history/root/macro GO, actual review before 3/17/2 tests,
+    three alltargets checks and app debug exit0, then final commit PASS.
+    PM accepts unused default std request narrowing; all tests/std macros stay.
+  commit: `5f628a6f8e4b280690465507f870f367eb4ebcc3` (Git merged)
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
