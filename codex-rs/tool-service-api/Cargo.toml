@@ -25,4 +25,3 @@ tool-config = { workspace = true }
 tokio-util = { workspace = true }
 
 [dev-dependencies]
-pretty_assertions = { workspace = true }
