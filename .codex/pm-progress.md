@@ -65,11 +65,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: actual harness review and R207 Cargo slot release
   files: thread-service/src/turn_context_item.rs private policy projection
   base_commit: `95653dc39`
-  status: baseline_pass_product_actual_review
-  next_action: reviewed actual builder baseline before 3–4 line owned helper
-    change, same-method after; do not change caller snapshots/permissions.
-    R207 released exclusive slot after appdebug; R208 owns next Cargo slot,
-    conditional on actual harness/runner fixed review PASS.
+  status: actual_ab_focused_debug_pass_final_review
+  next_action: final committed review/owner delivery, then PM Git merge and
+    full Capsule with R207; preserve caller snapshots/permissions.
   validation: fixed candidate GO; no custom Drop/guards/await. PM accepts pure
     std policy earlier release on omitted None branch. Full serialized fields,
     legacy omission, Path/Glob/order/depth and empty-entry zero-benefit controls;
@@ -83,6 +81,9 @@ Evidence: archive round97-disk-and-candidate.md.
     Superseding: corrected harness fixed PASS, baseline-attempt3 exit0/1test,
     12×32=384 rows stable (PM independently parsed). Four product line changes
     now under same fixed actual review before after; no permission/schema change.
+    Superseding: actual product PASS, same-method after384 full outputs/deltas
+    PASS independently parsed by PM; harness removed, projection2/rollout1 PASS,
+    appdebug Finished37.02s. Await final sidecar/commit, no extra Rust required.
   pending_sync_from_main: preserve95653 baseline/phase attribution during R208;
     owner commit/acceptance then immediately Git ff after merge.
   commit: none
