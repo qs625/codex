@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round233-requested-model-ownership`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: full historical gate and fixed reviewer GO
+  files: model-service/src/service_api.rs create_model_client requested_model only
+  base_commit: `5eb5184a6`
+  status: discovery_in_progress
+  next_action: prove owned requested_model can move without later consumption;
+    preserve default lookup/refresh/await/provider diagnostics or limited NO-GO.
+  validation: read-only; no product/tests/Rust/Cargo/fmt/build/bench/probe.
+    Do not expand provider/session clones or reopen adapter/dyn API boundaries.
+    No quantified benefit; UI/DeepSeek constraints unchanged.
+  commit: none
+
 - id: `round232-approval-reason-ownership`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
