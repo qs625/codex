@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round180 plugin screening](2026-11-06-closeout/round180-plugin-history-screening.md): required aliased API edge and retained source/name lookup boundary; limited historical stops.
+
 - [Round179 source screening](2026-11-06-closeout/round179-current-source-screening.md): metrics historical stop, nominal re-export modules not duplicate authority, config typed tests already restored.
 
 - [Round178 historical gates](2026-11-06-closeout/round178-history-gates.md): bounded backend/frontend screening stops without new retirement evidence; workspace drag later migration correctly attributed.

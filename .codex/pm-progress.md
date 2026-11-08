@@ -51,21 +51,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round180-dependency-and-owned-path-discovery`
-  owner: `owner_dev_3` (manifest), `owner_dev_2` (owned conversion paths)
-  checkout: `source_workspace-dev-3`, `source_workspace-dev-2`
-  branch: current branches, read-only discovery
-  task_type: bounded_code_health_discovery
-  depends_on: round179 closed
-  files: concrete/API manifest edges or non-overlapping owned DTO/state paths
-  base_commit: `350ba14d8`
-  status: discovery_in_progress
-  next_action: source-derived bounded candidates then full historical gate;
-    propose exact removable edge/path before implementation.
-  validation: fixed reviewer challenges ownership, consumers and feature
-    responsibility; no Cargo/build/cache changes authorized yet.
-  commit: none
-
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

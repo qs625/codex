@@ -1,6 +1,7 @@
 # Project Understanding
 
 ## Stable Working Rules
+- Rust依赖源码匹配先解析manifest dependency rename与目标[lib].name，不能按package名无命中推无consumer；plugin-service的codex-tool-service-api实际路径tool_service_api且discoverable公开输出/测试真实消费，Round92已保留该edge。
 - 临时Rust测量crate沿用source Cargo.lock时，generate-lockfile会重算兼容版本，不能视为保留seed；offline metadata调和后仍须审exact name/version/source/checksum子集及归一化依赖边，且不保证后续locked run接受（Round135 A通过、B两次拒绝）。固定锁/toolchain不足以代替实际A/B exit与语义门禁；JSON报告用原生list避免读回误报，shell失败显式传播，不只依赖errexit或成功文字。
 - 当前cargo-cow hydrate仅支持整个target克隆，无profile选择；debug-only任务遇到含release的source时不执行整target hydrate，也不默认用手工复制绕过。可从空target冷构建，工具能力变化后再重新核实。
 - 代码健康选题派发前同时定点检索code-health-audit-exclusions索引及完整pm-progress-archive的路径、crate/符号与旧轮次；索引无命中不代表未审。命中已有完整NO-GO且无新consumer/职责证据时停止，只记历史门禁核对，不再次称caller-complete审计。
