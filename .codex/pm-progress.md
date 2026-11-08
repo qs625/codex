@@ -65,14 +65,18 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: full history screening and fixed reviewer challenge
   files: turn-items/src/response_item_policy.rs local text projection
   base_commit: `ad5665d52`
-  status: read_only_audit_in_progress
-  next_action: prove or reject single-text borrowed projection before finalized
-    citation/plan parsing; no edits/Rust, preserve facts-owned result.
+  status: candidate_review_pending_conditionally_authorized
+  next_action: fixed GO for finalize-only local single-text borrow and actual
+    harness review, then baseline/product review/A-B/12tests/appdebug/cleanup.
+    Existing private collect helper/facts/public assistant_stream stay unchanged.
   validation: real caller/types/Drop and complete message/citation/plan/facts
     oracle proposal; do not reopen R34 ContentItem domain projection.
     Singular stream_events_utils finalize helper is cfg(test); production is
     plural finalize_non_tool_response_items after handle await, then normalize
     and facts.merge. Parser owned output/EOF citation behavior remain unchanged.
+    Full history screened; R34 ContentItem authority and old artifact marker
+    retirement are separate. Prefer local borrow over helper-wide Cow/facts
+    changes; detailed matrix and complete message/facts oracle required.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
