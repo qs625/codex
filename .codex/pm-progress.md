@@ -60,16 +60,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round230-custom-tool-delta-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed reviewer GO
+  branch: refactor/round230-custom-tool-delta-ownership
+  task_type: bounded_code_health
+  depends_on: actual product/tests/validation script fixed review before Rust
   files: model-service/src/responses_sse.rs custom_tool_call_input.delta branch
-  base_commit: `fec8e813c`
-  status: discovery_in_progress
-  next_action: prove owned item_id transfer and fallback-only call_id clone can
-    preserve complete typed event, Some empty and missing delta semantics.
-  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Preserve provider-neutral event/recovery/diagnostics. No quantified benefit.
+  base_commit: `9d4e23333` (authorized docs ff from discoveryfec8e813c)
+  status: authorized_implementation
+  next_action: move item_id with fallback-only call_id clone in same tuple;
+    add actual serde/process27case literal regression, review then fmt/tests/debug.
+  validation: full history/fixed candidate GO; PM read branch/types/SSE+WS callers.
+    Preserve Some empty, original call_id output/missingdelta tuple evaluation,
+    typed errors/recovery and sendawait. Small responses_sse tests + appdebug;
+    no helper/schema/harness/A-B/quantified benefits. Cargo slot R230.
   commit: none
 
 - id: `round229-role-field-ownership`
