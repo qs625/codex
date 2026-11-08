@@ -59,20 +59,16 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev`
   branch: perf/round204-expired-client-key
   task_type: performance_ownership_audit
-  depends_on: fixed actual-harness/product reviews and serial Rust resource gate
+  depends_on: next complete canonical Capsule batch
   files: app-server-transport/src/transport/remote_control/client_tracker.rs
   base_commit: `ec1a3bd49`
-  status: validation_pass_final_review
-  next_action: temporary cleanup/fixed final review/owner commit then PM merge.
-  validation: full history/type/caller stage1 fixed PASS; tuple of two String
-    wrappers,30s interval including immediate first tick. Preserve one now,
-    collect-before-close/Stopped prefix/map/cancel/legacy/outer lock contract.
-    Harness must control cooperative noise and poll same partial-close future.
-    Actual each18×32 oracle PASS,4 existing tests/debug PASS. PM independently
-    checked every alive sample: baseline calls=nonempty fields/bytes=sumlen,
-    after0; expired control unchanged, mixed not paired across HashMap order.
-    Rust slot released; no Capsule yet.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: batch one-line low-risk change with R201; installed source98b40ae59
+    excludes both. Sync clean idle devs; dev2 active R205 pending_sync.
+  validation: fixed final PASS,actual each18×32 oracle/4 tests/debug PASS; PM
+    independently checked phases and alive counts. Full limits and evidence in
+    archive round204-expired-client-key. No new installed claim.
+  commit: `ce64f889678334df9bf22e4286ad323d0174a677` (Git merged)
 
 - id: `round205-model-request-ownership`
   owner: `owner_dev_2`

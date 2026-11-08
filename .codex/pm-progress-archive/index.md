@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [Round204 expired client keys](2026-11-06-closeout/round204-expired-client-key.md): alive tuple String clones retired; actual A/B,4 tests/debug PASS, pending Capsule.
+
 - [Round201 registry filter clones](2026-11-06-closeout/round201-registry-filter-clones.md): four lazy key projections merged; actual A/B,41 tests/debug PASS, pending Capsule delivery.
 
 - [Round202 installed delivery](2026-11-06-closeout/round202-installed-delivery.md): R202/R200 installed in a51d77ed; complete manifest/signature/process chain and six Done persistence PASS.
