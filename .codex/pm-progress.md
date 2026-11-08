@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed release15342a5f/sourced0959c382（R229/R230完整交付）。
-R229/R230清理及此前R223/R225等已安装生效。
+当前installed release3fde4c37/source803eaf8fd（R232/R233完整交付）。
+R232/R233清理及此前R229/R230等已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule15342a5f, actual sourced0959c382.
+remain included in complete signed Capsule3fde4c37, actual source803eaf8fd.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548785, Launcher22263, payload74962, app-server74973.
+Control548788, Launcher22263, payload82830, app-server82844.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual sourced0959c382 and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R229/R230 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round231-installed-delivery.md`.
+Candidate/actual source803eaf8fd and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R232/R233 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round234-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R231 complete Capsule delivery: available disk about22GiB; no clean/hydrate.
+R234 complete Capsule delivery: available disk about21GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -56,55 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round234-installed-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: R232/R233 merged and owner/reviewer Done
-  files: canonical complete Capsule output; no product changes
-  base_commit: `094dcd99c`
-  status: capsule_build_in_progress
-  next_action: complete frontend/release producer, pre-restart six-Done snapshot,
-    one full restart then manifest/signature/process/history verification.
-  validation: source checks already passed, no repetition required.
-    Evidence /tmp/morpheus-round234-*; disk21GiB, no clean/hydrate.
-  commit: candidate source pending; installed15342a5f/sourced0959c382
-
-- id: `round233-requested-model-ownership`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round233-requested-model-move
-  task_type: bounded_code_health
-  depends_on: complete R234 Capsule batch with R232
-  files: model-service/src/service_api.rs create_client requested_model only
-  base_commit: `07216ea38` (authorized docs ff from discovery5eb5184a6)
-  status: merged_pending_capsule_delivery
-  next_action: deliver R232/R233 in complete R234 Capsule.
-  validation: fixed actual/proof/script and format increment PASS; final
-    fmtcheck/debug0. First fmtcheck1 layout-only preserved, no build then.
-    PM verified13 raw size/SHA entries, tar and committed reviewed source SHA.
-    Static capture proof only, no dynamic branch/cancel/E2E claims.
-  commit: ownerdef9763b1, merge58da64622
-  pending_capsule_delivery: true; installed15342a5f/sourced0959c382
-
-- id: `round232-approval-reason-ownership`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: refactor/round232-guardian-reason-move
-  task_type: bounded_code_health
-  depends_on: next complete Capsule batch
-  files: approval-service/src/service.rs guardian retry_reason projection only
-  base_commit: `a6dd33efe` (authorized docs ff from discovery260eac2f2)
-  status: merged_pending_capsule_delivery
-  next_action: include merge019a1957d in next complete Capsule batch.
-  validation: fixed actual/static9grid/script PASS; fmt/exact1/debug all0.
-    PM verified committed reviewed hash,10 raw size/SHA entries and tar SHA.
-    Exact only policy rejection, no dynamic guardian reason priority/capacity
-    coverage; lifecycle limits archived. Cargo slot released.
-  commit: owner78e928b315, merge019a1957d
-  pending_capsule_delivery: true; installed15342a5f/sourced0959c382
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
