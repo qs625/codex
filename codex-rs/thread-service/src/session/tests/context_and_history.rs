@@ -314,6 +314,7 @@ async fn failed_cache_usage_and_close_push_live_unknown_without_settled_claim() 
         epoch_id: "epoch".into(),
         reported_requests: "1".into(),
         ended_requests: Some("1".into()),
+        reported_usage: None,
         result: protocol::protocol::CacheUsageResult::Known {
             input_tokens: "10".into(),
             cached_input_tokens: "5".into(),

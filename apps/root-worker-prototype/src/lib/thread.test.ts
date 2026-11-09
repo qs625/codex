@@ -2285,6 +2285,7 @@ test("cache snapshots retain exact counts independently of token/context updates
     epochId: "compact-epoch",
     reportedRequests: "9007199254740993",
     endedRequests: null,
+    reportedUsage: { inputTokens: "18014398509481986", cachedInputTokens: "9007199254740993" },
     result: { status: "unknown" as const, reason: "unproven_transport" as const },
   };
   const existing = { ...makeThread(), cacheUsage };

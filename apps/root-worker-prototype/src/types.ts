@@ -526,6 +526,7 @@ export type CacheUsageSnapshot = {
   epochId: string;
   reportedRequests: string;
   endedRequests: string | null;
+  reportedUsage?: { inputTokens: string; cachedInputTokens: string };
   result:
     | { status: "empty" }
     | { status: "known"; inputTokens: string; cachedInputTokens: string }

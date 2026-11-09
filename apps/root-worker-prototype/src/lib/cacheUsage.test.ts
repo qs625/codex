@@ -27,7 +27,7 @@ test("cache display uses weighted complete-input totals and exact decimal counts
 test("empty, legacy, missing usage, unknown scope and zero input remain distinct", () => {
   assert.equal(buildCacheUsageDisplay(null).label, "Unknown");
   assert.equal(buildCacheUsageDisplay(snapshot({ status: "empty" })).label, "—");
-  assert.equal(buildCacheUsageDisplay(snapshot({ status: "not_applicable" })).label, "N/A");
+  assert.equal(buildCacheUsageDisplay(snapshot({ status: "not_applicable" })).label, "Unknown");
   const missing = buildCacheUsageDisplay({
     ...snapshot({ status: "unknown", reason: "missing_usage" }), endedRequests: "4",
   });
@@ -51,7 +51,45 @@ test("percentage boundaries preserve real zero/full hits and do not round partia
     assert.equal(buildCacheUsageDisplay(snapshot({ status: "known", inputTokens, cachedInputTokens })).label, label);
   }
   for (const [inputTokens, cachedInputTokens] of [["1", "2"], ["0", "0"], ["-1", "0"]]) {
-    assert.equal(buildCacheUsageDisplay(snapshot({ status: "known", inputTokens, cachedInputTokens })).label, "Unavailable");
+    assert.equal(buildCacheUsageDisplay(snapshot({ status: "known", inputTokens, cachedInputTokens })).label, "Unknown");
   }
-  assert.equal(buildCacheUsageDisplay(snapshot({ status: "unavailable", reason: "overflow" })).label, "Unavailable");
+  assert.equal(buildCacheUsageDisplay(snapshot({ status: "unavailable", reason: "overflow" })).label, "Unknown");
+});
+
+test("reported subsets keep real ratios independent of overall coverage", () => {
+  for (const result of [
+    { status: "unknown", reason: "unproven_transport" },
+    { status: "unknown", reason: "missing_usage" },
+    { status: "unavailable", reason: "invalid_counts" },
+  ] as const) {
+    const display = buildCacheUsageDisplay({
+      ...snapshot(result), endedRequests: null,
+      reportedUsage: { inputTokens: "100", cachedInputTokens: "25" },
+    });
+    assert.equal(display.label, "25.0%");
+    assert.equal(display.scope, "Reported requests");
+    assert.match(display.explanation, /not the overall request or billing/);
+    assert.deepEqual(display.counts, { input: "100", cached: "25", uncached: "75" });
+  }
+  const partial = { ...snapshot({ status: "unknown", reason: "unproven_transport" }), endedRequests: null };
+  assert.equal(buildCacheUsageDisplay({ ...partial, reportedUsage: { inputTokens: "100", cachedInputTokens: "0" } }).label, "0%");
+  for (const reportedUsage of [
+    { inputTokens: "0", cachedInputTokens: "0" },
+    { inputTokens: "1", cachedInputTokens: "2" },
+    { inputTokens: "-1", cachedInputTokens: "0" },
+  ]) assert.equal(buildCacheUsageDisplay({ ...partial, reportedUsage }).label, "Unknown");
+  assert.equal(buildCacheUsageDisplay({ ...snapshot({ status: "unavailable", reason: "overflow" }),
+    reportedUsage: { inputTokens: "10", cachedInputTokens: "5" },
+  }).counts, null);
+  for (const result of [
+    { status: "known", inputTokens: "100", cachedInputTokens: "0" },
+    { status: "empty" },
+    { status: "not_applicable" },
+    { status: "unavailable", reason: "overflow" },
+  ] as const) {
+    assert.deepEqual(
+      buildCacheUsageDisplay({ ...snapshot(result), reportedUsage: { inputTokens: "100", cachedInputTokens: "50" } }),
+      buildCacheUsageDisplay(snapshot(result)),
+    );
+  }
 });

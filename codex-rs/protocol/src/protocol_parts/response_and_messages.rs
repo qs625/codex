@@ -525,6 +525,17 @@ pub struct CacheUsageSnapshot {
     pub reported_requests: String,
     pub ended_requests: Option<String>,
     pub result: CacheUsageResult,
+    /// Valid source-reported pairs, independent of overall request coverage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reported_usage: Option<ReportedCacheUsage>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedCacheUsage {
+    pub input_tokens: String,
+    pub cached_input_tokens: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]

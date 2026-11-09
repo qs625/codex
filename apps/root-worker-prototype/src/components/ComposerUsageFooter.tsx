@@ -83,7 +83,8 @@ export function ComposerUsageFooter({
       }
     };
     update();
-    closeRef.current?.focus();
+    if (open === "context") bodyRef.current?.focus();
+    else closeRef.current?.focus();
     const observer = new ResizeObserver(update);
     if (shellRef.current) observer.observe(shellRef.current);
     if (footerRef.current) observer.observe(footerRef.current);
@@ -97,7 +98,18 @@ export function ComposerUsageFooter({
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !footerRef.current?.contains(event.target)) close(false);
+      if (event.target instanceof Node && !footerRef.current?.contains(event.target)) {
+        const focusable = event.target instanceof Element
+          && event.target.closest('button, a[href], input, textarea, select, [tabindex], [contenteditable="true"]');
+        close(false);
+        if (open === "context" && !focusable) {
+          // Let the pointer's native focus action finish first. Only restore
+          // an otherwise empty focus, never take it from another control.
+          requestAnimationFrame(() => {
+            if (document.activeElement === document.body) trigger("context")?.focus();
+          });
+        }
+      }
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
@@ -129,7 +141,7 @@ export function ComposerUsageFooter({
         aria-expanded={open === "cache"} aria-haspopup="dialog"
         title={spaceMessage || "Confirmed cache usage since compact"} onClick={() => toggle("cache")}>
         Cache <strong aria-live="polite">{cache.label}</strong>
-        <span className="composer-usage-scope">Since compact</span>
+        <span className="composer-usage-scope">{cache.scope}</span>
       </button>
       <span className="sr-only" role="status">{spaceMessage}</span>
       {open && position ? (
@@ -142,24 +154,29 @@ export function ComposerUsageFooter({
               close(true);
             }
             if (event.key === "Tab") {
+              if (open === "context") {
+                event.preventDefault();
+                bodyRef.current?.focus();
+                return;
+              }
               event.preventDefault();
               if (document.activeElement === closeRef.current) bodyRef.current?.focus();
               else closeRef.current?.focus();
             }
           }}>
-          <header>
-            {open === "cache" ? <strong>Cache since compact</strong> : null}
+          {open === "cache" ? <header>
+            <strong>Cache · {cache.scope}</strong>
             <button ref={closeRef} type="button" aria-label="Close" onClick={() => close(true)}>
-              {open === "cache" ? "Close" : <span aria-hidden="true">×</span>}
+              Close
             </button>
-          </header>
+          </header> : null}
           <div className="composer-usage-popover-body" ref={bodyRef} tabIndex={0}>
             {open === "cache" ? (
               <>
                 <h3>{cache.title}</h3>
                 {cache.counts ? <dl>
                   <dt>Cache read</dt><dd>{cache.counts.cached}</dd>
-                  <dt>Complete input</dt><dd>{cache.counts.input}</dd>
+                  <dt>{cache.scope === "Reported requests" ? "Reported input" : "Complete input"}</dt><dd>{cache.counts.input}</dd>
                   <dt>Uncached input</dt><dd>{cache.counts.uncached}</dd>
                   <dt>Ratio</dt><dd>{cache.label}</dd>
                 </dl> : null}

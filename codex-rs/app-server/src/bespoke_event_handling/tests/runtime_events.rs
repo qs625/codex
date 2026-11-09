@@ -1249,6 +1249,7 @@ use super::*;
             reported_requests: "0".into(),
             ended_requests: Some("0".into()),
             result: protocol::protocol::CacheUsageResult::Empty,
+            reported_usage: None,
         };
         handle_token_count_event(
             conversation_id,
