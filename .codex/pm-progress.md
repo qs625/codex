@@ -92,9 +92,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: user live inventory/start failure, fixed independent review
   files: electron/computerUseMacNative.swift target geometry binding/tests
   base_commit: `8ca54b0ac`
-  status: validation_pass_owner_closeout
-  next_action: fixed raw/hash closeout, same-byte owner commit and evidence;
-    PM verify then merge and complete Capsule installation.
+  status: merged_complete_capsule_build
+  next_action: canonical full producer cold build, then quiescent Done baseline/
+    full restart and actual GPT start/act test. R203 design remains unapproved.
   validation: two live start failures, AXfalse/screen granted; no chat sent.
     One authorized fresh live recheck reproduces failure; exact guard unproven.
     Start/act already return observation in source; verify live without extra
@@ -104,7 +104,7 @@ Evidence: archive round97-disk-and-candidate.md.
     attempt2 HTTP1 PASS/0skip, actual AXfalse/rawscope/no-retry/4geometry coverage.
   reviewed_sha: Swift c17059ddbea7be3be6e4d86b2fe2fd1a1c77fea1c0d517ec52e52ac73f3a6321,
     tests 57325eeee13e453e0cd638b8b55ba2eb79bea24a969e6b4bb838687413c54b1d
-  commit: none
+  commit: ownerd8cc22dcf, merged28886a66
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
